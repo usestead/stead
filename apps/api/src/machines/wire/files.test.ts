@@ -1066,6 +1066,71 @@ describe('wire file handlers', () => {
     );
     expect(fake.callOptionsSpy).toHaveBeenCalled();
   });
+  describe('edit preview bound', () => {
+    const wideLines = ['one', 'two', 'three', 'four', 'five'].map((word) =>
+      word.padEnd(1000, '.'),
+    );
+
+    const wideEdit = (reserveCodeUnits: number) => {
+      const fake = session();
+      vi.mocked(fake.clients.files.readLines).mockResolvedValue(
+        create(ReadLinesResponseSchema, {
+          result: {
+            case: 'lines',
+            value: {
+              lines: wideLines,
+              startLine: 1,
+              lineCount: wideLines.length,
+              lineEnding: '\n',
+              truncated: false,
+            },
+          },
+        }),
+      );
+
+      return editHandler(fake, {
+        envelope,
+        path,
+        options: { ...display, reserveCodeUnits },
+        oldText: 'second',
+        newText: 'x',
+      });
+    };
+
+    it('keeps the whole preview when it fits the bound', async () => {
+      await expect(wideEdit(0)).resolves.toMatchObject({
+        status: 'success',
+        truncated: false,
+        shownRange: { startLine: 1, endLine: 5 },
+        content: wideLines
+          .map((line, index) => `${index + 1}: ${line}\n`)
+          .join(''),
+      });
+    });
+
+    it('cuts the preview to the whole lines that fit the remaining budget', async () => {
+      await expect(wideEdit(12_000)).resolves.toMatchObject({
+        status: 'success',
+        truncated: true,
+        shownRange: { startLine: 1, endLine: 3 },
+        content: wideLines
+          .slice(0, 3)
+          .map((line, index) => `${index + 1}: ${line}\n`)
+          .join(''),
+      });
+    });
+
+    it('drops the preview and its range when not even one line fits', async () => {
+      await expect(wideEdit(15_500)).resolves.toMatchObject({
+        status: 'success',
+        truncated: true,
+        shownRange: null,
+        content: '',
+        replacements: 1,
+      });
+    });
+  });
+
   it('marks a lost write reply as an uncertain dispatched mutation', async () => {
     const fake = session();
     vi.mocked(fake.clients.files.writeFile).mockRejectedValue(
