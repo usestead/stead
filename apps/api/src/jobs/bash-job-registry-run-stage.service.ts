@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { JobState, type Job } from '@workspace/machine-protocol';
 import { type ManagedOutput } from './bash-contract';
 import { type ChatJob } from '../db/schema';
 import { type InstanceConfigReader } from '../instance-config/instance-config.service';
@@ -6,8 +7,9 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { JobNoticeRunService } from '../runs/job-notice-run.service';
 import { RunWaitService } from '../runs/run-wait.service';
 import { TenantDbService, type TenantRunner } from '../db/tenant-db.service';
-import { type Job } from '@workspace/machine-protocol';
-import { settleDaemonJob as settleDaemonJobStage } from './bash-registry/bash-job-registry-settlement';
+import { type JobSettlement } from './chat-jobs.repository';
+import { settleBashJob } from './bash-registry/bash-job-store';
+import { lostCause } from './bash-registry/bash-job-registry-shared';
 
 @Injectable()
 export class BashJobRegistryRunStageService {
@@ -22,21 +24,81 @@ export class BashJobRegistryRunStageService {
     private readonly runWait: Pick<RunWaitService, 'wakeForChatInTransaction'>,
   ) {}
 
-  settle(
+  async settle(
     row: ChatJob,
     job: Job,
     output: ManagedOutput | null,
     backgrounded: boolean,
   ): Promise<void> {
-    return settleDaemonJobStage({
-      tenantDb: this.tenantDb,
-      config: this.config,
-      noticeRuns: this.noticeRuns,
-      runWait: this.runWait,
+    const settled = settlementWithOutputAvailability(
+      settlementForJob(job, row, {
+        stdout: job.stdout?.truncated === true,
+        stderr: job.stderr?.truncated === true,
+      }),
+      output === null,
+    );
+
+    await settleBashJob(
+      this.tenantDb,
       row,
-      job,
-      output,
-      backgrounded,
-    });
+      { output, settlement: settled },
+      {
+        maxBytes: this.config.config.tools.artifacts.maxBytes,
+        hostFiles: false,
+        backgrounded,
+        noticeRuns: this.noticeRuns,
+        wake: this.runWait,
+      },
+    );
   }
+}
+
+function settlementWithOutputAvailability(
+  settlement: JobSettlement,
+  outputUnavailable: boolean,
+): JobSettlement {
+  return outputUnavailable
+    ? {
+        ...settlement,
+        result: { ...settlement.result, outputUnavailable: true },
+      }
+    : settlement;
+}
+
+function settlementForJob(
+  job: Job,
+  row: ChatJob,
+  truncatedStreams: { stdout: boolean; stderr: boolean },
+): JobSettlement {
+  if (job.state === JobState.LOST)
+    return {
+      state: 'lost',
+      result: { outcomeUnknown: true, cause: lostCause(job.lostCause) },
+    };
+
+  if (job.state === JobState.TIMED_OUT)
+    return {
+      state: 'timed_out',
+      result: {
+        exitCode: job.exitCode ?? null,
+        signal: job.signal ?? null,
+        truncated: truncatedStreams,
+      },
+    };
+
+  if (job.state === JobState.CANCELLED)
+    return {
+      state: 'cancelled',
+      stoppedBy: row.stopRequestedBy ?? 'assistant',
+      result: { exitCode: job.exitCode ?? null, signal: job.signal ?? null },
+    };
+
+  return {
+    state: job.state === JobState.SUCCEEDED ? 'succeeded' : 'failed',
+    result: {
+      exitCode: job.exitCode ?? null,
+      signal: job.signal ?? null,
+      truncated: truncatedStreams,
+    },
+  };
 }
