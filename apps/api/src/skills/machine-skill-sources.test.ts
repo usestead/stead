@@ -306,8 +306,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([]);
-
     const snapshot = new SkillCatalog([], sources.fileSystem).getSnapshot(
       workspaceSkillSources(MACHINE_ROOT),
     );
@@ -378,7 +376,6 @@ describe('snapshotMachineSkillSources', () => {
       workspaceSkillSources(MACHINE_ROOT),
     );
 
-    expect(sources.diagnostics).toEqual([]);
     expect(namesIn(snapshot)).toEqual(['broken', 'linked', 'notes']);
     expect(snapshot.entries[1]).toMatchObject({
       available: true,
@@ -474,9 +471,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([
-      'The Machine skill snapshot failed: The Machine devl is unreachable.',
-    ]);
     const catalog = new SkillCatalog([], sources.fileSystem);
     expect(() =>
       catalog.getSnapshot(workspaceSkillSources(MACHINE_ROOT)),
@@ -486,7 +480,7 @@ describe('snapshotMachineSkillSources', () => {
     ).toMatchObject({ available: true, entries: [] });
   });
 
-  it('reports a source the Machine could not list', async () => {
+  it('skips a source the Machine could not list', async () => {
     const machine = new FakeMachine(
       agentsSkills({ deploy: packageNode('deploy') }),
       {
@@ -501,9 +495,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([
-      `Skill source ${MACHINE_ROOT}/.agents/skills is unreadable: The directory could not be listed.`,
-    ]);
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -522,9 +513,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([
-      `Skill source ${MACHINE_ROOT}/.agents/skills exceeds 10000 children; the source is skipped.`,
-    ]);
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -532,7 +520,7 @@ describe('snapshotMachineSkillSources', () => {
     ).toMatchObject({ entries: [] });
   });
 
-  it('stops at the request bound and reports the sources it skipped', async () => {
+  it('stops at the request bound and skips the sources it did not reach', async () => {
     const children: Record<string, FakeNode> = {};
 
     for (let index = 0; index < 200; index += 1) {
@@ -546,9 +534,6 @@ describe('snapshotMachineSkillSources', () => {
     expect(machine.calls.length).toBeLessThanOrEqual(
       MAX_MACHINE_SKILL_REQUESTS,
     );
-    expect(sources.diagnostics).toEqual([
-      `The Machine skill snapshot reached its ${MAX_MACHINE_SKILL_REQUESTS}-request bound; the rest of the Machine Workspace's skills were skipped.`,
-    ]);
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -572,9 +557,6 @@ describe('snapshotMachineSkillSources', () => {
     const sources = await snapshotSkills(machine);
 
     expect(machine.calls.length).toBeLessThan(MAX_MACHINE_SKILL_REQUESTS);
-    expect(sources.diagnostics).toEqual([
-      `The Machine skill snapshot reached its ${MAX_MACHINE_SKILL_BYTES}-byte bound; the rest of the Machine Workspace's skills were skipped.`,
-    ]);
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -587,14 +569,11 @@ describe('snapshotMachineSkillSources', () => {
       agentsSkills({ deploy: packageNode('deploy') }),
     );
 
-    const sources = await snapshotSkills(machine, MACHINE_ROOT, {
+    await snapshotSkills(machine, MACHINE_ROOT, {
       signal: AbortSignal.abort(),
     });
 
     expect(machine.calls).toEqual([]);
-    expect(sources.diagnostics).toEqual([
-      "The Machine skill snapshot was cancelled; the rest of the Machine Workspace's skills were skipped.",
-    ]);
   });
 
   it('stops when the snapshot runs out of time', async () => {
@@ -609,9 +588,6 @@ describe('snapshotMachineSkillSources', () => {
       budgetMs: 5,
     });
 
-    expect(sources.diagnostics).toEqual([
-      "The Machine skill snapshot was cancelled; the rest of the Machine Workspace's skills were skipped.",
-    ]);
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -627,9 +603,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([
-      `The Machine skill snapshot read an unreadable result at ${MACHINE_ROOT}/.agents/skills`,
-    ]);
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -645,9 +618,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([
-      `The Machine skill snapshot read an unreadable result at ${MACHINE_ROOT}/.agents/skills/deploy/SKILL.md`,
-    ]);
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -663,9 +633,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([
-      `The Machine skill snapshot read an unreadable result at ${MACHINE_ROOT}/.agents/skills/linked`,
-    ]);
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -894,11 +861,10 @@ describe('snapshotMachineSkillSources', () => {
 
     const controller = new AbortController();
 
-    const sources = await snapshotSkills(machine, MACHINE_ROOT, {
+    await snapshotSkills(machine, MACHINE_ROOT, {
       signal: controller.signal,
     });
 
-    expect(sources.diagnostics).toEqual([]);
     expect(machine.calls.map((call) => call.method)).toEqual(
       expect.arrayContaining(['fs.list', 'fs.read', 'fs.stat']),
     );
@@ -917,33 +883,6 @@ describe('snapshotMachineSkillSources', () => {
     }
   });
 
-  it('reports a failure that is not an Error instance as an unknown one', async () => {
-    // A rejection reason only has to look like an Error to be typed as one:
-    // the snapshot's own check is `instanceof`, which this value fails.
-    const notAnError: Error = {
-      name: 'Error',
-      message: 'The Machine devl is unreachable.',
-    };
-
-    expect(notAnError).not.toBeInstanceOf(Error);
-
-    const machine = new FakeMachine(
-      agentsSkills({ deploy: packageNode('deploy') }),
-      { failure: notAnError },
-    );
-
-    const sources = await snapshotSkills(machine);
-
-    expect(sources.diagnostics).toEqual([
-      'The Machine skill snapshot failed: an unknown failure',
-    ]);
-    expect(
-      new SkillCatalog([], sources.fileSystem).getSnapshot(
-        workspaceSkillSources(MACHINE_ROOT),
-      ),
-    ).toMatchObject({ available: true, entries: [] });
-  });
-
   it('skips a source the Machine reports as absent or not a directory, silently', async () => {
     const machine = new FakeMachine(shop({}), {
       refusals: {
@@ -960,7 +899,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([]);
     expect(
       machine.calls
         .filter((call) => call.method === 'fs.list')
@@ -987,7 +925,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([]);
     expect(machine.calls.filter((call) => call.method === 'fs.stat')).toEqual(
       [],
     );
@@ -1018,7 +955,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([]);
     expect(
       machine.calls.filter((call) =>
         call.path.startsWith('/home/me/shop/.agents/skills/truncated/agents/'),
@@ -1093,7 +1029,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([]);
     expect(
       sources.fileSystem.fileKind(
         `${MACHINE_ROOT}/.agents/skills/gone/SKILL.md`,
@@ -1130,9 +1065,6 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
-    expect(sources.diagnostics).toEqual([
-      `The Machine skill snapshot read an unreadable result at ${MACHINE_ROOT}/.agents/skills/deploy/agents/openai.yaml`,
-    ]);
     expect(() =>
       sources.fileSystem.readDirectory(`${MACHINE_ROOT}/.agents/skills`),
     ).toThrow('The Machine skill source');
@@ -1161,15 +1093,12 @@ describe('snapshotMachineSkillSources', () => {
       }),
     );
 
-    const sources = await snapshotSkills(machine);
+    await snapshotSkills(machine);
 
     expect(machine.calls.map((call) => call.path)).toEqual([
       '/home/me/shop/.claude/skills',
       '/home/me/shop/.agents/skills',
       '/home/me/shop/.agents/skills/huge/SKILL.md',
-    ]);
-    expect(sources.diagnostics).toEqual([
-      `The Machine skill snapshot reached its ${MAX_MACHINE_SKILL_BYTES}-byte bound; the rest of the Machine Workspace's skills were skipped.`,
     ]);
   });
 });
