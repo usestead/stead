@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { vi } from "vitest";
 
-import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
+import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import ChangePasswordPage from "./page";
 
 const meta = {
@@ -10,7 +9,9 @@ const meta = {
   component: ChangePasswordPage,
   parameters: { layout: "padded" },
   beforeEach: () => {
-    stubFetch().mockImplementation(async (input) => {
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = async (input) => {
       const request = input instanceof Request ? input : new Request(input);
       const { pathname } = new URL(request.url);
 
@@ -23,9 +24,11 @@ const meta = {
       }
 
       throw new Error(`unrouted fetch in story: ${pathname}`);
-    });
+    };
 
-    return () => vi.unstubAllGlobals();
+    return () => {
+      globalThis.fetch = originalFetch;
+    };
   },
 } satisfies Meta<typeof ChangePasswordPage>;
 

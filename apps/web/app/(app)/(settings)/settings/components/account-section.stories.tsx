@@ -1,9 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, screen, userEvent, within } from "storybook/test";
-import { vi } from "vitest";
 
 import type { SessionResponse } from "@/lib/api/generated/models";
-import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
+import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import AccountSettingsPage from "../account/page";
 
 const currentSession: SessionResponse = {
@@ -47,7 +46,9 @@ const meta = {
     failRevoke = false;
     failMe = false;
     name = "Example Owner";
-    stubFetch().mockImplementation(async (input) => {
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = async (input) => {
       const request = input instanceof Request ? input : new Request(input);
       const url = new URL(request.url);
 
@@ -76,7 +77,7 @@ const meta = {
         if (failRevoke) return new Response(null, { status: 500 });
         sessions = [currentSession];
 
-        return jsonResponse({ revoked: 1 });
+        return jsonResponse({ revokedCount: 1 });
       }
 
       if (
@@ -86,15 +87,17 @@ const meta = {
       ) {
         sessions = [currentSession];
 
-        return jsonResponse({ revoked: 1 });
+        return jsonResponse({ revokedCount: 1 });
       }
 
       throw new Error(
         `unrouted fetch in story: ${request.method} ${url.pathname}`,
       );
-    });
+    };
 
-    return () => vi.unstubAllGlobals();
+    return () => {
+      globalThis.fetch = originalFetch;
+    };
   },
 } satisfies Meta<typeof AccountSettingsPage>;
 
