@@ -37,29 +37,19 @@ export class KnowledgeToolRuntimeResolver implements KnowledgeToolResolver {
     ownerUserId: string,
     after?: KnowledgeSpaceCursor,
   ): Promise<KnowledgeToolSpacePage> {
-    const rows = await this.knowledgeSpaces.listForOwnerPage(
+    const { rows, next } = await this.knowledgeSpaces.listForOwnerPage(
       ownerUserId,
       KNOWLEDGE_SPACE_MAX_LIMIT,
       after,
     );
 
-    const spaces = rows.slice(0, KNOWLEDGE_SPACE_MAX_LIMIT).map((row) => ({
+    const spaces = rows.map((row) => ({
       id: row.knowledgeSpaceId,
       name: row.name,
       createdAt: row.createdAt,
     }));
 
-    const last = spaces.at(-1);
-    const page: KnowledgeToolSpacePage = { spaces };
-
-    if (rows.length > KNOWLEDGE_SPACE_MAX_LIMIT && last !== undefined) {
-      return {
-        ...page,
-        nextCursor: { createdAt: last.createdAt, id: last.id },
-      };
-    }
-
-    return page;
+    return next === undefined ? { spaces } : { spaces, nextCursor: next };
   }
 
   createAdapter(binding: KnowledgeFilesystemBinding) {

@@ -90,7 +90,8 @@ d('Knowledge Space RLS and tenant repository', () => {
       new KnowledgeSpaceRepository(tx).listForOwnerPage(userAId, 1),
     );
 
-    expect(page).toHaveLength(2);
+    expect(page.rows).toHaveLength(1);
+    expect(page.next).toBeDefined();
   });
 
   it('traverses equal creation timestamps by the stable-ID tie-breaker', async () => {
@@ -120,10 +121,10 @@ d('Knowledge Space RLS and tenant repository', () => {
       new KnowledgeSpaceRepository(tx).listForOwnerPage(userBId, 1),
     );
 
-    expect(firstPage.map((row) => row.knowledgeSpaceId)).toEqual([
+    expect(firstPage.rows.map((row) => row.knowledgeSpaceId)).toEqual([
       firstId,
-      secondId,
     ]);
+    expect(firstPage.next).toEqual({ createdAt, id: firstId });
 
     const secondPage = await tenantDb.runAs(userBId, (tx) =>
       new KnowledgeSpaceRepository(tx).listForOwnerPage(userBId, 1, {
@@ -132,7 +133,10 @@ d('Knowledge Space RLS and tenant repository', () => {
       }),
     );
 
-    expect(secondPage.map((row) => row.knowledgeSpaceId)).toEqual([secondId]);
+    expect(secondPage.rows.map((row) => row.knowledgeSpaceId)).toEqual([
+      secondId,
+    ]);
+    expect(secondPage.next).toBeUndefined();
   });
 
   it('makes missing and other-owner IDs indistinguishable through owner predicates', async () => {

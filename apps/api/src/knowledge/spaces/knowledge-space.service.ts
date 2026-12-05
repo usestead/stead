@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
-import { type KnowledgeSpace } from '../../db/schema/knowledge-spaces';
 import { TenantDbService, type TenantRunner } from '../../db/tenant-db.service';
 import {
   KnowledgeSpaceLocalResolver,
@@ -36,25 +35,6 @@ function validateKnowledgeSpaceListLimit(limit: number | undefined): number {
   }
 
   return resolved;
-}
-
-/** `rows` carries one extra row past the page limit (see
- *  `listForOwnerPage`'s `limit + 1`) purely to signal whether a further page
- *  exists — a longer `rows` than `page`, not `page`'s own length, is what a
- *  `nextCursor` is built from. */
-function nextKnowledgeSpaceCursor(
-  rows: Array<KnowledgeSpace>,
-  page: Array<KnowledgeSpace>,
-): string | null {
-  if (rows.length <= page.length) return null;
-  const last = page.at(-1);
-
-  if (last === undefined) return null;
-
-  return encodeKnowledgeSpaceCursor({
-    createdAt: last.createdAt,
-    id: last.knowledgeSpaceId,
-  });
 }
 
 /** The HTTP and owner-scoped management capability exposed by this service. */
@@ -120,7 +100,7 @@ export class KnowledgeSpaceService {
         ? undefined
         : decodeKnowledgeSpaceCursor(options.after);
 
-    const rows = await this.tenantDb.runAs(ownerUserId, (tx) =>
+    const { rows, next } = await this.tenantDb.runAs(ownerUserId, (tx) =>
       new KnowledgeSpaceRepository(tx).listForOwnerPage(
         ownerUserId,
         limit,
@@ -128,11 +108,9 @@ export class KnowledgeSpaceService {
       ),
     );
 
-    const page = rows.slice(0, limit);
-
     return {
-      items: page.map(toKnowledgeSpaceApiProjection),
-      nextCursor: nextKnowledgeSpaceCursor(rows, page),
+      items: rows.map(toKnowledgeSpaceApiProjection),
+      nextCursor: next === undefined ? null : encodeKnowledgeSpaceCursor(next),
     };
   }
 

@@ -65,6 +65,30 @@ export function toKnowledgeSpaceBindingProjection(
   };
 }
 
+/** One page of owner rows; `next` resumes after the page's last row and is
+ *  absent on the last page. */
+export type KnowledgeSpacePage = {
+  rows: Array<KnowledgeSpace>;
+  next?: KnowledgeSpaceCursor;
+};
+
+/** Cuts the `limit + 1` over-fetch back to `limit` rows, and derives `next`
+ *  from the last kept row only when that extra row proved a later page exists. */
+export function toKnowledgeSpacePage(
+  fetched: Array<KnowledgeSpace>,
+  limit: number,
+): KnowledgeSpacePage {
+  const rows = fetched.slice(0, limit);
+  const last = rows.at(-1);
+
+  if (fetched.length <= limit || last === undefined) return { rows };
+
+  return {
+    rows,
+    next: { createdAt: last.createdAt, id: last.knowledgeSpaceId },
+  };
+}
+
 export class KnowledgeSpaceRepository {
   constructor(private readonly db: Db) {}
 
@@ -87,14 +111,15 @@ export class KnowledgeSpaceRepository {
   }
 
   /**
-   * Returns at most `limit + 1` rows. The extra row lets the service produce a
-   * next cursor without counting or materializing an uncapped inventory.
+   * Returns at most `limit` rows and the cursor of the next page. It fetches
+   * one extra row to learn whether a next page exists, without counting or
+   * materializing an uncapped inventory; that row never leaves this method.
    */
   async listForOwnerPage(
     ownerUserId: string,
     limit: number,
     after?: KnowledgeSpaceCursor,
-  ): Promise<Array<KnowledgeSpace>> {
+  ): Promise<KnowledgeSpacePage> {
     const conditions = [eq(knowledgeSpaces.ownerUserId, ownerUserId)];
 
     if (after !== undefined) {
@@ -109,7 +134,7 @@ export class KnowledgeSpaceRepository {
       );
     }
 
-    return this.db
+    const fetched = await this.db
       .select()
       .from(knowledgeSpaces)
       .where(and(...conditions))
@@ -118,6 +143,8 @@ export class KnowledgeSpaceRepository {
         asc(knowledgeSpaces.knowledgeSpaceId),
       )
       .limit(limit + 1);
+
+    return toKnowledgeSpacePage(fetched, limit);
   }
 
   async create(input: {

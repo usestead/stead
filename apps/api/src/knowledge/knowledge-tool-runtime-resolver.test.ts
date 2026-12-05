@@ -17,7 +17,7 @@ function bindingResolver(
 ): KnowledgeSpaceBindingResolver {
   return {
     resolveBindingForOwnerById: () => Promise.resolve(undefined),
-    listForOwnerPage: () => Promise.resolve([]),
+    listForOwnerPage: () => Promise.resolve({ rows: [] }),
     ...overrides,
   };
 }
@@ -42,7 +42,7 @@ describe('KnowledgeToolRuntimeResolver', () => {
   it('maps a bounded storage page and emits its deterministic next cursor', async () => {
     const createdAt = new Date('2026-08-23T12:00:00.000Z');
 
-    const rows = Array.from({ length: 101 }, (_entry, index) => ({
+    const rows = Array.from({ length: 100 }, (_entry, index) => ({
       knowledgeSpaceId: `space-${String(index).padStart(3, '0')}`,
       ownerUserId: 'owner-a',
       name: `Space ${index}`,
@@ -50,7 +50,12 @@ describe('KnowledgeToolRuntimeResolver', () => {
       updatedAt: createdAt,
     }));
 
-    const listForOwnerPage = vi.fn(() => Promise.resolve(rows));
+    const listForOwnerPage = vi.fn(() =>
+      Promise.resolve({
+        rows,
+        next: { createdAt, id: 'space-099' },
+      }),
+    );
 
     const resolver = new KnowledgeToolRuntimeResolver(
       bindingResolver({ listForOwnerPage }),

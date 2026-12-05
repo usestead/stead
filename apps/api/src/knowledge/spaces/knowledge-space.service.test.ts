@@ -104,16 +104,13 @@ describe('KnowledgeSpaceService', () => {
   it('lists a bounded owner page and returns a keyset cursor only when needed', async () => {
     const { service } = makeService('/srv/knowledge');
 
-    const second = {
-      ...SPACE,
-      knowledgeSpaceId: '7f5d8a0f-7dd3-4f6b-b6ed-9e0f0b1c2d3e',
-      createdAt: new Date('2026-08-23T12:01:00.000Z'),
-    };
-
     vi.spyOn(
       KnowledgeSpaceRepository.prototype,
       'listForOwnerPage',
-    ).mockResolvedValue([SPACE, second]);
+    ).mockResolvedValue({
+      rows: [SPACE],
+      next: { createdAt: SPACE.createdAt, id: SPACE_ID },
+    });
 
     const result = await service.listForOwner('owner-a', { limit: 1 });
     expect(result.items).toEqual([
