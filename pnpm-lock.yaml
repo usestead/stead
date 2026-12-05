@@ -665,9 +665,6 @@ importers:
 
   apps/storybook:
     dependencies:
-      '@workspace/runtime-safety':
-        specifier: workspace:*
-        version: link:../../packages/runtime-safety
       '@workspace/ui':
         specifier: workspace:*
         version: link:../../packages/ui
