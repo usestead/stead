@@ -801,7 +801,8 @@ describe('grep rerank', () => {
 
         return Promise.resolve(judgement);
       },
-      protectText: (_model, text) => text.replaceAll(KEY, '[protected]'),
+      presentationProtector: () =>
+        Promise.resolve((text) => text.replaceAll(KEY, '[protected]')),
     };
 
     return { calls, decisions };
@@ -1186,7 +1187,7 @@ describe('grep rerank', () => {
         judgeCandidatesWith({ decide }, input, {
           logger: { info: () => undefined },
         }),
-      protectText: (_model, text) => text,
+      presentationProtector: () => Promise.resolve((text) => text),
     };
 
     const result = await finishGrepCall(
@@ -1344,7 +1345,7 @@ describe('grep rerank', () => {
 
         return Promise.reject(timeout);
       },
-      protectText: (_model, text) => text,
+      presentationProtector: () => Promise.resolve((text) => text),
     });
 
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -1409,7 +1410,7 @@ describe('grep rerank', () => {
 
         return Promise.reject(timeout);
       },
-      protectText: (_model, text) => text,
+      presentationProtector: () => Promise.resolve((text) => text),
     };
 
     const state = stateOf([
@@ -1617,7 +1618,7 @@ describe('grep rerank', () => {
   it('treats a plain judge failure as an unavailable rank, signal or none', async () => {
     const decisions: DecisionJudge = {
       judgeCandidates: () => Promise.reject(new Error('judge down')),
-      protectText: (_model, text) => text,
+      presentationProtector: () => Promise.resolve((text) => text),
     };
 
     const passages = [

@@ -1,6 +1,6 @@
 import { createOpenAI } from '@ai-sdk/openai';
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
@@ -12,6 +12,8 @@ import { StoredCredentialRepository } from '../credential-store/storage/stored-c
 import { DecisionsService } from './decisions.service';
 import { createDecisionClient } from './client/decision-client';
 import { createRerankClient } from './rerank/rerank-client';
+import { redactProtectedString } from '@workspace/runtime-safety';
+import { configuredCredentials } from '../instance-config/configured-credentials';
 import { createOpenAIEmbeddingBackend } from '../search/embedding/openai-embedding-backend';
 import { z } from 'zod';
 
@@ -28,7 +30,7 @@ describe('stored side-lane credentials', () => {
   let resolver: CredentialResolver;
   const storedIds: Array<string> = [];
 
-  async function storeKey(name = NAME): Promise<void> {
+  async function storeKey(name = NAME, secret = SECRET): Promise<void> {
     const existing = await repository.listInstallation();
 
     if (existing.some((row) => row.name === name)) return;
@@ -43,7 +45,7 @@ describe('stored side-lane credentials', () => {
       kind: 'api_key' as const,
     };
 
-    const sealed = sealPayload(ring, binding, { key: SECRET });
+    const sealed = sealPayload(ring, binding, { key: secret });
 
     const stored = await repository.insertInstallation({
       id,
@@ -259,10 +261,8 @@ describe('stored side-lane credentials', () => {
 
     const decisions = new DecisionsService({ config }, resolver);
 
-    await decisions.ready();
-    expect(decisions.protectText('rank-model', `result ${SECRET}`)).toBe(
-      'result [REDACTED]',
-    );
+    const protect = await decisions.presentationProtector('rank-model');
+    expect(protect(`result ${SECRET}`)).toBe('result [REDACTED]');
   });
 
   it('A stored rank provider Credential is protected before its first rank call', async () => {
@@ -291,10 +291,110 @@ describe('stored side-lane credentials', () => {
 
     const decisions = new DecisionsService({ config }, resolver);
 
-    await decisions.ready();
-    expect(decisions.protectText('rank-model', `result ${SECRET}`)).toBe(
-      'result [REDACTED]',
+    const protect = await decisions.presentationProtector('rank-model');
+    expect(protect(`result ${SECRET}`)).toBe('result [REDACTED]');
+  });
+
+  function rankConfig(credential: string) {
+    return {
+      ...BUILT_IN_DEFAULTS,
+      providers: [
+        {
+          id: 'rank',
+          type: 'openrouter' as const,
+          key: null,
+          credential,
+          baseUrl: null,
+          headers: {},
+        },
+      ],
+      rerankModels: [
+        {
+          id: 'rank-model',
+          provider: 'rank',
+          providerModelId: 'cohere/rerank-5-fast',
+        },
+      ],
+    };
+  }
+
+  const JUDGE_INPUT = {
+    model: 'rank-model',
+    runId: 'run',
+    chatId: 'chat',
+    tool: 'grep',
+    query: 'q',
+    cards: [{ key: 'only', text: 'text' }],
+    cardBound: 100,
+    rubric: 'rubric',
+  };
+
+  function stubRerankFetch() {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'rerank-1',
+            model: 'rerank-v3',
+            results: [{ index: 0, relevance_score: 0.8 }],
+            meta: { billed_units: { search_units: 1 } },
+          }),
+        ),
+      ),
     );
+  }
+
+  it('A stored rank key that fails the entropy gate is redacted once the protector exists', async () => {
+    const weakName = `side-lane-weak-${randomUUID()}`;
+    const weak = 'short-key';
+    await storeKey(weakName, weak);
+    const config = rankConfig(weakName);
+    const decisions = new DecisionsService({ config }, resolver);
+    const text = `result ${weak}`;
+
+    // What the old ordering exposed: nothing protects the key before resolution.
+    expect(redactProtectedString(text, configuredCredentials(config))).toBe(
+      text,
+    );
+
+    const protect = await decisions.presentationProtector('rank-model');
+
+    expect(protect(text)).toBe('result [REDACTED]');
+  });
+
+  it('One ranked call resolves the stored Credential once for protection', async () => {
+    await storeKey();
+    const resolve = vi.spyOn(resolver, 'resolve');
+    const fetchSpy = stubRerankFetch();
+
+    try {
+      const decisions = new DecisionsService(
+        { config: rankConfig(NAME) },
+        resolver,
+      );
+
+      const protector = await decisions.presentationProtector('rank-model');
+
+      expect(resolve).toHaveBeenCalledTimes(1);
+
+      await decisions.judgeCandidates({ ...JUDGE_INPUT, protector });
+
+      // The second resolution is the request's own authorization, not protection.
+      expect(resolve).toHaveBeenCalledTimes(2);
+
+      // Without the call's own protector the judge prepares protection itself.
+      await decisions.judgeCandidates(JUDGE_INPUT);
+      expect(resolve).toHaveBeenCalledTimes(4);
+
+      await decisions.judgeCandidates({
+        ...JUDGE_INPUT,
+        protector: (text) => text,
+      });
+      expect(resolve).toHaveBeenCalledTimes(6);
+    } finally {
+      resolve.mockRestore();
+      fetchSpy.mockRestore();
+    }
   });
 
   it('An unusable unselected rank Credential does not fail a request', async () => {

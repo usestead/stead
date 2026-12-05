@@ -1041,20 +1041,18 @@ describe('DecisionsService', () => {
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).not.toContain('"weak"');
     expect(judgement.status).toBe('unavailable');
-    expect(service.protectText('jev', 'weak')).toBe('[REDACTED]');
+    const protect = await service.presentationProtector('jev');
+    expect(protect('weak')).toBe('[REDACTED]');
   });
 
   it('exposes the exact-key sanitizer to tools without a generic detector', async () => {
     const service = new DecisionsService(configWith(CATALOGUE));
-    await service.ready();
+    const protect = await service.presentationProtector('jev');
+    const unknown = await service.presentationProtector('ghost');
 
-    expect(service.protectText('jev', `a ${KEY} b ${KEY}`)).toBe(
-      'a [REDACTED] b [REDACTED]',
-    );
-    expect(service.protectText('jev', 'sk-another-secret-shape')).toBe(
-      'sk-another-secret-shape',
-    );
-    expect(service.protectText('ghost', KEY)).toBe(KEY);
+    expect(protect(`a ${KEY} b ${KEY}`)).toBe('a [REDACTED] b [REDACTED]');
+    expect(protect('sk-another-secret-shape')).toBe('sk-another-secret-shape');
+    expect(unknown(KEY)).toBe(KEY);
   });
 });
 
@@ -1574,12 +1572,15 @@ describe('DecisionsService rerank catalogue', () => {
 
     expect(bodies).toHaveLength(1);
     expect(judgement.status).toBe('answered');
-    expect(service.protectText('rr-fast', 'text')).toBe('text');
+    expect((await service.presentationProtector('rr-fast'))('text')).toBe(
+      'text',
+    );
   });
 
-  it('protects the rerank key through protectText', () => {
+  it('protects the rerank key through the presentation protector', async () => {
     const service = new DecisionsService(rerankConfig());
+    const protect = await service.presentationProtector('rr-fast');
 
-    expect(service.protectText('rr-fast', `a ${KEY}`)).toBe('a [REDACTED]');
+    expect(protect(`a ${KEY}`)).toBe('a [REDACTED]');
   });
 });

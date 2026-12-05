@@ -21,7 +21,10 @@ import {
 } from '@workspace/native-file-tools';
 import { codePointSafeCutIndex } from '@workspace/runtime-safety';
 
-import { type DecisionJudge } from '../../decisions/decisions.service';
+import {
+  type DecisionJudge,
+  type PresentationProtector,
+} from '../../decisions/decisions.service';
 import { rankCards, type RankCardsResult } from '../../ranking/rank-cards';
 import { GREP_RERANK_RUBRIC } from '../../ranking/rubrics';
 import {
@@ -85,6 +88,20 @@ export function grepRunCard(artifact: GrepArtifact, run: GrepFileRun): string {
 }
 
 /**
+ * The call's exact-key protector for the configured rerank model, obtained
+ * before any presented text is touched; absent without a model or a judge.
+ */
+export async function grepProtector(
+  context: ToolContext,
+): Promise<PresentationProtector | undefined> {
+  const model = context.grepBounds?.rerank?.model;
+
+  if (model === undefined) return undefined;
+
+  return context.decisions?.presentationProtector(model);
+}
+
+/**
  * Replace the decision credential in every passage's locator and content, and
  * rebuild the artifact blocks. Run boundaries stay those of the original
  * canonical identity, never re-derived from the replaced locators.
@@ -115,6 +132,7 @@ export async function rankGrepRuns(
   context: ToolContext,
   state: PageState,
   request: GrepRankRequest,
+  protector?: PresentationProtector,
 ): Promise<void> {
   const model = context.grepBounds?.rerank?.model;
   const judge = context.decisions;
@@ -128,6 +146,7 @@ export async function rankGrepRuns(
   const ranked = await rankSafely(context, judge, {
     model,
     request,
+    protector,
     cards: runs.map((run) => ({
       key: run.key,
       text: grepRunCard(artifact, run),
@@ -182,6 +201,7 @@ async function rankSafely(
   input: {
     readonly model: string;
     readonly request: GrepRankRequest;
+    readonly protector: PresentationProtector | undefined;
     readonly cards: ReadonlyArray<{
       readonly key: string;
       readonly text: string;
@@ -201,6 +221,7 @@ async function rankSafely(
       query: input.request.patterns.join(' | '),
       cards: input.cards,
       cardBound: GREP_RERANK_CARD_UNITS,
+      ...(input.protector !== undefined && { protector: input.protector }),
       rubric: GREP_RERANK_RUBRIC,
       ...(context.abortSignal !== undefined && {
         abortSignal: context.abortSignal,

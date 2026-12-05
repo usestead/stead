@@ -7440,7 +7440,10 @@ describe('RunExecutionService executeRun — stream completion', () => {
       undefined,
       {
         ...withDeclaredTool(),
-        decisions: { judgeCandidates, protectText: (_model, text) => text },
+        decisions: {
+          judgeCandidates,
+          presentationProtector: () => Promise.resolve((text) => text),
+        },
       },
     );
 

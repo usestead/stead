@@ -47,10 +47,12 @@ import {
   type PageState,
 } from './grep-page';
 import {
+  grepProtector,
   protectArtifact,
   rankGrepRuns,
   type GrepRankRequest,
 } from './grep-rerank';
+import type { PresentationProtector } from '../../decisions/decisions.service';
 import { type ToolContext, type ToolResult } from '../types';
 
 /**
@@ -72,8 +74,8 @@ export async function finishGrepCall(
 ): Promise<ToolResult> {
   const artifact = state.artifact;
   dropDanglingCut(artifact);
-  await context.decisions?.ready?.();
-  protectPresentation(state, context);
+  const protector = await grepProtector(context);
+  protectPresentation(state, protector);
   // UTF-16 units are at least a third of the UTF-8 bytes, so a larger
   // artifact cannot fit and needs no render.
 
@@ -86,7 +88,7 @@ export async function finishGrepCall(
     measureGrepRendering(pageResult(state)) <= GREP_LIMITS.pageCodeUnits
   )
     return pageResult(state);
-  await rankGrepRuns(context, state, request);
+  await rankGrepRuns(context, state, request, protector);
   const trailing = trailingUnits(state);
   const findings = grepArtifactFindings(artifact);
   const written = await storeGrepArtifact(state, context, findings);
@@ -108,12 +110,11 @@ export async function finishGrepCall(
  * and ignored directories, before any cut or measure. `ignored.seen` stays raw:
  * it only dedupes.
  */
-function protectPresentation(state: PageState, context: ToolContext): void {
-  const model = context.grepBounds?.rerank?.model;
-  const decisions = context.decisions;
-
-  if (model === undefined || decisions === undefined) return;
-  const protect = (text: string): string => decisions.protectText(model, text);
+function protectPresentation(
+  state: PageState,
+  protect: PresentationProtector | undefined,
+): void {
+  if (protect === undefined) return;
   protectArtifact(state.artifact, protect);
 
   if (state.unfinished !== undefined)
