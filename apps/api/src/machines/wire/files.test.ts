@@ -794,6 +794,40 @@ describe('wire file handlers', () => {
     expect(fake.clients.files.readLines).not.toHaveBeenCalled();
   });
 
+  it('reports a raw selector that starts past the end of a complete stream', async () => {
+    const fake = session();
+    const source = Buffer.from('one\ntwo\n');
+    mockByteStream(fake, BigInt(source.byteLength), source);
+
+    await expect(
+      readHandler(fake, {
+        envelope,
+        path,
+        options: { ...display, selector: 'raw:50-50' },
+      }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'invalid_selector',
+      message: 'invalid_selector',
+    });
+    expect(fake.clients.files.readLines).not.toHaveBeenCalled();
+  });
+
+  it('reports a raw read whose reserved budget leaves no room as an invalid selector', async () => {
+    const fake = session();
+    const source = Buffer.from('one\ntwo\n');
+    mockByteStream(fake, BigInt(source.byteLength), source);
+
+    await expect(
+      readHandler(fake, {
+        envelope,
+        path,
+        options: { ...display, selector: 'raw', reserveCodeUnits: 16_000 },
+      }),
+    ).resolves.toMatchObject({ status: 'error', type: 'invalid_selector' });
+    expect(fake.clients.files.readLines).not.toHaveBeenCalled();
+  });
+
   it('paginates a raw byte read at the next logical line', async () => {
     const fake = session();
 
@@ -836,6 +870,67 @@ describe('wire file handlers', () => {
     expect(result.content).toMatch(/x\r\nx\n$/u);
     expect(result.content).not.toContain('tail');
     expect(fake.clients.files.readLines).not.toHaveBeenCalled();
+  });
+
+  it('reports a line selector that starts past the end of the file', async () => {
+    await expect(
+      readHandler(session(), {
+        envelope,
+        path,
+        options: { ...display, selector: 'L50' },
+      }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'invalid_selector',
+      message: 'invalid_selector',
+    });
+  });
+
+  it('keeps the failure type of a text read whose reserved budget leaves no room', async () => {
+    await expect(
+      readHandler(session(), {
+        envelope,
+        path,
+        options: { ...display, reserveCodeUnits: 16_000 },
+      }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'invalid_path',
+      message: 'invalid_path',
+    });
+  });
+
+  it('refuses a window whose source line labels outgrow the result bound once rebased', async () => {
+    const fake = session();
+    vi.mocked(fake.clients.files.readLines).mockImplementation(
+      ({ startLine, limit }) =>
+        Promise.resolve(
+          create(ReadLinesResponseSchema, {
+            result: {
+              case: 'lines',
+              value: {
+                lines: Array.from({ length: limit ?? 0 }, () => 'x'),
+                startLine: startLine ?? 1,
+                lineCount: 900_000,
+                lineEnding: '\n',
+                truncated: false,
+              },
+            },
+          }),
+        ),
+    );
+
+    await expect(
+      readHandler(fake, {
+        envelope,
+        path,
+        options: { ...display, selector: 'L800000-' },
+      }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'representation_too_large',
+      message: 'The rendered read exceeds the 16 000-unit result bound.',
+    });
   });
 
   it('bounds a selected line read to the selector window', async () => {
@@ -971,6 +1066,71 @@ describe('wire file handlers', () => {
     );
     expect(fake.callOptionsSpy).toHaveBeenCalled();
   });
+  describe('edit preview bound', () => {
+    const wideLines = ['one', 'two', 'three', 'four', 'five'].map((word) =>
+      word.padEnd(1000, '.'),
+    );
+
+    const wideEdit = (reserveCodeUnits: number) => {
+      const fake = session();
+      vi.mocked(fake.clients.files.readLines).mockResolvedValue(
+        create(ReadLinesResponseSchema, {
+          result: {
+            case: 'lines',
+            value: {
+              lines: wideLines,
+              startLine: 1,
+              lineCount: wideLines.length,
+              lineEnding: '\n',
+              truncated: false,
+            },
+          },
+        }),
+      );
+
+      return editHandler(fake, {
+        envelope,
+        path,
+        options: { ...display, reserveCodeUnits },
+        oldText: 'second',
+        newText: 'x',
+      });
+    };
+
+    it('keeps the whole preview when it fits the bound', async () => {
+      await expect(wideEdit(0)).resolves.toMatchObject({
+        status: 'success',
+        truncated: false,
+        shownRange: { startLine: 1, endLine: 5 },
+        content: wideLines
+          .map((line, index) => `${index + 1}: ${line}\n`)
+          .join(''),
+      });
+    });
+
+    it('cuts the preview to the whole lines that fit the remaining budget', async () => {
+      await expect(wideEdit(12_000)).resolves.toMatchObject({
+        status: 'success',
+        truncated: true,
+        shownRange: { startLine: 1, endLine: 3 },
+        content: wideLines
+          .slice(0, 3)
+          .map((line, index) => `${index + 1}: ${line}\n`)
+          .join(''),
+      });
+    });
+
+    it('drops the preview and its range when not even one line fits', async () => {
+      await expect(wideEdit(15_500)).resolves.toMatchObject({
+        status: 'success',
+        truncated: true,
+        shownRange: null,
+        content: '',
+        replacements: 1,
+      });
+    });
+  });
+
   it('marks a lost write reply as an uncertain dispatched mutation', async () => {
     const fake = session();
     vi.mocked(fake.clients.files.writeFile).mockRejectedValue(
@@ -1031,6 +1191,96 @@ describe('wire file handlers', () => {
       params: { seq: 0, data: 'iVBORw0KGgo=' },
     });
   });
+  it.each([
+    ['image/jpeg', Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46)],
+    ['image/gif', Buffer.from('GIF87a\x01\x00\x01\x00\x00\x00')],
+    ['image/gif', Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00')],
+    ['image/webp', Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 ', 'latin1')],
+    ['application/pdf', Buffer.from('%PDF-1.7\n%\xe2\xe3')],
+  ])(
+    'sniffs %s from the first bytes and forwards them',
+    async (mediaType, bytes) => {
+      const fake = session();
+      mockByteStream(fake, BigInt(bytes.byteLength), bytes);
+      const onNotification = vi.fn();
+
+      await expect(
+        bytesHandler(fake, { envelope, path }, { onNotification }),
+      ).resolves.toEqual({ size: bytes.byteLength, mediaType });
+      expect(onNotification).toHaveBeenCalledExactlyOnceWith({
+        method: 'bytes',
+        params: { seq: 0, data: Buffer.from(bytes).toString('base64') },
+      });
+    },
+  );
+
+  it('holds back chunks until the signature is complete, then forwards them in order', async () => {
+    const fake = session();
+    const bytes = Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00');
+    mockByteStream(
+      fake,
+      BigInt(bytes.byteLength),
+      bytes.subarray(0, 4),
+      bytes.subarray(4),
+    );
+    const onNotification = vi.fn();
+
+    await expect(
+      bytesHandler(fake, { envelope, path }, { onNotification }),
+    ).resolves.toEqual({ size: bytes.byteLength, mediaType: 'image/gif' });
+    expect(onNotification).toHaveBeenCalledTimes(2);
+    expect(onNotification).toHaveBeenNthCalledWith(1, {
+      method: 'bytes',
+      params: { seq: 0, data: bytes.subarray(0, 4).toString('base64') },
+    });
+    expect(onNotification).toHaveBeenNthCalledWith(2, {
+      method: 'bytes',
+      params: { seq: 1, data: bytes.subarray(4).toString('base64') },
+    });
+  });
+
+  it.each([
+    [
+      'a PNG signature with a corrupted tail',
+      Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0b, 0, 0, 0, 0),
+    ],
+    [
+      'a JPEG marker with a wrong third byte',
+      Uint8Array.of(0xff, 0xd8, 0x00, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0),
+    ],
+    ['an unknown GIF version', Buffer.from('GIF88a\x01\x00\x01\x00\x00\x00')],
+    [
+      'a RIFF container that is not WebP',
+      Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt '),
+    ],
+    ['a PDF header without the dash', Buffer.from('%PDF1.7\n%\xe2\xe3\xe4')],
+  ])('refuses %s as an unsupported media type', async (_, bytes) => {
+    const fake = session();
+    mockByteStream(fake, BigInt(bytes.byteLength), bytes);
+    const onNotification = vi.fn();
+
+    await expect(
+      bytesHandler(fake, { envelope, path }, { onNotification }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'unsupported_media_type',
+      message: 'The file is not a supported image or PDF.',
+    });
+    expect(onNotification).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stream that ends before enough bytes arrive to recognise a signature', async () => {
+    const fake = session();
+    mockByteStream(fake, 4n, Buffer.from('%PDF'));
+
+    await expect(
+      bytesHandler(fake, { envelope, path }, { onNotification: vi.fn() }),
+    ).resolves.toMatchObject({
+      status: 'error',
+      type: 'unsupported_media_type',
+    });
+  });
+
   it('refuses a large non-media byte stream before transferring its body', async () => {
     const fake = session();
     const transferred: Array<number> = [];
