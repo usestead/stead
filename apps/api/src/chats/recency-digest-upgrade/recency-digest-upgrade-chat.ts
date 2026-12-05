@@ -1,7 +1,7 @@
 import type { AuthoredContextItemPart } from '../context-item';
 import type { Sql } from 'postgres';
 import { z } from 'zod';
-import { sanitizeAuthoredText } from '../../instance-config/authored-text';
+import { sanitizeAuthoredText } from '@workspace/runtime-safety';
 import {
   createRecencyDigestItem,
   type DigestAnnouncedEntry,

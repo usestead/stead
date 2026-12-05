@@ -120,8 +120,9 @@ Traps:
 - Compaction is per model. Reasoning values are provider-owned, ordered tokens;
   presence of `models[].reasoning` declares availability.
 - Prompt context is an explicit projection, never a user/database record.
-- Never patch shared `Handlebars.Utils`. Sanitize in
-  `instance-config/authored-text.ts` and keep the web mirror byte-identical.
+- Never patch shared `Handlebars.Utils`. Sanitize with
+  `sanitizeAuthoredText` from `@workspace/runtime-safety`, which the web
+  personalization preview shares.
 - `SafeString("")` is truthy; omit absent/trimmed-empty keys.
 
 A family of built-in capabilities is configured as a map keyed by name, as

@@ -1,8 +1,7 @@
 import path from 'node:path';
 
-import { sanitizeAuthoredText } from './authored-text';
 import { InstanceConfigError } from '@workspace/config-interpolation';
-import { isString } from '@workspace/runtime-safety';
+import { isString, sanitizeAuthoredText } from '@workspace/runtime-safety';
 import {
   isToolPromptId,
   resolvePackagedToolDescriptionPath,

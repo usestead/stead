@@ -21,10 +21,10 @@
  */
 
 import { compareCodePoints } from '../canonical-json';
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import {
   isRecord,
   isString,
+  sanitizeAuthoredText,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 

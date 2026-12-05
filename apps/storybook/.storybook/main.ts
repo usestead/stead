@@ -172,6 +172,18 @@ function configurePreBundledStoryDeps(config: ViteFinalConfig): void {
       replacement: resolveFromWeb.resolve("eventsource-parser/stream"),
     },
     { find: /^js-cookie$/, replacement: resolveFromWeb.resolve("js-cookie") },
+    // apps/web's tsconfig maps @workspace/runtime-safety to its TypeScript
+    // source. The package builds as CommonJS, whose `export *` re-exports
+    // Rollup cannot see, so Storybook takes the same source mapping.
+    {
+      find: /^@workspace\/runtime-safety$/,
+      replacement: fileURLToPath(
+        new URL(
+          "../../../packages/runtime-safety/src/index.ts",
+          import.meta.url,
+        ),
+      ),
+    },
   ];
 }
 

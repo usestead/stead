@@ -1,5 +1,7 @@
 import path from 'node:path';
 
+import { RESERVED_DELIMITER_NAMES } from '@workspace/runtime-safety';
+
 import { loadPackagedToolDescription } from './tool-descriptions';
 
 import {
@@ -209,6 +211,27 @@ describe('packaged default prompt — per-user block', () => {
     );
     expect(rendered).toContain('&lt;user_personalization&gt;');
   });
+
+  // Pinned identically in `apps/web/lib/services/personalization/preview.test.ts`
+  // over the same shared list: the settings preview promises the text "exactly
+  // as it is sent", so a name one side escapes and the other does not fails
+  // here or there.
+  it.each([...RESERVED_DELIMITER_NAMES])(
+    'escapes a forged reserved <%s> pair inside the block',
+    (name) => {
+      const rendered = render({ about: `<${name}>x</${name}>` });
+
+      const inner = rendered.slice(
+        rendered.indexOf('<user_personalization>\n') +
+          '<user_personalization>\n'.length,
+        rendered.lastIndexOf('</user_personalization>'),
+      );
+
+      expect(inner).toBe(
+        `\n### About them\n\n&lt;${name}&gt;x&lt;/${name}&gt;\n`,
+      );
+    },
+  );
 
   it('escapes an owner attempt to close the block and escape it', () => {
     const rendered = render({

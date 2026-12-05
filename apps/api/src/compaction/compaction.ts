@@ -22,9 +22,13 @@ import {
   type ModelMessage,
   type StoredMessage,
 } from '../chats/context-builder';
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import { loadPackagedTemplate } from '../prompts/template-engine';
-import { isNumber, isRecord, isString } from '@workspace/runtime-safety';
+import {
+  isNumber,
+  isRecord,
+  isString,
+  sanitizeAuthoredText,
+} from '@workspace/runtime-safety';
 import type { Message, ModelToolDeclaration } from '../db/schema';
 import { PDF_PAGE_TOKENS, type MediaSizing } from '../media/epoch-admission';
 import { projectSizedText } from '../models/step-composer';

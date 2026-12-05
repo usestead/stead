@@ -6,6 +6,8 @@ export * from "./protected-values";
 
 export * from "./reserved-delimiters";
 
+export * from "./authored-text";
+
 export * from "./model-visible";
 
 export * from "./result-truncation";
