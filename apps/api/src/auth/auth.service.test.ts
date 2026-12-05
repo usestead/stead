@@ -6,7 +6,12 @@ import {
   type AuthUserDirectory,
   toSessionResponse,
 } from './auth.service';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { SessionCaller } from './auth-context';
 import type { SessionMetadata } from './sessions/session-metadata';
 import { SessionTokenService } from './sessions/session-token.service';
@@ -79,6 +84,10 @@ function makeService(overrides?: {
   return { service, users, sessions, tokenService, passwordService };
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('AuthService', () => {
   const metadata: SessionMetadata = {
     userAgent: 'vitest-agent',
@@ -86,6 +95,7 @@ describe('AuthService', () => {
   };
 
   it('login stores only a SHA-256 token hash, never the raw opaque token', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-08-01T00:00:00Z'));
     const password = 'correct horse battery staple';
     const passwordHash = 'stored-bcrypt-hash';
     const passwordUser = { ...user, password: passwordHash };
@@ -123,6 +133,7 @@ describe('AuthService', () => {
     expect(sessions.createForPassword).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: user.id,
+        expires: new Date('2026-08-31T00:00:00Z'),
         tokenHash: tokenService.hashToken(result.token),
         userAgent: metadata.userAgent,
         ip: metadata.ip,
@@ -281,6 +292,10 @@ describe('AuthService', () => {
   });
 
   it('ignores blank tokens and keeps stale-session cleanup best-effort', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+
     const { service, sessions } = makeService({
       sessions: {
         deleteStaleByTokenHash: vi.fn().mockRejectedValue(new Error('offline')),
@@ -293,9 +308,16 @@ describe('AuthService', () => {
     sessions.findActiveAndTouch.mockResolvedValue({ ...session, userId: '  ' });
     await expect(service.validateToken('token')).resolves.toBeUndefined();
     expect(sessions.deleteStaleByTokenHash).toHaveBeenCalledOnce();
+    expect(warn.mock.calls).toEqual([
+      ['Stale-session delete failed (cleanup cron will catch it)'],
+    ]);
   });
 
   it('keeps an authenticated session valid when recording activity fails', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+
     const { service, sessions } = makeService({
       sessions: {
         findActiveAndTouch: vi.fn().mockResolvedValue(session),
@@ -310,6 +332,7 @@ describe('AuthService', () => {
       sessionId: session.id,
     });
     expect(sessions.recordActivity).toHaveBeenCalledWith(session, metadata);
+    expect(warn.mock.calls).toEqual([['Session activity sample failed']]);
   });
 
   it('returns the verified public user and rejects an absent user', async () => {
@@ -452,4 +475,112 @@ describe('AuthService', () => {
       current: false,
     });
   });
+});
+
+describe('AuthService.changePassword', () => {
+  const caller: SessionCaller = {
+    userId: user.id,
+    sessionId: session.id,
+    token: 'current-session-token',
+    transport: 'cookie',
+  };
+
+  const input = {
+    currentPassword: 'current password',
+    newPassword: 'é'.repeat(36),
+  };
+
+  function makePasswordChangeService() {
+    return makeService({
+      users: { getUserById: vi.fn().mockResolvedValue(user) },
+      passwordService: {
+        compare: vi.fn((password) =>
+          Promise.resolve(password === input.currentPassword),
+        ),
+        hash: vi.fn().mockResolvedValue('new-password-hash'),
+      },
+      sessions: { rotatePassword: vi.fn().mockResolvedValue(session) },
+    });
+  }
+
+  it('accepts 72 UTF-8 bytes and rotates the current session to a fresh token', async () => {
+    const { service, sessions, passwordService, tokenService } =
+      makePasswordChangeService();
+
+    const result = await service.changePassword(caller, input);
+
+    expect(result.session).toMatchObject({ id: session.id, current: true });
+    expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(passwordService.compare.mock.calls).toEqual([
+      [input.currentPassword, user.password],
+      [input.newPassword, user.password],
+    ]);
+    expect(passwordService.hash).toHaveBeenCalledExactlyOnceWith(
+      input.newPassword,
+    );
+    expect(sessions.rotatePassword).toHaveBeenCalledExactlyOnceWith(
+      {
+        userId: user.id,
+        sessionId: session.id,
+        tokenHash: tokenService.hashToken(caller.token),
+      },
+      {
+        verifiedHash: user.password,
+        passwordHash: 'new-password-hash',
+        tokenHash: tokenService.hashToken(result.token),
+      },
+    );
+  });
+
+  it('rejects bearer authentication before loading the account', async () => {
+    const { service, users, sessions } = makePasswordChangeService();
+
+    await expect(
+      service.changePassword({ ...caller, transport: 'bearer' }, input),
+    ).rejects.toThrow(
+      new UnauthorizedException('Cookie authentication is required'),
+    );
+    expect(users.getUserById).not.toHaveBeenCalled();
+    expect(sessions.rotatePassword).not.toHaveBeenCalled();
+  });
+
+  it('rejects accounts without a local password', async () => {
+    const { service, users, passwordService, sessions } =
+      makePasswordChangeService();
+
+    users.getUserById.mockResolvedValue({ ...user, password: null });
+
+    await expect(service.changePassword(caller, input)).rejects.toThrow(
+      new BadRequestException('Account has no local password'),
+    );
+    expect(passwordService.compare).not.toHaveBeenCalled();
+    expect(sessions.rotatePassword).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      passwordChange: { ...input, newPassword: input.newPassword + 'a' },
+      message: 'New password must be at most 72 UTF-8 bytes',
+    },
+    {
+      passwordChange: { ...input, currentPassword: 'incorrect password' },
+      message: 'Current password is incorrect',
+    },
+    {
+      passwordChange: { ...input, newPassword: input.currentPassword },
+      message: 'New password must differ from the current password',
+    },
+  ])(
+    'rejects invalid changes with "$message"',
+    async ({ passwordChange, message }) => {
+      const { service, passwordService, sessions } =
+        makePasswordChangeService();
+
+      await expect(
+        service.changePassword(caller, passwordChange),
+      ).rejects.toThrow(new BadRequestException(message));
+      expect(passwordService.hash).not.toHaveBeenCalled();
+      expect(sessions.rotatePassword).not.toHaveBeenCalled();
+    },
+  );
 });

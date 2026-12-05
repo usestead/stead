@@ -1,9 +1,13 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/postgres-js';
 
 import * as schema from '../../db/schema';
 import { type Session } from '../../db/schema';
 import { isString } from '@workspace/runtime-safety';
-import { SessionsRepository } from './sessions.repository';
+import {
+  type SessionRevocation,
+  SessionsRepository,
+} from './sessions.repository';
 
 type LoggedQuery = { sql: string; params: Array<unknown> };
 
@@ -311,5 +315,285 @@ describe('SessionsRepository.recordActivity', () => {
       new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(),
       cutoff.toISOString(),
     ]);
+  });
+});
+
+/** Run Drizzle's transaction and query builders against scripted driver results. */
+function makeAccountRepository(
+  ...results: Array<Array<Array<string | null>> | Error>
+) {
+  const queries: Array<LoggedQuery> = [];
+
+  const connection = {
+    unsafe: () => {
+      const result = results.shift();
+
+      if (result === undefined) {
+        throw new Error('Unexpected database query');
+      }
+
+      const rows =
+        result instanceof Error
+          ? Promise.reject(result)
+          : Promise.resolve(result);
+
+      return Object.assign(rows, { values: () => rows });
+    },
+  };
+
+  const client = {
+    options: { parsers: {}, serializers: {} },
+    async begin<T>(
+      operation: (tx: typeof connection) => Promise<T>,
+    ): Promise<T> {
+      return operation(connection);
+    },
+  };
+
+  const db = drizzle({
+    // SAFETY: Drizzle initializes the codecs on options and executes all of
+    // these queries through begin and the scoped connection's unsafe method.
+    // eslint-disable-next-line typescript/no-unsafe-type-assertion
+    client: client as never,
+    logger: {
+      logQuery(sql, params) {
+        queries.push({ sql, params });
+      },
+    },
+  });
+
+  return { repository: new SessionsRepository(db), queries };
+}
+
+const caller = {
+  userId: session.userId,
+  sessionId: session.id,
+  tokenHash: session.tokenHash,
+};
+
+const verifiedHash = 'verified-password-hash';
+
+const passwordChange = {
+  verifiedHash,
+  passwordHash: 'new-password-hash',
+  tokenHash: 'new-session-token-hash',
+};
+
+const newSession = {
+  userId: session.userId,
+  tokenHash: session.tokenHash,
+  expires: session.expires,
+  userAgent: session.userAgent,
+  ip: session.ip,
+};
+
+function sessionRow(tokenHash: string) {
+  return [
+    session.id,
+    tokenHash,
+    session.userId,
+    session.expires.toISOString(),
+    session.createdAt.toISOString(),
+    session.lastSeenAt.toISOString(),
+    null,
+    null,
+    null,
+    session.userAgent,
+    session.ip,
+  ];
+}
+
+const accountLock = {
+  sql: 'select "password" from "users" where "users"."id" = $1 for update',
+  params: [session.userId],
+};
+
+describe('SessionsRepository credential mutations', () => {
+  it('creates a session only after locking and verifying the account', async () => {
+    const { repository, queries } = makeAccountRepository(
+      [[verifiedHash]],
+      [sessionRow(session.tokenHash)],
+    );
+
+    await expect(
+      repository.createForPassword(newSession, verifiedHash),
+    ).resolves.toEqual(session);
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toEqual(accountLock);
+    expect(queries[1].sql).toMatch(/^insert into "sessions".* returning /);
+  });
+
+  it('rejects login if the locked password no longer matches', async () => {
+    const { repository, queries } = makeAccountRepository([
+      ['changed-password-hash'],
+    ]);
+
+    await expect(
+      repository.createForPassword(newSession, verifiedHash),
+    ).rejects.toThrow(new UnauthorizedException('Invalid credentials'));
+    expect(queries).toEqual([accountLock]);
+  });
+
+  it('rejects login if the account no longer exists', async () => {
+    const { repository, queries } = makeAccountRepository([]);
+
+    await expect(
+      repository.createForPassword(newSession, verifiedHash),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(queries).toEqual([accountLock]);
+  });
+
+  it("rotates the active session and deletes only the same account's other sessions", async () => {
+    const { repository, queries } = makeAccountRepository(
+      [[verifiedHash]],
+      [],
+      [sessionRow(passwordChange.tokenHash)],
+      [],
+    );
+
+    await expect(
+      repository.rotatePassword(caller, passwordChange),
+    ).resolves.toEqual({
+      ...session,
+      tokenHash: passwordChange.tokenHash,
+    });
+    expect(queries).toHaveLength(4);
+    expect(queries[0]).toEqual(accountLock);
+    expect(queries[1]).toEqual({
+      sql: 'update "users" set "password" = $1 where "users"."id" = $2',
+      params: [passwordChange.passwordHash, caller.userId],
+    });
+    expect(queries[2].sql).toContain(
+      'update "sessions" set "token_hash" = $1 where ' +
+        '(("sessions"."user_id" = $2) and ("sessions"."id" = $3) and ' +
+        '("sessions"."token_hash" = $4) and ("sessions"."expires" > $5) and ' +
+        '("sessions"."last_seen_at" > $6)) returning ',
+    );
+    expect(queries[2].params).toEqual([
+      passwordChange.tokenHash,
+      caller.userId,
+      caller.sessionId,
+      caller.tokenHash,
+      NOW.toISOString(),
+      '2026-08-26T12:00:00.000Z',
+    ]);
+    expect(queries[3]).toEqual({
+      sql: 'delete from "sessions" where (("sessions"."user_id" = $1) and ("sessions"."id" <> $2))',
+      params: [caller.userId, caller.sessionId],
+    });
+  });
+
+  it('rejects rotation before writing if the locked password changed', async () => {
+    const { repository, queries } = makeAccountRepository([
+      ['changed-password-hash'],
+    ]);
+
+    await expect(
+      repository.rotatePassword(caller, passwordChange),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(queries).toEqual([accountLock]);
+  });
+
+  it('rejects the transaction when no active session matches the rotation', async () => {
+    const { repository, queries } = makeAccountRepository(
+      [[verifiedHash]],
+      [],
+      [],
+    );
+
+    await expect(
+      repository.rotatePassword(caller, passwordChange),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(queries).toHaveLength(3);
+    expect(queries[2].sql).toMatch(/^update "sessions" /);
+  });
+
+  it('exposes only the SQLSTATE when an account transaction fails', async () => {
+    const driverError = Object.assign(new Error('private database detail'), {
+      code: '40001',
+    });
+
+    const { repository } = makeAccountRepository(driverError);
+
+    await expect(
+      repository.createForPassword(newSession, verifiedHash),
+    ).rejects.toMatchObject({
+      message: 'Account session transaction failed',
+      cause: '40001',
+    });
+  });
+});
+
+describe('SessionsRepository.revoke', () => {
+  const otherSessionId = 'c0dabaaf-c00a-4464-b312-7104f59855f9';
+
+  const targets = [
+    {
+      target: { kind: 'current' },
+      predicate: '(("sessions"."user_id" = $1) and ("sessions"."id" = $2))',
+      params: [caller.userId, caller.sessionId],
+    },
+    {
+      target: { kind: 'single', sessionId: otherSessionId },
+      predicate:
+        '(("sessions"."user_id" = $1) and ((("sessions"."id" = $2) and ("sessions"."id" <> $3))))',
+      params: [caller.userId, otherSessionId, caller.sessionId],
+    },
+    {
+      target: { kind: 'others' },
+      predicate: '(("sessions"."user_id" = $1) and ("sessions"."id" <> $2))',
+      params: [caller.userId, caller.sessionId],
+    },
+    {
+      target: { kind: 'all' },
+      predicate: '"sessions"."user_id" = $1',
+      params: [caller.userId],
+    },
+  ] satisfies Array<{
+    target: SessionRevocation;
+    predicate: string;
+    params: Array<string>;
+  }>;
+
+  it.each(targets)(
+    'counts owned rows deleted for $target.kind',
+    async ({ target, predicate, params }) => {
+      const revokedId =
+        target.kind === 'current' ? caller.sessionId : otherSessionId;
+
+      const { repository, queries } = makeAccountRepository(
+        [[verifiedHash]],
+        [[caller.sessionId]],
+        [[revokedId]],
+      );
+
+      await expect(repository.revoke(caller, target)).resolves.toBe(1);
+      expect(queries).toHaveLength(3);
+      expect(queries[0]).toEqual(accountLock);
+      expect(queries[1].sql).toMatch(
+        /^select "id" from "sessions" .* for update$/,
+      );
+      expect(queries[1].params.slice(0, 3)).toEqual([
+        caller.userId,
+        caller.sessionId,
+        caller.tokenHash,
+      ]);
+      expect(queries[2]).toEqual({
+        sql: 'delete from "sessions" where ' + predicate + ' returning "id"',
+        params,
+      });
+    },
+  );
+
+  it('rejects revocation before deleting when the caller fails the active-session check', async () => {
+    const { repository, queries } = makeAccountRepository([[verifiedHash]], []);
+
+    await expect(
+      repository.revoke(caller, { kind: 'all' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(queries).toHaveLength(2);
+    expect(queries[1].sql).toMatch(
+      /^select "id" from "sessions" .* for update$/,
+    );
   });
 });
