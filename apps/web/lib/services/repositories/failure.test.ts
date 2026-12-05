@@ -19,6 +19,21 @@ describe("repositoryFailureMessage", () => {
     );
   });
 
+  it("joins the sentences of a validation failure", () => {
+    const error = Object.assign(new Error("POST failed (400)"), {
+      status: 400,
+      info: {
+        statusCode: 400,
+        error: "Bad Request",
+        message: ["remoteUrl must be a string", "name should not be empty"],
+      },
+    });
+
+    expect(repositoryFailureMessage(error, "Couldn't save it.")).toBe(
+      "remoteUrl must be a string name should not be empty",
+    );
+  });
+
   it("falls back when the failure carries no typed envelope", () => {
     expect(
       repositoryFailureMessage(new TypeError("fetch failed"), "Try again."),

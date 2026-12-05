@@ -1,9 +1,4 @@
-import { z } from "zod";
-
-import { getApiErrorInfo } from "../../api/errors";
-
-/** The one field of the typed failure envelope this module reads. */
-const failureEnvelope = z.object({ message: z.string().trim().min(1) });
+import { readApiFailure } from "../../api/errors";
 
 /**
  * The server's own refusal sentence for a repository, checkout, or project-link
@@ -13,7 +8,5 @@ const failureEnvelope = z.object({ message: z.string().trim().min(1) });
  * changes." is the refusal a guarded Remove must show, not a generic one.
  */
 export function repositoryFailureMessage(error: unknown, fallback: string) {
-  const parsed = failureEnvelope.safeParse(getApiErrorInfo(error));
-
-  return parsed.success ? parsed.data.message : fallback;
+  return readApiFailure(error).message ?? fallback;
 }
