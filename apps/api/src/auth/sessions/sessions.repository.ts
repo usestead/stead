@@ -1,17 +1,35 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, lte, ne, or } from 'drizzle-orm';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { and, desc, eq, gt, isNull, lte, ne, or } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { type Session, sessions } from '../../db/schema';
+import { pgErrorCode } from '../../db/pg-error';
+import { type Session, sessions, users } from '../../db/schema';
+import {
+  SESSION_ACTIVITY_INTERVAL_MS,
+  SESSION_IDLE_TTL_MS,
+} from '../constants';
+import type { SessionMetadata } from '../session-metadata';
 
 export type SessionRecord = Session;
 
-export type CreateSessionInput = {
+type CreateSessionInput = {
   userId: string;
   tokenHash: string;
   expires: Date;
   userAgent?: string | null;
   ip?: string | null;
 };
+
+type SessionIdentity = Pick<Session, 'userId' | 'tokenHash'> & {
+  sessionId: string;
+};
+
+export type SessionRevocation =
+  | { kind: 'current' | 'others' | 'all' }
+  | { kind: 'single'; sessionId: string };
+
+type SessionTransaction = Parameters<
+  Parameters<PostgresJsDatabase['transaction']>[0]
+>[0];
 
 @Injectable()
 export class SessionsRepository {
@@ -20,19 +38,146 @@ export class SessionsRepository {
     private readonly db: PostgresJsDatabase,
   ) {}
 
-  async create(input: CreateSessionInput): Promise<SessionRecord> {
-    const [created] = await this.db
-      .insert(sessions)
-      .values({
-        userId: input.userId,
-        tokenHash: input.tokenHash,
-        expires: input.expires,
-        userAgent: input.userAgent ?? null,
-        ip: input.ip ?? null,
-      })
-      .returning();
+  createForPassword(
+    input: CreateSessionInput,
+    verifiedHash: string,
+  ): Promise<SessionRecord> {
+    return this.withAccountLock(input.userId, async (tx, password) => {
+      if (password !== verifiedHash) {
+        throw new UnauthorizedException('Invalid credentials');
+      }
 
-    return created;
+      const [created] = await tx.insert(sessions).values(input).returning();
+
+      return created;
+    });
+  }
+
+  rotatePassword(
+    caller: SessionIdentity,
+    change: { verifiedHash: string; passwordHash: string; tokenHash: string },
+  ): Promise<SessionRecord> {
+    return this.withAccountLock(caller.userId, async (tx, password) => {
+      if (password !== change.verifiedHash) {
+        throw new UnauthorizedException();
+      }
+
+      await tx
+        .update(users)
+        .set({ password: change.passwordHash })
+        .where(eq(users.id, caller.userId));
+
+      const rotated = await tx
+        .update(sessions)
+        .set({ tokenHash: change.tokenHash })
+        .where(activeCaller(caller))
+        .returning();
+
+      if (rotated.length !== 1) {
+        throw new UnauthorizedException();
+      }
+
+      await tx
+        .delete(sessions)
+        .where(
+          and(
+            eq(sessions.userId, caller.userId),
+            ne(sessions.id, caller.sessionId),
+          ),
+        );
+
+      return rotated[0];
+    });
+  }
+
+  revoke(caller: SessionIdentity, target: SessionRevocation): Promise<number> {
+    return this.withAccountLock(caller.userId, async (tx) => {
+      const [active] = await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(activeCaller(caller))
+        .for('update');
+
+      if (!active) {
+        throw new UnauthorizedException();
+      }
+
+      const deleted = await tx
+        .delete(sessions)
+        .where(
+          and(
+            eq(sessions.userId, caller.userId),
+            revocationFilter(caller, target),
+          ),
+        )
+        .returning({ id: sessions.id });
+
+      return deleted.length;
+    });
+  }
+
+  private async withAccountLock<T>(
+    userId: string,
+    operation: (tx: SessionTransaction, password: string | null) => Promise<T>,
+  ): Promise<T> {
+    let sqlState: string | undefined;
+
+    try {
+      return await this.db.transaction(async (tx) => {
+        // Acquire the account lock before any session lock in every credential mutation.
+        const [account] = await tx
+          .select({ password: users.password })
+          .from(users)
+          .where(eq(users.id, userId))
+          .for('update');
+
+        if (!account) {
+          throw new UnauthorizedException();
+        }
+
+        return operation(tx, account.password);
+      });
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        throw error;
+      }
+
+      sqlState = pgErrorCode(error);
+    }
+
+    // Drizzle errors and their causes can disclose authentication data.
+    throw new Error('Account session transaction failed', { cause: sqlState });
+  }
+
+  async recordActivity(
+    session: SessionRecord,
+    metadata: SessionMetadata,
+  ): Promise<void> {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - SESSION_ACTIVITY_INTERVAL_MS);
+
+    if (session.activityAt !== null && session.activityAt > cutoff) {
+      return;
+    }
+
+    await this.db
+      .update(sessions)
+      .set({
+        activityAt: now,
+        activityIp: metadata.ip ?? null,
+        activityUserAgent: metadata.userAgent ?? null,
+      })
+      .where(
+        and(
+          eq(sessions.tokenHash, session.tokenHash),
+          gt(sessions.expires, now),
+          gt(
+            sessions.lastSeenAt,
+            new Date(now.getTime() - SESSION_IDLE_TTL_MS),
+          ),
+          or(isNull(sessions.activityAt), lte(sessions.activityAt, cutoff)),
+        ),
+      );
   }
 
   /**
@@ -155,45 +300,6 @@ export class SessionsRepository {
     return rows[0];
   }
 
-  async deleteByIdForUser(userId: string, sessionId: string): Promise<number> {
-    const deleted = await this.db
-      .delete(sessions)
-      .where(and(eq(sessions.userId, userId), eq(sessions.id, sessionId)))
-      .returning({ id: sessions.id });
-
-    return deleted.length;
-  }
-
-  async deleteCurrentForUser(
-    userId: string,
-    sessionId: string,
-  ): Promise<number> {
-    return this.deleteByIdForUser(userId, sessionId);
-  }
-
-  async deleteOthersForUser(
-    userId: string,
-    currentSessionId: string,
-  ): Promise<number> {
-    const deleted = await this.db
-      .delete(sessions)
-      .where(
-        and(eq(sessions.userId, userId), ne(sessions.id, currentSessionId)),
-      )
-      .returning({ id: sessions.id });
-
-    return deleted.length;
-  }
-
-  async deleteAllForUser(userId: string): Promise<number> {
-    const deleted = await this.db
-      .delete(sessions)
-      .where(eq(sessions.userId, userId))
-      .returning({ id: sessions.id });
-
-    return deleted.length;
-  }
-
   /**
    * Periodic housekeeping (#68): purge sessions that are expired or idle.
    * Cross-user by design — the sessions table carries no RLS (it is consulted
@@ -213,5 +319,33 @@ export class SessionsRepository {
       .returning({ id: sessions.id });
 
     return deleted.length;
+  }
+}
+
+function activeCaller(caller: SessionIdentity) {
+  const now = Date.now();
+
+  return and(
+    eq(sessions.userId, caller.userId),
+    eq(sessions.id, caller.sessionId),
+    eq(sessions.tokenHash, caller.tokenHash),
+    gt(sessions.expires, new Date(now)),
+    gt(sessions.lastSeenAt, new Date(now - SESSION_IDLE_TTL_MS)),
+  );
+}
+
+function revocationFilter(caller: SessionIdentity, target: SessionRevocation) {
+  switch (target.kind) {
+    case 'current':
+      return eq(sessions.id, caller.sessionId);
+    case 'single':
+      return and(
+        eq(sessions.id, target.sessionId),
+        ne(sessions.id, caller.sessionId),
+      );
+    case 'others':
+      return ne(sessions.id, caller.sessionId);
+    case 'all':
+      return undefined;
   }
 }

@@ -18,6 +18,15 @@ export class SessionResponse {
   @ApiProperty({ format: 'date-time' })
   lastSeenAt!: Date;
 
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  activityAt!: Date | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  activityIp!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  activityUserAgent!: string | null;
+
   @ApiProperty({ format: 'date-time' })
   expires!: Date;
 

@@ -11,6 +11,7 @@ import { AuthContext, type AuthenticatedRequest } from './auth-context';
 import { AuthService } from './auth.service';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { getRequestToken } from './request-token';
+import { getSessionMetadata } from './session-metadata';
 
 export type SessionAuthService = Pick<AuthService, 'validateToken'>;
 
@@ -44,7 +45,10 @@ export class SessionAuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    const session = await this.authService.validateToken(token);
+    const session = await this.authService.validateToken(
+      token,
+      getSessionMetadata(request),
+    );
 
     if (!session?.userId) {
       throw new UnauthorizedException();

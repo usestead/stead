@@ -5,6 +5,7 @@ export const SESSION_IDLE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // last_seen_at write debounce (#68): a session touched within this window is
 // validated read-only — keeps the per-request UPDATE off the hot path.
 export const SESSION_TOUCH_DEBOUNCE_MS = 60 * 1000;
+export const SESSION_ACTIVITY_INTERVAL_MS = 60_000;
 
 // Cookies must be Secure in production (#68), but a Secure cookie is dropped by
 // the browser over local HTTP — silently breaking the cookie auth path in dev. Fail
@@ -12,7 +13,7 @@ export const SESSION_TOUCH_DEBOUNCE_MS = 60 * 1000;
 // eslint-disable-next-line anti-slop/forbid-process-env-outside-env-ts -- NODE_ENV selects a runtime mode, not a configurable setting; it must be readable before any configuration file is located.
 export const SESSION_COOKIE_SECURE = process.env.NODE_ENV !== 'development';
 
-// Login/register throttle ceiling per client IP per minute (#68). Decorators
+// Password verification and registration throttle ceiling per client IP per minute (#68). Decorators
 // evaluate at import time, so this reads the environment once at boot — which
 // is also why it is a plain env var, not ConfigService. The e2e harness raises
 // it (many parallel browser workers log in from one IP); production keeps the

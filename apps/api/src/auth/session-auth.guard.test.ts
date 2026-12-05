@@ -32,6 +32,7 @@ describe('SessionAuthGuard', () => {
     );
 
     const request = {
+      socket: { remoteAddress: '127.0.0.1' },
       headers: {
         authorization: 'Bearer bearer-token',
         cookie: 'stead_session=cookie-token',
@@ -44,6 +45,7 @@ describe('SessionAuthGuard', () => {
 
     expect(authService.validateToken.mock.calls).toContainEqual([
       'bearer-token',
+      { ip: '127.0.0.1', userAgent: undefined },
     ]);
     expect(request).toHaveProperty('authContext', {
       userId: 'user-1',
@@ -59,13 +61,17 @@ describe('SessionAuthGuard', () => {
     );
 
     const request = {
+      socket: { remoteAddress: '127.0.0.1' },
       headers: { authorization: 'bearer    spaced-token' },
     };
 
     await expect(
       guard.canActivate(new ExecutionContextHost([request])),
     ).resolves.toBe(true);
-    expect(authService.validateToken).toHaveBeenCalledWith('spaced-token');
+    expect(authService.validateToken).toHaveBeenCalledWith('spaced-token', {
+      ip: '127.0.0.1',
+      userAgent: undefined,
+    });
   });
 
   it('falls back to the HttpOnly cookie when no bearer token is present', async () => {
@@ -74,6 +80,7 @@ describe('SessionAuthGuard', () => {
     );
 
     const request = {
+      socket: { remoteAddress: '127.0.0.1' },
       headers: {
         cookie: 'theme=dark; stead_session=cookie-token',
       },
@@ -83,7 +90,10 @@ describe('SessionAuthGuard', () => {
       guard.canActivate(new ExecutionContextHost([request])),
     ).resolves.toBe(true);
 
-    expect(authService.validateToken).toHaveBeenCalledWith('cookie-token');
+    expect(authService.validateToken).toHaveBeenCalledWith('cookie-token', {
+      ip: '127.0.0.1',
+      userAgent: undefined,
+    });
   });
 
   it('fails closed when the token is missing', async () => {
@@ -121,7 +131,10 @@ describe('SessionAuthGuard', () => {
     await expect(
       guard.canActivate(
         new ExecutionContextHost([
-          { headers: { authorization: 'Bearer revoked-token' } },
+          {
+            headers: { authorization: 'Bearer revoked-token' },
+            socket: { remoteAddress: '127.0.0.1' },
+          },
         ]),
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);

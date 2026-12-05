@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -10,7 +11,7 @@ import {
   SESSION_TOUCH_DEBOUNCE_MS,
   SESSION_TTL_MS,
 } from './constants';
-import { LoginDto, RegisterDto } from './dto/auth.dto';
+import type { ChangePasswordDto, LoginDto, RegisterDto } from './dto/auth.dto';
 import {
   AuthTokenResponse,
   SessionResponse,
@@ -20,6 +21,7 @@ import {
 import { SessionTokenService } from './sessions/session-token.service';
 import {
   type SessionRecord,
+  type SessionRevocation,
   SessionsRepository,
 } from './sessions/sessions.repository';
 import { PasswordService } from './passwords/password.service';
@@ -28,10 +30,8 @@ import { PublicUserResponse } from '../users/public-user.response';
 import { toPublicUser, UsersService } from '../users/users.service';
 import { pgErrorCode } from '../db/pg-error';
 
-export type SessionMetadata = {
-  userAgent?: string;
-  ip?: string;
-};
+import type { SessionCaller } from './auth-context';
+import type { SessionMetadata } from './session-metadata';
 
 export type ValidatedSession = {
   userId: string;
@@ -45,13 +45,12 @@ export type AuthUserDirectory = Pick<
 
 export type AuthSessionStore = Pick<
   SessionsRepository,
-  | 'create'
   | 'findActiveAndTouch'
   | 'deleteStaleByTokenHash'
-  | 'deleteByIdForUser'
-  | 'deleteCurrentForUser'
-  | 'deleteOthersForUser'
-  | 'deleteAllForUser'
+  | 'createForPassword'
+  | 'rotatePassword'
+  | 'revoke'
+  | 'recordActivity'
   | 'listForUser'
   | 'findByIdForUser'
 >;
@@ -103,7 +102,7 @@ export class AuthService {
       throw error;
     }
 
-    return this.issueSession(user, metadata);
+    return this.issueSession(user, metadata, passwordHash);
   }
 
   async login(
@@ -126,10 +125,64 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    return this.issueSession(user, metadata);
+    return this.issueSession(user, metadata, user.password);
   }
 
-  async validateToken(token: string): Promise<ValidatedSession | undefined> {
+  async changePassword(
+    caller: SessionCaller,
+    input: ChangePasswordDto,
+  ): Promise<{ token: string; session: SessionResponse }> {
+    if (caller.transport !== 'cookie') {
+      throw new UnauthorizedException('Cookie authentication is required');
+    }
+
+    const user = await this.usersService.getUserById(caller.userId);
+
+    if (!user?.password) {
+      throw new BadRequestException('Account has no local password');
+    }
+
+    await this.verifyPasswordChange(input, user.password);
+    const passwordHash = await this.passwordService.hash(input.newPassword);
+    const token = this.sessionTokenService.generateToken();
+
+    const rotated = await this.sessionsRepository.rotatePassword(
+      this.sessionIdentity(caller),
+      {
+        verifiedHash: user.password,
+        passwordHash,
+        tokenHash: this.sessionTokenService.hashToken(token),
+      },
+    );
+
+    return { token, session: toSessionResponse(rotated, caller.sessionId) };
+  }
+
+  private async verifyPasswordChange(
+    { currentPassword, newPassword }: ChangePasswordDto,
+    passwordHash: string,
+  ): Promise<void> {
+    if (Buffer.byteLength(newPassword, 'utf8') > 72) {
+      throw new BadRequestException(
+        'New password must be at most 72 UTF-8 bytes',
+      );
+    }
+
+    if (!(await this.passwordService.compare(currentPassword, passwordHash))) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+
+    if (await this.passwordService.compare(newPassword, passwordHash)) {
+      throw new BadRequestException(
+        'New password must differ from the current password',
+      );
+    }
+  }
+
+  async validateToken(
+    token: string,
+    metadata?: SessionMetadata,
+  ): Promise<ValidatedSession | undefined> {
     if (!token.trim()) {
       return undefined;
     }
@@ -156,13 +209,17 @@ export class AuthService {
           tokenHash,
           SESSION_IDLE_TTL_MS,
         );
-      } catch (error) {
+      } catch {
         this.logger.warn(
-          `Stale-session delete failed (cleanup cron will catch it): ${error instanceof Error ? error.message : String(error)}`,
+          'Stale-session delete failed (cleanup cron will catch it)',
         );
       }
 
       return undefined;
+    }
+
+    if (metadata) {
+      await this.sessionsRepository.recordActivity(session, metadata);
     }
 
     return { userId: session.userId, sessionId: session.id };
@@ -211,47 +268,30 @@ export class AuthService {
     return toSessionResponse(current, currentSessionId);
   }
 
-  async revokeCurrentSession(
-    userId: string,
-    currentSessionId: string,
-  ): Promise<number> {
-    return this.sessionsRepository.deleteCurrentForUser(
-      userId,
-      currentSessionId,
-    );
-  }
-
-  async revokeSession(
-    userId: string,
-    sessionId: string,
+  async revokeSessions(
+    caller: SessionCaller,
+    target: SessionRevocation,
   ): Promise<SessionRevocationResponse> {
     return {
-      revokedCount: await this.sessionsRepository.deleteByIdForUser(
-        userId,
-        sessionId,
+      revokedCount: await this.sessionsRepository.revoke(
+        this.sessionIdentity(caller),
+        target,
       ),
     };
   }
 
-  async revokeSessions(
-    userId: string,
-    currentSessionId: string,
-    scope: 'others' | 'all' = 'others',
-  ): Promise<SessionRevocationResponse> {
-    const revokedCount =
-      scope === 'all'
-        ? await this.sessionsRepository.deleteAllForUser(userId)
-        : await this.sessionsRepository.deleteOthersForUser(
-            userId,
-            currentSessionId,
-          );
-
-    return { revokedCount };
+  private sessionIdentity({ userId, sessionId, token }: SessionCaller) {
+    return {
+      userId,
+      sessionId,
+      tokenHash: this.sessionTokenService.hashToken(token),
+    };
   }
 
   private async issueSession(
     user: User,
     metadata: SessionMetadata,
+    verifiedHash: string,
   ): Promise<AuthTokenResponse> {
     if (!user.id.trim()) {
       throw new UnauthorizedException('Tenant identity is required');
@@ -259,13 +299,17 @@ export class AuthService {
 
     const token = this.sessionTokenService.generateToken();
 
-    const session = await this.sessionsRepository.create({
+    const input = {
       userId: user.id,
       tokenHash: this.sessionTokenService.hashToken(token),
       expires: new Date(Date.now() + SESSION_TTL_MS),
-      userAgent: metadata.userAgent,
-      ip: metadata.ip,
-    });
+      ...metadata,
+    };
+
+    const session = await this.sessionsRepository.createForPassword(
+      input,
+      verifiedHash,
+    );
 
     return {
       token,
@@ -285,6 +329,9 @@ export function toSessionResponse(
     ip: session.ip,
     createdAt: session.createdAt,
     lastSeenAt: session.lastSeenAt,
+    activityAt: session.activityAt,
+    activityIp: session.activityIp,
+    activityUserAgent: session.activityUserAgent,
     expires: session.expires,
     current: session.id === currentSessionId,
   };

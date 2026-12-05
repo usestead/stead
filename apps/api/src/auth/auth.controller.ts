@@ -27,14 +27,25 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import type { CookieOptions } from 'express';
-import { CurrentSession, CurrentUser } from './auth-context';
-import { AuthService, type SessionMetadata } from './auth.service';
+import {
+  type SessionRequest,
+  CurrentSession,
+  CurrentUser,
+  getSessionCaller,
+} from './auth-context';
+import { AuthService } from './auth.service';
+import { getSessionMetadata } from './session-metadata';
 import {
   AUTH_RATE_LIMIT_PER_MINUTE,
   SESSION_COOKIE_NAME,
   SESSION_COOKIE_SECURE,
 } from './constants';
-import { LoginDto, RegisterDto, RevokeSessionsQueryDto } from './dto/auth.dto';
+import {
+  ChangePasswordDto,
+  LoginDto,
+  RegisterDto,
+  RevokeSessionsQueryDto,
+} from './dto/auth.dto';
 import {
   AuthTokenResponse,
   SessionResponse,
@@ -56,6 +67,9 @@ export class AuthController {
   @ApiOperation({ operationId: 'registerUser' })
   @ApiCreatedResponse({ type: AuthTokenResponse })
   @ApiConflictResponse({ description: 'Email already registered' })
+  @ApiUnauthorizedResponse({
+    description: 'Password changed before session issuance',
+  })
   @ApiTooManyRequestsResponse({ description: 'Rate limit exceeded' })
   async register(
     @Body() input: RegisterDto,
@@ -113,6 +127,41 @@ export class AuthController {
     return result;
   }
 
+  @Throttle({ default: { ttl: 60_000, limit: AUTH_RATE_LIMIT_PER_MINUTE } })
+  @Post('password')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'changePassword' })
+  @ApiCookieAuth('cookie')
+  @ApiOkResponse({ type: SessionResponse })
+  @ApiBadRequestResponse({
+    description: 'Password verification or policy failed',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, stale, or non-cookie session',
+  })
+  @ApiTooManyRequestsResponse({ description: 'Rate limit exceeded' })
+  async changePassword(
+    @Body() input: ChangePasswordDto,
+    @Req() request: SessionRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<SessionResponse> {
+    const cookieOptions = getSessionCookieOptions();
+
+    const result = await this.authService.changePassword(
+      getSessionCaller(request),
+      input,
+    );
+
+    setSessionCookie(
+      response,
+      result.token,
+      result.session.expires,
+      cookieOptions,
+    );
+
+    return result.session;
+  }
+
   @Get('me')
   @ApiOperation({ operationId: 'getCurrentUser' })
   @ApiBearerAuth('bearer')
@@ -156,22 +205,21 @@ export class AuthController {
   @ApiOkResponse({ type: SessionRevocationResponse })
   @ApiUnauthorizedResponse()
   async logout(
-    @CurrentUser() userId: string,
-    @CurrentSession() sessionId: string,
+    @Req() request: SessionRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<SessionRevocationResponse> {
     // Resolve (and validate) cookie config before revoking, so a prod misconfig
     // can't revoke the session and then 500 leaving the stale cookie in the browser.
     const cookieOptions = getSessionCookieOptions();
 
-    const revokedCount = await this.authService.revokeCurrentSession(
-      userId,
-      sessionId,
+    const result = await this.authService.revokeSessions(
+      getSessionCaller(request),
+      { kind: 'current' },
     );
 
     clearSessionCookie(response, cookieOptions);
 
-    return { revokedCount };
+    return result;
   }
 
   @Delete('sessions/:id')
@@ -183,10 +231,13 @@ export class AuthController {
   @ApiBadRequestResponse({ description: 'Malformed session id (not a UUID)' })
   @ApiUnauthorizedResponse()
   async revokeSession(
-    @CurrentUser() userId: string,
+    @Req() request: SessionRequest,
     @Param('id', ParseUUIDPipe) sessionId: string,
   ): Promise<SessionRevocationResponse> {
-    return this.authService.revokeSession(userId, sessionId);
+    return this.authService.revokeSessions(getSessionCaller(request), {
+      kind: 'single',
+      sessionId,
+    });
   }
 
   @Delete('sessions')
@@ -196,8 +247,7 @@ export class AuthController {
   @ApiOkResponse({ type: SessionRevocationResponse })
   @ApiUnauthorizedResponse()
   async revokeSessions(
-    @CurrentUser() userId: string,
-    @CurrentSession() sessionId: string,
+    @Req() request: SessionRequest,
     @Query() query: RevokeSessionsQueryDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<SessionRevocationResponse> {
@@ -206,9 +256,8 @@ export class AuthController {
       query.scope === 'all' ? getSessionCookieOptions() : undefined;
 
     const result = await this.authService.revokeSessions(
-      userId,
-      sessionId,
-      query.scope ?? 'others',
+      getSessionCaller(request),
+      { kind: query.scope ?? 'others' },
     );
 
     if (query.scope === 'all') {
@@ -217,13 +266,6 @@ export class AuthController {
 
     return result;
   }
-}
-
-function getSessionMetadata(request: Request): SessionMetadata {
-  return {
-    userAgent: request.get('user-agent'),
-    ip: request.ip ?? request.socket.remoteAddress,
-  };
 }
 
 export function setSessionCookie(

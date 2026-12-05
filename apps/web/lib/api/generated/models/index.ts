@@ -20,6 +20,7 @@ export * from "./changeChatJobDto";
 export * from "./changeChatJobDtoState";
 export * from "./changeMembershipRoleDto";
 export * from "./changeMembershipRoleDtoRole";
+export * from "./changePasswordDto";
 export * from "./chatCreationAttemptResponse";
 export * from "./chatCreationDecisionResponse";
 export * from "./chatCreationDecisionResponseDecision";

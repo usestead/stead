@@ -14,6 +14,12 @@ export interface SessionResponse {
   ip: string | null;
   createdAt: string;
   lastSeenAt: string;
+  /** @nullable */
+  activityAt: string | null;
+  /** @nullable */
+  activityIp: string | null;
+  /** @nullable */
+  activityUserAgent: string | null;
   expires: string;
   current: boolean;
 }

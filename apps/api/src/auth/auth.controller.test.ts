@@ -10,6 +10,7 @@ import {
   type AuthSessionStore,
   type AuthUserDirectory,
 } from './auth.service';
+import { AuthContext, type SessionRequest } from './auth-context';
 import { SESSION_COOKIE_NAME } from './constants';
 import { SessionTokenService } from './sessions/session-token.service';
 
@@ -105,13 +106,12 @@ describe('AuthController forwarding', () => {
     };
 
     const sessions: AuthSessionStore = {
-      create: vi.fn(),
       findActiveAndTouch: vi.fn(),
       deleteStaleByTokenHash: vi.fn(),
-      deleteByIdForUser: vi.fn(),
-      deleteCurrentForUser: vi.fn(),
-      deleteOthersForUser: vi.fn(),
-      deleteAllForUser: vi.fn(),
+      createForPassword: vi.fn(),
+      rotatePassword: vi.fn(),
+      revoke: vi.fn(),
+      recordActivity: vi.fn(),
       listForUser: vi.fn(),
       findByIdForUser: vi.fn(),
     };
@@ -152,6 +152,9 @@ describe('AuthController forwarding', () => {
       ip: '127.0.0.1',
       createdAt: new Date('2026-08-01T00:00:00.000Z'),
       lastSeenAt: new Date('2026-08-01T00:00:00.000Z'),
+      activityAt: null,
+      activityIp: null,
+      activityUserAgent: null,
       expires: new Date('2026-09-01T00:00:00.000Z'),
       current: true,
     };
@@ -180,27 +183,41 @@ describe('AuthController forwarding', () => {
     expect(getCurrentSession).toHaveBeenCalledWith('user-1', 'session-1');
   });
 
+  const sessionRequest: SessionRequest = {
+    authContext: new AuthContext('user-1', 'session-1'),
+    headers: { cookie: 'stead_session=raw-token' },
+  };
+
+  const caller = {
+    userId: 'user-1',
+    sessionId: 'session-1',
+    token: 'raw-token',
+    transport: 'cookie',
+  };
+
   it('forwards single-session revoke and clears the cookie for logout', async () => {
     const { controller, authService } = makeController();
     const clearCookie = vi.fn();
     const response = responseWithClearCookie(clearCookie);
 
-    const revokeSession = vi
-      .spyOn(authService, 'revokeSession')
+    const revokeSessions = vi
+      .spyOn(authService, 'revokeSessions')
       .mockResolvedValue({ revokedCount: 1 });
 
-    const revokeCurrentSession = vi
-      .spyOn(authService, 'revokeCurrentSession')
-      .mockResolvedValue(1);
-
     await expect(
-      controller.revokeSession('user-1', 'session-2'),
+      controller.revokeSession(sessionRequest, 'session-2'),
     ).resolves.toEqual({ revokedCount: 1 });
-    await expect(
-      controller.logout('user-1', 'session-1', response),
-    ).resolves.toEqual({ revokedCount: 1 });
-    expect(revokeSession).toHaveBeenCalledWith('user-1', 'session-2');
-    expect(revokeCurrentSession).toHaveBeenCalledWith('user-1', 'session-1');
+    expect(clearCookie).not.toHaveBeenCalled();
+    await expect(controller.logout(sessionRequest, response)).resolves.toEqual({
+      revokedCount: 1,
+    });
+    expect(revokeSessions).toHaveBeenNthCalledWith(1, caller, {
+      kind: 'single',
+      sessionId: 'session-2',
+    });
+    expect(revokeSessions).toHaveBeenNthCalledWith(2, caller, {
+      kind: 'current',
+    });
     expect(clearCookie).toHaveBeenCalledWith(
       SESSION_COOKIE_NAME,
       expect.objectContaining({ httpOnly: true }),
@@ -217,28 +234,14 @@ describe('AuthController forwarding', () => {
       .mockResolvedValue({ revokedCount: 2 });
 
     await expect(
-      controller.revokeSessions('user-1', 'session-1', {}, response),
+      controller.revokeSessions(sessionRequest, {}, response),
     ).resolves.toEqual({ revokedCount: 2 });
-    expect(revokeSessions).toHaveBeenCalledWith(
-      'user-1',
-      'session-1',
-      'others',
-    );
+    expect(revokeSessions).toHaveBeenCalledWith(caller, { kind: 'others' });
     expect(clearCookie).not.toHaveBeenCalled();
-
     await expect(
-      controller.revokeSessions(
-        'user-1',
-        'session-1',
-        { scope: 'all' },
-        response,
-      ),
+      controller.revokeSessions(sessionRequest, { scope: 'all' }, response),
     ).resolves.toEqual({ revokedCount: 2 });
-    expect(revokeSessions).toHaveBeenLastCalledWith(
-      'user-1',
-      'session-1',
-      'all',
-    );
+    expect(revokeSessions).toHaveBeenLastCalledWith(caller, { kind: 'all' });
     expect(clearCookie).toHaveBeenCalledOnce();
   });
 });

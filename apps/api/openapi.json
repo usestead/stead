@@ -45,6 +45,9 @@
           "400": {
             "description": "The request failed validation."
           },
+          "401": {
+            "description": "Password changed before session issuance"
+          },
           "409": {
             "description": "Email already registered"
           },
@@ -97,6 +100,53 @@
             "description": "Rate limit exceeded"
           }
         },
+        "summary": "",
+        "tags": ["auth"]
+      }
+    },
+    "/auth/v1/password": {
+      "post": {
+        "operationId": "changePassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Password verification or policy failed"
+          },
+          "401": {
+            "description": "Missing, stale, or non-cookie session"
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
         "summary": "",
         "tags": ["auth"]
       }
@@ -5231,6 +5281,19 @@
             "format": "date-time",
             "type": "string"
           },
+          "activityAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "activityIp": {
+            "type": "string",
+            "nullable": true
+          },
+          "activityUserAgent": {
+            "type": "string",
+            "nullable": true
+          },
           "expires": {
             "format": "date-time",
             "type": "string"
@@ -5245,6 +5308,9 @@
           "ip",
           "createdAt",
           "lastSeenAt",
+          "activityAt",
+          "activityIp",
+          "activityUserAgent",
           "expires",
           "current"
         ]
@@ -5279,6 +5345,26 @@
           }
         },
         "required": ["email", "password"],
+        "additionalProperties": false
+      },
+      "ChangePasswordDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "writeOnly": true
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 72,
+            "writeOnly": true,
+            "description": "At most 72 UTF-8 bytes."
+          }
+        },
+        "required": ["currentPassword", "newPassword"],
         "additionalProperties": false
       },
       "SessionsResponse": {

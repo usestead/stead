@@ -4,10 +4,11 @@ import {
   type AuthPasswordHasher,
   type AuthSessionStore,
   type AuthUserDirectory,
-  type SessionMetadata,
   toSessionResponse,
 } from './auth.service';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import type { SessionCaller } from './auth-context';
+import type { SessionMetadata } from './session-metadata';
 import { SessionTokenService } from './sessions/session-token.service';
 import type { Session, User } from '../db/schema';
 
@@ -31,6 +32,9 @@ const session: Session = {
   lastSeenAt: new Date('2026-08-15T00:00:00.000Z'),
   userAgent: 'vitest-agent',
   ip: '127.0.0.1',
+  activityAt: null,
+  activityIp: null,
+  activityUserAgent: null,
 };
 
 function makeService(overrides?: {
@@ -46,13 +50,12 @@ function makeService(overrides?: {
   };
 
   const sessions: Mocked<AuthSessionStore> = {
-    create: vi.fn(),
     findActiveAndTouch: vi.fn(),
     deleteStaleByTokenHash: vi.fn(),
-    deleteByIdForUser: vi.fn(),
-    deleteCurrentForUser: vi.fn(),
-    deleteOthersForUser: vi.fn(),
-    deleteAllForUser: vi.fn(),
+    createForPassword: vi.fn(),
+    rotatePassword: vi.fn(),
+    revoke: vi.fn(),
+    recordActivity: vi.fn(),
     listForUser: vi.fn(),
     findByIdForUser: vi.fn(),
     ...overrides?.sessions,
@@ -93,9 +96,9 @@ describe('AuthService', () => {
         passwordService: { compare: vi.fn().mockResolvedValue(true) },
       });
 
-    sessions.create.mockImplementation((input) =>
+    sessions.createForPassword.mockImplementation((input) =>
       Promise.resolve({
-        id: 'session-1',
+        ...session,
         userId: input.userId,
         tokenHash: input.tokenHash,
         expires: input.expires,
@@ -117,15 +120,16 @@ describe('AuthService', () => {
       passwordHash,
     );
     expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(sessions.create).toHaveBeenCalledWith(
+    expect(sessions.createForPassword).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: user.id,
         tokenHash: tokenService.hashToken(result.token),
         userAgent: metadata.userAgent,
         ip: metadata.ip,
       }),
+      passwordHash,
     );
-    expect(JSON.stringify(sessions.create.mock.calls)).not.toContain(
+    expect(JSON.stringify(sessions.createForPassword.mock.calls)).not.toContain(
       result.token,
     );
   });
@@ -139,7 +143,7 @@ describe('AuthService', () => {
         createUser: vi.fn().mockResolvedValue(created),
       },
       passwordService: { hash: vi.fn().mockResolvedValue('hashed-password') },
-      sessions: { create: vi.fn().mockResolvedValue(session) },
+      sessions: { createForPassword: vi.fn().mockResolvedValue(session) },
     });
 
     const result = await service.register(
@@ -155,8 +159,9 @@ describe('AuthService', () => {
       password: 'hashed-password',
     });
     expect(result.user).toMatchObject({ id: user.id, email: user.email });
-    expect(sessions.create).toHaveBeenCalledWith(
+    expect(sessions.createForPassword).toHaveBeenCalledWith(
       expect.objectContaining({ userId: user.id }),
+      'hashed-password',
     );
   });
 
@@ -355,33 +360,34 @@ describe('AuthService', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('revokes one session or all/other sessions according to scope', async () => {
-    const { service, sessions } = makeService({
-      sessions: {
-        deleteByIdForUser: vi.fn().mockResolvedValue(1),
-        deleteOthersForUser: vi.fn().mockResolvedValue(2),
-        deleteAllForUser: vi.fn().mockResolvedValue(3),
-      },
+  it('passes the verified owner, session and token hash to fenced revocation', async () => {
+    const { service, sessions, tokenService } = makeService({
+      sessions: { revoke: vi.fn().mockResolvedValue(1) },
     });
 
-    await expect(service.revokeSession(user.id, 'session-2')).resolves.toEqual({
+    const caller: SessionCaller = {
+      userId: user.id,
+      sessionId: session.id,
+      token: 'token-to-revoke',
+      transport: 'cookie',
+    };
+
+    const target = {
+      kind: 'single',
+      sessionId: 'session-2',
+    } satisfies Parameters<AuthService['revokeSessions']>[1];
+
+    await expect(service.revokeSessions(caller, target)).resolves.toEqual({
       revokedCount: 1,
     });
-    await expect(service.revokeSessions(user.id, session.id)).resolves.toEqual({
-      revokedCount: 2,
-    });
-    await expect(
-      service.revokeSessions(user.id, session.id, 'all'),
-    ).resolves.toEqual({ revokedCount: 3 });
-    expect(sessions.deleteByIdForUser).toHaveBeenCalledWith(
-      user.id,
-      'session-2',
+    expect(sessions.revoke).toHaveBeenCalledWith(
+      {
+        userId: user.id,
+        sessionId: session.id,
+        tokenHash: tokenService.hashToken(caller.token),
+      },
+      target,
     );
-    expect(sessions.deleteOthersForUser).toHaveBeenCalledWith(
-      user.id,
-      session.id,
-    );
-    expect(sessions.deleteAllForUser).toHaveBeenCalledWith(user.id);
   });
 
   it('rejects issuing a session for an empty tenant identity', async () => {
@@ -402,50 +408,31 @@ describe('AuthService', () => {
   });
 
   it('maps session response fields and current status', () => {
-    expect(toSessionResponse(session, session.id)).toEqual({
+    const activityAt = new Date('2026-08-14T12:34:56.000Z');
+    expect(
+      toSessionResponse(
+        {
+          ...session,
+          activityAt,
+          activityIp: '192.0.2.1',
+          activityUserAgent: 'new-agent',
+        },
+        session.id,
+      ),
+    ).toEqual({
       id: session.id,
       userAgent: session.userAgent,
       ip: session.ip,
       createdAt: session.createdAt,
       lastSeenAt: session.lastSeenAt,
+      activityAt,
+      activityIp: '192.0.2.1',
+      activityUserAgent: 'new-agent',
       expires: session.expires,
       current: true,
     });
     expect(toSessionResponse(session, 'other')).toMatchObject({
       current: false,
     });
-  });
-
-  it('revokeCurrentSession deletes the current session and a later validation fails', async () => {
-    const { service, sessions, tokenService } = makeService();
-    const token = 'token-to-revoke';
-    const tokenHash = tokenService.hashToken(token);
-    sessions.findActiveAndTouch
-      .mockResolvedValueOnce({
-        id: 'session-1',
-        userId: user.id,
-        tokenHash,
-        expires: new Date(Date.now() + 60_000),
-        createdAt: new Date(),
-        lastSeenAt: new Date(),
-        userAgent: null,
-        ip: null,
-      })
-      .mockResolvedValueOnce(undefined);
-    sessions.deleteStaleByTokenHash.mockResolvedValue(undefined);
-    sessions.deleteCurrentForUser.mockResolvedValue(1);
-
-    await expect(service.validateToken(token)).resolves.toMatchObject({
-      userId: user.id,
-      sessionId: 'session-1',
-    });
-    await expect(
-      service.revokeCurrentSession(user.id, 'session-1'),
-    ).resolves.toBe(1);
-    await expect(service.validateToken(token)).resolves.toBeUndefined();
-    expect(sessions.deleteCurrentForUser).toHaveBeenCalledWith(
-      user.id,
-      'session-1',
-    );
   });
 });
