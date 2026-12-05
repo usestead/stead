@@ -64,8 +64,10 @@ export function globScopes(
 
   const scopes: Array<Scope> = [];
 
+  const source = submitted.data === undefined ? 'workspace' : 'submitted';
+
   for (const value of values) {
-    const scope = globScope(value, facts);
+    const scope = globScope(value, facts, source);
 
     if (scope === undefined)
       return scopeRefusal(
@@ -80,20 +82,22 @@ export function globScopes(
 function globScope(
   submitted: string,
   facts: ReturnType<typeof locatorContext>,
+  source: 'workspace' | 'submitted',
 ): Scope | undefined {
   if (
     !submitted ||
-    /[*?[\]{}]/u.test(submitted) ||
+    (source === 'submitted' && /[*?[\]{}]/u.test(submitted)) ||
     submitted.includes('\0') ||
     /^file:/iu.test(submitted)
   )
     return undefined;
 
-  const literal = isMachineLocator(submitted)
-    ? submitted
-    : submitted.replaceAll(/%(2a|3f|5b|5d|7b|7d|25)/giu, (code) =>
-        decodeURIComponent(code),
-      );
+  const literal =
+    source === 'workspace' || isMachineLocator(submitted)
+      ? submitted
+      : submitted.replaceAll(/%(2a|3f|5b|5d|7b|7d|25)/giu, (code) =>
+          decodeURIComponent(code),
+        );
 
   const target = resolveMachinePath(literal, facts);
 

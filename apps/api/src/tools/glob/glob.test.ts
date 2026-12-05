@@ -168,6 +168,38 @@ describe('glob', () => {
     expect(stream).not.toHaveBeenCalled();
   });
 
+  it('walks an implicit Workspace root that contains literal glob characters', async () => {
+    const root = 'machine://host-a/repo/[project]*';
+
+    const ctx = {
+      ...fixture({
+        glob: { allow: [{ field: 'scopes', literal: root }] },
+        read: { allow: true },
+      }),
+      workspaceRoot: createWorkspaceRootCell(root),
+    };
+
+    const stream = wire(ctx).mockImplementation(() =>
+      frames([match(['a']), end(1)]),
+    );
+
+    const result = await runTool(globTool, { pattern: '**' }, ctx, 10);
+
+    expect(result).toMatchObject({
+      status: 'success',
+      lines: [`file ${root}/a`],
+    });
+    expect(stream).toHaveBeenCalledWith(
+      'host-a',
+      { path: '/repo/[project]*', pattern: '**', entryBudget: 50_000 },
+      expect.anything(),
+    );
+    expect(
+      await runTool(globTool, { pattern: '**', scopes: [root] }, ctx, 10),
+    ).toMatchObject({ type: 'invalid_input' });
+    expect(stream).toHaveBeenCalledTimes(1);
+  });
+
   it('accepts a 512-byte pattern at the maximum inline limit', async () => {
     const ctx = fixture();
     const pattern = 'é'.repeat(256);
