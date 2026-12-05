@@ -1,6 +1,5 @@
 export {
   applySelectorSuffix,
-  assertResolvedTarget,
   canonicalSelector,
   formatLineRange,
   invalidSelectorMessage,
@@ -24,14 +23,9 @@ export {
   MAX_READ_LINES,
   MAX_RESULT_CODE_UNITS,
   DIRECTORY_TRAVERSAL_BUDGET,
-  DIRECTORY_CHILD_CAP,
 } from "./read";
 
-export {
-  outlineReader,
-  fileMediaType,
-  OUTLINE_UNSUPPORTED_MESSAGE,
-} from "./representations";
+export { outlineReader, fileMediaType } from "./representations";
 
 export { renderCollectedDirectory } from "./collected-directory";
 
@@ -87,7 +81,6 @@ export { serializeNativeModelOutput } from "./serialization";
 export {
   measureEditRendering,
   oneLine,
-  renderAttributionLines,
   renderEditText,
   renderReadText,
   renderWriteText,
@@ -97,11 +90,7 @@ export { statHostPath } from "./stat";
 
 export type { HostPathStat } from "./stat";
 
-export {
-  boundedReadLineCount,
-  measureReadRendering,
-  renderSourceLine,
-} from "./source-lines";
+export { boundedReadLineCount, measureReadRendering } from "./source-lines";
 
 export * from "./grep";
 

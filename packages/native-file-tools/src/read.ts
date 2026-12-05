@@ -30,10 +30,7 @@ export * from "./source-lines";
 
 export type { DirectorySuccess, DirectoryFailure } from "./directory-listing";
 
-export {
-  DIRECTORY_TRAVERSAL_BUDGET,
-  DIRECTORY_CHILD_CAP,
-} from "./directory-listing";
+export { DIRECTORY_TRAVERSAL_BUDGET } from "./directory-listing";
 
 const NODE_DIRECTORY_PORT: DirectoryPort = {
   opendir: (path) => opendir(path),
