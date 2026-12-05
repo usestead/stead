@@ -52,7 +52,12 @@ export const Default: Story = {
   },
 };
 
+/**
+ * Shows why the password form is unavailable when the browser lacks Web Locks.
+ * @summary an alert with recovery steps instead of the password form
+ */
 export const NoWebLocks: Story = {
+  tags: ["ai-generated"],
   beforeEach: () => {
     const before = Object.getOwnPropertyDescriptor(navigator, "locks");
     Object.defineProperty(navigator, "locks", {
@@ -67,8 +72,13 @@ export const NoWebLocks: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const alert = within(await canvas.findByRole("alert"));
+
     await expect(
-      await canvas.findByText(/Open Stead over HTTPS or on localhost/),
+      alert.getByText("Password change is unavailable here"),
+    ).toBeVisible();
+    await expect(
+      alert.getByText(/Open Stead over HTTPS or on localhost/),
     ).toBeVisible();
     await expect(
       canvas.queryByLabelText("Current password"),

@@ -2,9 +2,15 @@
 
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { LockIcon } from "lucide-react";
 import { z } from "zod";
 
-import { Alert, AlertAction, AlertTitle } from "@workspace/ui/components/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@workspace/ui/components/alert";
 import { Button } from "@workspace/ui/components/button";
 import { Card, CardContent, CardFooter } from "@workspace/ui/components/card";
 import { FieldError } from "@workspace/ui/components/field";
@@ -204,10 +210,12 @@ export function PasswordForm() {
   if (!globalThis.navigator?.locks) {
     return (
       <Alert>
-        <AlertTitle>
-          Open Stead over HTTPS or on localhost to change your password in a
-          browser with Web Locks support.
-        </AlertTitle>
+        <LockIcon aria-hidden="true" />
+        <AlertTitle>Password change is unavailable here</AlertTitle>
+        <AlertDescription>
+          Open Stead over HTTPS or on localhost using a browser that supports
+          Web Locks.
+        </AlertDescription>
       </Alert>
     );
   }
