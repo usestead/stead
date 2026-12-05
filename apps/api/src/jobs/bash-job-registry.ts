@@ -1,7 +1,6 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { type CallOptions, type Client } from '@connectrpc/connect';
 import { JobService, type Job } from '@workspace/machine-protocol';
-import { type ManagedOutput } from './bash-contract';
 import { type ChatJob } from '../db/schema';
 import { TenantDbService, type TenantRunner } from '../db/tenant-db.service';
 import {
@@ -99,7 +98,7 @@ export class BashJobRegistry implements OnModuleInit {
       machine,
       input,
       settleLost: (row, job) =>
-        this.settleDaemonJob(row, job, null, row.delivery === 'background'),
+        this.runStage.settle(row, job, null, row.delivery === 'background'),
     });
 
     if (started.kind === 'failed') return started.result;
@@ -124,7 +123,7 @@ export class BashJobRegistry implements OnModuleInit {
     this.foregroundJobs.add(row.id);
 
     try {
-      const outcome = await this.waitForSettlement({
+      const outcome = await waitForSettlementStage({
         client,
         callOptions,
         ended,
@@ -227,8 +226,8 @@ export class BashJobRegistry implements OnModuleInit {
       await spillBashResult(context, result, !machine.local),
     );
 
-    await this.settleDaemonJob(row, job, output, false);
-    await this.release(client, callOptions, row);
+    await this.runStage.settle(row, job, output, false);
+    await releaseDaemonJob({ client, callOptions, row });
 
     return finalResult;
   }
@@ -242,7 +241,7 @@ export class BashJobRegistry implements OnModuleInit {
     await this.stopDaemonJob(row.machineName, row);
 
     try {
-      const outcome = await this.waitForSettlement({
+      const outcome = await waitForSettlementStage({
         client,
         callOptions,
         ended,
@@ -284,8 +283,8 @@ export class BashJobRegistry implements OnModuleInit {
       await spillBashResult(context, result, !machine.local),
     );
 
-    await this.settleDaemonJob(row, job, output, false);
-    await this.release(client, callOptions, row);
+    await this.runStage.settle(row, job, output, false);
+    await releaseDaemonJob({ client, callOptions, row });
 
     return finalResult;
   }
@@ -333,7 +332,12 @@ export class BashJobRegistry implements OnModuleInit {
 
   async recheckJobs(): Promise<void> {
     for (const machineName of this.connector.names())
-      await this.listMachine(machineName).catch((error: unknown) =>
+      await listMachineJobs({
+        connector: this.connector,
+        machineName,
+        observe: (instanceId, client, callOptions, job) =>
+          this.observe(instanceId, client, callOptions, job),
+      }).catch((error: unknown) =>
         this.logger.warn(
           `Machine jobs probe failed for ${machineName}: ${String(error)}`,
         ),
@@ -426,9 +430,13 @@ export class BashJobRegistry implements OnModuleInit {
           credentials: configuredCredentials(this.config.config),
         }),
       settle: (row, job, output, isBackgrounded) =>
-        this.settleDaemonJob(row, job, output, isBackgrounded),
+        this.runStage.settle(row, job, output, isBackgrounded),
       release: (watchClient, watchOptions, row) =>
-        this.release(watchClient, watchOptions, row),
+        releaseDaemonJob({
+          client: watchClient,
+          callOptions: watchOptions,
+          row,
+        }),
     });
 
     this.settlements.add(settlement);
@@ -438,44 +446,6 @@ export class BashJobRegistry implements OnModuleInit {
     );
 
     return settlement;
-  }
-
-  private listMachine(machineName: string): Promise<void> {
-    return listMachineJobs({
-      connector: this.connector,
-      machineName,
-      observe: (instanceId, client, callOptions, job) =>
-        this.observe(instanceId, client, callOptions, job),
-    });
-  }
-
-  private waitForSettlement(input: {
-    client: JobsClient;
-    callOptions: JobsCallOptions;
-    ended: Promise<unknown>;
-    jobId: string;
-    waitMs: number;
-    moveSignal: AbortSignal | undefined;
-    abortSignal: AbortSignal | undefined;
-  }) {
-    return waitForSettlementStage(input);
-  }
-
-  private settleDaemonJob(
-    row: ChatJob,
-    job: Job,
-    output: ManagedOutput | null,
-    backgrounded: boolean,
-  ): Promise<void> {
-    return this.runStage.settle(row, job, output, backgrounded);
-  }
-
-  private release(
-    client: JobsClient,
-    callOptions: JobsCallOptions,
-    row: ChatJob,
-  ): Promise<void> {
-    return releaseDaemonJob({ client, callOptions, row });
   }
 
   private stopDaemonJob(machineName: string, row: ChatJob): Promise<void> {
