@@ -25,6 +25,7 @@ import {
   toMachineResponse,
   type MachineResponse,
 } from '../../machines/dto/machines.dto';
+import { MachineConnector } from '../../machines/machine-connector.service';
 import { machineStatusView } from '../../machines/machines-status';
 import { MachinesStatusRepository } from '../../machines/machines-status.repository';
 import {
@@ -68,6 +69,7 @@ export class TenantLiveRecordLoader implements LiveRecordLoader {
     @Inject(TenantDbService)
     private readonly tenantDb: TenantRunner,
     private readonly machines: MachinesStatusRepository,
+    private readonly connector: MachineConnector,
   ) {}
 
   chat(owner: string, chatId: string) {
@@ -99,8 +101,14 @@ export class TenantLiveRecordLoader implements LiveRecordLoader {
     );
   }
 
-  /** The row the trigger named, in the same shape `GET /api/v1/machines` uses. */
+  /**
+   * The row the trigger named, in the same shape `GET /api/v1/machines` uses.
+   * Only a configured Machine is a record: a row another process wrote for a
+   * name this configuration no longer lists, or any row while Machines are
+   * disabled, is not one `GET /api/v1/machines` would show.
+   */
   async machine(name: string): Promise<MachineResponse | undefined> {
+    if (!this.connector.isConfigured(name)) return undefined;
     const row = await this.machines.findForLive(name);
 
     return row && toMachineResponse(machineStatusView(name, row, Date.now()));
