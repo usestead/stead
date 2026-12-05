@@ -325,6 +325,35 @@ describe('CheckoutInventoryService', () => {
     },
   );
 
+  it('retains an unregistered entry with unknown path evidence without its stale refs and marks the snapshot partial', async () => {
+    const { service } = makeService({
+      rows: [summary(main)],
+      list: {
+        ...observed,
+        worktrees: [
+          observed.worktrees[0],
+          { ...observed.worktrees[1], pathState: 'unknown' },
+        ],
+      },
+    });
+
+    const result = await service.read('owner-a', MAIN_ID);
+
+    expect(result.entries).toStrictEqual([
+      {
+        kind: 'discovered',
+        observation: {
+          state: 'unknown',
+          path: CHILD_PATH,
+          locked: true,
+          prunable: false,
+          pathState: 'unknown',
+        },
+      },
+    ]);
+    expect(result.complete).toBe(false);
+  });
+
   it.each(['listed path', 'canonical path'] as const)(
     'omits an unauthorized unregistered entry denied by its %s and marks the snapshot partial',
     async (deniedField) => {

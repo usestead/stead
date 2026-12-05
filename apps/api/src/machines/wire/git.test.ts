@@ -507,6 +507,87 @@ describe('Git wire handlers', () => {
     });
   });
 
+  describe('state operation', () => {
+    type OperationFixture = {
+      kind?: OperationKind;
+      step?: number;
+      total?: number;
+    };
+
+    const stateOperation = async (operation: OperationFixture | undefined) => {
+      const locateRepository = vi.fn().mockResolvedValue({
+        result: { case: 'gitEntry', value: '/srv/repo/.git' },
+      });
+
+      const getStatus = vi.fn().mockResolvedValue({
+        result: {
+          case: 'status',
+          value: {
+            repository: {
+              worktree: '/srv/repo',
+              remotes: [],
+              branch: 'main',
+              head: 'abc',
+            },
+            relativePath: '',
+            operation,
+            counts: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+            changes: [],
+            omitted: 0,
+            submodules: [],
+            commits: [],
+          },
+        },
+      });
+
+      const result = await gitHandlers['git.state'](
+        sessionWith({ locateRepository, getStatus }),
+        {
+          envelope,
+          path: '/srv/repo',
+          gitEntry: 'machine://host-a/srv/repo/.git',
+          limit: 8,
+          submodules: 'check',
+          options,
+        },
+        {},
+      );
+
+      if (result.status !== 'ok') throw new Error('Expected a git state.');
+
+      return result.operation;
+    };
+
+    it.each([
+      [OperationKind.MERGE, 'merge'],
+      [OperationKind.REBASE, 'rebase'],
+      [OperationKind.AM, 'am'],
+      [OperationKind.CHERRY_PICK, 'cherry-pick'],
+      [OperationKind.REVERT, 'revert'],
+      [OperationKind.BISECT, 'bisect'],
+    ])('names operation kind %s as %s without progress', async (kind, name) => {
+      expect(await stateOperation({ kind })).toStrictEqual({ kind: name });
+    });
+
+    it.each([
+      ['no operation', undefined],
+      ['an unspecified kind', { kind: OperationKind.UNSPECIFIED, step: 1 }],
+    ])('reports no operation for %s', async (_, operation) => {
+      expect(await stateOperation(operation)).toBeNull();
+    });
+
+    it.each([
+      ['step and total', { step: 3, total: 5 }, { step: 3, total: 5 }],
+      ['only a step', { step: 3 }, { step: 3 }],
+      ['only a total', { total: 5 }, { total: 5 }],
+      ['a step of zero', { step: 0 }, { step: 0 }],
+    ])('carries %s of a running operation', async (_, progress, expected) => {
+      expect(
+        await stateOperation({ kind: OperationKind.REBASE, ...progress }),
+      ).toStrictEqual({ kind: 'rebase', ...expected });
+    });
+  });
+
   it('rewrites registered root paths in failure stderr, including root /', async () => {
     const getRepository = vi.fn().mockResolvedValue({
       result: {
