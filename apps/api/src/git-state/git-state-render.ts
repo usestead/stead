@@ -1,6 +1,8 @@
-import { neutralizeReservedDelimiters } from '@workspace/runtime-safety';
+import {
+  neutralizeReservedDelimiters,
+  sanitizeAuthoredText,
+} from '@workspace/runtime-safety';
 
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import {
   GIT_ABSENCE_LABELS,

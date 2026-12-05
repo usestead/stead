@@ -9,7 +9,6 @@
  * the media after the item's text, without persisting bytes in the item.
  */
 
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import {
   canonicalSelector,
@@ -19,6 +18,7 @@ import {
 import {
   isRecord,
   isString,
+  sanitizeAuthoredText,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 import { z } from 'zod';

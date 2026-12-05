@@ -13,7 +13,6 @@
  * makes no navigation decision.
  */
 
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import {
   type ProjectBoundPayload,
@@ -21,6 +20,7 @@ import {
 } from '../runs/project-selection';
 import {
   escapeAngles,
+  sanitizeAuthoredText,
   scanTagTokens,
   type UnknownRecord,
 } from '@workspace/runtime-safety';

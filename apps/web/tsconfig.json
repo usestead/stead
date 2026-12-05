@@ -3,6 +3,9 @@
   "compilerOptions": {
     "paths": {
       "@/*": ["./*"],
+      "@workspace/runtime-safety": [
+        "../../packages/runtime-safety/src/index.ts"
+      ],
       "@workspace/ui/*": ["../../packages/ui/src/*"]
     },
     "plugins": [

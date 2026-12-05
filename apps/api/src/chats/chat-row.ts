@@ -2,7 +2,7 @@ import {
   formatMachineLocator,
   parseMachineLocator,
 } from '../locators/machine-locator';
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
+import { sanitizeAuthoredText } from '@workspace/runtime-safety';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 
 export type ChatRow = {

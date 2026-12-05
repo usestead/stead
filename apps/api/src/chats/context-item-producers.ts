@@ -21,7 +21,6 @@ import {
   type ContextItemForm,
   type ContextItemPart,
 } from './context-item';
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import {
   formatTemporalAnchor,
@@ -31,6 +30,7 @@ import { type Message } from '../db/schema';
 import {
   isRecord,
   isString,
+  sanitizeAuthoredText,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 import { ModelContextExecutionError } from '../runs/model-context-errors';

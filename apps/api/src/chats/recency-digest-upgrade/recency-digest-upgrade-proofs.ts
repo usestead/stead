@@ -1,8 +1,11 @@
-import { isRecord, type UnknownRecord } from '@workspace/runtime-safety';
+import {
+  isRecord,
+  sanitizeAuthoredText,
+  type UnknownRecord,
+} from '@workspace/runtime-safety';
 import { isContextItemPart } from '../context-item';
 import { z } from 'zod';
 import { canonicalJson, hashWithDomain } from '../../canonical-json';
-import { sanitizeAuthoredText } from '../../instance-config/authored-text';
 import type { Sql } from 'postgres';
 import type {
   DigestExportProof,

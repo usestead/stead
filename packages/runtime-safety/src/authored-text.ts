@@ -2,7 +2,7 @@ import {
   escapeAngles,
   isReservedDelimiterToken,
   scanTagTokens,
-} from '@workspace/runtime-safety';
+} from "./reserved-delimiters";
 
 /**
  * Sanitizes owner-authored personalization text for inclusion in a rendered
@@ -18,9 +18,11 @@ import {
  *    closer, matched or not. Rule 1 alone is not enough: a value that both
  *    opens AND closes a packaged fence satisfies it while rendering a complete
  *    forged copy inside the real one, so each fence's own name has to be
- *    spelled out. The names and the rule itself live in `runtime-safety`, which
- *    applies the same rule to every tool result; this module keeps rule 1,
- *    which only owner-authored prompt values need.
+ *    spelled out. The names and the rule itself live in
+ *    `reserved-delimiters.ts`, which applies the same rule to every tool
+ *    result; this module adds rule 1, which only owner-authored prompt values
+ *    need. The api's prompt rendering and the web personalization preview both
+ *    call this one function, so the two cannot drift.
  *
  * Everything else passes byte-for-byte: owners legitimately author structured
  * text (`<instructions>…</instructions>`), and entity-mangling every angle
@@ -64,7 +66,7 @@ const CLOSER_INTENT = /^<\s*\//u;
  */
 function emitToken(token: string, stack: Array<string>): string {
   if (isReservedDelimiterToken(token)) return escapeAngles(token);
-  const complete = token.endsWith('>');
+  const complete = token.endsWith(">");
 
   const closer = complete ? CLOSER.exec(token) : null;
 
@@ -84,7 +86,7 @@ function emitToken(token: string, stack: Array<string>): string {
   const opener = complete ? OPENER.exec(token) : null;
 
   if (opener !== null) {
-    if (!token.endsWith('/>')) {
+    if (!token.endsWith("/>")) {
       stack.push(opener[1].toLowerCase());
     }
 
@@ -102,7 +104,7 @@ function emitToken(token: string, stack: Array<string>): string {
 
 export function sanitizeAuthoredText(value: string): string {
   const stack: Array<string> = [];
-  let out = '';
+  let out = "";
   let cursor = 0;
 
   for (const { start, end, token } of scanTagTokens(value)) {

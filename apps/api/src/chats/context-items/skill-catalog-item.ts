@@ -17,7 +17,7 @@
 
 import { z } from 'zod';
 
-import { sanitizeAuthoredText } from '../../instance-config/authored-text';
+import { sanitizeAuthoredText } from '@workspace/runtime-safety';
 import { loadPackagedTemplate } from '../../prompts/template-engine';
 
 import { createRenderedContextItem } from '../context-item-shared';

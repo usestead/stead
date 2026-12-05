@@ -14,10 +14,13 @@
  * or forge another envelope.
  */
 
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import { KNOWLEDGE_CONTENT_NOTICE } from '../knowledge/knowledge-content-notice';
 import { loadPackagedTemplate } from '../prompts/template-engine';
-import { isBoolean, type UnknownRecord } from '@workspace/runtime-safety';
+import {
+  isBoolean,
+  sanitizeAuthoredText,
+  type UnknownRecord,
+} from '@workspace/runtime-safety';
 
 import {
   escapeXmlAttribute,

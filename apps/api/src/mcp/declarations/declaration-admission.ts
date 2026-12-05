@@ -1,12 +1,12 @@
 import { canonicalize } from '../../canonical-json';
-import { sanitizeAuthoredText } from '../../instance-config/authored-text';
 import { admitToolInputSchema } from '../../tools/schema-utils';
 import {
-  PROTECTED_VALUE_REDACTION_MARKER,
   containsProtectedValueJson,
   isRecord,
   isString,
   normalizeProtectedValues,
+  PROTECTED_VALUE_REDACTION_MARKER,
+  sanitizeAuthoredText,
   sanitizeProtectedValueJson,
 } from '@workspace/runtime-safety';
 import {

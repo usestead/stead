@@ -15,11 +15,11 @@
  * close the `skill_instructions` element it sits in or forge another envelope.
  */
 
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import {
   isNumber,
   isString,
+  sanitizeAuthoredText,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 

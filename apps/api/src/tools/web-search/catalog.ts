@@ -1,4 +1,4 @@
-import { sanitizeAuthoredText } from '../../instance-config/authored-text';
+import { sanitizeAuthoredText } from '@workspace/runtime-safety';
 import {
   type WebSearchConfig,
   type WebSearchEngineConfig,

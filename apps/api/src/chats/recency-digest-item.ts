@@ -1,9 +1,9 @@
-import { sanitizeAuthoredText } from '../instance-config/authored-text';
 import {
   isBoolean,
   isNumber,
   isRecord,
   isString,
+  sanitizeAuthoredText,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 import {
