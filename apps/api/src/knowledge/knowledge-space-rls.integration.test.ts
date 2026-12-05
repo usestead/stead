@@ -1,6 +1,6 @@
 /** Real-Postgres RLS and owner-scoped multi-space repository coverage. */
 
-import { eq, sql as drizzleSql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
@@ -171,59 +171,6 @@ d('Knowledge Space RLS and tenant repository', () => {
     );
 
     expect(crossOwnerUpdate).toHaveLength(0);
-  });
-
-  it('keeps a binding share lock through the compatibility lookup', async () => {
-    let releaseLock!: () => void;
-    let reportLocked!: () => void;
-    let bindingSpaceId = '';
-
-    const holdLock = new Promise<void>((resolve) => {
-      releaseLock = resolve;
-    });
-
-    const locked = new Promise<void>((resolve) => {
-      reportLocked = resolve;
-    });
-
-    const binding = tenantDb.runAs(userAId, async (tx) => {
-      const row = await new KnowledgeSpaceRepository(tx).findForOwnerForBinding(
-        userAId,
-      );
-
-      expect(row).toBeDefined();
-
-      if (row === undefined) {
-        throw new Error('Expected an existing Knowledge Space');
-      }
-
-      bindingSpaceId = row.knowledgeSpaceId;
-      reportLocked();
-      await holdLock;
-
-      return row;
-    });
-
-    await locked;
-
-    const updateWhileLocked = tenantDb.runAs(userAId, async (tx) => {
-      await tx.execute(drizzleSql`SET LOCAL lock_timeout = '100ms'`);
-
-      return tx
-        .update(knowledgeSpaces)
-        .set({ name: 'Blocked' })
-        .where(eq(knowledgeSpaces.knowledgeSpaceId, bindingSpaceId))
-        .returning();
-    });
-
-    try {
-      await expect(updateWhileLocked).rejects.toMatchObject({
-        cause: { code: '55P03' },
-      });
-    } finally {
-      releaseLock();
-      await binding;
-    }
   });
 
   it('fails closed with no identity even for the table owner', async () => {

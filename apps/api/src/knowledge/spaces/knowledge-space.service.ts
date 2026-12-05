@@ -66,7 +66,7 @@ export type KnowledgeSpaceManagement = Pick<
 /** Trusted worker-side binding resolution, never an HTTP response shape. */
 export type KnowledgeSpaceBindingResolver = Pick<
   KnowledgeSpaceService,
-  'resolveBindingForOwner' | 'resolveBindingForOwnerById' | 'listForOwnerPage'
+  'resolveBindingForOwnerById' | 'listForOwnerPage'
 >;
 
 @Injectable()
@@ -84,28 +84,10 @@ export class KnowledgeSpaceService {
    */
   async provisionForOwner(
     ownerUserId: string,
-    input?: { name: string },
+    input: { name: string },
   ): Promise<KnowledgeSpaceApiProjection> {
-    const name = normalizeKnowledgeSpaceName(input?.name ?? 'Personal');
+    const name = normalizeKnowledgeSpaceName(input.name);
     const canonicalRoot = this.localResolver.resolveRoot();
-
-    // Existing non-HTTP workers still call the former singleton helper without
-    // a name. Keep that compatibility path anchored to the earliest row and
-    // repair its child, while named HTTP creation stays non-idempotent.
-    if (input === undefined) {
-      const existing = await this.tenantDb.runAs(ownerUserId, (tx) =>
-        new KnowledgeSpaceRepository(tx).findForOwnerForBinding(ownerUserId),
-      );
-
-      if (existing !== undefined) {
-        this.localResolver.ensureChild(
-          canonicalRoot,
-          existing.knowledgeSpaceId,
-        );
-
-        return toKnowledgeSpaceApiProjection(existing);
-      }
-    }
 
     const knowledgeSpaceId = randomUUID();
     this.localResolver.ensureChild(canonicalRoot, knowledgeSpaceId);
@@ -188,29 +170,6 @@ export class KnowledgeSpaceService {
     return space === undefined
       ? undefined
       : toKnowledgeSpaceApiProjection(space);
-  }
-
-  /**
-   * Temporary singleton binding compatibility: select the earliest owned row,
-   * with the ID tie-breaker matching the inventory order.
-   */
-  async resolveBindingForOwner(
-    ownerUserId: string,
-  ): Promise<KnowledgeSpaceBindingProjection | undefined> {
-    const space = await this.tenantDb.runAs(ownerUserId, (tx) =>
-      new KnowledgeSpaceRepository(tx).findForOwnerForBinding(ownerUserId),
-    );
-
-    if (space === undefined) return undefined;
-
-    const canonicalRoot = this.localResolver.resolveRoot();
-
-    const directory = this.localResolver.resolveChild(
-      canonicalRoot,
-      space.knowledgeSpaceId,
-    );
-
-    return toKnowledgeSpaceBindingProjection(space, canonicalRoot, directory);
   }
 
   /** Resolve one current owner-owned binding immediately before a tool opens it. */

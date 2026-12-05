@@ -16,7 +16,6 @@ function bindingResolver(
   overrides: Partial<KnowledgeSpaceBindingResolver> = {},
 ): KnowledgeSpaceBindingResolver {
   return {
-    resolveBindingForOwner: () => Promise.resolve(undefined),
     resolveBindingForOwnerById: () => Promise.resolve(undefined),
     listForOwnerPage: () => Promise.resolve([]),
     ...overrides,
@@ -24,32 +23,6 @@ function bindingResolver(
 }
 
 describe('KnowledgeToolRuntimeResolver', () => {
-  it('passes the trusted owner to verify-only binding resolution', async () => {
-    const resolveBindingForOwner = vi.fn(() =>
-      Promise.resolve<typeof binding | undefined>(binding),
-    );
-
-    const spaces = bindingResolver({
-      resolveBindingForOwner,
-    });
-
-    const resolver = new KnowledgeToolRuntimeResolver(spaces);
-
-    await expect(resolver.resolveBindingForOwner('owner-a')).resolves.toBe(
-      binding,
-    );
-    expect(resolveBindingForOwner).toHaveBeenCalledWith('owner-a');
-  });
-
-  it('preserves an absent owner binding', async () => {
-    const spaces = bindingResolver();
-    const resolver = new KnowledgeToolRuntimeResolver(spaces);
-
-    await expect(resolver.resolveBindingForOwner('owner-a')).resolves.toBe(
-      undefined,
-    );
-  });
-
   it('passes trusted owner and explicit ID to current binding resolution', async () => {
     const resolveBindingForOwnerById = vi.fn(() => Promise.resolve(binding));
 
@@ -94,11 +67,7 @@ describe('KnowledgeToolRuntimeResolver', () => {
   });
 
   it('creates a live adapter from an existing trusted binding', () => {
-    const spaces = bindingResolver({
-      resolveBindingForOwner: () => Promise.resolve(binding),
-    });
-
-    const resolver = new KnowledgeToolRuntimeResolver(spaces);
+    const resolver = new KnowledgeToolRuntimeResolver(bindingResolver());
 
     const adapter = resolver.createAdapter(binding);
 
@@ -107,26 +76,24 @@ describe('KnowledgeToolRuntimeResolver', () => {
 
   it('propagates binding errors without exposing a provisioning path', async () => {
     const error = new Error('binding failed');
-    const resolveBindingForOwner = vi.fn(() => Promise.reject(error));
+    const resolveBindingForOwnerById = vi.fn(() => Promise.reject(error));
     const provisionForOwner = vi.fn();
 
     const spaces = {
-      ...bindingResolver({ resolveBindingForOwner }),
-      resolveBindingForOwner,
+      ...bindingResolver({ resolveBindingForOwnerById }),
       provisionForOwner,
     };
 
     const resolver = new KnowledgeToolRuntimeResolver(spaces);
 
-    await expect(resolver.resolveBindingForOwner('owner-a')).rejects.toBe(
-      error,
-    );
-    expect(resolveBindingForOwner).toHaveBeenCalledOnce();
+    await expect(
+      resolver.resolveBindingForOwnerById('owner-a', binding.id),
+    ).rejects.toBe(error);
+    expect(resolveBindingForOwnerById).toHaveBeenCalledOnce();
     expect(provisionForOwner).not.toHaveBeenCalled();
     expect(Object.getOwnPropertyNames(Object.getPrototypeOf(resolver))).toEqual(
       [
         'constructor',
-        'resolveBindingForOwner',
         'resolveBindingForOwnerById',
         'listForOwnerPage',
         'createAdapter',

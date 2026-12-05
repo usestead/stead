@@ -12,7 +12,6 @@ import {
   KnowledgeToolCandidateResolver,
   type KnowledgeToolCandidateResolverInput,
 } from './knowledge-tool-candidate-resolver';
-import { KnowledgeSpaceRepository } from './spaces/knowledge-space.repository';
 import { bashTool } from '../tools/bash';
 import { stopTool } from '../tools/stop';
 import { toolRegistry, resolveAdvertisedTools } from '../tools/registry';
@@ -253,25 +252,7 @@ describe('KnowledgeToolCandidateResolver', () => {
     });
   });
 
-  it('does not query the owner row when no Knowledge tool is allowlisted', async () => {
-    const findForOwnerForBinding = vi.spyOn(
-      KnowledgeSpaceRepository.prototype,
-      'findForOwnerForBinding',
-    );
-
-    const resolver = new KnowledgeToolCandidateResolver(makeConfig(undefined));
-
-    await makeInput(resolver);
-
-    expect(findForOwnerForBinding).not.toHaveBeenCalled();
-  });
-
   it('keeps knowledge_search callable when configured root has zero owner rows', async () => {
-    const findForOwnerForBinding = vi.spyOn(
-      KnowledgeSpaceRepository.prototype,
-      'findForOwnerForBinding',
-    );
-
     const resolver = new KnowledgeToolCandidateResolver(
       makeConfig('/path/that/does/not/exist'),
     );
@@ -280,25 +261,18 @@ describe('KnowledgeToolCandidateResolver', () => {
       allowedToolRules: ['knowledge_search'],
     });
 
-    expect(findForOwnerForBinding).not.toHaveBeenCalled();
     expect(
       candidates.filter((candidate) => candidate.state === 'unavailable'),
     ).toEqual([]);
   });
 
   it('marks knowledge_search unavailable when the configured root is absent', async () => {
-    const findForOwnerForBinding = vi.spyOn(
-      KnowledgeSpaceRepository.prototype,
-      'findForOwnerForBinding',
-    );
-
     const resolver = new KnowledgeToolCandidateResolver(makeConfig(undefined));
 
     const candidates = await makeInput(resolver, {
       allowedToolRules: ['knowledge_search'],
     });
 
-    expect(findForOwnerForBinding).not.toHaveBeenCalled();
     expect(
       candidates.filter((candidate) => candidate.state === 'unavailable'),
     ).toEqual([
@@ -326,25 +300,6 @@ describe('KnowledgeToolCandidateResolver', () => {
           candidate.id === 'knowledge_search',
       ),
     ).toEqual([]);
-  });
-
-  it('uses no owner transaction or filesystem probe when root is configured', async () => {
-    const findForOwnerForBinding = vi.spyOn(
-      KnowledgeSpaceRepository.prototype,
-      'findForOwnerForBinding',
-    );
-
-    const resolver = new KnowledgeToolCandidateResolver(
-      makeConfig('/srv/knowledge'),
-    );
-
-    await resolver.resolve({
-      tx: fakeDb(),
-      ownerUserId: 'trusted-owner',
-      allowedToolRules: ['knowledge_search'],
-    });
-
-    expect(findForOwnerForBinding).not.toHaveBeenCalled();
   });
 
   it('admits grep on a Knowledge root alone', async () => {

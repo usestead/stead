@@ -121,45 +121,4 @@ describe('KnowledgeSpaceService', () => {
     ]);
     expect(result.nextCursor).not.toBeNull();
   });
-
-  it('resolves compatibility bindings from the earliest deterministic row', async () => {
-    const { service, localResolver } = makeService('/srv/knowledge');
-    vi.spyOn(
-      KnowledgeSpaceRepository.prototype,
-      'findForOwnerForBinding',
-    ).mockResolvedValue(SPACE);
-
-    await expect(service.resolveBindingForOwner('owner-a')).resolves.toEqual({
-      id: SPACE_ID,
-      name: 'Personal',
-      root: '/srv/knowledge',
-      directory: `/srv/knowledge/${SPACE_ID}`,
-    });
-    expect(localResolver.resolveChild).toHaveBeenCalledWith(
-      '/srv/knowledge',
-      SPACE_ID,
-    );
-  });
-
-  it('reuses the earliest row for legacy no-name provisioning callers', async () => {
-    const { service, localResolver, events } = makeService('/srv/knowledge');
-    vi.spyOn(
-      KnowledgeSpaceRepository.prototype,
-      'findForOwnerForBinding',
-    ).mockResolvedValue(SPACE);
-    const create = vi.spyOn(KnowledgeSpaceRepository.prototype, 'create');
-
-    await expect(service.provisionForOwner('owner-a')).resolves.toEqual({
-      id: SPACE_ID,
-      name: 'Personal',
-      createdAt: SPACE.createdAt,
-      updatedAt: SPACE.updatedAt,
-    });
-    expect(localResolver.ensureChild).toHaveBeenCalledWith(
-      '/srv/knowledge',
-      SPACE_ID,
-    );
-    expect(create).not.toHaveBeenCalled();
-    expect(events).toEqual(['root', 'db:owner-a', 'child']);
-  });
 });

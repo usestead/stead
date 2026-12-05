@@ -69,6 +69,7 @@ import { scriptedToolInput } from '../testing/run-execution-integration-fixture'
 
 import { eq } from 'drizzle-orm';
 import * as schema from '../db/schema';
+import { knowledgeSpaces } from '../db/schema/knowledge-spaces';
 import {
   TenantDbService,
   type Db,
@@ -171,6 +172,8 @@ import { MemoryService } from '../memory/memory.service';
 import { newChatJob } from '../testing/chat-job-rows';
 import { RecencyDigestService } from './recency-digest.service';
 import type { PermissionMode } from '../db/schema/permission-mode';
+
+const PERSONAL_SPACE = { name: 'Personal' };
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 const describeIfDb = TEST_DB_URL ? describe : describe.skip;
@@ -3847,7 +3850,11 @@ describeIfDb('executeRun tool-loop persistence', () => {
       knowledgeSpaceService,
     );
 
-    const space = await knowledgeSpaceService.provisionForOwner(userId);
+    const space = await knowledgeSpaceService.provisionForOwner(
+      userId,
+      PERSONAL_SPACE,
+    );
+
     const relativePath = 'notes/attribution.md';
     const content = 'The launch checkpoint is Friday at 09:00 UTC.';
     const notePath = path.join(root, space.id, ...relativePath.split('/'));
@@ -4533,7 +4540,17 @@ describeIfDb('executeRun tool-loop persistence', () => {
       knowledgeSpaceService,
     );
 
-    const space = await knowledgeSpaceService.provisionForOwner(userId);
+    // Unscoped search covers every owner Space, and Spaces left by earlier
+    // tests have no directory under this test's fresh root.
+    await tenantDb.runAs(userId, (tx) =>
+      tx.delete(knowledgeSpaces).where(eq(knowledgeSpaces.ownerUserId, userId)),
+    );
+
+    const space = await knowledgeSpaceService.provisionForOwner(
+      userId,
+      PERSONAL_SPACE,
+    );
+
     const relativePath = 'notes/search-attribution.md';
     const content = 'The launch checkpoint is Friday at 09:00 UTC.';
     const notePath = path.join(root, space.id, ...relativePath.split('/'));
@@ -5777,7 +5794,11 @@ describeIfDb('executeRun tool-loop persistence', () => {
       knowledgeSpaceService,
     );
 
-    const space = await knowledgeSpaceService.provisionForOwner(foreignOwnerId);
+    const space = await knowledgeSpaceService.provisionForOwner(
+      foreignOwnerId,
+      PERSONAL_SPACE,
+    );
+
     const relativePath = 'notes/foreign.md';
     const hostPath = path.join(root, space.id, ...relativePath.split('/'));
     mkdirSync(path.dirname(hostPath), { recursive: true });
@@ -6350,7 +6371,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
     it("loads a Space's chain for a kb:// read and never the Knowledge root", async () => {
       const fixture = knowledgeInstructionsFixture();
       const { root, spaces, put } = fixture;
-      const space = await spaces.provisionForOwner(userId);
+      const space = await spaces.provisionForOwner(userId, PERSONAL_SPACE);
       // Directly in the Knowledge root, above every Space: never a candidate.
       writeFileSync(path.join(root, 'AGENTS.md'), 'above-the-space rules\n');
       // A link whose target is outside every Space: refused, never selected.
@@ -6463,7 +6484,12 @@ describeIfDb('executeRun tool-loop persistence', () => {
       const { root, spaces, put } = fixture;
       const otherOwnerId = crypto.randomUUID();
       await sql`INSERT INTO users (id, name, email) VALUES (${otherOwnerId}, 'Foreign Space', ${`foreign-space-${otherOwnerId}@test.com`})`;
-      const foreign = await spaces.provisionForOwner(otherOwnerId);
+
+      const foreign = await spaces.provisionForOwner(
+        otherOwnerId,
+        PERSONAL_SPACE,
+      );
+
       put(foreign.id, 'CLAUDE.md', 'foreign space rules\n');
       put(foreign.id, 'notes/foreign.md', 'the foreign note\n');
 
@@ -6527,11 +6553,16 @@ describeIfDb('executeRun tool-loop persistence', () => {
     it('loads nothing for a directory reached through a link into another Space', async () => {
       const fixture = knowledgeInstructionsFixture();
       const { root, spaces, hostPath, put } = fixture;
-      const space = await spaces.provisionForOwner(userId);
+      const space = await spaces.provisionForOwner(userId, PERSONAL_SPACE);
       const otherOwnerId = crypto.randomUUID();
       await sql`INSERT INTO users (id, name, email) VALUES (${otherOwnerId}, 'Linked Space', ${`linked-space-${otherOwnerId}@test.com`})`;
-      const foreign = await spaces.provisionForOwner(otherOwnerId);
+
+      const foreign = await spaces.provisionForOwner(
+        otherOwnerId,
+        PERSONAL_SPACE,
+      );
       // The other owner's Space holds a real candidate chain of its own.
+
       put(foreign.id, 'notes/AGENTS.md', 'foreign space rules\n');
       put(foreign.id, 'notes/x.md', 'the foreign note\n');
       // This owner's Space reaches that directory through a link, and holds
@@ -6592,11 +6623,16 @@ describeIfDb('executeRun tool-loop persistence', () => {
       const { root, spaces, put } = fixture;
       const otherOwnerId = crypto.randomUUID();
       await sql`INSERT INTO users (id, name, email) VALUES (${otherOwnerId}, 'Foreign Prompt Import', ${`foreign-prompt-import-${otherOwnerId}@test.com`})`;
-      const foreign = await spaces.provisionForOwner(otherOwnerId);
+
+      const foreign = await spaces.provisionForOwner(
+        otherOwnerId,
+        PERSONAL_SPACE,
+      );
+
       put(foreign.id, 'file.md', 'foreign prompt-import secret\n');
       const locator = `kb://${foreign.id}/file.md`;
       // Control: the owner's own Space file in the same prompt is imported.
-      const own = await spaces.provisionForOwner(userId);
+      const own = await spaces.provisionForOwner(userId, PERSONAL_SPACE);
       put(own.id, 'own.md', 'own prompt-import note\n');
       const ownLocator = `kb://${own.id}/own.md`;
 
@@ -6668,7 +6704,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
     it('imports a kb:// image without storing it and sends it after the item text', async () => {
       const fixture = knowledgeInstructionsFixture();
       const { root, spaces, hostPath } = fixture;
-      const space = await spaces.provisionForOwner(userId);
+      const space = await spaces.provisionForOwner(userId, PERSONAL_SPACE);
       const shotPath = hostPath(space.id, 'notes/shot.png');
       mkdirSync(path.dirname(shotPath), { recursive: true });
       writeFileSync(shotPath, await randomPng(160, 90));

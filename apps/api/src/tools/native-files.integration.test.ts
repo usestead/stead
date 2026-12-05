@@ -29,6 +29,8 @@ import { startLocalDaemon, type LocalDaemon } from '../testing/local-daemon';
 import { hostBashJobs } from '../testing/host-bash-jobs';
 import { bashTool } from './bash';
 
+const PERSONAL_SPACE = { name: 'Personal' };
+
 const HOST = 'host-a';
 
 /** The canonical locator of one host path, as every result reports it. */
@@ -952,8 +954,9 @@ describe('kb:// mutations under real owner binding', () => {
     );
 
     resolver = new KnowledgeToolRuntimeResolver(spaces);
-    spaceId = (await spaces.provisionForOwner(owner)).id;
-    otherSpaceId = (await spaces.provisionForOwner(otherOwner)).id;
+    spaceId = (await spaces.provisionForOwner(owner, PERSONAL_SPACE)).id;
+    otherSpaceId = (await spaces.provisionForOwner(otherOwner, PERSONAL_SPACE))
+      .id;
     await writeFile(notePath(spaceId, 'note.md'), 'alpha\nbeta\ngamma\n');
     await writeFile(notePath(otherSpaceId, 'note.md'), 'not yours\n');
 
