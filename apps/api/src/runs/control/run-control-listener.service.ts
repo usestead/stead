@@ -77,7 +77,7 @@ export class RunControlListenerService
 
     if (message.kind === 'job-stop') {
       await this.jobs
-        .recheckJob(message.jobId)
+        .recheckJob(message)
         .catch(() => this.logger.warn('Job-control check failed.'));
 
       return;

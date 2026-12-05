@@ -9,6 +9,7 @@ import {
   type InstanceConfigReader,
 } from '../instance-config/instance-config.service';
 import { configuredCredentials } from '../instance-config/configured-credentials';
+import { type JobStopPointer } from '../runs/run-control';
 import { MachineConnector } from '../machines/machine-connector.service';
 import { MachineUnavailableError } from '../machines/machine-session-errors';
 import type { MachineRequestOptions } from '../machines/machine-session';
@@ -26,7 +27,6 @@ import {
   stopDaemonJob as stopDaemonJobStage,
 } from './bash-registry/bash-job-registry-release';
 import {
-  findRunningJob,
   listMachineJobs,
   observeDaemonJob,
 } from './bash-registry/bash-job-registry-reconcile';
@@ -291,12 +291,19 @@ export class BashJobRegistry implements OnModuleInit {
   }
 
   async stop(
-    jobId: string,
+    target: JobStopPointer,
     cause: 'owner' | 'assistant' | 'worker',
   ): Promise<void> {
     // Stop requests are durable in chat_jobs; the Watch snapshot delivers an
-    // offline request as soon as the next session attaches.
-    const row = await this.findRunningById(jobId);
+    // offline request as soon as the next session attaches. The pointer names
+    // its owner, but only RLS decides what that owner can see.
+    const row = await this.tenantDb.runAs(target.ownerUserId, (db) =>
+      new ChatJobsRepository(db).findBinding(
+        target.chatId,
+        target.ownerUserId,
+        target.jobId,
+      ),
+    );
 
     if (row === undefined) return;
     await this.requestStop(row, cause);
@@ -317,7 +324,7 @@ export class BashJobRegistry implements OnModuleInit {
     });
   }
 
-  recheckJob(job: string | ChatJob): Promise<void> {
+  recheckJob(job: JobStopPointer | ChatJob): Promise<void> {
     if (isChatJob(job))
       return this.stopDaemonJob(job.machineName, job).catch(() => undefined);
 
@@ -505,13 +512,6 @@ export class BashJobRegistry implements OnModuleInit {
       ),
     );
   }
-  private findRunningById(jobId: string): Promise<ChatJob | undefined> {
-    return findRunningJob({
-      connector: this.connector,
-      tenantDb: this.tenantDb,
-      jobId,
-    });
-  }
 }
 
 function backgrounded(
@@ -528,6 +528,6 @@ function backgrounded(
   };
 }
 
-function isChatJob(job: string | ChatJob): job is ChatJob {
-  return typeof job !== 'string';
+function isChatJob(job: JobStopPointer | ChatJob): job is ChatJob {
+  return 'machineName' in job;
 }

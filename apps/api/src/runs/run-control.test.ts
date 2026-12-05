@@ -39,17 +39,29 @@ describe('parseRunControl', () => {
     });
   });
 
-  it('parses a job-stop pointer without trusting a supplied owner', () => {
+  it('parses a job-stop pointer that names its Chat and owner', () => {
+    const pointer = { chatId: 'chat-1', jobId: RUN_ID, ownerUserId: 'owner-1' };
+
+    expect(
+      parseRunControl(JSON.stringify({ kind: 'job-stop', ...pointer })),
+    ).toEqual({ kind: 'job-stop', ...pointer });
+  });
+
+  it('drops a job-stop pointer that lacks a Chat, job, or owner', () => {
+    const pointer = { chatId: 'chat-1', jobId: RUN_ID, ownerUserId: 'owner-1' };
+
+    for (const field of Object.keys(pointer))
+      expect(
+        parseRunControl(
+          JSON.stringify({ kind: 'job-stop', ...pointer, [field]: 1 }),
+        ),
+      ).toBeUndefined();
+
     expect(
       parseRunControl(
-        JSON.stringify({
-          kind: 'job-stop',
-          jobId: RUN_ID,
-          ownerUserId: 'untrusted',
-        }),
+        JSON.stringify({ kind: 'job-stop', chatId: 'c', jobId: RUN_ID }),
       ),
-    ).toEqual({ kind: 'job-stop', jobId: RUN_ID });
-    expect(parseRunControl('{"kind":"job-stop","jobId":1}')).toBeUndefined();
+    ).toBeUndefined();
   });
 
   it('answers undefined for text that is not JSON', () => {
