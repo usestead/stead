@@ -7,6 +7,10 @@ describe("safeInternalPath", () => {
     expect(safeInternalPath("/chat/abc?x=1#h")).toBe("/chat/abc?x=1#h");
   });
 
+  it("keeps an empty segment inside the path", () => {
+    expect(safeInternalPath("/a//b")).toBe("/a//b");
+  });
+
   it.each([
     ["tab", "/\t/evil.example"],
     ["newline", "/\n/evil.example"],
@@ -18,6 +22,8 @@ describe("safeInternalPath", () => {
     ["parent segment", "/..//evil.example"],
     ["encoded dot segment", "/%2e//evil.example"],
     ["segment then parent", "/a/..//evil.example"],
+    ["dot segment naming the base host", "/.//internal.invalid/path"],
+    ["dot segment with a malformed authority", "/.//["],
     ["absolute URL", "https://evil.example/path"],
     ["javascript scheme", "javascript:alert(1)"],
     ["empty", ""],

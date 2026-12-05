@@ -26,13 +26,14 @@ export function safeInternalPath(raw: string | null): Route {
   const path = `${url.pathname}${url.search}${url.hash}`;
 
   // Dot segments normalize away, so "/.//evil.example" resolves to the path
-  // "//evil.example", which the browser reads as another host. Check that the
-  // path itself still resolves to this origin.
-  if (url.origin !== BASE || new URL(path, BASE).origin !== BASE) {
+  // "//evil.example", which the browser reads as another host. A resolved path
+  // that starts with "//" names an authority, so it is never internal, even
+  // when that authority is BASE's own host.
+  if (url.origin !== BASE || path.startsWith("//")) {
     return "/";
   }
 
-  // SAFETY: the path resolves to this module's own origin, so it is a
-  // same-origin path, which is what `Route` (typedRoutes) requires.
+  // SAFETY: the path has this module's origin and names no authority, so it is
+  // a same-origin path, which is what `Route` (typedRoutes) requires.
   return path as Route;
 }
