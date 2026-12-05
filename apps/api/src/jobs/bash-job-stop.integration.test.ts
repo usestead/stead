@@ -83,6 +83,7 @@ async function fixture() {
 
 function makeRegistry() {
   const cancelJob = vi.fn(() => Promise.resolve({}));
+  const getJob = vi.fn(() => Promise.resolve({}));
   const listJobs = vi.fn(() => Promise.resolve({ jobs: [] }));
   const machinesOpened: Array<string> = [];
 
@@ -92,7 +93,7 @@ function makeRegistry() {
       machinesOpened.push(name);
 
       return Promise.resolve({
-        client: { cancelJob, listJobs },
+        client: { cancelJob, getJob, listJobs },
         callOptions: () => ({}),
         instanceId: 'instance',
       });
@@ -114,7 +115,7 @@ function makeRegistry() {
     {} as never,
   );
 
-  return { registry, cancelJob, listJobs, machinesOpened, runAs };
+  return { registry, cancelJob, getJob, listJobs, machinesOpened, runAs };
 }
 
 const stopRequestOf = (owner: string, chatId: string, jobId: string) =>
@@ -123,6 +124,10 @@ const stopRequestOf = (owner: string, chatId: string, jobId: string) =>
   );
 
 afterEach(() => vi.restoreAllMocks());
+
+function jobNotFound() {
+  return Promise.reject(new Error('JOB_NOT_FOUND'));
+}
 
 describe('job-stop receiver', () => {
   it('opens one row transaction for a stop, however many Machines and jobs exist', async () => {
@@ -192,5 +197,35 @@ describe('job-stop receiver', () => {
     const row = await stopRequestOf(owner, chatId, target.id);
 
     expect(row?.stopRequestedAt).toBeNull();
+  });
+
+  it('sends no cancel for a job whose daemon job is not created yet', async () => {
+    const { owner, chatId, jobs } = await fixture();
+    const target = jobs[0];
+
+    await tenantDb.runAs(owner, (tx) =>
+      new ChatJobsRepository(tx).requestStop(chatId, owner, target.id, 'owner'),
+    );
+
+    const { registry, cancelJob, getJob } = makeRegistry();
+
+    getJob.mockImplementation(jobNotFound);
+
+    const pointer = { chatId, jobId: target.id, ownerUserId: owner };
+
+    await registry.recheckJob(pointer);
+    await registry.recheckJob(target);
+
+    expect(cancelJob).not.toHaveBeenCalled();
+
+    // The stop request stays durable, and Watch delivers it once the job
+    // exists: the next stop for the created job is the first cancel sent.
+    getJob.mockImplementation(() => Promise.resolve({}));
+    await registry.recheckJob(pointer);
+
+    expect(cancelJob).toHaveBeenCalledTimes(1);
+    const row = await stopRequestOf(owner, chatId, target.id);
+
+    expect(row?.stopRequestedAt).not.toBeNull();
   });
 });
