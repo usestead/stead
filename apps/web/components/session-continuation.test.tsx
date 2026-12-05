@@ -27,15 +27,20 @@ it("refreshes the server page when the current browser session still works", asy
 
 it("offers a manual retry without refreshing when the session check is unavailable", async () => {
   const fetchMock = stubFetch();
-  const response = Promise.withResolvers<Response>();
-  fetchMock.mockReturnValue(response.promise);
+  let resolveResponse!: (response: Response) => void;
+
+  const response = new Promise<Response>((resolve) => {
+    resolveResponse = resolve;
+  });
+
+  fetchMock.mockReturnValue(response);
 
   render(<SessionContinuation />);
 
   expect(screen.getByText("Checking your session…")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 
-  response.resolve(new Response(null, { status: 503 }));
+  resolveResponse(new Response(null, { status: 503 }));
 
   expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
   expect(router.refresh).not.toHaveBeenCalled();
