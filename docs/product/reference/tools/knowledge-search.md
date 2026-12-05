@@ -9,6 +9,10 @@ configured_by: ../../operator/knowledge.md
 
 # knowledge_search
 
+> **Deprecated.** `knowledge_search` will be replaced by the unified `search`
+> tool, which covers `kb://` scopes together with paths, Machines, and
+> artifacts. It still works, but it gets no further improvements.
+
 ## Purpose
 
 `knowledge_search` scans Markdown across one Knowledge Space, or across every

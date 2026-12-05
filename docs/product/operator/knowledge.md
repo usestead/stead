@@ -41,7 +41,9 @@ create-or-replace write, each fenced by the durable pre-effect attempt log and
 neither binding the Run to a worker. A create may name directories that do not
 exist yet.
 
-Two Knowledge tool ids exist: `knowledge_search` scans Markdown across a Space,
+Two Knowledge tool ids exist. `knowledge_search` is deprecated in favor of the
+unified `search` tool ([#1967](https://github.com/usestead/stead/issues/1967));
+it scans Markdown across a Space,
 and native `read`, `edit`, and `write` open, change, or create a Space's files
 by locator. `read` must also be offered. A configured
 `knowledge.root` serves `kb://` on its own, while an absolute path uses the

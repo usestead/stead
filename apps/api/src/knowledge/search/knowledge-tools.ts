@@ -88,6 +88,10 @@ type KnowledgeSerializedValue =
   | ToolResult
   | ReadonlyArray<KnowledgeSearchWarning>;
 
+/**
+ * @deprecated Replaced by the unified `search` tool (#1967). Kept working;
+ * do not extend it.
+ */
 export const knowledgeSearchTool: Tool<KnowledgeSearchArguments> = {
   id: 'knowledge_search',
   description: loadPackagedToolDescription('knowledge_search'),
