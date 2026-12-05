@@ -12,6 +12,7 @@ export type RawToolsConfig = {
     readonly maxSeconds?: unknown;
     readonly allowUnlimited?: unknown;
   } | null;
+  glob?: { readonly rerank?: RawToolRerankConfig } | null;
   /** An absent or null object bounds nothing; the resolver narrows each leaf. */
   grep?: {
     readonly maxFilesExamined?: unknown;

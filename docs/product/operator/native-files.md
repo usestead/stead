@@ -277,6 +277,9 @@ the daemon starts a walk. A `grep` or `read` grant does not admit a `glob` scope
 Grant `read` on the paths that `glob` can disclose and, if needed, on
 `artifact://` locators for result continuation.
 
+To rank results that exceed the inline bound, set
+[`tools.glob.rerank.model`](decisions.md#5-a-tool-opts-in).
+
 ## Permission modes
 
 `tools.permissionModes` is an ordered list of per-Run modes. It defaults to

@@ -79,13 +79,16 @@ function configWith(
     readonly providers?: ReadonlyArray<unknown>;
     readonly webSearch?: UnknownRecord;
     readonly grep?: UnknownRecord;
+    readonly glob?: UnknownRecord | null;
   } = {},
 ): void {
   writeConfig({
     providers: options.providers ?? [SYSTEM_ONE_PROVIDER, OPENROUTER_PROVIDER],
     ...(decisionModels !== undefined && { decisionModels }),
     ...(options.webSearch !== undefined && { webSearch: options.webSearch }),
-    ...(options.grep !== undefined && { tools: { grep: options.grep } }),
+    ...((options.grep !== undefined || options.glob !== undefined) && {
+      tools: { grep: options.grep, glob: options.glob },
+    }),
   });
 }
 
@@ -327,6 +330,30 @@ describe('decisionModels config', () => {
 });
 
 describe('per-tool rerank config', () => {
+  it('resolves an explicitly configured glob rank model', () => {
+    configWith(CATALOGUE, { glob: { rerank: { model: '{env:GLOB_MODEL}' } } });
+
+    expect(loadInstanceConfig({ GLOB_MODEL: 'opencode' }).tools.glob).toEqual({
+      rerank: { model: 'opencode' },
+    });
+  });
+
+  it.each([undefined, null, {}])(
+    'keeps glob ranking disabled with config %j',
+    (glob) => {
+      configWith(CATALOGUE, { glob });
+
+      expect(loadInstanceConfig().tools.glob).toBeUndefined();
+    },
+  );
+
+  it('rejects a glob rank model outside the catalogue', () => {
+    configWith(CATALOGUE, { glob: { rerank: { model: 'missing' } } });
+
+    expect(() => loadInstanceConfig()).toThrow(
+      'tools.glob.rerank.model: does not reference any configured decisionModels[].id or rerankModels[].id',
+    );
+  });
   it('resolves webSearch.rerank and tools.grep.rerank against the catalogue', () => {
     configWith(CATALOGUE, {
       webSearch: { ...WEB_SEARCH, rerank: { model: 'openrouter' } },

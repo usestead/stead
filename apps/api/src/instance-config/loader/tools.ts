@@ -43,7 +43,15 @@ export function resolveToolsConfig(
     );
   }
 
+  const globRerank = resolveToolRerank(
+    raw?.tools?.glob?.rerank,
+    'tools.glob.rerank',
+    env,
+    decisionModelIds,
+  );
+
   return {
+    ...(globRerank !== undefined && { glob: { rerank: globRerank } }),
     permissions: resolveToolPermissions({
       configPath: 'tools.permissions',
       ...readLeaf(raw, 'tools', 'permissions'),

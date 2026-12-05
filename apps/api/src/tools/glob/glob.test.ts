@@ -6,6 +6,7 @@ import {
   type FindPathsResponse,
 } from '@workspace/machine-protocol';
 import { describe, expect, it, vi } from 'vitest';
+import type { DecisionJudge } from '../../decisions/decisions.service';
 import { createWorkspaceRootCell } from '../../machines/workspace-path';
 import { localMachineConnector } from '../../testing/local-machine';
 import { globTool } from './glob-tool';
@@ -71,6 +72,29 @@ function wire(ctx: ToolContext) {
     throw new Error('expected a Machine connector');
 
   return vi.spyOn(ctx.machines, 'findPaths');
+}
+
+function judgeFixture() {
+  const judgeCandidates = vi
+    .fn<DecisionJudge['judgeCandidates']>()
+    .mockResolvedValue({
+      status: 'answered',
+      probabilities: new Map([
+        ['1', 0.9],
+        ['0', 0.1],
+      ]),
+      unanswered: [],
+      usage: { inputTokens: 1, outputTokens: 0, costUsd: null },
+      model: 'test-model',
+      latencyMs: 1,
+    });
+
+  const decisions = {
+    judgeCandidates,
+    protectText: (_model: string, text: string) => text,
+  };
+
+  return { judgeCandidates, decisions };
 }
 
 describe('glob', () => {
@@ -613,6 +637,133 @@ describe('glob', () => {
         .map((parts) => `file machine://host-a/repo/${parts.join('/')}`),
       omitted: 2,
     });
+  });
+
+  it('does not ask a configured judge when the canonical result fits inline', async () => {
+    const { decisions, judgeCandidates } = judgeFixture();
+
+    const ctx = {
+      ...fixture(),
+      decisions,
+      globRerank: { model: 'test-model' },
+    };
+
+    wire(ctx).mockImplementation(() =>
+      frames([match(['a']), match(['b']), end(2)]),
+    );
+
+    expect(
+      await globTool.execute(ctx, { pattern: '**', objective: 'find b' }),
+    ).toMatchObject({
+      complete: true,
+      lines: ['file machine://host-a/repo/a', 'file machine://host-a/repo/b'],
+    });
+    expect(judgeCandidates).not.toHaveBeenCalled();
+  });
+
+  it('protects the query and goal and sends only admitted paths with their kinds', async () => {
+    const { decisions, judgeCandidates } = judgeFixture();
+    const secret = 'fixture-secret-for-glob';
+
+    const ctx = {
+      ...fixture({
+        glob: { allow: true },
+        read: {
+          allow: true,
+          reject: [{ field: 'path', literal: '/restricted' }],
+        },
+      }),
+      configuredCredentials: [secret],
+      decisions,
+      globRerank: { model: 'test-model' },
+    };
+
+    wire(ctx).mockImplementation(() =>
+      frames([
+        match(['a-context.md']),
+        match(['restricted']),
+        match([secret]),
+        match(['z-hardware'], EntryKind.DIRECTORY),
+        end(4),
+      ]),
+    );
+
+    const result = await globTool.execute(ctx, {
+      pattern: `**/${secret}*`,
+      objective: `hardware ${secret}`,
+      limit: 1,
+    });
+
+    expect(judgeCandidates).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        tool: 'glob',
+        query: '**/[REDACTED]*',
+        objective: 'hardware [REDACTED]',
+        cards: [
+          { key: '0', text: 'file /repo/a-context.md' },
+          { key: '1', text: 'directory /repo/z-hardware' },
+        ],
+      }),
+    );
+    expect(result).toMatchObject({
+      complete: true,
+      lines: ['directory machine://host-a/repo/z-hardware'],
+      omitted: 1,
+    });
+  });
+
+  it('does not send a rank request when the protected-value check still finds a match', async () => {
+    const { decisions, judgeCandidates } = judgeFixture();
+
+    const ctx = {
+      ...fixture(),
+      configuredCredentials: ['sensitive-fixture-value', '[REDACTED]'],
+      decisions,
+      globRerank: { model: 'test-model' },
+    };
+
+    wire(ctx).mockImplementation(() =>
+      frames([match(['a']), match(['b']), end(2)]),
+    );
+
+    const result = await globTool.execute(ctx, {
+      pattern: '**',
+      objective: 'sensitive-fixture-value',
+      limit: 1,
+    });
+
+    expect(judgeCandidates).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      complete: true,
+      lines: ['file machine://host-a/repo/a'],
+      rankingUnavailable: true,
+    });
+  });
+
+  it('retains the canonical prefix and reports unavailable ranking if the judge fails', async () => {
+    const { decisions, judgeCandidates } = judgeFixture();
+
+    const ctx = {
+      ...fixture(),
+      decisions,
+      globRerank: { model: 'test-model' },
+    };
+
+    judgeCandidates.mockRejectedValueOnce(new Error('rank unavailable'));
+    wire(ctx).mockImplementation(() =>
+      frames([match(['a']), match(['b']), end(2)]),
+    );
+
+    const result = await globTool.execute(ctx, { pattern: '**', limit: 1 });
+
+    expect(result).toMatchObject({
+      complete: true,
+      lines: ['file machine://host-a/repo/a'],
+      omitted: 1,
+    });
+    expect(globTool.renderText?.(result)).toContain(
+      '[ranking unavailable; canonical order]',
+    );
   });
 
   it('does not claim absence on an empty partial walk or promise an unreadable artifact', async () => {

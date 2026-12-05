@@ -21,6 +21,7 @@ import {
 } from '../mcp/workspace-mcp-clients';
 import {
   type GrepBoundsConfig,
+  type SteadConfig,
   type WebAdapterConfig,
 } from '../instance-config/stead-config';
 import { type WebSearchConfig } from '../instance-config/web-search-config';
@@ -205,6 +206,8 @@ export interface ToolContext {
    * configuration object does.
    */
   readonly grepBounds?: GrepBoundsConfig;
+  /** Operator opt-in for ranking an overflowing glob result. */
+  readonly globRerank?: NonNullable<SteadConfig['tools']['glob']>['rerank'];
   /**
    * Operator `tools.artifacts.maxBytes`, the one byte bound on every stored
    * artifact part (tool-result-artifacts D13). Absent means the built-in bound.

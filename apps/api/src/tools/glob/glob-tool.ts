@@ -14,6 +14,7 @@ import {
   scopesSchema,
   validGlobPattern,
 } from './scopes';
+import { prepareGlobRank, rankGlob } from './rank';
 import { entryLine, globWalk, type GlobWalk } from './walk';
 import type { Tool, ToolContext, ToolResult } from '../types';
 
@@ -26,6 +27,7 @@ const inputSchema = z.strictObject({
     ),
   scopes: scopesSchema,
   limit: z.number().int().min(1).max(20).optional(),
+  objective: z.string().min(1).max(2000).optional(),
 });
 
 type GlobInput = z.infer<typeof inputSchema>;
@@ -35,6 +37,7 @@ const resultSchema = z.object({
   stop: z.string().optional(),
   omitted: z.number().optional(),
   continuation: z.string().optional(),
+  rankingUnavailable: z.literal(true).optional(),
 });
 
 type GlobResultView = z.infer<typeof resultSchema>;
@@ -56,10 +59,13 @@ export const globTool: Tool<GlobInput> = {
 
     if ('status' in scopes) return scopes;
 
+    const judge = await prepareGlobRank(context);
+
     return finishGlob(
       context,
       await globWalk(context, scopes, input.pattern),
-      input.limit ?? 20,
+      input,
+      judge,
     );
   },
   renderText: (result) => {
@@ -114,8 +120,10 @@ function artifactPrefix(
 async function finishGlob(
   context: ToolContext,
   walk: GlobWalk,
-  limit: number,
+  request: GlobInput,
+  judge: ToolContext['decisions'],
 ): Promise<ToolResult> {
+  const limit = request.limit ?? 20;
   const lines = walk.entries.map(entryLine);
   const view = { lines, stop: walk.stop };
 
@@ -126,16 +134,39 @@ async function finishGlob(
     return { status: 'success', ...view, complete: walk.stop === undefined };
   }
 
+  const { entries, rankingUnavailable } = await rankGlob(
+    context,
+    request,
+    walk.entries,
+    judge,
+  );
+
+  return spillGlob(
+    context,
+    { lines: entries.map(entryLine), stop: walk.stop, rankingUnavailable },
+    entries,
+    limit,
+  );
+}
+
+async function spillGlob(
+  context: ToolContext,
+  view: GlobResultView,
+  entries: GlobWalk['entries'],
+  limit: number,
+): Promise<ToolResult> {
+  const complete = view.stop === undefined;
+
   const written = await storeSinglePartArtifact(context, 'glob', {
     contentType: 'text/plain',
-    content: lines.join('\n'),
-    findings: globFindings(walk.entries),
-    complete: walk.stop === undefined,
+    content: view.lines.join('\n'),
+    findings: globFindings(entries),
+    complete,
   });
 
   const head = artifactPrefix(view, limit, (count, nextLine) =>
     written === undefined
-      ? { omitted: lines.length - count }
+      ? { omitted: view.lines.length - count }
       : {
           continuation: artifactNotice(
             [{ locator: written.locator, lines: written.lineCount }],
@@ -148,7 +179,7 @@ async function finishGlob(
 
   return {
     status: 'success',
-    complete: walk.stop === undefined,
+    complete,
     ...head,
     ...(written !== undefined && { artifact: written.locator }),
   };

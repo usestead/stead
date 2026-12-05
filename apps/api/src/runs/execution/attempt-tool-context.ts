@@ -97,6 +97,7 @@ function contentFields(services: ToolContextServices, scope: ToolContextScope) {
     webAdapters: instanceConfig.config.tools.webAdapters,
     webSearch: instanceConfig.config.webSearch,
     grepBounds: instanceConfig.config.tools.grep,
+    globRerank: instanceConfig.config.tools.glob?.rerank,
     ...systemReads.artifactReadContext(),
   };
 }

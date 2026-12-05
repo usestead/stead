@@ -3,7 +3,7 @@ summary: "Enabling rank models: the system-one and cohere-rerank provider types,
 read_when:
   - you are wiring a Jev / System One decision endpoint into Stead
   - you are wiring a Cohere, OpenRouter, Jina, or Infinity rerank endpoint into Stead
-  - you are enabling ranking of web_search or grep results
+  - you are enabling ranking of web_search, grep, or glob results
   - a decision call failed and you need to know whether the output changed
 behavior:
   - ../reference/tools/web-search.md
@@ -24,7 +24,8 @@ Two layers, and they do not overlap. `decisionModels[]` and `rerankModels[]`
 are **catalogues** of rank models: they say which providers and model ids
 exist. Each **tool**
 decides for itself whether it ranks and which catalogue entry judges it,
-through its own `rerank` block (`webSearch.rerank`, `tools.grep.rerank`).
+through its own `rerank` block (`webSearch.rerank`, `tools.grep.rerank`, or
+`tools.glob.rerank`).
 
 A decision call is a **side call**. Its tokens and cost are written to one
 structured `decision.completed` log line and never folded into a Run's message
@@ -295,6 +296,9 @@ stops ranking.
     "grep": {
       "rerank": { "model": "jev-openrouter" },
     },
+    "glob": {
+      "rerank": { "model": "jev-openrouter" },
+    },
   },
 }
 ```
@@ -313,11 +317,15 @@ consent prompt and no data-class gate, and ranking never widens what a tool may
 read: a finding that read admission refuses never becomes a card. Name a model
 only on a provider you accept that disclosure for.
 
-The one protection is exact-key replacement: complete occurrences of the
-rank provider's own resolved `key` in the query, objective, and candidate
-text are replaced with `[REDACTED]` before a request is sent, and the ranked
-tools apply the same replacement to their returned text and locators. This is
-not a secret detector; it removes that one configured key and nothing else.
+`tools.glob.rerank.model` allows the endpoint to receive admitted absolute path
+names and entry kinds, the pattern, and the objective. This includes names of
+existing files and directories. No file contents are sent. Remove the block
+to stop future requests. You cannot retract data already sent.
+
+Stead replaces known protected values, including the rank provider's resolved
+key, before it sends the query, objective, or cards. `glob` omits names that
+contain known protected values before it builds cards or artifacts. This does
+not detect arbitrary secrets in a filename or caller text.
 
 ### What each tool ranks
 
@@ -329,12 +337,15 @@ not a secret detector; it removes that one configured key and nothing else.
   walk, only when the result cannot fit inline: one card per run (its path plus
   up to three matching lines), asking whether the file likely holds what the
   objective (or its patterns) look for.
+- **`glob`** ranks one card per admitted path. The card contains the path and
+  whether it is a file or directory. It submits a rank request only when the
+  result exceeds the inline bound. If ranking is unavailable, the result
+  reports that it kept canonical order.
 
-Ranking only reorders candidates; it never adds or drops one, so match counts,
-warnings, and stop reasons are unchanged, and the inline part and the full
-artifact share one order. A result that already fits inline is not judged.
-The owner's UI can show the applied order, scores, answering model, latency, and
-cost beside a result; the model never reads that record.
+Ranking changes order only. It does not change match counts, warnings, or
+stop reasons. The inline part and the full artifact share one order.
+For `grep` and `web_search`, the owner's UI can show the applied order,
+scores, answering model, latency, and cost beside a result.
 
 ## Cost and failure
 

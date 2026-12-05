@@ -25,8 +25,8 @@ Each layer can merge after its parent. The daemon layer updates both protocol pe
 
 ## 3. Objective ranking
 
-- [ ] 3.1 Add `objective`, opt-in rank-model configuration, and the shared rank kernel. Test no rank request on a small result, canonical fallback on failure, full rank-request protected-value handling, and that denied candidates never reach the rank model. Prove identical ranked inline and artifact order. Use a labeled filename fixture to measure the rank order against canonical order, separately from the deterministic no-leak checks.
-- [ ] 3.2 Update the tool reference and description, operator ranking guidance, and `.changeset/add-glob-tool.md`. Remove any corresponding shipped `ROADMAP.md` item. Record actual ranking imports in the SDK note without changing SDK exports. Verify Markdown, config validation, and affected API checks.
+- [x] 3.1 Add `objective`, opt-in rank-model configuration, and the shared rank kernel. Test no rank request on a small result, canonical fallback on failure, full rank-request protected-value handling, and that denied candidates never reach the rank model. Prove identical ranked inline and artifact order. Use a labeled filename fixture to measure the rank order against canonical order, separately from the deterministic no-leak checks.
+- [x] 3.2 Update the tool reference and description, operator ranking guidance, and `.changeset/add-glob-tool.md`. Remove any corresponding shipped `ROADMAP.md` item. Record actual ranking imports in the SDK note without changing SDK exports. Verify Markdown, config validation, and affected API checks.
 
 ## 4. Spec sync and archive readiness
 

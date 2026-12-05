@@ -1,0 +1,38 @@
+{
+  "tool": "glob",
+  "query": "senseshift*",
+  "objective": "Find the source repository with PCB schematics and board layouts for the haptic device, not firmware, downloads, or documentation.",
+  "cards": [
+    {
+      "key": "p0",
+      "text": "file /work/senseshift-announcement.md",
+      "relevant": false
+    },
+    {
+      "key": "p1",
+      "text": "directory /work/senseshift-docs",
+      "relevant": false
+    },
+    {
+      "key": "p2",
+      "text": "directory /work/senseshift-downloads",
+      "relevant": false
+    },
+    {
+      "key": "p3",
+      "text": "directory /work/senseshift-firmware",
+      "relevant": false
+    },
+    {
+      "key": "p4",
+      "text": "file /work/senseshift-hardware-overview.pdf",
+      "relevant": false
+    },
+    {
+      "key": "p5",
+      "text": "directory /work/senseshift-hardware-pcb",
+      "relevant": true
+    },
+    { "key": "p6", "text": "directory /work/senseshift-sdk", "relevant": false }
+  ]
+}

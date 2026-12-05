@@ -2,6 +2,13 @@ import { loadPackagedTemplate } from '../prompts/template-engine';
 
 const NO_VALUES: Record<string, never> = {};
 
+export const GLOB_RANK_CARD_UNITS = 384;
+
+export const GLOB_RERANK_RUBRIC = loadPackagedTemplate<Record<string, never>>(
+  __dirname,
+  'glob-rubric',
+)(NO_VALUES);
+
 /**
  * The one question a grep file card answers, packaged as
  * `prompts/grep-rubric.md`. Fixed text, never taken from a file: a file may

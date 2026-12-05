@@ -211,6 +211,10 @@ serves: system prompt, messages, and tool results. When Sentry is configured,
 it receives model traffic in full. Stead has no per-model privacy or consent
 setting.
 
+An operator who enables ranking for `glob` allows a separate rank provider to
+receive admitted path names and entry kinds, the pattern, and the objective.
+See [rank model disclosure](operator/decisions.md#what-naming-a-model-discloses).
+
 Owned by [observability](operator/observability.md#data-sent).
 
 ## Accepted risks
