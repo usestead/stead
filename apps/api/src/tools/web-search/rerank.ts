@@ -15,6 +15,7 @@
 
 import { oneLine } from '@workspace/native-file-tools';
 
+import type { PresentationProtector } from '../../decisions/decisions.service';
 import {
   rankCards,
   type RankCardsInput,
@@ -59,10 +60,10 @@ export type WebSearchRanking =
 
 /** The source with the call's results deduplicated and the key replaced. */
 export function prepareSource(
-  context: ToolContext,
   source: SearchChainSuccess,
+  protector: PresentationProtector | undefined,
 ): SearchChainSuccess {
-  const protect = keyProtector(context);
+  const protect = protector ?? ((text: string): string => text);
 
   if (source.kind === 'answer') {
     return {
@@ -87,14 +88,18 @@ export function prepareSource(
   };
 }
 
-/** Exact-key replacement for the configured model; identity without one. */
-function keyProtector(context: ToolContext): (text: string) => string {
+/**
+ * The call's exact-key protector for the configured rerank model, obtained
+ * before any source text is presented; absent without a model or a judge.
+ */
+export async function webSearchProtector(
+  context: ToolContext,
+): Promise<PresentationProtector | undefined> {
   const model = context.webSearch?.rerank?.model;
-  const decisions = context.decisions;
 
-  if (model === undefined || decisions === undefined) return (text) => text;
+  if (model === undefined) return undefined;
 
-  return (text) => decisions.protectText(model, text);
+  return context.decisions?.presentationProtector(model);
 }
 
 function protectResult(
@@ -152,6 +157,7 @@ export async function rankWebSearchResults(
   context: ToolContext,
   source: ResultsSource,
   objective: string | undefined,
+  protector: PresentationProtector | undefined,
 ): Promise<WebSearchRanking | undefined> {
   const model = context.webSearch?.rerank?.model;
   const judge = context.decisions;
@@ -169,6 +175,7 @@ export async function rankWebSearchResults(
     cards: cardsOf(source.results),
     cardBound: WEB_SEARCH_RERANK_CARD_BOUND,
     rubric: WEB_SEARCH_RERANK_RUBRIC,
+    ...(protector !== undefined && { protector }),
     ...(context.abortSignal !== undefined && {
       abortSignal: context.abortSignal,
     }),
@@ -177,6 +184,14 @@ export async function rankWebSearchResults(
   if (ranked === undefined || ranked.status === 'unavailable')
     return { status: 'unavailable' };
 
+  return rankedOutcome(source, ranked);
+}
+
+/** The source in the judged order, with the record a ranked call stores. */
+function rankedOutcome(
+  source: ResultsSource,
+  ranked: RankCardsResult,
+): WebSearchRanking {
   return {
     status: 'ranked',
     // Every key is `p<canonical position>`, so the position is the key's digits.

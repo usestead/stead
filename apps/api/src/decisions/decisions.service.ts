@@ -141,7 +141,19 @@ export type JudgeCandidatesInput = {
   readonly rubric: string;
   /** The enclosing tool call's deadline and cancellation. */
   readonly abortSignal?: AbortSignal;
+  /**
+   * The protector this call already obtained from `presentationProtector`. It
+   * spares the call a second credential resolution; absent or foreign, the
+   * judge prepares protection itself.
+   */
+  readonly protector?: PresentationProtector;
 };
+
+/**
+ * Exact-key replacement for one tool call. It only exists once the call's
+ * stored credentials have been resolved, so a caller cannot apply it early.
+ */
+export type PresentationProtector = (text: string) => string;
 
 export type JudgementFailureReason =
   | DecisionFailureReason
@@ -172,14 +184,16 @@ export type CandidateJudgement = {
  */
 export type DecisionJudge = {
   judgeCandidates(input: JudgeCandidatesInput): Promise<CandidateJudgement>;
-  ready?(): Promise<void>;
   /**
-   * Replace every complete occurrence of the named model's provider key with
-   * the protected-value marker. Tools apply it to source text and locators
-   * before excerpts, inline cuts, artifacts, and replay. An unknown model id
-   * returns the text unchanged. This is exact-key replacement only.
+   * Resolves the named model's provider credentials, then returns the function
+   * that replaces every complete occurrence of its key with the
+   * protected-value marker. Tools apply it to source text and locators before
+   * excerpts, inline cuts, artifacts, and replay, and pass it on as
+   * `JudgeCandidatesInput.protector`. An unknown model id returns the text
+   * unchanged. This is exact-key replacement only. Obtain one per tool call:
+   * it reads the credentials as they were resolved for that call.
    */
-  protectText(model: string, text: string): string;
+  presentationProtector(model: string): Promise<PresentationProtector>;
 };
 
 /** The wire key of the card at `index`, zero-padded to the last index's width. */
@@ -659,10 +673,10 @@ function addRerankModels(
 @Injectable()
 export class DecisionsService implements DecisionJudge {
   private readonly entries: ReadonlyMap<string, CatalogueEntry>;
-  private readonly config: InstanceConfigService['config'];
-  private readonly resolver: CredentialResolver | null;
   private readonly protectedValues: ReadonlyArray<string>;
-  private readonly protectionProviders: ReadonlyArray<ProviderConfig>;
+  private readonly prepareProtection: () => Promise<void>;
+  /** Protectors this service issued; only these skip a second resolution. */
+  private readonly issued = new WeakSet<PresentationProtector>();
   constructor(
     @Inject(InstanceConfigService)
     instanceConfig: Pick<InstanceConfigService, 'config'>,
@@ -684,17 +698,18 @@ export class DecisionsService implements DecisionJudge {
     addDecisionModels(setup, config.decisionModels ?? []);
     addRerankModels(setup, config.rerankModels ?? []);
     this.entries = setup.entries;
-    this.config = config;
-    this.resolver = resolver;
     this.protectedValues = setup.protectedValues;
+    const providers = rankProtectionProviders(config);
 
-    this.protectionProviders = rankProtectionProviders(config);
+    this.prepareProtection = () =>
+      prepareRankProtection(config, resolver, providers);
   }
 
   async judgeCandidates(
     input: JudgeCandidatesInput,
   ): Promise<CandidateJudgement> {
-    await this.ready();
+    if (input.protector === undefined || !this.issued.has(input.protector))
+      await this.prepareProtection();
     const entry = this.entries.get(input.model);
 
     if (entry === undefined) {
@@ -706,21 +721,16 @@ export class DecisionsService implements DecisionJudge {
     return entry.judge(input);
   }
 
-  async ready(): Promise<void> {
+  async presentationProtector(model: string): Promise<PresentationProtector> {
     await this.prepareProtection();
-  }
 
-  protectText(model: string, text: string): string {
-    return this.entries.has(model)
-      ? redactProtectedString(text, this.protectedValues)
-      : text;
-  }
+    const known = this.entries.has(model);
 
-  private async prepareProtection(): Promise<void> {
-    return prepareRankProtection(
-      this.config,
-      this.resolver,
-      this.protectionProviders,
-    );
+    const protector: PresentationProtector = (text) =>
+      known ? redactProtectedString(text, this.protectedValues) : text;
+
+    this.issued.add(protector);
+
+    return protector;
   }
 }

@@ -121,7 +121,8 @@ function lane(
 
   const decisions: DecisionJudge = {
     judgeCandidates: spy,
-    protectText: (_model, text) => text.replaceAll(KEY, '[REDACTED]'),
+    presentationProtector: () =>
+      Promise.resolve((text) => text.replaceAll(KEY, '[REDACTED]')),
   };
 
   const webSearch: WebSearchConfig = {
@@ -670,7 +671,10 @@ describe('aggregate candidate retention', () => {
       const spy = vi.fn<JudgeFn>(byKeyNumber((n) => n));
 
       const context = testContext({
-        decisions: { judgeCandidates: spy, protectText: (_m, t) => t },
+        decisions: {
+          judgeCandidates: spy,
+          presentationProtector: () => Promise.resolve((text) => text),
+        },
         webSearch: {
           engines: twoBraveEngines,
           chain: ['agg'],
@@ -748,7 +752,10 @@ describe('aggregate candidate retention', () => {
     const spy = vi.fn<JudgeFn>((input) => judgeCandidatesWith(client, input));
 
     const context = testContext({
-      decisions: { judgeCandidates: spy, protectText: (_m, t) => t },
+      decisions: {
+        judgeCandidates: spy,
+        presentationProtector: () => Promise.resolve((text) => text),
+      },
       webSearch: {
         engines: AGGREGATE_ENGINES,
         chain: [],

@@ -29,6 +29,7 @@ import {
 import {
   prepareSource,
   rankWebSearchResults,
+  webSearchProtector,
   type WebSearchRanking,
   type WebSearchRerankRecord,
 } from './rerank';
@@ -116,8 +117,8 @@ async function rankedSpillSource(
   received: SearchChainSuccess,
   { limit, fetchSize, objective }: WebSearchSpill,
 ): Promise<SpillSource> {
-  await context.decisions?.ready?.();
-  const prepared = prepareSource(context, received);
+  const protector = await webSearchProtector(context);
+  const prepared = prepareSource(received, protector);
 
   const count = retainsMergedSet(context, prepared)
     ? Number.POSITIVE_INFINITY
@@ -129,7 +130,7 @@ async function rankedSpillSource(
 
   const ranking =
     prepared.kind === 'results' && !fits
-      ? await rankWebSearchResults(context, prepared, objective)
+      ? await rankWebSearchResults(context, prepared, objective, protector)
       : undefined;
 
   if (prepared.kind !== 'results' || ranking === undefined)

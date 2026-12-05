@@ -269,8 +269,9 @@ export interface ToolContext {
   readonly modelClients?: Partial<ModelClientFactory>;
   /**
    * Trusted decision-lane judge for ranking a tool's own candidates, plus
-   * `protectText`, the exact-key replacement of the decision credential a
-   * ranked tool applies to source text before excerpts. Absent means the lane
+   * `presentationProtector`, which resolves the decision credential and returns
+   * the exact-key replacement a ranked tool applies to source text before
+   * excerpts. Absent means the lane
    * is not configured and the tool keeps its canonical order; a failure is
    * never read as a negative judgment.
    * A call shares this context's `abortSignal`.
