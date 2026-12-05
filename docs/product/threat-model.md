@@ -87,8 +87,10 @@ and model arguments never select the acting user or tenant scope.
   owner's private parts.
 - The web origin also exposes the password-manager discovery redirect and
   status-code probe. The password page checks the session before showing the
-  form. When a request or live connection signals session loss, the browser
-  checks its current cookie before sending the owner to sign in.
+  form. Password changes need Web Locks in a secure browser context, such as
+  HTTPS or localhost. Tabs use the lock to wait for the replacement cookie.
+  When a request or live connection signals session loss, the browser checks
+  its current cookie before sending the owner to sign in.
 
 Owned by [SPEC.md §6](../../SPEC.md#6-identity-and-ownership) and
 [SPEC.md §22.0](../../SPEC.md#220-web-and-api-boundary).

@@ -184,7 +184,6 @@ function PasswordFooter({ state }: { state: Submission }) {
 
 export function PasswordForm() {
   const me = useMe();
-  const { state, submit } = usePasswordSubmission();
 
   if (me.isPending)
     return <Skeleton className="h-48 w-full" aria-label="Checking session" />;
@@ -202,6 +201,23 @@ export function PasswordForm() {
     );
   }
 
+  if (!globalThis.navigator?.locks) {
+    return (
+      <Alert>
+        <AlertTitle>
+          Open Stead over HTTPS or on localhost to change your password in a
+          browser with Web Locks support.
+        </AlertTitle>
+      </Alert>
+    );
+  }
+
+  return <PasswordEditor email={me.data.email} />;
+}
+
+function PasswordEditor({ email }: { email: string | null }) {
+  const { state, submit } = usePasswordSubmission();
+
   return (
     <form
       onSubmit={(event) => void submit(event)}
@@ -212,7 +228,7 @@ export function PasswordForm() {
     >
       <Card>
         <CardContent>
-          <PasswordFields email={me.data.email} state={state} />
+          <PasswordFields email={email} state={state} />
         </CardContent>
         <PasswordFooter state={state} />
       </Card>

@@ -52,6 +52,30 @@ export const Default: Story = {
   },
 };
 
+export const NoWebLocks: Story = {
+  beforeEach: () => {
+    const before = Object.getOwnPropertyDescriptor(navigator, "locks");
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: undefined,
+    });
+
+    return () => {
+      if (before) Object.defineProperty(navigator, "locks", before);
+      else Reflect.deleteProperty(navigator, "locks");
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(/Open Stead over HTTPS or on localhost/),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByLabelText("Current password"),
+    ).not.toBeInTheDocument();
+  },
+};
+
 export const IncorrectPassword: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

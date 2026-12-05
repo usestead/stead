@@ -5,7 +5,23 @@ import {
   createOptionalAuthFetch,
   createServerFetch,
   registerApiQueryClient,
+  withSessionRotation,
 } from "./fetch";
+
+it("does not send a password change when tabs cannot coordinate", async () => {
+  vi.stubGlobal("navigator", {});
+
+  const rotate = vi.fn<() => Promise<Response>>();
+
+  try {
+    await expect(withSessionRotation(rotate)).rejects.toThrow(
+      "This browser cannot coordinate password changes",
+    );
+    expect(rotate).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function requestFromCall(call: Parameters<typeof fetch>): Request {
   const [input, init] = call;

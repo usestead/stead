@@ -13,7 +13,6 @@ type SessionCheck =
   | { kind: "ended" }
   | { kind: "unavailable" };
 
-let pendingRotation: Promise<unknown> | undefined;
 let sessionCheck: Promise<SessionCheck> | undefined;
 
 const DEV_API_PORT = "3001";
@@ -122,19 +121,10 @@ export async function withSessionRotation<T>(
 ): Promise<T> {
   const locks = globalThis.navigator?.locks;
 
-  if (locks) return locks.request(SESSION_LOCK, rotate);
+  if (!locks)
+    throw new Error("This browser cannot coordinate password changes");
 
-  const rotation = Promise.resolve(pendingRotation)
-    .catch(() => undefined)
-    .then(rotate);
-
-  pendingRotation = rotation;
-
-  try {
-    return await rotation;
-  } finally {
-    if (pendingRotation === rotation) pendingRotation = undefined;
-  }
+  return locks.request(SESSION_LOCK, rotate);
 }
 
 async function probeBrowserSession(
@@ -186,8 +176,6 @@ export function confirmBrowserSession(
   const probe = async (): Promise<SessionCheck> => {
     if (locks)
       return await locks.request(SESSION_LOCK, { mode: "shared" }, check);
-
-    await Promise.resolve(pendingRotation).catch(() => undefined);
 
     return check();
   };
