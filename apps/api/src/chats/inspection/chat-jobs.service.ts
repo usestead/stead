@@ -155,7 +155,12 @@ export class ChatJobsService {
         );
 
         if (requested) {
-          await notifyRunControl(tx, { kind: 'job-stop', jobId });
+          await notifyRunControl(tx, {
+            kind: 'job-stop',
+            chatId,
+            jobId,
+            ownerUserId: userId,
+          });
 
           return { job: requested, stopped: true };
         }

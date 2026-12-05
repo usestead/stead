@@ -36,6 +36,17 @@ export async function stopDaemonJob(deps: {
 
   try {
     const { client, callOptions } = await connector.jobsClient(machineName);
+
+    // The daemon caches a cancel result per request id for 10 minutes, a
+    // JOB_NOT_FOUND included. A cancel sent between the binding commit and
+    // CreateJob would replay that failure for a running job, so cancel only a
+    // job the daemon holds; a Watch event after creation delivers a stop that
+    // the committed request already records.
+    await client.getJob(
+      { jobId: row.daemonJobId, owner: row.ownerUserId },
+      callOptions(),
+    );
+
     await client.cancelJob(
       {
         requestId: row.daemonJobId,

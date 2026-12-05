@@ -78,6 +78,20 @@ export class ChatJobsRepository {
     return row;
   }
 
+  /** One job of one Chat in any delivery, for lifecycle operations. */
+  async findBinding(
+    chatId: string,
+    ownerUserId: string,
+    jobId: string,
+  ): Promise<ChatJob | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(chatJobs)
+      .where(jobInChat(chatId, ownerUserId, jobId));
+
+    return row;
+  }
+
   async findByLocator(
     chatId: string,
     ownerUserId: string,

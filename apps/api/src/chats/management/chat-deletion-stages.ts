@@ -49,7 +49,12 @@ export async function prepareChatDeletion(
 
   for (const job of jobs) {
     if (job.state === 'running') {
-      await notifyRunControl(tx, { kind: 'job-stop', jobId: job.id });
+      await notifyRunControl(tx, {
+        kind: 'job-stop',
+        chatId,
+        jobId: job.id,
+        ownerUserId: userId,
+      });
     }
   }
 

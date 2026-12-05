@@ -83,7 +83,12 @@ function recordRequests(
         );
 
         if (requested !== undefined)
-          await notifyRunControl(tx, { kind: 'job-stop', jobId: row.id });
+          await notifyRunControl(tx, {
+            kind: 'job-stop',
+            chatId: row.chatId,
+            jobId: row.id,
+            ownerUserId: row.ownerUserId,
+          });
       }
 
       return rows;

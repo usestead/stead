@@ -10,9 +10,16 @@ export const RUN_CONTROL_LISTENER = Symbol('RUN_CONTROL_LISTENER');
 
 export type RunControlKind = 'cancel' | 'interrupt' | 'steer';
 
+/** Names one job row so the receiver reads it directly under its owner. */
+export type JobStopPointer = {
+  chatId: string;
+  jobId: string;
+  ownerUserId: string;
+};
+
 export type RunControlMessage =
   | { runId: string; kind: RunControlKind }
-  | { jobId: string; kind: 'job-stop' };
+  | ({ kind: 'job-stop' } & JobStopPointer);
 
 /**
  * Sends one control pointer. Called in the transaction that records the
@@ -40,8 +47,13 @@ export function parseRunControl(raw: string): RunControlMessage | undefined {
   if (!isRecord(parsed)) return undefined;
   const { runId, kind } = parsed;
 
-  if (kind === 'job-stop' && isString(parsed.jobId))
-    return { jobId: parsed.jobId, kind };
+  if (kind === 'job-stop') {
+    const { chatId, jobId, ownerUserId } = parsed;
+
+    return isString(chatId) && isString(jobId) && isString(ownerUserId)
+      ? { chatId, jobId, ownerUserId, kind }
+      : undefined;
+  }
 
   if (!isString(runId)) return undefined;
 
