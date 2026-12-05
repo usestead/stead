@@ -1,12 +1,14 @@
 import {
   invalidSelectorMessage,
   measureReadRendering,
-  OUTLINE_UNSUPPORTED_MESSAGE,
   renderCollectedDirectory,
   renderReadText,
   type DirectoryListingEntry,
 } from '@workspace/native-file-tools';
 import { RESULT_TRUNCATE_CHARS } from '@workspace/runtime-safety';
+
+const OUTLINE_UNSUPPORTED =
+  'The :outline member reads text/markdown content only; read this source without it.';
 
 import { type WebRender } from './pipeline';
 import { buildWebReadResult } from './result';
@@ -673,7 +675,7 @@ describe('buildWebReadResult', () => {
     expect(result).toEqual({
       status: 'error',
       type: 'invalid_selector',
-      message: OUTLINE_UNSUPPORTED_MESSAGE,
+      message: OUTLINE_UNSUPPORTED,
     });
   });
 
@@ -687,7 +689,7 @@ describe('buildWebReadResult', () => {
     expect(result).toEqual({
       status: 'error',
       type: 'invalid_selector',
-      message: OUTLINE_UNSUPPORTED_MESSAGE,
+      message: OUTLINE_UNSUPPORTED,
     });
   });
 
@@ -713,7 +715,7 @@ describe('buildWebReadResult', () => {
     expect(outline).toEqual({
       status: 'error',
       type: 'invalid_selector',
-      message: OUTLINE_UNSUPPORTED_MESSAGE,
+      message: OUTLINE_UNSUPPORTED,
     });
     expect(plain).toMatchObject({
       status: 'success',
