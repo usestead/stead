@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import * as z from "zod";
 
 import { Button } from "@workspace/ui/components/button";
+import { FieldError } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
 import {
   Form,
@@ -139,9 +140,7 @@ function LoginFormFields({
         <EmailField control={form.control} />
         <PasswordField control={form.control} />
         {form.formState.errors.root && (
-          <div className="text-sm text-destructive">
-            {form.formState.errors.root.message}
-          </div>
+          <FieldError>{form.formState.errors.root.message}</FieldError>
         )}
         <Button type="submit" className="w-full" disabled={isLoading}>
           {isLoading ? "Signing in…" : "Sign in"}

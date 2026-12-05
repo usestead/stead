@@ -195,7 +195,9 @@ export const RegistrationFailed: Story = {
     await waitFor(() => expect(sentRoutes()).toEqual([REGISTER_ROUTE]));
     answerRegister(jsonResponse({ message: "boom" }, 500));
 
-    await expect(await canvas.findByText("Registration failed")).toBeVisible();
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Registration failed",
+    );
     await expect(
       canvas.getByRole("button", { name: "Create account" }),
     ).toBeEnabled();

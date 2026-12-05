@@ -218,9 +218,9 @@ export const InvalidCredentials: Story = {
     await signIn(canvasElement, "wrong");
     answerLogin(jsonResponse({ message: "nope" }, 401));
 
-    await expect(
-      await canvas.findByText("Invalid email or password"),
-    ).toBeVisible();
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Invalid email or password",
+    );
     await expect(canvas.getByRole("button", { name: "Sign in" })).toBeEnabled();
     await expect(routerPush).not.toHaveBeenCalled();
     await expect(sentRoutes()).toEqual([LOGIN_ROUTE]);
@@ -239,9 +239,9 @@ export const ServerError: Story = {
     await signIn(canvasElement, "hunter2");
     answerLogin(jsonResponse({ message: "boom" }, 500));
 
-    await expect(
-      await canvas.findByText("Something went wrong. Please try again."),
-    ).toBeVisible();
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Please try again.",
+    );
     await expect(canvas.getByRole("button", { name: "Sign in" })).toBeEnabled();
     await expect(routerPush).not.toHaveBeenCalled();
   },

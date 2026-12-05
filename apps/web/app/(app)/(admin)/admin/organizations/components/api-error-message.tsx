@@ -1,3 +1,5 @@
+import { FieldError } from "@workspace/ui/components/field";
+
 import { OrgUnitsApiError } from "@/lib/services/org-units/errors";
 
 /**
@@ -15,5 +17,5 @@ export function ApiErrorMessage({ error }: { error: unknown }) {
       ? error.message
       : "Something went wrong. Please try again.";
 
-  return <p className="text-sm text-destructive">{message}</p>;
+  return <FieldError>{message}</FieldError>;
 }

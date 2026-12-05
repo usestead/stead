@@ -3,6 +3,7 @@
 import { CheckIcon } from "lucide-react";
 
 import { Button } from "@workspace/ui/components/button";
+import { FieldError } from "@workspace/ui/components/field";
 import { Spinner } from "@workspace/ui/components/spinner";
 
 import { ModEnterKbd, useModEnterAria } from "@/components/mod-enter-submit";
@@ -24,14 +25,12 @@ function PersonalizationSaveStatus({
         <span className="text-sm text-muted-foreground">Unsaved changes</span>
       ) : null}
       {overCap ? (
-        <span className="text-sm text-destructive">
+        <FieldError className="inline">
           Too long to save — trim the fields marked above.
-        </span>
+        </FieldError>
       ) : null}
       {isError ? (
-        <span className="text-sm text-destructive">
-          Could not save. Try again.
-        </span>
+        <FieldError className="inline">Could not save. Try again.</FieldError>
       ) : null}
     </>
   );
@@ -54,13 +53,13 @@ export function PersonalizationSaveRow({
 }) {
   return (
     <div className="flex w-full items-center gap-3">
-      <p className="mr-auto min-w-0 text-sm">
+      <div className="mr-auto min-w-0 text-sm">
         <PersonalizationSaveStatus
           dirty={dirty}
           overCap={overCap}
           isError={isError}
         />
-      </p>
+      </div>
       <Button
         size="sm"
         onClick={onSave}
