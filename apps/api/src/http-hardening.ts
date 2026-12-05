@@ -1,3 +1,4 @@
+import type { Server } from 'node:http';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { OpenAPIObject } from '@nestjs/swagger';
 import type { NextFunction, Request, Response } from 'express';
@@ -118,4 +119,19 @@ export function rejectUndeclaredMethods(
 export function secureResponses(app: NestExpressApplication): void {
   app.disable('x-powered-by');
   app.use(securityHeaders);
+}
+
+/**
+ * How long the API keeps an idle keep-alive connection open. Node's default
+ * of 5 s is shorter than the idle timeout a client or reverse proxy holds its
+ * pooled connection for (nginx 60 s, AWS ALB 60 s, Traefik 90 s), so they
+ * reuse a socket the API is closing and see ECONNRESET or a 502. Above every
+ * one of those closes the connection from the client's side first.
+ */
+export const KEEP_ALIVE_TIMEOUT_MS = 120_000;
+
+export function configureKeepAlive(app: NestExpressApplication): void {
+  const server: Server = app.getHttpServer();
+
+  server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
 }

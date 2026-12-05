@@ -4,7 +4,12 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { setupOpenApi } from './app.setup';
-import { rejectUndeclaredMethods, secureResponses } from './http-hardening';
+import {
+  configureKeepAlive,
+  KEEP_ALIVE_TIMEOUT_MS,
+  rejectUndeclaredMethods,
+  secureResponses,
+} from './http-hardening';
 
 @Controller('items')
 class ItemsController {
@@ -97,5 +102,35 @@ describe('HTTP hardening', () => {
     expect(response.headers['content-security-policy']).toBe(
       "frame-ancestors 'none'",
     );
+  });
+});
+
+describe('keep-alive timeout', () => {
+  it('holds idle connections open past common proxy idle timeouts and tells clients so', async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [ItemsController],
+    }).compile();
+
+    const app = moduleRef.createNestApplication<NestExpressApplication>({
+      logger: false,
+    });
+
+    configureKeepAlive(app);
+    await app.init();
+
+    try {
+      // The Keep-Alive header is what a client or proxy sizes its pool by.
+      const response = await request(app.getHttpServer())
+        .get('/items/search')
+        .set('Connection', 'keep-alive')
+        .expect(200);
+
+      expect(response.headers['keep-alive']).toBe(
+        `timeout=${KEEP_ALIVE_TIMEOUT_MS / 1000}`,
+      );
+      expect(KEEP_ALIVE_TIMEOUT_MS).toBeGreaterThan(90_000);
+    } finally {
+      await app.close();
+    }
   });
 });
