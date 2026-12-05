@@ -104,8 +104,10 @@ impl PathWalk {
             pending: Vec::new(),
         };
         let directory = open_absolute(&scope.path).map_err(|_| refusal::path_not_registered())?;
-        let Ok(mut rules) = collect_open_ignores(&scope.path, root, open_absolute) else {
-            return Ok(PathWalkStop::Io);
+        let Ok(mut rules) =
+            collect_open_ignores(&scope.path, root, open_absolute, || self.check_policy())
+        else {
+            return Ok(self.policy_stop());
         };
         Ok(self
             .walk(&mut walker, root, directory, &mut rules)
@@ -141,15 +143,17 @@ impl PathWalk {
                 };
                 let repository = fs::statat(&fd, ".git", AtFlags::SYMLINK_NOFOLLOW).is_ok();
                 if repository {
-                    let nested = collect_open_ignores(&entry.path, root, open_absolute)
-                        .map_err(|_| PathWalkStop::Io)?;
+                    let nested = collect_open_ignores(&entry.path, root, open_absolute, || {
+                        self.check_policy()
+                    })
+                    .map_err(|_| self.policy_stop())?;
                     repositories.push((entry.path.clone(), std::mem::replace(rules, nested)));
                 }
                 if !ignored(&entry.path, true, rules) {
                     self.emit_match(&entry, EntryKind::Directory)?;
                     if !repository {
-                        add_open_ignore_files(&entry.path, &fd, rules)
-                            .map_err(|_| PathWalkStop::Io)?;
+                        add_open_ignore_files(&entry.path, &fd, rules, || self.check_policy())
+                            .map_err(|_| self.policy_stop())?;
                     }
                     self.push_children(walker, fd, &entry.path)?;
                 }
@@ -166,6 +170,15 @@ impl PathWalk {
             return Err(PathWalkStop::Deadline);
         }
         Ok(())
+    }
+
+    fn check_policy(&self) -> std::io::Result<()> {
+        self.check_active()
+            .map_err(|_| std::io::ErrorKind::Interrupted.into())
+    }
+
+    fn policy_stop(&self) -> PathWalkStop {
+        self.check_active().err().unwrap_or(PathWalkStop::Io)
     }
 
     fn charge_entry(&mut self) -> Result<(), PathWalkStop> {

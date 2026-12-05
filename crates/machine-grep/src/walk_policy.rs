@@ -74,18 +74,23 @@ pub(crate) fn collect_open_ignores(
     root: &Path,
     registered: &Path,
     open: impl Fn(&Path) -> rustix::io::Result<OwnedFd>,
+    check: impl Fn() -> std::io::Result<()>,
 ) -> std::io::Result<IgnoreRules> {
     let mut rules = Vec::new();
     let ancestors = ignore_ancestors(root, registered, |dir| {
-        open(dir).is_ok_and(|fd| unix_fs::statat(fd, ".git", AtFlags::SYMLINK_NOFOLLOW).is_ok())
+        check().is_ok()
+            && open(dir)
+                .is_ok_and(|fd| unix_fs::statat(fd, ".git", AtFlags::SYMLINK_NOFOLLOW).is_ok())
     });
     for (path, git) in ancestors {
+        check()?;
         let fd = open(&path)?;
         if git {
-            add_open_ignore_file(&path, &fd, ".gitignore", &mut rules)?;
+            add_open_ignore_file(&path, &fd, ".gitignore", &mut rules, &check)?;
         }
-        add_open_ignore_file(&path, &fd, ".ignore", &mut rules)?;
+        add_open_ignore_file(&path, &fd, ".ignore", &mut rules, &check)?;
     }
+    check()?;
     Ok(rules)
 }
 
@@ -93,9 +98,10 @@ pub(crate) fn add_open_ignore_files(
     path: &Path,
     fd: &OwnedFd,
     rules: &mut IgnoreRules,
+    check: impl Fn() -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    add_open_ignore_file(path, fd, ".gitignore", rules)?;
-    add_open_ignore_file(path, fd, ".ignore", rules)
+    add_open_ignore_file(path, fd, ".gitignore", rules, &check)?;
+    add_open_ignore_file(path, fd, ".ignore", rules, &check)
 }
 
 fn add_open_ignore_file(
@@ -103,8 +109,10 @@ fn add_open_ignore_file(
     parent: &OwnedFd,
     name: &str,
     rules: &mut IgnoreRules,
+    check: &impl Fn() -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     use rustix::io::Errno;
+    check()?;
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
     let fd = match unix_fs::openat(parent, name, flags, Mode::empty()) {
         Ok(fd) => fd,
@@ -120,6 +128,7 @@ fn add_open_ignore_file(
     let mut line = Vec::new();
     let mut first = true;
     loop {
+        check()?;
         line.clear();
         let size = reader.read_until(b'\n', &mut line)?;
         if reader.limit() == 0 {
@@ -143,7 +152,9 @@ fn add_open_ignore_file(
             .add_line(Some(source.clone()), line)
             .map_err(std::io::Error::other)?;
     }
+    check()?;
     let matcher = builder.build().map_err(std::io::Error::other)?;
+    check()?;
     rules.push((dir.to_path_buf(), matcher));
     Ok(())
 }
@@ -193,4 +204,30 @@ pub fn is_ignore_file(path: &str) -> bool {
     path.rsplit('/')
         .next()
         .is_some_and(|name| matches!(name, ".gitignore" | ".ignore"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interruption_during_policy_parsing_does_not_install_partial_rules() {
+        let fixture = tempfile::tempdir().unwrap();
+        let path = fixture.path();
+        fs::write(path.join(".gitignore"), "first\nsecond\n").unwrap();
+        let fd = unix_fs::open(path, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty()).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let mut rules = Vec::new();
+        let result = add_open_ignore_files(path, &fd, &mut rules, || {
+            calls.set(calls.get() + 1);
+            if calls.get() == 3 {
+                Err(std::io::ErrorKind::Interrupted.into())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        assert_eq!(calls.get(), 3);
+        assert!(rules.is_empty());
+    }
 }
