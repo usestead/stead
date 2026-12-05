@@ -2,8 +2,7 @@ import type { SteadConfig } from '../../../instance-config/stead-config';
 import type { CredentialResolver } from '../../../credential-store/credential-resolver';
 
 import { loadInstanceConfig } from '../../../instance-config/config-loader';
-import { createOpenAIEmbeddingBackend } from '../../embedding/openai-embedding-backend';
-import { resolveEmbeddingBackendConfig } from '../../embedding/search-embed.worker';
+import { resolveActiveEmbeddingBackend } from '../../embedding/resolve-active-embedding-backend';
 import type { EmbeddingBackend } from '../../../retrieval/embedding-backend';
 
 export type EvalEmbedBackend = {
@@ -24,18 +23,13 @@ export function resolveEvalEmbedBackend(
     return undefined;
   }
 
-  const model = config.embeddingModels.find(
-    (entry) => entry.id === config.search.chats.embeddingModelId,
-  );
+  const active = resolveActiveEmbeddingBackend(config, resolver);
 
-  if (model === undefined) return undefined;
+  if (active === undefined) return undefined;
 
   return {
-    backend: createOpenAIEmbeddingBackend(
-      resolveEmbeddingBackendConfig(model, config.providers),
-      { resolver },
-    ),
-    modelKey: model.id,
-    dimensions: model.dimensions,
+    backend: active.backend,
+    modelKey: active.model.id,
+    dimensions: active.model.dimensions,
   };
 }

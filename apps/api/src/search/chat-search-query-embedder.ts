@@ -4,8 +4,7 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { CredentialResolver } from '../credential-store/credential-resolver';
 
 import { type EmbeddingBackend } from '../retrieval/embedding-backend';
-import { createOpenAIEmbeddingBackend } from './embedding/openai-embedding-backend';
-import { resolveEmbeddingBackendConfig } from './embedding/search-embed.worker';
+import { resolveActiveEmbeddingBackend } from './embedding/resolve-active-embedding-backend';
 
 export type EmbedSurface = 'tool' | 'web';
 
@@ -49,30 +48,16 @@ export class ChatSearchQueryEmbedder {
     @Inject(CredentialResolver)
     resolver: CredentialResolver | null = null,
   ) {
-    const config = instanceConfig.config;
-    const modelId = config.search.chats.embeddingModelId;
-
-    if (modelId === null) {
-      this.backend = undefined;
-
-      return;
-    }
-
-    const model = config.embeddingModels.find((m) => m.id === modelId);
-
-    if (!model) {
-      this.backend = undefined;
-
-      return;
-    }
-
-    this.modelKey = model.id;
-    this.declaredDimensions = model.dimensions;
-    this.backend = createOpenAIEmbeddingBackend(
-      resolveEmbeddingBackendConfig(model, config.providers),
-      { resolver },
+    const active = resolveActiveEmbeddingBackend(
+      instanceConfig.config,
+      resolver,
     );
+
+    this.backend = active?.backend;
+    this.modelKey = active?.model.id;
+    this.declaredDimensions = active?.model.dimensions;
   }
+
   async embedQueryForSearch(
     surface: EmbedSurface,
     query: string,

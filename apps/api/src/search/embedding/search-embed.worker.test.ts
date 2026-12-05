@@ -1,4 +1,3 @@
-import { InstanceConfigError } from '@workspace/config-interpolation';
 /**
  * SearchEmbedWorker's boot-gating (chat-search-embeddings, design D5/D14,
  * task 6.3) — pure unit test, no database, no provider call. Verifies BOTH
@@ -46,7 +45,6 @@ import {
 import { EmbeddingBackendError } from './openai-embedding-backend';
 import {
   EMBED_MAX_BATCHES_PER_JOB,
-  resolveEmbeddingBackendConfig,
   SearchEmbedWorker,
 } from './search-embed.worker';
 import {
@@ -383,70 +381,6 @@ describe('SearchEmbedWorker.onApplicationBootstrap — gating', () => {
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0][0]).toContain('search-embed');
     expect(warnSpy.mock.calls[0][0]).toContain('embed-a');
-  });
-
-  it('logs an internal error and registers nothing if the configured model id is somehow undeclared (defensive; unreachable via normal boot)', async () => {
-    const errorSpy = vi
-      .spyOn(Logger.prototype, 'error')
-      .mockImplementation(() => {});
-
-    const { worker, ensureQueue, consume } = await buildWorker(
-      'nonexistent-model',
-      () => 1,
-    );
-
-    await worker.onApplicationBootstrap();
-    expect(ensureQueue).not.toHaveBeenCalled();
-    expect(consume).not.toHaveBeenCalled();
-    expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy.mock.calls[0][0]).toContain('nonexistent-model');
-  });
-});
-
-describe('resolveEmbeddingBackendConfig', () => {
-  it('rejects a model whose provider is not declared', () => {
-    expect(() =>
-      resolveEmbeddingBackendConfig(
-        { ...MODEL, provider: 'missing-provider' },
-        [
-          {
-            id: 'provider-a',
-            type: 'openai-responses',
-            key: 'k',
-            credential: null,
-            baseUrl: null,
-            headers: {},
-          },
-        ],
-      ),
-    ).toThrow(/missing-provider/);
-  });
-
-  it('rejects a Codex provider, which cannot back embeddings', () => {
-    expect(() =>
-      resolveEmbeddingBackendConfig({ ...MODEL, provider: 'codex' }, [
-        {
-          id: 'codex',
-          type: 'openai-codex',
-          credential: 'codex',
-          headers: {},
-        },
-      ]),
-    ).toThrow(InstanceConfigError);
-  });
-  it('rejects an anthropic-messages provider, which cannot back embeddings', () => {
-    expect(() =>
-      resolveEmbeddingBackendConfig({ ...MODEL, provider: 'anthropic' }, [
-        {
-          id: 'anthropic',
-          type: 'anthropic-messages',
-          key: 'sk-anthropic',
-          credential: null,
-          baseUrl: null,
-          headers: {},
-        },
-      ]),
-    ).toThrow(InstanceConfigError);
   });
 });
 

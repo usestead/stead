@@ -1,8 +1,4 @@
 import {
-  providerBaseUrl,
-  resolveModelWire,
-} from '../../instance-config/provider-routing';
-import {
   Inject,
   Injectable,
   Logger,
@@ -17,12 +13,8 @@ import {
   InstanceConfigService,
   type InstanceConfigReader,
 } from '../../instance-config/instance-config.service';
-import {
-  type EmbeddingModelCatalogEntry,
-  type ProviderConfig,
-} from '../../instance-config/stead-config';
+import { type EmbeddingModelCatalogEntry } from '../../instance-config/stead-config';
 import { WorkerProfileService } from '../../instance-config/worker-profile.service';
-import { requestCredentialOf } from '../../credential-store/credential-request';
 
 import { CredentialResolver } from '../../credential-store/credential-resolver';
 import { QUEUE, type Queue } from '../../queue/queue';
@@ -37,10 +29,9 @@ import {
 } from '../embedding-bindings/embedding-binding-ledger';
 import {
   classifyEmbeddingFailure,
-  createOpenAIEmbeddingBackend,
   EmbeddingBackendError,
-  type OpenAIEmbeddingBackendConfig,
 } from './openai-embedding-backend';
+import { resolveActiveEmbeddingBackend } from './resolve-active-embedding-backend';
 import { SEARCH_EMBED_QUEUE } from '../reindex/reindex-queues';
 import { SearchEmbedDispatchService } from '../search-embed-dispatch.service';
 /**
@@ -76,52 +67,6 @@ type OutstandingRow = {
  *  together across `processBatch`, `handleBatchFailure`, and
  *  `queryOutstandingBatch`. */
 type ChatRef = { readonly chatId: string; readonly ownerUserId: string };
-
-/**
- * Resolves the declared embedding model + its `providers[]` connection into
- * the adapter's config shape — the same "reuse an existing `providers[]`
- * entry" pattern `models/model-client-factory.ts` uses for chat models
- * (design D15: SearchModule builds the backend directly, no ModelsModule
- * import). `model.provider` and `search.chats.embeddingModelId` are both
- * validated against their targets at config-load time
- * (`instance-config/config-loader.ts`), so the "not found" branches below are
- * defensive, not reachable through normal boot.
- */
-export function resolveEmbeddingBackendConfig(
-  model: EmbeddingModelCatalogEntry,
-  providers: ReadonlyArray<ProviderConfig>,
-): OpenAIEmbeddingBackendConfig {
-  const provider = providers.find((p) => p.id === model.provider);
-
-  if (!provider) {
-    throw new Error(
-      `embeddingModels[${model.id}].provider: "${model.provider}" is not defined in providers[] — cannot build the embed backend`,
-    );
-  }
-
-  resolveModelWire(
-    provider,
-    { kind: 'embedding', modelId: model.providerModelId, wire: model.wire },
-    `embeddingModels[${model.id}]`,
-  );
-
-  const config: OpenAIEmbeddingBackendConfig = {
-    providerModelId: model.providerModelId,
-    dimensions: model.dimensions,
-    batchSize: model.batchSize,
-    baseUrl: providerBaseUrl(provider),
-    headers: provider.headers,
-    credential: requestCredentialOf(provider),
-  };
-
-  if (model.documentPrefix !== undefined) {
-    config.documentPrefix = model.documentPrefix;
-  }
-
-  if (model.queryPrefix !== undefined) config.queryPrefix = model.queryPrefix;
-
-  return config;
-}
 
 /**
  * D7's anti-clobber guard, shared verbatim by every conditional persist to
@@ -328,9 +273,8 @@ export class SearchEmbedWorker implements OnApplicationBootstrap {
   ) {}
 
   /** Off-by-default gating (design D14): undefined means "register nothing" —
-   *  no corpus model declared, this process's worker profile omits
-   *  'search-embed', or (defensively) the declared model id isn't in
-   *  `embeddingModels[]`. Each bail-out path logs its own reason. */
+   *  no corpus model declared, or this process's worker profile omits
+   *  'search-embed'. The profile bail-out logs its reason. */
   private resolveActiveEmbedModel():
     | {
         readonly model: EmbeddingModelCatalogEntry;
@@ -338,14 +282,19 @@ export class SearchEmbedWorker implements OnApplicationBootstrap {
         readonly concurrency: number;
       }
     | undefined {
-    const modelId = this.instanceConfig.config.search.chats.embeddingModelId;
+    const active = resolveActiveEmbeddingBackend(
+      this.instanceConfig.config,
+      this.credentialResolver,
+    );
 
-    if (!modelId) {
+    if (active === undefined) {
       // Off-by-default: the whole layer is inert. No ensureQueue, no
       // consumer, no provider client — an instance that never declares a
       // corpus model never creates 'search-embed' at all.
       return undefined;
     }
+
+    const { model, backend } = active;
 
     // Design D14: a fourth worker group is a fourth way to silently run zero
     // consumers, mitigated in part by a loud boot log — an operator running a
@@ -355,34 +304,11 @@ export class SearchEmbedWorker implements OnApplicationBootstrap {
 
     if (concurrency === null) {
       this.logger.warn(
-        `Embedding is configured (corpus model "${modelId}") but this process's active worker profile does not include 'search-embed' — no embed jobs are consumed here. Ensure some deployed process covers this group.`,
+        `Embedding is configured (corpus model "${model.id}") but this process's active worker profile does not include 'search-embed' — no embed jobs are consumed here. Ensure some deployed process covers this group.`,
       );
 
       return undefined;
     }
-
-    const model = this.instanceConfig.config.embeddingModels.find(
-      (candidate) => candidate.id === modelId,
-    );
-
-    if (!model) {
-      // Unreachable while config-loader keeps `search.chats.embeddingModelId`
-      // validated against `embeddingModels[].id` — defense-in-depth, not a
-      // path this process exercises today.
-      this.logger.error(
-        `Embedding model "${modelId}" is not declared in embeddingModels[] — cannot start the embed consumer.`,
-      );
-
-      return undefined;
-    }
-
-    const backend = createOpenAIEmbeddingBackend(
-      resolveEmbeddingBackendConfig(
-        model,
-        this.instanceConfig.config.providers,
-      ),
-      { resolver: this.credentialResolver },
-    );
 
     return { model, backend, concurrency };
   }
