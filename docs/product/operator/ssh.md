@@ -162,7 +162,12 @@ separator kept.
 
 Rejects run twice: on the submitted text with the selector removed, before
 anything resolves, and then on the resolved locator. A match in either refuses
-the call. The allow is decided once, on the resolved text, and the connection
+the call. A reject also sees the bare form `ssh://<hostname><absolute path>`
+for the submitted host and for the resolved host, so a reject written without
+a user or port, such as `^ssh://example\.com/etc/`, refuses
+`ssh://deploy@example.com/etc/shadow`, `ssh://example.com:22/etc/shadow`, and
+an alias that resolves to `example.com`. The bare form only refuses: an allow
+is never matched against it. The allow is decided once, on the resolved text, and the connection
 uses exactly that user, hostname, and port. A path regex that begins with `^/`
 fails startup, and a rule written against an absolute path never admits an ssh
 locator.

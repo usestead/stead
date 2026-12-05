@@ -172,6 +172,31 @@ function evaluateSshLocator(
 }
 
 /**
+ * The decision of one more spelling of the locator when it is a standing
+ * reject: a rule that refused it, not the absence of an allow. Only a reject is
+ * taken from the extra spelling, so it never admits a call the canonical text
+ * does not.
+ */
+function standingReject(
+  context: ToolContext,
+  call: SshLocatorCall,
+  host: string,
+):
+  | { readonly text: string; readonly decision: PermissionDecision }
+  | undefined {
+  const text = formatSshLocator({ host }, call.parsed.path);
+
+  if (text === undefined) return undefined;
+  const decision = evaluateSshLocator(context, call, text);
+
+  return decision !== undefined &&
+    decision.decision === 'reject' &&
+    decision.reason !== 'no_allow'
+    ? { text, decision }
+    : undefined;
+}
+
+/**
  * Resolve one parsed destination, or the refusal the call returns. A deadline
  * or configuration failure is `ssh_unavailable`; cancellation is itself.
  */
@@ -224,6 +249,18 @@ function decideResolvedSsh(
 
   if (locator === undefined)
     return { kind: 'refused', result: sshUnavailableResult('config') };
+  const bare = standingReject(context, call, resolved.host);
+
+  if (bare !== undefined) {
+    context.onDerivedDecision?.({
+      kind: 'canonical',
+      url: bare.text,
+      decision: bare.decision,
+    });
+
+    return { kind: 'decided', decision: bare.decision, context };
+  }
+
   const decision = evaluateSshLocator(context, call, locator);
 
   if (decision === undefined) return { kind: 'none' };
@@ -261,6 +298,15 @@ async function admitSshLocator(
   ) {
     return { kind: 'decided', decision: submittedDecision, context };
   }
+
+  const bareSubmitted = standingReject(
+    context,
+    call,
+    call.parsed.destination.host,
+  );
+
+  if (bareSubmitted !== undefined)
+    return { kind: 'decided', decision: bareSubmitted.decision, context };
 
   const resolved = await resolveSshDestination(
     client,

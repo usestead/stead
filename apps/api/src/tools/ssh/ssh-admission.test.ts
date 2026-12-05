@@ -229,6 +229,79 @@ describe('ssh read admission', () => {
     }
   });
 
+  it.each([
+    'ssh://deploy@example.com/etc/shadow',
+    'ssh://example.com:22/etc/shadow',
+    'ssh://deploy@example.com:22/etc/shadow',
+    'ssh://deploy@Example.COM:2222/etc/shadow',
+    'ssh://deploy@example.com/etc/shadow:L1-5',
+  ])('applies a bare-form host reject to %s', async (path) => {
+    const { client } = fakeSsh({
+      outcome: 'resolved',
+      destination: { user: 'deploy', host: 'example.com', port: 22 },
+    });
+
+    const { result, execute } = await runRead(
+      path,
+      {
+        read: {
+          allow: true,
+          reject: [{ field: 'path', regex: '^ssh://example\\.com/etc/' }],
+        },
+      },
+      { sshClient: client },
+    );
+
+    expect(result).toMatchObject({
+      status: 'error',
+      type: 'permission_denied',
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('applies a bare-form host reject to an alias that resolves to the host', async () => {
+    const { client } = fakeSsh({
+      outcome: 'resolved',
+      destination: { user: 'deploy', host: 'example.com', port: 22 },
+    });
+
+    const { result, execute } = await runRead(
+      'ssh://alias/etc/shadow',
+      {
+        read: {
+          allow: true,
+          reject: [{ field: 'path', regex: '^ssh://example\\.com/etc/' }],
+        },
+      },
+      { sshClient: client },
+    );
+
+    expect(result).toMatchObject({
+      status: 'error',
+      type: 'permission_denied',
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('keeps a bare-form allow from admitting the user-scoped form', async () => {
+    const { client } = fakeSsh({
+      outcome: 'resolved',
+      destination: { user: 'deploy', host: 'example.com', port: 22 },
+    });
+
+    const { result, execute } = await runRead(
+      'ssh://deploy@example.com/var/log/syslog',
+      { read: { allow: [{ field: 'path', regex: '^ssh://example\\.com/' }] } },
+      { sshClient: client },
+    );
+
+    expect(result).toMatchObject({
+      status: 'error',
+      type: 'permission_denied',
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('scopes an allow to its resolved host', async () => {
     const { client } = fakeSsh({
       outcome: 'resolved',
@@ -610,6 +683,33 @@ describe('ssh bash admission', () => {
     expect(resolve).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
   });
+
+  it.each(['ssh://deploy@example.com/srv', 'ssh://example.com:22/srv'])(
+    'applies a bare-form cwd reject to %s',
+    async (cwd) => {
+      const { client } = fakeSsh({
+        outcome: 'resolved',
+        destination: { user: 'deploy', host: 'example.com', port: 22 },
+      });
+
+      const { result, execute } = await runBash(
+        cwd,
+        {
+          bash: {
+            allow: true,
+            reject: [{ field: 'cwd', regex: '^ssh://example\\.com/srv' }],
+          },
+        },
+        { sshClient: client },
+      );
+
+      expect(result).toMatchObject({
+        status: 'error',
+        type: 'permission_denied',
+      });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
 
   it('refuses an alias spelling the resolved cwd rejects', async () => {
     const { client, resolve } = fakeSsh({
