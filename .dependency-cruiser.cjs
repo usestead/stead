@@ -48,6 +48,7 @@ const TOOL_CODE = [
   `^${SRC}/tools/(?:bash|ssh|grep|workspace|chat-read|search-conversations|machine-files|web-search|native-files|stop|wait)(?:[-./]|$)`,
   `^${SRC}/knowledge/knowledge-tools[-./]`,
   `^${SRC}/web/`,
+  `^${SRC}/tools/glob(?:[-./]|$)`,
 ];
 
 // The core -> tool imports that exist today, by importing file. This list

@@ -22,7 +22,7 @@ Declare its schema, admission, execution, and rendering on a `Tool`. Contribute 
 - Chat-owned artifact storage stays internal. A scoped spill interface could be SDK material, but the store and owner transaction are not.
 - The rank kernel and protected-value helpers stay internal. A shared rank operation could be SDK material if it owns configuration and disclosure; raw provider access is not.
 - Locator formatting, tool description loading, and result rendering stay internal. Canonical locator formatting has a clearer SDK use case than Stead-specific prompt assets or renderers.
-- These are expected dependencies, not export commitments. The base-tool layer records the actual imports and leaves `src/sdk.ts` unchanged.
+- The base tool imports `defineFeature`, `contribute`, and `TOOL_POINT` from `src/sdk.ts` in `glob.feature.ts`. Its implementation uses `locatorContext`, `resolveMachinePath`, `machineConnector`, `admitDerivedCall`, `storeSinglePartArtifact`, `formatMachineLocator`, and the packaged prompt loaders through internal modules. The base tool does not change `src/sdk.ts`.
 
 ### Put path discovery beside, not inside, content search
 

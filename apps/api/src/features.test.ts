@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_FEATURES } from './features';
 import { registeredTools } from './tools/registry';
@@ -16,9 +16,24 @@ describe('BUILT_IN_FEATURES', () => {
       'enter_workspace',
       'exit_workspace',
       'search_conversations',
+      'glob',
       'knowledge_search',
       'web_search',
     ]);
+  });
+
+  it('installs the other features without the glob contribution', async () => {
+    vi.resetModules();
+    const { BUILT_IN_FEATURES: features } = await import('./features.js');
+    const { installFeatures } = await import('./features/registry.js');
+    const { registeredTools: tools } = await import('./tools/registry.js');
+
+    installFeatures(features.filter(({ id }) => id !== 'glob'));
+    expect(tools().map(({ id }) => id)).toEqual(
+      registeredTools()
+        .map(({ id }) => id)
+        .filter((id) => id !== 'glob'),
+    );
   });
 
   it('lists each feature once', () => {
