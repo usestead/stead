@@ -24,7 +24,7 @@ import type {
   CheckoutWorktreeOwnerMetadataResponse,
   RegisteredCheckoutWorktreeEntryResponse,
 } from "@/lib/api/generated/models";
-import { copyText } from "@/lib/clipboard";
+import { copyText } from "@workspace/ui/lib/clipboard";
 import { machinePathFromRoot } from "@/lib/services/machines/locator";
 import { ArchivedBadge } from "@/components/archived-badge";
 import { ChatTitle, useChatTitle } from "@/components/chat-title";

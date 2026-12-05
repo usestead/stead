@@ -16,7 +16,7 @@ import {
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
 
-import { copyText } from "@/lib/clipboard";
+import { copyText } from "@workspace/ui/lib/clipboard";
 import {
   machineNameFromRoot,
   machinePathFromRoot,

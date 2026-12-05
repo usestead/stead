@@ -132,3 +132,50 @@ export const ConfirmationActions: Story = {
     }
   },
 };
+
+/**
+ * Self-hosted Stead is often served over plain HTTP, where `navigator.clipboard`
+ * is undefined. Copy link then falls back to the legacy `execCommand` path.
+ *
+ * @summary for copying a destination outside a secure context
+ */
+export const CopyLinkWithoutClipboardApi: Story = {
+  tags: ["ai-generated"],
+  args: { children: "[Docs](https://example.com/docs)" },
+  beforeEach: () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    const execCommand = spyOn(document, "execCommand").mockReturnValue(true);
+
+    return () => {
+      execCommand.mockRestore();
+
+      if (original) {
+        Object.defineProperty(navigator, "clipboard", original);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    };
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Docs opens in a new tab" }),
+    );
+
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+      "dialog",
+      { name: "Open external link?" },
+    );
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Copy link" }),
+    );
+    await expect(document.execCommand).toHaveBeenCalledWith("copy");
+    await expect(
+      await within(dialog).findByRole("button", { name: "Copied" }),
+    ).toBeVisible();
+  },
+};

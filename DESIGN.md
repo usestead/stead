@@ -188,10 +188,11 @@ A switch that turns a whole group on or off belongs in that group's card header 
 - **Container:** `bg-card` surface, 1px border, `rounded-xl` (14px — the system's most generous curve), `shadow-sm`, vertical rhythm `py-6` + `gap-6`, horizontal padding `px-6`.
 - **Anatomy:** `CardHeader` (grid, supports a right-aligned `CardAction`), `CardTitle` (`font-semibold`, tight leading), `CardDescription` (Slate, `text-sm`), `CardContent`, `CardFooter`.
 
-### Code blocks & Markdown (`code-block.tsx`, `markdown.tsx`)
+### Code blocks & Markdown (`custom/model-output-streamdown.tsx`, `code-block.tsx`)
 
-- **Code block:** `bg-card`, 1px `border-border`, `rounded-xl`, `overflow-clip`, code at `text-[13px]` with `px-4 py-4`. Syntax highlighting via **Shiki** (`github-light` theme default), with a plain-`<pre>` SSR fallback before hydration.
-- **Markdown renderer:** `react-markdown` + `remark-gfm` + `remark-breaks`, parsed block-by-block and memoized for streaming performance. Inline code renders on a `bg-primary-foreground` chip, `rounded-sm` (6px), `font-mono text-sm`; fenced blocks route into the Code block component.
+- **Markdown renderer:** model-authored Markdown renders through `ModelOutputStreamdown`, the one composition root over [Streamdown](https://github.com/vercel/streamdown) (`MessageResponse` and the reasoning content wrap it). Callers pass presentation and render-state props only; the parser, sanitizer, plugins and component map stay inside it. It renders math with KaTeX and diagrams with Mermaid, blocks images, and marks a link that leaves Stead with a trailing icon and an "opens in a new tab" suffix for screen readers. Activating one opens a confirmation dialog first.
+- **Fenced code in Markdown:** Streamdown draws it, highlighted by Shiki through `@streamdown/code`. Do not restyle it from a call site.
+- **Code outside Markdown:** tool rows and tool output use the `CodeBlock` primitive (`CodeBlock`, `CodeBlockHeader`, `CodeBlockTitle`, `CodeBlockContent`): a 1px `border-input` frame, `rounded-lg`, `text-sm` (`text-xs` at `size="sm"`), mono content in a keyboard-focusable scroll region, and a `destructive` variant for failures.
 
 ### Sidebar / Navigation (`sidebar.tsx`)
 

@@ -370,9 +370,9 @@ export const OverTheCap: Story = {
 
     await expect(canvas.getByText("1 over the limit")).toBeVisible();
     await expect(name).toBeInvalid();
-    await expect(
-      canvas.getByText("Too long to save — trim the fields marked above."),
-    ).toBeVisible();
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "Too long to save — trim the fields marked above.",
+    );
     await expect(canvas.queryByText("Unsaved changes")).not.toBeInTheDocument();
     await expect(save).toBeDisabled();
     await expect(sentRoutes()).toEqual([LOAD_ROUTE, ME_ROUTE]);
@@ -396,9 +396,9 @@ export const SaveFails: Story = {
     await userEvent.type(name, "Leo");
     await userEvent.click(save);
 
-    await expect(
-      await canvas.findByText("Could not save. Try again."),
-    ).toBeVisible();
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Could not save. Try again.",
+    );
     await expect(canvas.getByText("Unsaved changes")).toBeVisible();
     await expect(name).toHaveValue("Leo");
     await expect(save).toBeEnabled();

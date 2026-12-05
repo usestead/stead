@@ -6,7 +6,7 @@ import type { UIMessage } from "ai";
 
 import { MessageActionButton } from "./message-action-button";
 
-import { copyText } from "@/lib/clipboard";
+import { copyText } from "@workspace/ui/lib/clipboard";
 
 /**
  * Copies a message's Markdown: its text parts only, in stored order, separated

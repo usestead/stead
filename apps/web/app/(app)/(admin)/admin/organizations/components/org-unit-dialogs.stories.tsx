@@ -291,7 +291,8 @@ export const CreateReopenAfterFailure: Story = {
     await userEvent.click(dialog.getByRole("button", { name: "Create" }));
     await sentRequest();
     releaseCreate(jsonResponse({ message: "Something went wrong" }, 500));
-    const error = await dialog.findByText(/went wrong/i);
+    const error = await dialog.findByRole("alert");
+    await expect(error).toHaveTextContent(/went wrong/i);
     const errorText = error.textContent ?? "";
     await cancelOpenDialog();
 
