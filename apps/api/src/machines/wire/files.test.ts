@@ -794,6 +794,40 @@ describe('wire file handlers', () => {
     expect(fake.clients.files.readLines).not.toHaveBeenCalled();
   });
 
+  it('reports a raw selector that starts past the end of a complete stream', async () => {
+    const fake = session();
+    const source = Buffer.from('one\ntwo\n');
+    mockByteStream(fake, BigInt(source.byteLength), source);
+
+    await expect(
+      readHandler(fake, {
+        envelope,
+        path,
+        options: { ...display, selector: 'raw:50-50' },
+      }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'invalid_selector',
+      message: 'invalid_selector',
+    });
+    expect(fake.clients.files.readLines).not.toHaveBeenCalled();
+  });
+
+  it('reports a raw read whose reserved budget leaves no room as an invalid selector', async () => {
+    const fake = session();
+    const source = Buffer.from('one\ntwo\n');
+    mockByteStream(fake, BigInt(source.byteLength), source);
+
+    await expect(
+      readHandler(fake, {
+        envelope,
+        path,
+        options: { ...display, selector: 'raw', reserveCodeUnits: 16_000 },
+      }),
+    ).resolves.toMatchObject({ status: 'error', type: 'invalid_selector' });
+    expect(fake.clients.files.readLines).not.toHaveBeenCalled();
+  });
+
   it('paginates a raw byte read at the next logical line', async () => {
     const fake = session();
 
