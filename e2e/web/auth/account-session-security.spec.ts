@@ -170,9 +170,11 @@ test("keeps the rotating browser signed in after a delayed 401 and revokes an in
 
     try {
       await submitPassword(page, "incorrect-password", replacement);
-      await expect(page.getByRole("alert")).toHaveText(
-        "Current password is incorrect.",
-      );
+      await expect(
+        page
+          .getByRole("alert")
+          .filter({ hasText: "Current password is incorrect." }),
+      ).toBeVisible();
       await expect(page).toHaveURL(/\/settings\/account\/password$/);
       await submitPassword(page, freshAccount.password, replacement);
       await expect(
