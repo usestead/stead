@@ -21,7 +21,6 @@ export type ChatReindexDispatcher = Pick<
 @Injectable()
 export class SearchReindexDispatchService {
   private readonly logger = new Logger(SearchReindexDispatchService.name);
-  private queueReady: Promise<void> | undefined;
 
   constructor(
     @Inject(QUEUE)
@@ -47,22 +46,10 @@ export class SearchReindexDispatchService {
     chatId: string,
     ownerUserId: string,
   ): Promise<void> {
-    await this.ensureQueue();
     await this.queue.enqueue(
       SEARCH_REINDEX_QUEUE,
       { chatId, ownerUserId },
       { singletonKey: chatId },
     );
-  }
-
-  private ensureQueue(): Promise<void> {
-    this.queueReady ??= this.queue
-      .ensureQueue(SEARCH_REINDEX_QUEUE)
-      .catch((error: unknown) => {
-        this.queueReady = undefined;
-        throw error;
-      });
-
-    return this.queueReady;
   }
 }

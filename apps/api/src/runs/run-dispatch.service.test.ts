@@ -4,7 +4,7 @@ import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { type Queue } from '../queue/queue';
 import { type Db, TenantDbService } from '../db/tenant-db.service';
-import { RUNS_QUEUE, type RunJob } from './run-queues';
+import { runsQueueDefinition, type RunJob } from './run-queues';
 import { RunDispatchService } from './run-dispatch.service';
 import { RunsRepository } from './runs-repository';
 
@@ -43,48 +43,24 @@ afterEach(() => {
 });
 
 describe('RunDispatchService', () => {
-  it('ensures the configured runs queue once and enqueues each run under its own id', async () => {
+  it('enqueues each run under its own id on the configured runs queue', async () => {
     const q = queue();
-    const ensureQueue = vi.spyOn(q, 'ensureQueue');
     const enqueue = vi.spyOn(q, 'enqueue');
     const service = new RunDispatchService(q, config(), tenantDb());
+    const runsQueue = runsQueueDefinition(BUILT_IN_DEFAULTS);
 
     await service.dispatch(job);
     await service.dispatch({ ...job, runId: 'run-2' });
 
-    expect(ensureQueue).toHaveBeenCalledOnce();
-    expect(enqueue).toHaveBeenNthCalledWith(1, RUNS_QUEUE, job, {
+    expect(enqueue).toHaveBeenNthCalledWith(1, runsQueue, job, {
       id: 'run-1',
     });
     expect(enqueue).toHaveBeenNthCalledWith(
       2,
-      RUNS_QUEUE,
+      runsQueue,
       { ...job, runId: 'run-2' },
       { id: 'run-2' },
     );
-  });
-
-  it('retries queue bootstrap after failure and rethrows enqueue failures', async () => {
-    const bootstrapFailure = new Error('queue offline');
-    const q = queue();
-    const ensureQueue = vi.spyOn(q, 'ensureQueue');
-    const enqueue = vi.spyOn(q, 'enqueue');
-    ensureQueue
-      .mockRejectedValueOnce(bootstrapFailure)
-      .mockResolvedValue(undefined);
-
-    const service = new RunDispatchService(
-      q,
-      config(),
-      tenantDb(bootstrapFailure),
-    );
-
-    await expect(service.dispatch(job)).rejects.toBe(bootstrapFailure);
-    await expect(
-      service.dispatch({ ...job, runId: 'run-2' }),
-    ).resolves.toBeUndefined();
-    expect(ensureQueue).toHaveBeenCalledTimes(2);
-    expect(enqueue).toHaveBeenCalledOnce();
   });
 
   it('rejects a transaction whose queue id was already used', async () => {
@@ -119,7 +95,11 @@ describe('RunDispatchService', () => {
     const service = new RunDispatchService(q, config(), db);
 
     await expect(service.dispatch(job)).rejects.toBe(enqueueFailure);
-    expect(enqueue).toHaveBeenCalledWith(RUNS_QUEUE, job, { id: 'run-1' });
+    expect(enqueue).toHaveBeenCalledWith(
+      runsQueueDefinition(BUILT_IN_DEFAULTS),
+      job,
+      { id: 'run-1' },
+    );
     expect(runAs).toHaveBeenCalledWith('user-1', expect.any(Function));
     // The owner-scoped callback actually runs: the run is failed with the
     // generic message, never the raw infra error.

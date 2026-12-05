@@ -264,6 +264,61 @@ describe('PgBossQueueService queue operations', () => {
     expect(send).toHaveBeenNthCalledWith(2, 'work', { value: 'second' }, {});
   });
 
+  it('declares a queue once per name across many enqueues, with the definition options', async () => {
+    const { service, createQueue, send } = makeQueueService();
+
+    const first = defineQueue<{ value: string }>({
+      name: 'first',
+      options: { deadLetter: false, retryLimit: 7 },
+    });
+
+    const second = defineQueue<{ value: string }>({
+      name: 'second',
+      options: { deadLetter: false },
+    });
+
+    await Promise.all([
+      service.enqueue(first, { value: 'a' }),
+      service.enqueue(first, { value: 'b' }),
+    ]);
+    await service.enqueue(first, { value: 'c' });
+    await service.enqueue(second, { value: 'd' });
+
+    expect(createQueue).toHaveBeenCalledTimes(2);
+    expect(createQueue).toHaveBeenNthCalledWith(
+      1,
+      'first',
+      expect.objectContaining({ retryLimit: 7 }),
+    );
+    expect(createQueue).toHaveBeenNthCalledWith(
+      2,
+      'second',
+      expect.objectContaining({ retryLimit: 3 }),
+    );
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not cache a failed declaration: nothing is sent, and the next enqueue retries', async () => {
+    const { service, createQueue, send } = makeQueueService();
+
+    const queue = defineQueue<{ value: string }>({
+      name: 'flaky',
+      options: { deadLetter: false },
+    });
+
+    const failure = new Error('declare failed');
+    createQueue.mockRejectedValueOnce(failure);
+
+    await expect(service.enqueue(queue, { value: 'a' })).rejects.toBe(failure);
+    expect(send).not.toHaveBeenCalled();
+
+    await expect(service.enqueue(queue, { value: 'b' })).resolves.toBe('job-1');
+    await service.enqueue(queue, { value: 'c' });
+
+    expect(createQueue).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   // What pg-boss adds to a job under `includeMetadata`.
   const JOB_METADATA = {
     retryCount: 0,

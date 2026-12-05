@@ -84,9 +84,10 @@ export const DEFAULT_QUEUE_OPTIONS: Required<
  * tables (no Redis, no separate scheduler) and connects through its own `pg`
  * pool — two drivers to one database is expected (SPEC §24.0.1).
  *
- * v10+ requires queues to exist before use, so ensureQueue() must run before
- * enqueue/consume — callers own their queue declarations (a worker declares
- * what it consumes; a publisher declares what it publishes to).
+ * v10+ requires queues to exist before use. A consumer declares what it
+ * consumes with an explicit ensureQueue() (it applies the policy on every
+ * boot); enqueue() declares its own queue lazily, once per process, so a
+ * producer never has to know the ordering.
  *
  * Graceful shutdown drain is NATIVE (design D5): @wavezync/nestjs-pgboss's
  * onModuleDestroy calls `boss.stop({ graceful: true })`, which stops fetching
@@ -110,8 +111,28 @@ export class PgBossQueueService implements Queue {
     private readonly pgBoss: PgBossService,
   ) {}
 
+  /** One in-flight or settled declaration per queue name, for enqueue(). */
+  private readonly declared = new Map<string, Promise<void>>();
+
   private get boss() {
     return this.pgBoss.boss;
+  }
+
+  private declareOnce<T extends object>(
+    queue: QueueDefinition<T>,
+  ): Promise<void> {
+    let ready = this.declared.get(queue.name);
+
+    if (ready === undefined) {
+      ready = this.ensureQueue(queue).catch((error: unknown) => {
+        // Never cache a rejection: the next enqueue retries the declaration.
+        this.declared.delete(queue.name);
+        throw error;
+      });
+      this.declared.set(queue.name, ready);
+    }
+
+    return ready;
   }
 
   async ensureQueue<T extends object>(
@@ -175,6 +196,8 @@ export class PgBossQueueService implements Queue {
     data: T,
     options?: EnqueueOptions,
   ): Promise<string | null> {
+    await this.declareOnce(queue);
+
     const { tx, ...queueOptions } = options ?? {};
 
     const sendOptions: NonNullable<Parameters<typeof this.boss.send>[2]> =

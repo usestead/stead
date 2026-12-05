@@ -30,8 +30,9 @@ export const RUNS_QUEUE = defineQueue<RunJob>({
  * app-level setInterval heartbeat + stale-heartbeat CAS. QueueDefinition.options
  * is otherwise static (declared once at import time), but heartbeatSeconds is
  * a runtime config value, so this builds the definition fresh at each
- * ensureQueue() call site — both the dispatcher and the worker apply the same
- * value by calling this instead of referencing RUNS_QUEUE directly.
+ * declaring call site — both the dispatcher (which enqueues with it, declaring
+ * the queue lazily) and the worker (ensureQueue) apply the same value by
+ * calling this instead of referencing RUNS_QUEUE directly.
  */
 export function runsQueueDefinition(
   config: SteadConfig,

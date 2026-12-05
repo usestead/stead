@@ -25,14 +25,12 @@ function fakeInstanceConfig(embeddingModelId: string | null) {
   return { config } satisfies InstanceConfigReader;
 }
 
-/** A full Queue fake — only ensureQueue/enqueue are exercised by this
+/** A full Queue fake — only enqueue is exercised by this
  *  service, but the DI constructor type is the whole interface. */
-function fakeQueue(overrides: {
-  ensureQueue: Queue['ensureQueue'];
-  enqueue: Queue['enqueue'];
-}): Queue {
+function fakeQueue(overrides: { enqueue: Queue['enqueue'] }): Queue {
   return {
     ...overrides,
+    ensureQueue: vi.fn(),
     consume: vi.fn(),
     schedule: vi.fn(),
     unschedule: vi.fn(),
@@ -42,33 +40,29 @@ function fakeQueue(overrides: {
 }
 
 describe('SearchEmbedDispatchService.enqueueChatEmbed', () => {
-  it('is off-by-default: no ensureQueue, no send, when no corpus model is configured', async () => {
-    const ensureQueue = vi.fn().mockResolvedValue(undefined);
+  it('is off-by-default: no send, when no corpus model is configured', async () => {
     const enqueue = vi.fn().mockResolvedValue('job-id');
 
     const service = new SearchEmbedDispatchService(
-      fakeQueue({ ensureQueue, enqueue }),
+      fakeQueue({ enqueue }),
       fakeInstanceConfig(null),
     );
 
     await service.enqueueChatEmbed('c1', 'u1');
 
-    expect(ensureQueue).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });
 
   it('enqueues with the coalescing singletonKey when a corpus model is configured', async () => {
-    const ensureQueue = vi.fn().mockResolvedValue(undefined);
     const enqueue = vi.fn().mockResolvedValue('job-id');
 
     const service = new SearchEmbedDispatchService(
-      fakeQueue({ ensureQueue, enqueue }),
+      fakeQueue({ enqueue }),
       fakeInstanceConfig('model-a'),
     );
 
     await service.enqueueChatEmbed('c1', 'u1');
 
-    expect(ensureQueue).toHaveBeenCalledWith(SEARCH_EMBED_QUEUE);
     expect(enqueue).toHaveBeenCalledWith(
       SEARCH_EMBED_QUEUE,
       { chatId: 'c1', ownerUserId: 'u1' },
@@ -81,39 +75,16 @@ describe('SearchEmbedDispatchService.enqueueChatEmbed', () => {
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => {});
 
-    const ensureQueue = vi.fn().mockResolvedValue(undefined);
     const enqueue = vi.fn().mockRejectedValue(new Error('queue down'));
 
     const service = new SearchEmbedDispatchService(
-      fakeQueue({ ensureQueue, enqueue }),
+      fakeQueue({ enqueue }),
       fakeInstanceConfig('model-a'),
     );
 
     await expect(service.enqueueChatEmbed('c1', 'u1')).resolves.toBeUndefined();
     expect(warnSpy).toHaveBeenCalledTimes(1);
     warnSpy.mockRestore();
-  });
-
-  it('retries ensureQueue on a later call after a prior ensureQueue failure', async () => {
-    const ensureQueue = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('transient'))
-      .mockResolvedValue(undefined);
-
-    const enqueue = vi.fn().mockResolvedValue('job-id');
-    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
-
-    const service = new SearchEmbedDispatchService(
-      fakeQueue({ ensureQueue, enqueue }),
-      fakeInstanceConfig('model-a'),
-    );
-
-    await service.enqueueChatEmbed('c1', 'u1');
-    await service.enqueueChatEmbed('c1', 'u1');
-
-    expect(ensureQueue).toHaveBeenCalledTimes(2);
-    expect(enqueue).toHaveBeenCalledTimes(1);
-    vi.restoreAllMocks();
   });
 });
 
@@ -124,17 +95,15 @@ describe('SearchEmbedDispatchService.enqueueChatEmbed', () => {
  */
 describe('SearchEmbedDispatchService.enqueueChatEmbedStrict', () => {
   it('enqueues with the coalescing singletonKey, same shape as the best-effort method', async () => {
-    const ensureQueue = vi.fn().mockResolvedValue(undefined);
     const enqueue = vi.fn().mockResolvedValue('job-id');
 
     const service = new SearchEmbedDispatchService(
-      fakeQueue({ ensureQueue, enqueue }),
+      fakeQueue({ enqueue }),
       fakeInstanceConfig('model-a'),
     );
 
     await service.enqueueChatEmbedStrict('c1', 'u1');
 
-    expect(ensureQueue).toHaveBeenCalledWith(SEARCH_EMBED_QUEUE);
     expect(enqueue).toHaveBeenCalledWith(
       SEARCH_EMBED_QUEUE,
       { chatId: 'c1', ownerUserId: 'u1' },
@@ -143,31 +112,15 @@ describe('SearchEmbedDispatchService.enqueueChatEmbedStrict', () => {
   });
 
   it('propagates a failed enqueue instead of swallowing it — the whole point of the strict variant', async () => {
-    const ensureQueue = vi.fn().mockResolvedValue(undefined);
     const enqueue = vi.fn().mockRejectedValue(new Error('queue down'));
 
     const service = new SearchEmbedDispatchService(
-      fakeQueue({ ensureQueue, enqueue }),
+      fakeQueue({ enqueue }),
       fakeInstanceConfig('model-a'),
     );
 
     await expect(service.enqueueChatEmbedStrict('c1', 'u1')).rejects.toThrow(
       'queue down',
     );
-  });
-
-  it('propagates a failed ensureQueue instead of swallowing it', async () => {
-    const ensureQueue = vi.fn().mockRejectedValue(new Error('boot failed'));
-    const enqueue = vi.fn().mockResolvedValue('job-id');
-
-    const service = new SearchEmbedDispatchService(
-      fakeQueue({ ensureQueue, enqueue }),
-      fakeInstanceConfig('model-a'),
-    );
-
-    await expect(service.enqueueChatEmbedStrict('c1', 'u1')).rejects.toThrow(
-      'boot failed',
-    );
-    expect(enqueue).not.toHaveBeenCalled();
   });
 });
