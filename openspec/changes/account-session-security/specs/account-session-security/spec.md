@@ -26,7 +26,7 @@ Stead MUST show only the authenticated user's active sign-in sessions in Account
 
 ### Requirement: Record recent session activity
 
-Stead MUST record the time, IP address, and User-Agent of a qualifying authenticated request as one sample. Stead MUST record at most one sample per session in 60 seconds. Server WebSocket heartbeats MUST NOT create samples. Samples MUST NOT change creation data or the conditions for session expiry.
+Stead MUST record the time, IP address, and User-Agent of an HTTP request that passes the session guard as one sample. Stead MUST record at most one sample per session in 60 seconds. WebSocket upgrades and server heartbeats MUST NOT create samples. Samples MUST NOT change creation data or the conditions for session expiry.
 
 #### Scenario: Record a change of network
 
@@ -68,7 +68,7 @@ Account settings MUST let the user revoke one other session or all other session
 
 ### Requirement: Change an existing local password
 
-Stead MUST require the current password and limit verification attempts. Stead MUST apply its password policy to the new password. Stead MUST update the password, rotate this session's token, and revoke all other sessions in one transaction. An account without a local password MUST NOT use this operation to set one.
+Stead MUST require cookie authentication and the current password. Stead MUST limit verification attempts. Stead MUST apply its password policy to the new password. Stead MUST update the password, rotate this session's token, and revoke all other sessions in one transaction. An account without a local password MUST NOT use this operation to set one.
 
 #### Scenario: Keep this browser signed in
 
