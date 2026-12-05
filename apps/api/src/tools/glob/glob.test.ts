@@ -9,6 +9,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { createWorkspaceRootCell } from '../../machines/workspace-path';
 import { localMachineConnector } from '../../testing/local-machine';
 import { globTool } from './glob-tool';
+import { globScopes } from './scopes';
+import { globFeature } from '../glob.feature';
+import * as spill from '../artifacts/spill';
 import { runTool } from '../runner';
 import { compileToolPermissionMap } from '../permissions/compile-permissions';
 import { buildToolPermissionPolicy } from '../permissions/policy-provider';
@@ -74,6 +77,8 @@ describe('glob', () => {
   it('uses the SDK declaration and admits scoped clauses without widening the SDK', async () => {
     expect(toolRegistry().get('glob')).toBe(globTool);
     expect(globTool.classification).toBe('read_only');
+    expect(globTool.id).toBe('glob');
+    expect(globFeature.dependsOn).toEqual(['tools']);
     await expect(
       buildToolPermissionPolicy({
         glob: { allow: [{ field: 'scopes', regex: '^machine://' }] },
@@ -133,6 +138,22 @@ describe('glob', () => {
 
   it.each([
     { pattern: 'a/%2F/b' },
+    { pattern: '' },
+    { pattern: '.' },
+    { pattern: '..' },
+    { pattern: '/a' },
+    { pattern: 'a//b' },
+    { pattern: 'a/./b' },
+    { pattern: 'a/../b' },
+    { pattern: 'a[bc]' },
+    { pattern: 'a{b,c}' },
+    { pattern: 'a\0b' },
+    { pattern: 'é'.repeat(257) },
+    { pattern: '**', limit: 0 },
+    { pattern: '**', limit: 21 },
+    { pattern: '**', scopes: ['a*'] },
+    { pattern: '**', scopes: ['a\0b'] },
+    { pattern: '**', scopes: ['file:///repo'] },
     { pattern: '%2E%2E' },
     { pattern: '**', cursor: 'next' },
     { pattern: '**', scopes: ['kb://test/notes'] },
@@ -145,6 +166,94 @@ describe('glob', () => {
       type: 'invalid_input',
     });
     expect(stream).not.toHaveBeenCalled();
+  });
+
+  it('accepts a 512-byte pattern at the maximum inline limit', async () => {
+    const ctx = fixture();
+    const pattern = 'é'.repeat(256);
+    const stream = wire(ctx).mockImplementation(() => frames([end(0)]));
+
+    const result = await runTool(globTool, { pattern, limit: 20 }, ctx, 10);
+
+    expect(stream).toHaveBeenCalledWith(
+      'host-a',
+      { pattern, path: '/repo', entryBudget: 50_000 },
+      expect.anything(),
+    );
+    expect(globTool.renderText?.(result)).toBe('No matching paths.');
+  });
+
+  it('refuses missing or invalid scopes at the admission boundary', () => {
+    const ctx = { ...fixture(), workspaceRoot: undefined };
+
+    expect(globScopes({}, ctx)).toMatchObject({
+      type: 'invalid_input',
+      message: 'Name a directory scope or enter a Workspace.',
+    });
+    expect(globScopes({ scopes: 'repo' }, ctx)).toMatchObject({
+      type: 'invalid_input',
+      message: 'Supply 1 to 16 literal scopes.',
+    });
+    expect(globScopes({ scopes: ['file:///repo'] }, ctx)).toMatchObject({
+      type: 'invalid_input',
+      message:
+        'A scope must name a Machine directory without a selector or glob operator.',
+    });
+    expect(globScopes({ scopes: ['/profile:/build'] }, ctx)).not.toMatchObject({
+      status: 'error',
+    });
+  });
+
+  it('retains an early scope refusal even when later scopes are allowed', async () => {
+    const ctx = fixture({
+      glob: {
+        allow: true,
+        reject: [{ field: 'scopes', regex: '^nested/../private$' }],
+      },
+    });
+
+    const stream = wire(ctx);
+
+    const result = await runTool(
+      globTool,
+      { scopes: ['nested/../private', 'public'], pattern: '**' },
+      ctx,
+      10,
+    );
+
+    expect(result).toMatchObject({ type: 'permission_denied' });
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it('accepts canonical scope-specific allows and preserves encoded literal names', async () => {
+    const ctx = fixture({
+      glob: {
+        allow: [{ field: 'scopes', literal: 'machine://host-a/repo/has*name' }],
+      },
+      read: { allow: true },
+    });
+
+    const stream = wire(ctx).mockImplementation(() =>
+      frames([match(['nested', 'a']), end(2)]),
+    );
+
+    const result = await runTool(
+      globTool,
+      { scopes: ['has%2Aname'], pattern: 'nested/*', limit: 1 },
+      ctx,
+      10,
+    );
+
+    expect(result).toMatchObject({ status: 'success' });
+    expect(stream).toHaveBeenCalledWith(
+      'host-a',
+      { path: '/repo/has*name', pattern: 'nested/*', entryBudget: 50_000 },
+      expect.anything(),
+    );
+    expect(result).not.toHaveProperty('continuation');
+    expect(globTool.renderText?.(result)).toBe(
+      'file machine://host-a/repo/has*name/nested/a',
+    );
   });
 
   it('retains only readable distinct locators and spends work even for no matches', async () => {
@@ -211,13 +320,195 @@ describe('glob', () => {
     },
   );
 
+  it.each([PathWalkStop.DEADLINE, PathWalkStop.IO])(
+    'reports a non-complete daemon terminal %s',
+    async (stop) => {
+      const ctx = fixture();
+
+      const stream = wire(ctx).mockImplementation(() =>
+        frames([match(['a']), end(1, stop)]),
+      );
+
+      expect(
+        await globTool.execute(ctx, { scopes: ['a', 'b'], pattern: '**' }),
+      ).toMatchObject({
+        complete: false,
+        stop: stop === PathWalkStop.DEADLINE ? 'deadline' : 'machine_failure',
+        lines: ['file machine://host-a/repo/a/a'],
+      });
+      expect(stream).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    match([]),
+    match(['']),
+    match(['.']),
+    match(['nested', 'a/b']),
+    match(['a\0b']),
+    match(['a'], EntryKind.UNSPECIFIED),
+    end(50_001),
+  ])(
+    'does not present malformed Machine frames as complete',
+    async (response) => {
+      const ctx = fixture();
+      wire(ctx).mockImplementation(() => frames([response, end(1)]));
+
+      expect(await globTool.execute(ctx, { pattern: '**' })).toMatchObject({
+        complete: false,
+        stop: 'machine_failure',
+        lines: [],
+      });
+    },
+  );
+
+  it('checks derived read policy on the decoded path and protects names before disclosure', async () => {
+    const ctx = {
+      ...fixture({
+        glob: { allow: true },
+        read: { allow: true, reject: [{ field: 'path', literal: '/hide*' }] },
+      }),
+      configuredCredentials: ['secret*', 'secret%3F'],
+    };
+
+    wire(ctx).mockImplementation(() =>
+      frames([
+        match(['hide*']),
+        match(['secret*']),
+        match(['secret?']),
+        match(['ok']),
+        end(4),
+      ]),
+    );
+
+    expect(await globTool.execute(ctx, { pattern: '**' })).toMatchObject({
+      complete: true,
+      lines: ['file machine://host-a/repo/ok'],
+    });
+  });
+
+  it('refuses to dispatch another scope after the whole entry budget was consumed', async () => {
+    const ctx = fixture();
+
+    const stream = wire(ctx).mockImplementationOnce(() =>
+      frames([end(50_000)]),
+    );
+
+    expect(
+      await globTool.execute(ctx, { scopes: ['a', 'b'], pattern: '**' }),
+    ).toMatchObject({ complete: false, stop: 'entry_bound', lines: [] });
+    expect(stream).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the result bound only on the next admitted match', async () => {
+    const ctx = fixture();
+    const matches = Array.from({ length: 5000 }, (_, i) => match([String(i)]));
+    wire(ctx)
+      .mockImplementationOnce(() => frames([...matches, end(5000)]))
+      .mockImplementationOnce(() =>
+        frames([...matches, match(['extra']), end(5001)]),
+      );
+
+    expect(
+      await globTool.execute(ctx, { pattern: '**', limit: 1 }),
+    ).toMatchObject({ complete: true, omitted: 4999 });
+    expect(
+      await globTool.execute(ctx, { pattern: '**', limit: 1 }),
+    ).toMatchObject({ complete: false, stop: 'result_bound', omitted: 4999 });
+  });
+
+  it('does not store an artifact when the result fits the inline limit exactly', async () => {
+    const ctx = fixture();
+    const store = vi.spyOn(spill, 'storeSinglePartArtifact');
+    wire(ctx).mockImplementation(() => frames([match(['a']), end(1)]));
+
+    try {
+      const result = await globTool.execute(ctx, { pattern: '**', limit: 1 });
+
+      expect(globTool.renderText?.(result)).toBe(
+        'file machine://host-a/repo/a',
+      );
+      expect(store).not.toHaveBeenCalled();
+    } finally {
+      store.mockRestore();
+    }
+  });
+
+  it.each([PathWalkStop.COMPLETE, PathWalkStop.DEADLINE])(
+    'writes eligible findings and a continuation from terminal %s',
+    async (stop) => {
+      const ctx = fixture();
+
+      const store = vi
+        .spyOn(spill, 'storeSinglePartArtifact')
+        .mockResolvedValueOnce({
+          id: 'stored',
+          seq: 3,
+          locator: 'artifact://glob-3',
+          lineCount: 2,
+          byteSize: 61,
+        });
+
+      wire(ctx).mockImplementation(() =>
+        frames([match(['a']), match(['b']), end(2, stop)]),
+      );
+
+      try {
+        const result = await globTool.execute(ctx, { pattern: '**', limit: 1 });
+
+        expect(result).toMatchObject({
+          artifact: 'artifact://glob-3',
+          complete: stop === PathWalkStop.COMPLETE,
+        });
+        expect(globTool.renderText?.(result)).toContain(
+          'artifact://glob-3:L2-',
+        );
+        expect(store).toHaveBeenCalledExactlyOnceWith(ctx, 'glob', {
+          contentType: 'text/plain',
+          content: 'file machine://host-a/repo/a\nfile machine://host-a/repo/b',
+          findings: {
+            version: 1,
+            findings: [
+              {
+                locators: ['machine://host-a/repo/a'],
+                rule: 'allow_only',
+                start: 1,
+                end: 1,
+              },
+              {
+                locators: ['machine://host-a/repo/b'],
+                rule: 'allow_only',
+                start: 2,
+                end: 2,
+              },
+            ],
+          },
+          complete: stop === PathWalkStop.COMPLETE,
+        });
+      } finally {
+        store.mockRestore();
+      }
+    },
+  );
+
+  it('does not render a failed result as a successful empty walk', () => {
+    const failed = {
+      status: 'error' as const,
+      type: 'fixture',
+      message: 'failed',
+      lines: [],
+    };
+
+    expect(globTool.renderText?.(failed)).toBeUndefined();
+  });
+
   it('keeps already admitted matches when the shared walk deadline expires', async () => {
     const ctx = fixture();
 
     const stream = wire(ctx).mockImplementation(async function* () {
       await Promise.resolve();
       yield match(['first']);
-      vi.setSystemTime(Date.now() + 6000);
+      vi.setSystemTime(Date.now() + 5000);
       yield match(['late']);
     });
 
