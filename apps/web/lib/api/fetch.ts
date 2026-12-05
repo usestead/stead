@@ -183,13 +183,16 @@ export function confirmBrowserSession(
   const locks = globalThis.navigator?.locks;
   const check = () => probeBrowserSession(fetchImpl);
 
-  const probe = locks
-    ? locks.request(SESSION_LOCK, { mode: "shared" }, check)
-    : Promise.resolve(pendingRotation)
-        .catch(() => undefined)
-        .then(check);
+  const probe = async (): Promise<SessionCheck> => {
+    if (locks)
+      return await locks.request(SESSION_LOCK, { mode: "shared" }, check);
 
-  sessionCheck = probe
+    await Promise.resolve(pendingRotation).catch(() => undefined);
+
+    return check();
+  };
+
+  sessionCheck = probe()
     .then((result) => {
       if (result.kind === "ended" && !redirectingToLogin)
         handleUnauthorizedResponse();
