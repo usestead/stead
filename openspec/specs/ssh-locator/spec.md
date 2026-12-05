@@ -176,6 +176,8 @@ The hub MUST resolve the destination through local evaluation of the SSH configu
 
 The locator is the `read` path without its selector, or the `bash` `cwd`. The other arguments, such as `command` and `env`, stay as submitted. The hub MUST evaluate rejects on the submitted arguments before the resolution, and then with the resolved locator. A match in one of the two MUST refuse the call.
 
+The hub MUST also evaluate rejects on the bare locator `ssh://<host><path>` for the submitted host and for the resolved host, so a reject written without a user or port refuses every spelling that reaches that host and path. The bare locator MUST NOT satisfy an allow.
+
 The hub MUST use the resolved text to evaluate the allow. All-fields rejects MUST also find the resolved text. The connection MUST use the resolved user, host, and port.
 
 #### Scenario: Alias cannot go around an address reject

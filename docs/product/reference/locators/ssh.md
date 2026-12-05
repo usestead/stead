@@ -78,8 +78,17 @@ submitted host to `ssh`, so `Host`-scoped identities and jump hosts apply.
 
 Resolution is local and never connects: the hub evaluates the SSH configuration
 for the submitted destination, and a failure or a deadline is `ssh_unavailable`
-with reason `config`. Rejects run on the submitted text first, so a rejected
-locator runs no `Match exec`; then the group is evaluated on the resolved text.
+with reason `config`. The scheme and host are compared in lowercase, so
+`SSH://Example.COM/etc/shadow` matches a rule written for
+`ssh://example.com/etc/`. Rejects run on the submitted text first, so a
+rejected locator runs no `Match exec`; then the group is evaluated on the
+resolved text. Each pass also checks rejects against the bare form
+`ssh://<hostname><absolute path>`, without user or port, for the submitted host
+and for the resolved host. A reject written without a user or port therefore
+also refuses `ssh://deploy@example.com/etc/shadow`,
+`ssh://example.com:22/etc/shadow`, and an alias that resolves to
+`example.com`. The bare form only refuses: an allow is decided once, on the
+resolved text.
 The connection is one `ssh` process with `sh -s` and the read script on stdin,
 and each read draws a new marker:
 
