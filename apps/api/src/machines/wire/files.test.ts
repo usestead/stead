@@ -872,6 +872,67 @@ describe('wire file handlers', () => {
     expect(fake.clients.files.readLines).not.toHaveBeenCalled();
   });
 
+  it('reports a line selector that starts past the end of the file', async () => {
+    await expect(
+      readHandler(session(), {
+        envelope,
+        path,
+        options: { ...display, selector: 'L50' },
+      }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'invalid_selector',
+      message: 'invalid_selector',
+    });
+  });
+
+  it('keeps the failure type of a text read whose reserved budget leaves no room', async () => {
+    await expect(
+      readHandler(session(), {
+        envelope,
+        path,
+        options: { ...display, reserveCodeUnits: 16_000 },
+      }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'invalid_path',
+      message: 'invalid_path',
+    });
+  });
+
+  it('refuses a window whose source line labels outgrow the result bound once rebased', async () => {
+    const fake = session();
+    vi.mocked(fake.clients.files.readLines).mockImplementation(
+      ({ startLine, limit }) =>
+        Promise.resolve(
+          create(ReadLinesResponseSchema, {
+            result: {
+              case: 'lines',
+              value: {
+                lines: Array.from({ length: limit ?? 0 }, () => 'x'),
+                startLine: startLine ?? 1,
+                lineCount: 900_000,
+                lineEnding: '\n',
+                truncated: false,
+              },
+            },
+          }),
+        ),
+    );
+
+    await expect(
+      readHandler(fake, {
+        envelope,
+        path,
+        options: { ...display, selector: 'L800000-' },
+      }),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'representation_too_large',
+      message: 'The rendered read exceeds the 16 000-unit result bound.',
+    });
+  });
+
   it('bounds a selected line read to the selector window', async () => {
     const fake = session();
 
