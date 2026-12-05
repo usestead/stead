@@ -8,7 +8,7 @@ import {
 } from './auth.service';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import type { SessionCaller } from './auth-context';
-import type { SessionMetadata } from './session-metadata';
+import type { SessionMetadata } from './sessions/session-metadata';
 import { SessionTokenService } from './sessions/session-token.service';
 import type { Session, User } from '../db/schema';
 
@@ -293,6 +293,23 @@ describe('AuthService', () => {
     sessions.findActiveAndTouch.mockResolvedValue({ ...session, userId: '  ' });
     await expect(service.validateToken('token')).resolves.toBeUndefined();
     expect(sessions.deleteStaleByTokenHash).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an authenticated session valid when recording activity fails', async () => {
+    const { service, sessions } = makeService({
+      sessions: {
+        findActiveAndTouch: vi.fn().mockResolvedValue(session),
+        recordActivity: vi.fn().mockRejectedValue(new Error('offline')),
+      },
+    });
+
+    const metadata = { userAgent: 'test browser' };
+
+    await expect(service.validateToken('token', metadata)).resolves.toEqual({
+      userId: session.userId,
+      sessionId: session.id,
+    });
+    expect(sessions.recordActivity).toHaveBeenCalledWith(session, metadata);
   });
 
   it('returns the verified public user and rejects an absent user', async () => {

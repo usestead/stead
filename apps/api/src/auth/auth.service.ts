@@ -31,7 +31,7 @@ import { toPublicUser, UsersService } from '../users/users.service';
 import { pgErrorCode } from '../db/pg-error';
 
 import type { SessionCaller } from './auth-context';
-import type { SessionMetadata } from './session-metadata';
+import type { SessionMetadata } from './sessions/session-metadata';
 
 export type ValidatedSession = {
   userId: string;
@@ -219,7 +219,12 @@ export class AuthService {
     }
 
     if (metadata) {
-      await this.sessionsRepository.recordActivity(session, metadata);
+      try {
+        await this.sessionsRepository.recordActivity(session, metadata);
+      } catch {
+        // Sample writes do not authorize the request. SQL errors can contain metadata.
+        this.logger.warn('Session activity sample failed');
+      }
     }
 
     return { userId: session.userId, sessionId: session.id };

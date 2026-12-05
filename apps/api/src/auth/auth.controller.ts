@@ -34,7 +34,7 @@ import {
   getSessionCaller,
 } from './auth-context';
 import { AuthService } from './auth.service';
-import { getSessionMetadata } from './session-metadata';
+import { getSessionMetadata } from './sessions/session-metadata';
 import {
   AUTH_RATE_LIMIT_PER_MINUTE,
   SESSION_COOKIE_NAME,

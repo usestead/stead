@@ -11,7 +11,7 @@ import { AuthContext, type AuthenticatedRequest } from './auth-context';
 import { AuthService } from './auth.service';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { getRequestToken } from './request-token';
-import { getSessionMetadata } from './session-metadata';
+import { getSessionMetadata } from './sessions/session-metadata';
 
 export type SessionAuthService = Pick<AuthService, 'validateToken'>;
 

@@ -7,7 +7,7 @@ import {
   SESSION_ACTIVITY_INTERVAL_MS,
   SESSION_IDLE_TTL_MS,
 } from '../constants';
-import type { SessionMetadata } from '../session-metadata';
+import type { SessionMetadata } from './session-metadata';
 
 export type SessionRecord = Session;
 
