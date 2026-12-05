@@ -11,8 +11,8 @@
  *
  * The snapshot is bounded (`MAX_MACHINE_SKILL_REQUESTS`,
  * `MAX_MACHINE_SKILL_BYTES`, `budgetMs`) so a slow or silent Machine cannot
- * stall preparation. A source it could not read is reported in `diagnostics`
- * and reads as absent, never as a thrown error, and an unreachable Machine
+ * stall preparation. A source it could not read reads as absent, never as a
+ * thrown error, and an unreachable Machine
  * yields an empty catalog rather than a failure. Only a root that is not a
  * Machine path locator returns `undefined`, telling the caller to keep the
  * local catalog as it is.
@@ -44,7 +44,6 @@ import {
   machineEnvelope,
 } from '../runs/machine-attempt';
 import {
-  MAX_SOURCE_CHILDREN,
   NODE_SKILL_FILE_SYSTEM,
   type CatalogDirent,
   type CatalogFileKind,
@@ -92,9 +91,6 @@ const SIDECAR_PATHS: ReadonlyArray<string> = [
   path.join('agents', 'openai.yaml'),
 ];
 
-const CANCELLED_MESSAGE =
-  "The Machine skill snapshot was cancelled; the rest of the Machine Workspace's skills were skipped.";
-
 /** A Machine skill path, in either spelling `path.join` can leave behind. */
 const MACHINE_SKILL_PATH = new RegExp(`^${MACHINE_SCHEME}:/{1,2}`, 'iu');
 
@@ -104,8 +100,6 @@ const COLLAPSED_SCHEME = new RegExp(`^(${MACHINE_SCHEME}):/(?!/)`, 'iu');
 export type MachineSkillSources = {
   /** Routes Machine-locator keys to the snapshot; every other path to NODE_SKILL_FILE_SYSTEM. */
   readonly fileSystem: SkillCatalogFileSystem;
-  /** Diagnosed sources (empty when discovery could not run). */
-  readonly diagnostics: ReadonlyArray<string>;
 };
 
 /**
@@ -143,7 +137,7 @@ export async function snapshotMachineSkillSources(input: {
 
   await snapshot.collect();
 
-  return { fileSystem: snapshot, diagnostics: [...snapshot.diagnostics] };
+  return { fileSystem: snapshot };
 }
 
 /** What one path the catalog may ask about looks like on the Machine. */
@@ -177,12 +171,11 @@ type SnapshotOptions = {
  * text `path.join` leaves, which the catalog then joins children onto.
  */
 class MachineSkillSnapshot implements SkillCatalogFileSystem {
-  readonly diagnostics: Array<string> = [];
   private readonly byIdentity = new Map<string, SnapshottedSource>();
   private readonly spellings = new Map<string, SnapshottedSource>();
   private requests = 0;
   private bytes = 0;
-  private stopped: string | undefined;
+  private stopped = false;
 
   constructor(private readonly options: SnapshotOptions) {}
 
@@ -273,33 +266,13 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
     const listed = await this.fetchList(source.path);
 
     if (listed === undefined) return undefined;
-    const narrowed = this.narrow(readFsListResult, listed, source.locator);
+    const narrowed = this.narrow(readFsListResult, listed);
 
     if (narrowed === undefined) return undefined;
 
-    if (isNativeFailure(narrowed)) {
-      // A source that is not there, or is not a directory, is skipped exactly
-      // as a local one is; only a listing that failed for another reason is
-      // worth reporting.
-      if (
-        narrowed.type !== 'not_found' &&
-        narrowed.type !== 'not_regular_file'
-      ) {
-        this.diagnostics.push(
-          `Skill source ${source.locator} is unreadable: ${narrowed.message}`,
-        );
-      }
-
-      return undefined;
-    }
-
-    if (narrowed.truncated) {
-      this.diagnostics.push(
-        `Skill source ${source.locator} exceeds ${MAX_SOURCE_CHILDREN} children; the source is skipped.`,
-      );
-
-      return undefined;
-    }
+    // A source that is missing, unreadable, or over the child bound is skipped
+    // exactly as a local one is.
+    if (isNativeFailure(narrowed) || narrowed.truncated) return undefined;
 
     const pending: SnapshottedSource = {
       source,
@@ -371,11 +344,7 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
 
     if (answer === undefined) return undefined;
 
-    const narrowed = this.narrow(
-      readFsReadResult,
-      answer,
-      `${this.options.displayPrefix}${filePath}`,
-    );
+    const narrowed = this.narrow(readFsReadResult, answer);
 
     if (narrowed === undefined) return undefined;
 
@@ -399,11 +368,7 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
 
     if (answer === undefined) return undefined;
 
-    const narrowed = this.narrow(
-      readFsStatResult,
-      answer,
-      `${this.options.displayPrefix}${childPath}`,
-    );
+    const narrowed = this.narrow(readFsStatResult, answer);
 
     if (narrowed === undefined) return undefined;
 
@@ -464,14 +429,8 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
 
     try {
       return await request();
-    } catch (error) {
-      this.stop(
-        this.options.signal.aborted
-          ? CANCELLED_MESSAGE
-          : `The Machine skill snapshot failed: ${
-              error instanceof Error ? error.message : 'an unknown failure'
-            }`,
-      );
+    } catch {
+      this.stop();
 
       return undefined;
     }
@@ -479,26 +438,14 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
 
   /** Reserve one request, or stop the snapshot at the bound it reached. */
   private permit(): boolean {
-    if (this.stopped !== undefined) return false;
+    if (this.stopped) return false;
 
-    if (this.options.signal.aborted) {
-      this.stop(CANCELLED_MESSAGE);
-
-      return false;
-    }
-
-    if (this.requests >= MAX_MACHINE_SKILL_REQUESTS) {
-      this.stop(
-        `The Machine skill snapshot reached its ${MAX_MACHINE_SKILL_REQUESTS}-request bound; the rest of the Machine Workspace's skills were skipped.`,
-      );
-
-      return false;
-    }
-
-    if (this.bytes >= MAX_MACHINE_SKILL_BYTES) {
-      this.stop(
-        `The Machine skill snapshot reached its ${MAX_MACHINE_SKILL_BYTES}-byte bound; the rest of the Machine Workspace's skills were skipped.`,
-      );
+    if (
+      this.options.signal.aborted ||
+      this.requests >= MAX_MACHINE_SKILL_REQUESTS ||
+      this.bytes >= MAX_MACHINE_SKILL_BYTES
+    ) {
+      this.stop();
 
       return false;
     }
@@ -508,28 +455,19 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
     return true;
   }
 
-  /**
-   * Record the one reason the snapshot stopped. It is called once: every later
-   * request is refused by `permit` before it can fail again.
-   */
-  private stop(reason: string): void {
-    this.stopped = reason;
-    this.diagnostics.push(reason);
+  /** Refuse every later request: the rest of the skills are skipped. */
+  private stop(): void {
+    this.stopped = true;
   }
 
   /** Narrow one untrusted answer, stopping the snapshot when it is not one. */
   private narrow<T>(
     read: (value: JsonValue) => T | undefined,
     value: JsonValue,
-    at: string,
   ): T | undefined {
     const narrowed = read(value);
 
-    if (narrowed === undefined) {
-      this.stop(
-        `The Machine skill snapshot read an unreadable result at ${at}`,
-      );
-    }
+    if (narrowed === undefined) this.stop();
 
     return narrowed;
   }
