@@ -9,7 +9,7 @@ spec:
 configured_by: ../../operator/native-files.md
 ---
 
-# `glob`
+# glob
 
 ## Purpose
 
