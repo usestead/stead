@@ -11,8 +11,7 @@ configured_by: ../../operator/knowledge.md
 
 > **Deprecated.** `knowledge_search` will be replaced by the unified `search`
 > tool, which covers `kb://` scopes together with paths, Machines, and
-> artifacts ([#1967](https://github.com/usestead/stead/issues/1967)). It still
-> works, but it gets no further improvements.
+> artifacts. It still works, but it gets no further improvements.
 
 ## Purpose
 
