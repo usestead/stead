@@ -87,24 +87,6 @@ export class KnowledgeSpaceRepository {
     return row;
   }
 
-  async findForOwnerForBinding(
-    ownerUserId: string,
-  ): Promise<KnowledgeSpace | undefined> {
-    const [row] = await this.db
-      .select()
-      .from(knowledgeSpaces)
-      .where(eq(knowledgeSpaces.ownerUserId, ownerUserId))
-      .orderBy(
-        asc(knowledgeSpaces.createdAt),
-        asc(knowledgeSpaces.knowledgeSpaceId),
-      )
-      // Binding-time reads must serialize with a concurrent revoke/update.
-      .for('share')
-      .limit(1);
-
-    return row;
-  }
-
   async createOrGet(ownerUserId: string): Promise<KnowledgeSpace> {
     const [owner] = await this.db
       .select({ id: users.id })

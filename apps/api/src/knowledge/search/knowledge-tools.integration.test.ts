@@ -29,6 +29,8 @@ import { KnowledgeSpaceLocalResolver } from '../spaces/knowledge-space.local-res
 import { KnowledgeSpaceService } from '../spaces/knowledge-space.service';
 import { KnowledgeToolRuntimeResolver } from '../knowledge-tool-runtime-resolver';
 
+const PERSONAL_SPACE = { name: 'Personal' };
+
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 
 type SqlClient = ReturnType<typeof postgres>;
@@ -149,8 +151,16 @@ describe('Knowledge tools — real Postgres owner binding', () => {
         (${ownerWithoutSpaceId}, 'Knowledge Tools C', ${`knowledge-tools-c-${ownerWithoutSpaceId}@test.com`})
     `;
 
-    const spaceA = await spaceService.provisionForOwner(ownerAId);
-    const spaceB = await spaceService.provisionForOwner(ownerBId);
+    const spaceA = await spaceService.provisionForOwner(
+      ownerAId,
+      PERSONAL_SPACE,
+    );
+
+    const spaceB = await spaceService.provisionForOwner(
+      ownerBId,
+      PERSONAL_SPACE,
+    );
+
     spaceAId = spaceA.id;
     spaceBId = spaceB.id;
     expect(spaceAId).not.toBe(spaceBId);
@@ -759,7 +769,6 @@ describe('Knowledge tools — real Postgres owner binding', () => {
       });
       expect(() => lstatSync(child)).toThrow(/ENOENT/);
     } finally {
-      await spaceService.provisionForOwner(ownerBId);
       const notes = path.join(child, 'notes');
       mkdirSync(notes, { recursive: true });
       writeNote(spaceBId, 'notes/owner-b.md', ownerBContent);
@@ -773,9 +782,9 @@ describe('Knowledge tools — real Postgres owner binding', () => {
   });
 
   it('fails closed before resolver access for absent or anonymous trusted context', async () => {
-    const resolveBindingForOwner = vi.spyOn(
+    const resolveBindingForOwnerById = vi.spyOn(
       runtimeResolver,
-      'resolveBindingForOwner',
+      'resolveBindingForOwnerById',
     );
 
     const absent = await runTool(
@@ -803,6 +812,6 @@ describe('Knowledge tools — real Postgres owner binding', () => {
       type: 'no_context',
       message: 'Tool execution requires a resolvable run owner.',
     });
-    expect(resolveBindingForOwner).not.toHaveBeenCalled();
+    expect(resolveBindingForOwnerById).not.toHaveBeenCalled();
   });
 });

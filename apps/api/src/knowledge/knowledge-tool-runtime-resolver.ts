@@ -26,10 +26,6 @@ export class KnowledgeToolRuntimeResolver implements KnowledgeToolResolver {
     private readonly knowledgeSpaces: KnowledgeSpaceBindingResolver,
   ) {}
 
-  resolveBindingForOwner(ownerUserId: string) {
-    return this.knowledgeSpaces.resolveBindingForOwner(ownerUserId);
-  }
-
   resolveBindingForOwnerById(ownerUserId: string, knowledgeSpaceId: string) {
     return this.knowledgeSpaces.resolveBindingForOwnerById(
       ownerUserId,

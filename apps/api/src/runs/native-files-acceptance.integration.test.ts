@@ -18,6 +18,8 @@ import { KnowledgeSpaceService } from '../knowledge/spaces/knowledge-space.servi
 import { formatMachineLocator } from '../locators/machine-locator';
 import { waitFor } from '../testing/support';
 
+const PERSONAL_SPACE = { name: 'Personal' };
+
 describe('native files through the model loop and durable worker', () => {
   let harness: WorkerHarness;
   let userId: string;
@@ -216,7 +218,7 @@ describe('native files through the model loop and durable worker', () => {
       new KnowledgeSpaceLocalResolver(knowledgeRoot),
     );
 
-    const spaceId = (await spaces.provisionForOwner(userId)).id;
+    const spaceId = (await spaces.provisionForOwner(userId, PERSONAL_SPACE)).id;
     const note = join(knowledgeRoot, spaceId, 'note.md');
     await writeFile(note, 'alpha\nbeta\n');
     const locator = `kb://${spaceId}/note.md`;
@@ -464,7 +466,7 @@ describe('native files through the model loop and durable worker', () => {
       new KnowledgeSpaceLocalResolver(knowledgeRoot),
     );
 
-    const space = await spaces.provisionForOwner(userId);
+    const space = await spaces.provisionForOwner(userId, PERSONAL_SPACE);
     const note = join(knowledgeRoot, space.id, 'note.md');
     await writeFile(note, 'alpha\nbeta\n');
     const locator = `kb://${space.id}/note.md`;
@@ -574,7 +576,11 @@ describe('native files through the model loop and durable worker', () => {
       new KnowledgeSpaceLocalResolver(knowledgeRoot),
     );
 
-    const otherSpace = await spaces.provisionForOwner(otherUserId);
+    const otherSpace = await spaces.provisionForOwner(
+      otherUserId,
+      PERSONAL_SPACE,
+    );
+
     const note = join(knowledgeRoot, otherSpace.id, 'note.md');
     await writeFile(note, 'not yours\n');
     const locator = `kb://${otherSpace.id}/note.md`;
@@ -631,7 +637,7 @@ describe('native files through the model loop and durable worker', () => {
       new KnowledgeSpaceLocalResolver(knowledgeRoot),
     );
 
-    const spaceId = (await spaces.provisionForOwner(userId)).id;
+    const spaceId = (await spaces.provisionForOwner(userId, PERSONAL_SPACE)).id;
     const note = join(knowledgeRoot, spaceId, 'note.md');
     await writeFile(note, 'alpha\nbeta\n');
     const locator = `kb://${spaceId}/note.md`;
