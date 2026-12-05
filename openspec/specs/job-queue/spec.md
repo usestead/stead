@@ -8,7 +8,7 @@
 
 ### Requirement: Typed durable queues with per-job settlement
 
-Background work SHALL run on named, typed durable job queues declared by the owning domain (a worker declares what it consumes; a producer declares what it publishes to). Each job SHALL settle **independently**: a handler resolving completes that job, a handler throwing fails it — and the settlement of one job SHALL NOT affect any other job. A malformed payload (e.g. written by an older deploy) SHALL fail its own job at the consume boundary (before the domain handler runs), not corrupt the consumer.
+Background work SHALL run on named, typed durable job queues declared by the owning domain (a worker declares what it consumes; a producer's enqueue declares the queue it publishes to, once per process). Each job SHALL settle **independently**: a handler resolving completes that job, a handler throwing fails it — and the settlement of one job SHALL NOT affect any other job. A malformed payload (e.g. written by an older deploy) SHALL fail its own job at the consume boundary (before the domain handler runs), not corrupt the consumer.
 
 #### Scenario: One job's failure settles only that job
 

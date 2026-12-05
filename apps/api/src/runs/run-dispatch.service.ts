@@ -25,7 +25,6 @@ export type RunDispatcher = Pick<RunDispatchService, 'dispatch' | 'jobState'>;
 @Injectable()
 export class RunDispatchService {
   private readonly logger = new Logger(RunDispatchService.name);
-  private queueReady: Promise<void> | undefined;
 
   constructor(
     @Inject(QUEUE)
@@ -53,8 +52,11 @@ export class RunDispatchService {
    */
   async dispatch(job: RunJob): Promise<void> {
     try {
-      await this.ensureQueues();
-      await this.queue.enqueue(RUNS_QUEUE, job, { id: job.runId });
+      await this.queue.enqueue(
+        runsQueueDefinition(this.instanceConfig.config),
+        job,
+        { id: job.runId },
+      );
     } catch (error) {
       this.logger.error(
         `Failed to enqueue run ${job.runId}`,
@@ -80,14 +82,13 @@ export class RunDispatchService {
     job: RunJob,
     options?: Omit<EnqueueOptions, 'tx'>,
   ): Promise<void> {
-    await this.ensureQueues();
     const id = options?.id ?? job.runId;
 
-    const result = await this.queue.enqueue(RUNS_QUEUE, job, {
-      ...options,
-      id,
-      tx,
-    });
+    const result = await this.queue.enqueue(
+      runsQueueDefinition(this.instanceConfig.config),
+      job,
+      { ...options, id, tx },
+    );
 
     if (result === null) {
       throw new RunEnqueueCollisionError(job.runId, id);
@@ -102,18 +103,5 @@ export class RunDispatchService {
    */
   jobState(runId: string): Promise<JobState> {
     return this.queue.jobState(RUNS_QUEUE, runId);
-  }
-
-  /** Publisher-side queue declaration, once per process (idempotent upsert). */
-  private ensureQueues(): Promise<void> {
-    this.queueReady ??= this.queue
-      .ensureQueue(runsQueueDefinition(this.instanceConfig.config))
-      .catch((error: unknown) => {
-        // Never cache a rejection: the next dispatch retries the bootstrap.
-        this.queueReady = undefined;
-        throw error;
-      });
-
-    return this.queueReady;
   }
 }

@@ -201,7 +201,9 @@ export interface Queue {
   ensureQueue<T extends object>(queue: QueueDefinition<T>): Promise<void>;
 
   /**
-   * Enqueue a job. Returns the created job id. The payload type is inferred
+   * Enqueue a job, declaring its queue first (once per process, from the
+   * definition's own policy; a failed declaration is retried by the next
+   * call and nothing is sent). Returns the created job id. The payload type is inferred
    * directly from the definition's own T, so the definition is the single
    * source of truth — passing the wrong job shape for the queue is a compile
    * error, never a silent widening.

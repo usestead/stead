@@ -41,7 +41,6 @@ export type StrictChatEmbedDispatcher = Pick<
 @Injectable()
 export class SearchEmbedDispatchService {
   private readonly logger = new Logger(SearchEmbedDispatchService.name);
-  private queueReady: Promise<void> | undefined;
 
   constructor(
     @Inject(QUEUE)
@@ -56,7 +55,6 @@ export class SearchEmbedDispatchService {
     }
 
     try {
-      await this.ensureQueue();
       await this.queue.enqueue(
         SEARCH_EMBED_QUEUE,
         { chatId, ownerUserId },
@@ -88,8 +86,6 @@ export class SearchEmbedDispatchService {
     chatId: string,
     ownerUserId: string,
   ): Promise<string | null> {
-    await this.ensureQueue();
-
     // Returns the job id, or null when pg-boss coalesced this onto a job
     // already queued under the same singleton key. Callers that report counts
     // need to tell those apart — discarding the null made an already-queued
@@ -99,16 +95,5 @@ export class SearchEmbedDispatchService {
       { chatId, ownerUserId },
       { singletonKey: chatId },
     );
-  }
-
-  private ensureQueue(): Promise<void> {
-    this.queueReady ??= this.queue
-      .ensureQueue(SEARCH_EMBED_QUEUE)
-      .catch((error: unknown) => {
-        this.queueReady = undefined;
-        throw error;
-      });
-
-    return this.queueReady;
   }
 }
