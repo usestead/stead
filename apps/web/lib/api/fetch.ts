@@ -1,4 +1,20 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+
+import { getGetCurrentUserUrl } from "./generated/auth/auth";
+import type { PublicUserResponse } from "./generated/models";
+
+export const currentUserKey = ["auth", "me"] as const;
+const SESSION_LOCK = "stead:session-cookie";
+const userIdentity = z.object({ id: z.string() });
+
+type SessionCheck =
+  | { kind: "valid"; response: Response }
+  | { kind: "ended" }
+  | { kind: "unavailable" };
+
+let pendingRotation: Promise<unknown> | undefined;
+let sessionCheck: Promise<SessionCheck> | undefined;
 
 const DEV_API_PORT = "3001";
 const CREDENTIAL_SUBMISSION_PATHS = ["/auth/v1/login", "/auth/v1/register"];
@@ -78,13 +94,14 @@ function isCredentialSubmission(requestUrl: string): boolean {
 }
 
 export function handleUnauthorizedResponse(): void {
+  if (redirectingToLogin) return;
   queryClient?.clear();
 
   // `globalThis.window` is a property read (safe even when absent), unlike
   // the bare `window` identifier — reading that directly during SSR (where
   // it was never declared) throws a ReferenceError instead of evaluating to
   // `undefined`.
-  if (globalThis.window === undefined || redirectingToLogin) {
+  if (globalThis.window === undefined) {
     return;
   }
 
@@ -99,22 +116,112 @@ export function handleUnauthorizedResponse(): void {
   window.location.assign(target);
 }
 
-export function handleAuthenticatedResponse(
-  requestUrl: string,
-  response: Response,
-): void {
-  if (response.status === 401 && !isCredentialSubmission(requestUrl)) {
-    handleUnauthorizedResponse();
+/** Hold the cross-tab lock until fetch has applied the replacement cookie. */
+export async function withSessionRotation<T>(
+  rotate: () => Promise<T>,
+): Promise<T> {
+  const locks = globalThis.navigator?.locks;
+
+  if (locks) return locks.request(SESSION_LOCK, rotate);
+
+  const rotation = Promise.resolve(pendingRotation)
+    .catch(() => undefined)
+    .then(rotate);
+
+  pendingRotation = rotation;
+
+  try {
+    return await rotation;
+  } finally {
+    if (pendingRotation === rotation) pendingRotation = undefined;
   }
+}
+
+async function probeBrowserSession(
+  fetchImpl: typeof fetch,
+): Promise<SessionCheck> {
+  try {
+    const expectedUser =
+      queryClient?.getQueryData<PublicUserResponse>(currentUserKey)?.id;
+
+    const response = await createOptionalAuthFetch(fetchImpl)(
+      getGetCurrentUserUrl(),
+      {
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+
+    if (response.status === 401) return { kind: "ended" };
+
+    if (!response.ok) return { kind: "unavailable" };
+
+    const identity = userIdentity.safeParse(await response.clone().json());
+
+    if (!identity.success) return { kind: "unavailable" };
+
+    if (expectedUser !== undefined && identity.data.id !== expectedUser) {
+      return { kind: "ended" };
+    }
+
+    return { kind: "valid", response };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+/** A response can describe an older cookie. Check the browser after rotation. */
+export function confirmBrowserSession(
+  fetchImpl = globalThis.fetch,
+): Promise<SessionCheck> {
+  if (globalThis.window === undefined || redirectingToLogin) {
+    return Promise.resolve({ kind: "ended" });
+  }
+
+  if (sessionCheck) return sessionCheck;
+
+  const locks = globalThis.navigator?.locks;
+  const check = () => probeBrowserSession(fetchImpl);
+
+  const probe = locks
+    ? locks.request(SESSION_LOCK, { mode: "shared" }, check)
+    : Promise.resolve(pendingRotation)
+        .catch(() => undefined)
+        .then(check);
+
+  sessionCheck = probe
+    .then((result) => {
+      if (result.kind === "ended" && !redirectingToLogin)
+        handleUnauthorizedResponse();
+
+      return result;
+    })
+    .finally(() => {
+      sessionCheck = undefined;
+    });
+
+  return sessionCheck;
 }
 
 export function createAuthenticatedBrowserFetch(
   fetchImpl: typeof fetch,
+  send: (action: () => Promise<Response>) => Promise<Response> = (action) =>
+    action(),
 ): typeof fetch {
   return async (input, init) => {
     const request = createResolvedRequest(input, init, "include");
-    const response = await fetchImpl(request);
-    handleAuthenticatedResponse(request.url, response);
+    const response = await send(() => fetchImpl(request));
+
+    if (response.status === 401 && !isCredentialSubmission(request.url)) {
+      const session = await confirmBrowserSession(fetchImpl);
+
+      if (
+        session.kind === "valid" &&
+        new URL(request.url).pathname.endsWith(getGetCurrentUserUrl())
+      ) {
+        return session.response.clone();
+      }
+    }
 
     return response;
   };

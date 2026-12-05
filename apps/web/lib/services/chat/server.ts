@@ -67,10 +67,6 @@ function handleHistoryFetchError(
 ): null {
   const status = getApiErrorStatus(error);
 
-  if (status === 401) {
-    deps.redirect(loginRedirectPath(request.chatId, request.phase));
-  }
-
   if (status === 400) {
     deps.notFound();
   }

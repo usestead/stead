@@ -3,6 +3,9 @@ import {
   HydrationBoundary,
   QueryClient,
 } from "@tanstack/react-query";
+import { SessionContinuation } from "@/components/session-continuation";
+import { getApiErrorStatus } from "@/lib/api/errors";
+import type { ChatMessagesResponse } from "@/lib/services/chat/history";
 import { ChatPage } from "../../components/chat-page";
 import { draftPhaseFromSearchParam } from "@/lib/services/chat/draft-route";
 import { seedChatMessagesQueryData } from "@/lib/services/chat/queries";
@@ -21,10 +24,19 @@ export default async function Page({ params, searchParams }: PageProps) {
   const { id } = await params;
   const draftPhase = draftPhaseFromSearchParam((await searchParams).draft);
 
-  const initialMessages =
-    draftPhase === null
-      ? await fetchInitialChatMessages(id)
-      : await fetchDraftChatMessages(id, draftPhase);
+  let initialMessages: ChatMessagesResponse | null;
+
+  try {
+    initialMessages =
+      draftPhase === null
+        ? await fetchInitialChatMessages(id)
+        : await fetchDraftChatMessages(id, draftPhase);
+  } catch (error) {
+    // The server can only see the cookie captured when navigation started.
+    if (getApiErrorStatus(error) === 401)
+      return <SessionContinuation key={id} />;
+    throw error;
+  }
 
   const queryClient = new QueryClient();
 

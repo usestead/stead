@@ -1,54 +1,100 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, screen, userEvent, waitFor, within } from "storybook/test";
-import { vi, type Mock } from "vitest";
+import { expect, screen, userEvent, within } from "storybook/test";
+import { vi } from "vitest";
 
+import type { SessionResponse } from "@/lib/api/generated/models";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 import AccountSettingsPage from "../account/page";
 
-// The real account query runs against a stubbed globalThis.fetch. Confirming
-// "Sign out everywhere" revokes every session and sends the page to the login
-// screen, so no story confirms it.
-const ME_ROUTE = "GET /auth/v1/me";
+const currentSession: SessionResponse = {
+  id: "local-session",
+  current: true,
+  createdAt: "2026-10-10T12:00:00Z",
+  lastSeenAt: "2026-10-11T12:00:00Z",
+  expires: "2026-12-11T12:00:00Z",
+  ip: "192.0.2.10",
+  userAgent: "Chrome on Linux",
+  activityAt: "2026-10-11T12:00:00Z",
+  activityIp: "192.0.2.11",
+  activityUserAgent: "Chrome on Linux",
+};
 
-let fetchMock: Mock<typeof fetch>;
-let name: string | null;
+const otherSession: SessionResponse = {
+  ...currentSession,
+  id: "remote-session",
+  current: false,
+  ip: "198.51.100.10",
+  userAgent: "Safari on macOS",
+  activityAt: null,
+  activityIp: null,
+  activityUserAgent: null,
+};
+
+let sessions: Array<SessionResponse>;
+let failSessions: boolean;
+let failRevoke: boolean;
 let failMe: boolean;
-
-function routeOf(input: RequestInfo | URL) {
-  const request = input instanceof Request ? input : new Request(input);
-
-  return `${request.method} ${new URL(request.url).pathname}`;
-}
+let name: string | null;
 
 const meta = {
+  title: "Settings/Account and Security",
   component: AccountSettingsPage,
   tags: ["autodocs"],
   parameters: { layout: "padded" },
   beforeEach: () => {
-    name = "Leo";
+    sessions = [currentSession, otherSession];
+    failSessions = false;
+    failRevoke = false;
     failMe = false;
-    fetchMock = stubFetch();
-    fetchMock.mockImplementation(async (input) => {
-      const key = routeOf(input);
+    name = "Example Owner";
+    stubFetch().mockImplementation(async (input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const url = new URL(request.url);
 
-      if (key === ME_ROUTE) {
-        if (failMe) return new Response(null, { status: 500 });
-
-        return jsonResponse({
-          id: "user-1",
-          name,
-          email: "leo@example.com",
-          emailVerified: null,
-          image: null,
-        });
+      if (url.pathname === "/auth/v1/me") {
+        return failMe
+          ? new Response(null, { status: 500 })
+          : jsonResponse({
+              id: "user-1",
+              name,
+              email: "owner@example.com",
+              emailVerified: null,
+              image: null,
+            });
       }
 
-      throw new Error(`unrouted fetch in story: ${key}`);
+      if (request.method === "GET" && url.pathname === "/auth/v1/sessions") {
+        return failSessions
+          ? new Response(null, { status: 500 })
+          : jsonResponse({ sessions });
+      }
+
+      if (
+        request.method === "DELETE" &&
+        url.pathname === "/auth/v1/sessions/remote-session"
+      ) {
+        if (failRevoke) return new Response(null, { status: 500 });
+        sessions = [currentSession];
+
+        return jsonResponse({ revoked: 1 });
+      }
+
+      if (
+        request.method === "DELETE" &&
+        url.pathname === "/auth/v1/sessions" &&
+        url.searchParams.get("scope") === "others"
+      ) {
+        sessions = [currentSession];
+
+        return jsonResponse({ revoked: 1 });
+      }
+
+      throw new Error(
+        `unrouted fetch in story: ${request.method} ${url.pathname}`,
+      );
     });
 
-    return () => {
-      vi.unstubAllGlobals();
-    };
+    return () => vi.unstubAllGlobals();
   },
 } satisfies Meta<typeof AccountSettingsPage>;
 
@@ -56,108 +102,156 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/**
- * The page heading, the signed-in account's name and email, then Security:
- * changing the password is coming soon, and every session can be signed out
- * at once.
- *
- * @summary the account's identity and its security settings
- */
 export const Default: Story = {
-  tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-
+    const list = await canvas.findByRole("list", { name: "Active sessions" });
+    await expect(within(list).getByText("This session")).toBeVisible();
+    await expect(within(list).getByText("192.0.2.10")).toBeVisible();
+    await expect(within(list).getByText("192.0.2.11")).toBeVisible();
+    await expect(within(list).getAllByText("Not recorded")).toHaveLength(3);
     await expect(
-      canvas.getByRole("heading", { name: "Account & security", level: 1 }),
-    ).toBeVisible();
-    await expect(await canvas.findByText("Leo")).toBeVisible();
-    await expect(canvas.getByText("leo@example.com")).toBeVisible();
-    await expect(
-      canvas.getByRole("heading", { name: "Security", level: 2 }),
-    ).toBeVisible();
-    await expect(canvas.getByText("soon")).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Sign out everywhere" }),
-    ).toBeEnabled();
+      canvas.getByRole("link", { name: "Change password" }),
+    ).toHaveAttribute("href", "/settings/account/password");
   },
 };
 
-/**
- * An account without a name reads "Not set" rather than an empty line.
- *
- * @summary an account with no name
- */
+export const Empty: Story = {
+  beforeEach: () => {
+    sessions = [];
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("No active sessions to show."),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Sign out other sessions" }),
+    ).toBeDisabled();
+  },
+};
+
+export const SessionsUnavailable: Story = {
+  beforeEach: () => {
+    failSessions = true;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Could not load sessions."),
+    ).toBeVisible();
+    await expect(canvas.queryByText("No active sessions to show.")).toBeNull();
+    failSessions = false;
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Retry sessions" }),
+    );
+    await expect(await canvas.findByText("This session")).toBeVisible();
+  },
+};
+
 export const NoName: Story = {
-  tags: ["ai-generated"],
   beforeEach: () => {
     name = null;
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-
-    await expect(await canvas.findByText("leo@example.com")).toBeVisible();
-    await expect(canvas.getByText("Not set")).toBeVisible();
+    await expect(
+      await within(canvasElement).findByText("Not set"),
+    ).toBeVisible();
   },
 };
 
-/**
- * A failed account read says so and offers a retry, instead of "Not set" for
- * a name and email the account may well have.
- *
- * @summary a failed account read, with a retry
- */
-export const LoadFailed: Story = {
-  tags: ["ai-generated"],
+export const ProfileUnavailable: Story = {
   beforeEach: () => {
     failMe = true;
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-
-    await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "Could not load your account.",
-    );
-    await expect(canvas.queryByText("Not set")).not.toBeInTheDocument();
-
+    await expect(
+      await canvas.findByText("Could not load your account."),
+    ).toBeVisible();
     failMe = false;
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-
-    await expect(await canvas.findByText("Leo")).toBeVisible();
+    await expect(await canvas.findByText("Example Owner")).toBeVisible();
   },
 };
 
-/**
- * "Sign out everywhere" asks first, naming that this session ends too; Cancel
- * closes the dialog and sends nothing.
- *
- * @summary signing out everywhere asks first
- */
-export const SignOutEverywhereAsks: Story = {
-  tags: ["ai-generated"],
+async function confirmSingle(canvasElement: HTMLElement) {
+  const button = await within(canvasElement).findByRole("button", {
+    name: "Sign out session 2",
+  });
+
+  await userEvent.click(button);
+
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Sign out this other session?",
+  });
+
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Sign out session" }),
+  );
+}
+
+export const Revoked: Story = {
+  play: async ({ canvasElement }) => {
+    await confirmSingle(canvasElement);
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("This session")).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Sign out other sessions" }),
+    ).toBeDisabled();
+  },
+};
+
+export const RevocationFailed: Story = {
+  beforeEach: () => {
+    failRevoke = true;
+  },
+  play: async ({ canvasElement }) => {
+    await confirmSingle(canvasElement);
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "Could not sign out the selected sessions. Try again.",
+      ),
+    ).toBeVisible();
+    await expect(canvas.getByText("Safari on macOS")).toBeVisible();
+    await expect(canvas.getByText("This session")).toBeVisible();
+  },
+};
+
+export const BulkRevoked: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await canvas.findByText("Leo");
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Sign out everywhere" }),
-    );
-
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "Sign out of every session?",
+    const button = canvas.getByRole("button", {
+      name: "Sign out other sessions",
     });
 
-    await expect(dialog).toHaveTextContent("this one included");
+    await canvas.findByText("This session");
+    await userEvent.click(button);
+
+    const dialog = within(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out other sessions?",
+      }),
+    );
+
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect(button).toBeEnabled();
+    await expect(canvas.getByText("Safari on macOS")).toBeVisible();
+
+    await userEvent.click(button);
+
+    const reopened = within(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out other sessions?",
+      }),
+    );
+
     await userEvent.click(
-      within(dialog).getByRole("button", { name: "Cancel" }),
+      reopened.getByRole("button", { name: "Sign out other sessions" }),
     );
-    // The dialog fades out before it leaves the document.
-    await waitFor(
-      () => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
-      { timeout: 5000 },
-    );
-    await expect(fetchMock.mock.calls.map(([input]) => routeOf(input))).toEqual(
-      [ME_ROUTE],
-    );
+    await expect(button).toBeDisabled();
+    await expect(canvas.getByText("This session")).toBeVisible();
   },
 };

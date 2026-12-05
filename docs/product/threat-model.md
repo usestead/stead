@@ -82,9 +82,13 @@ and model arguments never select the acting user or tenant scope.
   the session cookie.
 - Revoked credentials fail new authentication. An open live WebSocket closes
   at its next successful session recheck.
-- Registration, sign-in, a status route, and public shares are the only
-  unauthenticated routes. A public share shows text only and omits the
+- Registration, sign-in, a status route, and public shares are the
+  unauthenticated API routes. A public share shows text only and omits the
   owner's private parts.
+- The web origin also exposes the password-manager discovery redirect and
+  status-code probe. The password page checks the session before showing the
+  form. When a request or live connection signals session loss, the browser
+  checks its current cookie before sending the owner to sign in.
 
 Owned by [SPEC.md §6](../../SPEC.md#6-identity-and-ownership) and
 [SPEC.md §22.0](../../SPEC.md#220-web-and-api-boundary).
