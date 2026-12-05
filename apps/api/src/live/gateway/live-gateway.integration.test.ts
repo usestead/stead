@@ -33,6 +33,7 @@ import { TenantDbService } from '../../db/tenant-db.service';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { newChatJob } from '../../testing/chat-job-rows';
 import { InstanceConfigService } from '../../instance-config/instance-config.service';
+import { MachineConnector } from '../../machines/machine-connector.service';
 import { MachinesStatusRepository } from '../../machines/machines-status.repository';
 import {
   RunEventsRepository,
@@ -392,6 +393,12 @@ describe('LiveGatewayService', () => {
     const b = await connect(users.b.cookie);
     const name = `live-${crypto.randomUUID()}`;
 
+    // The test instance configures no Machines; the live push serves only
+    // configured ones, so list this one as configured.
+    const configured = vi
+      .spyOn(app.get(MachineConnector, { strict: false }), 'isConfigured')
+      .mockImplementation((candidate) => candidate === name);
+
     // The real writer path: one successful contact, as the probe records it.
     await machineStatus.recordContact({
       name,
@@ -449,6 +456,7 @@ describe('LiveGatewayService', () => {
       type: 'machine.deleted',
       name,
     });
+    configured.mockRestore();
   });
 
   it('counts background jobs, updates on daemon settlement and isolates the projection', async () => {
