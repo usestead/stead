@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -23,6 +22,7 @@ import {
   isInvalidCredentialsError,
   login,
 } from "@/lib/services/auth/queries";
+import { safeInternalPath } from "@/lib/safe-internal-path";
 import { useQueryClient } from "@tanstack/react-query";
 
 const loginSchema = z.object({
@@ -31,28 +31,6 @@ const loginSchema = z.object({
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
-
-// Only allow same-origin relative paths as a post-login destination. Reject
-// absolute URLs and protocol-relative / backslash tricks ("//evil.com",
-// "/\\evil.com") so an attacker-supplied ?callbackUrl= can't open-redirect.
-// (NextAuth used to validate this; that guard is gone after the cutover.)
-// The Route assertion is this guard's contract: whatever passes the checks is
-// a same-origin internal path, which is exactly what typedRoutes wants proven.
-function safeInternalPath(raw: string | null): Route {
-  if (
-    !raw ||
-    !raw.startsWith("/") ||
-    raw.startsWith("//") ||
-    raw.startsWith("/\\")
-  ) {
-    return "/";
-  }
-
-  // SAFETY: the checks above confirmed `raw` is a same-origin relative
-  // path (starts with a single `/`, not `//` or `/\`) — exactly what
-  // `Route`'s typedRoutes contract requires.
-  return raw as Route;
-}
 
 /** The submit flow's state and side effects (session cache seed, redirect,
  *  error mapping) — kept out of `LoginForm` so it composes only markup. */
