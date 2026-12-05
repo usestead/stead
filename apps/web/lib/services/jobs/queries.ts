@@ -5,10 +5,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import { z } from "zod";
 
 import { useOptionalLiveUpdates } from "@/contexts/live-updates-context";
-import { getApiErrorInfo, getApiErrorStatus } from "../../api/errors";
+import { getApiErrorStatus, readApiFailure } from "../../api/errors";
 import {
   listChatJobs,
   readChatJobOutput,
@@ -80,14 +79,11 @@ export function useChatJobOutput(
   });
 }
 
-/** The one field of the API's typed failure envelope a failed stop shows. */
-const failureEnvelope = z.object({ message: z.string().trim().min(1) });
-
 /** The API's own sentence for a failed stop, else the transport's. */
 function stopFailureMessage(error: unknown): string {
-  const parsed = failureEnvelope.safeParse(getApiErrorInfo(error));
+  const { message } = readApiFailure(error);
 
-  if (parsed.success) return parsed.data.message;
+  if (message !== undefined) return message;
 
   return error instanceof Error ? error.message : String(error);
 }

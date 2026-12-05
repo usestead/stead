@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
 
 import type {
   CreateChatMessageDto,
@@ -7,7 +6,7 @@ import type {
   CreationWorkspaceResponse,
 } from "../../api/generated/models";
 import { createChat as createChatEndpoint } from "../../api/generated/chats/chats";
-import { getApiErrorInfo, getApiErrorStatus } from "../../api/errors";
+import { getApiErrorStatus, readApiFailure } from "../../api/errors";
 import { createAuthenticatedBrowserFetch } from "../../api/fetch";
 import { checkoutQueryKeys } from "../checkouts/queries";
 import type {
@@ -91,15 +90,11 @@ export function workspaceFailure(
   }
 }
 
-const failureEnvelope = z.object({ message: z.string().trim().min(1) });
-
 /** The server's refusal sentence, or a fallback for a transport failure. */
 export function createChatFailureMessage(error: unknown): string {
-  const parsed = failureEnvelope.safeParse(getApiErrorInfo(error));
-
-  return parsed.success
-    ? parsed.data.message
-    : "The chat could not be created. Try again.";
+  return (
+    readApiFailure(error).message ?? "The chat could not be created. Try again."
+  );
 }
 
 /**
@@ -110,12 +105,9 @@ export function createChatFailureMessage(error: unknown): string {
  * a duplicate through the message route.
  */
 export function chatAlreadyHoldsMessage(error: unknown): boolean {
-  const info = failureEnvelope.partial().safeParse(getApiErrorInfo(error));
-
   return (
     getApiErrorStatus(error) === 409 &&
-    info.success &&
-    info.data.message?.includes("already holds a message") === true
+    readApiFailure(error).message?.includes("already holds a message") === true
   );
 }
 

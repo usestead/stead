@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from "react";
 import { FolderMinusIcon, MoreHorizontalIcon, UnlinkIcon } from "lucide-react";
-import { z } from "zod";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,7 +35,7 @@ import {
   useUnregisterCheckout,
 } from "@/lib/services/checkouts/mutations";
 import { repositoryFailureMessage } from "@/lib/services/repositories/failure";
-import { getApiErrorInfo } from "@/lib/api/errors";
+import { readApiFailure } from "@/lib/api/errors";
 import { machinePathFromRoot } from "@/lib/services/machines/locator";
 
 type Observation = RegisteredCheckoutWorktreeEntryResponse["observation"];
@@ -58,14 +57,6 @@ type Step =
   | { kind: "remove" }
   | { kind: "force"; reason: string }
   | { kind: "unregister" };
-
-const failureCode = z.object({ code: z.string() });
-
-function codeOf(error: unknown) {
-  const parsed = failureCode.safeParse(getApiErrorInfo(error));
-
-  return parsed.success ? parsed.data.code : null;
-}
 
 function leafOf(location: string) {
   const path = machinePathFromRoot(location) ?? location;
@@ -95,7 +86,7 @@ function useCheckoutAction({ checkout, worktrees, blocked }: Props) {
   const fail = (error: unknown) => {
     setStep(null);
     toast.error(
-      codeOf(error) === "worktrees_present" && worktrees.length > 0
+      readApiFailure(error).code === "worktrees_present" && worktrees.length > 0
         ? `Unregister or remove its worktrees first: ${worktreeLabels(worktrees)}.`
         : repositoryFailureMessage(error, "The checkout could not be changed."),
     );
@@ -117,7 +108,7 @@ function useCheckoutAction({ checkout, worktrees, blocked }: Props) {
           onSuccess: done.onSuccess,
           // Only local work escalates; policy and active use refuse both modes.
           onError: (error) =>
-            codeOf(error) === "worktree_not_clean"
+            readApiFailure(error).code === "worktree_not_clean"
               ? setStep({
                   kind: "force",
                   reason: repositoryFailureMessage(error, "Git kept it."),

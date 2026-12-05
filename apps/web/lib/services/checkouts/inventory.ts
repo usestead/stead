@@ -1,5 +1,4 @@
 import { queryOptions } from "@tanstack/react-query";
-import { z } from "zod";
 
 import type {
   CheckoutWorktreeOwnerMetadataResponse,
@@ -7,7 +6,7 @@ import type {
 } from "../../api/generated/models";
 import { listCheckoutWorktrees } from "../../api/generated/checkouts/checkouts";
 import { createAuthenticatedBrowserFetch } from "../../api/fetch";
-import { getApiErrorInfo, getApiErrorStatus } from "../../api/errors";
+import { getApiErrorStatus, readApiFailure } from "../../api/errors";
 import { checkoutQueryKeys } from "./queries";
 import { withInventorySlot } from "./inventory-slots";
 
@@ -20,11 +19,6 @@ export type CheckoutInventoryRead =
       message: string;
     }
   | { state: "denied" | "gone" | "refused"; message: string };
-
-const failure = z.object({
-  code: z.string(),
-  message: z.string().trim().min(1),
-});
 
 const availabilityCodes = new Set([
   "executor_unavailable",
@@ -80,13 +74,10 @@ async function fetchInventory(input: {
   } catch (error) {
     if (input.signal.aborted || getApiErrorStatus(error) === 401) throw error;
     const status = getApiErrorStatus(error);
-    const parsed = failure.safeParse(getApiErrorInfo(error));
+    const { message: failureMessage, code } = readApiFailure(error);
 
-    const message = parsed.success
-      ? parsed.data.message
-      : "Live worktree information is unavailable.";
-
-    const code = parsed.success ? parsed.data.code : undefined;
+    const message =
+      failureMessage ?? "Live worktree information is unavailable.";
 
     if (
       status === 403 ||

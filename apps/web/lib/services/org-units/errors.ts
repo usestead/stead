@@ -1,7 +1,7 @@
 import {
-  getApiErrorInfo,
   getApiErrorStatus,
   isApiError,
+  readApiFailure,
 } from "../../api/errors";
 
 /**
@@ -28,36 +28,6 @@ export class OrgUnitsApiError extends Error {
     this.status = status;
     this.kind = kind;
   }
-}
-
-/** The two fields this module reads off an unparsed API error's `info`. */
-type ApiErrorInfoFields = { message?: unknown; code?: unknown };
-
-function isRecord(value: unknown): value is ApiErrorInfoFields {
-  return typeof value === "object" && value !== null;
-}
-
-function isString(value: unknown): value is string {
-  return typeof value === "string";
-}
-
-function readApiError(error: unknown) {
-  const info = getApiErrorInfo(error);
-
-  if (!isRecord(info)) return { message: undefined, code: undefined };
-
-  const message = info.message;
-
-  const messageText = isString(message)
-    ? message
-    : Array.isArray(message)
-      ? message.filter(isString).join(" ")
-      : undefined;
-
-  return {
-    message: messageText || undefined,
-    code: isString(info.code) ? info.code : undefined,
-  };
 }
 
 const UNKNOWN_MESSAGE = "Something went wrong. Please try again.";
@@ -130,7 +100,7 @@ export async function classifyOrgUnitsError(
     return new OrgUnitsApiError(0, "unknown", UNKNOWN_MESSAGE);
   }
 
-  const { message: apiMessage, code } = readApiError(error);
+  const { message: apiMessage, code } = readApiFailure(error);
 
   if (status === 403) {
     return new OrgUnitsApiError(
