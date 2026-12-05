@@ -18,9 +18,9 @@ Parent: `account-session-security/proposal`. Owns storage, API, and security inv
 
 Parent: `account-session-security/api`. Owns account security UI, browser reconnection, and well-known routing (about 1,450 authored lines). Closes #2184. Exit evidence includes browser coverage at the web origin and the published head checks.
 
-- [ ] 3.1 Show active sessions and separate creation and activity details. Add individual and bulk revocation of other sessions. Confirm destructive actions. Keep the list and originating browser intact on failure. Prove empty, unavailable, current, and revoked states with focused stories and browser coverage.
-- [ ] 3.2 Add the protected password page, password-manager autocomplete, and the browser-side continuation on rotation. Prove incorrect-password errors do not end the session. Prove that stale HTTP and live responses do not sign out tabs with the new cookie, while an independently signed-in browser loses access. Verify that reconnection does not grant live access to revoked credentials.
-- [ ] 3.3 Add and verify the public 302 and real probe 404. Prove sign-in returns to the password form. Update affected docs and amend the change's changeset. Run focused web and browser checks. If available, link rendered desktop and narrow screenshots or preview URLs on the PR, using synthetic data only.
+- [x] 3.1 Show active sessions and separate creation and activity details. Add individual and bulk revocation of other sessions. Confirm destructive actions. Keep the list and originating browser intact on failure. Prove empty, unavailable, current, and revoked states with focused stories and browser coverage.
+- [x] 3.2 Add the protected password page, password-manager autocomplete, and the browser-side continuation on rotation. Prove incorrect-password errors do not end the session. Prove that stale HTTP and live responses do not sign out tabs with the new cookie, while an independently signed-in browser loses access. Verify that reconnection does not grant live access to revoked credentials.
+- [x] 3.3 Add and verify the public 302 and real probe 404. Prove sign-in returns to the password form. Update affected docs and amend the change's changeset. Run focused web and browser checks. If available, link rendered desktop and narrow screenshots or preview URLs on the PR, using synthetic data only.
 
 ## 4. `account-session-security/finalize`
 
