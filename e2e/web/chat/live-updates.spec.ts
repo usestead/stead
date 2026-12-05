@@ -8,20 +8,11 @@
 import { randomUUID } from "node:crypto";
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
-
-const modelUrl = `http://localhost:${process.env.E2E_MODEL_PORT ?? "4303"}`;
-
-async function releaseHold(token: string): Promise<void> {
-  const response = await fetch(`${modelUrl}/hold/${token}/release`, {
-    method: "POST",
-  });
-
-  expect(response.ok).toBe(true);
-}
+import {
+  E2E_API_URL,
+  holdPrompt,
+  releaseHold,
+} from "../../support/model-server-client";
 
 test("a second tab sees a new chat, its run progress, and a rename live", async ({
   page,
@@ -40,7 +31,7 @@ test("a second tab sees a new chat, its run progress, and a rename live", async 
     // Tab A: start a Run the model server holds open.
     await page.goto("/");
     const input = await readyComposer(page);
-    await input.fill(`HOLD:${holdToken} live updates`);
+    await input.fill(holdPrompt(holdToken, "live updates"));
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/, { timeout: 15_000 });
     const chatId = new URL(page.url()).pathname.split("/").at(-1);
@@ -65,7 +56,7 @@ test("a second tab sees a new chat, its run progress, and a rename live", async 
     const renamed = `Live rename ${Date.now()}`;
 
     const response = await page.request.patch(
-      `${apiUrl}/api/v1/chats/${chatId}`,
+      `${E2E_API_URL}/api/v1/chats/${chatId}`,
       {
         headers: { Authorization: `Bearer ${account.token}` },
         data: { title: renamed },

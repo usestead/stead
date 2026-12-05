@@ -10,55 +10,14 @@
 import { randomUUID } from "node:crypto";
 import { readyComposer } from "../../support/composer";
 import { expect, test, type Page } from "../../support/fixtures";
+import {
+  holdPrompt,
+  holdStatus,
+  releaseHold,
+  waitForHoldArrival,
+} from "../../support/model-server-client";
 
-const MODEL_PORT = process.env.E2E_MODEL_PORT ?? "4303";
 const ANSWER = "Mocked answer from the e2e model server.";
-
-type HoldStatus = { arrived: boolean; closed: boolean };
-
-function holdBaseUrl(token: string): string {
-  return `http://localhost:${MODEL_PORT}/hold/${token}`;
-}
-
-function isHoldStatus(value: unknown): value is HoldStatus {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  if (!("arrived" in value) || !("closed" in value)) {
-    return false;
-  }
-
-  return (
-    typeof value.arrived === "boolean" && typeof value.closed === "boolean"
-  );
-}
-
-async function fetchHoldStatus(token: string): Promise<HoldStatus> {
-  const response = await fetch(holdBaseUrl(token));
-
-  if (!response.ok) {
-    throw new Error(`hold status HTTP ${response.status}`);
-  }
-
-  const body: unknown = await response.json();
-
-  if (!isHoldStatus(body)) {
-    throw new Error(`hold status malformed: ${JSON.stringify(body)}`);
-  }
-
-  return body;
-}
-
-async function releaseHold(token: string): Promise<void> {
-  const response = await fetch(`${holdBaseUrl(token)}/release`, {
-    method: "POST",
-  });
-
-  if (!response.ok) {
-    throw new Error(`hold release HTTP ${response.status}`);
-  }
-}
 
 function boxesIntersect(
   a: { x: number; y: number; width: number; height: number },
@@ -132,18 +91,14 @@ for (const viewport of VIEWPORTS) {
     }) => {
       const holdToken = `toast-${randomUUID()}`;
       activeHoldToken = holdToken;
-      const heldPrompt = `HOLD:${holdToken} please answer when released`;
+      const heldPrompt = holdPrompt(holdToken, "please answer when released");
 
       await page.goto("/");
       const input = await readyComposer(page);
       await input.fill(heldPrompt);
       await page.getByRole("button", { name: "Send message" }).click();
 
-      await expect
-        .poll(async () => (await fetchHoldStatus(holdToken)).arrived, {
-          timeout: 30_000,
-        })
-        .toBe(true);
+      await waitForHoldArrival(holdToken);
 
       await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/, {
         timeout: 15_000,
@@ -176,7 +131,7 @@ for (const viewport of VIEWPORTS) {
 
       // Toast visibility proves the held completion finished (normal res.close).
       // closed must stay false — only peer abort sets it.
-      expect((await fetchHoldStatus(holdToken)).closed).toBe(false);
+      expect((await holdStatus(holdToken)).closed).toBe(false);
 
       // Hover pauses Sonner's dismiss timer while we measure boxes.
       await toast.hover();

@@ -13,41 +13,12 @@
 import { randomUUID } from "node:crypto";
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
-
-const MODEL_PORT = process.env.E2E_MODEL_PORT ?? "4303";
-
-function holdUrl(token: string, suffix = ""): string {
-  return `http://localhost:${MODEL_PORT}/hold/${token}${suffix}`;
-}
-
-type HoldStatus = { arrived: boolean; closed: boolean };
-
-function isHoldStatus(value: unknown): value is HoldStatus {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "arrived" in value &&
-    "closed" in value &&
-    typeof value.arrived === "boolean" &&
-    typeof value.closed === "boolean"
-  );
-}
-
-async function holdState(token: string): Promise<HoldStatus> {
-  const response = await fetch(holdUrl(token));
-
-  if (!response.ok) {
-    throw new Error(`hold status HTTP ${response.status}`);
-  }
-
-  const body: unknown = await response.json();
-
-  if (!isHoldStatus(body)) {
-    throw new Error(`hold status malformed: ${JSON.stringify(body)}`);
-  }
-
-  return body;
-}
+import {
+  holdPrompt,
+  holdStatus,
+  releaseHold,
+  waitForHoldArrival,
+} from "../../support/model-server-client";
 
 test.describe("Esc during a Run", () => {
   test.setTimeout(90_000);
@@ -61,7 +32,7 @@ test.describe("Esc during a Run", () => {
 
     const token = activeHoldToken;
     activeHoldToken = undefined;
-    await fetch(holdUrl(token, "/release"), { method: "POST" });
+    await releaseHold(token);
   });
 
   test("Esc cancels the Run and leaves the queued message paused", async ({
@@ -72,14 +43,10 @@ test.describe("Esc during a Run", () => {
 
     await page.goto("/");
     const input = await readyComposer(page);
-    await input.fill(`HOLD:${holdToken} please answer when released`);
+    await input.fill(holdPrompt(holdToken, "please answer when released"));
     await page.getByRole("button", { name: "Send message" }).click();
 
-    await expect
-      .poll(async () => (await holdState(holdToken)).arrived, {
-        timeout: 30_000,
-      })
-      .toBe(true);
+    await waitForHoldArrival(holdToken);
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/, { timeout: 15_000 });
     await expect(
       page.getByRole("status", { name: "Thinking", exact: true }),
@@ -105,7 +72,7 @@ test.describe("Esc during a Run", () => {
     await input.press("Escape");
 
     await expect
-      .poll(async () => (await holdState(holdToken)).closed, {
+      .poll(async () => (await holdStatus(holdToken)).closed, {
         timeout: 30_000,
       })
       .toBe(true);

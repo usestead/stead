@@ -17,20 +17,18 @@ import {
   type APIResponse,
   type Page,
 } from "../../support/fixtures";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
+import {
+  CONVERSATION_PROMPT_MARKER,
+  CONVERSATION_SEARCH_QUERY,
+  E2E_API_URL,
+} from "../../support/model-server-client";
 
 const modelId = "system:openai:gpt-5.4-mini";
-const sourceMarker = "E2E_EPISODIC_SOURCE_MARKER";
-
-const recallPrompt =
-  "Please recall my episodic provenance e2e source and read it exactly.";
+const recallPrompt = `Please recall my ${CONVERSATION_PROMPT_MARKER} source and read it exactly.`;
 
 const sourceLineMarkers = [
   "E2E_EPISODIC_FIRST_LINE",
-  `Owner evidence ${sourceMarker}: the deployment decision is preserved.`,
+  `Owner evidence ${CONVERSATION_SEARCH_QUERY}: the deployment decision is preserved.`,
   "E2E_EPISODIC_CONTINUATION_LINE_3",
 ] as const;
 
@@ -82,7 +80,7 @@ async function messageContaining(
   marker: string,
 ): Promise<ApiMessage> {
   const response = await request.get(
-    `${apiUrl}/api/v1/chats/${chatId}/messages`,
+    `${E2E_API_URL}/api/v1/chats/${chatId}/messages`,
     {
       headers: { Authorization: `Bearer ${token}` },
     },
@@ -138,7 +136,7 @@ test.describe("conversation provenance (browser, full stack)", () => {
       request,
       account.token,
       sourceChatId,
-      sourceMarker,
+      CONVERSATION_SEARCH_QUERY,
     );
 
     expect(source.seq).toBe(1);
@@ -229,7 +227,7 @@ test.describe("conversation provenance (browser, full stack)", () => {
     );
 
     const forkResponse = await request.post(
-      `${apiUrl}/api/v1/chats/${sourceChatId}/forks`,
+      `${E2E_API_URL}/api/v1/chats/${sourceChatId}/forks`,
       {
         headers: { Authorization: `Bearer ${account.token}` },
         data: {},
@@ -244,7 +242,7 @@ test.describe("conversation provenance (browser, full stack)", () => {
     }
 
     const forkMessagesResponse = await request.get(
-      `${apiUrl}/api/v1/chats/${forkBody.id}/messages`,
+      `${E2E_API_URL}/api/v1/chats/${forkBody.id}/messages`,
       { headers: { Authorization: `Bearer ${account.token}` } },
     );
 
@@ -255,7 +253,7 @@ test.describe("conversation provenance (browser, full stack)", () => {
     const foreignChatId = crypto.randomUUID();
 
     const foreignCreate = await request.post(
-      `${apiUrl}/api/v1/chats/${foreignChatId}/messages`,
+      `${E2E_API_URL}/api/v1/chats/${foreignChatId}/messages`,
       {
         headers: { Authorization: `Bearer ${freshAccount.token}` },
         data: {
@@ -271,7 +269,7 @@ test.describe("conversation provenance (browser, full stack)", () => {
     expect(foreignCreate.ok()).toBe(true);
 
     const foreignTarget = await request.get(
-      `${apiUrl}/api/v1/chats/${foreignChatId}/messages?limit=100&targetSeq=1`,
+      `${E2E_API_URL}/api/v1/chats/${foreignChatId}/messages?limit=100&targetSeq=1`,
       { headers: { Authorization: `Bearer ${account.token}` } },
     );
 
@@ -283,14 +281,14 @@ test.describe("conversation provenance (browser, full stack)", () => {
     await page.goto(`/chat/${sourceChatId}#msg-${source.seq}`);
     const target = page.locator(`#msg-${source.seq}`);
     await expect(target).toHaveCount(1, { timeout: 15_000 });
-    await expect(target).toContainText(sourceMarker);
+    await expect(target).toContainText(CONVERSATION_SEARCH_QUERY);
     await expect(target).toBeInViewport();
     await expect(page).toHaveURL(`/chat/${sourceChatId}#msg-${source.seq}`);
 
     await page.reload({ waitUntil: "domcontentloaded" });
     const reloadedTarget = page.locator(`#msg-${source.seq}`);
     await expect(reloadedTarget).toHaveCount(1, { timeout: 15_000 });
-    await expect(reloadedTarget).toContainText(sourceMarker);
+    await expect(reloadedTarget).toContainText(CONVERSATION_SEARCH_QUERY);
     await expect(reloadedTarget).toBeInViewport();
     await expect(page).toHaveURL(`/chat/${sourceChatId}#msg-${source.seq}`);
 

@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
+import {
+  BACKGROUND_JOB_TOKEN_PREFIX,
+  E2E_API_URL,
+} from "../../support/model-server-client";
 
 type Job = {
   id: string;
@@ -54,7 +54,7 @@ test("a settled background job starts a host Run and the Jobs panel stops a live
     if (!chatId) throw new Error("The test Chat has not been created");
 
     const response = await page.request.get(
-      `${apiUrl}/api/v1/chats/${chatId}/jobs`,
+      `${E2E_API_URL}/api/v1/chats/${chatId}/jobs`,
       { headers },
     );
 
@@ -72,7 +72,7 @@ test("a settled background job starts a host Run and the Jobs panel stops a live
     if (!chatId) throw new Error("The test Chat has not been created");
 
     const response = await page.request.get(
-      `${apiUrl}/api/v1/chats/${chatId}/messages`,
+      `${E2E_API_URL}/api/v1/chats/${chatId}/messages`,
       { headers },
     );
 
@@ -87,9 +87,12 @@ test("a settled background job starts a host Run and the Jobs panel stops a live
   };
 
   const readRun = async (runId: string): Promise<RunResponse> => {
-    const response = await page.request.get(`${apiUrl}/api/v1/runs/${runId}`, {
-      headers,
-    });
+    const response = await page.request.get(
+      `${E2E_API_URL}/api/v1/runs/${runId}`,
+      {
+        headers,
+      },
+    );
 
     if (!response.ok()) {
       throw new Error(
@@ -105,7 +108,7 @@ test("a settled background job starts a host Run and the Jobs panel stops a live
     await page.goto("/", { waitUntil: "domcontentloaded" });
     const composer = await readyComposer(page);
     await composer.fill(
-      `background jobs notice e2e BACKGROUND_JOB_TOKEN:${token}`,
+      `background jobs notice e2e ${BACKGROUND_JOB_TOKEN_PREFIX}${token}`,
     );
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/u, {
@@ -163,7 +166,7 @@ test("a settled background job starts a host Run and the Jobs panel stops a live
 
     const secondComposer = await readyComposer(page);
     await secondComposer.fill(
-      `background jobs stop e2e BACKGROUND_JOB_TOKEN:${token}`,
+      `background jobs stop e2e ${BACKGROUND_JOB_TOKEN_PREFIX}${token}`,
     );
     await page.getByRole("button", { name: "Send message" }).click();
     await expect
@@ -240,7 +243,7 @@ test("a settled background job starts a host Run and the Jobs panel stops a live
 
       for (const job of jobs.items.filter((item) => item.state === "running")) {
         await page.request
-          .patch(`${apiUrl}/api/v1/chats/${chatId}/jobs/${job.id}`, {
+          .patch(`${E2E_API_URL}/api/v1/chats/${chatId}/jobs/${job.id}`, {
             headers,
             data: { state: "cancelled" },
           })

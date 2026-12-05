@@ -1,8 +1,5 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
+import { E2E_API_URL } from "./model-server-client";
 
 const password = "Password123!";
 
@@ -26,7 +23,7 @@ export async function registerAccount(
   const email = uniqueEmail(label, parallelIndex);
   const name = `E2E ${label}`;
 
-  const response = await request.post(`${apiUrl}/auth/v1/register`, {
+  const response = await request.post(`${E2E_API_URL}/auth/v1/register`, {
     data: { email, name, password },
   });
 
@@ -86,7 +83,7 @@ export async function revokeAllSessions(
   request: APIRequestContext,
   account: TestAccount,
 ): Promise<void> {
-  const response = await request.delete(`${apiUrl}/auth/v1/sessions`, {
+  const response = await request.delete(`${E2E_API_URL}/auth/v1/sessions`, {
     headers: {
       Authorization: `Bearer ${account.token}`,
     },

@@ -36,10 +36,7 @@ import {
   type TestAccount,
 } from "../../support/fixtures";
 import { runSeedSql } from "../../support/seed-sql";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
+import { E2E_API_URL } from "../../support/model-server-client";
 
 const OFFICE_MACHINE = "e2e-offline";
 const PROJECT_TITLE = "E2E start location";
@@ -115,7 +112,7 @@ async function startProject(
   label: string,
 ): Promise<StartedProject> {
   const project = await body<ProjectRow>(
-    await request.post(`${apiUrl}/api/v1/projects`, {
+    await request.post(`${E2E_API_URL}/api/v1/projects`, {
       headers: ownerHeaders(account),
       data: { name: `${PROJECT_TITLE} ${label}` },
     }),
@@ -123,7 +120,7 @@ async function startProject(
   );
 
   const checkout = await body<CheckoutRow>(
-    await request.post(`${apiUrl}/api/v1/checkouts`, {
+    await request.post(`${E2E_API_URL}/api/v1/checkouts`, {
       headers: ownerHeaders(account),
       data: { path: createClone(label) },
     }),
@@ -131,14 +128,17 @@ async function startProject(
   );
 
   await body(
-    await request.post(`${apiUrl}/api/v1/projects/${project.id}/repositories`, {
-      headers: ownerHeaders(account),
-      data: {
-        repositoryId: checkout.repositoryId,
-        alias: "stead",
-        isPrimary: true,
+    await request.post(
+      `${E2E_API_URL}/api/v1/projects/${project.id}/repositories`,
+      {
+        headers: ownerHeaders(account),
+        data: {
+          repositoryId: checkout.repositoryId,
+          alias: "stead",
+          isPrimary: true,
+        },
       },
-    }),
+    ),
     "link repository",
   );
 
@@ -152,7 +152,7 @@ async function createFiledChat(
   started: StartedProject,
 ): Promise<ChatRow> {
   return body<{ chat: ChatRow }>(
-    await request.post(`${apiUrl}/api/v1/chats`, {
+    await request.post(`${E2E_API_URL}/api/v1/chats`, {
       headers: ownerHeaders(account),
       data: {
         id: randomUUID(),
@@ -172,7 +172,7 @@ async function readChat(
   chatId: string,
 ): Promise<ChatRow> {
   return body<ChatRow>(
-    await request.get(`${apiUrl}/api/v1/chats/${chatId}`, {
+    await request.get(`${E2E_API_URL}/api/v1/chats/${chatId}`, {
       headers: ownerHeaders(account),
     }),
     "read chat",
@@ -255,7 +255,7 @@ test.describe("chat start location (browser, full stack)", () => {
         const history = await body<{
           latestRun: { status: string };
         }>(
-          await request.get(`${apiUrl}/api/v1/chats/${chat.id}/messages`, {
+          await request.get(`${E2E_API_URL}/api/v1/chats/${chat.id}/messages`, {
             headers,
           }),
           "read pinned Run",
@@ -280,7 +280,7 @@ test.describe("chat start location (browser, full stack)", () => {
     await expect
       .poll(async () => {
         const response = await request.get(
-          `${apiUrl}/api/v1/chats/${chat.id}`,
+          `${E2E_API_URL}/api/v1/chats/${chat.id}`,
           { headers },
         );
 
@@ -348,7 +348,7 @@ test.describe("chat start location (browser, full stack)", () => {
 
     const worktrees = await body<Array<CheckoutRow>>(
       await request.get(
-        `${apiUrl}/api/v1/checkouts?repositoryId=${started.checkout.repositoryId}`,
+        `${E2E_API_URL}/api/v1/checkouts?repositoryId=${started.checkout.repositoryId}`,
         { headers: ownerHeaders(account) },
       ),
       "list checkouts",
