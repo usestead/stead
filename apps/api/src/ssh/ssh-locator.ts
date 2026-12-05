@@ -282,16 +282,43 @@ export function formatSshLocator(
 }
 
 /**
- * The `ssh://` locator as an identity: the text as written, minus its suffix.
- * Only a path locator names a selector, so a bare or malformed one has none.
+ * The text with its scheme and host in lower case, user and port as written: a
+ * host is case-insensitive, so a permission rule matches every spelling of it.
+ * `withoutSelector` is not folded by the identity index, so this does it.
+ */
+function withLowerHost(text: string): string {
+  const match = /^ssh:\/\/([^/]*)(.*)$/isu.exec(text);
+
+  if (match === null) return text;
+  const authority = match[1] ?? '';
+  const at = authority.lastIndexOf('@');
+
+  return `${SSH_SCHEME}://${authority.slice(0, at + 1)}${authority
+    .slice(at + 1)
+    .toLowerCase()}${match[2] ?? ''}`;
+}
+
+/**
+ * The `ssh://` locator as an identity: the text as written, minus its suffix,
+ * with a valid destination's host in lower case. Only a path locator names a
+ * selector, so a bare or malformed one has none and stays as written.
  */
 export const SSH_LOCATOR_IDENTITY: LocatorIdentity = {
   schemes: [SSH_SCHEME],
   parse(value) {
     if (parsePathScheme(value)?.scheme !== SSH_SCHEME) return undefined;
     const parsed = parseSshLocator(value);
-    const text = selectorFreeText(value);
-    const base = { resource: text, literal: value, withoutSelector: text };
+
+    const fold =
+      parsed.kind === 'path' ? withLowerHost : (text: string) => text;
+
+    const text = fold(selectorFreeText(value));
+
+    const base = {
+      resource: text,
+      literal: fold(value),
+      withoutSelector: text,
+    };
 
     return parsed.kind === 'path' && parsed.selector !== undefined
       ? {

@@ -199,6 +199,36 @@ describe('ssh read admission', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it('applies a host reject to every case spelling of the host', async () => {
+    const { client } = fakeSsh({
+      outcome: 'resolved',
+      destination: { user: 'deploy', host: 'example.com', port: 22 },
+    });
+
+    const map: ToolPermissionMap = {
+      read: {
+        allow: true,
+        reject: [{ field: 'path', regex: '^ssh://example\\.com/etc/' }],
+      },
+    };
+
+    for (const path of [
+      'ssh://example.com/etc/shadow',
+      'ssh://Example.COM/etc/shadow',
+      'SSH://Example.COM/etc/shadow',
+    ]) {
+      const { result, execute } = await runRead(path, map, {
+        sshClient: client,
+      });
+
+      expect(result).toMatchObject({
+        status: 'error',
+        type: 'permission_denied',
+      });
+      expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
   it('scopes an allow to its resolved host', async () => {
     const { client } = fakeSsh({
       outcome: 'resolved',
