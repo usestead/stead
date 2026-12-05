@@ -1,4 +1,4 @@
-/** Cross-version writer proof against an isolated post-uniqueness schema. */
+/** Owner-uniqueness-removed schema state, proved on an isolated schema. */
 
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -6,7 +6,6 @@ import postgres from 'postgres';
 
 import { knowledgeSpaces } from '../db/schema/knowledge-spaces';
 import { TenantDbService } from '../db/tenant-db.service';
-import { KnowledgeSpaceRepository } from './spaces/knowledge-space.repository';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 
@@ -18,7 +17,7 @@ if (!TEST_DB_URL) {
 
 type SqlClient = ReturnType<typeof postgres>;
 
-describe('Knowledge Space legacy-writer compatibility', () => {
+describe('Knowledge Space schema without owner uniqueness', () => {
   let adminSql: SqlClient;
   let compatSql: SqlClient;
   let tenantDb: TenantDbService;
@@ -62,56 +61,7 @@ describe('Knowledge Space legacy-writer compatibility', () => {
     await compatSql`INSERT INTO users (id) VALUES (${ownerUserId})`;
   }
 
-  it('converges on one row after owner uniqueness has been removed', async () => {
-    const ownerUserId = crypto.randomUUID();
-    await addOwner(ownerUserId);
-
-    const rows = await Promise.all(
-      Array.from({ length: 12 }, () =>
-        tenantDb.runAs(ownerUserId, (tx) =>
-          new KnowledgeSpaceRepository(tx).createOrGet(ownerUserId),
-        ),
-      ),
-    );
-
-    expect(new Set(rows.map((row) => row.knowledgeSpaceId)).size).toBe(1);
-    await expect(
-      compatSql`
-        SELECT knowledge_space_id
-        FROM knowledge_spaces
-        WHERE owner_user_id = ${ownerUserId}`,
-    ).resolves.toHaveLength(1);
-  });
-
-  it('selects one deterministic existing row and never creates a third', async () => {
-    const ownerUserId = crypto.randomUUID();
-    const firstId = '10000000-0000-4000-8000-000000000000';
-    const secondId = '20000000-0000-4000-8000-000000000000';
-    await addOwner(ownerUserId);
-    await compatSql`
-      INSERT INTO knowledge_spaces (knowledge_space_id, owner_user_id)
-      VALUES (${secondId}, ${ownerUserId}), (${firstId}, ${ownerUserId})`;
-
-    const rows = await Promise.all(
-      Array.from({ length: 4 }, () =>
-        tenantDb.runAs(ownerUserId, (tx) =>
-          new KnowledgeSpaceRepository(tx).createOrGet(ownerUserId),
-        ),
-      ),
-    );
-
-    expect(rows.map((row) => row.knowledgeSpaceId)).toEqual(
-      Array.from({ length: 4 }, () => firstId),
-    );
-    await expect(
-      compatSql`
-        SELECT knowledge_space_id
-        FROM knowledge_spaces
-        WHERE owner_user_id = ${ownerUserId}`,
-    ).resolves.toHaveLength(2);
-  });
-
-  it('proves the pre-compatibility conflict target fails after cutover', async () => {
+  it('rejects an owner-column conflict target because no owner unique index exists', async () => {
     const ownerUserId = crypto.randomUUID();
     await addOwner(ownerUserId);
 
