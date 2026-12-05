@@ -261,6 +261,16 @@ and messages. Do not delete, rewrite, or backfill them, and do not bind current
 Project state to a Run that dispatched under an older revision. Historical
 Project items replay as stored text.
 
+## Reverse proxies and idle connections
+
+The API closes a keep-alive connection after 120 seconds without a request, and
+tells clients so with `Keep-Alive: timeout=120`. Node's default of 5 seconds
+sits below the idle timeout of the usual front ends (nginx and AWS ALB 60
+seconds, Traefik 90 seconds), so a proxy would reuse a connection the API was
+closing and fail the request with a 502 or `ECONNRESET`. Keep the proxy's
+upstream idle timeout below 120 seconds. The value is fixed; there is no
+setting for it. Workers serve no HTTP and are unaffected.
+
 ## Capacity
 
 A Run holds an application-pool connection during each `runAs` transaction.
