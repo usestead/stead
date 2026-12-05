@@ -23,12 +23,16 @@ export function safeInternalPath(raw: string | null): Route {
     return "/";
   }
 
-  if (url.origin !== BASE) {
+  const path = `${url.pathname}${url.search}${url.hash}`;
+
+  // Dot segments normalize away, so "/.//evil.example" resolves to the path
+  // "//evil.example", which the browser reads as another host. Check that the
+  // path itself still resolves to this origin.
+  if (url.origin !== BASE || new URL(path, BASE).origin !== BASE) {
     return "/";
   }
 
-  // SAFETY: the resolved URL has this module's own origin, so
-  // pathname + search + hash is a same-origin path, which is what `Route`
-  // (typedRoutes) requires.
-  return `${url.pathname}${url.search}${url.hash}` as Route;
+  // SAFETY: the path resolves to this module's own origin, so it is a
+  // same-origin path, which is what `Route` (typedRoutes) requires.
+  return path as Route;
 }
