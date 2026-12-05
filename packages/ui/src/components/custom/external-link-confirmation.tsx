@@ -19,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
+import { copyText } from "@workspace/ui/lib/clipboard";
 
 function CopyLinkButton({
   url,
@@ -30,12 +31,8 @@ function CopyLinkButton({
   const [copied, setCopied] = useState(false);
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-    } catch {
-      // The URL remains selectable when clipboard access is blocked.
-    }
+    // The URL remains selectable when clipboard access is blocked.
+    if (await copyText(url)) setCopied(true);
   }
 
   return (

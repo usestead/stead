@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { copyText } from "./clipboard";
+import { copyText } from "./clipboard.js";
 
 // This project runs vitest in the Node environment (no jsdom configured), so
 // `navigator`/`document` don't exist by default — copyText itself relies on

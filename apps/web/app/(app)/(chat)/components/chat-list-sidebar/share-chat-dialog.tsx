@@ -16,7 +16,7 @@ import {
 import { Input } from "@workspace/ui/components/input";
 import { Switch } from "@workspace/ui/components/switch";
 
-import { copyText } from "@/lib/clipboard";
+import { copyText } from "@workspace/ui/lib/clipboard";
 import { useSetChatVisibility } from "@/lib/services/chat/management";
 
 type ShareableChat = {
