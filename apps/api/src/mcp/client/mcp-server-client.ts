@@ -36,7 +36,6 @@ import {
   createMcpGuardedFetch,
   createMcpToolId,
   createStdioTransport,
-  type BoundedStdioTransport,
   type McpFetch,
   type McpStdioTransportConfig,
 } from '@workspace/mcp-workspace';
@@ -1035,32 +1034,47 @@ function findUnsupportedProtocolCause(
   );
 }
 
+/** A transport this module must put down itself, because a failed or refused
+ *  handshake leaves it running: a stdio child, or a relayed Machine channel
+ *  (closing it is also how the Machine is told to stop the server it started).
+ *  The HTTP path has none, as the SDK builds and owns its transport. */
+interface OwnedTransport {
+  readonly transport: MCPTransport;
+  readonly diagnostics?: DiagnosticBuffer;
+}
+
 /**
- * Create the MCP SDK client over `httpTransport`, translating a connect
- * failure into the same taxonomy every other connect-stage error uses — an
- * unsupported protocol version rethrows as-is (a distinct, user-facing
- * reason), a deadline-signal abort becomes an explicit `timeout`, anything
- * else goes through the general classifier.
+ * Create the MCP SDK client over `transport`, translating a connect failure
+ * into one taxonomy for every transport: an unsupported protocol version
+ * rethrows as-is (a distinct, user-facing reason), a deadline-signal abort
+ * becomes an explicit `timeout`, anything else goes through the general
+ * classifier. An `owned` transport is put down first, flushing buffered
+ * diagnostics before it, since a launch failure is the case an operator most
+ * needs to see the child's stderr for.
  */
-async function createMcpClientOrThrow(
-  httpTransport: Parameters<typeof createMCPClient>[0]['transport'],
+async function connectOrThrow(
+  transport: Parameters<typeof createMCPClient>[0]['transport'],
   connectionState: Pick<
     ConnectionState,
     'initializationSignal' | 'deadlineController' | 'deadlineTimer'
   >,
   callerSignal: AbortSignal | undefined,
+  owned?: OwnedTransport,
 ): Promise<MCPClient> {
   const { initializationSignal, deadlineController, deadlineTimer } =
     connectionState;
 
   try {
     return await createMCPClient({
-      transport: httpTransport,
+      transport,
       maxRetries: 0,
       initializationOptions: { signal: initializationSignal },
       onUncaughtError: () => undefined,
     });
   } catch (error) {
+    owned?.diagnostics?.flush();
+    await owned?.transport.close().catch(() => undefined);
+
     const unsupportedProtocol = findUnsupportedProtocolCause(error);
 
     if (unsupportedProtocol !== undefined) throw unsupportedProtocol;
@@ -1069,55 +1083,6 @@ async function createMcpClientOrThrow(
       throw new McpServerOperationError('initialize', 'timeout');
     }
 
-    const trustedError: unknown = error;
-
-    const trustedUnsupportedProtocol =
-      findUnsupportedProtocolCause(trustedError);
-
-    if (trustedUnsupportedProtocol !== undefined) {
-      throw trustedUnsupportedProtocol;
-    }
-
-    throw safeOperationError('initialize', trustedError, callerSignal);
-  } finally {
-    clearTimeout(deadlineTimer);
-  }
-}
-
-/**
- * Create the MCP SDK client over an already-built stdio `transport`,
- * translating a connect failure into the same taxonomy `createMcpClientOrThrow`
- * uses for the HTTP path — flushing buffered diagnostics and closing the
- * transport first, since a launch failure is the case an operator most needs
- * to see the child's stderr for.
- */
-async function createStdioMcpClientOrThrow(
-  transport: BoundedStdioTransport,
-  diagnostics: DiagnosticBuffer,
-  connectionState: Pick<
-    ConnectionState,
-    'initializationSignal' | 'deadlineController' | 'deadlineTimer'
-  >,
-  callerSignal: AbortSignal | undefined,
-): Promise<MCPClient> {
-  const { initializationSignal, deadlineController, deadlineTimer } =
-    connectionState;
-
-  try {
-    return await createMCPClient({
-      transport,
-      maxRetries: 0,
-      initializationOptions: { signal: initializationSignal },
-      onUncaughtError: () => undefined,
-    });
-  } catch (error) {
-    diagnostics.flush();
-    await transport.close().catch(() => undefined);
-
-    if (deadlineController.signal.aborted) {
-      throw new McpServerOperationError('initialize', 'timeout');
-    }
-
     throw safeOperationError('initialize', error, callerSignal);
   } finally {
     clearTimeout(deadlineTimer);
@@ -1125,76 +1090,21 @@ async function createStdioMcpClientOrThrow(
 }
 
 /**
- * The pinned client accepts a broader revision set tha Stead does, so the
- * gate is Stead's own. `BoundedStdioTransport` declares `protocolVersion`
- * directly, and the AI SDK client assigns it after the handshake completes,
- * so it's genuinely present by the time a caller reaches this check.
+ * The pinned client accepts a broader revision set than Stead does, so the
+ * gate is Stead's own. An HTTP server is gated during the handshake by the
+ * protocol-guarded fetch; a stdio or relayed one is gated here, because its
+ * transport declares `protocolVersion` and the AI SDK client assigns it after
+ * the handshake completes, so it's genuinely present by the time a caller
+ * reaches this check.
  */
-async function assertSupportedStdioProtocolVersion(
-  transport: BoundedStdioTransport,
-  diagnostics: DiagnosticBuffer,
+async function assertSupportedProtocolVersion(
+  owned: OwnedTransport,
   client: MCPClient,
 ): Promise<void> {
-  const negotiated = transport.protocolVersion;
+  const negotiated = owned.transport.protocolVersion;
 
   if (negotiated !== undefined && !isSupportedMcpProtocolVersion(negotiated)) {
-    diagnostics.flush();
-    await client.close().catch(() => undefined);
-    throw new McpProtocolUnsupportedError();
-  }
-}
-
-/**
- * Create the MCP SDK client over an already-built relayed `transport`,
- * translating a connect failure into the same taxonomy the other two
- * factories use — closing the transport first, which is also how the Machine
- * is told to put down the server it started for a session that never
- * handshook.
- */
-async function createTransportMcpClientOrThrow(
-  transport: MCPTransport,
-  connectionState: Pick<
-    ConnectionState,
-    'initializationSignal' | 'deadlineController' | 'deadlineTimer'
-  >,
-  callerSignal: AbortSignal | undefined,
-): Promise<MCPClient> {
-  const { initializationSignal, deadlineController, deadlineTimer } =
-    connectionState;
-
-  try {
-    return await createMCPClient({
-      transport,
-      maxRetries: 0,
-      initializationOptions: { signal: initializationSignal },
-      onUncaughtError: () => undefined,
-    });
-  } catch (error) {
-    await transport.close().catch(() => undefined);
-
-    if (deadlineController.signal.aborted) {
-      throw new McpServerOperationError('initialize', 'timeout');
-    }
-
-    throw safeOperationError('initialize', error, callerSignal);
-  } finally {
-    clearTimeout(deadlineTimer);
-  }
-}
-
-/**
- * The pinned client accepts a broader revision set tha Stead does, so the
- * gate is Stead's own. `MCPTransport` declares `protocolVersion`, and the AI
- * SDK client assigns it after the handshake completes, so it's genuinely
- * present by the time a caller reaches this check.
- */
-async function assertSupportedTransportProtocolVersion(
-  transport: MCPTransport,
-  client: MCPClient,
-): Promise<void> {
-  const negotiated = transport.protocolVersion;
-
-  if (negotiated !== undefined && !isSupportedMcpProtocolVersion(negotiated)) {
+    owned.diagnostics?.flush();
     await client.close().catch(() => undefined);
     throw new McpProtocolUnsupportedError();
   }
@@ -1282,11 +1192,7 @@ export class McpServerClient {
     if (transportHeaders !== undefined)
       httpTransport.headers = transportHeaders;
 
-    const client = await createMcpClientOrThrow(
-      httpTransport,
-      state,
-      config.signal,
-    );
+    const client = await connectOrThrow(httpTransport, state, config.signal);
 
     return McpServerClient.finishConnection(
       config.serverId,
@@ -1328,14 +1234,10 @@ export class McpServerClient {
 
     transport.stderr?.on('data', (chunk: Buffer) => diagnostics.append(chunk));
 
-    const client = await createStdioMcpClientOrThrow(
-      transport,
-      diagnostics,
-      state,
-      config.signal,
-    );
+    const owned = { transport, diagnostics };
+    const client = await connectOrThrow(transport, state, config.signal, owned);
 
-    await assertSupportedStdioProtocolVersion(transport, diagnostics, client);
+    await assertSupportedProtocolVersion(owned, client);
 
     // Chain, never replace: `createMCPClient` installs its own `onclose` that
     // rejects every in-flight request (`mcp-client.ts:407` -> `onClose()`).
@@ -1380,13 +1282,16 @@ export class McpServerClient {
       protectedValueState.live = config.protectedValues;
     }
 
-    const client = await createTransportMcpClientOrThrow(
+    const owned = { transport: config.transport };
+
+    const client = await connectOrThrow(
       config.transport,
       state,
       config.signal,
+      owned,
     );
 
-    await assertSupportedTransportProtocolVersion(config.transport, client);
+    await assertSupportedProtocolVersion(owned, client);
 
     // Chain, never replace, exactly as `connectStdio` does: the SDK client's
     // own `onclose` rejects every in-flight request, and a lost Machine
