@@ -24,12 +24,13 @@ import {
   type Page,
   type TestAccount,
 } from "../../support/fixtures";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
-
-const modelUrl = `http://localhost:${process.env.E2E_MODEL_PORT ?? "4303"}`;
+import {
+  E2E_API_URL,
+  holdPrompt,
+  holdStatus,
+  releaseHold,
+  waitForHoldArrival,
+} from "../../support/model-server-client";
 
 const ANSWER = "Mocked answer from the e2e model server.";
 
@@ -59,7 +60,7 @@ async function createProject(
   label: string,
 ): Promise<ProjectRow> {
   return body<ProjectRow>(
-    await request.post(`${apiUrl}/api/v1/projects`, {
+    await request.post(`${E2E_API_URL}/api/v1/projects`, {
       headers: ownerHeaders(account),
       data: { name: `E2E instructions ${label}` },
     }),
@@ -73,54 +74,11 @@ async function readProject(
   projectId: string,
 ): Promise<ProjectRow> {
   return body<ProjectRow>(
-    await request.get(`${apiUrl}/api/v1/projects/${projectId}`, {
+    await request.get(`${E2E_API_URL}/api/v1/projects/${projectId}`, {
       headers: ownerHeaders(account),
     }),
     "read project",
   );
-}
-
-type HoldStatus = {
-  arrived: boolean;
-  closed: boolean;
-  /** The raw completion request body once the provider request arrived. */
-  requestBody?: string;
-};
-
-function isHoldStatus(value: unknown): value is HoldStatus {
-  if (value === null || typeof value !== "object") return false;
-
-  if (!("arrived" in value) || !("closed" in value)) return false;
-
-  return (
-    typeof value.arrived === "boolean" &&
-    typeof value.closed === "boolean" &&
-    (!("requestBody" in value) || typeof value.requestBody === "string")
-  );
-}
-
-async function holdStatus(token: string): Promise<HoldStatus> {
-  const response = await fetch(`${modelUrl}/hold/${token}`);
-
-  if (!response.ok) {
-    throw new Error(`hold status ${token}: HTTP ${response.status}`);
-  }
-
-  const value: unknown = await response.json();
-
-  if (!isHoldStatus(value)) {
-    throw new Error(`hold status ${token} was malformed`);
-  }
-
-  return value;
-}
-
-async function releaseHold(token: string): Promise<void> {
-  const response = await fetch(`${modelUrl}/hold/${token}/release`, {
-    method: "POST",
-  });
-
-  expect(response.ok).toBe(true);
 }
 
 type CompletionRequest = { messages: ReadonlyArray<unknown> };
@@ -231,9 +189,7 @@ function requestStrings(raw: string): ReadonlyArray<string> {
 async function heldRequestStrings(
   token: string,
 ): Promise<ReadonlyArray<string>> {
-  await expect
-    .poll(async () => (await holdStatus(token)).arrived, { timeout: 30_000 })
-    .toBe(true);
+  await waitForHoldArrival(token);
 
   const status = await holdStatus(token);
 
@@ -253,7 +209,9 @@ async function sendHeldProjectMessage(
   token: string,
 ): Promise<ReadonlyArray<string>> {
   const input = await readyComposer(page);
-  await input.fill(`HOLD:${token} answer with the project guidance in mind`);
+  await input.fill(
+    holdPrompt(token, "answer with the project guidance in mind"),
+  );
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/, { timeout: 15_000 });
 

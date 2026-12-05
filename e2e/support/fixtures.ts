@@ -12,6 +12,7 @@ import {
   registerAccount,
   type TestAccount,
 } from "./auth-helpers";
+import { E2E_API_URL } from "./model-server-client";
 
 export * from "@playwright/test";
 
@@ -33,10 +34,6 @@ type WorkerFixtures = {
   knowledgeRoot: string;
   workerKnowledgeSpace: KnowledgeSpaceFixture;
 };
-
-const knowledgeApiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
 
 export function hasStableId(value: unknown): value is { id: string } {
   return (
@@ -177,7 +174,7 @@ export const test = baseTest.extend<Fixtures, WorkerFixtures>({
 
       try {
         const response = await request.post(
-          `${knowledgeApiUrl}/api/v1/knowledge-spaces`,
+          `${E2E_API_URL}/api/v1/knowledge-spaces`,
           {
             headers: { Authorization: `Bearer ${workerAccount.token}` },
             data: { name: "Personal" },

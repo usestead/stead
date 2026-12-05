@@ -19,9 +19,9 @@
 
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
+import { STDIO_PROMPT_MARKER } from "../../support/model-server-client";
 
-const STDIO_PROMPT =
-  "Please look up the local stdio fixture evidence for this deterministic run.";
+const STDIO_PROMPT = `Please look up the ${STDIO_PROMPT_MARKER} for this deterministic run.`;
 
 const FIXTURE_ANSWER =
   "Local stdio evidence: deterministic local MCP lookup succeeded.";

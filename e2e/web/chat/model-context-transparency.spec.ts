@@ -11,6 +11,7 @@
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
 import { seedCheckpoint } from "./seed-compaction";
+import { E2E_API_URL } from "../../support/model-server-client";
 
 const ANSWER = "Mocked answer from the e2e model server.";
 const DEFAULT_MODEL_ID = "system:openai:gpt-5.4-mini";
@@ -24,10 +25,6 @@ const EXPECTED_TARGET_PROMPT = `# E2E context target
 
 This complete model-specific prompt contains e2epromptcitrine.
 You are E2E Context Target with public id ${TARGET_MODEL_ID}.`;
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
 
 type SearchResult = {
   id: string;
@@ -148,7 +145,7 @@ test.describe("model-context transparency (browser, full stack)", () => {
     await expect(receipt).not.toBeVisible();
 
     const messagesResponse = await page.request.get(
-      `${apiUrl}/api/v1/chats/${chatId}/messages`,
+      `${E2E_API_URL}/api/v1/chats/${chatId}/messages`,
       { headers: { Authorization: `Bearer ${account.token}` } },
     );
 
@@ -185,7 +182,7 @@ test.describe("model-context transparency (browser, full stack)", () => {
 
     const search = async (query: string): Promise<Array<SearchResult>> => {
       const response = await page.request.get(
-        `${apiUrl}/api/v1/chats/search?q=${encodeURIComponent(query)}`,
+        `${E2E_API_URL}/api/v1/chats/search?q=${encodeURIComponent(query)}`,
         { headers: { Authorization: `Bearer ${account.token}` } },
       );
 

@@ -6,10 +6,12 @@ import path from "node:path";
 
 import { readyComposer } from "../../support/composer";
 import { expect, hasStableId, test } from "../../support/fixtures";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
+import {
+  E2E_API_URL,
+  holdPrompt,
+  releaseHold,
+  waitForHoldArrival,
+} from "../../support/model-server-client";
 
 type FixtureCheckout = {
   id: string;
@@ -27,15 +29,6 @@ function isCheckout(value: unknown): value is FixtureCheckout {
     typeof value.path === "string" &&
     "kind" in value &&
     typeof value.kind === "string"
-  );
-}
-
-function isHoldStatus(value: unknown): value is { arrived: boolean } {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "arrived" in value &&
-    typeof value.arrived === "boolean"
   );
 }
 
@@ -72,7 +65,7 @@ test("the catalog refuses force removal during a live Run and hides foreign chec
   test.setTimeout(90_000);
   const headers = { Authorization: `Bearer ${account.token}` };
 
-  const registered = await request.post(`${apiUrl}/api/v1/checkouts`, {
+  const registered = await request.post(`${E2E_API_URL}/api/v1/checkouts`, {
     headers,
     data: { path: createClone() },
   });
@@ -83,7 +76,7 @@ test("the catalog refuses force removal during a live Run and hides foreign chec
   if (!isCheckout(main))
     throw new Error("Registration did not return a checkout.");
 
-  const created = await request.post(`${apiUrl}/api/v1/projects`, {
+  const created = await request.post(`${E2E_API_URL}/api/v1/projects`, {
     headers,
     data: { name: `Catalog ${randomUUID()}` },
   });
@@ -95,7 +88,7 @@ test("the catalog refuses force removal during a live Run and hides foreign chec
     throw new Error("Project creation returned no ID.");
 
   const linked = await request.post(
-    `${apiUrl}/api/v1/projects/${project.id}/repositories`,
+    `${E2E_API_URL}/api/v1/projects/${project.id}/repositories`,
     {
       headers,
       data: {
@@ -108,7 +101,6 @@ test("the catalog refuses force removal during a live Run and hides foreign chec
 
   expect(linked.ok()).toBe(true);
   const token = `catalog-${randomUUID()}`;
-  const hold = `http://localhost:${process.env.E2E_MODEL_PORT ?? "4303"}/hold/${token}`;
 
   try {
     await page.goto(`/projects/${project.id}`);
@@ -116,22 +108,12 @@ test("the catalog refuses force removal during a live Run and hides foreign chec
     await page.getByRole("menuitemradio", { name: /^A new worktree/ }).click();
     await (
       await readyComposer(page)
-    ).fill(`HOLD:${token} keep the worktree active`);
+    ).fill(holdPrompt(token, "keep the worktree active"));
     await page.getByRole("button", { name: "Send message" }).click();
-    await expect
-      .poll(
-        async () => {
-          const response = await fetch(hold);
-          const status: unknown = await response.json();
-
-          return isHoldStatus(status) && status.arrived;
-        },
-        { timeout: 30_000 },
-      )
-      .toBe(true);
+    await waitForHoldArrival(token);
 
     const listed = await request.get(
-      `${apiUrl}/api/v1/checkouts?repositoryId=${main.repositoryId}`,
+      `${E2E_API_URL}/api/v1/checkouts?repositoryId=${main.repositoryId}`,
       { headers },
     );
 
@@ -148,7 +130,7 @@ test("the catalog refuses force removal during a live Run and hides foreign chec
       throw new Error("The Chat did not create a worktree.");
 
     const foreign = await request.get(
-      `${apiUrl}/api/v1/checkouts/${main.id}/worktrees`,
+      `${E2E_API_URL}/api/v1/checkouts/${main.id}/worktrees`,
       {
         headers: { Authorization: `Bearer ${freshAccount.token}` },
       },
@@ -158,7 +140,7 @@ test("the catalog refuses force removal during a live Run and hides foreign chec
 
     // Force over the API: a live Run refuses it like an ordinary removal.
     const forced = await request.delete(
-      `${apiUrl}/api/v1/checkouts/${worktree.id}/worktree?force=true`,
+      `${E2E_API_URL}/api/v1/checkouts/${worktree.id}/worktree?force=true`,
       { headers },
     );
 
@@ -198,7 +180,6 @@ test("the catalog refuses force removal during a live Run and hides foreign chec
     ).toBeVisible();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   } finally {
-    const released = await fetch(`${hold}/release`, { method: "POST" });
-    expect(released.ok).toBe(true);
+    await releaseHold(token);
   }
 });

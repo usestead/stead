@@ -10,16 +10,13 @@
 
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
+import { E2E_API_URL } from "../../support/model-server-client";
 
 const ANSWER = "Mocked answer from the e2e model server.";
 
 // The structured title the model mock returns for `generate_title`; a fallback
 // to text would title the chat with the mock's default streamed answer.
 const GENERATED_TITLE = "E2E Generated Title";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
 
 function isTitledChat(value: unknown): value is { title: unknown } {
   return value !== null && typeof value === "object" && "title" in value;
@@ -56,7 +53,7 @@ test.describe("chat flow (worker execution mode)", () => {
       .poll(
         async () => {
           const response = await page.request.get(
-            `${apiUrl}/api/v1/chats/${chatId}`,
+            `${E2E_API_URL}/api/v1/chats/${chatId}`,
             { headers: { Authorization: `Bearer ${account.token}` } },
           );
 

@@ -11,58 +11,13 @@
 import { randomUUID } from "node:crypto";
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
-
-const MODEL_PORT = process.env.E2E_MODEL_PORT ?? "4303";
-
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
-
-type HoldStatus = { arrived: boolean; closed: boolean };
-
-function holdBaseUrl(token: string): string {
-  return `http://localhost:${MODEL_PORT}/hold/${token}`;
-}
-
-function isHoldStatus(value: unknown): value is HoldStatus {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  if (!("arrived" in value) || !("closed" in value)) {
-    return false;
-  }
-
-  return (
-    typeof value.arrived === "boolean" && typeof value.closed === "boolean"
-  );
-}
-
-async function fetchHoldStatus(token: string): Promise<HoldStatus> {
-  const response = await fetch(holdBaseUrl(token));
-
-  if (!response.ok) {
-    throw new Error(`hold status HTTP ${response.status}`);
-  }
-
-  const body: unknown = await response.json();
-
-  if (!isHoldStatus(body)) {
-    throw new Error(`hold status malformed: ${JSON.stringify(body)}`);
-  }
-
-  return body;
-}
-
-async function releaseHold(token: string): Promise<void> {
-  const response = await fetch(`${holdBaseUrl(token)}/release`, {
-    method: "POST",
-  });
-
-  if (!response.ok) {
-    throw new Error(`hold release HTTP ${response.status}`);
-  }
-}
+import {
+  E2E_API_URL,
+  holdPrompt,
+  holdStatus,
+  releaseHold,
+  waitForHoldArrival,
+} from "../../support/model-server-client";
 
 type ActiveRun = { runId: string; chatId: string; status: string };
 
@@ -114,18 +69,14 @@ test.describe("stop from submission", () => {
   }) => {
     const holdToken = `stop-${randomUUID()}`;
     activeHoldToken = holdToken;
-    const heldPrompt = `HOLD:${holdToken} please answer when released`;
+    const heldPrompt = holdPrompt(holdToken, "please answer when released");
 
     await page.goto("/");
     const input = await readyComposer(page);
     await input.fill(heldPrompt);
     await page.getByRole("button", { name: "Send message" }).click();
 
-    await expect
-      .poll(async () => (await fetchHoldStatus(holdToken)).arrived, {
-        timeout: 30_000,
-      })
-      .toBe(true);
+    await waitForHoldArrival(holdToken);
 
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/, {
       timeout: 15_000,
@@ -146,7 +97,7 @@ test.describe("stop from submission", () => {
     await expect(stop).toBeEnabled();
 
     const activeResponse = await page.request.get(
-      `${API_URL}/api/v1/me/runs?status=active`,
+      `${E2E_API_URL}/api/v1/me/runs?status=active`,
       { headers: { Authorization: `Bearer ${account.token}` } },
     );
 
@@ -172,7 +123,7 @@ test.describe("stop from submission", () => {
     await stop.click();
 
     await expect
-      .poll(async () => (await fetchHoldStatus(holdToken)).closed, {
+      .poll(async () => (await holdStatus(holdToken)).closed, {
         timeout: 30_000,
       })
       .toBe(true);
@@ -182,7 +133,7 @@ test.describe("stop from submission", () => {
       .poll(
         async () => {
           const response = await page.request.get(
-            `${API_URL}/api/v1/runs/${run.runId}`,
+            `${E2E_API_URL}/api/v1/runs/${run.runId}`,
             { headers: { Authorization: `Bearer ${account.token}` } },
           );
 

@@ -18,6 +18,7 @@ import type { Locator, Page } from "@playwright/test";
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
 import { seedCheckpoint } from "./seed-compaction";
+import { E2E_API_URL } from "../../support/model-server-client";
 
 const ANSWER = "Mocked answer from the e2e model server.";
 
@@ -29,10 +30,6 @@ const SEEDED_USAGE = {
   outputTokens: 12_800,
   modelId: "e2e-mock",
 };
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
 
 /**
  * The chat's owner history once `replies` assistant rows are durable. A reply
@@ -52,7 +49,7 @@ async function settledMessages(
     .poll(
       async () => {
         const response = await page.request.get(
-          `${apiUrl}/api/v1/chats/${chatId}/messages`,
+          `${E2E_API_URL}/api/v1/chats/${chatId}/messages`,
           { headers: { Authorization: `Bearer ${token}` } },
         );
 

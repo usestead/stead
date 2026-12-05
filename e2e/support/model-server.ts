@@ -40,8 +40,28 @@
 import http, { type ServerResponse } from "node:http";
 
 import { E2E_HOST_READ_PATH } from "./host-paths";
+import {
+  BACKGROUND_JOB_TOKEN_PREFIX,
+  BASH_OUTPUT_PATH,
+  BASH_PROMPT_MARKER,
+  CONVERSATION_PROMPT_MARKER,
+  CONVERSATION_SEARCH_QUERY,
+  E2E_MODEL_PORT,
+  FAIL_AFTER_TOOL_MARKER,
+  HOLD_PROMPT_PREFIX,
+  KNOWLEDGE_CHANGED_MARKER,
+  KNOWLEDGE_LOCATOR_PROMPT_MARKER,
+  KNOWLEDGE_LOCATOR_QUERY,
+  KNOWLEDGE_LONG_PATH,
+  KNOWLEDGE_PAGED_MARKER,
+  KNOWLEDGE_PAGED_QUERY,
+  KNOWLEDGE_PROMPT_MARKER,
+  MCP_PROMPT_MARKER,
+  PERMISSION_PROMPT_MARKER,
+  STDIO_PROMPT_MARKER,
+} from "./model-server-client";
 
-const port = Number(process.env.E2E_MODEL_PORT ?? "4303");
+const port = Number(E2E_MODEL_PORT);
 
 const ANSWER_TOKENS = [
   "Mocked",
@@ -128,9 +148,6 @@ const IMAGE_CONTENT_PART_RE = /"type":"image_url"/gu;
 // Only a native PDF file part carries this field, not a textual metadata notice.
 const PDF_CONTENT_PART_RE = /"file_data":"data:application\/pdf;base64,/gu;
 
-const CONVERSATION_PROMPT_MARKER = "episodic provenance e2e";
-const CONVERSATION_SEARCH_QUERY = "E2E_EPISODIC_SOURCE_MARKER";
-
 const CONVERSATION_ANSWER_TOKENS = [
   "I",
   " read",
@@ -149,13 +166,13 @@ const KNOWLEDGE_SEARCH_TOOL_ID = "knowledge_search";
 // The code-owned native file tool; Knowledge reads select it via a `kb://`
 // locator in its `path` argument -- there is no separate Knowledge-only tool.
 const NATIVE_READ_TOOL_ID = "read";
-const BASH_PROMPT_MARKER = "host bash output fidelity e2e";
-const BASH_OUTPUT_PATH = "/tmp/stead-e2e-bash-output";
 
-const BACKGROUND_JOB_TOKEN_RE = /BACKGROUND_JOB_TOKEN:([A-Za-z0-9_-]+)/u;
+const BACKGROUND_JOB_TOKEN_RE = new RegExp(
+  `${BACKGROUND_JOB_TOKEN_PREFIX}([A-Za-z0-9_-]+)`,
+  "u",
+);
 
 // Permission-gate acceptance: a rejected Bash call, then an allowed read.
-const PERMISSION_PROMPT_MARKER = "permission rejection e2e";
 const PERMISSION_DENIED_COMMAND = "e2e-permission-denied";
 const PERMISSION_READ_PATH = E2E_HOST_READ_PATH;
 
@@ -169,7 +186,6 @@ const PERMISSION_ANSWER_TOKENS = [
   " continued.",
 ];
 
-const STDIO_PROMPT_MARKER = "local stdio fixture evidence";
 const STDIO_RESULT_SENTINEL = "FIXTURE_STDIO_SENTINEL";
 
 const STDIO_ANSWER_TOKENS = [
@@ -183,7 +199,6 @@ const STDIO_ANSWER_TOKENS = [
   " succeeded.",
 ];
 
-const MCP_PROMPT_MARKER = "current deterministic operator MCP fixture evidence";
 const MCP_RESULT_SENTINEL = "FIXTURE_EVIDENCE_SENTINEL";
 
 const MCP_ANSWER_TOKENS = [
@@ -198,12 +213,6 @@ const MCP_ANSWER_TOKENS = [
   " [Fixture source]",
   "(https://fixture.invalid/operator-mcp/current)",
 ];
-
-const KNOWLEDGE_PROMPT_MARKER = "knowledge fixture";
-const KNOWLEDGE_CHANGED_MARKER = "knowledge changed fixture";
-const KNOWLEDGE_LONG_PATH = "notes/long-note.md";
-const KNOWLEDGE_PAGED_QUERY = "KNOWLEDGE_E2E_PAGED";
-const KNOWLEDGE_PAGED_MARKER = "paged literal passages";
 
 const KNOWLEDGE_ERROR_ANSWER_TOKENS = [
   "I",
@@ -221,8 +230,6 @@ const KNOWLEDGE_ERROR_ANSWER_TOKENS = [
 // own `locator` field unchanged, then answer. Kept independent from the
 // generic knowledge branches below (no "knowledge fixture"/"search" marker
 // text) so it cannot gain or lose a tool call to either.
-const KNOWLEDGE_LOCATOR_PROMPT_MARKER = "knowledge locator passthrough e2e";
-const KNOWLEDGE_LOCATOR_QUERY = "KNOWLEDGE_LOCATOR_E2E_MARKER";
 
 const KNOWLEDGE_LOCATOR_ANSWER_TOKENS = [
   "I",
@@ -1071,7 +1078,7 @@ function tryStdioFixtureFirstTurn(ctx: ChunkContext): boolean {
   writeToolCall(ctx.res, {
     id: "call_stdio_lookup_e2e",
     name: STDIO_TOOL_ID,
-    arguments: { query: "local stdio fixture evidence" },
+    arguments: { query: STDIO_PROMPT_MARKER },
   });
 
   return true;
@@ -1296,7 +1303,7 @@ type HoldState = {
 
 const holds = new Map<string, HoldState>();
 
-const HOLD_TOKEN_RE = /HOLD:([A-Za-z0-9_-]+)/;
+const HOLD_TOKEN_RE = new RegExp(`${HOLD_PROMPT_PREFIX}([A-Za-z0-9_-]+)`);
 
 function getOrCreateHold(token: string): HoldState {
   let state = holds.get(token);
@@ -1386,8 +1393,6 @@ async function respondHeld(
 
   await writeDefaultAnswer(buildChunkContext(res, raw, classification));
 }
-
-const FAIL_AFTER_TOOL_MARKER = "FAIL_AFTER_TOOL";
 
 /**
  * The prompts whose turn already failed after a settled tool call. The spec

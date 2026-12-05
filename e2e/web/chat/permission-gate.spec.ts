@@ -10,9 +10,9 @@
 
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
+import { PERMISSION_PROMPT_MARKER } from "../../support/model-server-client";
 
-const PERMISSION_PROMPT =
-  "Please demonstrate the permission rejection e2e fixture for this chat.";
+const PERMISSION_PROMPT = `Please demonstrate the ${PERMISSION_PROMPT_MARKER} fixture for this chat.`;
 
 test("rejects a Bash call, continues with an allowed read, and persists the decision", async ({
   page,

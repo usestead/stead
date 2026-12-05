@@ -32,15 +32,18 @@ import {
   type TestAccount,
   type KnowledgeSpaceFixture,
 } from "../../support/fixtures";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
+import {
+  E2E_API_URL,
+  KNOWLEDGE_CHANGED_MARKER,
+  KNOWLEDGE_LOCATOR_PROMPT_MARKER,
+  KNOWLEDGE_LOCATOR_QUERY,
+  KNOWLEDGE_LONG_PATH,
+  KNOWLEDGE_PAGED_MARKER,
+  KNOWLEDGE_PAGED_QUERY,
+} from "../../support/model-server-client";
 
 const knowledgeRoot = process.env.E2E_KNOWLEDGE_ROOT;
 const modelId = "system:openai:gpt-5.4-mini";
-const longNotePath = "notes/long-note.md";
-const pagedQuery = "KNOWLEDGE_E2E_PAGED";
 
 // Match the native reader chip by its standalone label.
 const readToolFilter = /\bread, /u;
@@ -67,10 +70,13 @@ async function provisionKnowledgeSpace(
 ): Promise<KnowledgeSpaceFixture> {
   mkdirSync(requireKnowledgeRoot(), { recursive: true });
 
-  const response = await request.post(`${apiUrl}/api/v1/knowledge-spaces`, {
-    headers: { Authorization: `Bearer ${account.token}` },
-    data: { name },
-  });
+  const response = await request.post(
+    `${E2E_API_URL}/api/v1/knowledge-spaces`,
+    {
+      headers: { Authorization: `Bearer ${account.token}` },
+      data: { name },
+    },
+  );
 
   if (!response.ok()) {
     throw new Error(
@@ -174,7 +180,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     expect(first.id).not.toBe(second.id);
 
     const listResponse = await request.get(
-      `${apiUrl}/api/v1/knowledge-spaces?limit=100`,
+      `${E2E_API_URL}/api/v1/knowledge-spaces?limit=100`,
       { headers: { Authorization: `Bearer ${account.token}` } },
     );
 
@@ -196,7 +202,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     );
 
     const getResponse = await request.get(
-      `${apiUrl}/api/v1/knowledge-spaces/${second.id}`,
+      `${E2E_API_URL}/api/v1/knowledge-spaces/${second.id}`,
       { headers: { Authorization: `Bearer ${account.token}` } },
     );
 
@@ -207,7 +213,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     });
 
     const renameResponse = await request.patch(
-      `${apiUrl}/api/v1/knowledge-spaces/${second.id}`,
+      `${E2E_API_URL}/api/v1/knowledge-spaces/${second.id}`,
       {
         headers: { Authorization: `Bearer ${account.token}` },
         data: { name: "Renamed" },
@@ -222,7 +228,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
 
     for (const method of ["get", "patch"] as const) {
       const response = await request[method](
-        `${apiUrl}/api/v1/knowledge-spaces/${second.id}`,
+        `${E2E_API_URL}/api/v1/knowledge-spaces/${second.id}`,
         {
           headers: { Authorization: `Bearer ${freshAccount.token}` },
           data: method === "patch" ? { name: "Stolen" } : undefined,
@@ -236,7 +242,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     }
 
     const foreignList = await request.get(
-      `${apiUrl}/api/v1/knowledge-spaces?limit=100`,
+      `${E2E_API_URL}/api/v1/knowledge-spaces?limit=100`,
       { headers: { Authorization: `Bearer ${freshAccount.token}` } },
     );
 
@@ -330,7 +336,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     writeNote(added, "notes/worker-note.md", "read before revocation\n");
     await sendPrompt(
       page,
-      "Please search the knowledge changed fixture across all current spaces.",
+      `Please search the ${KNOWLEDGE_CHANGED_MARKER} across all current spaces.`,
     );
     await expectCompletedTool(log, "knowledge_search", "notes/new-note.md", 2);
 
@@ -436,7 +442,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     );
     await sendPrompt(
       page,
-      "Please search the knowledge changed fixture and cite the new note path.",
+      `Please search the ${KNOWLEDGE_CHANGED_MARKER} and cite the new note path.`,
     );
     await expectCompletedTool(log, "knowledge_search", "notes/new-note.md", 1);
     await expect(
@@ -472,16 +478,16 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     );
 
     const longNote = Array.from({ length: 2005 }, (_, index) => {
-      if (index === 2) return `${pagedQuery} first passage`;
+      if (index === 2) return `${KNOWLEDGE_PAGED_QUERY} first passage`;
 
-      if (index === 1102) return `${pagedQuery} second passage`;
+      if (index === 1102) return `${KNOWLEDGE_PAGED_QUERY} second passage`;
 
-      if (index === 2002) return `${pagedQuery} final passage`;
+      if (index === 2002) return `${KNOWLEDGE_PAGED_QUERY} final passage`;
 
       return "x";
     }).join("\n");
 
-    writeNote(rangedSpace, longNotePath, `${longNote}\n`);
+    writeNote(rangedSpace, KNOWLEDGE_LONG_PATH, `${longNote}\n`);
 
     await prepareChat(page);
     const log = page.getByRole("log");
@@ -499,7 +505,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     await expect(firstRead).toContainText("Completed", { timeout: 30_000 });
     await firstRead.click();
     const firstReadDetails = firstRead.locator("..");
-    await expect(firstReadDetails).toContainText(longNotePath);
+    await expect(firstReadDetails).toContainText(KNOWLEDGE_LONG_PATH);
     await expect(firstReadDetails).toContainText("Requested lines:");
     await expect(firstReadDetails).toContainText("Shown lines:");
     // 2005 lines exceeds the native reader's 2000-line default window, so a
@@ -519,7 +525,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     });
     await continuedRead.click();
     const continuedReadDetails = continuedRead.locator("..");
-    await expect(continuedReadDetails).toContainText(longNotePath);
+    await expect(continuedReadDetails).toContainText(KNOWLEDGE_LONG_PATH);
     // The continuation locator carries an explicit `:L<start>-<end>` selector,
     // derived from the first read's own `nextOffset`, not a separate
     // offset/limit argument.
@@ -527,7 +533,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
       /notes\/long-note\.md:L\d+-\d+/u,
     );
     await expect(continuedReadDetails).toContainText(
-      "KNOWLEDGE_E2E_PAGED final",
+      `${KNOWLEDGE_PAGED_QUERY} final`,
     );
 
     await sendPrompt(
@@ -543,16 +549,18 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     await expect(explicitRead).toContainText("Completed", { timeout: 30_000 });
     await explicitRead.click();
     const explicitReadDetails = explicitRead.locator("..");
-    await expect(explicitReadDetails).toContainText(`${longNotePath}:L3-5`);
+    await expect(explicitReadDetails).toContainText(
+      `${KNOWLEDGE_LONG_PATH}:L3-5`,
+    );
     // Line numbers sit in the gutter, outside the line text.
     await expect(explicitReadDetails.locator('[data-line="3"]')).toContainText(
-      "KNOWLEDGE_E2E_PAGED",
+      KNOWLEDGE_PAGED_QUERY,
     );
     await expect(explicitReadDetails).not.toContainText(requireKnowledgeRoot());
 
     await sendPrompt(
       page,
-      `Please search the knowledge fixture for the paged literal passages. Knowledge Space ID: ${rangedSpace.id}`,
+      `Please search the knowledge fixture for the ${KNOWLEDGE_PAGED_MARKER}. Knowledge Space ID: ${rangedSpace.id}`,
     );
 
     const firstSearch = log
@@ -563,17 +571,17 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     await expect(firstSearch).toContainText("Completed", { timeout: 30_000 });
     await firstSearch.click();
     const firstSearchDetails = firstSearch.locator("..");
-    await expect(firstSearchDetails).toContainText(longNotePath);
+    await expect(firstSearchDetails).toContainText(KNOWLEDGE_LONG_PATH);
     await expect(firstSearchDetails).toContainText(rangedSpace.id);
     await expect(firstSearchDetails).toContainText('"limit": 1');
     // The result's `locator` is a ready `read` argument: the canonical
     // one-based inclusive `path:L<start>-<end>` range of the emitted window,
     // not the old zero-based offset/limit.
     await expect(firstSearchDetails).toContainText(
-      `kb://${rangedSpace.id}/${longNotePath}:L2-4`,
+      `kb://${rangedSpace.id}/${KNOWLEDGE_LONG_PATH}:L2-4`,
     );
     await expect(firstSearchDetails).toContainText(
-      "KNOWLEDGE_E2E_PAGED first passage",
+      `${KNOWLEDGE_PAGED_QUERY} first passage`,
     );
     await expect(firstSearchDetails).not.toContainText(requireKnowledgeRoot());
 
@@ -585,19 +593,19 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     await expect(secondSearch).toContainText("Completed", { timeout: 30_000 });
     await secondSearch.click();
     const secondSearchDetails = secondSearch.locator("..");
-    await expect(secondSearchDetails).toContainText(longNotePath);
+    await expect(secondSearchDetails).toContainText(KNOWLEDGE_LONG_PATH);
     await expect(secondSearchDetails).toContainText('"cursor":');
     await expect(secondSearchDetails).toContainText('"limit": 1');
     await expect(secondSearchDetails).toContainText(
-      `kb://${rangedSpace.id}/${longNotePath}:L1102-1104`,
+      `kb://${rangedSpace.id}/${KNOWLEDGE_LONG_PATH}:L1102-1104`,
     );
     await expect(secondSearchDetails).toContainText(
-      "KNOWLEDGE_E2E_PAGED second passage",
+      `${KNOWLEDGE_PAGED_QUERY} second passage`,
     );
     await expect(secondSearchDetails).not.toContainText(requireKnowledgeRoot());
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("log")).toContainText(longNotePath);
+    await expect(page.getByRole("log")).toContainText(KNOWLEDGE_LONG_PATH);
     await expect(page.getByRole("log")).not.toContainText(
       requireKnowledgeRoot(),
     );
@@ -784,14 +792,17 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     writeNote(
       workerKnowledgeSpace,
       "notes/locator-passthrough.md",
-      "padding line one\npadding line two\nKNOWLEDGE_LOCATOR_E2E_MARKER passage text\npadding line four\n",
+      `padding line one\npadding line two\n${KNOWLEDGE_LOCATOR_QUERY} passage text\npadding line four\n`,
     );
     const freshSpace = await provisionKnowledgeSpace(request, freshAccount);
 
     await prepareChat(page);
     const log = page.getByRole("log");
 
-    await sendPrompt(page, "Please run the knowledge locator passthrough e2e.");
+    await sendPrompt(
+      page,
+      `Please run the ${KNOWLEDGE_LOCATOR_PROMPT_MARKER}.`,
+    );
 
     const searchCard = log
       .getByRole("button")
@@ -824,7 +835,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     await readCard.click();
     await expect(readCard.locator("..")).toContainText(locator);
     await expect(readCard.locator("..")).toContainText(
-      "KNOWLEDGE_LOCATOR_E2E_MARKER passage text",
+      `${KNOWLEDGE_LOCATOR_QUERY} passage text`,
     );
 
     await sendPrompt(

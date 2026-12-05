@@ -11,9 +11,12 @@
 
 import { readyComposer } from "../../support/composer";
 import { expect, test, type APIResponse } from "../../support/fixtures";
+import {
+  E2E_API_URL,
+  MCP_PROMPT_MARKER,
+} from "../../support/model-server-client";
 
-const MCP_SEARCH_PROMPT =
-  "Please search for the current deterministic operator MCP fixture evidence.";
+const MCP_SEARCH_PROMPT = `Please search for the ${MCP_PROMPT_MARKER}.`;
 
 const FIXTURE_ANSWER =
   "Current fixture evidence: deterministic operator MCP search succeeded.";
@@ -21,11 +24,7 @@ const FIXTURE_ANSWER =
 const FIXTURE_SOURCE_URL = "https://fixture.invalid/operator-mcp/current";
 const mcpFixtureUrl = `http://localhost:${process.env.E2E_MCP_PORT ?? "4304"}`;
 
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
-
-const apiOrigin = new URL(apiUrl).origin;
+const apiOrigin = new URL(E2E_API_URL).origin;
 
 type McpFixtureStats = {
   toolCalls: number;

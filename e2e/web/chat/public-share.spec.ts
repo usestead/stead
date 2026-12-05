@@ -2,12 +2,9 @@
 
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
+import { E2E_API_URL } from "../../support/model-server-client";
 
 const ANSWER = "Mocked answer from the e2e model server.";
-
-const apiUrl =
-  process.env.NEXT_PUBLIC_API_URL ??
-  `http://localhost:${process.env.E2E_API_PORT ?? "4301"}`;
 
 test("an anonymous visitor can open a public shared chat", async ({
   browser,
@@ -31,7 +28,7 @@ test("an anonymous visitor can open a public shared chat", async ({
   if (!chatId) throw new Error(`Could not extract chat id from ${page.url()}`);
 
   const shareResponse = await page.request.patch(
-    `${apiUrl}/api/v1/chats/${chatId}`,
+    `${E2E_API_URL}/api/v1/chats/${chatId}`,
     {
       headers: { Authorization: `Bearer ${account.token}` },
       data: { visibility: "public" },

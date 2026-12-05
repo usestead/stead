@@ -4,24 +4,18 @@ import { tmpdir } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 
 import { E2E_HOST_ROOTS } from "./e2e/support/host-paths";
+import {
+  E2E_API_PORT,
+  E2E_API_URL,
+  E2E_MODEL_PORT,
+  MODEL_URL,
+  readPort,
+} from "./e2e/support/model-server-client";
 import { daemonBinary } from "@workspace/machine-protocol";
 
-function readPort(name: string, fallback: string): string {
-  const value = process.env[name] ?? fallback;
-  const port = Number(value);
-
-  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new Error(`${name} must be a TCP port number`);
-  }
-
-  return String(port);
-}
-
 const webPort = readPort("E2E_WEB_PORT", "4300");
-const apiPort = readPort("E2E_API_PORT", "4301");
 const dbPort = readPort("E2E_DB_PORT", "55433");
 const dbReadyPort = readPort("E2E_DB_READY_PORT", "4302");
-const modelPort = readPort("E2E_MODEL_PORT", "4303");
 const mcpPort = readPort("E2E_MCP_PORT", "4304");
 
 // One test-only operator root is shared by the co-located API/worker process;
@@ -33,7 +27,6 @@ const knowledgeRoot =
 process.env.E2E_KNOWLEDGE_ROOT = knowledgeRoot;
 
 const webUrl = `http://localhost:${webPort}`;
-const apiUrl = `http://localhost:${apiPort}`;
 const dbReadyUrl = `http://localhost:${dbReadyPort}/ready`;
 const startDatabase = !process.env.POSTGRES_URL;
 
@@ -142,8 +135,8 @@ export default defineConfig({
       // answers through the real loop with zero provider spend.
       name: "model",
       command: "node --import tsx e2e/support/model-server.ts",
-      env: webServerEnv({ E2E_MODEL_PORT: modelPort }),
-      url: `http://localhost:${modelPort}/ready`,
+      env: webServerEnv({ E2E_MODEL_PORT }),
+      url: `${MODEL_URL}/ready`,
       timeout: 30_000,
       reuseExistingServer: false,
       stdout: "pipe",
@@ -156,7 +149,7 @@ export default defineConfig({
         : "pnpm --filter api dev",
       env: webServerEnv({
         NODE_ENV: "development",
-        PORT: apiPort,
+        PORT: E2E_API_PORT,
         POSTGRES_URL: postgresUrl,
         WEB_ORIGIN: webUrl,
         SESSION_COOKIE_DOMAIN: "",
@@ -170,7 +163,7 @@ export default defineConfig({
         // the whole matrix shares from localhost.
         AUTH_RATE_LIMIT_PER_MINUTE: "1000",
         API_RATE_LIMIT_PER_MINUTE: "100000",
-        OPENAI_BASE_URL: `http://localhost:${modelPort}/v1`,
+        OPENAI_BASE_URL: `${MODEL_URL}/v1`,
         // Blank, not absent: a developer's apps/api/.env.local DSN would
         // otherwise report every e2e run to their Sentry project (dotenv never
         // overrides a variable the process already has).
@@ -191,7 +184,7 @@ export default defineConfig({
         STEAD_MACHINE_COMMAND: daemonBinary(),
         STEAD_MACHINE_EXTRA_ROOTS: E2E_HOST_ROOTS.join(path.delimiter),
       }),
-      url: apiUrl,
+      url: E2E_API_URL,
       timeout: 120_000,
       reuseExistingServer: false,
       stdout: "pipe",
@@ -202,7 +195,7 @@ export default defineConfig({
       command: `pnpm --filter web build && pnpm --filter web exec next start --hostname localhost --port ${webPort}`,
       env: webServerEnv({
         NODE_ENV: "production",
-        NEXT_PUBLIC_API_URL: apiUrl,
+        NEXT_PUBLIC_API_URL: E2E_API_URL,
         // Blank for the same reason as the api's SENTRY_DSN: `next build`
         // loads apps/web/.env.local, and a DSN there would send the browser's
         // envelopes through the /monitoring tunnel to a real Sentry project.

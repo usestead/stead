@@ -18,6 +18,10 @@ import { randomUUID } from "node:crypto";
 
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
+import {
+  BASH_PROMPT_MARKER,
+  FAIL_AFTER_TOOL_MARKER,
+} from "../../support/model-server-client";
 
 const MODEL_PORT = process.env.E2E_MODEL_PORT ?? "4303";
 
@@ -32,7 +36,7 @@ test("continues a failed agentic turn from its settled tool step", async ({
 }) => {
   // The fixture fails the first request that carries a tool result for this
   // exact prompt, so every attempt (and every retry) fails its own turn.
-  const prompt = `FAIL_AFTER_TOOL please search my past conversations for budget ${randomUUID()}`;
+  const prompt = `${FAIL_AFTER_TOOL_MARKER} please search my past conversations for budget ${randomUUID()}`;
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
   const composer = await readyComposer(page);
@@ -85,7 +89,7 @@ test("regenerates a completed answer after confirming the calls it discards", as
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
   const composer = await readyComposer(page);
-  await composer.fill("host bash output fidelity e2e");
+  await composer.fill(BASH_PROMPT_MARKER);
   await page.getByRole("button", { name: "Send message" }).click();
 
   const log = page.getByRole("log");
