@@ -88,6 +88,16 @@ Stead MUST require the current password and limit verification attempts. Stead M
 - **WHEN** sign-in verifies the old password before the password changes but tries to issue a session after the change
 - **THEN** Stead does not issue a session from that verification
 
+#### Scenario: New password is equivalent to the current password
+
+- **WHEN** the proposed password matches the current password hash
+- **THEN** Stead rejects the request without a password or session change
+
+#### Scenario: New password exceeds the byte limit
+
+- **WHEN** the proposed password exceeds 72 UTF-8 bytes
+- **THEN** Stead rejects the request without a password or session change
+
 #### Scenario: Account has no local password
 
 - **WHEN** a user without a local password requests a password change
