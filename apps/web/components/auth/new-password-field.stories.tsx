@@ -33,7 +33,12 @@ export const Empty: Story = {
     await expect(
       canvas.getByText("Known data breaches are checked when you submit."),
     ).toBeVisible();
-    await expect(canvas.queryByRole("meter")).toBeNull();
+    await expect(canvas.queryByText("Strong")).toBeNull();
+    await expect(
+      canvas.getByLabelText("New password"),
+    ).toHaveAccessibleDescription(
+      expect.stringContaining("Use at least 15 characters."),
+    );
   },
 };
 
@@ -74,19 +79,13 @@ export const StrengthEstimate: Story = {
     await userEvent.click(input);
     await userEvent.type(input, "violet-quartz-harbor-2718");
 
-    const meter = await canvas.findByRole("meter", {
-      name: "Password strength",
-    });
-
-    await expect(meter).toHaveAttribute("value", "4");
-    await expect(canvas.getByText("Strong")).toBeVisible();
+    await expect(await canvas.findByText("Strong")).toBeVisible();
 
     await userEvent.clear(input);
     await userEvent.type(input, "leon0399leon0399");
 
-    await expect(
-      await canvas.findByRole("meter", { name: "Password strength" }),
-    ).toHaveAttribute("value", expect.stringMatching(/^[01]$/));
+    await expect(await canvas.findByText("Very weak")).toBeVisible();
+    await expect(canvas.queryByText("Strong")).toBeNull();
   },
 };
 

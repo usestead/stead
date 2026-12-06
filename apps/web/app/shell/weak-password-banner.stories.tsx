@@ -1,8 +1,13 @@
+import { useQueryClient } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
+
+import { Button } from "@workspace/ui/components/button";
 
 import type { SessionResponse } from "@/lib/api/generated/models";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
+
+import { authQueryKeys, useCurrentSession } from "@/lib/services/auth/queries";
 
 import { WeakPasswordBanner } from "./weak-password-banner";
 
@@ -23,14 +28,36 @@ const session: SessionResponse = {
 };
 
 let current: SessionResponse;
-let requested: boolean;
+
+/** The banner beside a marker that renders only once the same session query
+ *  has answered, so a story can tell "no warning" from "not loaded yet", and
+ *  a control that stands in for a successful password change. */
+function BannerWithSession() {
+  const session = useCurrentSession();
+  const client = useQueryClient();
+
+  return (
+    <div>
+      <WeakPasswordBanner />
+      {session.isSuccess ? <p>Session loaded</p> : null}
+      <Button
+        onClick={() => {
+          current = { ...current, passwordCheck: null };
+          void client.invalidateQueries({ queryKey: authQueryKeys.sessions });
+        }}
+      >
+        Change password now
+      </Button>
+    </div>
+  );
+}
 
 const meta = {
   component: WeakPasswordBanner,
   tags: ["autodocs"],
+  render: () => <BannerWithSession />,
   beforeEach: () => {
     current = session;
-    requested = false;
     const originalFetch = globalThis.fetch;
 
     globalThis.fetch = async (input) => {
@@ -38,8 +65,6 @@ const meta = {
       const { pathname } = new URL(request.url);
 
       if (pathname === "/auth/v1/sessions/current") {
-        requested = true;
-
         return jsonResponse(current);
       }
 
@@ -95,15 +120,60 @@ export const ContextWord: Story = {
 };
 
 /**
- * A compliant sign-in, or one whose warning a password change cleared, shows
- * nothing.
+ * A compliant sign-in shows nothing, and the page says so only after the
+ * session has loaded.
  *
  * @summary no warning on the session: no banner
  */
 export const NoWarning: Story = {
   tags: ["ai-generated"],
   play: async ({ canvas }) => {
-    await waitFor(() => expect(requested).toBe(true));
+    await expect(await canvas.findByText("Session loaded")).toBeVisible();
     await expect(canvas.queryByRole("alert")).toBeNull();
+  },
+};
+
+/**
+ * A password change invalidates the session query; the refreshed session has
+ * no warning and the banner goes.
+ *
+ * @summary after a password change: the banner is removed
+ */
+export const HiddenAfterPasswordChange: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    current = { ...session, passwordCheck: "breached" };
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("alert")).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Change password now" }),
+    );
+    await waitFor(() => expect(canvas.queryByRole("alert")).toBeNull());
+  },
+};
+
+/**
+ * On the password page itself the link to that page would go nowhere, so the
+ * warning stays without it.
+ *
+ * @summary on the password page: the warning without its link
+ */
+export const OnPasswordPage: Story = {
+  tags: ["ai-generated"],
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: "/settings/account/password" },
+    },
+  },
+  beforeEach: () => {
+    current = { ...session, passwordCheck: "breached" };
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("alert")).toBeVisible();
+    await expect(
+      canvas.queryByRole("link", { name: "Change password" }),
+    ).toBeNull();
   },
 };

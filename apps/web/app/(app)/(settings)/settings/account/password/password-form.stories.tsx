@@ -134,7 +134,9 @@ export const NewPasswordCheckedOnBlur: Story = {
     await userEvent.tab();
     await expect(newPassword).toHaveAttribute("aria-invalid", "true");
     await expect(newPassword).toHaveAccessibleDescription(
-      "Use at least 15 characters.",
+      expect.stringMatching(
+        /^Use at least 15 characters\..*Known data breaches/,
+      ),
     );
 
     await userEvent.type(newPassword, "-enough-for-now");

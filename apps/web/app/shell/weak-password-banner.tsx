@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { TriangleAlertIcon } from "lucide-react";
 
 import {
@@ -39,6 +40,7 @@ function reasonOf(check: SessionResponsePasswordCheck | undefined) {
 export function WeakPasswordBanner() {
   const session = useCurrentSession();
   const reason = reasonOf(session.data?.passwordCheck);
+  const onPasswordPage = usePathname() === passwordPath;
 
   if (reason === undefined) return null;
 
@@ -48,14 +50,16 @@ export function WeakPasswordBanner() {
         <TriangleAlertIcon aria-hidden="true" />
         <AlertTitle>Your password is weak</AlertTitle>
         <AlertDescription>{reason} Choose a new one.</AlertDescription>
-        <AlertAction>
-          <Link
-            href={passwordPath}
-            className={cn(buttonVariants({ variant: "outline", size: "xs" }))}
-          >
-            Change password
-          </Link>
-        </AlertAction>
+        {onPasswordPage ? null : (
+          <AlertAction>
+            <Link
+              href={passwordPath}
+              className={cn(buttonVariants({ variant: "outline", size: "xs" }))}
+            >
+              Change password
+            </Link>
+          </AlertAction>
+        )}
       </Alert>
     </div>
   );

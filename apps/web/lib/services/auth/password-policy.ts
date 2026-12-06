@@ -25,13 +25,18 @@ export function passwordLengthProblem(password: string): string | null {
 }
 
 /** The words of the account that make a weak password, for the strength
- *  estimate: parts of the email's local part and of the name, split as the
- *  API splits them, plus the service name. A preview of the API's rule. */
+ *  estimate. The estimate is advisory: `stead` goes in as a plain input, so
+ *  zxcvbn penalises it anywhere, while the API rejects it only as a whole
+ *  token. The words are parts of the email's local part and of the name,
+ *  split as the API splits them, plus the service name. */
 export function accountWords(
   email: string | null | undefined,
   name: string | null | undefined,
 ): Array<string> {
-  const localPart = (email ?? "").split("@")[0] ?? "";
+  const address = email ?? "";
+  // The API takes the text before the last `@`, or all of it without one.
+  const at = address.lastIndexOf("@");
+  const localPart = at === -1 ? address : address.slice(0, at);
 
   const words = `${localPart} ${name ?? ""}`
     .toLowerCase()

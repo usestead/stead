@@ -68,12 +68,18 @@ export type SectionArea = {
   groups: Array<RailGroup>;
 };
 
+/** Whether `pathname` is `href` or below it, so `/settings/account` does not
+ *  match `/settings/accounting`. */
+function isWithin(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 /** The one definition of "is this section the open one". */
 export function isSectionActive(
   section: RailSection,
   pathname: string,
 ): boolean {
-  return !!section.href && pathname.startsWith(section.href);
+  return !!section.href && isWithin(pathname, section.href);
 }
 
 /** The open section, falling back to the first built one so the header
@@ -91,8 +97,8 @@ export function activeSection(
 }
 
 /** The sub-page of `section` that `pathname` is on, if any. */
-function activePage(section: RailSection | undefined, pathname: string) {
-  return section?.pages?.find((page) => pathname.startsWith(page.href));
+export function activePage(section: RailSection | undefined, pathname: string) {
+  return section?.pages?.find((page) => isWithin(pathname, page.href));
 }
 
 function SectionMenuItem({

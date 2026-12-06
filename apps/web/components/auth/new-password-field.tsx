@@ -1,6 +1,13 @@
 "use client";
 
-import { type ChangeEvent, type ComponentProps, useState } from "react";
+import {
+  type ChangeEvent,
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 
 import { Input } from "@workspace/ui/components/input";
 import { cn } from "@workspace/ui/lib/utils";
@@ -30,21 +37,11 @@ function remainingLine(typed: number): string {
   return `Needs ${remaining} more ${remaining === 1 ? "character" : "characters"}.`;
 }
 
-/** Four segments that fill with the score. The word beside them and a
- *  `meter` for assistive technology carry the value, so the segments
- *  themselves are decoration. */
+/** Four segments that fill with the score. The word beside them carries
+ *  the value, so the segments are decoration. */
 function StrengthBar({ score }: { score: number }) {
   return (
     <div className="flex items-center gap-2">
-      <meter
-        className="sr-only"
-        aria-label="Password strength"
-        min={0}
-        max={4}
-        value={score}
-      >
-        {LEVELS[score]}
-      </meter>
       <div aria-hidden="true" className="grid flex-1 grid-cols-4 gap-1">
         {[1, 2, 3, 4].map((segment) => (
           <span
@@ -56,7 +53,7 @@ function StrengthBar({ score }: { score: number }) {
           />
         ))}
       </div>
-      <span>{LEVELS[score]}</span>
+      <span aria-live="polite">{LEVELS[score]}</span>
     </div>
   );
 }
@@ -76,13 +73,50 @@ function useStrengthEstimator() {
   return { estimate, load };
 }
 
+/** Clears the preview when the input's form is reset, which changes the
+ *  value without a change event. */
+function useResetOnFormReset(inside: HTMLElement | null, clear: () => void) {
+  useEffect(() => {
+    const form = inside?.closest("form");
+
+    if (!form) return;
+
+    form.addEventListener("reset", clear);
+
+    return () => form.removeEventListener("reset", clear);
+  }, [inside, clear]);
+}
+
+/** The length line, the strength bar and the breach notice. */
+function PasswordPreview({
+  id,
+  value,
+  score,
+}: {
+  id: string;
+  value: string;
+  score: number | null;
+}) {
+  return (
+    <div
+      id={id}
+      className="flex flex-col gap-1.5 text-xs text-muted-foreground"
+    >
+      <p aria-live="polite">{remainingLine(countCodePoints(value))}</p>
+      {score === null ? null : <StrengthBar score={score} />}
+      <p>Known data breaches are checked when you submit.</p>
+    </div>
+  );
+}
+
 /**
  * The input for a new password, with a preview under it: the characters
  * still missing to the minimum, a strength bar, and a fixed line that
  * known breaches are checked on submit. The estimate comes from zxcvbn-ts,
  * loaded on the first focus, so the page carries it only when this field is
  * used and the preview needs no request to the API. The estimate never
- * decides acceptance; the API's rules do.
+ * decides acceptance; the API's rules do. The preview describes the input
+ * to assistive technology, beside any `aria-describedby` the caller passes.
  *
  * It takes the props of an `Input`, so it works in a controlled form (pass
  * `value`) or an uncontrolled one, and a form `reset` clears the preview.
@@ -97,23 +131,27 @@ export function NewPasswordField({
   accountWords: ReadonlyArray<string>;
 }) {
   const [typed, setTyped] = useState("");
+  const [wrapper, setWrapper] = useState<HTMLDivElement | null>(null);
   const { estimate, load } = useStrengthEstimator();
+  const previewId = useId();
   const value = String(input.value ?? typed);
+  const clear = useCallback(() => setTyped(""), []);
+
+  useResetOnFormReset(wrapper, clear);
 
   const score =
     estimate && value !== ""
-      ? estimate(value.slice(0, ESTIMATE_LIMIT), accountWords)
+      ? estimate([...value].slice(0, ESTIMATE_LIMIT).join(""), accountWords)
       : null;
 
   return (
-    <div
-      className="flex flex-col gap-2"
-      // A form reset changes the value without a change event.
-      onReset={() => setTyped("")}
-    >
+    <div ref={setWrapper} className="flex flex-col gap-2">
       <Input
         {...input}
         type="password"
+        aria-describedby={[input["aria-describedby"], previewId]
+          .filter(Boolean)
+          .join(" ")}
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           setTyped(event.target.value);
           input.onChange?.(event);
@@ -123,11 +161,7 @@ export function NewPasswordField({
           load();
         }}
       />
-      <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-        <p>{remainingLine(countCodePoints(value))}</p>
-        {score === null ? null : <StrengthBar score={score} />}
-        <p>Known data breaches are checked when you submit.</p>
-      </div>
+      <PasswordPreview id={previewId} value={value} score={score} />
     </div>
   );
 }
