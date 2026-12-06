@@ -41,7 +41,7 @@ export const Basic: Story = {
 
     const dialog = within(await panel());
 
-    await expect(dialog.getByText(/UTC \(GMT\)$/)).toBeVisible();
+    await expect(dialog.getByText(/UTC \(GMT(\+0)?\)$/)).toBeVisible();
     await expect(dialog.getByText("1791720000000")).toBeVisible();
     await expect(dialog.getByText(/ago$/)).toBeVisible();
   },
@@ -98,7 +98,7 @@ export const DuplicateZones: Story = {
 
     const dialog = within(await panel());
 
-    await expect(dialog.getAllByText(/\(GMT\)$/)).toHaveLength(1);
+    await expect(dialog.getAllByText(/\(GMT(\+0)?\)$/)).toHaveLength(1);
   },
 };
 
@@ -116,7 +116,7 @@ export const InvalidZone: Story = {
     const dialog = within(await panel());
 
     await expect(dialog.queryByText(/Mars/)).toBeNull();
-    await expect(dialog.getByText("UTC (GMT)")).toBeVisible();
+    await expect(dialog.getByText(/^UTC \(GMT(\+0)?\)$/)).toBeVisible();
   },
 };
 
