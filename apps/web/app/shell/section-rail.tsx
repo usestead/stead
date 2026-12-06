@@ -20,6 +20,7 @@ import {
 import {
   Breadcrumb,
   BreadcrumbItem,
+  BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
@@ -53,6 +54,10 @@ export type RailSection = {
   /** Only built sections have a route; the rest render as visible, disabled
    *  "soon" rows (repo convention: unimplemented UI is shown, not hidden). */
   href?: Route;
+  /** Pages under the section that have no rail row of their own. The
+   *  header shows the open one as a third crumb, since the page cannot
+   *  pass its title to a header the layout renders. */
+  pages?: Array<{ href: Route; label: string }>;
 };
 
 export type RailGroup = { label: string; sections: Array<RailSection> };
@@ -83,6 +88,11 @@ export function activeSection(
     sections.find((section) => isSectionActive(section, pathname)) ??
     sections.find((section) => section.href !== undefined)
   );
+}
+
+/** The sub-page of `section` that `pathname` is on, if any. */
+function activePage(section: RailSection | undefined, pathname: string) {
+  return section?.pages?.find((page) => pathname.startsWith(page.href));
 }
 
 function SectionMenuItem({
@@ -206,8 +216,49 @@ function SectionPicker({
   );
 }
 
+function SectionCrumbs({ area }: { area: SectionArea }) {
+  const pathname = usePathname();
+  const section = activeSection(area, pathname);
+  const page = activePage(section, pathname);
+
+  return (
+    <Breadcrumb>
+      <BreadcrumbList>
+        <BreadcrumbItem>{area.title}</BreadcrumbItem>
+        <BreadcrumbSeparator />
+        <BreadcrumbItem>
+          {/* On a phone the current section is the picker that changes
+              it; from `md` the rail does, and it is plain text. */}
+          {page && section?.href ? (
+            <BreadcrumbLink
+              className="hidden md:inline"
+              render={<Link href={section.href} />}
+            >
+              {section.label}
+            </BreadcrumbLink>
+          ) : (
+            <BreadcrumbPage className="hidden md:inline">
+              {section?.label}
+            </BreadcrumbPage>
+          )}
+          <SectionPicker area={area} current={section} />
+        </BreadcrumbItem>
+        {page && (
+          <>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{page.label}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </>
+        )}
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
+
 /** "<Area> › <Section>" over every page of the area, as shadcn's breadcrumb:
- *  the current section in regular weight, not bold. */
+ *  the current section in regular weight, not bold. On a sub-page of the
+ *  section the section links back and the page is the current crumb. */
 export function SectionHeader({
   area,
   leading,
@@ -216,26 +267,10 @@ export function SectionHeader({
   /** Mobile-only controls before the breadcrumb (the rail's trigger). */
   leading?: ReactNode;
 }) {
-  const pathname = usePathname();
-  const section = activeSection(area, pathname);
-
   return (
     <header className={cn(topBarClasses, "gap-1.75 bg-background px-3.5")}>
       {leading}
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>{area.title}</BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            {/* On a phone the current section is the picker that changes
-                it; from `md` the rail does, and it is plain text. */}
-            <BreadcrumbPage className="hidden md:inline">
-              {section?.label}
-            </BreadcrumbPage>
-            <SectionPicker area={area} current={section} />
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+      <SectionCrumbs area={area} />
     </header>
   );
 }

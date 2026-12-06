@@ -25,6 +25,9 @@ export const SETTINGS_AREA: SectionArea = {
           label: "Account & security",
           icon: UserIcon,
           href: "/settings/account",
+          pages: [
+            { href: "/settings/account/password", label: "Change password" },
+          ],
         },
       ],
     },
