@@ -11,6 +11,7 @@ import {
   CollapsibleTrigger,
 } from "@workspace/ui/components/collapsible";
 import { Timestamp } from "@workspace/ui/components/custom/timestamp";
+import { FieldError } from "@workspace/ui/components/field";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
@@ -133,11 +134,14 @@ function SessionHeading({
   session,
   headline,
   titleId,
+  errorId,
   onRevoke,
 }: {
   session: SessionResponse;
   headline: string;
   titleId: string;
+  /** The row's failure message, when its revocation failed. */
+  errorId: string | undefined;
   onRevoke: () => void;
 }) {
   return (
@@ -155,6 +159,7 @@ function SessionHeading({
           variant="outline"
           size="sm"
           aria-label={`Sign out session on ${headline}`}
+          aria-describedby={errorId}
           onClick={onRevoke}
         >
           Sign out
@@ -164,17 +169,19 @@ function SessionHeading({
   );
 }
 
+type SessionRowProps = {
+  session: SessionResponse;
+  /** Whether signing this session out failed and has not been retried. */
+  failed: boolean;
+  onRevoke: () => void;
+};
+
 /** Every row has the same anatomy: the device it names with its action,
  *  when and from where it was last active and signed in, then its raw
  *  details. */
-function SessionRow({
-  session,
-  onRevoke,
-}: {
-  session: SessionResponse;
-  onRevoke: () => void;
-}) {
+function SessionRow({ session, failed, onRevoke }: SessionRowProps) {
   const titleId = useId();
+  const errorId = useId();
 
   // The newest record of the device: the last activity, else the sign-in.
   const headline = deviceLabel(
@@ -189,8 +196,14 @@ function SessionRow({
         session={session}
         headline={headline}
         titleId={titleId}
+        errorId={failed ? errorId : undefined}
         onRevoke={onRevoke}
       />
+      {failed && (
+        <FieldError id={errorId}>
+          Could not sign out this session. Try again.
+        </FieldError>
+      )}
       <dl className="space-y-0.5 text-xs">
         <MomentLine
           label="Last active"
@@ -224,9 +237,11 @@ function SessionsUnavailable({ retry }: { retry: () => void }) {
 
 function SessionList({
   sessions,
+  failedIds,
   onRevoke,
 }: {
   sessions: SessionsQuery;
+  failedIds: ReadonlySet<string>;
   onRevoke: (id: string) => void;
 }) {
   const rows = sessions.data ?? [];
@@ -251,6 +266,7 @@ function SessionList({
               <SessionRow
                 key={session.id}
                 session={session}
+                failed={failedIds.has(session.id)}
                 onRevoke={() => onRevoke(session.id)}
               />
             ))}
@@ -265,10 +281,15 @@ function RevokeConfirmation({
   target,
   revoke,
   close,
+  onAttempt,
+  onFailed,
 }: {
   target: Revocation | null;
   revoke: ReturnType<typeof useRevokeOtherSessions>;
   close: () => void;
+  /** A revocation starts, so any earlier failure of it is stale. */
+  onAttempt: (target: Revocation) => void;
+  onFailed: (target: Revocation) => void;
 }) {
   const bulk = target?.kind === "others";
 
@@ -288,7 +309,9 @@ function RevokeConfirmation({
       isPending={revoke.isPending}
       onConfirm={() => {
         if (!target) return;
+        onAttempt(target);
         revoke.mutate(target.kind === "single" ? target.sessionId : null, {
+          onError: () => onFailed(target),
           onSettled: close,
         });
       }}
@@ -296,13 +319,53 @@ function RevokeConfirmation({
   );
 }
 
+/** The failure of "Sign out other sessions", which is about no single row. */
 function RevocationError() {
   return (
     <Alert variant="destructive">
-      <AlertTitle>
-        Could not sign out the selected sessions. Try again.
-      </AlertTitle>
+      <AlertTitle>Could not sign out the other sessions. Try again.</AlertTitle>
     </Alert>
+  );
+}
+
+/** Which revocations failed: each single session by id, and the bulk one. A
+ *  success elsewhere never clears a failure; only a retry of it does. */
+function useRevocationFailures() {
+  const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());
+  const [bulkFailed, setBulkFailed] = useState(false);
+
+  const mark = (target: Revocation, failed: boolean) => {
+    if (target.kind === "others") return setBulkFailed(failed);
+
+    setFailedIds((current) => {
+      const next = new Set(current);
+
+      if (failed) next.add(target.sessionId);
+      else next.delete(target.sessionId);
+
+      return next;
+    });
+  };
+
+  return {
+    failedIds,
+    bulkFailed,
+    onAttempt: (target: Revocation) => mark(target, false),
+    onFailed: (target: Revocation) => mark(target, true),
+  };
+}
+
+function BulkSignOutButton({
+  disabled,
+  onClick,
+}: {
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button variant="outline" size="sm" disabled={disabled} onClick={onClick}>
+      Sign out other sessions
+    </Button>
   );
 }
 
@@ -310,6 +373,7 @@ export function SessionSettings() {
   const sessions = useSessions();
   const revoke = useRevokeOtherSessions();
   const [target, setTarget] = useState<Revocation | null>(null);
+  const failures = useRevocationFailures();
   const hasOthers = sessions.data?.some((session) => !session.current);
 
   const requestConfirmation = (next: Revocation) => {
@@ -322,19 +386,16 @@ export function SessionSettings() {
       label="Sessions"
       description="Review where you're signed in."
       action={
-        <Button
-          variant="outline"
-          size="sm"
+        <BulkSignOutButton
           disabled={!hasOthers}
           onClick={() => requestConfirmation({ kind: "others" })}
-        >
-          Sign out other sessions
-        </Button>
+        />
       }
-      feedback={revoke.isError && <RevocationError />}
+      feedback={failures.bulkFailed && <RevocationError />}
     >
       <SessionList
         sessions={sessions}
+        failedIds={failures.failedIds}
         onRevoke={(sessionId) =>
           requestConfirmation({ kind: "single", sessionId })
         }
@@ -343,6 +404,8 @@ export function SessionSettings() {
         target={target}
         revoke={revoke}
         close={() => setTarget(null)}
+        onAttempt={failures.onAttempt}
+        onFailed={failures.onFailed}
       />
     </SettingField>
   );

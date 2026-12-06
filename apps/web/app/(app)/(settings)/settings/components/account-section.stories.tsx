@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, screen, userEvent, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 
 import type {
   DeviceSummaryResponse,
@@ -50,6 +50,14 @@ const currentSession: SessionResponse = {
   passwordCheck: null,
 };
 
+const FIREFOX_ON_WINDOWS: DeviceSummaryResponse = {
+  browser: "Firefox",
+  browserVersion: "133",
+  os: "Windows",
+  osVersion: "10",
+  deviceType: "desktop",
+};
+
 const otherSession: SessionResponse = {
   ...currentSession,
   id: "remote-session",
@@ -65,7 +73,10 @@ const otherSession: SessionResponse = {
 
 let sessions: Array<SessionResponse>;
 let failSessions: boolean;
-let failRevoke: boolean;
+
+/** Ids whose sign-out the stubbed API refuses. */
+let failRevokeIds: Set<string>;
+let failBulk: boolean;
 let failMe: boolean;
 let name: string | null;
 
@@ -77,7 +88,8 @@ const meta = {
   beforeEach: () => {
     sessions = [currentSession, otherSession];
     failSessions = false;
-    failRevoke = false;
+    failRevokeIds = new Set();
+    failBulk = false;
     failMe = false;
     name = "Example Owner";
     const originalFetch = globalThis.fetch;
@@ -104,12 +116,15 @@ const meta = {
           : jsonResponse({ sessions });
       }
 
-      if (
-        request.method === "DELETE" &&
-        url.pathname === "/auth/v1/sessions/remote-session"
-      ) {
-        if (failRevoke) return new Response(null, { status: 500 });
-        sessions = [currentSession];
+      const single = url.pathname.match(/^\/auth\/v1\/sessions\/([^/]+)$/);
+
+      if (request.method === "DELETE" && single) {
+        const id = single[1];
+
+        if (id === undefined || failRevokeIds.has(id))
+          return new Response(null, { status: 500 });
+
+        sessions = sessions.filter((session) => session.id !== id);
 
         return jsonResponse({ revokedCount: 1 });
       }
@@ -119,6 +134,7 @@ const meta = {
         url.pathname === "/auth/v1/sessions" &&
         url.searchParams.get("scope") === "others"
       ) {
+        if (failBulk) return new Response(null, { status: 500 });
         sessions = [currentSession];
 
         return jsonResponse({ revokedCount: 1 });
@@ -315,9 +331,12 @@ export const ProfileUnavailable: Story = {
   },
 };
 
-async function confirmSingle(canvasElement: HTMLElement) {
+async function confirmSingle(
+  canvasElement: HTMLElement,
+  headline = "Safari 18 on macOS",
+) {
   const button = await within(canvasElement).findByRole("button", {
-    name: "Sign out session on Safari 18 on macOS",
+    name: `Sign out session on ${headline}`,
   });
 
   await userEvent.click(button);
@@ -342,20 +361,115 @@ export const Revoked: Story = {
   },
 };
 
+/**
+ * A refused sign-out shows its message inside that session's own row, tied to
+ * the row's button, and leaves the other rows and the list untouched.
+ *
+ * @summary single sign-out fails: the error is in that row
+ */
 export const RevocationFailed: Story = {
   beforeEach: () => {
-    failRevoke = true;
+    failRevokeIds.add("remote-session");
   },
   play: async ({ canvasElement }) => {
     await confirmSingle(canvasElement);
     const canvas = within(canvasElement);
+
+    const row = within(
+      canvas.getByRole("listitem", { name: "Safari 18 on macOS" }),
+    );
+
+    await expect(
+      await row.findByText("Could not sign out this session. Try again."),
+    ).toBeVisible();
+    await expect(
+      row.getByRole("button", {
+        name: "Sign out session on Safari 18 on macOS",
+      }),
+    ).toHaveAccessibleDescription(
+      "Could not sign out this session. Try again.",
+    );
+    await expect(canvas.getByText("This session")).toBeVisible();
+  },
+};
+
+/**
+ * With two other sessions, one sign-out fails and one succeeds: the failure
+ * stays in its own row after the other row leaves, and retrying that row
+ * clears it.
+ *
+ * @summary two sign-outs, one fails: only that row shows an error until retried
+ */
+export const OneOfTwoRevocationsFails: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    sessions = [
+      currentSession,
+      otherSession,
+      { ...otherSession, id: "remote-session-2", device: FIREFOX_ON_WINDOWS },
+    ];
+    failRevokeIds.add("remote-session");
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const failure = "Could not sign out this session. Try again.";
+
+    await confirmSingle(canvasElement);
+
+    const safari = () =>
+      within(canvas.getByRole("listitem", { name: "Safari 18 on macOS" }));
+
+    await expect(await safari().findByText(failure)).toBeVisible();
+
+    await confirmSingle(canvasElement, "Firefox 133 on Windows");
+    await waitFor(() =>
+      expect(canvas.queryByText("Firefox 133 on Windows")).toBeNull(),
+    );
+    await expect(safari().getByText(failure)).toBeVisible();
+
+    failRevokeIds.clear();
+    await confirmSingle(canvasElement);
+    await waitFor(() =>
+      expect(canvas.queryByText("Safari 18 on macOS")).toBeNull(),
+    );
+    await expect(canvas.queryByText(failure)).toBeNull();
+  },
+};
+
+/**
+ * "Sign out other sessions" failing is about no one row, so its message stays
+ * with the list, and no row shows an error.
+ *
+ * @summary bulk sign-out fails: a list-level message only
+ */
+export const BulkRevocationFailed: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    failBulk = true;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Sign out other sessions" }),
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Sign out other sessions?",
+    });
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Sign out other sessions" }),
+    );
+
     await expect(
       await canvas.findByText(
-        "Could not sign out the selected sessions. Try again.",
+        "Could not sign out the other sessions. Try again.",
       ),
     ).toBeVisible();
-    await expect(canvas.getByText("Safari 18 on macOS")).toBeVisible();
-    await expect(canvas.getByText("This session")).toBeVisible();
+    await expect(
+      canvas.queryByText("Could not sign out this session. Try again."),
+    ).toBeNull();
   },
 };
 
