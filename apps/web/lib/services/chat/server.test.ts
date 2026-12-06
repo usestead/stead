@@ -185,23 +185,19 @@ describe("fetchDraftChatMessages", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("preserves the sent draft route in the login callback on 401", async () => {
-    const fetchMock = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response(null, { status: 401 })),
+  it("leaves a 401 with a present cookie for browser revalidation", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response(null, { status: 401 })),
     );
-
-    vi.stubGlobal("fetch", fetchMock);
     const deps = fakeDeps();
 
-    const callbackPath = draftChatPath("chat-1", "sent");
     await expect(
       fetchDraftChatMessages("chat-1", "sent", deps),
-    ).rejects.toThrow(
-      `redirect:/login?callbackUrl=${encodeURIComponent(callbackPath)}`,
-    );
-    expect(deps.redirect).toHaveBeenCalledWith(
-      `/login?callbackUrl=${encodeURIComponent(callbackPath)}`,
-    );
+    ).rejects.toMatchObject({ status: 401 });
+    expect(deps.redirect).not.toHaveBeenCalled();
   });
 
   it("returns an empty history when the draft exists without messages", async () => {

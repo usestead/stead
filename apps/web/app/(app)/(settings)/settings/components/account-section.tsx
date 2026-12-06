@@ -1,16 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
 
 import { Alert, AlertAction, AlertTitle } from "@workspace/ui/components/alert";
-import { Button } from "@workspace/ui/components/button";
+import { Button, buttonVariants } from "@workspace/ui/components/button";
 import { Card, CardContent } from "@workspace/ui/components/card";
 import { Skeleton } from "@workspace/ui/components/skeleton";
+import { cn } from "@workspace/ui/lib/utils";
 
-import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import { SoonChip } from "@/app/shell/soon-chip";
 import { SettingField } from "@/components/setting-field";
-import { logoutAllSessions, useMe } from "@/lib/services/auth/queries";
+import { passwordPath } from "@/lib/services/auth/password-path";
+import { useMe } from "@/lib/services/auth/queries";
+import { SessionSettings } from "./session-settings";
 
 /** A read-only account value at the end of its label's line. */
 function ProfileValue({
@@ -50,8 +51,9 @@ function Profile() {
     return (
       <Alert variant="destructive">
         <AlertTitle>Could not load your account.</AlertTitle>
-        <AlertAction>
-          <Button variant="outline" size="sm" onClick={() => void me.refetch()}>
+        {/* Centers an xs action on the one-line title. */}
+        <AlertAction className="top-1.5">
+          <Button variant="outline" size="xs" onClick={() => void me.refetch()}>
             Try again
           </Button>
         </AlertAction>
@@ -67,37 +69,6 @@ function Profile() {
   );
 }
 
-/** Ends every session of the account, this one included, so the page goes
- *  to the login screen when it completes. */
-function SignOutEverywhere() {
-  const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-
-  return (
-    <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        Sign out everywhere
-      </Button>
-      <ConfirmDeleteDialog
-        open={open}
-        onOpenChange={setOpen}
-        title="Sign out of every session?"
-        description="Every browser and device signed in to this account is signed out, this one included."
-        confirmLabel="Sign out everywhere"
-        isPending={pending}
-        onConfirm={() => {
-          setPending(true);
-          // A failed revoke still signs this browser out and redirects to the
-          // login page, so the rejection has nothing left to report.
-          logoutAllSessions().catch(() => undefined);
-        }}
-      />
-    </>
-  );
-}
-
-/** The account's identity and its sessions. Editing the name, the email
- *  and the password has no API yet, so those are visible "soon" lines. */
 export function AccountSection() {
   return (
     <>
@@ -114,13 +85,20 @@ export function AccountSection() {
               <SettingField
                 label="Password"
                 description="Change the password you sign in with."
-                action={<SoonChip />}
+                action={
+                  <Link
+                    href={passwordPath}
+                    // `cn` resolves the base `border-transparent` against
+                    // the variant's border, as `Button` itself does.
+                    className={cn(
+                      buttonVariants({ variant: "outline", size: "sm" }),
+                    )}
+                  >
+                    Change password
+                  </Link>
+                }
               />
-              <SettingField
-                label="Sessions"
-                description="Sign out of every browser and device at once."
-                action={<SignOutEverywhere />}
-              />
+              <SessionSettings />
             </div>
           </CardContent>
         </Card>

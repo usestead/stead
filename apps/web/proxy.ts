@@ -1,9 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  passwordDiscoveryPath,
+  passwordPath,
+  passwordProbePath,
+} from "@/lib/services/auth/password-path";
+
 const SESSION_COOKIE_NAME = "stead_session";
 
 export function proxy(req: NextRequest) {
   const { nextUrl } = req;
+
+  if (nextUrl.pathname === passwordDiscoveryPath) {
+    return new NextResponse(null, {
+      status: 302,
+      headers: { Location: new URL(passwordPath, nextUrl).href },
+    });
+  }
+
+  if (nextUrl.pathname === passwordProbePath) {
+    return new NextResponse(null, { status: 404 });
+  }
+
   const hasSessionCookie = req.cookies.has(SESSION_COOKIE_NAME);
   const isAuthRoute = ["/login", "/register"].includes(nextUrl.pathname);
 

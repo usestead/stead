@@ -1,20 +1,26 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  changePassword,
   getCurrentUser,
+  listSessions,
   loginUser,
   logoutUser,
   registerUser,
+  revokeSession,
   revokeSessions,
 } from "../../api/generated/auth/auth";
 import { getApiErrorStatus } from "../../api/errors";
 import {
   createAuthenticatedBrowserFetch,
   createOptionalAuthFetch,
+  currentUserKey,
   handleUnauthorizedResponse,
+  withSessionRotation,
 } from "../../api/fetch";
 import type {
   AuthTokenResponse,
+  ChangePasswordDto,
   PublicUserResponse,
 } from "../../api/generated/models";
 import { InvalidCredentialsError } from "./errors";
@@ -24,7 +30,8 @@ export type { AuthTokenResponse, PublicUserResponse };
 export { isInvalidCredentialsError } from "./errors";
 
 export const authQueryKeys = {
-  me: ["auth", "me"] as const,
+  me: currentUserKey,
+  sessions: ["auth", "sessions"] as const,
 };
 
 function authenticatedFetch(): typeof fetch {
@@ -72,12 +79,41 @@ export async function logout(): Promise<void> {
   }
 }
 
-export async function logoutAllSessions(): Promise<void> {
-  try {
-    await revokeSessions({ scope: "all" }, undefined, authenticatedFetch());
-  } finally {
-    handleUnauthorizedResponse();
-  }
+export function useSessions() {
+  return useQuery({
+    queryKey: authQueryKeys.sessions,
+    queryFn: async ({ signal }) =>
+      (await listSessions({ signal, cache: "no-store" }, authenticatedFetch()))
+        .sessions,
+    retry: false,
+  });
+}
+
+export function useRevokeOtherSessions() {
+  const client = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string | null) =>
+      id === null
+        ? revokeSessions({ scope: "others" }, undefined, authenticatedFetch())
+        : revokeSession(
+            encodeURIComponent(id),
+            undefined,
+            authenticatedFetch(),
+          ),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: authQueryKeys.sessions }),
+  });
+}
+
+export async function updatePassword(input: ChangePasswordDto): Promise<void> {
+  const rotationFetch = createAuthenticatedBrowserFetch(
+    globalThis.fetch,
+    withSessionRotation,
+  );
+  // A 401 must be checked after the rotation lock is released.
+
+  await changePassword(input, undefined, rotationFetch);
 }
 
 export function useMe() {

@@ -13,7 +13,7 @@ import {
 
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { handleUnauthorizedResponse } from "@/lib/api/fetch";
+import { confirmBrowserSession } from "@/lib/api/fetch";
 import { equalJitterDelayMs } from "@/lib/equal-jitter";
 import {
   applyLiveMessage,
@@ -44,19 +44,18 @@ const LiveUpdatesContext = createContext<LiveUpdatesContextValue | null>(null);
  * Reconnects with jittered backoff; on every (re)connect it refetches the
  * lists a missed message could have changed, since messages sent while it was
  * disconnected are lost.
- * When the server ends the session (close code 4401) it stops and sends the
- * user to sign in, as an HTTP 401 does.
+ * A 4401 triggers a fresh session check before reconnecting.
  */
 export function LiveUpdatesProvider({
   children,
-  onSessionEnded = handleUnauthorizedResponse,
+  checkSession = confirmBrowserSession,
 }: {
   children: React.ReactNode;
-  onSessionEnded?: () => void;
+  checkSession?: () => Promise<{ kind: "valid" | "ended" | "unavailable" }>;
 }) {
   const queryClient = useQueryClient();
   const listeners = useRef(new Set<RunMessageListener>());
-  const connected = useLiveSocket(queryClient, listeners, onSessionEnded);
+  const connected = useLiveSocket(queryClient, listeners, checkSession);
 
   const subscribeRunMessages = useCallback((listener: RunMessageListener) => {
     listeners.current.add(listener);
@@ -99,15 +98,23 @@ type LiveSocketHandlers = {
   onOpen: () => void;
   onMessage: (message: LiveMessage | undefined) => void;
   onClose: () => void;
-  onSessionEnded: () => void;
+  checkSession: NonNullable<
+    React.ComponentProps<typeof LiveUpdatesProvider>["checkSession"]
+  >;
 };
 
 /** The socket's reconnect budget: an exponential delay up to this ceiling. */
 const SOCKET_RECONNECT_CEILING_MS = 30_000;
 
+function closeLiveSocket(socket: WebSocket) {
+  socket.onopen = null;
+  socket.onmessage = null;
+  socket.onclose = null;
+  socket.close();
+}
+
 /**
- * Opens the live socket and reopens it with jittered backoff after any close
- * except a session end, which stops the loop. Returns the teardown.
+ * Reconnect with jittered backoff once a session-end signal has been checked.
  */
 function connectLiveSocket(handlers: LiveSocketHandlers): () => void {
   let socket: WebSocket | null = null;
@@ -115,7 +122,23 @@ function connectLiveSocket(handlers: LiveSocketHandlers): () => void {
   let retry: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
 
-  const open = () => {
+  function schedule(next: () => void) {
+    retry = setTimeout(
+      next,
+      equalJitterDelayMs(attempt, SOCKET_RECONNECT_CEILING_MS),
+    );
+    attempt += 1;
+  }
+
+  async function checkSession() {
+    const session = await handlers.checkSession();
+
+    if (stopped || session.kind === "ended") return;
+
+    schedule(session.kind === "valid" ? open : () => void checkSession());
+  }
+
+  function open() {
     socket = new WebSocket(liveUpdatesUrl());
     socket.onopen = () => {
       attempt = 0;
@@ -124,25 +147,18 @@ function connectLiveSocket(handlers: LiveSocketHandlers): () => void {
 
     socket.onmessage = (event: MessageEvent<unknown>) =>
       handlers.onMessage(parseLiveMessage(event.data));
-    socket.onclose = (event: CloseEvent) => {
-      handlers.onClose();
+    socket.onclose = onClose;
+  }
 
-      if (stopped) return;
+  function onClose(event: CloseEvent) {
+    if (stopped) return;
 
-      if (event.code === CLOSE_SESSION_ENDED) {
-        stopped = true;
-        handlers.onSessionEnded();
+    handlers.onClose();
 
-        return;
-      }
+    if (event.code === CLOSE_SESSION_ENDED) return void checkSession();
 
-      retry = setTimeout(
-        open,
-        equalJitterDelayMs(attempt, SOCKET_RECONNECT_CEILING_MS),
-      );
-      attempt += 1;
-    };
-  };
+    schedule(open);
+  }
 
   open();
 
@@ -150,7 +166,8 @@ function connectLiveSocket(handlers: LiveSocketHandlers): () => void {
     stopped = true;
 
     if (retry) clearTimeout(retry);
-    socket?.close();
+
+    if (socket) closeLiveSocket(socket);
   };
 }
 
@@ -158,7 +175,7 @@ function connectLiveSocket(handlers: LiveSocketHandlers): () => void {
 function useLiveSocket(
   queryClient: QueryClient,
   listeners: MutableRefObject<Set<RunMessageListener>>,
-  onSessionEnded: () => void,
+  checkSession: LiveSocketHandlers["checkSession"],
 ): boolean {
   const [connected, setConnected] = useState(false);
 
@@ -172,9 +189,9 @@ function useLiveSocket(
         onMessage: (message) =>
           dispatchLiveMessage(message, queryClient, listeners.current),
         onClose: () => setConnected(false),
-        onSessionEnded,
+        checkSession,
       }),
-    [queryClient, listeners, onSessionEnded],
+    [queryClient, listeners, checkSession],
   );
 
   return connected;

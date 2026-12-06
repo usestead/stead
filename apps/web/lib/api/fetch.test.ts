@@ -5,7 +5,23 @@ import {
   createOptionalAuthFetch,
   createServerFetch,
   registerApiQueryClient,
+  withSessionRotation,
 } from "./fetch";
+
+it("does not send a password change when tabs cannot coordinate", async () => {
+  vi.stubGlobal("navigator", {});
+
+  const rotate = vi.fn<() => Promise<Response>>();
+
+  try {
+    await expect(withSessionRotation(rotate)).rejects.toThrow(
+      "This browser cannot coordinate password changes",
+    );
+    expect(rotate).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function requestFromCall(call: Parameters<typeof fetch>): Request {
   const [input, init] = call;
@@ -119,6 +135,39 @@ describe("Fetch policies", () => {
     // SAFETY: the `toBeInstanceOf(Request)` assertion above just proved
     // `input` is a `Request` at runtime.
     expect(await (input as Request).text()).toBe(body);
+  });
+
+  it("keeps the same user signed in after a delayed mutation 401 without replaying it", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ id: "owner" }));
+
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["auth", "me"], { id: "owner" });
+    const assign = vi.fn();
+    vi.stubGlobal("window", {
+      location: { pathname: "/settings/account", search: "", assign },
+    });
+    registerApiQueryClient(queryClient);
+
+    const response = await createAuthenticatedBrowserFetch(fetchMock)(
+      "/auth/v1/sessions",
+      { method: "DELETE" },
+    );
+
+    expect(response.status).toBe(401);
+    expect(
+      fetchMock.mock.calls
+        .map(requestFromCall)
+        .map(({ method, url }) => [method, new URL(url).pathname]),
+    ).toEqual([
+      ["DELETE", "/auth/v1/sessions"],
+      ["GET", "/auth/v1/me"],
+    ]);
+    expect(requestFromCall(fetchMock.mock.calls[1]!).cache).toBe("no-store");
+    expect(queryClient.getQueryData(["auth", "me"])).toEqual({ id: "owner" });
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("clears the registered query client and redirects on an unexpected browser 401", async () => {

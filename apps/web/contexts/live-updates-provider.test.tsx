@@ -129,7 +129,9 @@ function RunsProbe() {
 
 function renderLive(
   children: React.ReactNode,
-  onSessionEnded: () => void = () => undefined,
+  checkSession: () => Promise<{ kind: "valid" | "ended" }> = async () => ({
+    kind: "ended",
+  }),
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -139,7 +141,7 @@ function renderLive(
 
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <LiveUpdatesProvider onSessionEnded={onSessionEnded}>
+      <LiveUpdatesProvider checkSession={checkSession}>
         {children}
       </LiveUpdatesProvider>
     </QueryClientProvider>,
@@ -293,6 +295,18 @@ describe("LiveUpdatesProvider", () => {
     expect(screen.getByTestId("progress").textContent).toBe("tool:2,completed");
   });
 
+  it("reconnects after a session-end close when the current cookie is valid", async () => {
+    const checkSession = vi.fn(async () => ({ kind: "valid" as const }));
+    renderLive(<ConnectionProbe />, checkSession);
+    latestSocket().serverOpen();
+    latestSocket().serverClose(4401);
+
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2), {
+      timeout: 2000,
+    });
+    expect(checkSession).toHaveBeenCalledOnce();
+  });
+
   it("reconnects after the socket closes and stops on unmount", async () => {
     const { view } = renderLive(<ConnectionProbe />);
     latestSocket().serverOpen();
@@ -310,12 +324,12 @@ describe("LiveUpdatesProvider", () => {
 
 describe("ActiveRunsProvider with live updates", () => {
   it("signs in again instead of reconnecting when the session ended", async () => {
-    const onSessionEnded = vi.fn();
-    renderLive(<ConnectionProbe />, onSessionEnded);
+    const checkSession = vi.fn(async () => ({ kind: "ended" as const }));
+    renderLive(<ConnectionProbe />, checkSession);
     latestSocket().serverOpen();
 
     latestSocket().serverClose(4401);
-    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(checkSession).toHaveBeenCalledTimes(1);
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(FakeWebSocket.instances).toHaveLength(1);
   });

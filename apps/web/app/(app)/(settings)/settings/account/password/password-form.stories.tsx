@@ -1,0 +1,140 @@
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, userEvent, within } from "storybook/test";
+
+import { jsonResponse } from "@/lib/test-support/fetch-responses";
+import ChangePasswordPage from "./page";
+
+const meta = {
+  title: "Settings/Change Password",
+  component: ChangePasswordPage,
+  parameters: { layout: "padded" },
+  beforeEach: () => {
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = async (input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const { pathname } = new URL(request.url);
+
+      if (pathname === "/auth/v1/me") {
+        return jsonResponse({ id: "owner", email: "owner@example.com" });
+      }
+
+      if (pathname === "/auth/v1/password") {
+        return jsonResponse({ message: "Current password is incorrect" }, 400);
+      }
+
+      throw new Error(`unrouted fetch in story: ${pathname}`);
+    };
+
+    return () => {
+      globalThis.fetch = originalFetch;
+    };
+  },
+} satisfies Meta<typeof ChangePasswordPage>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByLabelText("Current password"),
+    ).toHaveAttribute("autocomplete", "current-password");
+    await expect(
+      canvas.getByLabelText("New password", { exact: true }),
+    ).toHaveAttribute("autocomplete", "new-password");
+    await expect(canvas.getByLabelText("Confirm new password")).toHaveAttribute(
+      "autocomplete",
+      "new-password",
+    );
+  },
+};
+
+/**
+ * Shows why the password form is unavailable when the browser lacks Web Locks.
+ * @summary an alert with recovery steps instead of the password form
+ */
+export const NoWebLocks: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    const before = Object.getOwnPropertyDescriptor(navigator, "locks");
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: undefined,
+    });
+
+    return () => {
+      if (before) Object.defineProperty(navigator, "locks", before);
+      else Reflect.deleteProperty(navigator, "locks");
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const alert = within(await canvas.findByRole("alert"));
+
+    await expect(
+      alert.getByText("Password change is unavailable here"),
+    ).toBeVisible();
+    await expect(
+      alert.getByText(/Open Stead over HTTPS or on localhost/),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByLabelText("Current password"),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const IncorrectPassword: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      await canvas.findByLabelText("Current password"),
+      "incorrect-example",
+    );
+    await userEvent.type(
+      canvas.getByLabelText("New password", { exact: true }),
+      "replacement-example",
+    );
+    await userEvent.type(
+      canvas.getByLabelText("Confirm new password"),
+      "replacement-example",
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Change password" }),
+    );
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Current password is incorrect.",
+    );
+  },
+};
+
+export const NewPasswordCheckedOnBlur: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const newPassword = await canvas.findByLabelText("New password", {
+      exact: true,
+    });
+
+    await userEvent.type(newPassword, "short");
+    await expect(newPassword).toHaveAttribute("aria-invalid", "false");
+    await userEvent.tab();
+    await expect(newPassword).toHaveAttribute("aria-invalid", "true");
+    await expect(newPassword).toHaveAccessibleDescription(
+      "New password must be at least 8 characters.",
+    );
+
+    await userEvent.type(newPassword, "-enough");
+    await expect(newPassword).toHaveAttribute("aria-invalid", "false");
+
+    const confirmation = canvas.getByLabelText("Confirm new password");
+
+    await userEvent.type(confirmation, "different-example");
+    await userEvent.tab();
+    await expect(
+      await canvas.findByText("The new passwords do not match."),
+    ).toBeVisible();
+  },
+};

@@ -15,7 +15,6 @@ import {
   fetchMeOptional,
   login,
   logout,
-  logoutAllSessions,
   register,
 } from "./queries";
 import { InvalidCredentialsError, isInvalidCredentialsError } from "./errors";
@@ -123,21 +122,6 @@ describe("auth transport boundaries", () => {
     const request = requestFromCall(fetchMock);
     expect(request.method).toBe("DELETE");
     expect(new URL(request.url).pathname).toBe("/auth/v1/sessions/current");
-    expect(clearSpy).toHaveBeenCalledOnce();
-  });
-
-  it("revokes all sessions through the generated endpoint and always clears cached auth state", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ revoked: 2 }));
-    const queryClient = new QueryClient();
-    registerApiQueryClient(queryClient);
-    const clearSpy = vi.spyOn(queryClient, "clear");
-
-    await expect(logoutAllSessions()).resolves.toBeUndefined();
-
-    const request = requestFromCall(fetchMock);
-    expect(request.method).toBe("DELETE");
-    expect(new URL(request.url).pathname).toBe("/auth/v1/sessions");
-    expect(new URL(request.url).searchParams.get("scope")).toBe("all");
     expect(clearSpy).toHaveBeenCalledOnce();
   });
 
