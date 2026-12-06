@@ -4,6 +4,10 @@ import { expect, userEvent, within } from "storybook/test";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import ChangePasswordPage from "./page";
 
+const REPLACEMENT = "violet-quartz-harbor-2718"; // gitleaks:allow
+
+let passwordReply: () => Response;
+
 const meta = {
   title: "Settings/Change Password",
   component: ChangePasswordPage,
@@ -11,16 +15,23 @@ const meta = {
   beforeEach: () => {
     const originalFetch = globalThis.fetch;
 
+    passwordReply = () =>
+      jsonResponse({ message: "Current password is incorrect" }, 400);
+
     globalThis.fetch = async (input) => {
       const request = input instanceof Request ? input : new Request(input);
       const { pathname } = new URL(request.url);
 
       if (pathname === "/auth/v1/me") {
-        return jsonResponse({ id: "owner", email: "owner@example.com" });
+        return jsonResponse({
+          id: "owner",
+          email: "owner@example.com",
+          name: "Example Owner",
+        });
       }
 
       if (pathname === "/auth/v1/password") {
-        return jsonResponse({ message: "Current password is incorrect" }, 400);
+        return passwordReply();
       }
 
       throw new Error(`unrouted fetch in story: ${pathname}`);
@@ -95,11 +106,11 @@ export const IncorrectPassword: Story = {
     );
     await userEvent.type(
       canvas.getByLabelText("New password", { exact: true }),
-      "replacement-example",
+      REPLACEMENT,
     );
     await userEvent.type(
       canvas.getByLabelText("Confirm new password"),
-      "replacement-example",
+      REPLACEMENT,
     );
     await userEvent.click(
       canvas.getByRole("button", { name: "Change password" }),
@@ -123,10 +134,10 @@ export const NewPasswordCheckedOnBlur: Story = {
     await userEvent.tab();
     await expect(newPassword).toHaveAttribute("aria-invalid", "true");
     await expect(newPassword).toHaveAccessibleDescription(
-      "New password must be at least 8 characters.",
+      "Use at least 15 characters.",
     );
 
-    await userEvent.type(newPassword, "-enough");
+    await userEvent.type(newPassword, "-enough-for-now");
     await expect(newPassword).toHaveAttribute("aria-invalid", "false");
 
     const confirmation = canvas.getByLabelText("Confirm new password");
@@ -136,5 +147,58 @@ export const NewPasswordCheckedOnBlur: Story = {
     await expect(
       await canvas.findByText("The new passwords do not match."),
     ).toBeVisible();
+  },
+};
+
+/**
+ * The API refuses a new password by rule: its sentence shows at the new
+ * password field, the form-level alert stays empty, and an edit clears the
+ * rejection.
+ *
+ * @summary breached new password rejected by the API: shown at the field
+ */
+export const BreachedPasswordRejected: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    passwordReply = () =>
+      jsonResponse(
+        {
+          statusCode: 400,
+          message:
+            "This password is common or appears in known data breaches. Choose another.",
+          code: "password_breached",
+        },
+        400,
+      );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.type(
+      await canvas.findByLabelText("Current password"),
+      "current-example-password",
+    );
+
+    const newPassword = canvas.getByLabelText("New password", { exact: true });
+
+    await userEvent.type(newPassword, REPLACEMENT);
+    await userEvent.type(
+      canvas.getByLabelText("Confirm new password"),
+      REPLACEMENT,
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Change password" }),
+    );
+
+    await expect(
+      await canvas.findByText(
+        "This password is common or appears in known data breaches. Choose another.",
+      ),
+    ).toBeVisible();
+    await expect(newPassword).toHaveAttribute("aria-invalid", "true");
+    await expect(canvas.queryByRole("alert")).toBeNull();
+
+    await userEvent.type(newPassword, "x");
+    await expect(newPassword).toHaveAttribute("aria-invalid", "false");
   },
 };

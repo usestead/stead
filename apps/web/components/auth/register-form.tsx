@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import * as z from "zod";
 
 import { Button } from "@workspace/ui/components/button";
@@ -17,6 +17,12 @@ import {
   FormLabel,
   FormMessage,
 } from "@workspace/ui/components/form";
+import { NewPasswordField } from "@/components/auth/new-password-field";
+import {
+  accountWords,
+  passwordLengthProblem,
+  passwordRejection,
+} from "@/lib/services/auth/password-policy";
 import { authQueryKeys, register } from "@/lib/services/auth/queries";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -24,7 +30,12 @@ const registerSchema = z
   .object({
     name: z.string().min(2, "Name must be at least 2 characters"),
     email: z.email("Invalid email address"),
-    password: z.string().min(8, "Password must be at least 8 characters"),
+    password: z.string().superRefine((password, context) => {
+      const problem = passwordLengthProblem(password);
+
+      if (problem !== null)
+        context.addIssue({ code: "custom", message: problem });
+    }),
     confirmPassword: z.string(),
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -57,10 +68,14 @@ function useRegisterSubmit(
       // (useMe is staleTime:0 + refetchOnMount:'always', so "/" refetches on mount).
       queryClient.setQueryData(authQueryKeys.me, result.user);
       router.push("/");
-    } catch {
-      form.setError("root", {
-        message: "Registration failed",
-      });
+    } catch (error) {
+      const rejection = passwordRejection(error);
+
+      if (rejection === null) {
+        form.setError("root", { message: "Registration failed" });
+      } else {
+        form.setError("password", { message: rejection });
+      }
     } finally {
       setIsLoading(false);
     }
@@ -115,6 +130,8 @@ function EmailField({ control }: { control: RegisterControl }) {
 }
 
 function PasswordField({ control }: { control: RegisterControl }) {
+  const [email, name] = useWatch({ control, name: ["email", "name"] });
+
   return (
     <FormField
       control={control}
@@ -123,7 +140,11 @@ function PasswordField({ control }: { control: RegisterControl }) {
         <FormItem>
           <FormLabel>Password</FormLabel>
           <FormControl>
-            <Input type="password" autoComplete="new-password" {...field} />
+            <NewPasswordField
+              autoComplete="new-password"
+              accountWords={accountWords(email, name)}
+              {...field}
+            />
           </FormControl>
           <FormMessage />
         </FormItem>
