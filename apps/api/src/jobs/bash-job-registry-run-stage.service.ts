@@ -9,6 +9,10 @@ import { RunWaitService } from '../runs/run-wait.service';
 import { TenantDbService, type TenantRunner } from '../db/tenant-db.service';
 import { type JobSettlement } from './chat-jobs.repository';
 import { settleBashJob } from './bash-registry/bash-job-store';
+import {
+  observeMonitorOutput,
+  recordMonitorOutput,
+} from './bash-registry/monitor-output';
 import { lostCause } from './bash-registry/bash-job-registry-shared';
 
 @Injectable()
@@ -23,6 +27,12 @@ export class BashJobRegistryRunStageService {
     @Inject(RunWaitService)
     private readonly runWait: Pick<RunWaitService, 'wakeForChatInTransaction'>,
   ) {}
+
+  observeOutput(row: ChatJob, job: Job): Promise<void> {
+    return this.tenantDb.runAs(row.ownerUserId, (tx) =>
+      observeMonitorOutput(tx, this.noticeRuns, row, job),
+    );
+  }
 
   async settle(
     row: ChatJob,
@@ -48,6 +58,10 @@ export class BashJobRegistryRunStageService {
         backgrounded,
         noticeRuns: this.noticeRuns,
         wake: this.runWait,
+        ...(job.state !== JobState.LOST && {
+          recordFinalOutput: (tx) =>
+            recordMonitorOutput(tx, this.noticeRuns, row, job),
+        }),
       },
     );
   }

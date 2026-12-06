@@ -166,9 +166,11 @@ describe('JobNoticeRunService.startAfterRunCompletion', () => {
       asDouble<ChatDeliveryView>({ job: null }),
       asDouble<ChatDeliveryView>({
         job: { kind: 'bash', seq: 4, state: 'cancelled' },
+        item: { senderRef: 'settled-job' },
       }),
       asDouble<ChatDeliveryView>({
         job: { kind: 'bash', seq: 5, state: 'lost' },
+        item: { senderRef: 'settled-job' },
       }),
     ]);
 

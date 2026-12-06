@@ -29,6 +29,7 @@ type JobArtifact = {
 };
 
 export type JobSettlementContext = {
+  readonly recordFinalOutput?: (tx: Db) => Promise<void>;
   readonly maxBytes: number;
   readonly hostFiles: boolean;
   readonly backgrounded?: boolean;
@@ -68,11 +69,12 @@ async function settleInTransaction(
   completion: JobCompletion,
   context: JobSettlementContext,
 ): Promise<JobArtifact | undefined> {
-  if (
-    (await new ChatsRepository(tx).lock(job.chatId, job.ownerUserId)) ===
-    undefined
-  )
-    return undefined;
+  const chat = await new ChatsRepository(tx).lock(job.chatId, job.ownerUserId);
+
+  if (chat === undefined) return undefined;
+
+  if (context.backgrounded !== false && chat.archivedAt === null)
+    await context.recordFinalOutput?.(tx);
 
   const settled = await new ChatJobsRepository(tx).settle(
     job.chatId,
@@ -95,18 +97,28 @@ async function settleInTransaction(
           context.maxBytes,
         );
 
-  if (context.backgrounded !== false) {
-    await recordJobSettlementNotice(tx, settled);
-    await context.noticeRuns.startOnSettlement(tx, settled);
-    await context.wake.wakeForChatInTransaction(tx, {
-      chatId: settled.chatId,
-      userId: settled.ownerUserId,
-      jobId: settled.id,
-      kind: 'settlement',
-    });
-  }
+  if (context.backgrounded !== false)
+    await notifySettlement(tx, settled, context);
 
   return artifact;
+}
+
+async function notifySettlement(
+  tx: Db,
+  settled: ChatJob,
+  context: JobSettlementContext,
+): Promise<void> {
+  if (settled.settings.monitor === undefined) {
+    await recordJobSettlementNotice(tx, settled);
+    await context.noticeRuns.startOnSettlement(tx, settled);
+  }
+
+  await context.wake.wakeForChatInTransaction(tx, {
+    chatId: settled.chatId,
+    userId: settled.ownerUserId,
+    jobId: settled.id,
+    kind: 'settlement',
+  });
 }
 
 async function writeJobArtifact(

@@ -419,6 +419,7 @@ export class BashJobRegistry implements OnModuleInit {
       callOptions,
       daemonJob,
       foregroundJobs: this.foregroundJobs,
+      observeOutput: (row, job) => this.runStage.observeOutput(row, job),
       promote: (row) => this.promoteBackground(row),
       readResult: (watchClient, watchOptions, row, job) =>
         readBashJobResult({

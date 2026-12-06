@@ -109,7 +109,12 @@ export async function buildWaitResult(
     jobs: entries,
   };
 
-  if (rows.some(({ state }) => state === 'running'))
+  if (
+    rows.some(
+      ({ state, settings }) =>
+        state === 'running' && settings.monitor === undefined,
+    )
+  )
     result.promise = RUNNING_PROMISE;
 
   return result;

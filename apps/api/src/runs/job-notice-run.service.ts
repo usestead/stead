@@ -63,7 +63,13 @@ export class JobNoticeRunService {
       owner.ownerUserId,
     );
 
-    if (!pending.some(({ job }) => job !== null && startsNoticeRun(job))) {
+    if (
+      !pending.some(
+        ({ item, job }) =>
+          job !== null &&
+          (startsNoticeRun(job) || item.senderRef?.includes(':output:')),
+      )
+    ) {
       return;
     }
 
@@ -76,7 +82,13 @@ export class JobNoticeRunService {
     });
   }
 
-  async startOnSettlement(tx: Db, job: ChatJob): Promise<void> {
+  async startOnSettlement(
+    tx: Db,
+    job: ChatJob,
+    kind: 'settlement' | 'output' = 'settlement',
+  ): Promise<void> {
+    if (kind === 'output') return this.startNotice(tx, job);
+
     const waitingRunWoken = await this.runWait.wakeForChatInTransaction(tx, {
       chatId: job.chatId,
       userId: job.ownerUserId,
@@ -86,6 +98,10 @@ export class JobNoticeRunService {
 
     if (waitingRunWoken || !startsNoticeRun(job)) return;
 
+    await this.startNotice(tx, job);
+  }
+
+  private async startNotice(tx: Db, job: ChatJob): Promise<void> {
     const chats = new ChatsRepository(tx);
     const chat = await chats.lock(job.chatId, job.ownerUserId);
 

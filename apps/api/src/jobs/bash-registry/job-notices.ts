@@ -11,6 +11,10 @@ export async function recordJobSettlementNotice(
 ): Promise<void> {
   await new ChatDeliveriesRepository(tx).insertJobNotice(job);
 
+  await signalJobNotice(tx, job);
+}
+
+export async function signalJobNotice(tx: Db, job: ChatJob): Promise<void> {
   const run = await new RunsRepository(tx).findActiveByChatId(
     job.chatId,
     job.ownerUserId,

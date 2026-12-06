@@ -78,6 +78,7 @@ for (const id of TOOL_PROMPT_IDS) {
 // build is plain `tsc` output with no bundler, so a side-effect import stands.
 import '../chats/context-item-producers';
 import '../chats/project-item';
+import '../chats/job-context-item';
 
 // Same proof for the compaction instructions: importing the module renders both
 // packaged instructions at initialization from `compaction/prompts/*.md`.

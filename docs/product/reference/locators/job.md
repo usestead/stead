@@ -88,7 +88,7 @@ artifact. If settled output could not be stored, the read says
 
 ### Pending notices
 
-Each winning job settlement creates one pending `notice` item for that job. The
+Each unmonitored job creates one pending `notice` item at settlement. The
 settlement transaction inserts it, including when a touch finds the daemon lost
 the job. A repeated settlement creates no second item. A live Run receives
 notices

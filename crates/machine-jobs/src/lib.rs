@@ -781,9 +781,22 @@ async fn copy_output<R: AsyncRead + Unpin>(
     };
     let mut count = 0u64;
     let mut buffer = [0u8; 16 * 1024];
+    let output_period = Duration::from_millis(250);
+    let publish_at = time::sleep(output_period);
+    tokio::pin!(publish_at);
+    let mut dirty = false;
     loop {
         let read = tokio::select! {
+            biased;
             _ = stop.changed() => break,
+            () = &mut publish_at, if dirty => {
+                if file.flush().await.is_err() {
+                    break;
+                }
+                publish_output(&state, &id).await;
+                dirty = false;
+                continue;
+            }
             result = source.read(&mut buffer) => match result {
                 Ok(read) => read,
                 Err(_) => break,
@@ -798,6 +811,12 @@ async fn copy_output<R: AsyncRead + Unpin>(
                 break;
             }
             count = count.saturating_add(keep as u64);
+            if !dirty {
+                publish_at
+                    .as_mut()
+                    .reset(time::Instant::now() + output_period);
+                dirty = true;
+            }
         }
         if read > keep {
             let mut state = state.lock().await;
@@ -819,8 +838,18 @@ async fn copy_output<R: AsyncRead + Unpin>(
             }
         }
     }
-    let _ = file.flush().await;
+    if file.flush().await.is_ok() && dirty {
+        publish_output(&state, &id).await;
+    }
 }
+
+async fn publish_output(state: &Mutex<State>, id: &str) {
+    let state = state.lock().await;
+    if let Some(entry) = state.entries.get(id) {
+        let _ = state.changes.send(job_record(entry));
+    }
+}
+
 async fn settle(state: Arc<Mutex<State>>, id: &str, outcome: Settlement) {
     time::sleep(Duration::from_millis(15)).await;
     let mut state = state.lock().await;

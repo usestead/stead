@@ -1,4 +1,4 @@
-Wait for one or more background jobs to settle.
+Wait for one or more background jobs to settle when the next action needs the exit result.{{#if tools.monitor}} To react to new stdout or stderr while a job runs, use `monitor` instead.{{/if}}
 
 <instruction>
 - Supply 1 to 16 `job://<executor>-<n>` record locators. Do not include an output name.

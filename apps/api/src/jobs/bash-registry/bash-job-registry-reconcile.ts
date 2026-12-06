@@ -18,7 +18,7 @@ type JobsClient = Client<typeof JobService>;
 
 type JobsCallOptions = (options?: MachineRequestOptions) => CallOptions;
 
-export async function observeDaemonJob(deps: {
+type ObserveDependencies = {
   tenantDb: TenantRunner;
   instanceId: string;
   client: JobsClient;
@@ -43,7 +43,12 @@ export async function observeDaemonJob(deps: {
     row: ChatJob,
   ) => Promise<void>;
   promote: (row: ChatJob) => Promise<void>;
-}): Promise<void> {
+  observeOutput: (row: ChatJob, job: Job) => Promise<void>;
+};
+
+export async function observeDaemonJob(
+  deps: ObserveDependencies,
+): Promise<void> {
   const { tenantDb, instanceId, client, callOptions, daemonJob } = deps;
 
   const observed = await resolveObservedJob(tenantDb, daemonJob, instanceId);
@@ -53,7 +58,12 @@ export async function observeDaemonJob(deps: {
 
   if (await cancelIfRequested(observed.row, job, client, callOptions)) return;
 
-  if (job.state === JobState.RUNNING) return;
+  if (job.state === JobState.RUNNING) {
+    if (observed.row.settings.monitor !== undefined)
+      await deps.observeOutput(observed.row, job);
+
+    return;
+  }
 
   const row = await settleableForeground(deps, observed.row);
 

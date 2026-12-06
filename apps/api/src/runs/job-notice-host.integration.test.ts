@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 
-import { type Db } from '../db/tenant-db.service';
+import { bindOwnerRunner, type Db } from '../db/tenant-db.service';
+import { BashJobRegistryRunStageService } from '../jobs/bash-job-registry-run-stage.service';
+import { formatJobLocator } from '../jobs/job-locator';
+import { monitorTool } from '../tools/monitor';
+import { createJobNoticeContext } from './job-notices/job-notice-context';
+import { create } from '@bufbuild/protobuf';
+import { JobSchema, JobState } from '@workspace/machine-protocol';
 
 import { ArtifactsRepository } from '../tools/artifacts';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
@@ -154,6 +160,114 @@ describe('settled job host Runs', () => {
       };
     });
   }
+
+  it('wakes on stdout and stderr but not on exit without new output', async () => {
+    const prior = await completedChat();
+
+    const job = await runningJob(prior.chatId, prior.runId, {
+      selector: `job-model-${randomUUID()}`,
+      permissionMode: 'bypass',
+    });
+
+    const locator = formatJobLocator(job.kind, job.seq);
+
+    const arm = (userId: string, chatId: string) =>
+      monitorTool.execute(
+        {
+          chatId,
+          userId,
+          ownerDb: bindOwnerRunner(harness.tenantDb, userId),
+          configuredCredentials: [],
+        },
+        { job: locator },
+      );
+
+    const unrelated = await completedChat();
+    await expect(arm(owner, unrelated.chatId)).resolves.toMatchObject({
+      type: 'not_found',
+    });
+    await expect(arm(foreignOwner, prior.chatId)).resolves.toMatchObject({
+      type: 'not_found',
+    });
+    await expect(arm(owner, prior.chatId)).resolves.toMatchObject({
+      monitoring: true,
+    });
+
+    const stage = harness.moduleRef.get(BashJobRegistryRunStageService);
+
+    const publish = (stdout: bigint, stderr: bigint) =>
+      stage.observeOutput(
+        job,
+        create(JobSchema, {
+          state: JobState.RUNNING,
+          stdout: { bytes: stdout },
+          stderr: { bytes: stderr },
+        }),
+      );
+
+    await publish(0n, 0n);
+    expect((await findHostRows(prior.chatId)).hostRuns).toHaveLength(0);
+    await publish(5n, 0n);
+    await publish(5n, 0n);
+    await publish(5n, 6n);
+    const { hostMessages, hostRuns } = await findHostRows(prior.chatId);
+    expect(hostRuns).toHaveLength(1);
+    expect(hostMessages).toHaveLength(1);
+    const [run] = hostRuns;
+    const [message] = hostMessages;
+
+    if (!run || !message) throw new Error('Missing host trigger');
+    expect(run.permissionMode).toBe('default');
+
+    const context = await db((tx) =>
+      createJobNoticeContext({
+        tx,
+        chatId: prior.chatId,
+        ownerUserId: owner,
+        runId: run.id,
+        messageId: message.id,
+      }),
+    );
+
+    expect(context.map(({ data }) => data.text)).toEqual([
+      expect.stringContaining(
+        `stdout: 5 new bytes. Read \`${locator}/stdout\``,
+      ),
+      expect.stringContaining(
+        `stderr: 6 new bytes. Read \`${locator}/stderr\``,
+      ),
+    ]);
+    expect(
+      await db((tx) =>
+        new ChatJobsRepository(tx).findById(prior.chatId, owner, job.id),
+      ),
+    ).toMatchObject({ state: 'running' });
+
+    await db((tx) =>
+      new RunsRepository(tx).markFinished(run.id, owner, 'completed'),
+    );
+    await stage.settle(
+      job,
+      create(JobSchema, {
+        state: JobState.SUCCEEDED,
+        exitCode: 0,
+        stdout: { bytes: 5n },
+        stderr: { bytes: 6n },
+      }),
+      null,
+      true,
+    );
+    expect((await findHostRows(prior.chatId)).hostRuns).toHaveLength(1);
+    expect(
+      await db((tx) =>
+        new ChatDeliveriesRepository(tx).listPending(prior.chatId, owner),
+      ),
+    ).not.toContainEqual(expect.objectContaining({ senderRef: job.id }));
+    await expect(arm(owner, prior.chatId)).resolves.toMatchObject({
+      monitoring: false,
+      state: 'succeeded',
+    });
+  });
 
   it.each([
     { state: 'succeeded', result: { exitCode: 0 } },
