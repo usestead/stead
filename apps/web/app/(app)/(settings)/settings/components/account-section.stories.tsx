@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, screen, userEvent, within } from "storybook/test";
 
-import type { SessionResponse } from "@/lib/api/generated/models";
+import type {
+  DeviceSummaryResponse,
+  SessionResponse,
+} from "@/lib/api/generated/models";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import AccountSettingsPage from "../account/page";
 
@@ -15,6 +18,22 @@ const MAC_SAFARI =
 /** Local time with its offset, or UTC: the runner's time zone decides. */
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/;
 
+const CHROME_ON_LINUX: DeviceSummaryResponse = {
+  browser: "Chrome",
+  browserVersion: "142",
+  os: "Linux",
+  osVersion: null,
+  deviceType: "desktop",
+};
+
+const SAFARI_ON_MAC: DeviceSummaryResponse = {
+  browser: "Safari",
+  browserVersion: "18",
+  os: "macOS",
+  osVersion: "10.15.7",
+  deviceType: "desktop",
+};
+
 const currentSession: SessionResponse = {
   id: "local-session",
   current: true,
@@ -26,8 +45,8 @@ const currentSession: SessionResponse = {
   activityAt: "2026-10-11T12:00:00Z",
   activityIp: "2001:db8:85a3::8a2e:370:7334",
   activityUserAgent: LINUX_CHROME,
-  device: null,
-  activityDevice: null,
+  device: CHROME_ON_LINUX,
+  activityDevice: CHROME_ON_LINUX,
   passwordCheck: null,
 };
 
@@ -37,6 +56,7 @@ const otherSession: SessionResponse = {
   current: false,
   ip: "198.51.100.10",
   userAgent: MAC_SAFARI,
+  device: SAFARI_ON_MAC,
   activityAt: null,
   activityIp: null,
   activityUserAgent: null,
@@ -124,11 +144,15 @@ export const Default: Story = {
     const canvas = within(canvasElement);
     const list = await canvas.findByRole("list", { name: "Active sessions" });
     await expect(within(list).getByText("This session")).toBeVisible();
+    await expect(within(list).getByText("Chrome 142 on Linux")).toBeVisible();
+    await expect(within(list).getByText("Safari 18 on macOS")).toBeVisible();
     await expect(within(list).getByText("192.0.2.10")).toBeVisible();
     await expect(
       within(list).getByText("2001:db8:85a3::8a2e:370:7334"),
     ).toBeVisible();
-    await expect(within(list).getAllByText("Not recorded")).toHaveLength(3);
+    // Only the other session lacks activity; raw User-Agents stay folded.
+    await expect(within(list).getAllByText("Not recorded")).toHaveLength(1);
+    await expect(within(list).queryByText(LINUX_CHROME)).toBeNull();
     await expect(
       Array.from(list.querySelectorAll("time"), (time) => time.textContent),
     ).toEqual(Array.from({ length: 3 }, () => expect.stringMatching(ISO_8601)));
@@ -150,6 +174,94 @@ export const Empty: Story = {
     await expect(
       canvas.getByRole("button", { name: "Sign out other sessions" }),
     ).toBeDisabled();
+  },
+};
+
+/**
+ * The raw User-Agent values stay folded under the device headline. Opening
+ * a session's details shows both, and "Not recorded" for the activity that
+ * session never had.
+ *
+ * @summary session details: raw User-Agent values on demand
+ */
+export const DetailsShowRawUserAgents: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const trigger = await canvas.findByRole("button", {
+      name: "Details of Safari 18 on macOS",
+    });
+
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(await canvas.findByText(MAC_SAFARI)).toBeVisible();
+    await expect(canvas.getByText("Last active with")).toBeVisible();
+  },
+};
+
+/**
+ * A session whose last activity came from another browser than its sign-in
+ * names the newest device in the headline, and its details show both
+ * summaries beside their raw values.
+ *
+ * @summary different device at sign-in: both summaries in the details
+ */
+export const DifferentDeviceAtSignIn: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    sessions = [
+      {
+        ...currentSession,
+        userAgent: MAC_SAFARI,
+        device: SAFARI_ON_MAC,
+      },
+    ];
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(await canvas.findByText("Chrome 142 on Linux")).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Details of Chrome 142 on Linux" }),
+    );
+    await expect(
+      await canvas.findByText("Signed in with: Safari 18 on macOS"),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("Last active with: Chrome 142 on Linux"),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * A User-Agent that names no browser or system has a null summary: the
+ * headline reads "Unknown device" and the raw value stays in the details.
+ *
+ * @summary unidentified User-Agent: "Unknown device"
+ */
+export const UnknownDevice: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    sessions = [
+      {
+        ...currentSession,
+        userAgent: "curl/8.5.0",
+        activityUserAgent: "curl/8.5.0",
+        device: null,
+        activityDevice: null,
+      },
+    ];
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(await canvas.findByText("Unknown device")).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Details of Unknown device" }),
+    );
+    await expect(await canvas.findAllByText("curl/8.5.0")).toHaveLength(2);
   },
 };
 
@@ -199,7 +311,7 @@ export const ProfileUnavailable: Story = {
 
 async function confirmSingle(canvasElement: HTMLElement) {
   const button = await within(canvasElement).findByRole("button", {
-    name: "Sign out session 2",
+    name: "Sign out session on Safari 18 on macOS",
   });
 
   await userEvent.click(button);
@@ -236,7 +348,7 @@ export const RevocationFailed: Story = {
         "Could not sign out the selected sessions. Try again.",
       ),
     ).toBeVisible();
-    await expect(canvas.getByText(MAC_SAFARI)).toBeVisible();
+    await expect(canvas.getByText("Safari 18 on macOS")).toBeVisible();
     await expect(canvas.getByText("This session")).toBeVisible();
   },
 };
