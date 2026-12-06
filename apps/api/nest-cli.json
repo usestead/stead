@@ -9,6 +9,7 @@
     "deleteOutDir": true,
     "assets": [
       "instance-config/stead.config.schema.json",
+      "auth/passwords/*.bloom",
       "prompts/**/*.md",
       "**/prompts/**/*.md"
     ],

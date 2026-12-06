@@ -110,19 +110,19 @@ Alternatives:
 ### D3: Filter build script
 
 `scripts/build-breached-password-filter.mjs`, matching the other root
-scripts, reads a local download
-produced by the official `haveibeenpwned-downloader` (one `HASH:COUNT`
-line per entry), keeps the top 1M entries by count with a bounded
-min-heap, breaks count ties by ascending hash, and writes the filter and
-its digest. The corpus snapshot date goes into the header and the operator
-documentation. It runs manually on a
-maintainer machine. CI never runs it, because the corpus is about 40 GB.
-Given the recorded snapshot, the output is byte-for-byte reproducible, so
-the binary counts as generated churn. A reviewer cannot regenerate it
-without the 40 GB corpus. The PR therefore reports the header fields and
-the digest. The Pwned Passwords corpus is published
-under CC BY 4.0. The layer verifies that license on the HIBP site when it
-builds the file and records the attribution in the operator documentation.
+scripts, fetches every range of the Pwned Passwords range API (the source
+the official `haveibeenpwned-downloader` uses, one `SUFFIX:COUNT` line per
+entry), keeps the top 1M entries by count with a bounded min-heap, breaks
+count ties by ascending hash, and writes the filter and its digest. The
+fetch date is the corpus snapshot date. It goes into the header and the
+operator documentation. A maintainer runs the script by hand, and neither
+the API at runtime nor CI ever runs it. Given the recorded snapshot, the
+output is byte-for-byte reproducible, so the binary counts as generated
+churn. A reviewer cannot cheaply regenerate it, because the build makes
+about 1M requests. The PR therefore reports the header fields and the
+digest. The Pwned Passwords corpus is published under CC BY 4.0. The layer
+verifies that license on the HIBP site when it builds the file and records
+the attribution in the operator documentation.
 
 ### D4: Sign-in warning on the session row
 
