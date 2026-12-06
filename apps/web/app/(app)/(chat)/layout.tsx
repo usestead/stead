@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 
 import { SidebarInset } from "@/app/shell/app-sidebar";
+import { WeakPasswordBanner } from "@/app/shell/weak-password-banner";
 import { ChatProvider } from "@/contexts/chat-context";
 
 import { ChatListSidebar } from "./components/chat-list-sidebar";
@@ -45,6 +46,7 @@ export default async function ChatLayout({
       <SessionDetailsProvider defaultOpen={detailsOpen}>
         <SidebarInset className="flex h-full flex-col overflow-hidden">
           <ChatHeader className="sticky top-0" />
+          <WeakPasswordBanner />
 
           {children}
         </SidebarInset>
