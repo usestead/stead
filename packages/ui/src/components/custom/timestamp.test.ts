@@ -72,6 +72,12 @@ describe("naturalLabel", () => {
     expect(label(Date.UTC(2025, 9, 11, 14, 0))).toBe("11 Oct 2025");
   });
 
+  it("drops the leading zero of the hour on a 12-hour clock", () => {
+    expect(
+      naturalLabel(Date.UTC(2026, 9, 11, 9, 12), now, "UTC", "en-US"),
+    ).toBe("Today, 9:12 AM");
+  });
+
   it("decides the day in the given zone, not UTC", () => {
     // 23:30 UTC on the 10th is already the 11th in Madrid (UTC+2).
     expect(

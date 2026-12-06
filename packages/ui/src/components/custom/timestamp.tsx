@@ -132,6 +132,25 @@ function format(
   );
 }
 
+/** A clock time in `zone`: "09:12" on a 24-hour clock, "9:12 AM" on a 12-hour
+ *  one, with `seconds` when asked. */
+function clock(at: number, zone: string, seconds: boolean, locale?: Locale) {
+  const twelve = new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+  }).resolvedOptions().hour12;
+
+  return format(
+    at,
+    zone,
+    {
+      hour: twelve ? "numeric" : "2-digit",
+      minute: "2-digit",
+      second: seconds ? "2-digit" : undefined,
+    },
+    locale,
+  );
+}
+
 /** The viewer-local reading: "just now", "12 min ago", "Today, 14:02",
  *  "Yesterday, 09:12", "Oct 11, 14:00", or "Oct 11, 2025". */
 export function naturalLabel(
@@ -149,7 +168,7 @@ export function naturalLabel(
 
   const today = dayOf(now, zone);
   const day = dayOf(at, zone);
-  const time = format(at, zone, { hour: "2-digit", minute: "2-digit" }, locale);
+  const time = clock(at, zone, false, locale);
 
   const named = [
     [shiftDay(today, -1), "Yesterday"],
@@ -242,12 +261,12 @@ function ZoneRow({ at, zone, local }: { at: number } & ResolvedZone) {
         {offsetOf(at, zone)}
       </Badge>
       <span className="sr-only">{zone}</span>
-      <span>
+      <span className="whitespace-nowrap">
         {format(at, zone, { dateStyle: "long" })}
         {local ? <span className="text-muted-foreground"> · Local</span> : null}
       </span>
       <span className="text-right font-mono tabular-nums">
-        {format(at, zone, { timeStyle: "medium" })}
+        {clock(at, zone, true)}
       </span>
     </li>
   );
@@ -354,7 +373,7 @@ export function Timestamp({
           {triggerLabel(how, ms, resolved[0]!.zone, { now, local })}
         </time>
       </PopoverTrigger>
-      <PopoverContent sideOffset={8} className="w-80 gap-3 p-3">
+      <PopoverContent sideOffset={8} className="w-88 gap-3 p-3">
         <TimestampPanel at={ms} zones={resolved} />
       </PopoverContent>
     </Popover>
