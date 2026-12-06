@@ -4,6 +4,9 @@ import { expect, userEvent, within } from "storybook/test";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import ChangePasswordPage from "./page";
 
+const REFUSAL =
+  "This password is common or appears in known data breaches. Choose another.";
+
 const REPLACEMENT = "violet-quartz-harbor-2718"; // gitleaks:allow
 
 let passwordReply: () => Response;
@@ -166,8 +169,7 @@ export const BreachedPasswordRejected: Story = {
       jsonResponse(
         {
           statusCode: 400,
-          message:
-            "This password is common or appears in known data breaches. Choose another.",
+          message: REFUSAL,
           code: "password_breached",
         },
         400,
@@ -182,6 +184,7 @@ export const BreachedPasswordRejected: Story = {
     );
 
     const newPassword = canvas.getByLabelText("New password", { exact: true });
+    const refusal = () => canvas.getByText(REFUSAL);
 
     await userEvent.type(newPassword, REPLACEMENT);
     await userEvent.type(
@@ -192,13 +195,9 @@ export const BreachedPasswordRejected: Story = {
       canvas.getByRole("button", { name: "Change password" }),
     );
 
-    await expect(
-      await canvas.findByText(
-        "This password is common or appears in known data breaches. Choose another.",
-      ),
-    ).toBeVisible();
+    await expect(await canvas.findByText(REFUSAL)).toBeVisible();
     await expect(newPassword).toHaveAttribute("aria-invalid", "true");
-    // The field's own error is the only alert: no form-level failure.
+    // The refusal belongs to the field: no form-level alert carries it.
     await expect(canvas.getAllByRole("alert")).toHaveLength(1);
     await expect(newPassword).toHaveAccessibleDescription(
       expect.stringMatching(
@@ -212,7 +211,7 @@ export const BreachedPasswordRejected: Story = {
     );
 
     await expect(
-      canvas.getByRole("alert").compareDocumentPosition(preview) &
+      refusal().compareDocumentPosition(preview) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
@@ -221,15 +220,15 @@ export const BreachedPasswordRejected: Story = {
       canvas.getAllByRole("button", { name: "Show password" })[1]!,
     );
     await expect(newPassword).toHaveAttribute("type", "text");
-    await expect(canvas.getByRole("alert")).toBeVisible();
+    await expect(refusal()).toBeVisible();
 
     // Any edit of the value ends it: typed, then pasted over.
     await userEvent.type(newPassword, "x");
     await expect(newPassword).toHaveAttribute("aria-invalid", "false");
-    await expect(canvas.queryByRole("alert")).toBeNull();
+    await expect(canvas.queryByText(REFUSAL)).toBeNull();
 
     await userEvent.clear(newPassword);
     await userEvent.paste("another-long-passphrase-9");
-    await expect(canvas.queryByRole("alert")).toBeNull();
+    await expect(canvas.queryByText(REFUSAL)).toBeNull();
   },
 };
