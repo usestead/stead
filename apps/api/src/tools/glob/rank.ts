@@ -3,7 +3,10 @@ import {
   containsProtectedValueJson,
   redactProtectedString,
 } from '@workspace/runtime-safety';
-import type { DecisionJudge } from '../../decisions/decisions.service';
+import type {
+  DecisionJudge,
+  PresentationProtector,
+} from '../../decisions/decisions.service';
 import { parseMachineLocator } from '../../locators/machine-locator';
 import { rankCards } from '../../ranking/rank-cards';
 import {
@@ -15,6 +18,11 @@ import type { GlobEntry } from './walk';
 
 type RankRequest = { readonly pattern: string; readonly objective?: string };
 
+export type GlobRankLane = {
+  readonly judge: DecisionJudge;
+  readonly protector: PresentationProtector;
+};
+
 type GlobRank = {
   readonly entries: ReadonlyArray<GlobEntry>;
   readonly rankingUnavailable?: true;
@@ -23,13 +31,14 @@ type GlobRank = {
 // Load stored rank credentials before collecting names for presentation or storage.
 export async function prepareGlobRank(
   context: ToolContext,
-): Promise<DecisionJudge | undefined> {
-  if (context.globRerank === undefined) return undefined;
+): Promise<GlobRankLane | undefined> {
+  const model = context.globRerank?.model;
+  const judge = context.decisions;
+
+  if (model === undefined || judge === undefined) return undefined;
 
   try {
-    await context.decisions?.ready?.();
-
-    return context.decisions;
+    return { judge, protector: await judge.presentationProtector(model) };
   } catch {
     context.abortSignal?.throwIfAborted();
 
@@ -41,7 +50,7 @@ export async function rankGlob(
   context: ToolContext,
   request: RankRequest,
   entries: ReadonlyArray<GlobEntry>,
-  judge: DecisionJudge | undefined,
+  lane: GlobRankLane | undefined,
 ): Promise<GlobRank> {
   const model = context.globRerank?.model;
 
@@ -49,21 +58,19 @@ export async function rankGlob(
 
   const unavailable = { entries, rankingUnavailable: true } as const;
 
-  if (judge === undefined) return unavailable;
+  if (lane === undefined) return unavailable;
 
   try {
     context.abortSignal?.throwIfAborted();
 
-    const payload = protectedRequest(context, request, entries, {
-      judge,
-      model,
-    });
+    const payload = protectedRequest(context, request, entries, lane.protector);
 
     if (payload === undefined) return unavailable;
 
     const ranked = await rankCards({
       ...payload,
-      judge,
+      judge: lane.judge,
+      protector: lane.protector,
       model,
       runId: context.runId ?? '',
       chatId: context.chatId,
@@ -87,13 +94,10 @@ function protectedRequest(
   context: ToolContext,
   request: RankRequest,
   entries: ReadonlyArray<GlobEntry>,
-  rank: { readonly judge: DecisionJudge; readonly model: string },
+  protector: PresentationProtector,
 ) {
   const protect = (text: string) =>
-    rank.judge.protectText(
-      rank.model,
-      redactProtectedString(text, context.configuredCredentials),
-    );
+    protector(redactProtectedString(text, context.configuredCredentials));
 
   const query = protect(request.pattern);
 

@@ -14,7 +14,7 @@ import {
   scopesSchema,
   validGlobPattern,
 } from './scopes';
-import { prepareGlobRank, rankGlob } from './rank';
+import { prepareGlobRank, rankGlob, type GlobRankLane } from './rank';
 import { entryLine, globWalk, type GlobWalk } from './walk';
 import type { Tool, ToolContext, ToolResult } from '../types';
 
@@ -59,13 +59,13 @@ export const globTool: Tool<GlobInput> = {
 
     if ('status' in scopes) return scopes;
 
-    const judge = await prepareGlobRank(context);
+    const lane = await prepareGlobRank(context);
 
     return finishGlob(
       context,
       await globWalk(context, scopes, input.pattern),
       input,
-      judge,
+      lane,
     );
   },
   renderText: (result) => {
@@ -121,7 +121,7 @@ async function finishGlob(
   context: ToolContext,
   walk: GlobWalk,
   request: GlobInput,
-  judge: ToolContext['decisions'],
+  lane: GlobRankLane | undefined,
 ): Promise<ToolResult> {
   const limit = request.limit ?? 20;
   const lines = walk.entries.map(entryLine);
@@ -138,7 +138,7 @@ async function finishGlob(
     context,
     request,
     walk.entries,
-    judge,
+    lane,
   );
 
   return spillGlob(

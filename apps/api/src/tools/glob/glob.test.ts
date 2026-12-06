@@ -91,7 +91,7 @@ function judgeFixture() {
 
   const decisions = {
     judgeCandidates,
-    protectText: (_model: string, text: string) => text,
+    presentationProtector: () => Promise.resolve((text: string) => text),
   };
 
   return { judgeCandidates, decisions };
@@ -663,13 +663,13 @@ describe('glob', () => {
     async (configured) => {
       const { decisions, judgeCandidates } = judgeFixture();
 
-      const ready = vi
-        .fn<NonNullable<DecisionJudge['ready']>>()
+      const presentationProtector = vi
+        .fn<DecisionJudge['presentationProtector']>()
         .mockRejectedValue(new Error('rank initialization failed'));
 
       const ctx = {
         ...fixture(),
-        decisions: { ...decisions, ready },
+        decisions: { ...decisions, presentationProtector },
         globRerank: configured ? { model: 'test-model' } : undefined,
       };
 
@@ -679,7 +679,7 @@ describe('glob', () => {
 
       const result = await globTool.execute(ctx, { pattern: '**', limit: 1 });
 
-      expect(ready).toHaveBeenCalledTimes(configured ? 1 : 0);
+      expect(presentationProtector).toHaveBeenCalledTimes(configured ? 1 : 0);
       expect(judgeCandidates).not.toHaveBeenCalled();
       expect(result).toMatchObject({
         complete: true,
