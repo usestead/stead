@@ -33,15 +33,15 @@ Parent: `password-policy-and-session-devices/web`. Owns canonical spec sync, tas
 - [x] 4.1 Run `$openspec-sync-specs`. Check the new `password-policy` capability and the `account-session-security` delta. Validate the spec set and the change set in strict mode.
 - [x] 4.2 Verify all planning artifacts and pre-archive tasks. Check the published approval, current-head CI and bot results of the lower layers, and absence of actionable unresolved threads. Record the evidence once here.
 
-Readiness evidence, recorded 2026-12-06: all four artifacts are done, and every task above is ticked. `openspec validate --specs --strict` and `--all --strict` pass. Leo approved the proposal in the delivery session. #2227 has no GitHub Approval or approval comment. Current-head CI and threads:
+Readiness evidence, recorded 2026-12-06: all four artifacts are done, and every task above is ticked. `pnpm exec openspec validate --specs --strict` and `--all --strict` pass. Leo approved the proposal in the delivery session. #2227 carries no GitHub Approval or approval comment yet, so the published approval is still owed before merge. Current-head CI and threads:
 
 - #2227 at `a72d24c7`: 24 passed, 8 skipped.
-- #2229 at `de6e14a4`: 47 passed, 1 skipped. `Tests / machine-protocol` hit its known `ERR_INTERNAL_ASSERTION` flake and passed on rerun. The mutation gate passed.
-- #2230 at `41040cf4`: 48 passed, 1 skipped. That includes the story tests and both e2e specs.
+- #2229 at `3e66f240`: 48 passed, 1 skipped, including the mutation gate and `codecov/patch`. An earlier head hit the known `Tests / machine-protocol` flake, which passed on rerun.
+- #2230 at `77264b47`: 48 passed, 1 skipped, including the story tests and both e2e specs.
 
-None of the three has an unresolved thread. Codex reviewed #2227, #2229, and #2230 on ready. Its one finding, on #2229 (the provisional filter), is fixed and resolved. Copilot and cubic posted no review.
+None of the three has an unresolved thread. Codex reviewed each PR on ready. Its one finding on #2229 (the provisional filter) is fixed and resolved. Copilot and cubic posted no review.
 
-Task 3.5 asks for desktop and narrow previews. Vercel skipped the Storybook preview as not affected, so the PR links no previews. The Timestamp and session-row stories were checked in Chrome at desktop width only.
+Task 3.5 previews: Vercel skipped the Storybook deployment as not affected, so the PR has no preview link. The account security, change password, weak-password banner, and Timestamp stories were checked in Chrome from a local Storybook at desktop width and at the 320 px "Small mobile" viewport.
 
 After readiness, use `$openspec-archive-change` and verify the moved change. Publish the finalize draft, self-review its parent-relative diff, and run the ready-PR review loop. Merge requires explicit permission.
 
