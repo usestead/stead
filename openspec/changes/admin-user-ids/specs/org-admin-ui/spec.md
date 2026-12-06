@@ -80,8 +80,21 @@ The web app MUST require an API decision that grants Administration access befor
 - **WHEN** the API cannot confirm Administration access for the current session
 - **THEN** the web app does not show the Administration entry or serve Administration content
 
-#### Scenario: Earlier navigation does not retain access
+#### Scenario: A new page request does not retain access
 
-- **WHEN** a signed-in user visits Administration, loses access, and then navigates back to Administration
+- **WHEN** a signed-in user loses access and sends a new request for an Administration page
 - **THEN** the web app uses a fresh API decision and shows the access-denied state
-- **AND** the web app does not restore Administration content from its navigation cache
+
+### Requirement: Administration access in the current-user response
+
+`GET /auth/v1/me` MUST include `canAccessAdministration` for the authenticated caller. The API MUST send `Cache-Control: no-store`. The API MUST NOT include the access list or accept a target user ID for this decision.
+
+#### Scenario: Current-user response reports the caller's access
+
+- **WHEN** a listed user and an unlisted user each call `GET /auth/v1/me` with a valid session
+- **THEN** the response includes `canAccessAdministration: true` for the listed user and `canAccessAdministration: false` for the unlisted user
+
+#### Scenario: Invalid authentication returns no decision
+
+- **WHEN** a request to `GET /auth/v1/me` has no valid session
+- **THEN** the API returns `401` without an Administration access decision
