@@ -1,7 +1,6 @@
 "use client";
 
 import { type ReactNode, useId, useState } from "react";
-import { formatISO } from "date-fns";
 
 import { Alert, AlertAction, AlertTitle } from "@workspace/ui/components/alert";
 import { Badge } from "@workspace/ui/components/badge";
@@ -11,6 +10,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@workspace/ui/components/collapsible";
+import { Timestamp } from "@workspace/ui/components/custom/timestamp";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
@@ -21,20 +21,6 @@ import {
   useSessions,
 } from "@/lib/services/auth/queries";
 import { deviceLabel } from "./device-label";
-
-/** An ISO-8601 instant in the reader's time zone, with its offset. The
- *  break opportunity after `T` lets a narrow column wrap between date and
- *  time instead of inside either. */
-function Timestamp({ at }: { at: string }) {
-  const date = new Date(at);
-
-  return (
-    <time dateTime={at}>
-      {formatISO(date, { representation: "date" })}T<wbr />
-      {formatISO(date, { representation: "time" })}
-    </time>
-  );
-}
 
 /** A value the session recorded, or a plain "Not recorded" so a missing
  *  value never reads as data. */
@@ -60,7 +46,11 @@ function MomentLine({
     <div className="flex gap-3">
       <dt className="w-20 shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 wrap-anywhere">
-        <Recorded value={at === null ? null : <Timestamp at={at} />} />
+        <Recorded
+          value={
+            at === null ? null : <Timestamp at={at} zones={["~local", "UTC"]} />
+          }
+        />
         {at === null ? null : (
           <>
             {" · "}

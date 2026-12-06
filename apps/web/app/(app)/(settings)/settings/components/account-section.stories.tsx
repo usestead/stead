@@ -15,8 +15,8 @@ const LINUX_CHROME =
 const MAC_SAFARI =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
 
-/** Local time with its offset, or UTC: the runner's time zone decides. */
-const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/;
+/** The compact label of a timestamp, in the runner's own zone. */
+const COMPACT_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
 const CHROME_ON_LINUX: DeviceSummaryResponse = {
   browser: "Chrome",
@@ -155,7 +155,13 @@ export const Default: Story = {
     await expect(within(list).queryByText(LINUX_CHROME)).toBeNull();
     await expect(
       Array.from(list.querySelectorAll("time"), (time) => time.textContent),
-    ).toEqual(Array.from({ length: 3 }, () => expect.stringMatching(ISO_8601)));
+    ).toEqual(
+      Array.from({ length: 3 }, () => expect.stringMatching(COMPACT_TIME)),
+    );
+    await expect(list.querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2026-10-11T12:00:00.000Z",
+    );
     await expect(
       canvas.getByRole("link", { name: "Change password" }),
     ).toHaveAttribute("href", "/settings/account/password");
