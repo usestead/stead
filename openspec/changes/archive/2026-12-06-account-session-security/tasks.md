@@ -27,6 +27,8 @@ Parent: `account-session-security/api`. Owns account security UI, browser reconn
 Parent: `account-session-security/web`. Owns canonical spec sync, task records, and archive movement (about 320 authored lines). Refs #2184. Enter the finalize branch with `$gh-stack` before spec sync writes any file.
 
 - [x] 4.1 Run `$openspec-sync-specs`. Check the canonical capability and validate the spec set and change set in strict mode.
-- [ ] 4.2 Verify all planning artifacts and pre-archive tasks. Check the published approval, current-head CI and bot results of the lower layers, and absence of actionable unresolved threads. Record the evidence once here.
+- [x] 4.2 Verify all planning artifacts and pre-archive tasks. Check the published approval, current-head CI and bot results of the lower layers, and absence of actionable unresolved threads. Record the evidence once here.
+
+Readiness evidence, recorded 2026-12-06: all four artifacts are done, and `openspec validate --specs --strict` and `--all --strict` pass. Leo approved the proposal in the delivery session; #2186 carries no GitHub Approval or approval comment. #2186 (`740003ee1a`: 22 passed, 8 skipped) and #2192 (`cbd6ebb02b`: 46 passed, 1 skipped) are green with no unresolved threads. #2208 moved to `60ff8dbeff`; at archive time its checks were still running (21 passed, 16 pending), and Leo directed archival without waiting for them.
 
 After readiness, use `$openspec-archive-change` and verify the moved change. Publish the finalize draft, self-review its parent-relative diff, and run the ready-PR review loop. Merge requires explicit permission.
