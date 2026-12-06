@@ -36,7 +36,7 @@ export class TopEntries {
     const { counts, hashes } = this;
     return (
       counts[i] < counts[j] ||
-      (counts[i] === counts[j] && hashes[i] > hashes[j])
+      (counts[i] === counts[j] && Buffer.compare(hashes[i], hashes[j]) > 0)
     );
   }
 
@@ -60,7 +60,11 @@ export class TopEntries {
       return;
     }
 
-    if (count < counts[0] || (count === counts[0] && hash > hashes[0])) return;
+    if (
+      count < counts[0] ||
+      (count === counts[0] && Buffer.compare(hash, hashes[0]) > 0)
+    )
+      return;
 
     counts[0] = count;
     hashes[0] = hash;
@@ -122,7 +126,11 @@ async function main() {
       const prefix = (next++).toString(16).toUpperCase().padStart(5, "0");
       for (const line of (await fetchRange(prefix)).split("\n")) {
         const [suffix, count] = line.trim().split(":");
-        if (suffix && count) top.offer(prefix + suffix, Number(count));
+        if (!suffix || !count) continue;
+        // Own allocation: a substring or a pooled Buffer would pin the response or a shared slab.
+        const hash = Buffer.allocUnsafeSlow(20);
+        hash.write(prefix + suffix, "hex");
+        top.offer(hash, Number(count));
       }
       if (++done % 10000 === 0) {
         process.stderr.write(`${done}/${prefixes} ranges\n`);
@@ -137,7 +145,7 @@ async function main() {
     entryCount: top.hashes.length,
     snapshotDate,
   });
-  for (const hash of top.hashes) addDigest(filter, Buffer.from(hash, "hex"));
+  for (const hash of top.hashes) addDigest(filter, hash);
 
   const file = serializeBloomFilter(filter);
   writeFileSync(values.out, file);

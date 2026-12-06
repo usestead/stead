@@ -136,8 +136,10 @@ passes `null`, because its password already passed. `rotatePassword` sets
 the current session's value to `null` in the same transaction that changes
 the password. `rotatePassword` already deletes every other session, so no
 other row needs clearing. `SessionResponse` gains `passwordCheck`, so the
-owner also sees it on their other sessions. Existing RLS on `sessions`
-keeps it owner-scoped, as it does the other session fields.
+owner also sees it on their other sessions. `sessions` has no RLS. The
+session reads that return the column already filter on the authenticated
+user id, as they do for the other session fields, and the isolation
+scenario tests that filter.
 
 Alternatives: a flag only in the sign-in response, lost on reload; and a
 column on `users`, which goes stale when the list is refreshed. Leo chose
