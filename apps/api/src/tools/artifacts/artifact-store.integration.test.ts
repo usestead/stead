@@ -184,7 +184,7 @@ d('artifact store', () => {
           ...(order === 'ranked' && {
             globRerank: { model: 'test-model' },
             decisions: {
-              protectText: (_model, text) => text,
+              presentationProtector: () => Promise.resolve((text) => text),
               judgeCandidates: () =>
                 Promise.resolve({
                   status: 'answered',
