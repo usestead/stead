@@ -30,7 +30,7 @@ Parent: `password-policy-and-session-devices/api`. Owns the strength preview, th
 
 Parent: `password-policy-and-session-devices/web`. Owns canonical spec sync, task records, and archive movement (about 300 authored lines). Enter the finalize branch with `$gh-stack` before spec sync writes any file.
 
-- [ ] 4.1 Run `$openspec-sync-specs`. Check the new `password-policy` capability and the `account-session-security` delta. Validate the spec set and the change set in strict mode.
+- [x] 4.1 Run `$openspec-sync-specs`. Check the new `password-policy` capability and the `account-session-security` delta. Validate the spec set and the change set in strict mode.
 - [ ] 4.2 Verify all planning artifacts and pre-archive tasks. Check the published approval, current-head CI and bot results of the lower layers, and absence of actionable unresolved threads. Record the evidence once here.
 
 After readiness, use `$openspec-archive-change` and verify the moved change. Publish the finalize draft, self-review its parent-relative diff, and run the ready-PR review loop. Merge requires explicit permission.
