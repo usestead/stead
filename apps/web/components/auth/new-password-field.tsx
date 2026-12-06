@@ -4,14 +4,16 @@ import {
   type ChangeEvent,
   type ComponentProps,
   useCallback,
-  useEffect,
   useId,
   useState,
 } from "react";
 
-import { Input } from "@workspace/ui/components/input";
 import { cn } from "@workspace/ui/lib/utils";
 
+import {
+  PasswordInput,
+  useOnFormReset,
+} from "@/components/auth/password-input";
 import {
   countCodePoints,
   PASSWORD_MIN_CODE_POINTS,
@@ -73,20 +75,6 @@ function useStrengthEstimator() {
   return { estimate, load };
 }
 
-/** Clears the preview when the input's form is reset, which changes the
- *  value without a change event. */
-function useResetOnFormReset(inside: HTMLElement | null, clear: () => void) {
-  useEffect(() => {
-    const form = inside?.closest("form");
-
-    if (!form) return;
-
-    form.addEventListener("reset", clear);
-
-    return () => form.removeEventListener("reset", clear);
-  }, [inside, clear]);
-}
-
 /** The length line, the strength bar and the breach notice. */
 function PasswordPreview({
   id,
@@ -126,7 +114,7 @@ function PasswordPreview({
 export function NewPasswordField({
   accountWords,
   ...input
-}: Omit<ComponentProps<typeof Input>, "type"> & {
+}: Omit<ComponentProps<typeof PasswordInput>, "type"> & {
   /** Words from the account that the estimate treats as guessable. */
   accountWords: ReadonlyArray<string>;
 }) {
@@ -137,7 +125,7 @@ export function NewPasswordField({
   const value = String(input.value ?? typed);
   const clear = useCallback(() => setTyped(""), []);
 
-  useResetOnFormReset(wrapper, clear);
+  useOnFormReset(wrapper, clear);
 
   const score =
     estimate && value !== ""
@@ -146,9 +134,8 @@ export function NewPasswordField({
 
   return (
     <div ref={setWrapper} className="flex flex-col gap-2">
-      <Input
+      <PasswordInput
         {...input}
-        type="password"
         aria-describedby={[input["aria-describedby"], previewId]
           .filter(Boolean)
           .join(" ")}

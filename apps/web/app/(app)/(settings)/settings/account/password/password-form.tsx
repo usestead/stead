@@ -14,7 +14,6 @@ import {
 import { Button } from "@workspace/ui/components/button";
 import { Card, CardContent, CardFooter } from "@workspace/ui/components/card";
 import { FieldError } from "@workspace/ui/components/field";
-import { Input } from "@workspace/ui/components/input";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 
 import {
@@ -23,6 +22,7 @@ import {
   useModEnterAria,
 } from "@/components/mod-enter-submit";
 import { NewPasswordField } from "@/components/auth/new-password-field";
+import { PasswordInput } from "@/components/auth/password-input";
 import { SettingField } from "@/components/setting-field";
 import { getApiErrorInfo, getApiErrorStatus } from "@/lib/api/errors";
 import {
@@ -226,7 +226,7 @@ const passwordFields = [
 type PasswordChecks = ReturnType<typeof usePasswordChecks>;
 
 /** One password field, with the problem its check found under it. */
-function PasswordInput({
+function PasswordFormField({
   field: { label, description, id, ...input },
   problem,
   checks,
@@ -263,7 +263,7 @@ function PasswordInput({
       {id === "new-password" ? (
         <NewPasswordField accountWords={words} {...props} />
       ) : (
-        <Input type="password" {...props} />
+        <PasswordInput {...props} />
       )}
     </SettingField>
   );
@@ -308,7 +308,7 @@ function PasswordFields({
         />
       )}
       {passwordFields.map((field) => (
-        <PasswordInput
+        <PasswordFormField
           key={field.id}
           field={field}
           problem={fieldProblem(field.name, checks, state)}

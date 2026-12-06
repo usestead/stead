@@ -18,6 +18,7 @@ import {
   FormMessage,
 } from "@workspace/ui/components/form";
 import { NewPasswordField } from "@/components/auth/new-password-field";
+import { PasswordInput } from "@/components/auth/password-input";
 import {
   accountWords,
   passwordLengthProblem,
@@ -162,7 +163,7 @@ function ConfirmPasswordField({ control }: { control: RegisterControl }) {
         <FormItem>
           <FormLabel>Confirm password</FormLabel>
           <FormControl>
-            <Input type="password" autoComplete="new-password" {...field} />
+            <PasswordInput autoComplete="new-password" {...field} />
           </FormControl>
           <FormMessage />
         </FormItem>

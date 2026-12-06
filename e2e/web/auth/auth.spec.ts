@@ -46,7 +46,7 @@ test.describe("anonymous auth flows", () => {
     }, reloadGuard);
 
     await page.getByLabel(/email/i).fill("missing@example.com");
-    await page.getByLabel(/password/i).fill("wrong-password");
+    await page.getByLabel("Password", { exact: true }).fill("wrong-password");
 
     const loginResponse = page.waitForResponse(
       (response) =>
