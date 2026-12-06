@@ -21,6 +21,6 @@ The installation configuration MUST accept an optional top-level `adminUserIds` 
 
 #### Scenario: Removal applies to an existing session
 
-- **WHEN** the operator removes a user ID and restarts the API
+- **WHEN** the operator removes a user ID and all serving API replicas use the new configuration
 - **THEN** the API denies Administration access on that user's next request, even with a valid session
 - **AND** the session stays valid for ordinary signed-in use

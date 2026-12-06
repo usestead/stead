@@ -2,7 +2,7 @@
 
 ## Why
 
-Every signed-in user can open `/admin`. The organization editor relies on organization roles for most writes, and any signed-in user can create a root organization. The operator needs an explicit list of who can use Administration and its organization editor. See [#2234](https://github.com/usestead/stead/issues/2234).
+Every signed-in user can open `/admin`. The organization editor relies on organization roles for most writes, and any signed-in user can create a root organization. Hiding the page alone would leave the editor's lifecycle operations available by direct API calls. See [#2234](https://github.com/usestead/stead/issues/2234).
 
 ## What Changes
 

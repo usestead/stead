@@ -67,7 +67,7 @@ The web app MUST require an API decision that grants Administration access befor
 
 - **WHEN** a signed-in user is not on the list
 - **THEN** the web app hides the Administration entry on desktop and mobile
-- **AND** direct and in-app navigation to `/admin` or its child pages does not show Administration content
+- **AND** direct and in-app navigation to `/admin` or its child pages shows an access-denied state without Administration content
 - **AND** the former `/settings/organizations` route does not grant access
 
 #### Scenario: Listed user can navigate directly
@@ -79,3 +79,9 @@ The web app MUST require an API decision that grants Administration access befor
 
 - **WHEN** the API cannot confirm Administration access for the current session
 - **THEN** the web app does not show the Administration entry or serve Administration content
+
+#### Scenario: Earlier navigation does not retain access
+
+- **WHEN** a signed-in user visits Administration, loses access, and then navigates back to Administration
+- **THEN** the web app uses a fresh API decision and shows the access-denied state
+- **AND** the web app does not restore Administration content from its navigation cache
