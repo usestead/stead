@@ -101,6 +101,9 @@ import '../tools/search-conversations';
 // Chat resource row templates at import.
 import '../tools/chat-read';
 
+// The glob feature loads its packaged result template at import.
+import '../tools/glob.feature';
+
 // The web search feature loads both model-hosted prompt templates at import.
 // The web-search feature loads both packaged model-hosted prompts at import.
 import '../tools/web-search.feature';

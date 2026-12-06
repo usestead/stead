@@ -19,6 +19,10 @@
 
 import {
   PROTOCOL_VERSION,
+  create,
+  FindPathsRequestSchema,
+  type FindPathsRequest,
+  type FindPathsResponse,
   type HelloResult,
   type JsonValue,
   type MachineMethod,
@@ -231,6 +235,27 @@ export class MachineConnector {
 
     try {
       return await session.request({ method, params }, options);
+    } finally {
+      this.releaseMachineSession(name, session);
+    }
+  }
+
+  /** Keep a Machine session alive for one bounded name walk. */
+  async *findPaths(
+    name: string,
+    input: Pick<FindPathsRequest, 'path' | 'pattern' | 'entryBudget'>,
+    options: MachineRequestOptions,
+  ): AsyncGenerator<FindPathsResponse> {
+    options.signal?.throwIfAborted();
+    const session = await this.machineSession(name);
+
+    try {
+      yield* session.clients.files.findPaths(
+        create(FindPathsRequestSchema, input),
+        session.callOptions(options),
+      );
+    } catch (error) {
+      throw session.mapRefusal(error);
     } finally {
       this.releaseMachineSession(name, session);
     }

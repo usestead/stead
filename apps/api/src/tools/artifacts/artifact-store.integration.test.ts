@@ -7,6 +7,9 @@
  * TEST_DATABASE_URL-gated; run by test:integration.
  */
 
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq, inArray, sql as drizzleSql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
@@ -16,6 +19,10 @@ import * as schema from '../../db/schema';
 import { chats, toolArtifactParts, toolArtifacts } from '../../db/schema';
 import { TenantDbService, bindOwnerRunner } from '../../db/tenant-db.service';
 import { ChatsRepository } from '../../chats/chats-repository';
+import { withLocalDaemon } from '../../testing/local-daemon';
+import { compileToolPermissionMap } from '../permissions/compile-permissions';
+import { registeredTool } from '../registry';
+import { nativeReadTool } from '../native-files';
 import { readArtifact } from './artifact-reader';
 import { ArtifactsRepository } from './artifacts-repository';
 import { writeToolArtifact } from './artifact-writer';
@@ -147,6 +154,103 @@ d('artifact store', () => {
         relforcerowsecurity: true,
       },
     ]);
+  });
+
+  it('stores the admitted host glob order once and keeps its continuation in the originating Chat', async () => {
+    const globTool = registeredTool('glob');
+
+    if (globTool === undefined) throw new Error('glob is not registered');
+
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'stead-glob-')));
+    const chat = await createChat(tenantDb, owner, 'Glob');
+
+    const entries = [
+      { name: '%2e%2e', kind: 'file' },
+      { name: 'a-dir', kind: 'directory' },
+      { name: 'b*?[x]', kind: 'file' },
+      { name: 'c:raw', kind: 'file' },
+      { name: 'd\\name', kind: 'file' },
+    ];
+
+    try {
+      for (const { name, kind } of entries) {
+        if (kind === 'directory') await mkdir(join(root, name));
+        else await writeFile(join(root, name), name);
+      }
+
+      await writeFile(join(root, 'private'), 'refused');
+      await withLocalDaemon([root], async (daemon) => {
+        const ctx: ToolContext = {
+          ...context(chat),
+          localMachine: daemon.name,
+          defaultMachine: daemon.name,
+          machines: daemon.connector,
+          runId: crypto.randomUUID(),
+          artifactReadable: true,
+          permissionPolicy: compileToolPermissionMap(
+            {
+              glob: { allow: true },
+              read: {
+                allow: true,
+                reject: [{ field: 'path', literal: join(root, 'private') }],
+              },
+            },
+            'glob-artifact-integration',
+          ),
+        };
+
+        const walk = vi.spyOn(daemon.connector, 'findPaths');
+
+        const result = await globTool.execute(ctx, {
+          scopes: [root],
+          pattern: '**',
+          limit: 1,
+        });
+
+        const lines = entries.map(
+          ({ name, kind }) => `${kind} ${daemon.locator(join(root, name))}`,
+        );
+
+        expect(result).toMatchObject({
+          complete: true,
+          lines: lines.slice(0, 1),
+          artifact: 'artifact://glob-1',
+        });
+        expect(globTool.renderText?.(result)).toContain(
+          'artifact://glob-1:L2-',
+        );
+        expect(
+          contentOf(await readArtifact(ctx, 'read', 'artifact://glob-1:raw')),
+        ).toBe(lines.join('\n'));
+        expect(
+          contentOf(
+            await readArtifact(ctx, 'read', 'artifact://glob-1:raw:L2-'),
+          ),
+        ).toBe(lines.slice(1).join('\n'));
+        expect(walk).toHaveBeenCalledTimes(1);
+
+        for (const { name, kind } of entries) {
+          const opened = await nativeReadTool.execute(ctx, {
+            path: daemon.locator(join(root, name)),
+          });
+
+          expect(opened).toMatchObject({ status: 'success', kind });
+
+          if (kind === 'file') expect(contentOf(opened)).toContain(name);
+        }
+
+        expect(await read('artifact://glob-1', otherChatId)).toMatchObject({
+          status: 'error',
+          type: 'not_found',
+        });
+        expect(await read('artifact://glob-1', chat, stranger)).toMatchObject({
+          status: 'error',
+          type: 'not_found',
+        });
+      });
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
   });
 
   describe('writer', () => {

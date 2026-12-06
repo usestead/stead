@@ -36,6 +36,10 @@ import {
   type MachineSshdConnection,
 } from '../testing/machine-sshd';
 
+import { compileTestPermissionPolicy } from '../testing/tool-permission-policy';
+import { registeredTool } from '../tools/registry';
+import type { ToolContext } from '../tools/types';
+import { createWorkspaceRootCell } from './workspace-path';
 import { MachineConnector } from './machine-connector.service';
 import { readFsReadResult } from './machine-results';
 import { MachineUnavailableError } from './machine-session-errors';
@@ -117,6 +121,43 @@ describe('Machine SSH transport over a jump host (remote-machines)', () => {
         stdout: `${MACHINE_SSHD_ROOT}\n`,
       });
       // All three rode one SSH process: the box is reached once, not per call.
+      expect(harness.transports).toHaveLength(1);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  it('glob finds a file through an explicit Machine scope and its default Workspace scope', async () => {
+    const globTool = registeredTool('glob');
+
+    if (globTool === undefined) throw new Error('glob is not registered');
+
+    const harness = connect(fixture.connection());
+    // The full fixture root contains an intentionally unreadable subtree.
+    const scope = `machine://${MACHINE_SSHD_NAME}${MACHINE_SSHD_ROOT}/fixture/many`;
+
+    const context: ToolContext = {
+      userId: 'owner',
+      chatId: 'chat',
+      configuredCredentials: [],
+      ownerDb: {
+        run: () => Promise.reject(new Error('unexpected database use')),
+      },
+      machines: harness.connector,
+      workspaceRoot: createWorkspaceRootCell(scope),
+      permissionPolicy: compileTestPermissionPolicy(['glob', 'read']),
+    };
+
+    const pattern = '**/f0000';
+
+    try {
+      for (const input of [{ pattern }, { scopes: [scope], pattern }]) {
+        expect(await globTool.execute(context, input)).toMatchObject({
+          complete: true,
+          lines: [`file ${scope}/f0000`],
+        });
+      }
+
       expect(harness.transports).toHaveLength(1);
     } finally {
       harness.dispose();

@@ -58,7 +58,7 @@ SSH setup for every other Machine:
 token, resolved once at startup. An entry without a `destination` is reachable
 only where it is the `local` entry. Startup fails, naming the field, in these
 cases. A missing `machines.default` is not one of them: the native tools (`read`,
-`edit`, `write`, `grep`, `bash`, `enter_workspace`, `exit_workspace`, `stop`) are
+`edit`, `write`, `grep`, `glob`, `bash`, `enter_workspace`, `exit_workspace`, `stop`) are
 then not offered.
 
 - `tools.nativeExecutorId` is present. The message names `machines.local` as its

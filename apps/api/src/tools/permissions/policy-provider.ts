@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
+import { isRecord } from '@workspace/runtime-safety';
 
 import { toolRegistry } from '../registry';
 import { resolveJsonSchema } from '../schema-utils';
 import { compileToolPermissionMap } from './compile-permissions';
-import { declaredStringProperties, GREP_SCOPES_FIELD } from './declared-fields';
+import {
+  declaredStringProperties,
+  schemaPermitsString,
+} from './declared-fields';
 import { PermissionCompileError } from './limits';
 import {
   type CompiledPolicy,
@@ -56,16 +60,38 @@ async function validateCodeOwnedFields(
     if (tool === undefined) continue;
     const document = await resolveJsonSchema(tool.inputSchema);
 
-    // `grep` evaluates once per scope with `scopes` replaced by one projected
-    // prefix string, so the array-valued input is the one declared exception
-    // (tool-call-permissions, "Grep scopes are admitted per scope").
-    const allowedFields =
-      toolId === 'grep'
-        ? new Set([...declaredStringProperties(document), GREP_SCOPES_FIELD])
-        : declaredStringProperties(document);
+    const allowedFields = new Set(declaredStringProperties(document));
+    const properties = document['properties'];
+    const scopes = isRecord(properties) ? properties['scopes'] : undefined;
 
-    assertMatcherFields(toolId, 'allow', group.allow, allowedFields);
-    assertMatcherFields(toolId, 'reject', group.reject, allowedFields);
+    // These tools judge their string array one projected directory at a time.
+    const scopeField =
+      tool.admission?.evaluate !== undefined &&
+      isRecord(scopes) &&
+      scopes['type'] === 'array' &&
+      schemaPermitsString(scopes['items'])
+        ? 'scopes'
+        : undefined;
+
+    if (scopeField !== undefined) allowedFields.add(scopeField);
+
+    const pathField =
+      scopeField ?? (isPathFieldTool(toolId) ? PATH_FIELDS[toolId] : undefined);
+
+    assertMatcherFields({
+      toolId,
+      list: 'allow',
+      matcher: group.allow,
+      allowedFields,
+      pathField,
+    });
+    assertMatcherFields({
+      toolId,
+      list: 'reject',
+      matcher: group.reject,
+      allowedFields,
+      pathField,
+    });
   }
 }
 
@@ -80,7 +106,6 @@ const PATH_FIELDS = {
   edit: 'path',
   write: 'path',
   enter_workspace: 'path',
-  grep: GREP_SCOPES_FIELD,
   bash: 'cwd',
 } satisfies Readonly<Record<string, string>>;
 
@@ -96,14 +121,16 @@ const BARE_ROOT_HINT =
   'is matched as its machine:// locator, so write the rule against it instead ' +
   '(e.g. ^machine://[^/]+/srv/docs(/|$) for that path on every Machine).';
 
-function assertMatcherFields(
-  toolId: string,
-  list: 'allow' | 'reject',
-  matcher: PermissionMatcher | undefined,
-  allowedFields: ReadonlySet<string>,
-): void {
+function assertMatcherFields(input: {
+  readonly toolId: string;
+  readonly list: 'allow' | 'reject';
+  readonly matcher: PermissionMatcher | undefined;
+  readonly allowedFields: ReadonlySet<string>;
+  readonly pathField: string | undefined;
+}): void {
+  const { toolId, list, matcher, allowedFields, pathField } = input;
+
   if (matcher === undefined || matcher === true) return;
-  const pathField = isPathFieldTool(toolId) ? PATH_FIELDS[toolId] : undefined;
 
   matcher.forEach((clause, index) => {
     if (!('field' in clause)) return;

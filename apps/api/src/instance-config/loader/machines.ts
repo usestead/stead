@@ -23,6 +23,7 @@ export const NATIVE_TOOL_IDS = {
   edit: true,
   write: true,
   grep: true,
+  glob: true,
   bash: true,
   enter_workspace: true,
   exit_workspace: true,

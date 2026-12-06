@@ -7,6 +7,7 @@ behavior:
   - ../reference/tools/read.md
   - ../reference/tools/edit.md
   - ../reference/tools/write.md
+  - ../reference/tools/glob.md
   - ../reference/tools/bash.md
   - ../reference/tools/enter-workspace.md
   - ../reference/tools/exit-workspace.md
@@ -265,6 +266,16 @@ the result, and the walk keeps its own position past it.
 
 A daemon without the `fs.grep` method fails the call as Machine unusable. An
 unknown Machine returns `machine_not_found` and no other scope is searched.
+
+## `glob`
+
+Configure `machines.default` to offer [`glob`](../reference/tools/glob.md).
+Add `tools.permissions.glob` to admit calls in the default permission mode.
+Without that group, the default mode rejects the call. For a scoped policy, use
+`scopes` as the match field. The policy checks each normalized directory before
+the daemon starts a walk. A `grep` or `read` grant does not admit a `glob` scope.
+Grant `read` on the paths that `glob` can disclose and, if needed, on
+`artifact://` locators for result continuation.
 
 ## Permission modes
 
