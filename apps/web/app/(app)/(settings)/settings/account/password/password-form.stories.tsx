@@ -154,7 +154,7 @@ export const NewPasswordCheckedOnBlur: Story = {
 
 /**
  * The API refuses a new password by rule: its sentence shows at the new
- * password field, the form-level alert stays empty, and an edit clears the
+ * password field, no form-level alert appears, and an edit clears the
  * rejection.
  *
  * @summary breached new password rejected by the API: shown at the field
@@ -198,7 +198,13 @@ export const BreachedPasswordRejected: Story = {
       ),
     ).toBeVisible();
     await expect(newPassword).toHaveAttribute("aria-invalid", "true");
-    await expect(canvas.queryByRole("alert")).toBeNull();
+    // The field's own error is the only alert: no form-level failure.
+    await expect(canvas.getAllByRole("alert")).toHaveLength(1);
+    await expect(newPassword).toHaveAccessibleDescription(
+      expect.stringMatching(
+        /^This password is common or appears in known data breaches\. Choose another\..*Known data breaches are checked/,
+      ),
+    );
 
     await userEvent.type(newPassword, "x");
     await expect(newPassword).toHaveAttribute("aria-invalid", "false");

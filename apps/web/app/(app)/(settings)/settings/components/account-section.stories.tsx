@@ -372,7 +372,7 @@ export const BulkRevoked: Story = {
 
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await expect(button).toBeEnabled();
-    await expect(canvas.getByText(MAC_SAFARI)).toBeVisible();
+    await expect(canvas.getByText("Safari 18 on macOS")).toBeVisible();
 
     await userEvent.click(button);
 
