@@ -26,7 +26,7 @@ Parent: `account-session-security/api`. Owns account security UI, browser reconn
 
 Parent: `account-session-security/web`. Owns canonical spec sync, task records, and archive movement (about 320 authored lines). Refs #2184. Enter the finalize branch with `$gh-stack` before spec sync writes any file.
 
-- [ ] 4.1 Run `$openspec-sync-specs`. Check the canonical capability and validate the spec set and change set in strict mode.
+- [x] 4.1 Run `$openspec-sync-specs`. Check the canonical capability and validate the spec set and change set in strict mode.
 - [ ] 4.2 Verify all planning artifacts and pre-archive tasks. Check the published approval, current-head CI and bot results of the lower layers, and absence of actionable unresolved threads. Record the evidence once here.
 
 After readiness, use `$openspec-archive-change` and verify the moved change. Publish the finalize draft, self-review its parent-relative diff, and run the ready-PR review loop. Merge requires explicit permission.
