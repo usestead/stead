@@ -18,8 +18,13 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** The open panel, once its fade-in has made it visible. */
 async function panel() {
-  return within(await screen.findByRole("dialog"));
+  const dialog = await screen.findByRole("dialog");
+
+  await waitFor(() => expect(dialog).toBeVisible());
+
+  return within(dialog);
 }
 
 const NOW = Date.UTC(2026, 9, 11, 12, 0, 0);
@@ -200,14 +205,18 @@ export const PreciseAge: Story = {
     const [past, future] = Array.from(canvasElement.querySelectorAll("time"));
 
     await userEvent.hover(past!);
-    await expect(
-      await screen.findByText(/^3 days, 4 hours, 5\d minutes ago$/),
-    ).toBeVisible();
+    await waitFor(async () =>
+      expect(
+        await screen.findByText(/^3 days, 4 hours, 5\d minutes ago$/),
+      ).toBeVisible(),
+    );
     await userEvent.unhover(past!);
     await userEvent.hover(future!);
-    await expect(
-      await screen.findByText(/^in 2 days, 5 hours, \d+ minutes$/),
-    ).toBeVisible();
+    await waitFor(async () =>
+      expect(
+        await screen.findByText(/^in 2 days, 5 hours, \d+ minutes$/),
+      ).toBeVisible(),
+    );
   },
 };
 
@@ -236,8 +245,10 @@ export const KeyboardOpen: Story = {
   tags: ["ai-generated"],
   play: async ({ canvas }) => {
     await userEvent.tab();
+    // Opening does not move focus: the panel has nothing to operate.
     await expect(canvas.getByRole("button")).toHaveFocus();
-    await expect(await screen.findByRole("dialog")).toBeVisible();
+    await panel();
+    await expect(canvas.getByRole("button")).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   },

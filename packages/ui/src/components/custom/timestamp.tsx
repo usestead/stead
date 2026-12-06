@@ -373,7 +373,13 @@ export function Timestamp({
           {triggerLabel(how, ms, resolved[0]!.zone, { now, local })}
         </time>
       </PopoverTrigger>
-      <PopoverContent sideOffset={8} className="w-88 gap-3 p-3">
+      <PopoverContent
+        sideOffset={8}
+        // The panel has no control to land on, so focus stays on the trigger.
+        initialFocus={false}
+        aria-label="Timestamp details"
+        className="w-88 gap-3 p-3"
+      >
         <TimestampPanel at={ms} zones={resolved} />
       </PopoverContent>
     </Popover>
