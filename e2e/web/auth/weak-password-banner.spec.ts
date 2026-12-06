@@ -35,11 +35,34 @@ test("warns after a breached-password sign-in until the password changes", async
   await banner.getByRole("link", { name: "Change password" }).click();
   await expect(page).toHaveURL(/\/settings\/account\/password$/);
 
+  const current = page.getByLabel("Current password");
+  const next = page.getByLabel("New password", { exact: true });
+  const confirmation = page.getByLabel("Confirm new password");
+
+  // The form replaces a skeleton once the account loads; wait for it, and for
+  // each value to be committed, before submitting.
+  await expect(current).toBeEditable();
+
+  async function change(currentPassword: string, newPassword: string) {
+    await current.fill(currentPassword);
+    await next.fill(newPassword);
+    await confirmation.fill(newPassword);
+    await expect(next).toHaveValue(newPassword);
+    await expect(confirmation).toHaveValue(newPassword);
+
+    const response = page.waitForResponse(
+      (candidate) =>
+        candidate.url().endsWith("/auth/v1/password") &&
+        candidate.request().method() === "POST",
+    );
+
+    await page.getByRole("button", { name: "Change password" }).click();
+
+    return (await response).status();
+  }
+
   // A password with a rule broken is refused at the field, not the form.
-  await page.getByLabel("Current password").fill(BREACHED);
-  await page.getByLabel("New password", { exact: true }).fill(OTHER_BREACHED);
-  await page.getByLabel("Confirm new password").fill(OTHER_BREACHED);
-  await page.getByRole("button", { name: "Change password" }).click();
+  expect(await change(BREACHED, OTHER_BREACHED)).toBe(400);
   await expect(
     page.getByText(
       "This password is common or appears in known data breaches.",
@@ -47,9 +70,7 @@ test("warns after a breached-password sign-in until the password changes", async
   ).toBeVisible();
   await expect(banner).toBeVisible();
 
-  await page.getByLabel("New password", { exact: true }).fill(REPLACEMENT);
-  await page.getByLabel("Confirm new password").fill(REPLACEMENT);
-  await page.getByRole("button", { name: "Change password" }).click();
+  expect(await change(BREACHED, REPLACEMENT)).toBe(200);
   await expect(
     page.getByRole("status").filter({ hasText: "Password changed." }),
   ).toBeVisible();
