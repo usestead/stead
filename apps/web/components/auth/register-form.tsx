@@ -46,12 +46,16 @@ const registerSchema = z
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
+/** The API's refusal of the password that was submitted. */
+type Rejection = { value: string; message: string };
+
 /** The submit flow's state and side effects (session cache seed, redirect,
  *  error mapping) — kept out of `RegisterForm` so it composes only markup. */
 function useRegisterSubmit(
   form: ReturnType<typeof useForm<RegisterFormValues>>,
 ) {
   const [isLoading, setIsLoading] = useState(false);
+  const [rejection, setRejection] = useState<Rejection>();
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -70,19 +74,19 @@ function useRegisterSubmit(
       queryClient.setQueryData(authQueryKeys.me, result.user);
       router.push("/");
     } catch (error) {
-      const rejection = passwordRejection(error);
+      const message = passwordRejection(error);
 
-      if (rejection === null) {
+      if (message === null) {
         form.setError("root", { message: "Registration failed" });
       } else {
-        form.setError("password", { message: rejection });
+        setRejection({ message, value: data.password });
       }
     } finally {
       setIsLoading(false);
     }
   }
 
-  return { isLoading, onSubmit };
+  return { isLoading, onSubmit, rejection };
 }
 
 type RegisterControl = ReturnType<
@@ -130,7 +134,13 @@ function EmailField({ control }: { control: RegisterControl }) {
   );
 }
 
-function PasswordField({ control }: { control: RegisterControl }) {
+function PasswordField({
+  control,
+  rejection,
+}: {
+  control: RegisterControl;
+  rejection: Rejection | undefined;
+}) {
   const [email, name] = useWatch({ control, name: ["email", "name"] });
 
   return (
@@ -144,10 +154,11 @@ function PasswordField({ control }: { control: RegisterControl }) {
             <NewPasswordField
               autoComplete="new-password"
               accountWords={accountWords(email, name)}
+              error={<FormMessage />}
+              rejection={rejection}
               {...field}
             />
           </FormControl>
-          <FormMessage />
         </FormItem>
       )}
     />
@@ -177,9 +188,11 @@ function RegisterFormFields({
   form,
   isLoading,
   onSubmit,
+  rejection,
 }: {
   form: ReturnType<typeof useForm<RegisterFormValues>>;
   isLoading: boolean;
+  rejection: Rejection | undefined;
   onSubmit: (data: RegisterFormValues) => void;
 }) {
   return (
@@ -187,7 +200,7 @@ function RegisterFormFields({
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
         <NameField control={form.control} />
         <EmailField control={form.control} />
-        <PasswordField control={form.control} />
+        <PasswordField control={form.control} rejection={rejection} />
         <ConfirmPasswordField control={form.control} />
         {form.formState.errors.root && (
           <FieldError>{form.formState.errors.root.message}</FieldError>
@@ -211,9 +224,14 @@ export function RegisterForm() {
     },
   });
 
-  const { isLoading, onSubmit } = useRegisterSubmit(form);
+  const { isLoading, onSubmit, rejection } = useRegisterSubmit(form);
 
   return (
-    <RegisterFormFields form={form} isLoading={isLoading} onSubmit={onSubmit} />
+    <RegisterFormFields
+      form={form}
+      isLoading={isLoading}
+      onSubmit={onSubmit}
+      rejection={rejection}
+    />
   );
 }

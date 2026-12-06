@@ -3,11 +3,13 @@
 import {
   type ChangeEvent,
   type ComponentProps,
+  type ReactNode,
   useCallback,
   useId,
   useState,
 } from "react";
 
+import { FieldError } from "@workspace/ui/components/field";
 import { cn } from "@workspace/ui/lib/utils";
 
 import {
@@ -60,8 +62,8 @@ function StrengthBar({ score }: { score: number }) {
   );
 }
 
-/** The estimator, once a focus has loaded it. */
-function useStrengthEstimator() {
+/** The strength score of `value` once a focus has loaded the estimator. */
+function useStrengthScore(value: string, words: ReadonlyArray<string>) {
   const [estimate, setEstimate] = useState<StrengthEstimator | null>(null);
 
   function load() {
@@ -72,7 +74,12 @@ function useStrengthEstimator() {
     );
   }
 
-  return { estimate, load };
+  const score =
+    estimate && value !== ""
+      ? estimate([...value].slice(0, ESTIMATE_LIMIT).join(""), words)
+      : null;
+
+  return { score, load };
 }
 
 /** The length line, the strength bar and the breach notice. */
@@ -97,14 +104,45 @@ function PasswordPreview({
   );
 }
 
+/** What was typed, which a reset of the form around `setWrapper`'s element
+ *  empties: a reset changes the value without a change event. */
+function useTypedValue() {
+  const [typed, setTyped] = useState("");
+  const [wrapper, setWrapper] = useState<HTMLDivElement | null>(null);
+  const clear = useCallback(() => setTyped(""), [setTyped]);
+
+  useOnFormReset(wrapper, clear);
+
+  return { typed, setTyped, setWrapper };
+}
+
+/** The ids of the notes that describe the input, as `aria-describedby`. */
+function describedBy(...ids: Array<string | undefined>): string {
+  return ids.filter(Boolean).join(" ");
+}
+
+type NewPasswordFieldProps = Omit<
+  ComponentProps<typeof PasswordInput>,
+  "type"
+> & {
+  /** Words from the account that the estimate treats as guessable. */
+  accountWords: ReadonlyArray<string>;
+  /** The caller's own error for the field, shown right under the input. */
+  error?: ReactNode;
+  /** The API's refusal of `value`. It shows only while the field still holds
+   *  that exact text, so an edit of any kind, however it arrives, ends it. */
+  rejection?: { value: string; message: string };
+};
+
 /**
- * The input for a new password, with a preview under it: the characters
- * still missing to the minimum, a strength bar, and a fixed line that
- * known breaches are checked on submit. The estimate comes from zxcvbn-ts,
- * loaded on the first focus, so the page carries it only when this field is
- * used and the preview needs no request to the API. The estimate never
- * decides acceptance; the API's rules do. The preview describes the input
- * to assistive technology, beside any `aria-describedby` the caller passes.
+ * The input for a new password, with notes under it: the caller's error and
+ * the API's refusal first, then the characters still missing to the minimum,
+ * a strength bar, and a fixed line that known breaches are checked on submit.
+ * The estimate comes from zxcvbn-ts, loaded on the first focus, so the page
+ * carries it only when this field is used and the preview needs no request
+ * to the API. The estimate never decides acceptance; the API's rules do. The
+ * notes describe the input to assistive technology, beside any
+ * `aria-describedby` the caller passes.
  *
  * It takes the props of an `Input`, so it works in a controlled form (pass
  * `value`) or an uncontrolled one, and a form `reset` clears the preview.
@@ -113,32 +151,27 @@ function PasswordPreview({
  */
 export function NewPasswordField({
   accountWords,
+  error,
+  rejection,
   ...input
-}: Omit<ComponentProps<typeof PasswordInput>, "type"> & {
-  /** Words from the account that the estimate treats as guessable. */
-  accountWords: ReadonlyArray<string>;
-}) {
-  const [typed, setTyped] = useState("");
-  const [wrapper, setWrapper] = useState<HTMLDivElement | null>(null);
-  const { estimate, load } = useStrengthEstimator();
+}: NewPasswordFieldProps) {
+  const { typed, setTyped, setWrapper } = useTypedValue();
   const previewId = useId();
+  const rejectionId = useId();
   const value = String(input.value ?? typed);
-  const clear = useCallback(() => setTyped(""), []);
-
-  useOnFormReset(wrapper, clear);
-
-  const score =
-    estimate && value !== ""
-      ? estimate([...value].slice(0, ESTIMATE_LIMIT).join(""), accountWords)
-      : null;
+  const rejected = rejection?.value === value ? rejection.message : undefined;
+  const { score, load } = useStrengthScore(value, accountWords);
 
   return (
     <div ref={setWrapper} className="flex flex-col gap-2">
       <PasswordInput
         {...input}
-        aria-describedby={[input["aria-describedby"], previewId]
-          .filter(Boolean)
-          .join(" ")}
+        aria-invalid={rejected === undefined ? input["aria-invalid"] : true}
+        aria-describedby={describedBy(
+          input["aria-describedby"],
+          rejected === undefined ? undefined : rejectionId,
+          previewId,
+        )}
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           setTyped(event.target.value);
           input.onChange?.(event);
@@ -148,6 +181,10 @@ export function NewPasswordField({
           load();
         }}
       />
+      {error}
+      {rejected === undefined ? null : (
+        <FieldError id={rejectionId}>{rejected}</FieldError>
+      )}
       <PasswordPreview id={previewId} value={value} score={score} />
     </div>
   );

@@ -1,6 +1,11 @@
 "use client";
 
-import { useState, type FormEvent, type SyntheticEvent } from "react";
+import {
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { LockIcon } from "lucide-react";
 import { z } from "zod";
@@ -59,8 +64,8 @@ function passwordError(error: unknown): string {
 
 type Submission =
   | { kind: "idle" | "pending" | "saved" }
-  /** The API refused the new password by a rule; shown at that field. */
-  | { kind: "rejected"; message: string }
+  /** The API refused `value` as the new password by a rule. */
+  | { kind: "rejected"; message: string; value: string }
   | { kind: "error"; message: string };
 
 /** The rules the API applies to a new password, checked in the browser so
@@ -178,19 +183,12 @@ function usePasswordSubmission(checks: PasswordChecks) {
       setState(
         rejection === null
           ? { kind: "error", message: passwordError(error) }
-          : { kind: "rejected", message: rejection },
+          : { kind: "rejected", message: rejection, value: newPassword },
       );
     }
   }
 
-  /** A rejection describes the text that was sent, so an edit clears it. */
-  function clearRejection() {
-    setState((current) =>
-      current.kind === "rejected" ? { kind: "idle" } : current,
-    );
-  }
-
-  return { state, submit, clearRejection };
+  return { state, submit };
 }
 
 const passwordFields = [
@@ -225,20 +223,30 @@ const passwordFields = [
 
 type PasswordChecks = ReturnType<typeof usePasswordChecks>;
 
-/** One password field, with the problem its check found under it. */
-function PasswordFormField({
-  field: { label, description, id, ...input },
+type Rejection = { value: string; message: string };
+
+type FieldConfig = (typeof passwordFields)[number];
+
+/** The input of one password field. The new password's carries its preview,
+ *  and the error right under the input, ahead of that preview. */
+function PasswordControl({
+  field: { label: _label, description: _description, id, ...input },
+  error,
   problem,
   checks,
   readOnly,
   words,
+  rejection,
 }: {
-  field: (typeof passwordFields)[number];
+  field: FieldConfig;
+  error: ReactNode;
   problem: string | undefined;
   checks: PasswordChecks;
   readOnly: boolean;
   /** Account words for the strength estimate of the new password. */
   words: ReadonlyArray<string>;
+  /** The API's refusal of the new password, for that field only. */
+  rejection: Rejection | undefined;
 }) {
   const props = {
     id,
@@ -251,50 +259,55 @@ function PasswordFormField({
     ...input,
   };
 
+  return id === "new-password" ? (
+    <NewPasswordField
+      accountWords={words}
+      error={error}
+      rejection={rejection}
+      {...props}
+    />
+  ) : (
+    <PasswordInput {...props} />
+  );
+}
+
+/** One password field, with the problem its check found under it. */
+function PasswordFormField(
+  props: Omit<Parameters<typeof PasswordControl>[0], "error">,
+) {
+  const { field, problem } = props;
+
+  const error = problem && (
+    <FieldError id={`${field.id}-problem`}>{problem}</FieldError>
+  );
+
   return (
     <SettingField
-      id={id}
-      label={label}
-      description={description}
-      feedback={
-        problem && <FieldError id={`${id}-problem`}>{problem}</FieldError>
-      }
+      id={field.id}
+      label={field.label}
+      description={field.description}
+      feedback={field.id === "new-password" ? undefined : error}
     >
-      {id === "new-password" ? (
-        <NewPasswordField accountWords={words} {...props} />
-      ) : (
-        <PasswordInput {...props} />
-      )}
+      <PasswordControl {...props} error={error} />
     </SettingField>
   );
 }
 
-/** A field's own check wins; the API's rejection of the new password shows
- *  at that field while no check has a problem with it. */
-function fieldProblem(
-  name: string,
-  checks: PasswordChecks,
-  state: Submission,
-): string | undefined {
-  if (isCheckedField(name) && checks.problems[name] !== undefined)
-    return checks.problems[name];
-
+/** The API's refusal, for the new password only. */
+function rejectionFor(name: string, state: Submission) {
   return name === "newPassword" && state.kind === "rejected"
-    ? state.message
+    ? state
     : undefined;
 }
 
-function PasswordFields({
-  email,
-  name,
-  state,
-  checks,
-}: {
+type PasswordFieldsProps = {
   email: string | null;
   name: string | null;
   state: Submission;
   checks: PasswordChecks;
-}) {
+};
+
+function PasswordFields({ email, name, state, checks }: PasswordFieldsProps) {
   const words = accountWords(email, name);
 
   return (
@@ -311,7 +324,10 @@ function PasswordFields({
         <PasswordFormField
           key={field.id}
           field={field}
-          problem={fieldProblem(field.name, checks, state)}
+          problem={
+            isCheckedField(field.name) ? checks.problems[field.name] : undefined
+          }
+          rejection={rejectionFor(field.name, state)}
           checks={checks}
           readOnly={state.kind === "pending"}
           words={words}
@@ -391,12 +407,11 @@ function PasswordEditor({
   name: string | null;
 }) {
   const checks = usePasswordChecks();
-  const { state, submit, clearRejection } = usePasswordSubmission(checks);
+  const { state, submit } = usePasswordSubmission(checks);
 
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      onChange={clearRejection}
       onKeyDownCapture={(event) => {
         const form = event.currentTarget;
         submitOnModEnter(() => form.requestSubmit())(event);

@@ -206,7 +206,30 @@ export const BreachedPasswordRejected: Story = {
       ),
     );
 
+    // The error sits right under the input, above the preview.
+    const preview = canvas.getByText(
+      "Known data breaches are checked when you submit.",
+    );
+
+    await expect(
+      canvas.getByRole("alert").compareDocumentPosition(preview) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Showing the password changes nothing about what was rejected.
+    await userEvent.click(
+      canvas.getAllByRole("button", { name: "Show password" })[1]!,
+    );
+    await expect(newPassword).toHaveAttribute("type", "text");
+    await expect(canvas.getByRole("alert")).toBeVisible();
+
+    // Any edit of the value ends it: typed, then pasted over.
     await userEvent.type(newPassword, "x");
     await expect(newPassword).toHaveAttribute("aria-invalid", "false");
+    await expect(canvas.queryByRole("alert")).toBeNull();
+
+    await userEvent.clear(newPassword);
+    await userEvent.paste("another-long-passphrase-9");
+    await expect(canvas.queryByRole("alert")).toBeNull();
   },
 };

@@ -265,5 +265,12 @@ export const BreachedPasswordRejected: Story = {
     await expect(canvas.getByLabelText("Password")).toBeInvalid();
     await expect(canvas.queryByText("Registration failed")).toBeNull();
     await expect(routerPush).not.toHaveBeenCalled();
+
+    // The refusal belongs to the submitted text: an edit ends it.
+    await userEvent.type(canvas.getByLabelText("Password"), "x");
+    await expect(canvas.getByLabelText("Password")).toBeValid();
+    await expect(
+      canvas.queryByText(/common or appears in known data breaches/),
+    ).toBeNull();
   },
 };
