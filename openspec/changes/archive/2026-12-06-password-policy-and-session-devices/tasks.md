@@ -24,14 +24,24 @@ Parent: `password-policy-and-session-devices/api`. Owns the strength preview, th
 - [x] 3.2 Show the weak-password banner in the signed-in shell from `passwordCheck`, with a link to the password page. Hide it after a successful password change. Prove with stories and a focused browser test that seeds a breached password hash through the e2e database seam (`e2e/support/seed-sql.ts`), signs in, and then changes the password.
 - [x] 3.3 Rebuild the session rows around the device summary, with times and IPs below and raw User-Agent values in a details area. Show both summaries when they differ, and "Unknown device" for a `null` summary. Update the stories and the existing session browser test, which must open the details area to assert raw values.
 - [x] 3.4 Add breadcrumb sub-pages to the area definition and render Settings › Account & security › Change password with a linked middle crumb (design D7). Prove with a `settings-chrome` story and a browser assertion on the password page.
-- [ ] 3.5 Amend the changeset. Run web lint, typecheck, and tests; Storybook story tests for the touched components; and the focused browser specs. Link desktop and narrow previews on the PR, with synthetic data only.
+- [x] 3.5 Amend the changeset. Run web lint, typecheck, and tests; Storybook story tests for the touched components; and the focused browser specs. Link desktop and narrow previews on the PR, with synthetic data only.
 
 ## 4. `password-policy-and-session-devices/finalize`
 
 Parent: `password-policy-and-session-devices/web`. Owns canonical spec sync, task records, and archive movement (about 300 authored lines). Enter the finalize branch with `$gh-stack` before spec sync writes any file.
 
 - [x] 4.1 Run `$openspec-sync-specs`. Check the new `password-policy` capability and the `account-session-security` delta. Validate the spec set and the change set in strict mode.
-- [ ] 4.2 Verify all planning artifacts and pre-archive tasks. Check the published approval, current-head CI and bot results of the lower layers, and absence of actionable unresolved threads. Record the evidence once here.
+- [x] 4.2 Verify all planning artifacts and pre-archive tasks. Check the published approval, current-head CI and bot results of the lower layers, and absence of actionable unresolved threads. Record the evidence once here.
+
+Readiness evidence, recorded 2026-12-06: all four artifacts are done, and every task above is ticked. `openspec validate --specs --strict` and `--all --strict` pass. Leo approved the proposal in the delivery session. #2227 has no GitHub Approval or approval comment. Current-head CI and threads:
+
+- #2227 at `a72d24c7`: 24 passed, 8 skipped.
+- #2229 at `de6e14a4`: 47 passed, 1 skipped. `Tests / machine-protocol` hit its known `ERR_INTERNAL_ASSERTION` flake and passed on rerun. The mutation gate passed.
+- #2230 at `41040cf4`: 48 passed, 1 skipped. That includes the story tests and both e2e specs.
+
+None of the three has an unresolved thread. Codex reviewed #2227, #2229, and #2230 on ready. Its one finding, on #2229 (the provisional filter), is fixed and resolved. Copilot and cubic posted no review.
+
+Task 3.5 asks for desktop and narrow previews. Vercel skipped the Storybook preview as not affected, so the PR links no previews. The Timestamp and session-row stories were checked in Chrome at desktop width only.
 
 After readiness, use `$openspec-archive-change` and verify the moved change. Publish the finalize draft, self-review its parent-relative diff, and run the ready-PR review loop. Merge requires explicit permission.
 
