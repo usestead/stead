@@ -5233,6 +5233,7 @@
           },
           "password": {
             "type": "string",
+            "minLength": 15,
             "maxLength": 1024,
             "description": "At least 15 characters and at most 72 UTF-8 bytes."
           },
@@ -5469,6 +5470,7 @@
           },
           "newPassword": {
             "type": "string",
+            "minLength": 15,
             "maxLength": 1024,
             "writeOnly": true,
             "description": "At least 15 characters and at most 72 UTF-8 bytes."

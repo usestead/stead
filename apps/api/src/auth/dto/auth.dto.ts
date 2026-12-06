@@ -15,6 +15,7 @@ export class RegisterDto {
 
   // PasswordPolicyService owns the length rules; this bound only rejects oversized bodies.
   @ApiProperty({
+    minLength: 15,
     maxLength: 1024,
     description: 'At least 15 characters and at most 72 UTF-8 bytes.',
   })
@@ -49,6 +50,7 @@ export class ChangePasswordDto {
   currentPassword!: string;
 
   @ApiProperty({
+    minLength: 15,
     maxLength: 1024,
     writeOnly: true,
     description: 'At least 15 characters and at most 72 UTF-8 bytes.',

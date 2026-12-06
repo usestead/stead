@@ -145,6 +145,39 @@ checks.positive_data_acceptance.expected-statuses = [
   "5xx",
 ]
 
+# The password policy refuses with 400 what OpenAPI 3.0 cannot state: more
+# than 72 UTF-8 bytes, a breached password, or one that contains an account
+# word (openspec `password-policy`).
+[[operations]]
+include-operation-id = "registerUser"
+checks.positive_data_acceptance.expected-statuses = [
+  "2xx",
+  "3xx",
+  "400",
+  "401",
+  "403",
+  "404",
+  "409",
+  "422",
+  "429",
+  "5xx",
+]
+
+[[operations]]
+include-operation-id = "changePassword"
+checks.positive_data_acceptance.expected-statuses = [
+  "2xx",
+  "3xx",
+  "400",
+  "401",
+  "403",
+  "404",
+  "409",
+  "422",
+  "429",
+  "5xx",
+]
+
 # An upload is accepted by its bytes, not its declared type: anything other than
 # a PNG, JPEG, GIF, or WebP image is a 415.
 [[operations]]
