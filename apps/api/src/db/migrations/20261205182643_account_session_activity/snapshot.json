@@ -1,0 +1,94 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c4fa2fa8-ceeb-4c49-ad5c-c2cea13013a1",
+  "prevIds": ["09d1b311-de96-460b-8478-8a3f0dfd57c9"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "sessions", "activity_at"],
+      "writes": [
+        "s|col|public.sessions.activity_at",
+        "n|col|public.sessions.activity_at",
+        "e|col|public.sessions.activity_at"
+      ],
+      "reads": ["n|tbl|public.sessions", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "sessions", "activity_ip"],
+      "writes": [
+        "s|col|public.sessions.activity_ip",
+        "n|col|public.sessions.activity_ip",
+        "e|col|public.sessions.activity_ip"
+      ],
+      "reads": ["n|tbl|public.sessions", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sessions",
+        "activity_user_agent"
+      ],
+      "writes": [
+        "s|col|public.sessions.activity_user_agent",
+        "n|col|public.sessions.activity_user_agent",
+        "e|col|public.sessions.activity_user_agent"
+      ],
+      "reads": ["n|tbl|public.sessions", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sessions",
+        "name": "activity_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sessions",
+        "name": "activity_ip",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sessions",
+        "name": "activity_user_agent",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -7,6 +7,7 @@
  */
 import type {
   AuthTokenResponse,
+  ChangePasswordDto,
   LoginDto,
   PublicUserResponse,
   RegisterDto,
@@ -16,7 +17,7 @@ import type {
   SessionsResponse,
 } from "../models";
 
-export type registerUserError = void | void | void | void;
+export type registerUserError = void | void | void | void | void;
 
 export const getRegisterUserUrl = () => {
   return `/auth/v1/register`;
@@ -91,6 +92,47 @@ export const loginUser = async (
     throw err;
   }
   const data: AuthTokenResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type changePasswordError = void | void | void | void;
+
+export const getChangePasswordUrl = () => {
+  return `/auth/v1/password`;
+};
+
+export const changePassword = async (
+  changePasswordDto: ChangePasswordDto,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<SessionResponse> => {
+  const res = await fetchFn(getChangePasswordUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(changePasswordDto),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: changePasswordError;
+      status?: number;
+    } = new globalThis.Error(
+      `POST ${getChangePasswordUrl()} failed (${res.status})`,
+    );
+    const data: changePasswordError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: SessionResponse = body ? JSON.parse(body) : {};
   return data;
 };
 

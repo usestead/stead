@@ -4,10 +4,16 @@ import {
   type AuthPasswordHasher,
   type AuthSessionStore,
   type AuthUserDirectory,
-  type SessionMetadata,
   toSessionResponse,
 } from './auth.service';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { SessionCaller } from './auth-context';
+import type { SessionMetadata } from './sessions/session-metadata';
 import { SessionTokenService } from './sessions/session-token.service';
 import type { Session, User } from '../db/schema';
 
@@ -31,6 +37,9 @@ const session: Session = {
   lastSeenAt: new Date('2026-08-15T00:00:00.000Z'),
   userAgent: 'vitest-agent',
   ip: '127.0.0.1',
+  activityAt: null,
+  activityIp: null,
+  activityUserAgent: null,
 };
 
 function makeService(overrides?: {
@@ -46,13 +55,12 @@ function makeService(overrides?: {
   };
 
   const sessions: Mocked<AuthSessionStore> = {
-    create: vi.fn(),
     findActiveAndTouch: vi.fn(),
     deleteStaleByTokenHash: vi.fn(),
-    deleteByIdForUser: vi.fn(),
-    deleteCurrentForUser: vi.fn(),
-    deleteOthersForUser: vi.fn(),
-    deleteAllForUser: vi.fn(),
+    createForPassword: vi.fn(),
+    rotatePassword: vi.fn(),
+    revoke: vi.fn(),
+    recordActivity: vi.fn(),
     listForUser: vi.fn(),
     findByIdForUser: vi.fn(),
     ...overrides?.sessions,
@@ -76,6 +84,10 @@ function makeService(overrides?: {
   return { service, users, sessions, tokenService, passwordService };
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('AuthService', () => {
   const metadata: SessionMetadata = {
     userAgent: 'vitest-agent',
@@ -83,6 +95,7 @@ describe('AuthService', () => {
   };
 
   it('login stores only a SHA-256 token hash, never the raw opaque token', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-08-01T00:00:00Z'));
     const password = 'correct horse battery staple';
     const passwordHash = 'stored-bcrypt-hash';
     const passwordUser = { ...user, password: passwordHash };
@@ -93,9 +106,9 @@ describe('AuthService', () => {
         passwordService: { compare: vi.fn().mockResolvedValue(true) },
       });
 
-    sessions.create.mockImplementation((input) =>
+    sessions.createForPassword.mockImplementation((input) =>
       Promise.resolve({
-        id: 'session-1',
+        ...session,
         userId: input.userId,
         tokenHash: input.tokenHash,
         expires: input.expires,
@@ -117,15 +130,17 @@ describe('AuthService', () => {
       passwordHash,
     );
     expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(sessions.create).toHaveBeenCalledWith(
+    expect(sessions.createForPassword).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: user.id,
+        expires: new Date('2026-08-31T00:00:00Z'),
         tokenHash: tokenService.hashToken(result.token),
         userAgent: metadata.userAgent,
         ip: metadata.ip,
       }),
+      passwordHash,
     );
-    expect(JSON.stringify(sessions.create.mock.calls)).not.toContain(
+    expect(JSON.stringify(sessions.createForPassword.mock.calls)).not.toContain(
       result.token,
     );
   });
@@ -139,7 +154,7 @@ describe('AuthService', () => {
         createUser: vi.fn().mockResolvedValue(created),
       },
       passwordService: { hash: vi.fn().mockResolvedValue('hashed-password') },
-      sessions: { create: vi.fn().mockResolvedValue(session) },
+      sessions: { createForPassword: vi.fn().mockResolvedValue(session) },
     });
 
     const result = await service.register(
@@ -155,8 +170,9 @@ describe('AuthService', () => {
       password: 'hashed-password',
     });
     expect(result.user).toMatchObject({ id: user.id, email: user.email });
-    expect(sessions.create).toHaveBeenCalledWith(
+    expect(sessions.createForPassword).toHaveBeenCalledWith(
       expect.objectContaining({ userId: user.id }),
+      'hashed-password',
     );
   });
 
@@ -276,6 +292,10 @@ describe('AuthService', () => {
   });
 
   it('ignores blank tokens and keeps stale-session cleanup best-effort', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+
     const { service, sessions } = makeService({
       sessions: {
         deleteStaleByTokenHash: vi.fn().mockRejectedValue(new Error('offline')),
@@ -288,6 +308,31 @@ describe('AuthService', () => {
     sessions.findActiveAndTouch.mockResolvedValue({ ...session, userId: '  ' });
     await expect(service.validateToken('token')).resolves.toBeUndefined();
     expect(sessions.deleteStaleByTokenHash).toHaveBeenCalledOnce();
+    expect(warn.mock.calls).toEqual([
+      ['Stale-session delete failed (cleanup cron will catch it)'],
+    ]);
+  });
+
+  it('keeps an authenticated session valid when recording activity fails', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+
+    const { service, sessions } = makeService({
+      sessions: {
+        findActiveAndTouch: vi.fn().mockResolvedValue(session),
+        recordActivity: vi.fn().mockRejectedValue(new Error('offline')),
+      },
+    });
+
+    const metadata = { userAgent: 'test browser' };
+
+    await expect(service.validateToken('token', metadata)).resolves.toEqual({
+      userId: session.userId,
+      sessionId: session.id,
+    });
+    expect(sessions.recordActivity).toHaveBeenCalledWith(session, metadata);
+    expect(warn.mock.calls).toEqual([['Session activity sample failed']]);
   });
 
   it('returns the verified public user and rejects an absent user', async () => {
@@ -355,33 +400,34 @@ describe('AuthService', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('revokes one session or all/other sessions according to scope', async () => {
-    const { service, sessions } = makeService({
-      sessions: {
-        deleteByIdForUser: vi.fn().mockResolvedValue(1),
-        deleteOthersForUser: vi.fn().mockResolvedValue(2),
-        deleteAllForUser: vi.fn().mockResolvedValue(3),
-      },
+  it('passes the verified owner, session and token hash to fenced revocation', async () => {
+    const { service, sessions, tokenService } = makeService({
+      sessions: { revoke: vi.fn().mockResolvedValue(1) },
     });
 
-    await expect(service.revokeSession(user.id, 'session-2')).resolves.toEqual({
+    const caller: SessionCaller = {
+      userId: user.id,
+      sessionId: session.id,
+      token: 'token-to-revoke',
+      transport: 'cookie',
+    };
+
+    const target = {
+      kind: 'single',
+      sessionId: 'session-2',
+    } satisfies Parameters<AuthService['revokeSessions']>[1];
+
+    await expect(service.revokeSessions(caller, target)).resolves.toEqual({
       revokedCount: 1,
     });
-    await expect(service.revokeSessions(user.id, session.id)).resolves.toEqual({
-      revokedCount: 2,
-    });
-    await expect(
-      service.revokeSessions(user.id, session.id, 'all'),
-    ).resolves.toEqual({ revokedCount: 3 });
-    expect(sessions.deleteByIdForUser).toHaveBeenCalledWith(
-      user.id,
-      'session-2',
+    expect(sessions.revoke).toHaveBeenCalledWith(
+      {
+        userId: user.id,
+        sessionId: session.id,
+        tokenHash: tokenService.hashToken(caller.token),
+      },
+      target,
     );
-    expect(sessions.deleteOthersForUser).toHaveBeenCalledWith(
-      user.id,
-      session.id,
-    );
-    expect(sessions.deleteAllForUser).toHaveBeenCalledWith(user.id);
   });
 
   it('rejects issuing a session for an empty tenant identity', async () => {
@@ -402,12 +448,26 @@ describe('AuthService', () => {
   });
 
   it('maps session response fields and current status', () => {
-    expect(toSessionResponse(session, session.id)).toEqual({
+    const activityAt = new Date('2026-08-14T12:34:56.000Z');
+    expect(
+      toSessionResponse(
+        {
+          ...session,
+          activityAt,
+          activityIp: '192.0.2.1',
+          activityUserAgent: 'new-agent',
+        },
+        session.id,
+      ),
+    ).toEqual({
       id: session.id,
       userAgent: session.userAgent,
       ip: session.ip,
       createdAt: session.createdAt,
       lastSeenAt: session.lastSeenAt,
+      activityAt,
+      activityIp: '192.0.2.1',
+      activityUserAgent: 'new-agent',
       expires: session.expires,
       current: true,
     });
@@ -415,37 +475,112 @@ describe('AuthService', () => {
       current: false,
     });
   });
+});
 
-  it('revokeCurrentSession deletes the current session and a later validation fails', async () => {
-    const { service, sessions, tokenService } = makeService();
-    const token = 'token-to-revoke';
-    const tokenHash = tokenService.hashToken(token);
-    sessions.findActiveAndTouch
-      .mockResolvedValueOnce({
-        id: 'session-1',
-        userId: user.id,
-        tokenHash,
-        expires: new Date(Date.now() + 60_000),
-        createdAt: new Date(),
-        lastSeenAt: new Date(),
-        userAgent: null,
-        ip: null,
-      })
-      .mockResolvedValueOnce(undefined);
-    sessions.deleteStaleByTokenHash.mockResolvedValue(undefined);
-    sessions.deleteCurrentForUser.mockResolvedValue(1);
+describe('AuthService.changePassword', () => {
+  const caller: SessionCaller = {
+    userId: user.id,
+    sessionId: session.id,
+    token: 'current-session-token',
+    transport: 'cookie',
+  };
 
-    await expect(service.validateToken(token)).resolves.toMatchObject({
-      userId: user.id,
-      sessionId: 'session-1',
+  const input = {
+    currentPassword: 'current password',
+    newPassword: 'é'.repeat(36),
+  };
+
+  function makePasswordChangeService() {
+    return makeService({
+      users: { getUserById: vi.fn().mockResolvedValue(user) },
+      passwordService: {
+        compare: vi.fn((password) =>
+          Promise.resolve(password === input.currentPassword),
+        ),
+        hash: vi.fn().mockResolvedValue('new-password-hash'),
+      },
+      sessions: { rotatePassword: vi.fn().mockResolvedValue(session) },
     });
-    await expect(
-      service.revokeCurrentSession(user.id, 'session-1'),
-    ).resolves.toBe(1);
-    await expect(service.validateToken(token)).resolves.toBeUndefined();
-    expect(sessions.deleteCurrentForUser).toHaveBeenCalledWith(
-      user.id,
-      'session-1',
+  }
+
+  it('accepts 72 UTF-8 bytes and rotates the current session to a fresh token', async () => {
+    const { service, sessions, passwordService, tokenService } =
+      makePasswordChangeService();
+
+    const result = await service.changePassword(caller, input);
+
+    expect(result.session).toMatchObject({ id: session.id, current: true });
+    expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(passwordService.compare.mock.calls).toEqual([
+      [input.currentPassword, user.password],
+      [input.newPassword, user.password],
+    ]);
+    expect(passwordService.hash).toHaveBeenCalledExactlyOnceWith(
+      input.newPassword,
+    );
+    expect(sessions.rotatePassword).toHaveBeenCalledExactlyOnceWith(
+      {
+        userId: user.id,
+        sessionId: session.id,
+        tokenHash: tokenService.hashToken(caller.token),
+      },
+      {
+        verifiedHash: user.password,
+        passwordHash: 'new-password-hash',
+        tokenHash: tokenService.hashToken(result.token),
+      },
     );
   });
+
+  it('rejects bearer authentication before loading the account', async () => {
+    const { service, users, sessions } = makePasswordChangeService();
+
+    await expect(
+      service.changePassword({ ...caller, transport: 'bearer' }, input),
+    ).rejects.toThrow(
+      new UnauthorizedException('Cookie authentication is required'),
+    );
+    expect(users.getUserById).not.toHaveBeenCalled();
+    expect(sessions.rotatePassword).not.toHaveBeenCalled();
+  });
+
+  it('rejects accounts without a local password', async () => {
+    const { service, users, passwordService, sessions } =
+      makePasswordChangeService();
+
+    users.getUserById.mockResolvedValue({ ...user, password: null });
+
+    await expect(service.changePassword(caller, input)).rejects.toThrow(
+      new BadRequestException('Account has no local password'),
+    );
+    expect(passwordService.compare).not.toHaveBeenCalled();
+    expect(sessions.rotatePassword).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      passwordChange: { ...input, newPassword: input.newPassword + 'a' },
+      message: 'New password must be at most 72 UTF-8 bytes',
+    },
+    {
+      passwordChange: { ...input, currentPassword: 'incorrect password' },
+      message: 'Current password is incorrect',
+    },
+    {
+      passwordChange: { ...input, newPassword: input.currentPassword },
+      message: 'New password must differ from the current password',
+    },
+  ])(
+    'rejects invalid changes with "$message"',
+    async ({ passwordChange, message }) => {
+      const { service, passwordService, sessions } =
+        makePasswordChangeService();
+
+      await expect(
+        service.changePassword(caller, passwordChange),
+      ).rejects.toThrow(new BadRequestException(message));
+      expect(passwordService.hash).not.toHaveBeenCalled();
+      expect(sessions.rotatePassword).not.toHaveBeenCalled();
+    },
+  );
 });

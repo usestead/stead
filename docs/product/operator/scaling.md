@@ -134,6 +134,28 @@ statements or grant `app` membership in `app_rls`. See
 [`apps/api/src/db/AGENTS.md`](../../../apps/api/src/db/AGENTS.md) for the
 migration and provisioning invariants.
 
+## Account session security revision boundary
+
+Password changes require every API replica to serialize local sign-in,
+registration session issuance, and owner-initiated revocation with password
+rotation. An unfenced handler can issue a session after a password change using
+an earlier verification.
+
+1. Stop admission to the old API replicas. Drain all old requests, including
+   every in-flight sign-in and registration. Stop every API replica on the old
+   revision.
+2. Apply the nullable session activity migration and run the usual RLS
+   provisioning before starting readers and writers of the new columns.
+3. Start replicas with the issuance and revocation fence. Reopen admission after
+   every unfenced handler and its in-flight requests have drained.
+
+For rollback, stop new admission and drain every request, including in-flight
+password changes, sign-ins, and registrations. Stop the new replicas before
+starting the previous revision. Roll back the password endpoint and the issuance
+fence together. Retain the nullable columns and stored password hashes. If a
+password change committed but the browser missed the replacement cookie, sign in
+with the new password.
+
 ## Project context revision boundary
 
 The Project context release adds a write-once `run.project_bound` selection

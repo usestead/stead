@@ -8,10 +8,21 @@ import type { IncomingMessage } from 'node:http';
 
 import { SESSION_COOKIE_NAME } from './constants';
 
+type SessionCredential = {
+  token: string;
+  transport: 'bearer' | 'cookie';
+};
+
 /** Session token from a bearer header or the session cookie. */
 export function getRequestToken(
   request: Pick<IncomingMessage, 'headers'>,
 ): string | undefined {
+  return getSessionCredential(request)?.token;
+}
+
+export function getSessionCredential(
+  request: Pick<IncomingMessage, 'headers'>,
+): SessionCredential | undefined {
   // Node's IncomingHttpHeaders types (and documents) `authorization`/`cookie`
   // as always a single string on this platform-express app — duplicates of
   // these specific headers are discarded by Node's own parser, never
@@ -19,14 +30,14 @@ export function getRequestToken(
   const bearerToken = extractBearerToken(request.headers.authorization);
 
   if (bearerToken) {
-    return bearerToken;
+    return { token: bearerToken, transport: 'bearer' };
   }
 
   const cookieHeader = request.headers.cookie;
 
-  return cookieHeader
-    ? parseCookie(cookieHeader)[SESSION_COOKIE_NAME]
-    : undefined;
+  const token = cookieHeader && parseCookie(cookieHeader)[SESSION_COOKIE_NAME];
+
+  return token ? { token, transport: 'cookie' } : undefined;
 }
 
 function extractBearerToken(header: string | undefined): string | undefined {

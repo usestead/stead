@@ -40,6 +40,7 @@ import {
   MessagesRepository,
   type Db,
 } from './chats-repository';
+import { sessions } from '../db/schema';
 import { TenantDbService } from '../db/tenant-db.service';
 import { RunEventsRepository } from '../runs/runs-repository';
 import { PromptImportPartsRepository } from './prompt-import-parts.repository';
@@ -768,17 +769,23 @@ describeIfDb('RLS integration — cross-tenant isolation under FORCE', () => {
   it('deleteExpired purges expired sessions and keeps live ones', async () => {
     const repo = new SessionsRepository(db);
 
-    const live = await repo.create({
-      userId: userAId,
-      tokenHash: `live-${crypto.randomUUID()}`,
-      expires: new Date(Date.now() + 60_000),
-    });
+    const [live] = await db
+      .insert(sessions)
+      .values({
+        userId: userAId,
+        tokenHash: `live-${crypto.randomUUID()}`,
+        expires: new Date(Date.now() + 60_000),
+      })
+      .returning({ id: sessions.id });
 
-    const expired = await repo.create({
-      userId: userAId,
-      tokenHash: `expired-${crypto.randomUUID()}`,
-      expires: new Date(Date.now() - 60_000),
-    });
+    const [expired] = await db
+      .insert(sessions)
+      .values({
+        userId: userAId,
+        tokenHash: `expired-${crypto.randomUUID()}`,
+        expires: new Date(Date.now() - 60_000),
+      })
+      .returning({ id: sessions.id });
 
     try {
       const purged = await repo.deleteExpired(7 * 24 * 60 * 60 * 1000);
@@ -801,8 +808,9 @@ describeIfDb('RLS integration — cross-tenant isolation under FORCE', () => {
       expect(rawIds).toContain(live.id);
       expect(rawIds).not.toContain(expired.id);
     } finally {
-      await repo.deleteByIdForUser(userAId, live.id);
-      await repo.deleteByIdForUser(userAId, expired.id);
+      await sql`
+        DELETE FROM sessions
+        WHERE user_id = ${userAId} AND id IN (${live.id}, ${expired.id})`;
     }
   });
 

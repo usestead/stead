@@ -61,6 +61,12 @@ An owner fork is a literal same-owner copy of a selected durable prefix: every u
 
 Authenticated identity comes from the server-validated opaque session. Client input and model arguments never select the acting user or tenant scope.
 
+Local sign-in, registration session issuance, password change, and
+owner-initiated session revocation acquire the same account row lock. Password change verifies the observed password hash
+again under the lock, rotates the calling session's token, and deletes the
+owner's other sessions in one transaction. See the
+[account session security revision boundary](docs/product/operator/scaling.md#account-session-security-revision-boundary).
+
 ### 6.1 Organizational units
 
 Nested organizational units, memberships, inherited roles, and external identities ship as identity foundations. See [`org-units`](openspec/specs/org-units/spec.md), [`org-memberships`](openspec/specs/org-memberships/spec.md), and [`external-identities`](openspec/specs/external-identities/spec.md).

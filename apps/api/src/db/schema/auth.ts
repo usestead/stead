@@ -68,6 +68,9 @@ export const sessions = pgTable(
     })
       .notNull()
       .defaultNow(),
+    activityAt: timestamptz('activity_at', { mode: 'date' }),
+    activityIp: text('activity_ip'),
+    activityUserAgent: text('activity_user_agent'),
     userAgent: text('user_agent'),
     ip: text('ip'),
   },

@@ -40,6 +40,25 @@ export class LoginDto {
   password!: string;
 }
 
+export class ChangePasswordDto {
+  @ApiProperty({ minLength: 1, maxLength: 256, writeOnly: true })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  currentPassword!: string;
+
+  @ApiProperty({
+    minLength: 8,
+    maxLength: 72,
+    writeOnly: true,
+    description: 'At most 72 UTF-8 bytes.',
+  })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
+  newPassword!: string;
+}
+
 export class RevokeSessionsQueryDto {
   @ApiPropertyOptional({ enum: ['others', 'all'], default: 'others' })
   @IsOptional()

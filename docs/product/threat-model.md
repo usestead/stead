@@ -75,6 +75,13 @@ and model arguments never select the acting user or tenant scope.
 - Stead issues no CSRF token. It relies on `SameSite=Lax` and exact-origin
   CORS. A new state-changing `GET` route breaks that assumption.
 - Proxy headers are ignored unless the operator sets `http.trustProxy`.
+- Session lists expose creation and activity metadata only to the authenticated
+  owner. IP addresses and User-Agent values are evidence for the owner.
+- Password changes require the authenticated cookie and current local password.
+  The API limits verification attempts and sends the replacement token only in
+  the session cookie.
+- Revoked credentials fail new authentication. An open live WebSocket closes
+  at its next successful session recheck.
 - Registration, sign-in, a status route, and public shares are the only
   unauthenticated routes. A public share shows text only and omits the
   owner's private parts.
