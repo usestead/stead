@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import * as z from "zod";
 
 import { Button } from "@workspace/ui/components/button";
@@ -17,6 +17,13 @@ import {
   FormLabel,
   FormMessage,
 } from "@workspace/ui/components/form";
+import { NewPasswordField } from "@/components/auth/new-password-field";
+import { PasswordInput } from "@/components/auth/password-input";
+import {
+  accountWords,
+  passwordLengthProblem,
+  passwordRejection,
+} from "@/lib/services/auth/password-policy";
 import { authQueryKeys, register } from "@/lib/services/auth/queries";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -24,7 +31,12 @@ const registerSchema = z
   .object({
     name: z.string().min(2, "Name must be at least 2 characters"),
     email: z.email("Invalid email address"),
-    password: z.string().min(8, "Password must be at least 8 characters"),
+    password: z.string().superRefine((password, context) => {
+      const problem = passwordLengthProblem(password);
+
+      if (problem !== null)
+        context.addIssue({ code: "custom", message: problem });
+    }),
     confirmPassword: z.string(),
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -34,12 +46,16 @@ const registerSchema = z
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
+/** The API's refusal of the password that was submitted. */
+type Rejection = { value: string; message: string };
+
 /** The submit flow's state and side effects (session cache seed, redirect,
  *  error mapping) — kept out of `RegisterForm` so it composes only markup. */
 function useRegisterSubmit(
   form: ReturnType<typeof useForm<RegisterFormValues>>,
 ) {
   const [isLoading, setIsLoading] = useState(false);
+  const [rejection, setRejection] = useState<Rejection>();
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -57,16 +73,20 @@ function useRegisterSubmit(
       // (useMe is staleTime:0 + refetchOnMount:'always', so "/" refetches on mount).
       queryClient.setQueryData(authQueryKeys.me, result.user);
       router.push("/");
-    } catch {
-      form.setError("root", {
-        message: "Registration failed",
-      });
+    } catch (error) {
+      const message = passwordRejection(error);
+
+      if (message === null) {
+        form.setError("root", { message: "Registration failed" });
+      } else {
+        setRejection({ message, value: data.password });
+      }
     } finally {
       setIsLoading(false);
     }
   }
 
-  return { isLoading, onSubmit };
+  return { isLoading, onSubmit, rejection };
 }
 
 type RegisterControl = ReturnType<
@@ -114,7 +134,15 @@ function EmailField({ control }: { control: RegisterControl }) {
   );
 }
 
-function PasswordField({ control }: { control: RegisterControl }) {
+function PasswordField({
+  control,
+  rejection,
+}: {
+  control: RegisterControl;
+  rejection: Rejection | undefined;
+}) {
+  const [email, name] = useWatch({ control, name: ["email", "name"] });
+
   return (
     <FormField
       control={control}
@@ -123,9 +151,14 @@ function PasswordField({ control }: { control: RegisterControl }) {
         <FormItem>
           <FormLabel>Password</FormLabel>
           <FormControl>
-            <Input type="password" autoComplete="new-password" {...field} />
+            <NewPasswordField
+              autoComplete="new-password"
+              accountWords={accountWords(email, name)}
+              error={<FormMessage />}
+              rejection={rejection}
+              {...field}
+            />
           </FormControl>
-          <FormMessage />
         </FormItem>
       )}
     />
@@ -141,7 +174,7 @@ function ConfirmPasswordField({ control }: { control: RegisterControl }) {
         <FormItem>
           <FormLabel>Confirm password</FormLabel>
           <FormControl>
-            <Input type="password" autoComplete="new-password" {...field} />
+            <PasswordInput autoComplete="new-password" {...field} />
           </FormControl>
           <FormMessage />
         </FormItem>
@@ -155,9 +188,11 @@ function RegisterFormFields({
   form,
   isLoading,
   onSubmit,
+  rejection,
 }: {
   form: ReturnType<typeof useForm<RegisterFormValues>>;
   isLoading: boolean;
+  rejection: Rejection | undefined;
   onSubmit: (data: RegisterFormValues) => void;
 }) {
   return (
@@ -165,7 +200,7 @@ function RegisterFormFields({
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
         <NameField control={form.control} />
         <EmailField control={form.control} />
-        <PasswordField control={form.control} />
+        <PasswordField control={form.control} rejection={rejection} />
         <ConfirmPasswordField control={form.control} />
         {form.formState.errors.root && (
           <FieldError>{form.formState.errors.root.message}</FieldError>
@@ -189,9 +224,14 @@ export function RegisterForm() {
     },
   });
 
-  const { isLoading, onSubmit } = useRegisterSubmit(form);
+  const { isLoading, onSubmit, rejection } = useRegisterSubmit(form);
 
   return (
-    <RegisterFormFields form={form} isLoading={isLoading} onSubmit={onSubmit} />
+    <RegisterFormFields
+      form={form}
+      isLoading={isLoading}
+      onSubmit={onSubmit}
+      rejection={rejection}
+    />
   );
 }

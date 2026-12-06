@@ -9,16 +9,19 @@ import { SettingsHeader, SettingsRail } from "./settings-chrome";
 /** The Settings area around one section page: its section rail, the
  *  breadcrumb header, and the page frame, as the area's layout composes them
  *  (without the main rail, which has its own stories). */
-function SettingsArea() {
+function SettingsArea({
+  title = "Appearance",
+  description = "Theme and fonts, for this browser.",
+}: {
+  title?: string;
+  description?: string;
+}) {
   return (
     <SidebarProvider className="min-h-0">
       <SettingsRail />
       <div className="flex min-w-0 flex-1 flex-col">
         <SettingsHeader />
-        <SectionPage
-          title="Appearance"
-          description="Theme and fonts, for this browser."
-        >
+        <SectionPage title={title} description={description}>
           <p>Section content.</p>
         </SectionPage>
       </div>
@@ -85,5 +88,44 @@ export const Desktop: Story = {
     await expect(
       canvas.getByRole("heading", { name: "Appearance", level: 1 }),
     ).toBeVisible();
+  },
+};
+
+/**
+ * On the password page, a sub-page of Account & security, the trail has a
+ * third step: "Settings › Account & security › Change password". The section
+ * links back to its own page, and the page is the current step.
+ *
+ * @summary the breadcrumb on a sub-page: the section links, the page is current
+ */
+export const SubPage: Story = {
+  tags: ["ai-generated"],
+  args: {
+    title: "Change password",
+    description: "Changing your password signs out your other sessions.",
+  },
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: "/settings/account/password" },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trail = canvas.getByRole("navigation", { name: "breadcrumb" });
+
+    const section = within(trail).getByRole("link", {
+      name: "Account & security",
+    });
+
+    await expect(section).toHaveAttribute("href", "/settings/account");
+
+    const current = within(trail).getByText("Change password");
+
+    await expect(current).toHaveAttribute("aria-current", "page");
+    // The rail keeps the section open while its sub-page is.
+    await expect(
+      canvas.getAllByRole("link", { name: "Account & security" })[0],
+    ).toHaveAttribute("data-active");
   },
 };

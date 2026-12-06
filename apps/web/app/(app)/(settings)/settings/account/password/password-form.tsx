@@ -1,6 +1,11 @@
 "use client";
 
-import { useState, type FormEvent, type SyntheticEvent } from "react";
+import {
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { LockIcon } from "lucide-react";
 import { z } from "zod";
@@ -14,7 +19,6 @@ import {
 import { Button } from "@workspace/ui/components/button";
 import { Card, CardContent, CardFooter } from "@workspace/ui/components/card";
 import { FieldError } from "@workspace/ui/components/field";
-import { Input } from "@workspace/ui/components/input";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 
 import {
@@ -22,8 +26,16 @@ import {
   submitOnModEnter,
   useModEnterAria,
 } from "@/components/mod-enter-submit";
+import { NewPasswordField } from "@/components/auth/new-password-field";
+import { PasswordInput } from "@/components/auth/password-input";
 import { SettingField } from "@/components/setting-field";
 import { getApiErrorInfo, getApiErrorStatus } from "@/lib/api/errors";
+import {
+  accountWords,
+  PASSWORD_MIN_CODE_POINTS,
+  passwordLengthProblem,
+  passwordRejection,
+} from "@/lib/services/auth/password-policy";
 import {
   authQueryKeys,
   updatePassword,
@@ -35,7 +47,6 @@ const passwordProblem = z.object({
     "Account has no local password",
     "Current password is incorrect",
     "New password must differ from the current password",
-    "New password must be at most 72 UTF-8 bytes",
   ]),
 });
 
@@ -53,6 +64,8 @@ function passwordError(error: unknown): string {
 
 type Submission =
   | { kind: "idle" | "pending" | "saved" }
+  /** The API refused `value` as the new password by a rule. */
+  | { kind: "rejected"; message: string; value: string }
   | { kind: "error"; message: string };
 
 /** The rules the API applies to a new password, checked in the browser so
@@ -61,10 +74,9 @@ const passwordChecks = {
   newPassword(values: FormData): string | null {
     const next = String(values.get("newPassword") ?? "");
 
-    if (next.length < 8) return "New password must be at least 8 characters.";
+    const lengthProblem = passwordLengthProblem(next);
 
-    if (new TextEncoder().encode(next).length > 72)
-      return "New password must be at most 72 UTF-8 bytes.";
+    if (lengthProblem !== null) return lengthProblem;
 
     if (next === values.get("currentPassword"))
       return "New password must differ from the current password.";
@@ -166,7 +178,13 @@ function usePasswordSubmission(checks: PasswordChecks) {
       setState({ kind: "saved" });
       void client.invalidateQueries({ queryKey: authQueryKeys.sessions });
     } catch (error) {
-      setState({ kind: "error", message: passwordError(error) });
+      const rejection = passwordRejection(error);
+
+      setState(
+        rejection === null
+          ? { kind: "error", message: passwordError(error) }
+          : { kind: "rejected", message: rejection, value: newPassword },
+      );
     }
   }
 
@@ -189,8 +207,8 @@ const passwordFields = [
     label: "New password",
     autoComplete: "new-password",
     maxLength: 72,
-    minLength: 8,
-    description: "Use at least 8 characters and at most 72 UTF-8 bytes.",
+    minLength: PASSWORD_MIN_CODE_POINTS,
+    description: undefined,
   },
   {
     id: "confirm-password",
@@ -198,58 +216,100 @@ const passwordFields = [
     label: "Confirm new password",
     autoComplete: "new-password",
     maxLength: 72,
-    minLength: 8,
+    minLength: PASSWORD_MIN_CODE_POINTS,
     description: undefined,
   },
 ];
 
 type PasswordChecks = ReturnType<typeof usePasswordChecks>;
 
-/** One password field, with the problem its check found under it. */
-function PasswordInput({
-  field: { label, description, id, ...input },
+type Rejection = { value: string; message: string };
+
+type FieldConfig = (typeof passwordFields)[number];
+
+/** The input of one password field. The new password's carries its preview,
+ *  and the error right under the input, ahead of that preview. */
+function PasswordControl({
+  field: { label: _label, description: _description, id, ...input },
+  error,
   problem,
   checks,
   readOnly,
+  words,
+  rejection,
 }: {
-  field: (typeof passwordFields)[number];
+  field: FieldConfig;
+  error: ReactNode;
   problem: string | undefined;
   checks: PasswordChecks;
   readOnly: boolean;
+  /** Account words for the strength estimate of the new password. */
+  words: ReadonlyArray<string>;
+  /** The API's refusal of the new password, for that field only. */
+  rejection: Rejection | undefined;
 }) {
+  const props = {
+    id,
+    required: true,
+    readOnly,
+    "aria-invalid": problem !== undefined,
+    "aria-describedby": problem && `${id}-problem`,
+    onBlur: checks.onBlur,
+    onChange: checks.onChange,
+    ...input,
+  };
+
+  return id === "new-password" ? (
+    <NewPasswordField
+      accountWords={words}
+      error={error}
+      rejection={rejection}
+      {...props}
+    />
+  ) : (
+    <PasswordInput {...props} />
+  );
+}
+
+/** One password field, with the problem its check found under it. */
+function PasswordFormField(
+  props: Omit<Parameters<typeof PasswordControl>[0], "error">,
+) {
+  const { field, problem } = props;
+
+  const error = problem && (
+    <FieldError id={`${field.id}-problem`}>{problem}</FieldError>
+  );
+
   return (
     <SettingField
-      id={id}
-      label={label}
-      description={description}
-      feedback={
-        problem && <FieldError id={`${id}-problem`}>{problem}</FieldError>
-      }
+      id={field.id}
+      label={field.label}
+      description={field.description}
+      feedback={field.id === "new-password" ? undefined : error}
     >
-      <Input
-        id={id}
-        type="password"
-        required
-        readOnly={readOnly}
-        aria-invalid={problem !== undefined}
-        aria-describedby={problem && `${id}-problem`}
-        onBlur={checks.onBlur}
-        onChange={checks.onChange}
-        {...input}
-      />
+      <PasswordControl {...props} error={error} />
     </SettingField>
   );
 }
 
-function PasswordFields({
-  email,
-  state,
-  checks,
-}: {
+/** The API's refusal, for the new password only. */
+function rejectionFor(name: string, state: Submission) {
+  return name === "newPassword" && state.kind === "rejected"
+    ? state
+    : undefined;
+}
+
+type PasswordFieldsProps = {
   email: string | null;
+  name: string | null;
   state: Submission;
   checks: PasswordChecks;
-}) {
+};
+
+function PasswordFields({ email, name, state, checks }: PasswordFieldsProps) {
+  const words = accountWords(email, name);
+
   return (
     <div className="flex flex-col gap-6">
       {email && (
@@ -261,14 +321,16 @@ function PasswordFields({
         />
       )}
       {passwordFields.map((field) => (
-        <PasswordInput
+        <PasswordFormField
           key={field.id}
           field={field}
           problem={
             isCheckedField(field.name) ? checks.problems[field.name] : undefined
           }
+          rejection={rejectionFor(field.name, state)}
           checks={checks}
           readOnly={state.kind === "pending"}
+          words={words}
         />
       ))}
       {state.kind === "error" && (
@@ -334,10 +396,16 @@ export function PasswordForm() {
     );
   }
 
-  return <PasswordEditor email={me.data.email} />;
+  return <PasswordEditor email={me.data.email} name={me.data.name} />;
 }
 
-function PasswordEditor({ email }: { email: string | null }) {
+function PasswordEditor({
+  email,
+  name,
+}: {
+  email: string | null;
+  name: string | null;
+}) {
   const checks = usePasswordChecks();
   const { state, submit } = usePasswordSubmission(checks);
 
@@ -351,7 +419,12 @@ function PasswordEditor({ email }: { email: string | null }) {
     >
       <Card>
         <CardContent>
-          <PasswordFields email={email} state={state} checks={checks} />
+          <PasswordFields
+            email={email}
+            name={name}
+            state={state}
+            checks={checks}
+          />
         </CardContent>
         <PasswordFooter state={state} />
       </Card>

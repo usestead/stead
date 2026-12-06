@@ -57,6 +57,16 @@ test("discovers the password page and returns to it after sign-in", async ({
   );
   await loginViaUi(page, freshAccount);
   await expect(page).toHaveURL(/\/settings\/account\/password$/);
+
+  const trail = page.getByRole("navigation", { name: "breadcrumb" });
+
+  await expect(
+    trail.getByRole("link", { name: "Account & security" }),
+  ).toHaveAttribute("href", accountPath);
+  await expect(trail.getByText("Change password")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await expect(page.getByLabel("Current password")).toHaveAttribute(
     "autocomplete",
     "current-password",
@@ -87,10 +97,21 @@ test("revokes one other session and then all remaining other sessions", async ({
     await signInAt(page, freshAccount, accountPath);
     const list = page.getByRole("list", { name: "Active sessions" });
     await expect(list.getByText("This session")).toBeVisible();
-    await expect(list.getByText("Created", { exact: true })).toHaveCount(4);
+    await expect(list.getByText("Signed in", { exact: true })).toHaveCount(4);
+    await expect(list.getByText("Last active", { exact: true })).toHaveCount(4);
+
+    // The raw User-Agent values stay folded until a row's details open.
+    const userAgent = await page.evaluate(() => navigator.userAgent);
+    await expect(list.getByText(userAgent, { exact: true })).toHaveCount(0);
+    await list
+      .getByRole("button", { name: /^Details of / })
+      .first()
+      .click();
+    await expect(list.getByText("Signed in with")).toBeVisible();
+    await expect(list.getByText("Last active with")).toBeVisible();
     await expect(
-      list.getByText("Last recorded activity", { exact: true }),
-    ).toHaveCount(4);
+      list.getByText(userAgent, { exact: true }).first(),
+    ).toBeVisible();
 
     await list
       .getByRole("button", { name: /Sign out session/ })
@@ -121,8 +142,10 @@ test("revokes one other session and then all remaining other sessions", async ({
     await expect(
       page.getByRole("button", { name: "Sign out other sessions" }),
     ).toBeDisabled();
-    await secondPage.evaluate(() => window.location.reload());
-    await thirdPage.evaluate(() => window.location.reload());
+    // A fresh navigation, not a reload: a revoked tab may already be leaving
+    // for sign-in on its own, and a reload would race that.
+    await secondPage.goto(accountPath, { waitUntil: "commit" });
+    await thirdPage.goto(accountPath, { waitUntil: "commit" });
     await expectLoginPage(secondPage);
     await expectLoginPage(thirdPage);
     await expect(page).toHaveURL(/\/settings\/account$/);
@@ -187,7 +210,7 @@ test("keeps the rotating browser signed in after a delayed 401 and revokes an in
     await expect(sibling.getByText("Could not load sessions.")).toBeVisible();
     await sibling.getByRole("button", { name: "Retry sessions" }).click();
     await expect(sibling.getByText("This session")).toBeVisible();
-    await other.evaluate(() => window.location.reload());
+    await other.goto(accountPath, { waitUntil: "commit" });
     await expectLoginPage(other);
   } finally {
     await independent.close();

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 
 import { SidebarInset } from "@/app/shell/app-sidebar";
+import { WeakPasswordBanner } from "@/app/shell/weak-password-banner";
 
 import { AdminHeader } from "./components/admin-header";
 import { AdminSectionNav } from "./components/admin-section-nav";
@@ -28,6 +29,7 @@ export default async function AdminLayout({
       <AdminSectionNav host={host} />
       <SidebarInset className="flex h-full flex-col overflow-hidden">
         <AdminHeader />
+        <WeakPasswordBanner />
         {children}
       </SidebarInset>
     </>

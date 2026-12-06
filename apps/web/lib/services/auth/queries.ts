@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   changePassword,
+  getCurrentSession,
   getCurrentUser,
   listSessions,
   loginUser,
@@ -32,6 +33,8 @@ export { isInvalidCredentialsError } from "./errors";
 export const authQueryKeys = {
   me: currentUserKey,
   sessions: ["auth", "sessions"] as const,
+  // Under `sessions`, so invalidating the list refreshes this session too.
+  currentSession: ["auth", "sessions", "current"] as const,
 };
 
 function authenticatedFetch(): typeof fetch {
@@ -85,6 +88,16 @@ export function useSessions() {
     queryFn: async ({ signal }) =>
       (await listSessions({ signal, cache: "no-store" }, authenticatedFetch()))
         .sessions,
+    retry: false,
+  });
+}
+
+/** This browser's own session, for what the shell shows about it. */
+export function useCurrentSession() {
+  return useQuery({
+    queryKey: authQueryKeys.currentSession,
+    queryFn: ({ signal }) =>
+      getCurrentSession({ signal, cache: "no-store" }, authenticatedFetch()),
     retry: false,
   });
 }

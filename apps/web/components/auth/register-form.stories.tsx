@@ -20,6 +20,9 @@ import { RegisterForm } from "./register-form";
 const REGISTER_ROUTE = "POST /auth/v1/register";
 const ME_ROUTE = "GET /auth/v1/me";
 
+// 25 code points, outside the breached list, with no word of the account.
+const PASSWORD = "violet-quartz-harbor-2718"; // gitleaks:allow
+
 const account = {
   id: "u1",
   name: "Leo",
@@ -110,15 +113,17 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** Fills the form, confirming `confirmPassword`, and presses Create account. */
+/** Fills the form with `password`, confirming `confirmPassword`, and presses
+ *  Create account. */
 async function createAccount(
   canvasElement: HTMLElement,
   confirmPassword: string,
+  password = PASSWORD,
 ) {
   const canvas = within(canvasElement);
   await userEvent.type(canvas.getByLabelText("Name"), "Leo");
   await userEvent.type(canvas.getByLabelText("Email"), "leo@example.com");
-  await userEvent.type(canvas.getByLabelText("Password"), "hunter2pass");
+  await userEvent.type(canvas.getByLabelText("Password"), password);
   await userEvent.type(
     canvas.getByLabelText("Confirm password"),
     confirmPassword,
@@ -138,7 +143,7 @@ export const CreateAccount: Story = {
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await createAccount(canvasElement, "hunter2pass");
+    await createAccount(canvasElement, PASSWORD);
 
     await waitFor(() => expect(sentRoutes()).toEqual([REGISTER_ROUTE]));
     await expect(
@@ -147,7 +152,7 @@ export const CreateAccount: Story = {
     await expect(requestFromCall(fetchMock).clone().json()).resolves.toEqual({
       name: "Leo",
       email: "leo@example.com",
-      password: "hunter2pass",
+      password: PASSWORD,
     });
 
     answerRegister(jsonResponse({ user: account }));
@@ -191,7 +196,7 @@ export const RegistrationFailed: Story = {
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await createAccount(canvasElement, "hunter2pass");
+    await createAccount(canvasElement, PASSWORD);
     await waitFor(() => expect(sentRoutes()).toEqual([REGISTER_ROUTE]));
     answerRegister(jsonResponse({ message: "boom" }, 500));
 
@@ -203,5 +208,69 @@ export const RegistrationFailed: Story = {
     ).toBeEnabled();
     await expect(routerPush).not.toHaveBeenCalled();
     await expect(sentRoutes()).toEqual([REGISTER_ROUTE]);
+  },
+};
+
+/**
+ * A password under 15 characters is flagged at the password field, with the
+ * count still missing shown while typing, and nothing is sent.
+ *
+ * @summary short password: counted while typing, flagged on submit
+ */
+export const ShortPassword: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await createAccount(canvasElement, "tenletters", "tenletters");
+
+    await expect(
+      await canvas.findByText("Use at least 15 characters."),
+    ).toBeVisible();
+    await expect(canvas.getByText("Needs 5 more characters.")).toBeVisible();
+    await expect(canvas.getByLabelText("Password")).toBeInvalid();
+    await expect(fetchMock).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * The API rejects a password the page rated strong: its sentence appears at
+ * the password field, not as a form-level failure, and the owner stays on
+ * the form.
+ *
+ * @summary breached password rejected by the API: shown at the field
+ */
+export const BreachedPasswordRejected: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await createAccount(canvasElement, PASSWORD);
+    await waitFor(() => expect(sentRoutes()).toEqual([REGISTER_ROUTE]));
+    answerRegister(
+      jsonResponse(
+        {
+          statusCode: 400,
+          message:
+            "This password is common or appears in known data breaches. Choose another.",
+          code: "password_breached",
+        },
+        400,
+      ),
+    );
+
+    await expect(
+      await canvas.findByText(
+        "This password is common or appears in known data breaches. Choose another.",
+      ),
+    ).toBeVisible();
+    await expect(canvas.getByLabelText("Password")).toBeInvalid();
+    await expect(canvas.queryByText("Registration failed")).toBeNull();
+    await expect(routerPush).not.toHaveBeenCalled();
+
+    // The refusal belongs to the submitted text: an edit ends it.
+    await userEvent.type(canvas.getByLabelText("Password"), "x");
+    await expect(canvas.getByLabelText("Password")).toBeValid();
+    await expect(
+      canvas.queryByText(/common or appears in known data breaches/),
+    ).toBeNull();
   },
 };

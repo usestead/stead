@@ -23,6 +23,7 @@ import {
   isInvalidCredentialsError,
   login,
 } from "@/lib/services/auth/queries";
+import { PasswordInput } from "@/components/auth/password-input";
 import { safeInternalPath } from "@/lib/safe-internal-path";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -115,7 +116,7 @@ function PasswordField({
         <FormItem>
           <FormLabel>Password</FormLabel>
           <FormControl>
-            <Input type="password" autoComplete="current-password" {...field} />
+            <PasswordInput autoComplete="current-password" {...field} />
           </FormControl>
           <FormMessage />
         </FormItem>

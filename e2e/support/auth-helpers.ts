@@ -57,7 +57,7 @@ export async function loginViaUi(
   account: TestAccount,
 ): Promise<void> {
   await page.getByLabel(/email/i).fill(account.email);
-  await page.getByLabel(/password/i).fill(account.password);
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
 
   const loginResponse = page.waitForResponse(
     (response) =>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { SidebarInset } from "@/app/shell/app-sidebar";
+import { WeakPasswordBanner } from "@/app/shell/weak-password-banner";
 
 import { SettingsHeader, SettingsRail } from "./components/settings-chrome";
 
@@ -19,6 +20,7 @@ export default function SettingsLayout({
       <SettingsRail />
       <SidebarInset className="flex h-full flex-col overflow-hidden">
         <SettingsHeader />
+        <WeakPasswordBanner />
         {children}
       </SidebarInset>
     </>
