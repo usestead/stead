@@ -31,42 +31,66 @@ definition, so a page cannot pass its title to it.
 
 ## Decisions
 
-### D1: One policy function in the API
+### D1: One policy provider in the API
 
-`apps/api/src/auth/password-policy.ts` exports
-`checkPassword(password, { email, name }): PasswordRuleFailure | null`, where
+`PasswordPolicyService` in `apps/api/src/auth/passwords/`, next to
+`password.service.ts`, exposes
+`check(password, { email, name }): PasswordRuleFailure | null`, where
 `PasswordRuleFailure` is `too_short | too_long | breached | context_word`.
-Rules run in that order and the first failure wins. The DTOs keep only a
-generous transport bound (`@MaxLength(1024)`) against oversized bodies.
-The 15-character minimum counts Unicode code points (`[...password].length`),
-so a password of combining or astral characters is not undercounted by
-UTF-16 length.
+It is a class because it owns the loaded filter (D2). The subfolder keeps
+the module root an interface under the `module-root-is-interface`
+dependency-cruiser rule.
+
+- Rules run in that order and the first failure wins.
+- The minimum counts Unicode code points (`[...password].length`). The
+  maximum counts UTF-8 bytes. The web preview counts code points too (D6).
+- Account words split the email local part and `users.name` at spaces,
+  `.`, `-`, `_`, and `+`, keep parts of 4 or more code points, and add
+  `stead`. Matching is a case-insensitive substring test. A null name adds
+  no words.
+- Registration passes the submitted email and name. Password change and
+  sign-in pass the stored email and `users.name`.
+- Registration runs the check before the email existence lookup.
+
+The DTOs keep only a generous transport bound (`@MaxLength(1024)`) against
+oversized bodies.
 
 Alternative: class-validator decorators per rule. Rejected because the
 breach and context rules need the email and name, and the sign-in warning
-must reuse the same function outside DTO validation.
+must reuse the same check outside DTO validation.
 
-Rejections stay `400 Bad Request` with the existing message text and add a
-stable `code` (`password_too_short`, `password_too_long`,
-`password_breached`, `password_context_word`), so the web form can attach
-the reason to the new password field without parsing English text.
+Rejections are `400 Bad Request` with a documented password-error envelope:
+`{ statusCode, message, code }`, where `code` is one of
+`password_too_short`, `password_too_long`, `password_breached`, or
+`password_context_word`. The messages are new:
+
+- "Use at least 15 characters."
+- "Use at most 72 bytes."
+- "This password appears in known data breaches. Choose another."
+- "Don't use your name, email, or the service name in your password."
+
+The web form attaches the reason to the new password field by `code`. The
+envelope is declared in OpenAPI, as the existing coded errors are.
 
 ### D2: Bloom filter file with a pinned digest
 
-The list is a Bloom filter of SHA-1 password hashes, the Pwned Passwords
-format, for the 1,000,000 most frequent entries. At a false-positive rate of
+The list is a Bloom filter over the SHA-1 password hashes that the Pwned
+Passwords corpus publishes, for its 1,000,000 most frequent entries. At a false-positive rate of
 0.1%, it needs about 14.4M bits (about 1.8 MB) and 10 hash functions. Bit
 indices use double hashing over the first 16 bytes of the SHA-1 digest, so
 the check needs no second hash. The file has a small header (magic,
-version, bit count, hash count, entry count, source date) followed by the
-bit array. It lives at `apps/api/src/auth/breached-passwords.bloom` and
-ships through `nest-cli.json` assets.
+version, bit count, hash count, entry count, corpus snapshot date)
+followed by the bit array. It lives at
+`apps/api/src/auth/passwords/breached-passwords.bloom` and ships through a
+new `nest-cli.json` assets entry.
 
-At module initialization, the API reads the file and compares its SHA-256
-digest with a constant in `password-policy.ts`. A missing file, a header
-mismatch, or a digest mismatch throws, so the process exits during
-bootstrap. Refreshing the list changes the file and the constant in one
-commit.
+`PasswordPolicyService.onModuleInit` reads the file and compares its
+SHA-256 digest with a constant in the service. A missing file, a header
+mismatch, or a digest mismatch throws. Nest runs `onModuleInit` inside
+`NestFactory.create`, so the API and any worker process that loads
+`AuthModule` exit during bootstrap, before they serve a request. The check
+never loads lazily, so a bad file cannot block sign-in at first use.
+Refreshing the list changes the file and the constant in one commit.
 
 A false positive rejects a password that is not in the corpus. At 0.1%,
 the user picks another password, and the message stays accurate in spirit:
@@ -85,13 +109,18 @@ Alternatives:
 
 ### D3: Filter build script
 
-`scripts/build-breached-password-filter.ts` reads a local download
+`scripts/build-breached-password-filter.mjs`, matching the other root
+scripts, reads a local download
 produced by the official `haveibeenpwned-downloader` (one `HASH:COUNT`
 line per entry), keeps the top 1M entries by count with a bounded
-min-heap, and writes the filter and its digest. It runs manually on a
+min-heap, breaks count ties by ascending hash, and writes the filter and
+its digest. The corpus snapshot date goes into the header and the operator
+documentation. It runs manually on a
 maintainer machine. CI never runs it, because the corpus is about 40 GB.
-The script output is reproducible from a given corpus snapshot, so the
-binary counts as generated churn. The Pwned Passwords corpus is published
+Given the recorded snapshot, the output is byte-for-byte reproducible, so
+the binary counts as generated churn. A reviewer cannot regenerate it
+without the 40 GB corpus. The PR therefore reports the header fields and
+the digest. The Pwned Passwords corpus is published
 under CC BY 4.0. The layer verifies that license on the HIBP site when it
 builds the file and records the attribution in the operator documentation.
 
@@ -99,12 +128,16 @@ builds the file and records the attribution in the operator documentation.
 
 A generated migration adds nullable `sessions.password_check text`, with a
 check constraint that admits the four `PasswordRuleFailure` values. After
-a successful compare, `login` calls `checkPassword` with the stored email
-and name and passes the result to `issueSession`. Registration always
+a successful compare, `login` calls `check` with the stored email and
+name and passes the result to `issueSession`, which carries it inside the
+`createForPassword` input. The existing account-lock recheck of
+`verifiedHash` therefore still fences a stale sign-in. Registration always
 passes `null`, because its password already passed. `rotatePassword` sets
 the current session's value to `null` in the same transaction that changes
-the password. `SessionResponse` gains `passwordCheck`. Existing RLS on
-`sessions` keeps it owner-scoped, as it does the other session fields.
+the password. `rotatePassword` already deletes every other session, so no
+other row needs clearing. `SessionResponse` gains `passwordCheck`, so the
+owner also sees it on their other sessions. Existing RLS on `sessions`
+keeps it owner-scoped, as it does the other session fields.
 
 Alternatives: a flag only in the sign-in response, lost on reload; and a
 column on `users`, which goes stale when the list is refreshed. Leo chose
@@ -130,9 +163,10 @@ that every client gets the same projection.
 A shared `NewPasswordField` in `apps/web` wraps the new-password input on
 the registration and password pages. It loads `@zxcvbn-ts/core` and the
 `common` and `en` dictionaries with a dynamic import on first focus, so
-other routes do not pay their size. It passes the email local part, the
-name words, and `stead` as `userInputs`. It shows remaining characters to
-15, the zxcvbn score as a bar, and the fixed line that breaches are checked
+other routes do not pay their size. It passes the account words of D1 and
+`stead` as `userInputs`, split by the same rule. It counts remaining
+characters to 15 in code points, as the API does, and shows the zxcvbn
+score as a bar, and the fixed line that breaches are checked
 on submit. It shows no character-class checklist. The client copy of the
 context words is a preview of D1. The API remains the authority.
 
@@ -152,9 +186,14 @@ the header outside the page.
   and existing passwords keep signing in, with a warning.
 - [Every list refresh adds about 1.8 MB to git history] → Refresh rarely
   and on purpose. The full local index stays a backlog item.
-- [The top 1M misses rarer breached passwords] → Sign-in is rate-limited,
-  so online guessing reaches only the head of the corpus. The full index
-  closes the gap later.
+- [The bundled list covers far fewer than 1M passwords that pass the
+  length rule. Most of the corpus head is shorter than 15 code points,
+  which the length rule already rejects. The corpus publishes only hashes,
+  so the build cannot filter by length.] → Moderate confidence, unmeasured.
+  The length rule carries most of the protection, and the list catches
+  long, common phrases. The full local index closes the gap later. Measure
+  the share after the first build by checking the filter against a public
+  list of long common passphrases, and report it in the API layer PR.
 - [A short display name word or local part rejects many passwords] → The
   rule ignores parts under 4 characters, and the reason names the rule so
   the user can adjust.

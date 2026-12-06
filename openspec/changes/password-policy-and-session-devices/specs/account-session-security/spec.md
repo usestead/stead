@@ -1,5 +1,27 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Active sign-in sessions
+
+Stead MUST show only the active sign-in sessions of the authenticated user in Account settings. Stead MUST mark the current session. Each session MUST show separate creation and last recorded activity details: time, IP address, and User-Agent. The User-Agent can be in an expandable details area of the session. Stead MUST identify values that it did not record.
+
+#### Scenario: Show two active sessions
+
+- **WHEN** a user opens Account settings with two active sessions and one expired session
+- **THEN** Stead shows the two active sessions and marks this session
+- **AND** Stead shows creation and last recorded activity as separate records
+
+#### Scenario: No recorded activity for an older session
+
+- **WHEN** Stead has creation data but no activity record for a session
+- **THEN** Stead shows the creation data and identifies the activity data as not recorded
+
+#### Scenario: Isolate session details
+
+- **WHEN** users A and B have active sessions and user A requests session details
+- **THEN** Stead returns no session details for user B
+
 ## ADDED Requirements
 
 ### Requirement: Session device summary

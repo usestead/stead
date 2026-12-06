@@ -29,8 +29,8 @@ Leo decided the scope in a grilling round in the delivery session on
   the owner changes the password.
 - The registration and password pages show a live strength estimate and
   the length requirement. The estimate is advisory; the API decides.
-- The installation refuses to start when the bundled breached-password
-  list is missing or invalid.
+- An API or worker process that loads authentication refuses to start
+  when the bundled breached-password list is missing or invalid.
 - Each session row in Account settings leads with a device summary parsed
   from the User-Agent, such as "Safari on iPhone · iOS 18.2". The raw
   User-Agent values move into an expandable details area.
@@ -59,8 +59,9 @@ strength score; forced password reset; and the HIBP range API.
 ## Impact
 
 - API: `apps/api/src/auth` (DTOs, `AuthService.register`, `login`,
-  `changePassword`, session responses), a new password policy module, a
-  committed breached-password filter file, and a nullable
+  `changePassword`, session responses), a new password policy provider and
+  a committed breached-password filter file under `src/auth/passwords/`,
+  a filter build script in `scripts/`, and a nullable
   `sessions.password_check` column with its generated migration.
   OpenAPI and the generated web client change.
 - Web: register page, password page, settings session list, the signed-in
@@ -70,4 +71,7 @@ strength score; forced password reset; and the HIBP range API.
   4.1.2 (MIT) in `apps/web`. All are older than the 7-day release-age gate.
 - Data: the breached-password list derives from Have I Been Pwned's Pwned
   Passwords corpus, which needs attribution.
+- Tests: about 36 API test files and the e2e registration helper use
+  passwords that the new rules reject. They move to one shared compliant
+  test password in the API layer.
 - Docs: threat model, operator auth documentation, and the changeset.
