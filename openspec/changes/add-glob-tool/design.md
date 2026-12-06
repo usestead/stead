@@ -23,6 +23,7 @@ Declare its schema, admission, execution, and rendering on a `Tool`. Contribute 
 - The rank kernel and protected-value helpers stay internal. A shared rank operation could be SDK material if it owns configuration and disclosure; raw provider access is not.
 - Locator formatting, tool description loading, and result rendering stay internal. Canonical locator formatting has a clearer SDK use case than Stead-specific prompt assets or renderers.
 - The base tool imports `defineFeature`, `contribute`, and `TOOL_POINT` from `src/sdk.ts` in `glob.feature.ts`. Its implementation uses `locatorContext`, `resolveMachinePath`, `machineConnector`, `admitDerivedCall`, `storeSinglePartArtifact`, `formatMachineLocator`, and the packaged prompt loaders through internal modules. The base tool does not change `src/sdk.ts`.
+- The ranking layer imports `rankCards`, `GLOB_RERANK_RUBRIC`, `GLOB_RANK_CARD_UNITS`, `DecisionJudge`, and the protected-value functions. Its Run context receives the resolved `tools.glob.rerank` setting. It does not change `src/sdk.ts`.
 
 ### Put path discovery beside, not inside, content search
 

@@ -156,7 +156,7 @@ d('artifact store', () => {
     ]);
   });
 
-  it('stores the admitted host glob order once and keeps its continuation in the originating Chat', async () => {
+  it.each(['canonical', 'ranked'])('%s host glob', async (order) => {
     const globTool = registeredTool('glob');
 
     if (globTool === undefined) throw new Error('glob is not registered');
@@ -181,6 +181,21 @@ d('artifact store', () => {
       await writeFile(join(root, 'private'), 'refused');
       await withLocalDaemon([root], async (daemon) => {
         const ctx: ToolContext = {
+          ...(order === 'ranked' && {
+            globRerank: { model: 'test-model' },
+            decisions: {
+              protectText: (_model, text) => text,
+              judgeCandidates: () =>
+                Promise.resolve({
+                  status: 'answered',
+                  probabilities: new Map([['1', 0.9]]),
+                  unanswered: ['0', '2', '3', '4'],
+                  usage: { inputTokens: 1, outputTokens: 0, costUsd: null },
+                  model: 'test-model',
+                  latencyMs: 1,
+                }),
+            },
+          }),
           ...context(chat),
           localMachine: daemon.name,
           defaultMachine: daemon.name,
@@ -205,9 +220,15 @@ d('artifact store', () => {
           scopes: [root],
           pattern: '**',
           limit: 1,
+          objective: 'find the directory',
         });
 
-        const lines = entries.map(
+        const ordered =
+          order === 'ranked'
+            ? [entries[1], entries[0], ...entries.slice(2)]
+            : entries;
+
+        const lines = ordered.map(
           ({ name, kind }) => `${kind} ${daemon.locator(join(root, name))}`,
         );
 

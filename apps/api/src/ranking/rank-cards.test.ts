@@ -123,8 +123,9 @@ describe('assertPermutation', () => {
 describe('labeled ranking fixtures', () => {
   const cases = loadRankingCases();
 
-  it('ships the five cases, each hand-labeled and within 40 cards', () => {
+  it('ships the labeled cases within 40 cards each', () => {
     expect(cases.map(({ name }) => name)).toEqual([
+      'glob-filenames',
       'permission-evaluator',
       'retry-injection',
       'retry-synthetic',
@@ -144,11 +145,13 @@ describe('labeled ranking fixtures', () => {
   it('uses the real card formats and bounds', () => {
     for (const { tool, cards: fixtureCards } of cases) {
       for (const card of fixtureCards) {
-        if (tool === 'grep') {
-          expect(card.text.length).toBeLessThanOrEqual(CARD_BOUND.grep);
+        expect(card.text.length).toBeLessThanOrEqual(CARD_BOUND[tool]);
+
+        if (tool === 'glob') {
+          expect(card.text).toMatch(/^(file|directory) \/[^\n]+$/u);
+        } else if (tool === 'grep') {
           expect(card.text.split('\n').length).toBeLessThanOrEqual(4);
         } else {
-          expect(card.text.length).toBeLessThanOrEqual(CARD_BOUND.web_search);
           expect(card.text.startsWith(`[${card.key}] `)).toBe(true);
           expect(card.text).toMatch(/^\[p\d+\] .+ — .+ — .+/);
         }

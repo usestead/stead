@@ -4,9 +4,14 @@ import path from 'node:path';
 import { type DecisionJudge } from '../decisions/decisions.service';
 import { CARD_BOUND, type RankingCase, type RecordedAnswer } from './fixtures';
 import { rankCards } from './rank-cards';
-import { GREP_RERANK_RUBRIC, WEB_SEARCH_RERANK_RUBRIC } from './rubrics';
+import {
+  GLOB_RERANK_RUBRIC,
+  GREP_RERANK_RUBRIC,
+  WEB_SEARCH_RERANK_RUBRIC,
+} from './rubrics';
 
 const RUBRICS = {
+  glob: GLOB_RERANK_RUBRIC,
   grep: GREP_RERANK_RUBRIC,
   web_search: WEB_SEARCH_RERANK_RUBRIC,
 } as const;

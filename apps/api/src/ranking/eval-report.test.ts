@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { evaluateCase } from './eval-report';
-import { type RankingCase } from './fixtures';
+import { loadRankingCases, type RankingCase } from './fixtures';
 
 const rankingCase: RankingCase = {
   name: 'demo',
@@ -27,6 +27,35 @@ describe('evaluateCase', () => {
         costUsd: null,
       },
     ]);
+  });
+
+  it('measures how a synthetic scorer moves the labeled PCB directory into the inline head', () => {
+    const fixture = loadRankingCases().find(
+      ({ name }) => name === 'glob-filenames',
+    );
+
+    if (fixture === undefined)
+      throw new Error('glob ranking fixture is missing');
+
+    const scores = Object.fromEntries(
+      fixture.cards.map(({ key, text }) => [
+        key,
+        /^directory \/.*-pcb$/u.test(text) ? 1 : 0,
+      ]),
+    );
+
+    const [canonical, ranked] = evaluateCase(fixture, [
+      {
+        model: 'synthetic-filename-scorer',
+        status: 'ranked',
+        scores,
+        latencyMs: 0,
+        costUsd: null,
+      },
+    ]);
+
+    expect(canonical).toMatchObject({ ndcg5: 0, mrr: 1 / 6 });
+    expect(ranked).toMatchObject({ ndcg5: 1, mrr: 1 });
   });
 
   it('scores a recorded answer against the baseline', () => {

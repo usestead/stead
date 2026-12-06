@@ -714,6 +714,8 @@ export type SteadConfig = {
     callTimeoutSeconds: number;
     /** Opt-in bounds on one `grep` call's walk; every field defaults to `null` (no bound). */
     grep: GrepBoundsConfig;
+    /** Opt-in ranking for glob results that exceed the inline bound. */
+    glob?: { readonly rerank: ToolRerankConfig };
     /** The one byte bound on every stored tool-result artifact part. */
     artifacts: ArtifactBoundsConfig;
     /** Operator bound on how long a foreground host `bash` call waits. */

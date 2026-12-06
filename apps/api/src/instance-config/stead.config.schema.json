@@ -1223,6 +1223,16 @@
             }
           }
         },
+        "glob": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "rerank": {
+              "$ref": "#/$defs/toolRerank",
+              "description": "Optional ranking of admitted file and directory names when glob results exceed the inline bound. Without this block, glob keeps canonical order and makes no rank request."
+            }
+          }
+        },
         "artifacts": {
           "type": ["object", "null"],
           "additionalProperties": false,
