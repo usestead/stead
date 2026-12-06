@@ -33,6 +33,8 @@ you enable host tools, Machines, or Workspace MCP for several users.
   the resend rules, and the Chat's creation record.
 - [Chat commands](chat-commands.md): the data fix a downgrade below the
   `/compact` focus release needs.
+- [Account passwords](passwords.md): the password rules, the bundled
+  breached-password list, its attribution, and how to rebuild it.
 - [Machines](machines.md): the host entry and remote Machines, the
   `stead-machine` daemon, registered paths, permissions, and status.
 - [SSH locators](ssh.md): experimental `ssh://` reads and bash working

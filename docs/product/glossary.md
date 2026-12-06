@@ -37,6 +37,11 @@ organization role, not the owner of an item.
 The link from one account on an outside identity provider to exactly one Stead
 user.
 
+**Breached-password list**:
+The bundled Bloom filter of the most frequent Pwned Passwords entries. Stead
+checks every new local password against it and sends nothing outside the
+installation.
+
 ## Conversation
 
 **Chat**:

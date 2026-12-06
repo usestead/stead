@@ -1,7 +1,8 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { E2E_API_URL } from "./model-server-client";
 
-const password = "Password123!";
+// Same literal as TEST_PASSWORD in apps/api/src/testing/test-password.ts; e2e cannot import from apps/api.
+const password = "violet-quartz-harbor-2718"; // gitleaks:allow
 
 export type TestAccount = {
   id: string;
