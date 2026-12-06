@@ -30,7 +30,7 @@ async function panel() {
 export const Basic: Story = {
   tags: ["ai-generated"],
   play: async ({ canvas }) => {
-    const trigger = canvas.getByText(/^2026-10-11 \d\d:\d\d$/);
+    const trigger = canvas.getByText(/^2026-10-11 \d\d:\d\d \S+$/);
 
     await expect(trigger.tagName).toBe("TIME");
     await expect(trigger).toHaveAttribute(
@@ -41,29 +41,46 @@ export const Basic: Story = {
 
     const dialog = within(await panel());
 
-    await expect(dialog.getByText(/^UTC \(GMT\)$/)).toBeVisible();
+    await expect(dialog.getByText(/UTC \(GMT\)$/)).toBeVisible();
     await expect(dialog.getByText("1791720000000")).toBeVisible();
     await expect(dialog.getByText(/ago$/)).toBeVisible();
   },
 };
 
 /**
- * Another zone is a row of its own, with its GMT offset and its own clock
- * time: Madrid is two hours ahead of UTC on this date.
+ * Each zone is a row of its own, with its GMT offset and its own clock time.
+ * These zones are far from any viewer's, so all four rows always show. The
+ * viewer's own zone is tagged "Local".
  *
- * @summary an extra zone: its offset, date and time
+ * @summary extra zones: offset, date and time per row, local tagged
  */
-export const ExtraZone: Story = {
+export const ExtraZones: Story = {
   tags: ["ai-generated"],
-  args: { zones: ["UTC", "Europe/Madrid"] },
+  args: { zones: ["UTC", "America/New_York", "Asia/Tokyo", "~local"] },
   play: async ({ canvas }) => {
-    await userEvent.hover(canvas.getByText("2026-10-11 12:00"));
+    await userEvent.hover(canvas.getByText("2026-10-11 12:00 UTC"));
 
     const dialog = within(await panel());
 
-    await expect(dialog.getByText("Europe/Madrid (GMT+2)")).toBeVisible();
-    await expect(dialog.getByText("14:00:00")).toBeVisible();
-    await expect(dialog.getByText("12:00:00")).toBeVisible();
+    await expect(dialog.getByText("America/New_York (GMT-4)")).toBeVisible();
+    await expect(dialog.getByText("08:00:00")).toBeVisible();
+    await expect(dialog.getByText("Asia/Tokyo (GMT+9)")).toBeVisible();
+    await expect(dialog.getByText("21:00:00")).toBeVisible();
+    await expect(dialog.getByText(/^Local · /)).toBeVisible();
+  },
+};
+
+/**
+ * The trigger ends with the short name of its zone, so a reader never takes
+ * a time in one zone for their own.
+ *
+ * @summary the trigger names the first zone
+ */
+export const FirstZoneNamed: Story = {
+  tags: ["ai-generated"],
+  args: { zones: ["America/New_York", "UTC"] },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("2026-10-11 08:00 EDT")).toBeVisible();
   },
 };
 
@@ -77,7 +94,7 @@ export const DuplicateZones: Story = {
   tags: ["ai-generated"],
   args: { zones: ["UTC", "Etc/UTC", "UTC"] },
   play: async ({ canvas }) => {
-    await userEvent.hover(canvas.getByText("2026-10-11 12:00"));
+    await userEvent.hover(canvas.getByText("2026-10-11 12:00 UTC"));
 
     const dialog = within(await panel());
 
@@ -94,7 +111,7 @@ export const InvalidZone: Story = {
   tags: ["ai-generated"],
   args: { zones: ["Mars/Olympus", "UTC"] },
   play: async ({ canvas }) => {
-    await userEvent.hover(canvas.getByText("2026-10-11 12:00"));
+    await userEvent.hover(canvas.getByText("2026-10-11 12:00 UTC"));
 
     const dialog = within(await panel());
 

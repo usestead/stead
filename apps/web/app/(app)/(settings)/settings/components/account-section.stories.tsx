@@ -16,7 +16,7 @@ const MAC_SAFARI =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
 
 /** The compact label of a timestamp, in the runner's own zone. */
-const COMPACT_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+const COMPACT_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} \S+$/;
 
 const CHROME_ON_LINUX: DeviceSummaryResponse = {
   browser: "Chrome",

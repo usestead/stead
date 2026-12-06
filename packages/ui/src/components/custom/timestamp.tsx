@@ -42,18 +42,32 @@ function canonicalZone(zone: string): string | null {
   }
 }
 
+export type ResolvedZone = {
+  /** The canonical IANA name. */
+  zone: string;
+  /** Whether the viewer's own zone is this one, however it was listed. */
+  local: boolean;
+};
+
 /** The canonical IANA names of `zones`, first occurrence first. `~local`
  *  is `local`; aliases such as `Etc/UTC` collapse into their canonical
- *  name; a name the runtime does not know is dropped. */
+ *  name; a name the runtime does not know is dropped. A zone is marked
+ *  `local` when `~local`, or an entry naming the same zone, listed it. */
 export function resolveZones(
   zones: ReadonlyArray<string>,
   local: string,
-): Array<string> {
-  const names = zones.map((zone) =>
-    canonicalZone(zone === LOCAL_ZONE ? local : zone),
-  );
+): Array<ResolvedZone> {
+  const home = canonicalZone(local);
+  const found = new Map<string, boolean>();
 
-  return [...new Set(names.filter((name) => name !== null))];
+  for (const entry of zones) {
+    const zone = canonicalZone(entry === LOCAL_ZONE ? local : entry);
+
+    if (zone !== null)
+      found.set(zone, (found.get(zone) ?? false) || zone === home);
+  }
+
+  return [...found].map(([zone, isLocal]) => ({ zone, local: isLocal }));
 }
 
 function partsOf(at: number, zone: string, extra: Intl.DateTimeFormatOptions) {
@@ -95,6 +109,13 @@ function dateAndTime(at: number, zone: string, seconds: boolean) {
   return { date: `${year}-${month}-${day}`, time };
 }
 
+/** The short zone name the label ends with: `UTC`, `GMT+2`, `EDT`. */
+function abbreviationOf(at: number, zone: string): string {
+  return (
+    pick(partsOf(at, zone, { timeZoneName: "short" }), "timeZoneName")[0] ?? ""
+  );
+}
+
 function offsetOf(at: number, zone: string): string {
   return (
     pick(
@@ -113,15 +134,16 @@ function useLocalZone(): string {
   return useSyncExternalStore(noSubscription, browserZone, () => "UTC");
 }
 
-function ZoneRows({ at, zones }: { at: number; zones: Array<string> }) {
+function ZoneRows({ at, zones }: { at: number; zones: Array<ResolvedZone> }) {
   return (
     <>
-      {zones.map((zone) => {
+      {zones.map(({ zone, local }) => {
         const { date, time } = dateAndTime(at, zone, true);
 
         return (
           <div key={zone} className="contents">
             <dt className="text-muted-foreground">
+              {local ? "Local · " : ""}
               {zone} ({offsetOf(at, zone)})
             </dt>
             <dd className="font-mono">{date}</dd>
@@ -134,7 +156,13 @@ function ZoneRows({ at, zones }: { at: number; zones: Array<string> }) {
 }
 
 /** The open panel. It mounts on open, so its clock starts then. */
-function TimestampPanel({ at, zones }: { at: number; zones: Array<string> }) {
+function TimestampPanel({
+  at,
+  zones,
+}: {
+  at: number;
+  zones: Array<ResolvedZone>;
+}) {
   const [now] = useState(() => Date.now());
 
   return (
@@ -153,7 +181,7 @@ function TimestampPanel({ at, zones }: { at: number; zones: Array<string> }) {
 
 /**
  * Timestamp renders one instant as a compact absolute time (`2026-10-11
- * 12:00`, in the first zone of `zones`) and reveals it in every listed zone,
+ * 12:00 UTC`, in the first zone of `zones`) and reveals it in every listed zone,
  * as a relative time, and as epoch milliseconds, in a panel that opens on
  * hover, on keyboard focus, and on tap or Enter. The trigger is a button around a real
  * `<time datetime>`.
@@ -186,7 +214,7 @@ export function Timestamp({
   if (Number.isNaN(ms) || resolved.length === 0)
     return <span>{String(at)}</span>;
 
-  const { date, time } = dateAndTime(ms, resolved[0]!, false);
+  const { date, time } = dateAndTime(ms, resolved[0]!.zone, false);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -199,10 +227,10 @@ export function Timestamp({
         className="cursor-default underline decoration-dotted underline-offset-2"
       >
         <time dateTime={new Date(ms).toISOString()}>
-          {date} {time}
+          {date} {time} {abbreviationOf(ms, resolved[0]!.zone)}
         </time>
       </PopoverTrigger>
-      <PopoverContent className="w-auto min-w-64">
+      <PopoverContent sideOffset={8} className="w-auto min-w-64">
         <TimestampPanel at={ms} zones={resolved} />
       </PopoverContent>
     </Popover>
