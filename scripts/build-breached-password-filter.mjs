@@ -183,8 +183,9 @@ export function loadCheckpoint(path, top) {
   return { nextRange, snapshotDate };
 }
 
-async function main() {
+export async function main(args = process.argv.slice(2)) {
   const { values } = parseArgs({
+    args,
     options: {
       entries: { type: "string", default: "1000000" },
       "false-positive-rate": { type: "string", default: "0.001" },
