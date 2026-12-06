@@ -38,6 +38,7 @@ import {
 } from '../testing/support';
 import { WorkerModule } from '../worker.module';
 import { MessagesRepository } from './chats-repository';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const MODEL_ID = 'system:openai:gpt-5.4-mini';
 const TERMINAL_STATUSES = ['completed', 'failed', 'cancelled', 'expired'];
@@ -108,7 +109,7 @@ d('an accepted Run no worker consumes', () => {
   ): Promise<{ cookie: string; userId: string }> {
     const res = await request(http)
       .post('/auth/v1/register')
-      .send({ email, password: 'password123', name });
+      .send({ email, password: TEST_PASSWORD, name });
 
     expect(res.status).toBe(201);
     const body: unknown = res.body;

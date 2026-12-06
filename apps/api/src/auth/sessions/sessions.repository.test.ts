@@ -32,6 +32,7 @@ const session: Session = {
   activityUserAgent: null,
   userAgent: 'agent',
   ip: '10.0.0.1',
+  passwordCheck: null,
 };
 
 function makeLoggedDb(options: { stubSelectWith?: Array<unknown> } = {}) {
@@ -400,6 +401,7 @@ function sessionRow(tokenHash: string) {
     null,
     session.userAgent,
     session.ip,
+    null,
   ];
 }
 
@@ -464,13 +466,14 @@ describe('SessionsRepository credential mutations', () => {
       params: [passwordChange.passwordHash, caller.userId],
     });
     expect(queries[2].sql).toContain(
-      'update "sessions" set "token_hash" = $1 where ' +
-        '(("sessions"."user_id" = $2) and ("sessions"."id" = $3) and ' +
-        '("sessions"."token_hash" = $4) and ("sessions"."expires" > $5) and ' +
-        '("sessions"."last_seen_at" > $6)) returning ',
+      'update "sessions" set "token_hash" = $1, "password_check" = $2 where ' +
+        '(("sessions"."user_id" = $3) and ("sessions"."id" = $4) and ' +
+        '("sessions"."token_hash" = $5) and ("sessions"."expires" > $6) and ' +
+        '("sessions"."last_seen_at" > $7)) returning ',
     );
     expect(queries[2].params).toEqual([
       passwordChange.tokenHash,
+      null,
       caller.userId,
       caller.sessionId,
       caller.tokenHash,

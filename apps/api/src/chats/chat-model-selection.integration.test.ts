@@ -38,6 +38,7 @@ import {
   waitFor,
 } from '../testing/support';
 import type { CreateMessageDto } from './dto/chats.dto';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const hasDb = !!process.env.POSTGRES_URL;
 const d = hasDb ? describe : describe.skip;
@@ -212,7 +213,7 @@ d('a Chat stores its model selection', () => {
       .post('/auth/v1/register')
       .send({
         email: `model-selection-${label}-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: `Model selection ${label}`,
       });
 
@@ -505,7 +506,7 @@ d('a send with no selector and no default', () => {
       .post('/auth/v1/register')
       .send({
         email: `model-selection-no-default-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'No default',
       });
 
@@ -549,7 +550,7 @@ d('a send with no selector and no default', () => {
       .post('/auth/v1/register')
       .send({
         email: `model-selection-exact-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Exact selector',
       });
 

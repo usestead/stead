@@ -45,9 +45,10 @@ dependency-cruiser rule.
 - The minimum counts Unicode code points (`[...password].length`). The
   maximum counts UTF-8 bytes. The web preview counts code points too (D6).
 - Account words split the email local part and `users.name` at spaces,
-  `.`, `-`, `_`, and `+`, keep parts of 4 or more code points, and add
-  `stead`. Matching is a case-insensitive substring test. A null name adds
-  no words.
+  `.`, `-`, `_`, and `+`, and keep parts of 4 or more code points.
+  Matching is a case-insensitive substring test. A null name adds no words.
+  The service name `stead` matches only as a whole token, with no ASCII
+  letter directly before or after it, so `instead` stays valid.
 - Registration passes the submitted email and name. Password change and
   sign-in pass the stored email and `users.name`.
 - Registration runs the check before the email existence lookup.
@@ -66,7 +67,7 @@ Rejections are `400 Bad Request` with a documented password-error envelope:
 
 - "Use at least 15 characters."
 - "Use at most 72 bytes."
-- "This password appears in known data breaches. Choose another."
+- "This password is common or appears in known data breaches. Choose another."
 - "Don't use your name, email, or the service name in your password."
 
 The web form attaches the reason to the new password field by `code`. The
@@ -110,19 +111,19 @@ Alternatives:
 ### D3: Filter build script
 
 `scripts/build-breached-password-filter.mjs`, matching the other root
-scripts, reads a local download
-produced by the official `haveibeenpwned-downloader` (one `HASH:COUNT`
-line per entry), keeps the top 1M entries by count with a bounded
-min-heap, breaks count ties by ascending hash, and writes the filter and
-its digest. The corpus snapshot date goes into the header and the operator
-documentation. It runs manually on a
-maintainer machine. CI never runs it, because the corpus is about 40 GB.
-Given the recorded snapshot, the output is byte-for-byte reproducible, so
-the binary counts as generated churn. A reviewer cannot regenerate it
-without the 40 GB corpus. The PR therefore reports the header fields and
-the digest. The Pwned Passwords corpus is published
-under CC BY 4.0. The layer verifies that license on the HIBP site when it
-builds the file and records the attribution in the operator documentation.
+scripts, fetches every range of the Pwned Passwords range API (the source
+the official `haveibeenpwned-downloader` uses, one `SUFFIX:COUNT` line per
+entry), keeps the top 1M entries by count with a bounded min-heap, breaks
+count ties by ascending hash, and writes the filter and its digest. The
+fetch date is the corpus snapshot date. It goes into the header and the
+operator documentation. A maintainer runs the script by hand, and neither
+the API at runtime nor CI ever runs it. Given the recorded snapshot, the
+output is byte-for-byte reproducible, so the binary counts as generated
+churn. A reviewer cannot cheaply regenerate it, because the build makes
+about 1M requests. The PR therefore reports the header fields and the
+digest. The Pwned Passwords corpus is published under CC BY 4.0. The layer
+verifies that license on the HIBP site when it builds the file and records
+the attribution in the operator documentation.
 
 ### D4: Sign-in warning on the session row
 
@@ -136,8 +137,10 @@ passes `null`, because its password already passed. `rotatePassword` sets
 the current session's value to `null` in the same transaction that changes
 the password. `rotatePassword` already deletes every other session, so no
 other row needs clearing. `SessionResponse` gains `passwordCheck`, so the
-owner also sees it on their other sessions. Existing RLS on `sessions`
-keeps it owner-scoped, as it does the other session fields.
+owner also sees it on their other sessions. `sessions` has no RLS. The
+session reads that return the column already filter on the authenticated
+user id, as they do for the other session fields, and the isolation
+scenario tests that filter.
 
 Alternatives: a flag only in the sign-in response, lost on reload; and a
 column on `users`, which goes stale when the list is refreshed. Leo chose
@@ -164,7 +167,8 @@ A shared `NewPasswordField` in `apps/web` wraps the new-password input on
 the registration and password pages. It loads `@zxcvbn-ts/core` and the
 `common` and `en` dictionaries with a dynamic import on first focus, so
 other routes do not pay their size. It passes the account words of D1 and
-`stead` as `userInputs`, split by the same rule. It counts remaining
+`stead` as `userInputs`, split by the same rule. The preview treats
+`stead` as a hint only, so it can flag `instead` that the API accepts. It counts remaining
 characters to 15 in code points, as the API does, and shows the zxcvbn
 score as a bar, and the fixed line that breaches are checked
 on submit. It shows no character-class checklist. The client copy of the

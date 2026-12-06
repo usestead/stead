@@ -36,6 +36,7 @@ import {
   cookieOf,
   expectRegisteredUserId,
 } from '../../testing/support';
+import { TEST_PASSWORD } from '../../testing/test-password';
 
 for (const name of execFileSync('git', ['rev-parse', '--local-env-vars'])
   .toString()
@@ -103,7 +104,7 @@ describe('the git state route over HTTP', () => {
       .post('/auth/v1/register')
       .send({
         email: `git-state-${label}-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: `Git state ${label}`,
       })
       .expect(201);

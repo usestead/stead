@@ -24,8 +24,11 @@ import {
   type SessionRevocation,
   SessionsRepository,
 } from './sessions/sessions.repository';
+import { PasswordPolicyService } from './passwords/password-policy.service';
+import { passwordRejection } from './passwords/password-rules';
 import { PasswordService } from './passwords/password.service';
-import type { User } from '../db/schema';
+import { summarizeDevice } from './sessions/session-device';
+import type { PasswordRuleFailure, User } from '../db/schema';
 import { PublicUserResponse } from '../users/public-user.response';
 import { toPublicUser, UsersService } from '../users/users.service';
 import { pgErrorCode } from '../db/pg-error';
@@ -55,6 +58,8 @@ export type AuthSessionStore = Pick<
   | 'findByIdForUser'
 >;
 
+export type AuthPasswordPolicy = Pick<PasswordPolicyService, 'check'>;
+
 export type AuthPasswordHasher = Pick<PasswordService, 'hash' | 'compare'>;
 
 @Injectable()
@@ -69,6 +74,8 @@ export class AuthService {
     private readonly sessionTokenService: SessionTokenService,
     @Inject(PasswordService)
     private readonly passwordService: AuthPasswordHasher,
+    @Inject(PasswordPolicyService)
+    private readonly passwordPolicy: AuthPasswordPolicy,
   ) {}
 
   async register(
@@ -76,6 +83,16 @@ export class AuthService {
     metadata: SessionMetadata,
   ): Promise<AuthTokenResponse> {
     const email = normalizeEmail(input.email);
+
+    const rejected = this.passwordPolicy.check(input.password, {
+      email,
+      name: input.name ?? null,
+    });
+
+    if (rejected) {
+      throw passwordRejection(rejected);
+    }
+
     const existing = await this.usersService.getUserByEmail(email);
 
     if (existing) {
@@ -102,7 +119,7 @@ export class AuthService {
       throw error;
     }
 
-    return this.issueSession(user, metadata, passwordHash);
+    return this.issueSession(user, metadata, passwordHash, null);
   }
 
   async login(
@@ -125,7 +142,12 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    return this.issueSession(user, metadata, user.password);
+    const passwordCheck = this.passwordPolicy.check(input.password, {
+      email: user.email ?? email,
+      name: user.name,
+    });
+
+    return this.issueSession(user, metadata, user.password, passwordCheck);
   }
 
   async changePassword(
@@ -142,7 +164,7 @@ export class AuthService {
       throw new BadRequestException('Account has no local password');
     }
 
-    await this.verifyPasswordChange(input, user.password);
+    await this.verifyPasswordChange(input, user, user.password);
     const passwordHash = await this.passwordService.hash(input.newPassword);
     const token = this.sessionTokenService.generateToken();
 
@@ -160,16 +182,21 @@ export class AuthService {
 
   private async verifyPasswordChange(
     { currentPassword, newPassword }: ChangePasswordDto,
+    user: User,
     passwordHash: string,
   ): Promise<void> {
-    if (Buffer.byteLength(newPassword, 'utf8') > 72) {
-      throw new BadRequestException(
-        'New password must be at most 72 UTF-8 bytes',
-      );
-    }
-
     if (!(await this.passwordService.compare(currentPassword, passwordHash))) {
       throw new BadRequestException('Current password is incorrect');
+    }
+
+    // After the current password, so a stolen cookie alone gets no rule feedback.
+    const rejected = this.passwordPolicy.check(newPassword, {
+      email: user.email ?? '',
+      name: user.name,
+    });
+
+    if (rejected) {
+      throw passwordRejection(rejected);
     }
 
     if (await this.passwordService.compare(newPassword, passwordHash)) {
@@ -297,6 +324,7 @@ export class AuthService {
     user: User,
     metadata: SessionMetadata,
     verifiedHash: string,
+    passwordCheck: PasswordRuleFailure | null,
   ): Promise<AuthTokenResponse> {
     if (!user.id.trim()) {
       throw new UnauthorizedException('Tenant identity is required');
@@ -308,6 +336,7 @@ export class AuthService {
       userId: user.id,
       tokenHash: this.sessionTokenService.hashToken(token),
       expires: new Date(Date.now() + SESSION_TTL_MS),
+      passwordCheck,
       ...metadata,
     };
 
@@ -337,6 +366,9 @@ export function toSessionResponse(
     activityAt: session.activityAt,
     activityIp: session.activityIp,
     activityUserAgent: session.activityUserAgent,
+    device: summarizeDevice(session.userAgent),
+    activityDevice: summarizeDevice(session.activityUserAgent),
+    passwordCheck: session.passwordCheck,
     expires: session.expires,
     current: session.id === currentSessionId,
   };

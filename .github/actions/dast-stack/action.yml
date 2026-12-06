@@ -49,7 +49,7 @@ runs:
         register() {
           curl -fsS -X POST http://localhost:4301/auth/v1/register \
             -H 'content-type: application/json' \
-            -d "{\"email\":\"dast-$1@example.com\",\"name\":\"DAST $1\",\"password\":\"Password123!\"}" |
+            -d "{\"email\":\"dast-$1@example.com\",\"name\":\"DAST $1\",\"password\":\"violet-quartz-harbor-2718\"}" |
             jq -er .token
         }
         alice="$(register alice)"

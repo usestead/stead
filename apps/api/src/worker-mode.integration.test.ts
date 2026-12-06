@@ -38,6 +38,7 @@ import {
   streamedText,
 } from './testing/support';
 import { z } from 'zod';
+import { TEST_PASSWORD } from './testing/test-password';
 
 const hasDb = !!process.env.POSTGRES_URL;
 const d = hasDb ? describe : describe.skip;
@@ -194,7 +195,7 @@ d('queue-executed runs behind the stream bridge', () => {
       .post('/auth/v1/register')
       .send({
         email: `worker-${tag}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Worker User',
       });
 
@@ -379,7 +380,7 @@ d('queue-executed runs behind the stream bridge', () => {
       .post('/auth/v1/register')
       .send({
         email: `worker-b-${tag}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Worker User B',
       });
 
@@ -544,7 +545,7 @@ d('queue-executed runs behind the stream bridge', () => {
       .post('/auth/v1/register')
       .send({
         email: `worker-resume-${tag}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Resume Other',
       });
 

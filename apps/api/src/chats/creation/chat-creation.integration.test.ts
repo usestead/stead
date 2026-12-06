@@ -51,6 +51,7 @@ import {
   openSseStream,
 } from '../../testing/support';
 import { ChatCreationRecordRepository } from './chat-creation-record.repository';
+import { TEST_PASSWORD } from '../../testing/test-password';
 
 // A git hook exports GIT_DIR and friends; clear them so the fixtures' own git
 // commands cannot be redirected at this checkout.
@@ -334,7 +335,7 @@ describe('chat creation over HTTP', () => {
       .post('/auth/v1/register')
       .send({
         email: `chat-creation-${label}-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: `Chat creation ${label}`,
       })
       .expect(201);
@@ -1605,7 +1606,7 @@ describe('chat creation on a one-connection tenant pool', () => {
       .post('/auth/v1/register')
       .send({
         email: `chat-creation-single-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Chat creation single pool',
       })
       .expect(201);

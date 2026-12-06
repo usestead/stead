@@ -20,6 +20,7 @@ import { AppModule } from '../app.module';
 import { configureApp } from '../app.setup';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { cookieOf } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 describe('skills catalog e2e — real HTTP + Postgres', () => {
   let app: INestApplication;
@@ -86,7 +87,7 @@ describe('skills catalog e2e — real HTTP + Postgres', () => {
       [`alice.${tag}@example.com`, `bob.${tag}@example.com`].map((email) =>
         request(http)
           .post('/auth/v1/register')
-          .send({ email, password: 'password123', name: email }),
+          .send({ email, password: TEST_PASSWORD, name: email }),
       ),
     );
 

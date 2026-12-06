@@ -1,0 +1,62 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "830029bd-b255-498e-ba0e-0f5ac6615f32",
+  "prevIds": ["c4fa2fa8-ceeb-4c49-ad5c-c2cea13013a1"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "sessions", "password_check"],
+      "writes": [
+        "s|col|public.sessions.password_check",
+        "n|col|public.sessions.password_check",
+        "e|col|public.sessions.password_check"
+      ],
+      "reads": ["n|tbl|public.sessions", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "sessions"],
+      "writes": [
+        "s|ck|public.sessions.sessions_password_check_check",
+        "n|ck|public.sessions.sessions_password_check_check",
+        "e|ck|public.sessions.sessions_password_check_check",
+        "n|con|public.sessions.sessions_password_check_check"
+      ],
+      "reads": [
+        "n|tbl|public.sessions",
+        "n|sch|public",
+        "n|col|public.sessions.password_check"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sessions",
+        "name": "password_check",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sessions",
+        "name": "sessions_password_check_check",
+        "value": "\"password_check\" in ('too_short', 'too_long', 'breached', 'context_word')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

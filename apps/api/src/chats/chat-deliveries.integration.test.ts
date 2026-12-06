@@ -45,6 +45,7 @@ import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { ChatDeliveriesRepository } from './chat-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 if (!process.env['TEST_DATABASE_URL']) {
   throw new Error(
@@ -75,7 +76,7 @@ describe('chat deliveries — the queue mode', () => {
   async function register(email: string, name: string) {
     const res = await request(http)
       .post('/auth/v1/register')
-      .send({ email, password: 'password123', name });
+      .send({ email, password: TEST_PASSWORD, name });
 
     expect(res.status).toBe(201);
     const body: unknown = res.body;

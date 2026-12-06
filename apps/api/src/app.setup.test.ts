@@ -8,6 +8,7 @@ import {
 import { RegisterDto } from './auth/dto/auth.dto';
 import { RejectNulCharactersPipe } from './common/reject-nul-characters.pipe';
 import { RequireObjectBodyPipe } from './common/require-object-body.pipe';
+import { TEST_PASSWORD } from './testing/test-password';
 
 describe('configureApp', () => {
   it('installs the NUL and body-shape checks before a fail-closed global ValidationPipe', () => {
@@ -238,7 +239,7 @@ describe('configureApp', () => {
       pipe.transform(
         {
           email: 'alice@example.com',
-          password: 'password123',
+          password: TEST_PASSWORD,
           extra: 'reject me',
         },
         metadata,

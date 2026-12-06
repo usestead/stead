@@ -5,6 +5,8 @@
  * Stead auth and domain API
  * OpenAPI spec version: 0.1
  */
+import type { DeviceSummaryResponse } from "./deviceSummaryResponse";
+import type { SessionResponsePasswordCheck } from "./sessionResponsePasswordCheck";
 
 export interface SessionResponse {
   id: string;
@@ -20,6 +22,21 @@ export interface SessionResponse {
   activityIp: string | null;
   /** @nullable */
   activityUserAgent: string | null;
+  /**
+   * Summary of `userAgent`; null when no browser or OS is known.
+   * @nullable
+   */
+  device: DeviceSummaryResponse | null;
+  /**
+   * Summary of `activityUserAgent`.
+   * @nullable
+   */
+  activityDevice: DeviceSummaryResponse | null;
+  /**
+   * The password rule that the sign-in password failed, or null when it met every rule.
+   * @nullable
+   */
+  passwordCheck: SessionResponsePasswordCheck;
   expires: string;
   current: boolean;
 }

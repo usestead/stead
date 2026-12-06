@@ -17,6 +17,7 @@ import { MachineConnector } from '../machines/machine-connector.service';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { createProtocolPeer } from '../testing/machine-protocol-peer';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const MACHINE = 'inventory-test';
 const MAIN = `machine://${MACHINE}/srv/main`;
@@ -182,7 +183,7 @@ describe('checkout worktree inventory HTTP isolation', () => {
       .post('/auth/v1/register')
       .send({
         email: `inventory-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Inventory owner',
       })
       .expect(201);

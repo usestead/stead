@@ -31,6 +31,7 @@ import { MEDIA_REFUSAL } from './media-ingest';
 import { MediaService } from './media.service';
 import * as preparation from './pdf-preparation';
 import { createToolMediaStore } from './tool-media-store';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -81,7 +82,7 @@ describe('/api/v1/media (HTTP)', () => {
   async function register(email: string, name: string) {
     const res = await request(http)
       .post('/auth/v1/register')
-      .send({ email, password: 'password123', name });
+      .send({ email, password: TEST_PASSWORD, name });
 
     const body: unknown = res.body;
     expectRegisteredUserId(body);

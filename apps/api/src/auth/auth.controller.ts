@@ -48,6 +48,7 @@ import {
 } from './dto/auth.dto';
 import {
   AuthTokenResponse,
+  PasswordErrorResponse,
   SessionResponse,
   SessionRevocationResponse,
   SessionsResponse,
@@ -66,6 +67,10 @@ export class AuthController {
   @Post('register')
   @ApiOperation({ operationId: 'registerUser' })
   @ApiCreatedResponse({ type: AuthTokenResponse })
+  @ApiBadRequestResponse({
+    description: 'The password does not meet the password rules',
+    type: PasswordErrorResponse,
+  })
   @ApiConflictResponse({ description: 'Email already registered' })
   @ApiUnauthorizedResponse({
     description: 'Password changed before session issuance',
@@ -134,7 +139,9 @@ export class AuthController {
   @ApiCookieAuth('cookie')
   @ApiOkResponse({ type: SessionResponse })
   @ApiBadRequestResponse({
-    description: 'Password verification or policy failed',
+    description:
+      'Password verification failed, or a password rule failed with a coded body',
+    type: PasswordErrorResponse,
   })
   @ApiUnauthorizedResponse({
     description: 'Missing, stale, or non-cookie session',

@@ -20,6 +20,7 @@ import { configureApp } from '../app.setup';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { RepositoriesRepository } from './repositories.repository';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 type HttpServer = Server<typeof IncomingMessage, typeof ServerResponse>;
 
@@ -65,7 +66,7 @@ describe('GET /api/v1/repositories project associations', () => {
       .post('/auth/v1/register')
       .send({
         email: `repository-projects-${label}-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: `Repository projects ${label}`,
       });
 

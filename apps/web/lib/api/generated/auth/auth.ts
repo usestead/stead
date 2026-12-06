@@ -9,6 +9,7 @@ import type {
   AuthTokenResponse,
   ChangePasswordDto,
   LoginDto,
+  PasswordErrorResponse,
   PublicUserResponse,
   RegisterDto,
   RevokeSessionsParams,
@@ -17,7 +18,7 @@ import type {
   SessionsResponse,
 } from "../models";
 
-export type registerUserError = void | void | void | void | void;
+export type registerUserError = PasswordErrorResponse | void | void | void | void;
 
 export const getRegisterUserUrl = () => {
   return `/auth/v1/register`;
@@ -95,7 +96,7 @@ export const loginUser = async (
   return data;
 };
 
-export type changePasswordError = void | void | void | void;
+export type changePasswordError = PasswordErrorResponse | void | void | void;
 
 export const getChangePasswordUrl = () => {
   return `/auth/v1/password`;

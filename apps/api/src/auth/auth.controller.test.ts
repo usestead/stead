@@ -126,6 +126,7 @@ describe('AuthController forwarding', () => {
       sessions,
       new SessionTokenService(),
       password,
+      { check: vi.fn().mockReturnValue(null) },
     );
 
     const controller = new AuthController(authService);
@@ -155,6 +156,9 @@ describe('AuthController forwarding', () => {
       activityAt: null,
       activityIp: null,
       activityUserAgent: null,
+      device: null,
+      activityDevice: null,
+      passwordCheck: null,
       expires: new Date('2026-09-01T00:00:00.000Z'),
       current: true,
     };

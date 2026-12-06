@@ -26,6 +26,9 @@ const currentSession: SessionResponse = {
   activityAt: "2026-10-11T12:00:00Z",
   activityIp: "2001:db8:85a3::8a2e:370:7334",
   activityUserAgent: LINUX_CHROME,
+  device: null,
+  activityDevice: null,
+  passwordCheck: null,
 };
 
 const otherSession: SessionResponse = {
@@ -37,6 +40,7 @@ const otherSession: SessionResponse = {
   activityAt: null,
   activityIp: null,
   activityUserAgent: null,
+  activityDevice: null,
 };
 
 let sessions: Array<SessionResponse>;

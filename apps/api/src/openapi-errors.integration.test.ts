@@ -9,6 +9,7 @@ import { AppModule } from './app.module';
 import { CanonicalSearchCoverageService } from './search/canonical-search-activation.service';
 import { configureApp } from './app.setup';
 import { cookieOf } from './testing/support';
+import { TEST_PASSWORD } from './testing/test-password';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -101,7 +102,7 @@ describe('OpenAPI error schemas match real HTTP responses', () => {
       .post('/auth/v1/register')
       .send({
         email: `openapi-errors-${tag}@example.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'OpenAPI errors',
       });
 
@@ -164,5 +165,31 @@ describe('OpenAPI error schemas match real HTTP responses', () => {
         code: 'MOVE_INTO_OWN_SUBTREE',
       },
     );
+  });
+
+  it('documents the coded password envelope', async () => {
+    const response = await request(http)
+      .post('/auth/v1/register')
+      .send({
+        email: `openapi-short-${Date.now()}@example.com`,
+        password: 'short',
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      statusCode: 400,
+      message: 'Use at least 15 characters.',
+      code: 'password_too_short',
+    });
+
+    const schema = openApiSchemas['PasswordErrorResponse'];
+    expect(schema.required).toEqual(['statusCode', 'message']);
+    expect(schema.properties?.statusCode?.enum).toEqual([400]);
+    expect(schema.properties?.code?.enum).toEqual([
+      'password_too_short',
+      'password_too_long',
+      'password_breached',
+      'password_context_word',
+    ]);
   });
 });

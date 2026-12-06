@@ -80,6 +80,17 @@ and model arguments never select the acting user or tenant scope.
 - Password changes require the authenticated cookie and current local password.
   The API limits verification attempts and sends the replacement token only in
   the session cookie.
+- Registration and password change reject passwords that are short, over 72
+  bytes, in a bundled breached-password list, or built from the account's
+  own words. The list ships with the API, loads at startup with a pinned
+  digest, and sends nothing outside the installation. A list that is missing
+  or altered stops the process. A sign-in with a password that fails the rules
+  succeeds, and the session carries the failed rule so the owner can change it.
+  The list can reject a password that is not breached, and it cannot reject
+  every breached password. See [account passwords](operator/passwords.md).
+- Session lists include a device summary that Stead parses from the stored
+  User-Agent values. The values come from the client, so the summary is
+  evidence for the owner and no authentication signal.
 - Revoked credentials fail new authentication. An open live WebSocket closes
   at its next successful session recheck.
 - Registration, sign-in, a status route, and public shares are the
@@ -241,6 +252,10 @@ the detail.
 - **Users on one Machine share its OS user.** They can read and change each
   other's files, instructions, and MCP configuration on that Machine. One SSH
   identity is shared the same way.
+- **A stolen session token reveals the password rule that failed.** A holder
+  can read `passwordCheck` and learn, for example, that the owner's password
+  is breached. A stolen token already exposes the account's data, and sign-in
+  stays rate limited.
 - **`bypass` lets content steer every admitted tool.** A fetched page can lead
   the model into any call the tool catalog and the remaining gates admit.
 - **`read-only` is not an egress control.** A web `read` or `web_search` can

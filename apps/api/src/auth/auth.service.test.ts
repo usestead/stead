@@ -2,6 +2,7 @@ import { DrizzleQueryError } from 'drizzle-orm';
 import {
   AuthService,
   type AuthPasswordHasher,
+  type AuthPasswordPolicy,
   type AuthSessionStore,
   type AuthUserDirectory,
   toSessionResponse,
@@ -12,6 +13,7 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
+import { TEST_PASSWORD } from '../testing/test-password';
 import type { SessionCaller } from './auth-context';
 import type { SessionMetadata } from './sessions/session-metadata';
 import { SessionTokenService } from './sessions/session-token.service';
@@ -40,12 +42,14 @@ const session: Session = {
   activityAt: null,
   activityIp: null,
   activityUserAgent: null,
+  passwordCheck: null,
 };
 
 function makeService(overrides?: {
   users?: Partial<Mocked<AuthUserDirectory>>;
   sessions?: Partial<Mocked<AuthSessionStore>>;
   passwordService?: Partial<Mocked<AuthPasswordHasher>>;
+  passwordPolicy?: Partial<Mocked<AuthPasswordPolicy>>;
 }) {
   const users: Mocked<AuthUserDirectory> = {
     getUserByEmail: vi.fn(),
@@ -72,6 +76,11 @@ function makeService(overrides?: {
     ...overrides?.passwordService,
   };
 
+  const passwordPolicy: Mocked<AuthPasswordPolicy> = {
+    check: vi.fn().mockReturnValue(null),
+    ...overrides?.passwordPolicy,
+  };
+
   const tokenService = new SessionTokenService();
 
   const service = new AuthService(
@@ -79,9 +88,17 @@ function makeService(overrides?: {
     sessions,
     tokenService,
     passwordService,
+    passwordPolicy,
   );
 
-  return { service, users, sessions, tokenService, passwordService };
+  return {
+    service,
+    users,
+    sessions,
+    tokenService,
+    passwordService,
+    passwordPolicy,
+  };
 }
 
 afterEach(() => {
@@ -158,12 +175,12 @@ describe('AuthService', () => {
     });
 
     const result = await service.register(
-      { email: '  ALICE@EXAMPLE.COM ', name: 'Alice', password: 'secret' },
+      { email: '  ALICE@EXAMPLE.COM ', name: 'Alice', password: TEST_PASSWORD },
       metadata,
     );
 
     expect(users.getUserByEmail).toHaveBeenCalledWith('alice@example.com');
-    expect(passwordService.hash).toHaveBeenCalledWith('secret');
+    expect(passwordService.hash).toHaveBeenCalledWith(TEST_PASSWORD);
     expect(users.createUser).toHaveBeenCalledWith({
       email: 'alice@example.com',
       name: 'Alice',
@@ -183,7 +200,11 @@ describe('AuthService', () => {
 
     await expect(
       service.register(
-        { email: ' ALICE@example.com ', name: 'Alice', password: 'secret' },
+        {
+          email: ' ALICE@example.com ',
+          name: 'Alice',
+          password: TEST_PASSWORD,
+        },
         metadata,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -205,7 +226,7 @@ describe('AuthService', () => {
 
     await expect(
       uniqueService.register(
-        { email: 'alice@example.com', name: 'Alice', password: 'secret' },
+        { email: 'alice@example.com', name: 'Alice', password: TEST_PASSWORD },
         metadata,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -222,7 +243,7 @@ describe('AuthService', () => {
 
     await expect(
       otherService.register(
-        { email: 'alice@example.com', name: 'Alice', password: 'secret' },
+        { email: 'alice@example.com', name: 'Alice', password: TEST_PASSWORD },
         metadata,
       ),
     ).rejects.toBe(otherFailure);
@@ -245,7 +266,7 @@ describe('AuthService', () => {
 
     await expect(
       service.register(
-        { email: 'alice@example.com', name: 'Alice', password: 'secret' },
+        { email: 'alice@example.com', name: 'Alice', password: TEST_PASSWORD },
         metadata,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -260,7 +281,7 @@ describe('AuthService', () => {
 
     await expect(
       missingPasswordService.login(
-        { email: 'alice@example.com', password: 'secret' },
+        { email: 'alice@example.com', password: TEST_PASSWORD },
         metadata,
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
@@ -441,7 +462,7 @@ describe('AuthService', () => {
 
     await expect(
       service.register(
-        { email: 'alice@example.com', name: 'Alice', password: 'secret' },
+        { email: 'alice@example.com', name: 'Alice', password: TEST_PASSWORD },
         metadata,
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
@@ -468,6 +489,9 @@ describe('AuthService', () => {
       activityAt,
       activityIp: '192.0.2.1',
       activityUserAgent: 'new-agent',
+      device: null,
+      activityDevice: null,
+      passwordCheck: null,
       expires: session.expires,
       current: true,
     });
@@ -559,10 +583,6 @@ describe('AuthService.changePassword', () => {
 
   it.each([
     {
-      passwordChange: { ...input, newPassword: input.newPassword + 'a' },
-      message: 'New password must be at most 72 UTF-8 bytes',
-    },
-    {
       passwordChange: { ...input, currentPassword: 'incorrect password' },
       message: 'Current password is incorrect',
     },
@@ -583,4 +603,145 @@ describe('AuthService.changePassword', () => {
       expect(sessions.rotatePassword).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('AuthService password policy', () => {
+  const metadata: SessionMetadata = { userAgent: 'vitest-agent' };
+  const passwordUser = { ...user, password: 'stored-bcrypt-hash' };
+
+  it('rejects at registration before the email lookup, with the coded envelope', async () => {
+    const { service, users, passwordService, passwordPolicy } = makeService({
+      passwordPolicy: { check: vi.fn().mockReturnValue('too_short') },
+    });
+
+    await expect(
+      service.register(
+        { email: ' ALICE@example.com ', name: 'Alice', password: 'short' },
+        metadata,
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: {
+        statusCode: 400,
+        message: 'Use at least 15 characters.',
+        code: 'password_too_short',
+      },
+    });
+    expect(passwordPolicy.check).toHaveBeenCalledWith('short', {
+      email: 'alice@example.com',
+      name: 'Alice',
+    });
+    expect(users.getUserByEmail).not.toHaveBeenCalled();
+    expect(passwordService.hash).not.toHaveBeenCalled();
+    expect(users.createUser).not.toHaveBeenCalled();
+  });
+
+  it('uses a null name when registration has none', async () => {
+    const { service, passwordPolicy } = makeService({
+      users: { getUserByEmail: vi.fn().mockResolvedValue(passwordUser) },
+    });
+
+    await expect(
+      service.register({ email: 'a@example.com', password: 'x' }, metadata),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(passwordPolicy.check).toHaveBeenCalledWith('x', {
+      email: 'a@example.com',
+      name: null,
+    });
+  });
+
+  it('stamps the sign-in session with the failed rule and the stored account', async () => {
+    const { service, sessions, passwordPolicy } = makeService({
+      users: { getUserByEmail: vi.fn().mockResolvedValue(passwordUser) },
+      passwordService: { compare: vi.fn().mockResolvedValue(true) },
+      passwordPolicy: { check: vi.fn().mockReturnValue('breached') },
+      sessions: {
+        createForPassword: vi.fn().mockResolvedValue({
+          ...session,
+          passwordCheck: 'breached',
+        }),
+      },
+    });
+
+    const result = await service.login(
+      { email: 'alice@example.com', password: 'entered' },
+      metadata,
+    );
+
+    expect(passwordPolicy.check).toHaveBeenCalledWith('entered', {
+      email: 'alice@example.com',
+      name: 'Alice',
+    });
+    expect(sessions.createForPassword).toHaveBeenCalledWith(
+      expect.objectContaining({ passwordCheck: 'breached' }),
+      'stored-bcrypt-hash',
+    );
+    expect(result.session.passwordCheck).toBe('breached');
+  });
+
+  it('does not check the rules after an incorrect password', async () => {
+    const { service, passwordPolicy } = makeService({
+      users: { getUserByEmail: vi.fn().mockResolvedValue(passwordUser) },
+      passwordService: { compare: vi.fn().mockResolvedValue(false) },
+    });
+
+    await expect(
+      service.login(
+        { email: 'alice@example.com', password: 'wrong' },
+        metadata,
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(passwordPolicy.check).not.toHaveBeenCalled();
+  });
+
+  it('rejects a password change on the stored account words after the current password verifies', async () => {
+    const { service, passwordService, passwordPolicy, sessions } = makeService({
+      users: { getUserById: vi.fn().mockResolvedValue(passwordUser) },
+      passwordService: { compare: vi.fn().mockResolvedValue(true) },
+      passwordPolicy: { check: vi.fn().mockReturnValue('context_word') },
+    });
+
+    await expect(
+      service.changePassword(
+        {
+          userId: user.id,
+          sessionId: session.id,
+          token: 'current-session-token',
+          transport: 'cookie',
+        },
+        { currentPassword: 'current', newPassword: 'lovelace-anything' },
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'password_context_word' },
+    });
+    expect(passwordPolicy.check).toHaveBeenCalledWith('lovelace-anything', {
+      email: 'alice@example.com',
+      name: 'Alice',
+    });
+    expect(passwordService.compare).toHaveBeenCalledTimes(1);
+    expect(sessions.rotatePassword).not.toHaveBeenCalled();
+  });
+
+  it('gives no rule feedback when the current password is wrong', async () => {
+    const { service, passwordPolicy } = makeService({
+      users: { getUserById: vi.fn().mockResolvedValue(passwordUser) },
+      passwordService: { compare: vi.fn().mockResolvedValue(false) },
+      passwordPolicy: { check: vi.fn().mockReturnValue('breached') },
+    });
+
+    const attempt = service.changePassword(
+      {
+        userId: user.id,
+        sessionId: session.id,
+        token: 'current-session-token',
+        transport: 'cookie',
+      },
+      { currentPassword: 'wrong', newPassword: 'any-new-password-here' },
+    );
+
+    await expect(attempt).rejects.toEqual(
+      new BadRequestException('Current password is incorrect'),
+    );
+    expect(passwordPolicy.check).not.toHaveBeenCalled();
+  });
 });

@@ -166,7 +166,7 @@ test("keeps the rotating browser signed in after a delayed 401 and revokes an in
     await sibling.goto(accountPath);
     await delayedRead.promise;
 
-    const replacement = "replacement-password-2026";
+    const replacement = `${freshAccount.password}-replacement`;
 
     try {
       await submitPassword(page, "incorrect-password", replacement);

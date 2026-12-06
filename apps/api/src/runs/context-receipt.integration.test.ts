@@ -13,6 +13,7 @@ import { TenantDbService } from '../db/tenant-db.service';
 import { isString } from '@workspace/runtime-safety';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 describe('GET /api/v1/runs/:id/context-receipt', () => {
   let app: INestApplication<Server>;
@@ -22,7 +23,7 @@ describe('GET /api/v1/runs/:id/context-receipt', () => {
   let otherId = '';
   let ownerCookie = '';
   let otherCookie = '';
-  const password = 'password123';
+  const password = TEST_PASSWORD;
   const tag = `${Date.now()}-${crypto.randomUUID()}`;
 
   async function register(email: string, name: string) {

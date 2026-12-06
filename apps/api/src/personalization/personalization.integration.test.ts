@@ -18,6 +18,7 @@ import { cookieOf, expectRegisteredUserId } from '../testing/support';
 import { isRecord } from '@workspace/runtime-safety';
 import { type UpdatePersonalizationDto } from './dto/personalization.dto';
 import { PERSONALIZATION_CAPS } from './profile/personalization.constants';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 type PersonalizationPatchBody =
   | UpdatePersonalizationDto
@@ -27,7 +28,7 @@ describe('/api/v1/me/personalization (HTTP)', () => {
   let app: INestApplication<import('http').Server>;
   let http: import('http').Server;
   const tag = Date.now();
-  const password = 'password123';
+  const password = TEST_PASSWORD;
   let cookieA = '';
   let cookieB = '';
   let userAId = '';

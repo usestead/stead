@@ -54,6 +54,7 @@ import { DEFAULT_LOCAL_MACHINE_NAME } from '../testing/local-machine';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
 import { type PermissionGroup } from '../tools/permissions';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -280,7 +281,7 @@ async function boot(options: BootOptions): Promise<Harness> {
     .post('/auth/v1/register')
     .send({
       email: `checkouts-${crypto.randomUUID()}@test.com`,
-      password: 'password123',
+      password: TEST_PASSWORD,
       name: 'Checkout owner',
     });
 

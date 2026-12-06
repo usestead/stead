@@ -19,6 +19,7 @@ import { AppModule } from '../app.module';
 import { configureApp } from '../app.setup';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 type HttpServer = Server<typeof IncomingMessage, typeof ServerResponse>;
 
@@ -60,7 +61,7 @@ describe('/api/v1/repositories (HTTP)', () => {
       .post('/auth/v1/register')
       .send({
         email: `repositories-${cookieLabel}-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: `Owner ${cookieLabel}`,
       });
 

@@ -13,12 +13,14 @@ export class RegisterDto {
   @IsEmail()
   email!: string;
 
-  // bcrypt only hashes the first 72 bytes; allowing more is a false sense of security
-  // (chars beyond 72 are silently ignored). Cap at the limit so the bound is honest.
-  @ApiProperty({ minLength: 8, maxLength: 72 })
+  // PasswordPolicyService owns the length rules; this bound only rejects oversized bodies.
+  @ApiProperty({
+    minLength: 15,
+    maxLength: 1024,
+    description: 'At least 15 characters and at most 72 UTF-8 bytes.',
+  })
   @IsString()
-  @MinLength(8)
-  @MaxLength(72)
+  @MaxLength(1024)
   password!: string;
 
   @ApiPropertyOptional({ maxLength: 200, nullable: true })
@@ -48,14 +50,13 @@ export class ChangePasswordDto {
   currentPassword!: string;
 
   @ApiProperty({
-    minLength: 8,
-    maxLength: 72,
+    minLength: 15,
+    maxLength: 1024,
     writeOnly: true,
-    description: 'At most 72 UTF-8 bytes.',
+    description: 'At least 15 characters and at most 72 UTF-8 bytes.',
   })
   @IsString()
-  @MinLength(8)
-  @MaxLength(72)
+  @MaxLength(1024)
   newPassword!: string;
 }
 

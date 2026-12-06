@@ -1,6 +1,7 @@
-import { InferSelectModel } from 'drizzle-orm';
+import { InferSelectModel, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   index,
   pgTable,
   text,
@@ -49,6 +50,15 @@ export const accounts = pgTable('accounts', {
 
 export type Account = InferSelectModel<typeof accounts>;
 
+export const PASSWORD_RULE_FAILURES = [
+  'too_short',
+  'too_long',
+  'breached',
+  'context_word',
+] as const;
+
+export type PasswordRuleFailure = (typeof PASSWORD_RULE_FAILURES)[number];
+
 export const sessions = pgTable(
   'sessions',
   {
@@ -73,8 +83,14 @@ export const sessions = pgTable(
     activityUserAgent: text('activity_user_agent'),
     userAgent: text('user_agent'),
     ip: text('ip'),
+    // The password rule the sign-in password failed; null when it met them all.
+    passwordCheck: text('password_check', { enum: PASSWORD_RULE_FAILURES }),
   },
   (session) => [
+    check(
+      'sessions_password_check_check',
+      sql`${session.passwordCheck} in ('too_short', 'too_long', 'breached', 'context_word')`,
+    ),
     uniqueIndex('sessions_token_hash_unique').on(session.tokenHash),
     index('sessions_user_created_idx').on(session.userId, session.createdAt),
     // Active-session listing (#68): listForUser filters on expires > now().

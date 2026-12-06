@@ -43,7 +43,14 @@
             }
           },
           "400": {
-            "description": "The request failed validation."
+            "description": "The password does not meet the password rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordErrorResponse"
+                }
+              }
+            }
           },
           "401": {
             "description": "Password changed before session issuance"
@@ -130,7 +137,14 @@
             }
           },
           "400": {
-            "description": "Password verification or policy failed"
+            "description": "Password verification failed, or a password rule failed with a coded body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordErrorResponse"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, stale, or non-cookie session"
@@ -5219,8 +5233,9 @@
           },
           "password": {
             "type": "string",
-            "minLength": 8,
-            "maxLength": 72
+            "minLength": 15,
+            "maxLength": 1024,
+            "description": "At least 15 characters and at most 72 UTF-8 bytes."
           },
           "name": {
             "type": "string",
@@ -5258,6 +5273,40 @@
         },
         "required": ["id", "name", "email", "emailVerified", "image"]
       },
+      "DeviceSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "browser": {
+            "type": "string",
+            "nullable": true
+          },
+          "browserVersion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Major version only."
+          },
+          "os": {
+            "type": "string",
+            "nullable": true
+          },
+          "osVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "deviceType": {
+            "type": "string",
+            "enum": ["desktop", "mobile", "tablet", "tv", "bot"],
+            "nullable": true
+          }
+        },
+        "required": [
+          "browser",
+          "browserVersion",
+          "os",
+          "osVersion",
+          "deviceType"
+        ]
+      },
       "SessionResponse": {
         "type": "object",
         "properties": {
@@ -5294,6 +5343,32 @@
             "type": "string",
             "nullable": true
           },
+          "device": {
+            "nullable": true,
+            "description": "Summary of `userAgent`; null when no browser or OS is known.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeviceSummaryResponse"
+              }
+            ]
+          },
+          "activityDevice": {
+            "nullable": true,
+            "description": "Summary of `activityUserAgent`.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeviceSummaryResponse"
+              }
+            ]
+          },
+          "passwordCheck": {
+            "type": "string",
+            "enum": ["too_short", "too_long", "breached", "context_word"],
+            "nullable": true,
+            "description": "The password rule that the sign-in password failed, or null when it met every rule."
+          },
           "expires": {
             "format": "date-time",
             "type": "string"
@@ -5311,6 +5386,9 @@
           "activityAt",
           "activityIp",
           "activityUserAgent",
+          "device",
+          "activityDevice",
+          "passwordCheck",
           "expires",
           "current"
         ]
@@ -5330,6 +5408,40 @@
           }
         },
         "required": ["token", "user", "session"]
+      },
+      "PasswordErrorResponse": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [400]
+          },
+          "message": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "A message, or the list of messages of a request validation failure."
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "password_too_short",
+              "password_too_long",
+              "password_breached",
+              "password_context_word"
+            ],
+            "description": "Present only when a password rule failed."
+          }
+        },
+        "required": ["statusCode", "message"]
       },
       "LoginDto": {
         "type": "object",
@@ -5358,10 +5470,10 @@
           },
           "newPassword": {
             "type": "string",
-            "minLength": 8,
-            "maxLength": 72,
+            "minLength": 15,
+            "maxLength": 1024,
             "writeOnly": true,
-            "description": "At most 72 UTF-8 bytes."
+            "description": "At least 15 characters and at most 72 UTF-8 bytes."
           }
         },
         "required": ["currentPassword", "newPassword"],

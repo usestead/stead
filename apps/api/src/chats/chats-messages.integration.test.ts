@@ -32,6 +32,7 @@ import {
   streamedText,
   expectTemporalRow,
 } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const hasDb = !!process.env.POSTGRES_URL;
 const d = hasDb ? describe : describe.skip;
@@ -135,7 +136,7 @@ d('POST /api/v1/chats/:id/messages — streaming loop', () => {
   let tenantDb: TenantDbService;
 
   const tag = Date.now();
-  const password = 'password123';
+  const password = TEST_PASSWORD;
   let cookieA = '';
   let userAId = '';
   let cookieB = '';
