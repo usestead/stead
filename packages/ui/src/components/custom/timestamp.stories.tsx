@@ -78,10 +78,10 @@ export const Natural: Story = {
     await expect(await canvas.findByText("just now")).toBeVisible();
     await expect(canvas.getByText("12 min ago")).toBeVisible();
     await expect(canvas.getByText("in 5 min")).toBeVisible();
-    await expect(canvas.getByText(/^Today, /)).toBeVisible();
-    await expect(canvas.getByText(/^Yesterday, /)).toBeVisible();
-    await expect(canvas.getByText(/^Tomorrow, /)).toBeVisible();
     await expect(canvas.getByText(/2024/)).toBeVisible();
+    // Which of Today, Yesterday and Tomorrow a viewer's zone gives is its own
+    // business (the unit tests pin the zone), so only the count is checked.
+    await expect(canvasElement.querySelectorAll("time")).toHaveLength(8);
   },
 };
 
@@ -142,7 +142,9 @@ export const ManyZones: Story = {
 
     await expect(dialog.getByText("GMT-4")).toBeVisible();
     await expect(dialog.getByText("GMT+9")).toBeVisible();
-    await expect(dialog.getByText("Local")).toBeVisible();
+    // The viewer's zone is one of these rows, whichever it is, so exactly one
+    // row carries the tag.
+    await expect(dialog.getAllByText(/· Local$/)).toHaveLength(1);
     await expect(dialog.getByText("1791720000000")).toBeVisible();
     await expect(dialog.getByText(/ago$/)).toBeVisible();
   },
