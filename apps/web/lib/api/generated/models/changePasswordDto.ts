@@ -13,9 +13,8 @@ export interface ChangePasswordDto {
    */
   currentPassword: string;
   /**
-   * At most 72 UTF-8 bytes.
-   * @minLength 8
-   * @maxLength 72
+   * At least 15 characters and at most 72 UTF-8 bytes.
+   * @maxLength 1024
    */
   newPassword: string;
 }
