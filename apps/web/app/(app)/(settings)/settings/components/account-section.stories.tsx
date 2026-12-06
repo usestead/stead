@@ -5,6 +5,16 @@ import type { SessionResponse } from "@/lib/api/generated/models";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import AccountSettingsPage from "../account/page";
 
+// The API stores the raw request header, so the stories show real ones.
+const LINUX_CHROME =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+
+const MAC_SAFARI =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
+
+/** Local time with its offset, or UTC: the runner's time zone decides. */
+const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/;
+
 const currentSession: SessionResponse = {
   id: "local-session",
   current: true,
@@ -12,10 +22,10 @@ const currentSession: SessionResponse = {
   lastSeenAt: "2026-10-11T12:00:00Z",
   expires: "2026-12-11T12:00:00Z",
   ip: "192.0.2.10",
-  userAgent: "Chrome on Linux",
+  userAgent: LINUX_CHROME,
   activityAt: "2026-10-11T12:00:00Z",
-  activityIp: "192.0.2.11",
-  activityUserAgent: "Chrome on Linux",
+  activityIp: "2001:db8:85a3::8a2e:370:7334",
+  activityUserAgent: LINUX_CHROME,
 };
 
 const otherSession: SessionResponse = {
@@ -23,7 +33,7 @@ const otherSession: SessionResponse = {
   id: "remote-session",
   current: false,
   ip: "198.51.100.10",
-  userAgent: "Safari on macOS",
+  userAgent: MAC_SAFARI,
   activityAt: null,
   activityIp: null,
   activityUserAgent: null,
@@ -111,8 +121,13 @@ export const Default: Story = {
     const list = await canvas.findByRole("list", { name: "Active sessions" });
     await expect(within(list).getByText("This session")).toBeVisible();
     await expect(within(list).getByText("192.0.2.10")).toBeVisible();
-    await expect(within(list).getByText("192.0.2.11")).toBeVisible();
+    await expect(
+      within(list).getByText("2001:db8:85a3::8a2e:370:7334"),
+    ).toBeVisible();
     await expect(within(list).getAllByText("Not recorded")).toHaveLength(3);
+    await expect(
+      Array.from(list.querySelectorAll("time"), (time) => time.textContent),
+    ).toEqual(Array.from({ length: 3 }, () => expect.stringMatching(ISO_8601)));
     await expect(
       canvas.getByRole("link", { name: "Change password" }),
     ).toHaveAttribute("href", "/settings/account/password");
@@ -217,7 +232,7 @@ export const RevocationFailed: Story = {
         "Could not sign out the selected sessions. Try again.",
       ),
     ).toBeVisible();
-    await expect(canvas.getByText("Safari on macOS")).toBeVisible();
+    await expect(canvas.getByText(MAC_SAFARI)).toBeVisible();
     await expect(canvas.getByText("This session")).toBeVisible();
   },
 };
@@ -241,7 +256,7 @@ export const BulkRevoked: Story = {
 
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await expect(button).toBeEnabled();
-    await expect(canvas.getByText("Safari on macOS")).toBeVisible();
+    await expect(canvas.getByText(MAC_SAFARI)).toBeVisible();
 
     await userEvent.click(button);
 

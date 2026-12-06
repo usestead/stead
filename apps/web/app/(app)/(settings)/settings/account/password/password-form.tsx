@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type SyntheticEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { LockIcon } from "lucide-react";
 import { z } from "zod";
@@ -55,7 +55,88 @@ type Submission =
   | { kind: "idle" | "pending" | "saved" }
   | { kind: "error"; message: string };
 
-function usePasswordSubmission() {
+/** The rules the API applies to a new password, checked in the browser so
+ *  the owner learns of a problem when leaving the field. */
+const passwordChecks = {
+  newPassword(values: FormData): string | null {
+    const next = String(values.get("newPassword") ?? "");
+
+    if (next.length < 8) return "New password must be at least 8 characters.";
+
+    if (new TextEncoder().encode(next).length > 72)
+      return "New password must be at most 72 UTF-8 bytes.";
+
+    if (next === values.get("currentPassword"))
+      return "New password must differ from the current password.";
+
+    return null;
+  },
+  confirmation(values: FormData): string | null {
+    return values.get("confirmation") === values.get("newPassword")
+      ? null
+      : "The new passwords do not match.";
+  },
+};
+
+type CheckedField = keyof typeof passwordChecks;
+
+type Problems = Partial<Record<CheckedField, string>>;
+
+function isCheckedField(name: string): name is CheckedField {
+  return Object.hasOwn(passwordChecks, name);
+}
+
+/** A field is checked once the owner leaves it with a value, then again on
+ *  every edit, so a shown problem clears as soon as it is fixed. */
+function usePasswordChecks() {
+  const [checked, setChecked] = useState<ReadonlySet<CheckedField>>(
+    () => new Set(),
+  );
+
+  const [problems, setProblems] = useState<Problems>({});
+
+  function check(form: HTMLFormElement, fields: ReadonlySet<CheckedField>) {
+    const values = new FormData(form);
+    const next: Problems = {};
+
+    for (const field of fields) {
+      const problem = passwordChecks[field](values);
+
+      if (problem !== null) next[field] = problem;
+    }
+
+    setChecked(fields);
+    setProblems(next);
+
+    return Object.keys(next).length === 0;
+  }
+
+  return {
+    problems,
+    onBlur(event: SyntheticEvent<HTMLInputElement>) {
+      const input = event.currentTarget;
+
+      if (input.form === null || input.value === "") return;
+
+      if (!isCheckedField(input.name) || checked.has(input.name)) return;
+
+      check(input.form, new Set([...checked, input.name]));
+    },
+    onChange(event: SyntheticEvent<HTMLInputElement>) {
+      const form = event.currentTarget.form;
+
+      if (form !== null && checked.size > 0) check(form, checked);
+    },
+    checkAll: (form: HTMLFormElement) =>
+      check(form, new Set(["newPassword", "confirmation"])),
+    reset() {
+      setChecked(new Set());
+      setProblems({});
+    },
+  };
+}
+
+function usePasswordSubmission(checks: PasswordChecks) {
   const client = useQueryClient();
   const [state, setState] = useState<Submission>({ kind: "idle" });
 
@@ -65,30 +146,23 @@ function usePasswordSubmission() {
     if (state.kind === "pending") return;
 
     const form = event.currentTarget;
+
+    if (!checks.checkAll(form)) {
+      setState({ kind: "idle" });
+
+      return;
+    }
+
     const values = new FormData(form);
     const currentPassword = String(values.get("currentPassword") ?? "");
     const newPassword = String(values.get("newPassword") ?? "");
-
-    if (newPassword !== values.get("confirmation")) {
-      setState({ kind: "error", message: "The new passwords do not match." });
-
-      return;
-    }
-
-    if (new TextEncoder().encode(newPassword).length > 72) {
-      setState({
-        kind: "error",
-        message: "New password must be at most 72 UTF-8 bytes.",
-      });
-
-      return;
-    }
 
     setState({ kind: "pending" });
 
     try {
       await updatePassword({ currentPassword, newPassword });
       form.reset();
+      checks.reset();
       setState({ kind: "saved" });
       void client.invalidateQueries({ queryKey: authQueryKeys.sessions });
     } catch (error) {
@@ -129,12 +203,52 @@ const passwordFields = [
   },
 ];
 
+type PasswordChecks = ReturnType<typeof usePasswordChecks>;
+
+/** One password field, with the problem its check found under it. */
+function PasswordInput({
+  field: { label, description, id, ...input },
+  problem,
+  checks,
+  readOnly,
+}: {
+  field: (typeof passwordFields)[number];
+  problem: string | undefined;
+  checks: PasswordChecks;
+  readOnly: boolean;
+}) {
+  return (
+    <SettingField
+      id={id}
+      label={label}
+      description={description}
+      feedback={
+        problem && <FieldError id={`${id}-problem`}>{problem}</FieldError>
+      }
+    >
+      <Input
+        id={id}
+        type="password"
+        required
+        readOnly={readOnly}
+        aria-invalid={problem !== undefined}
+        aria-describedby={problem && `${id}-problem`}
+        onBlur={checks.onBlur}
+        onChange={checks.onChange}
+        {...input}
+      />
+    </SettingField>
+  );
+}
+
 function PasswordFields({
   email,
   state,
+  checks,
 }: {
   email: string | null;
   state: Submission;
+  checks: PasswordChecks;
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -146,16 +260,16 @@ function PasswordFields({
           value={email}
         />
       )}
-      {passwordFields.map(({ label, description, id, ...input }) => (
-        <SettingField key={id} id={id} label={label} description={description}>
-          <Input
-            id={id}
-            type="password"
-            required
-            readOnly={state.kind === "pending"}
-            {...input}
-          />
-        </SettingField>
+      {passwordFields.map((field) => (
+        <PasswordInput
+          key={field.id}
+          field={field}
+          problem={
+            isCheckedField(field.name) ? checks.problems[field.name] : undefined
+          }
+          checks={checks}
+          readOnly={state.kind === "pending"}
+        />
       ))}
       {state.kind === "error" && (
         <FieldError role="alert">{state.message}</FieldError>
@@ -224,7 +338,8 @@ export function PasswordForm() {
 }
 
 function PasswordEditor({ email }: { email: string | null }) {
-  const { state, submit } = usePasswordSubmission();
+  const checks = usePasswordChecks();
+  const { state, submit } = usePasswordSubmission(checks);
 
   return (
     <form
@@ -236,7 +351,7 @@ function PasswordEditor({ email }: { email: string | null }) {
     >
       <Card>
         <CardContent>
-          <PasswordFields email={email} state={state} />
+          <PasswordFields email={email} state={state} checks={checks} />
         </CardContent>
         <PasswordFooter state={state} />
       </Card>

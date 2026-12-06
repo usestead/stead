@@ -109,3 +109,32 @@ export const IncorrectPassword: Story = {
     );
   },
 };
+
+export const NewPasswordCheckedOnBlur: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const newPassword = await canvas.findByLabelText("New password", {
+      exact: true,
+    });
+
+    await userEvent.type(newPassword, "short");
+    await expect(newPassword).toHaveAttribute("aria-invalid", "false");
+    await userEvent.tab();
+    await expect(newPassword).toHaveAttribute("aria-invalid", "true");
+    await expect(newPassword).toHaveAccessibleDescription(
+      "New password must be at least 8 characters.",
+    );
+
+    await userEvent.type(newPassword, "-enough");
+    await expect(newPassword).toHaveAttribute("aria-invalid", "false");
+
+    const confirmation = canvas.getByLabelText("Confirm new password");
+
+    await userEvent.type(confirmation, "different-example");
+    await userEvent.tab();
+    await expect(
+      await canvas.findByText("The new passwords do not match."),
+    ).toBeVisible();
+  },
+};
