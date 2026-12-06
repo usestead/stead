@@ -47,7 +47,9 @@ The filter has a false-positive rate near 0.1%. A password that is not in the
 corpus can be rejected as breached, and the owner then picks another.
 
 The header of the file records the snapshot date of the corpus. The bundled
-filter uses the snapshot of 2026-12-06.
+filter uses the snapshot of 2026-12-06 and holds the 1,000,000 most frequent
+entries, each seen at least 4,430 times in the corpus. A breached password
+seen fewer times passes the check.
 
 ## Attribution
 
@@ -63,12 +65,15 @@ Only a maintainer rebuilds the list, on a workstation. The API never calls
 Have I Been Pwned at runtime, and CI never runs the build.
 
 ```bash
-node scripts/build-breached-password-filter.mjs
+node scripts/build-breached-password-filter.mjs --concurrency 160 \
+  --checkpoint .agents/notes/tmp/filter.checkpoint
 ```
 
 The script reads every range of the Pwned Passwords range API, keeps the most
 frequent entries, and breaks count ties by ascending hash. It writes
 `apps/api/src/auth/passwords/breached-passwords.bloom` and prints the file
-digest. Update `LIST_SHA256` in
+digest. The download is about 35 GB and is limited by the network: about an
+hour on a fast wired link. With `--checkpoint`, the script saves its progress
+every 10,000 ranges, and the same command resumes an interrupted run. Update `LIST_SHA256` in
 `apps/api/src/auth/passwords/password-policy.service.ts` and this page's
 snapshot date in the same commit.
