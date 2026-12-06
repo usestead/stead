@@ -45,13 +45,23 @@ const LADDER: Array<[string, number]> = [
  */
 export const Natural: Story = {
   tags: ["ai-generated"],
+  // The clock is pinned, so the same readings appear on every run.
+  beforeEach: () => {
+    const original = Date.now;
+
+    Date.now = () => NOW;
+
+    return () => {
+      Date.now = original;
+    };
+  },
   render: () => (
     <dl className="grid grid-cols-[auto_auto] justify-start gap-x-6 gap-y-1">
       {LADDER.map(([label, at]) => (
         <div key={label} className="col-span-2 grid grid-cols-subgrid">
           <dt className="text-muted-foreground">{label}</dt>
           <dd>
-            <Timestamp at={at} now={NOW} />
+            <Timestamp at={at} />
           </dd>
         </div>
       ))}

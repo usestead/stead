@@ -323,7 +323,6 @@ export function Timestamp({
   at,
   format: how = "natural",
   zones = ["UTC", LOCAL_ZONE],
-  now: fixedNow,
 }: {
   /** The instant: an ISO-8601 string or epoch milliseconds. */
   at: string | number;
@@ -331,14 +330,10 @@ export function Timestamp({
   format?: TimestampFormat;
   /** The zones of the panel; the first one labels an `absolute` trigger. */
   zones?: ReadonlyArray<string>;
-  /** Reads the instant against this time instead of the clock, and stops the
-   *  inline text from changing. For tests and stories. */
-  now?: number;
 }) {
   const [open, setOpen] = useState(false);
   const local = useLocalZone();
-  const ticking = useNow(how !== "absolute" && fixedNow === undefined);
-  const now = fixedNow ?? ticking;
+  const now = useNow(how !== "absolute");
   const ms = new Date(at).getTime();
   const resolved = resolveZones(zones, local);
 
