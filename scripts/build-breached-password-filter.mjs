@@ -145,7 +145,7 @@ async function fetchRange(prefix) {
   }
 }
 
-function saveCheckpoint(path, state) {
+export function saveCheckpoint(path, state) {
   const { top, nextRange, snapshotDate } = state;
   const header = Buffer.from(
     JSON.stringify({ nextRange, snapshotDate, size: top.size }) + "\n",
@@ -162,7 +162,7 @@ function saveCheckpoint(path, state) {
   renameSync(temporary, path);
 }
 
-function loadCheckpoint(path, top) {
+export function loadCheckpoint(path, top) {
   const file = readFileSync(path);
   const newline = file.indexOf(10);
   const { nextRange, snapshotDate, size } = JSON.parse(
