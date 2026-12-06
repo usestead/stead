@@ -22,26 +22,51 @@ async function panel() {
   return within(await screen.findByRole("dialog"));
 }
 
+const NOW = Date.UTC(2026, 9, 11, 12, 0, 0);
+
+const LADDER: Array<[string, number]> = [
+  ["Within a minute", NOW - 20_000],
+  ["Within the hour", NOW - 12 * MINUTE],
+  ["Earlier today", NOW - 3 * HOUR],
+  ["Yesterday", NOW - DAY],
+  ["Tomorrow", NOW + DAY],
+  ["This year", NOW - 90 * DAY],
+  ["An older year", NOW - 730 * DAY],
+  ["In the future, within the hour", NOW + 5 * MINUTE],
+];
+
 /**
  * The default reading is the viewer's own and human: minutes inside the hour,
  * then "Today", "Yesterday", the date, and the year once it is not this one.
- * The trigger wraps a real `<time datetime>`.
+ * Every row reads against the same fixed time, so the formats sit side by
+ * side. The trigger wraps a real `<time datetime>`.
  *
- * @summary natural format: the viewer-local reading
+ * @summary natural format: the full ladder against one fixed time
  */
 export const Natural: Story = {
   tags: ["ai-generated"],
   render: () => (
-    <p className="flex flex-col gap-1">
-      <Timestamp at={Date.now() - 12.5 * MINUTE} />
-      <Timestamp at="2020-03-04T09:12:00Z" />
-    </p>
+    <dl className="grid grid-cols-[auto_auto] justify-start gap-x-6 gap-y-1">
+      {LADDER.map(([label, at]) => (
+        <div key={label} className="col-span-2 grid grid-cols-subgrid">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd>
+            <Timestamp at={at} now={NOW} />
+          </dd>
+        </div>
+      ))}
+    </dl>
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(await canvas.findByText("12 min ago")).toBeVisible();
-    await expect(canvas.getByText(/2020/).tagName).toBe("TIME");
+    await expect(await canvas.findByText("just now")).toBeVisible();
+    await expect(canvas.getByText("12 min ago")).toBeVisible();
+    await expect(canvas.getByText("in 5 min")).toBeVisible();
+    await expect(canvas.getByText(/^Today, /)).toBeVisible();
+    await expect(canvas.getByText(/^Yesterday, /)).toBeVisible();
+    await expect(canvas.getByText(/^Tomorrow, /)).toBeVisible();
+    await expect(canvas.getByText(/2024/)).toBeVisible();
   },
 };
 

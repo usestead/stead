@@ -230,19 +230,23 @@ function useLocalZone(): string {
   );
 }
 
+/** One zone, on the panel's shared grid: its offset badge, its date (with
+ *  the "Local" tag after it), and its time. */
 function ZoneRow({ at, zone, local }: { at: number } & ResolvedZone) {
   return (
     <li
       title={local ? `${zone} (local)` : zone}
-      className="flex items-center gap-2"
+      className="col-span-3 grid grid-cols-subgrid items-center"
     >
       <Badge variant="secondary" className="font-mono">
         {offsetOf(at, zone)}
       </Badge>
       <span className="sr-only">{zone}</span>
-      <span>{format(at, zone, { dateStyle: "long" })}</span>
-      {local ? <span className="text-muted-foreground">Local</span> : null}
-      <span className="ml-auto font-mono tabular-nums">
+      <span>
+        {format(at, zone, { dateStyle: "long" })}
+        {local ? <span className="text-muted-foreground"> · Local</span> : null}
+      </span>
+      <span className="text-right font-mono tabular-nums">
         {format(at, zone, { timeStyle: "medium" })}
       </span>
     </li>
@@ -262,7 +266,7 @@ function TimestampPanel({
   return (
     <>
       <p className="text-muted-foreground">{preciseRelativeLabel(at, now)}</p>
-      <ul className="flex flex-col gap-2">
+      <ul className="grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-2">
         {zones.map((zone) => (
           <ZoneRow key={zone.zone} at={at} {...zone} />
         ))}
@@ -319,6 +323,7 @@ export function Timestamp({
   at,
   format: how = "natural",
   zones = ["UTC", LOCAL_ZONE],
+  now: fixedNow,
 }: {
   /** The instant: an ISO-8601 string or epoch milliseconds. */
   at: string | number;
@@ -326,10 +331,14 @@ export function Timestamp({
   format?: TimestampFormat;
   /** The zones of the panel; the first one labels an `absolute` trigger. */
   zones?: ReadonlyArray<string>;
+  /** Reads the instant against this time instead of the clock, and stops the
+   *  inline text from changing. For tests and stories. */
+  now?: number;
 }) {
   const [open, setOpen] = useState(false);
   const local = useLocalZone();
-  const now = useNow(how !== "absolute");
+  const ticking = useNow(how !== "absolute" && fixedNow === undefined);
+  const now = fixedNow ?? ticking;
   const ms = new Date(at).getTime();
   const resolved = resolveZones(zones, local);
 
