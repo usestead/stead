@@ -15,12 +15,14 @@ failure.
 1. At least 15 Unicode code points.
 2. At most 72 UTF-8 bytes. bcrypt hashes only the first 72 bytes.
 3. Not in the breached-password list.
-4. Contains no account word and not `stead`, ignoring case. Account words are
+4. Contains no account word and no whole-word `stead`, ignoring case. A
+   letter directly before or after `stead`, as in `instead`, makes it part
+   of another word. Account words are
    the parts of the email local part and the account name, split at spaces,
    `.`, `-`, `_`, and `+`. Parts under 4 code points are ignored.
 
 Stead requires no character classes. It checks the rules before it looks up
-the email, so a rejection reveals nothing about registered emails. The API
+the email, so a registration rejection reveals nothing about registered emails. The API
 answers `400` with `{ statusCode, message, code }`. The `code` is
 `password_too_short`, `password_too_long`, `password_breached`, or
 `password_context_word`.

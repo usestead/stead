@@ -7,6 +7,8 @@ import { createHash } from 'node:crypto';
 const MAGIC = 'STEADBF1';
 const VERSION = 1;
 export const HEADER_BYTES = 64;
+const MAX_BIT_COUNT = 2 ** 31;
+const MAX_HASH_COUNT = 64;
 
 export type BloomHeader = {
   bitCount: number;
@@ -47,13 +49,13 @@ export function createBloomFilter(header: BloomHeader): BloomFilter {
 
 export function addDigest(filter: BloomFilter, digest: Uint8Array): void {
   for (const index of bitIndices(digest, filter.bitCount, filter.hashCount)) {
-    filter.bits[index >> 3] |= 1 << (index & 7);
+    filter.bits[index >>> 3] |= 1 << (index & 7);
   }
 }
 
 export function hasDigest(filter: BloomFilter, digest: Uint8Array): boolean {
   return bitIndices(digest, filter.bitCount, filter.hashCount).every(
-    (index) => (filter.bits[index >> 3] & (1 << (index & 7))) !== 0,
+    (index) => (filter.bits[index >>> 3] & (1 << (index & 7))) !== 0,
   );
 }
 
@@ -87,6 +89,10 @@ export function parseBloomFilter(file: Buffer): BloomFilter {
 
   if (bitCount === 0 || hashCount === 0) {
     throw new Error('bit or hash count is zero');
+  }
+
+  if (bitCount > MAX_BIT_COUNT || hashCount > MAX_HASH_COUNT) {
+    throw new Error('bit or hash count is out of range');
   }
 
   if (file.length !== HEADER_BYTES + Math.ceil(bitCount / 8)) {

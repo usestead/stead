@@ -9,13 +9,16 @@ export const MIN_PASSWORD_CODE_POINTS = 15;
 
 export const MAX_PASSWORD_BYTES = 72;
 const MIN_ACCOUNT_WORD_CODE_POINTS = 4;
-const SERVICE_NAME = 'stead';
+
+// The service name counts only as a whole token, so `instead` stays valid.
+const SERVICE_NAME = /(^|[^a-z])stead([^a-z]|$)/i;
 
 export const PASSWORD_REJECTION_MESSAGES: Record<PasswordRuleFailure, string> =
   {
     too_short: `Use at least ${MIN_PASSWORD_CODE_POINTS} characters.`,
     too_long: `Use at most ${MAX_PASSWORD_BYTES} bytes.`,
-    breached: 'This password appears in known data breaches. Choose another.',
+    breached:
+      'This password is common or appears in known data breaches. Choose another.',
     context_word:
       "Don't use your name, email, or the service name in your password.",
   };
@@ -42,7 +45,8 @@ export function checkPasswordRules(
 
   const lowered = password.toLowerCase();
 
-  return accountWords(account).some((word) => lowered.includes(word))
+  return SERVICE_NAME.test(password) ||
+    accountWords(account).some((word) => lowered.includes(word))
     ? 'context_word'
     : null;
 }
@@ -52,12 +56,9 @@ function accountWords({ email, name }: PasswordAccount): Array<string> {
   const localPart = at === -1 ? email : email.slice(0, at);
   const parts = `${localPart} ${name ?? ''}`.toLowerCase().split(/[\s.\-_+]+/u);
 
-  return [
-    ...parts.filter(
-      (part) => Array.from(part).length >= MIN_ACCOUNT_WORD_CODE_POINTS,
-    ),
-    SERVICE_NAME,
-  ];
+  return parts.filter(
+    (part) => Array.from(part).length >= MIN_ACCOUNT_WORD_CODE_POINTS,
+  );
 }
 
 export function passwordRejection(

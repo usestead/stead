@@ -10,6 +10,8 @@ import type { PasswordErrorResponseStatusCode } from "./passwordErrorResponseSta
 
 export interface PasswordErrorResponse {
   statusCode: PasswordErrorResponseStatusCode;
-  message: string;
-  code: PasswordErrorResponseCode;
+  /** A message, or the list of messages of a request validation failure. */
+  message: string | string[];
+  /** Present only when a password rule failed. */
+  code?: PasswordErrorResponseCode;
 }

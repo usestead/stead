@@ -79,7 +79,7 @@ A Stead process that serves registration, sign-in, or password change MUST NOT s
 
 ### Requirement: Context-specific words
 
-Registration and password change MUST reject a new password that contains an account word or `stead`, ignoring case. Account words are the parts of the email local part and of the account name, split at spaces, `.`, `-`, `_`, and `+`. Parts with fewer than 4 code points are not account words.
+Registration and password change MUST reject a new password that contains an account word or the service name `stead`, ignoring case. Account words are the parts of the email local part and of the account name, split at spaces, `.`, `-`, `_`, and `+`. Parts with fewer than 4 code points are not account words. An account word can be part of a longer word. The service name counts only as a whole word, with no letter directly before or after it.
 
 #### Scenario: Reject the email local part
 
@@ -94,7 +94,7 @@ Registration and password change MUST reject a new password that contains an acc
 #### Scenario: Registration without a name
 
 - **WHEN** a person registers without an account name
-- **THEN** Stead uses only the email local part and `stead` as context words
+- **THEN** Stead uses only the email local part and the service name as context words
 
 #### Scenario: Reject an account name word at password change
 
@@ -103,8 +103,13 @@ Registration and password change MUST reject a new password that contains an acc
 
 #### Scenario: Reject the service name
 
-- **WHEN** a person registers with a password that contains `STEAD`
+- **WHEN** a person registers with a password that contains `STEAD-2026`
 - **THEN** Stead rejects the request with a context-word reason
+
+#### Scenario: Allow the service name inside a word
+
+- **WHEN** a person registers with the password `we-chose-this-instead-2718x`
+- **THEN** Stead creates the user
 
 ### Requirement: Weak-password warning after sign-in
 

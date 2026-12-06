@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   PASSWORD_RULE_FAILURES,
   type PasswordRuleFailure,
@@ -110,11 +110,16 @@ export class PasswordErrorResponse {
   @ApiProperty({ enum: [400] })
   statusCode!: 400;
 
-  @ApiProperty()
-  message!: string;
-
   @ApiProperty({
-    enum: PASSWORD_RULE_FAILURES.map((failure) => `password_${failure}`),
+    oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
+    description:
+      'A message, or the list of messages of a request validation failure.',
   })
-  code!: `password_${PasswordRuleFailure}`;
+  message!: string | Array<string>;
+
+  @ApiPropertyOptional({
+    enum: PASSWORD_RULE_FAILURES.map((failure) => `password_${failure}`),
+    description: 'Present only when a password rule failed.',
+  })
+  code?: `password_${PasswordRuleFailure}`;
 }

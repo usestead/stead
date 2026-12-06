@@ -173,7 +173,7 @@ describe('password policy and sign-in warning over HTTP and Postgres', () => {
       expectRejection(
         response,
         'password_breached',
-        'This password appears in known data breaches. Choose another.',
+        'This password is common or appears in known data breaches. Choose another.',
       );
       expect(await userRows(email)).toHaveLength(0);
     });
@@ -193,7 +193,7 @@ describe('password policy and sign-in warning over HTTP and Postgres', () => {
           { email: freshEmail(), name: 'Ada Lovelace' },
           `${TEST_PASSWORD}-lovelace`,
         ],
-        [{ email: freshEmail() }, `${TEST_PASSWORD}-STEAD`],
+        [{ email: freshEmail() }, `${TEST_PASSWORD}-STEAD-2026`],
       ] as const) {
         const response = await register({ ...body, password });
         expectRejection(response, 'password_context_word', message);

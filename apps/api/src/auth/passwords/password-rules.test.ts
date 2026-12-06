@@ -123,6 +123,18 @@ describe('checkPasswordRules context words', () => {
   it('uses only the local part and the service name without a name', () => {
     expect(check(`example${fifteen}`)).toBeNull();
     expect(check(`${fifteen}STEAD${fifteen}`)).toBe('context_word');
+    expect(check('STEAD-2026-lemon-trees')).toBe('context_word');
+    expect(check('lemon-trees-stead')).toBe('context_word');
+  });
+
+  it('accepts the service name inside a longer word', () => {
+    for (const word of [
+      'we-chose-this-instead-2718x',
+      'homestead-lemon-trees',
+      'steadfast-lemon-tree',
+    ]) {
+      expect(check(word)).toBeNull();
+    }
   });
 
   it('rejects a word of the stored account name', () => {
@@ -157,7 +169,8 @@ describe('passwordRejection', () => {
     expect(rejection.getStatus()).toBe(400);
     expect(rejection.getResponse()).toEqual({
       statusCode: 400,
-      message: 'This password appears in known data breaches. Choose another.',
+      message:
+        'This password is common or appears in known data breaches. Choose another.',
       code: 'password_breached',
     });
   });

@@ -7,6 +7,7 @@ import {
   addDigest,
   createBloomFilter,
   hasDigest as hasDigestIn,
+  parseBloomFilter,
   passwordDigest,
 } from './bloom-filter';
 import {
@@ -110,6 +111,24 @@ describe('loadBreachedPasswordList', () => {
         sha256(wrongMagic),
       ),
     ).toThrow(/magic does not match/);
+  });
+});
+
+describe('parseBloomFilter bounds', () => {
+  const bytes = readFileSync(join(__dirname, 'breached-passwords.bloom'));
+
+  it('rejects a bit count above 2^31', () => {
+    const file = Buffer.from(bytes);
+    file.writeUInt32BE(2 ** 31 + 1, 12);
+
+    expect(() => parseBloomFilter(file)).toThrow('out of range');
+  });
+
+  it('rejects a hash count above 64', () => {
+    const file = Buffer.from(bytes);
+    file.writeUInt32BE(65, 16);
+
+    expect(() => parseBloomFilter(file)).toThrow('out of range');
   });
 });
 

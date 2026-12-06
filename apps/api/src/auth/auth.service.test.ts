@@ -694,9 +694,10 @@ describe('AuthService password policy', () => {
     expect(passwordPolicy.check).not.toHaveBeenCalled();
   });
 
-  it('rejects a password change on the stored account words before any password comparison', async () => {
+  it('rejects a password change on the stored account words after the current password verifies', async () => {
     const { service, passwordService, passwordPolicy, sessions } = makeService({
       users: { getUserById: vi.fn().mockResolvedValue(passwordUser) },
+      passwordService: { compare: vi.fn().mockResolvedValue(true) },
       passwordPolicy: { check: vi.fn().mockReturnValue('context_word') },
     });
 
@@ -717,7 +718,30 @@ describe('AuthService password policy', () => {
       email: 'alice@example.com',
       name: 'Alice',
     });
-    expect(passwordService.compare).not.toHaveBeenCalled();
+    expect(passwordService.compare).toHaveBeenCalledTimes(1);
     expect(sessions.rotatePassword).not.toHaveBeenCalled();
+  });
+
+  it('gives no rule feedback when the current password is wrong', async () => {
+    const { service, passwordPolicy } = makeService({
+      users: { getUserById: vi.fn().mockResolvedValue(passwordUser) },
+      passwordService: { compare: vi.fn().mockResolvedValue(false) },
+      passwordPolicy: { check: vi.fn().mockReturnValue('breached') },
+    });
+
+    const attempt = service.changePassword(
+      {
+        userId: user.id,
+        sessionId: session.id,
+        token: 'current-session-token',
+        transport: 'cookie',
+      },
+      { currentPassword: 'wrong', newPassword: 'any-new-password-here' },
+    );
+
+    await expect(attempt).rejects.toEqual(
+      new BadRequestException('Current password is incorrect'),
+    );
+    expect(passwordPolicy.check).not.toHaveBeenCalled();
   });
 });

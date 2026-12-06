@@ -183,7 +183,7 @@ describe('OpenAPI error schemas match real HTTP responses', () => {
     });
 
     const schema = openApiSchemas['PasswordErrorResponse'];
-    expect(schema.required).toEqual(['statusCode', 'message', 'code']);
+    expect(schema.required).toEqual(['statusCode', 'message']);
     expect(schema.properties?.statusCode?.enum).toEqual([400]);
     expect(schema.properties?.code?.enum).toEqual([
       'password_too_short',

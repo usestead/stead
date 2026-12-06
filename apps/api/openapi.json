@@ -5416,7 +5416,18 @@
             "enum": [400]
           },
           "message": {
-            "type": "string"
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "A message, or the list of messages of a request validation failure."
           },
           "code": {
             "type": "string",
@@ -5425,10 +5436,11 @@
               "password_too_long",
               "password_breached",
               "password_context_word"
-            ]
+            ],
+            "description": "Present only when a password rule failed."
           }
         },
-        "required": ["statusCode", "message", "code"]
+        "required": ["statusCode", "message"]
       },
       "LoginDto": {
         "type": "object",

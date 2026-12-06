@@ -252,6 +252,10 @@ the detail.
 - **Users on one Machine share its OS user.** They can read and change each
   other's files, instructions, and MCP configuration on that Machine. One SSH
   identity is shared the same way.
+- **A stolen session token reveals the password rule that failed.** A holder
+  can read `passwordCheck` and learn, for example, that the owner's password
+  is breached. A stolen token already exposes the account's data, and sign-in
+  stays rate limited.
 - **`bypass` lets content steer every admitted tool.** A fetched page can lead
   the model into any call the tool catalog and the remaining gates admit.
 - **`read-only` is not an egress control.** A web `read` or `web_search` can

@@ -45,9 +45,10 @@ dependency-cruiser rule.
 - The minimum counts Unicode code points (`[...password].length`). The
   maximum counts UTF-8 bytes. The web preview counts code points too (D6).
 - Account words split the email local part and `users.name` at spaces,
-  `.`, `-`, `_`, and `+`, keep parts of 4 or more code points, and add
-  `stead`. Matching is a case-insensitive substring test. A null name adds
-  no words.
+  `.`, `-`, `_`, and `+`, and keep parts of 4 or more code points.
+  Matching is a case-insensitive substring test. A null name adds no words.
+  The service name `stead` matches only as a whole token, with no ASCII
+  letter directly before or after it, so `instead` stays valid.
 - Registration passes the submitted email and name. Password change and
   sign-in pass the stored email and `users.name`.
 - Registration runs the check before the email existence lookup.
@@ -66,7 +67,7 @@ Rejections are `400 Bad Request` with a documented password-error envelope:
 
 - "Use at least 15 characters."
 - "Use at most 72 bytes."
-- "This password appears in known data breaches. Choose another."
+- "This password is common or appears in known data breaches. Choose another."
 - "Don't use your name, email, or the service name in your password."
 
 The web form attaches the reason to the new password field by `code`. The
@@ -166,7 +167,8 @@ A shared `NewPasswordField` in `apps/web` wraps the new-password input on
 the registration and password pages. It loads `@zxcvbn-ts/core` and the
 `common` and `en` dictionaries with a dynamic import on first focus, so
 other routes do not pay their size. It passes the account words of D1 and
-`stead` as `userInputs`, split by the same rule. It counts remaining
+`stead` as `userInputs`, split by the same rule. The preview treats
+`stead` as a hint only, so it can flag `instead` that the API accepts. It counts remaining
 characters to 15 in code points, as the API does, and shows the zxcvbn
 score as a bar, and the fixed line that breaches are checked
 on submit. It shows no character-class checklist. The client copy of the

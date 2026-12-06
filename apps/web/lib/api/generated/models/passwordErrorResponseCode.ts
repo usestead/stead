@@ -6,6 +6,9 @@
  * OpenAPI spec version: 0.1
  */
 
+/**
+ * Present only when a password rule failed.
+ */
 export type PasswordErrorResponseCode =
   (typeof PasswordErrorResponseCode)[keyof typeof PasswordErrorResponseCode];
 

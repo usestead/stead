@@ -164,16 +164,7 @@ export class AuthService {
       throw new BadRequestException('Account has no local password');
     }
 
-    const rejected = this.passwordPolicy.check(input.newPassword, {
-      email: user.email ?? '',
-      name: user.name,
-    });
-
-    if (rejected) {
-      throw passwordRejection(rejected);
-    }
-
-    await this.verifyPasswordChange(input, user.password);
+    await this.verifyPasswordChange(input, user, user.password);
     const passwordHash = await this.passwordService.hash(input.newPassword);
     const token = this.sessionTokenService.generateToken();
 
@@ -191,10 +182,21 @@ export class AuthService {
 
   private async verifyPasswordChange(
     { currentPassword, newPassword }: ChangePasswordDto,
+    user: User,
     passwordHash: string,
   ): Promise<void> {
     if (!(await this.passwordService.compare(currentPassword, passwordHash))) {
       throw new BadRequestException('Current password is incorrect');
+    }
+
+    // After the current password, so a stolen cookie alone gets no rule feedback.
+    const rejected = this.passwordPolicy.check(newPassword, {
+      email: user.email ?? '',
+      name: user.name,
+    });
+
+    if (rejected) {
+      throw passwordRejection(rejected);
     }
 
     if (await this.passwordService.compare(newPassword, passwordHash)) {
