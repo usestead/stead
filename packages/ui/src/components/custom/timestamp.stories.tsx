@@ -4,6 +4,9 @@ import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { Timestamp } from "./timestamp.js";
 
 const AT = "2026-10-11T12:00:00Z";
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 const meta = {
   component: Timestamp,
@@ -15,90 +18,108 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** Rows of the open panel: one `dt` per zone, plus the epoch row. */
 async function panel() {
-  return await screen.findByRole("dialog");
+  return within(await screen.findByRole("dialog"));
 }
 
 /**
- * The default zones, UTC and the browser's own. The trigger wraps a `<time>`
- * carrying the machine-readable instant; hovering it opens the panel with a
- * relative heading, one row per zone, and the epoch milliseconds.
+ * The default reading is the viewer's own and human: minutes inside the hour,
+ * then "Today", "Yesterday", the date, and the year once it is not this one.
+ * The trigger wraps a real `<time datetime>`.
  *
- * @summary default zones: UTC and the browser's zone, opened on hover
+ * @summary natural format: the viewer-local reading
  */
-export const Basic: Story = {
+export const Natural: Story = {
   tags: ["ai-generated"],
-  play: async ({ canvas }) => {
-    const trigger = canvas.getByText(/^2026-10-11 \d\d:\d\d \S+$/);
+  render: () => (
+    <p className="flex flex-col gap-1">
+      <Timestamp at={Date.now() - 12.5 * MINUTE} />
+      <Timestamp at="2020-03-04T09:12:00Z" />
+    </p>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
 
-    await expect(trigger.tagName).toBe("TIME");
-    await expect(trigger).toHaveAttribute(
-      "datetime",
-      "2026-10-11T12:00:00.000Z",
-    );
-    await userEvent.hover(trigger);
-
-    const dialog = within(await panel());
-
-    await expect(dialog.getByText(/UTC \(GMT(\+0)?\)$/)).toBeVisible();
-    await expect(dialog.getByText("1791720000000")).toBeVisible();
-    await expect(dialog.getByText(/ago$/)).toBeVisible();
+    await expect(await canvas.findByText("12 min ago")).toBeVisible();
+    await expect(canvas.getByText(/2020/).tagName).toBe("TIME");
   },
 };
 
 /**
- * Each zone is a row of its own, with its GMT offset and its own clock time.
- * These zones are far from any viewer's, so all four rows always show. The
- * viewer's own zone is tagged "Local".
+ * The relative format keeps the age of the instant in the inline text, past
+ * and future.
  *
- * @summary extra zones: offset, date and time per row, local tagged
+ * @summary relative format: "3 days ago" and "in 2 days"
  */
-export const ExtraZones: Story = {
+export const Relative: Story = {
   tags: ["ai-generated"],
-  args: { zones: ["UTC", "America/New_York", "Asia/Tokyo", "~local"] },
-  play: async ({ canvas }) => {
-    await userEvent.hover(canvas.getByText("2026-10-11 12:00 UTC"));
+  render: () => (
+    <p className="flex flex-col gap-1">
+      <Timestamp at={Date.now() - 3 * DAY} format="relative" />
+      <Timestamp at={Date.now() + 2 * DAY + HOUR} format="relative" />
+    </p>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
 
-    const dialog = within(await panel());
-
-    await expect(dialog.getByText("America/New_York (GMT-4)")).toBeVisible();
-    await expect(dialog.getByText("08:00:00")).toBeVisible();
-    await expect(dialog.getByText("Asia/Tokyo (GMT+9)")).toBeVisible();
-    await expect(dialog.getByText("21:00:00")).toBeVisible();
-    await expect(dialog.getByText(/^Local · /)).toBeVisible();
+    await expect(await canvas.findByText("3 days ago")).toBeVisible();
+    await expect(canvas.getByText("in 2 days")).toBeVisible();
   },
 };
 
 /**
- * The trigger ends with the short name of its zone, so a reader never takes
- * a time in one zone for their own.
+ * The absolute format prints the instant in the first zone, with that zone's
+ * short name, whatever the viewer's locale.
  *
- * @summary the trigger names the first zone
+ * @summary absolute format: a fixed layout with the zone named
  */
-export const FirstZoneNamed: Story = {
+export const Absolute: Story = {
   tags: ["ai-generated"],
-  args: { zones: ["America/New_York", "UTC"] },
+  args: { format: "absolute", zones: ["America/New_York", "UTC"] },
   play: async ({ canvas }) => {
     await expect(canvas.getByText("2026-10-11 08:00 EDT")).toBeVisible();
   },
 };
 
 /**
+ * The panel reads the precise age, then one row per zone: its offset, the long
+ * date and the clock time, with the viewer's own zone tagged "Local". These
+ * zones are far from any viewer's, so every row always shows. The epoch
+ * milliseconds close the panel.
+ *
+ * @summary the panel: precise age, a row per zone, Unix milliseconds
+ */
+export const ManyZones: Story = {
+  tags: ["ai-generated"],
+  args: {
+    format: "absolute",
+    zones: ["UTC", "America/New_York", "Asia/Tokyo", "~local"],
+  },
+  play: async ({ canvas }) => {
+    await userEvent.hover(canvas.getByText("2026-10-11 12:00 UTC"));
+
+    const dialog = await panel();
+
+    await expect(dialog.getByText("GMT-4")).toBeVisible();
+    await expect(dialog.getByText("GMT+9")).toBeVisible();
+    await expect(dialog.getByText("Local")).toBeVisible();
+    await expect(dialog.getByText("1791720000000")).toBeVisible();
+    await expect(dialog.getByText(/ago$/)).toBeVisible();
+  },
+};
+
+/**
  * Entries that name the same zone, such as `UTC` and its alias `Etc/UTC`,
- * show one row, in the order each zone first appeared.
+ * show one row.
  *
  * @summary duplicate and aliased zones: one row
  */
 export const DuplicateZones: Story = {
   tags: ["ai-generated"],
-  args: { zones: ["UTC", "Etc/UTC", "UTC"] },
+  args: { format: "absolute", zones: ["UTC", "Etc/UTC", "UTC"] },
   play: async ({ canvas }) => {
     await userEvent.hover(canvas.getByText("2026-10-11 12:00 UTC"));
-
-    const dialog = within(await panel());
-
-    await expect(dialog.getAllByText(/\(GMT(\+0)?\)$/)).toHaveLength(1);
+    await expect((await panel()).getAllByRole("listitem")).toHaveLength(1);
   },
 };
 
@@ -109,40 +130,64 @@ export const DuplicateZones: Story = {
  */
 export const InvalidZone: Story = {
   tags: ["ai-generated"],
-  args: { zones: ["Mars/Olympus", "UTC"] },
+  args: { format: "absolute", zones: ["Mars/Olympus", "UTC"] },
   play: async ({ canvas }) => {
     await userEvent.hover(canvas.getByText("2026-10-11 12:00 UTC"));
 
-    const dialog = within(await panel());
+    const dialog = await panel();
 
+    await expect(dialog.getAllByRole("listitem")).toHaveLength(1);
     await expect(dialog.queryByText(/Mars/)).toBeNull();
-    await expect(dialog.getByText(/^UTC \(GMT(\+0)?\)$/)).toBeVisible();
   },
 };
 
 /**
- * The panel's heading says how long ago an instant was, or how soon it comes.
+ * The panel's age counts the largest units precisely, for a past instant and
+ * a future one.
  *
- * @summary relative heading: past and future
+ * @summary precise age: past and future
  */
-export const RelativeHeading: Story = {
+export const PreciseAge: Story = {
   tags: ["ai-generated"],
-  args: { zones: ["UTC"] },
   render: () => (
-    <p>
-      <Timestamp at={Date.now() - 4 * 60_000} zones={["UTC"]} />
-      {" and "}
-      <Timestamp at={Date.now() + 3 * 86_400_000} zones={["UTC"]} />
+    <p className="flex flex-col gap-1">
+      <Timestamp
+        at={Date.now() - (3 * DAY + 4 * HOUR + 57.5 * MINUTE)}
+        zones={["UTC"]}
+      />
+      <Timestamp
+        at={Date.now() + (2 * DAY + 5 * HOUR + 30 * MINUTE)}
+        zones={["UTC"]}
+      />
     </p>
   ),
   play: async ({ canvasElement }) => {
     const [past, future] = Array.from(canvasElement.querySelectorAll("time"));
 
     await userEvent.hover(past!);
-    await expect(await screen.findByText("4 minutes ago")).toBeVisible();
+    await expect(
+      await screen.findByText(/^3 days, 4 hours, 5\d minutes ago$/),
+    ).toBeVisible();
     await userEvent.unhover(past!);
     await userEvent.hover(future!);
-    await expect(await screen.findByText("in 3 days")).toBeVisible();
+    await expect(
+      await screen.findByText(/^in 2 days, 5 hours, \d+ minutes$/),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * The panel uses semantic tokens only, so it follows the dark theme.
+ *
+ * @summary the panel in the dark theme
+ */
+export const Dark: Story = {
+  tags: ["ai-generated"],
+  args: { format: "absolute", zones: ["UTC", "Asia/Tokyo"] },
+  globals: { theme: "dark" },
+  play: async ({ canvas }) => {
+    await userEvent.hover(canvas.getByText("2026-10-11 12:00 UTC"));
+    await expect((await panel()).getByText("GMT+9")).toBeVisible();
   },
 };
 
@@ -157,7 +202,7 @@ export const KeyboardOpen: Story = {
   play: async ({ canvas }) => {
     await userEvent.tab();
     await expect(canvas.getByRole("button")).toHaveFocus();
-    await expect(await panel()).toBeVisible();
+    await expect(await screen.findByRole("dialog")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   },

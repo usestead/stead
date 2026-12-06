@@ -15,9 +15,6 @@ const LINUX_CHROME =
 const MAC_SAFARI =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
 
-/** The compact label of a timestamp, in the runner's own zone. */
-const COMPACT_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} \S+$/;
-
 const CHROME_ON_LINUX: DeviceSummaryResponse = {
   browser: "Chrome",
   browserVersion: "142",
@@ -169,11 +166,7 @@ export const Default: Story = {
     // Only the other session lacks activity; raw User-Agents stay folded.
     await expect(within(list).getAllByText("Not recorded")).toHaveLength(1);
     await expect(within(list).queryByText(LINUX_CHROME)).toBeNull();
-    await expect(
-      Array.from(list.querySelectorAll("time"), (time) => time.textContent),
-    ).toEqual(
-      Array.from({ length: 3 }, () => expect.stringMatching(COMPACT_TIME)),
-    );
+    await expect(list.querySelectorAll("time")).toHaveLength(3);
     await expect(list.querySelector("time")).toHaveAttribute(
       "datetime",
       "2026-10-11T12:00:00.000Z",

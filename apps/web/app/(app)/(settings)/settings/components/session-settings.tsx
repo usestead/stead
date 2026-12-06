@@ -48,9 +48,7 @@ function MomentLine({
       <dt className="w-20 shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 wrap-anywhere">
         <Recorded
-          value={
-            at === null ? null : <Timestamp at={at} zones={["~local", "UTC"]} />
-          }
+          value={at === null ? null : <Timestamp at={at} format="natural" />}
         />
         {at === null ? null : (
           <>

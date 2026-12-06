@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 
+import { Badge } from "@workspace/ui/components/badge";
 import {
   Popover,
   PopoverContent,
@@ -11,7 +12,12 @@ import {
 /** Stands for the viewer's own zone in a `zones` list. */
 export const LOCAL_ZONE = "~local";
 
-const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+type Locale = string | undefined;
+
+const RELATIVE_UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ["year", 31_536_000],
   ["month", 2_592_000],
   ["day", 86_400],
@@ -25,12 +31,48 @@ export function relativeLabel(at: number, now: number): string {
   const seconds = Math.round((at - now) / 1000);
 
   const [unit, size] =
-    UNITS.find(([, size]) => Math.abs(seconds) >= size) ?? UNITS.at(-1)!;
+    RELATIVE_UNITS.find(([, size]) => Math.abs(seconds) >= size) ??
+    RELATIVE_UNITS.at(-1)!;
 
   return new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(
     Math.round(seconds / size),
     unit,
   );
+}
+
+/** "3 days, 4 hours, 57 minutes ago": the largest unit and the two after it,
+ *  zeros left out. */
+export function preciseRelativeLabel(at: number, now: number): string {
+  let rest = Math.abs(Math.round((now - at) / 1000));
+
+  if (rest === 0) return "just now";
+
+  const counts = RELATIVE_UNITS.map(([unit, size]) => {
+    const count = Math.floor(rest / size);
+
+    rest -= count * size;
+
+    return { unit, count };
+  });
+
+  const first = counts.findIndex(({ count }) => count > 0);
+
+  const text = counts
+    .slice(first, first + 3)
+    .flatMap(({ unit, count }) =>
+      count > 0
+        ? [
+            new Intl.NumberFormat("en", {
+              style: "unit",
+              unit,
+              unitDisplay: "long",
+            }).format(count),
+          ]
+        : [],
+    )
+    .join(", ");
+
+  return at > now ? `in ${text}` : `${text} ago`;
 }
 
 function canonicalZone(zone: string): string | null {
@@ -70,88 +112,140 @@ export function resolveZones(
   return [...found].map(([zone, isLocal]) => ({ zone, local: isLocal }));
 }
 
-function partsOf(at: number, zone: string, extra: Intl.DateTimeFormatOptions) {
-  return new Intl.DateTimeFormat("en-CA", {
+/** The calendar day of `at` in `zone`, as `2026-10-11`. */
+function dayOf(at: number, zone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at);
+}
+
+function shiftDay(day: string, days: number): string {
+  return new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10);
+}
+
+function format(
+  at: number,
+  zone: string,
+  options: Intl.DateTimeFormatOptions,
+  locale?: Locale,
+) {
+  return new Intl.DateTimeFormat(locale, { timeZone: zone, ...options }).format(
+    at,
+  );
+}
+
+/** The viewer-local reading: "just now", "12 min ago", "Today, 14:02",
+ *  "Yesterday, 09:12", "Oct 11, 14:00", or "Oct 11, 2025". */
+export function naturalLabel(
+  at: number,
+  now: number,
+  zone: string,
+  locale?: Locale,
+): string {
+  const minutes = Math.floor(Math.abs(now - at) / MINUTE);
+
+  if (minutes < 1) return "just now";
+
+  if (minutes < 60)
+    return at < now ? `${minutes} min ago` : `in ${minutes} min`;
+
+  const today = dayOf(now, zone);
+  const day = dayOf(at, zone);
+  const time = format(at, zone, { hour: "2-digit", minute: "2-digit" }, locale);
+
+  const named = [
+    [shiftDay(today, -1), "Yesterday"],
+    [today, "Today"],
+    [shiftDay(today, 1), "Tomorrow"],
+  ].find(([name]) => name === day);
+
+  if (named) return `${named[1]}, ${time}`;
+
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
+
+  const date = format(
+    at,
+    zone,
+    { month: "short", day: "numeric", year: sameYear ? undefined : "numeric" },
+    locale,
+  );
+
+  return sameYear ? `${date}, ${time}` : date;
+}
+
+/** `2026-10-11 12:00 UTC` in `zone`, whatever the viewer's locale, so a
+ *  server and a browser print the same text. */
+function absoluteLabel(at: number, zone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     hourCycle: "h23",
-    ...extra,
-  }).formatToParts(at);
-}
-
-function pick(parts: Array<Intl.DateTimeFormatPart>, ...types: Array<string>) {
-  return types.map((type) => parts.find((p) => p.type === type)?.value);
-}
-
-/** `2026-10-11` and `12:00` (or `12:00:05`) in `zone`, whatever the viewer's
- *  locale, so a server and a browser print the same text. */
-function dateAndTime(at: number, zone: string, seconds: boolean) {
-  const parts = partsOf(at, zone, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    second: seconds ? "2-digit" : undefined,
-  });
+    timeZoneName: "short",
+  }).formatToParts(at);
 
-  const [year, month, day, hour, minute, second] = pick(
-    parts,
-    "year",
-    "month",
-    "day",
-    "hour",
-    "minute",
-    "second",
-  );
+  const part = (type: string) => parts.find((p) => p.type === type)?.value;
 
-  const time = [hour, minute, second].filter(Boolean).join(":");
-
-  return { date: `${year}-${month}-${day}`, time };
+  return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")} ${part("timeZoneName")}`;
 }
 
-/** The short zone name the label ends with: `UTC`, `GMT+2`, `EDT`. */
-function abbreviationOf(at: number, zone: string): string {
-  return (
-    pick(partsOf(at, zone, { timeZoneName: "short" }), "timeZoneName")[0] ?? ""
-  );
-}
-
+/** The short offset of `zone` at `at`: `GMT+2`; `UTC` for UTC. */
 function offsetOf(at: number, zone: string): string {
-  return (
-    pick(
-      partsOf(at, zone, { timeZoneName: "shortOffset" }),
-      "timeZoneName",
-    )[0] ?? ""
+  if (zone === "UTC") return "UTC";
+
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: zone,
+    timeZoneName: "shortOffset",
+  }).formatToParts(at);
+
+  return parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+}
+
+const TICK = 15_000;
+const noSubscription = () => () => {};
+
+function subscribeToTicks(onTick: () => void) {
+  const id = setInterval(onTick, TICK / 3);
+
+  return () => clearInterval(id);
+}
+
+/** The current time, in steps of 15 seconds, or `null` during the server
+ *  and hydrating renders, so they agree and the browser's time follows. */
+function useNow(live: boolean): number | null {
+  return useSyncExternalStore(
+    live ? subscribeToTicks : noSubscription,
+    () => Math.floor(Date.now() / TICK) * TICK,
+    () => null,
   );
 }
 
-const noSubscription = () => () => {};
-const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-/** The browser's zone. The server render and the hydrating render read UTC,
- *  so they match; the browser's own zone replaces it right after. */
+/** The browser's zone; UTC while rendering on the server and hydrating. */
 function useLocalZone(): string {
-  return useSyncExternalStore(noSubscription, browserZone, () => "UTC");
+  return useSyncExternalStore(
+    noSubscription,
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    () => "UTC",
+  );
 }
 
-function ZoneRows({ at, zones }: { at: number; zones: Array<ResolvedZone> }) {
+function ZoneRow({ at, zone, local }: { at: number } & ResolvedZone) {
   return (
-    <>
-      {zones.map(({ zone, local }) => {
-        const { date, time } = dateAndTime(at, zone, true);
-
-        return (
-          <div key={zone} className="contents">
-            <dt className="text-muted-foreground">
-              {local ? "Local · " : ""}
-              {zone} ({offsetOf(at, zone)})
-            </dt>
-            <dd className="font-mono">{date}</dd>
-            <dd className="font-mono">{time}</dd>
-          </div>
-        );
-      })}
-    </>
+    <li
+      title={local ? `${zone} (local)` : zone}
+      className="flex items-center gap-2"
+    >
+      <Badge variant="secondary" className="font-mono">
+        {offsetOf(at, zone)}
+      </Badge>
+      <span className="sr-only">{zone}</span>
+      <span>{format(at, zone, { dateStyle: "long" })}</span>
+      {local ? <span className="text-muted-foreground">Local</span> : null}
+      <span className="ml-auto font-mono tabular-nums">
+        {format(at, zone, { timeStyle: "medium" })}
+      </span>
+    </li>
   );
 }
 
@@ -167,54 +261,80 @@ function TimestampPanel({
 
   return (
     <>
-      <p className="font-medium">{relativeLabel(at, now)}</p>
-      <dl className="grid grid-cols-[auto_auto_auto] items-baseline gap-x-3 gap-y-1">
-        <ZoneRows at={at} zones={zones} />
-        <div className="contents">
-          <dt className="text-muted-foreground">Epoch (ms)</dt>
-          <dd className="col-span-2 font-mono">{at}</dd>
-        </div>
-      </dl>
+      <p className="text-muted-foreground">{preciseRelativeLabel(at, now)}</p>
+      <ul className="flex flex-col gap-2">
+        {zones.map((zone) => (
+          <ZoneRow key={zone.zone} at={at} {...zone} />
+        ))}
+      </ul>
+      <p className="flex justify-between gap-2 border-t pt-3 text-muted-foreground">
+        Unix ms
+        <span className="font-mono text-foreground tabular-nums">{at}</span>
+      </p>
     </>
   );
 }
 
+type TimestampFormat = "natural" | "relative" | "absolute";
+
+function triggerLabel(
+  how: TimestampFormat,
+  at: number,
+  first: string,
+  clock: { now: number | null; local: string },
+): string {
+  const { now, local } = clock;
+
+  if (now === null || how === "absolute") return absoluteLabel(at, first);
+
+  return how === "relative"
+    ? relativeLabel(at, now)
+    : naturalLabel(at, now, local);
+}
+
 /**
- * Timestamp renders one instant as a compact absolute time (`2026-10-11
- * 12:00 UTC`, in the first zone of `zones`) and reveals it in every listed zone,
- * as a relative time, and as epoch milliseconds, in a panel that opens on
- * hover, on keyboard focus, and on tap or Enter. The trigger is a button around a real
- * `<time datetime>`.
+ * Timestamp renders one instant inline and reveals it in every listed zone in
+ * a panel that opens on hover, on keyboard focus, and on tap or Enter. The
+ * trigger is a button around a real `<time datetime>`.
  *
- * `zones` entries are IANA names or {@link LOCAL_ZONE}. They are resolved to
- * canonical names and de-duplicated in order, so `["UTC", "Etc/UTC"]` shows
- * one row, and a name the runtime does not know is dropped without a message.
- * Pass an owner-configured zone by adding it to the list.
+ * `format` picks the inline text: `natural` (the default) reads in the
+ * viewer's zone as "12 min ago", "Today, 14:02" or "Oct 11, 2025"; `relative`
+ * reads "4 minutes ago"; both stay current as time passes. `absolute` reads
+ * `2026-10-11 12:00 UTC` in the first zone of `zones`.
  *
- * The label uses a fixed layout, not the viewer's locale. When the first zone
- * is `~local`, the server and hydration render UTC and the browser's zone
- * follows at once, so there is no hydration mismatch.
+ * The panel lists the precise age, each zone as an offset, a long date and a
+ * clock time, and the epoch milliseconds. `zones` entries are IANA names or
+ * {@link LOCAL_ZONE}; they are resolved to canonical names and de-duplicated
+ * in order, so `["UTC", "Etc/UTC"]` shows one row, and a name the runtime does
+ * not know is dropped without a message. Pass an owner-configured zone by
+ * adding it to the list.
+ *
+ * The viewer's zone and clock are known only in the browser. The server
+ * render and hydration print the absolute reading in UTC, and the browser's
+ * reading replaces it at once, so nothing mismatches.
  *
  * @summary for one instant, compact inline, with every zone on demand
  */
 export function Timestamp({
   at,
+  format: how = "natural",
   zones = ["UTC", LOCAL_ZONE],
 }: {
   /** The instant: an ISO-8601 string or epoch milliseconds. */
   at: string | number;
-  /** The zones to show; the first one labels the trigger. */
+  /** The inline reading. */
+  format?: TimestampFormat;
+  /** The zones of the panel; the first one labels an `absolute` trigger. */
   zones?: ReadonlyArray<string>;
 }) {
-  const local = useLocalZone();
   const [open, setOpen] = useState(false);
+  const local = useLocalZone();
+  const now = useNow(how !== "absolute");
   const ms = new Date(at).getTime();
   const resolved = resolveZones(zones, local);
 
   if (Number.isNaN(ms) || resolved.length === 0)
     return <span>{String(at)}</span>;
-
-  const { date, time } = dateAndTime(ms, resolved[0]!.zone, false);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -227,10 +347,10 @@ export function Timestamp({
         className="cursor-default underline decoration-dotted underline-offset-2"
       >
         <time dateTime={new Date(ms).toISOString()}>
-          {date} {time} {abbreviationOf(ms, resolved[0]!.zone)}
+          {triggerLabel(how, ms, resolved[0]!.zone, { now, local })}
         </time>
       </PopoverTrigger>
-      <PopoverContent sideOffset={8} className="w-auto min-w-64">
+      <PopoverContent sideOffset={8} className="w-80 gap-3 p-3">
         <TimestampPanel at={ms} zones={resolved} />
       </PopoverContent>
     </Popover>
