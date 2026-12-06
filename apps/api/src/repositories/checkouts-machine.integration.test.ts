@@ -34,6 +34,7 @@ import {
 } from '../testing/machine-protocol-peer';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
 import { type PermissionGroup } from '../tools/permissions';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -163,7 +164,7 @@ async function boot(options: BootOptions): Promise<Harness> {
     .post('/auth/v1/register')
     .send({
       email: `machine-checkouts-${crypto.randomUUID()}@test.com`,
-      password: 'password123',
+      password: TEST_PASSWORD,
       name: 'Machine checkout owner',
     });
 

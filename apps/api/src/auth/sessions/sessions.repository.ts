@@ -2,7 +2,12 @@ import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { and, desc, eq, gt, isNull, lte, ne, or } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { pgErrorCode } from '../../db/pg-error';
-import { type Session, sessions, users } from '../../db/schema';
+import {
+  type PasswordRuleFailure,
+  type Session,
+  sessions,
+  users,
+} from '../../db/schema';
 import {
   SESSION_ACTIVITY_INTERVAL_MS,
   SESSION_IDLE_TTL_MS,
@@ -17,6 +22,7 @@ type CreateSessionInput = {
   expires: Date;
   userAgent?: string | null;
   ip?: string | null;
+  passwordCheck?: PasswordRuleFailure | null;
 };
 
 type SessionIdentity = Pick<Session, 'userId' | 'tokenHash'> & {
@@ -69,7 +75,7 @@ export class SessionsRepository {
 
       const rotated = await tx
         .update(sessions)
-        .set({ tokenHash: change.tokenHash })
+        .set({ tokenHash: change.tokenHash, passwordCheck: null })
         .where(activeCaller(caller))
         .returning();
 

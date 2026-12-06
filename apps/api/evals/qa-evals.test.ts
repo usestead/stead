@@ -50,6 +50,7 @@ import {
   expectRegisteredUserId,
   streamedText,
 } from '../src/testing/support';
+import { TEST_PASSWORD } from '../src/testing/test-password';
 
 const enabled =
   process.env.RUN_MODEL_EVALS === '1' && !!process.env.POSTGRES_URL;
@@ -83,7 +84,7 @@ d('Q&A harness evals (#58) — real model, real loop', () => {
       .post('/auth/v1/register')
       .send({
         email: `eval-${tag}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Eval User',
       });
 

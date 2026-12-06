@@ -19,6 +19,7 @@ import {
   isString,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const hasDb = !!process.env.POSTGRES_URL;
 const d = hasDb ? describe : describe.skip;
@@ -72,7 +73,7 @@ d('Knowledge Spaces REST API', () => {
   let cookieB = '';
   let firstId = '';
   const tag = Date.now();
-  const password = 'password123';
+  const password = TEST_PASSWORD;
 
   async function register(
     email: string,

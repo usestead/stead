@@ -23,6 +23,7 @@ import { chats, messages } from '../db/schema';
 import { createRecencyDigestItem } from './recency-digest-item';
 import { isRecord } from '@workspace/runtime-safety';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const hasDb = !!process.env.POSTGRES_URL;
 const d = hasDb ? describe : describe.skip;
@@ -71,7 +72,7 @@ d('GET /api/v1/shared/chats/:id — public sharing over HTTP', () => {
       .post('/auth/v1/register')
       .send({
         email: `share-e2e-${tag}@example.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Share E2E',
       });
 
@@ -298,7 +299,7 @@ d(
         .post('/auth/v1/register')
         .send({
           email: `fork-owner-${tag}@example.com`,
-          password: 'password123',
+          password: TEST_PASSWORD,
           name: 'Fork Owner',
         });
 
@@ -312,7 +313,7 @@ d(
         .post('/auth/v1/register')
         .send({
           email: `fork-visitor-${tag}@example.com`,
-          password: 'password123',
+          password: TEST_PASSWORD,
           name: 'Fork Visitor',
         });
 

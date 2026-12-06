@@ -10,6 +10,7 @@ import { configureApp, createOpenApiDocument } from '../app.setup';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
 import { isRecord } from '@workspace/runtime-safety';
 import { type UpdateMemoryDto } from './dto/memory.dto';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 type MemoryPatchBody = UpdateMemoryDto | (UpdateMemoryDto & { userId: string });
 
@@ -17,7 +18,7 @@ describe('/api/v1/me/memory (HTTP)', () => {
   let app: INestApplication<import('http').Server>;
   let http: import('http').Server;
   const tag = Date.now();
-  const password = 'password123';
+  const password = TEST_PASSWORD;
   let cookieA = '';
   let cookieB = '';
   let userAId = '';

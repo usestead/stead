@@ -1,0 +1,2 @@
+ALTER TABLE "sessions" ADD COLUMN "password_check" text;--> statement-breakpoint
+ALTER TABLE "sessions" ADD CONSTRAINT "sessions_password_check_check" CHECK ("password_check" in ('too_short', 'too_long', 'breached', 'context_word'));

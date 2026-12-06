@@ -42,6 +42,7 @@ import {
 import { CanonicalSearchCoverageService } from '../../search/canonical-search-activation.service';
 import { cookieOf, expectRegisteredUserId } from '../../testing/support';
 import { LIVE_PATH } from './live-gateway.service';
+import { TEST_PASSWORD } from '../../testing/test-password';
 import { ChangeHubService } from '../changes/change-hub.service';
 import { LIVE_CHANGE_LISTENER, ChangeListener } from '../change-listener';
 import {
@@ -77,7 +78,7 @@ describe('LiveGatewayService', () => {
       .post('/auth/v1/register')
       .send({
         email: `live-${name}-${crypto.randomUUID()}@test.com`,
-        password: 'correct horse battery staple',
+        password: TEST_PASSWORD,
         name,
       });
 

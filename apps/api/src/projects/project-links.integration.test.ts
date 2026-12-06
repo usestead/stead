@@ -29,6 +29,7 @@ import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { cookieOf, expectRegisteredUserId } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -102,7 +103,7 @@ async function boot(): Promise<Harness> {
     .post('/auth/v1/register')
     .send({
       email: `project-links-${crypto.randomUUID()}@test.com`,
-      password: 'password123',
+      password: TEST_PASSWORD,
       name: 'Project links owner',
     });
 

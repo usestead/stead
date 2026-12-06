@@ -23,6 +23,7 @@
     {
       // Nest DI and decorated handlers own these signatures.
       "files": [
+        "src/auth/auth.service.ts",
         "src/chats/creation/chat-creation.service.ts",
         "src/chats/deliveries/chat-deliveries.service.ts",
         "src/chats/admission/chat-loop.service.ts",

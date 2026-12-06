@@ -1,5 +1,31 @@
 import { ApiProperty } from '@nestjs/swagger';
+import {
+  PASSWORD_RULE_FAILURES,
+  type PasswordRuleFailure,
+} from '../../db/schema';
 import { PublicUserResponse } from '../../users/public-user.response';
+import { DEVICE_TYPES } from '../sessions/session-device';
+
+export class DeviceSummaryResponse {
+  @ApiProperty({ type: String, nullable: true })
+  browser!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Major version only.',
+  })
+  browserVersion!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  os!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  osVersion!: string | null;
+
+  @ApiProperty({ enum: DEVICE_TYPES, nullable: true })
+  deviceType!: (typeof DEVICE_TYPES)[number] | null;
+}
 
 export class SessionResponse {
   @ApiProperty({ format: 'uuid' })
@@ -26,6 +52,28 @@ export class SessionResponse {
 
   @ApiProperty({ type: String, nullable: true })
   activityUserAgent!: string | null;
+
+  @ApiProperty({
+    type: () => DeviceSummaryResponse,
+    nullable: true,
+    description: 'Summary of `userAgent`; null when no browser or OS is known.',
+  })
+  device!: DeviceSummaryResponse | null;
+
+  @ApiProperty({
+    type: () => DeviceSummaryResponse,
+    nullable: true,
+    description: 'Summary of `activityUserAgent`.',
+  })
+  activityDevice!: DeviceSummaryResponse | null;
+
+  @ApiProperty({
+    enum: PASSWORD_RULE_FAILURES,
+    nullable: true,
+    description:
+      'The password rule that the sign-in password failed, or null when it met every rule.',
+  })
+  passwordCheck!: PasswordRuleFailure | null;
 
   @ApiProperty({ format: 'date-time' })
   expires!: Date;
@@ -56,4 +104,17 @@ export class SessionsResponse {
 export class SessionRevocationResponse {
   @ApiProperty()
   revokedCount!: number;
+}
+
+export class PasswordErrorResponse {
+  @ApiProperty({ enum: [400] })
+  statusCode!: 400;
+
+  @ApiProperty()
+  message!: string;
+
+  @ApiProperty({
+    enum: PASSWORD_RULE_FAILURES.map((failure) => `password_${failure}`),
+  })
+  code!: `password_${PasswordRuleFailure}`;
 }

@@ -9,14 +9,15 @@ import { configureApp } from '../app.setup';
 import { sessions, users } from '../db/schema';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { cookieOf } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 import { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
 import { PasswordService } from './passwords/password.service';
 import { SessionTokenService } from './sessions/session-token.service';
 import { SessionsRepository } from './sessions/sessions.repository';
 
-const currentPassword = 'original-password';
-const newPassword = 'replacement-password';
+const currentPassword = TEST_PASSWORD;
+const newPassword = `${TEST_PASSWORD}-replacement`;
 const changePath = '/auth/v1/password';
 
 describe('account session security over HTTP and Postgres', () => {
@@ -49,7 +50,7 @@ describe('account session security over HTTP and Postgres', () => {
   });
 
   async function register(password = currentPassword) {
-    const email = `${randomUUID()}@example.com`;
+    const email = `${randomUUID().replaceAll('-', '')}@example.com`;
     const ip = `192.0.2.${++clientNumber}`;
 
     const response = await request(http)
@@ -328,12 +329,12 @@ describe('account session security over HTTP and Postgres', () => {
       {
         password: legacy,
         replacement: 'é'.repeat(37),
-        message: 'New password must be at most 72 UTF-8 bytes',
+        message: 'Use at most 72 bytes.',
       },
       {
         password: legacy,
         replacement: 'short',
-        message: 'newPassword must be longer than or equal to 8 characters',
+        message: 'Use at least 15 characters.',
       },
     ];
 
@@ -426,7 +427,7 @@ describe('account session security over HTTP and Postgres', () => {
   });
 
   it('rejects registration session issuance if the newly created password already changed', async () => {
-    const email = `${randomUUID()}@example.com`;
+    const email = `${randomUUID().replaceAll('-', '')}@example.com`;
     const ip = `192.0.2.${++clientNumber}`;
     const directory = app.get<UsersService>(UsersService);
     const created = Promise.withResolvers<void>();
@@ -583,7 +584,7 @@ describe('account session security over HTTP and Postgres', () => {
     const pending = change(account).then((response) => response);
     const early = await Promise.race([preparing.promise, pending]);
     expect(early && early.status).toBeUndefined();
-    const winnerPassword = 'other-replacement-password';
+    const winnerPassword = `${TEST_PASSWORD}-winner`;
 
     const winner = await Promise.resolve(
       change(account, {

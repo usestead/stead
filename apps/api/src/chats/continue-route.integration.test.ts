@@ -31,6 +31,7 @@ import {
 } from '../testing/support';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import { RunEventsRepository, RunsRepository } from '../runs/runs-repository';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const MODEL_ID = 'system:openai:gpt-5.4-mini';
 const hasDb = !!process.env.POSTGRES_URL;
@@ -77,7 +78,7 @@ d('the follow-up route', () => {
   ): Promise<{ cookie: string; userId: string }> {
     const res = await request(http)
       .post('/auth/v1/register')
-      .send({ email, password: 'password123', name });
+      .send({ email, password: TEST_PASSWORD, name });
 
     expect(res.status).toBe(201);
     const body: unknown = res.body;

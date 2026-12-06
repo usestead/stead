@@ -39,6 +39,7 @@ import { findEarliestUserMessagePerChat } from './messages/recency-digest-messag
 
 import { newChatJob } from '../testing/chat-job-rows';
 import { createCompactionContinueItem } from './compaction-continue-item';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const databaseUrl = process.env['TEST_DATABASE_URL'];
 
@@ -112,7 +113,7 @@ describe('seeded host history boundaries', () => {
         .post('/auth/v1/register')
         .send({
           email: `host-history-${name}-${randomUUID()}@example.com`,
-          password: 'password123',
+          password: TEST_PASSWORD,
           name,
         });
 

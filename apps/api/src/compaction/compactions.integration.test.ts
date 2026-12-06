@@ -33,6 +33,7 @@ import {
   expectRegisteredUserId,
 } from '../testing/support';
 import { isString } from '@workspace/runtime-safety';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const hasDb = !!process.env.POSTGRES_URL;
 const d = hasDb ? describe : describe.skip;
@@ -79,7 +80,7 @@ d('compaction lineage over HTTP (#57)', () => {
       .post('/auth/v1/register')
       .send({
         email: `compact-${tag}@example.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: 'Compact',
       });
 

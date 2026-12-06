@@ -3,6 +3,7 @@ import { QueueModule } from '../queue/queue.module';
 import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { PasswordPolicyService } from './passwords/password-policy.service';
 import { PasswordService } from './passwords/password.service';
 import { SessionAuthGuard } from './session-auth.guard';
 import { SessionCleanupService } from './sessions/session-cleanup.service';
@@ -14,6 +15,7 @@ import { SessionsRepository } from './sessions/sessions.repository';
   controllers: [AuthController],
   providers: [
     AuthService,
+    PasswordPolicyService,
     PasswordService,
     SessionsRepository,
     SessionAuthGuard,

@@ -23,6 +23,7 @@ import { ChatsRepository } from '../chats/chats-repository';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 
 import { cookieOf } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const hasDb = !!process.env.POSTGRES_URL;
 const d = hasDb ? describe : describe.skip;
@@ -34,7 +35,7 @@ d('auth e2e — real HTTP + Postgres', () => {
   const tag = Date.now();
   const emailA = `alice.${tag}@example.com`;
   const emailB = `bob.${tag}@example.com`;
-  const password = 'password123';
+  const password = TEST_PASSWORD;
 
   let cookieA = '';
   let tokenA = '';

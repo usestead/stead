@@ -33,6 +33,7 @@ import { CanonicalSearchCoverageService } from '../search/canonical-search-activ
 import { configureApp } from '../app.setup';
 
 import { cookieOf } from '../testing/support';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 // beforeAll compiles the full AppModule and registers a 5-account pool
 // (parallel bcrypt) — well past the default hook timeout under load.
@@ -58,7 +59,7 @@ d('org-units + memberships e2e — real HTTP + Postgres', () => {
 
     const res = await request(http)
       .post('/auth/v1/register')
-      .send({ email, password: 'password123', name: label });
+      .send({ email, password: TEST_PASSWORD, name: label });
 
     expect(res.status).toBe(201);
 

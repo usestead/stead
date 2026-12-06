@@ -49,6 +49,7 @@ import { newChatJob } from '../testing/chat-job-rows';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import type { CreateMessageDto } from './dto/chats.dto';
 import type { ChatModelSelection } from '../db/schema';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 const hasDb = !!process.env['POSTGRES_URL'];
 const d = hasDb ? describe : describe.skip;
@@ -187,7 +188,7 @@ d('a Chat with a fallback hold', () => {
       .post('/auth/v1/register')
       .send({
         email: `model-hold-${label}-${crypto.randomUUID()}@test.com`,
-        password: 'password123',
+        password: TEST_PASSWORD,
         name: `Hold ${label}`,
       });
 

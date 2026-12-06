@@ -33,6 +33,7 @@ import {
   expectRegisteredUserId,
 } from '../testing/support';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
+import { TEST_PASSWORD } from '../testing/test-password';
 
 if (!process.env.POSTGRES_URL) {
   throw new Error('POSTGRES_URL is required for chat attachment tests');
@@ -111,7 +112,7 @@ describe('owner image attachments (HTTP)', () => {
   async function register(email: string) {
     const res = await request(http)
       .post('/auth/v1/register')
-      .send({ email, password: 'password123', name: 'Attach' });
+      .send({ email, password: TEST_PASSWORD, name: 'Attach' });
 
     expect(res.status).toBe(201);
     const body: unknown = res.body;
