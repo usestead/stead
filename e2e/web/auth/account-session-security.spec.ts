@@ -142,8 +142,10 @@ test("revokes one other session and then all remaining other sessions", async ({
     await expect(
       page.getByRole("button", { name: "Sign out other sessions" }),
     ).toBeDisabled();
-    await secondPage.evaluate(() => window.location.reload());
-    await thirdPage.evaluate(() => window.location.reload());
+    // A fresh navigation, not a reload: a revoked tab may already be leaving
+    // for sign-in on its own, and a reload would race that.
+    await secondPage.goto(accountPath, { waitUntil: "commit" });
+    await thirdPage.goto(accountPath, { waitUntil: "commit" });
     await expectLoginPage(secondPage);
     await expectLoginPage(thirdPage);
     await expect(page).toHaveURL(/\/settings\/account$/);
@@ -208,7 +210,7 @@ test("keeps the rotating browser signed in after a delayed 401 and revokes an in
     await expect(sibling.getByText("Could not load sessions.")).toBeVisible();
     await sibling.getByRole("button", { name: "Retry sessions" }).click();
     await expect(sibling.getByText("This session")).toBeVisible();
-    await other.evaluate(() => window.location.reload());
+    await other.goto(accountPath, { waitUntil: "commit" });
     await expectLoginPage(other);
   } finally {
     await independent.close();
