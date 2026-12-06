@@ -2,7 +2,7 @@
 
 ## Context
 
-The [proposal](proposal.md) owns the scope decision. `grep` has two scan paths: Machine content search over `FileService.SearchFiles`, and TypeScript search for sources that the daemon does not own. `glob` needs only the Machine path on this release. The [internal SDK ADR](../../../docs/adr/2026-12-03-tools-register-through-an-internal-sdk.md) keeps tool registration out of core execution.
+The [proposal](proposal.md) owns the scope decision. `grep` has two scan paths: Machine content search over `FileService.SearchFiles`, and TypeScript search for sources that the daemon does not own. `glob` needs only the Machine path on this release. The [internal SDK ADR](../../../../docs/adr/2026-12-03-tools-register-through-an-internal-sdk.md) keeps tool registration out of core execution.
 
 ## Goals / Non-Goals
 

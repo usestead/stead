@@ -30,7 +30,16 @@ Each layer can merge after its parent. The daemon layer updates both protocol pe
 
 ## 4. Spec sync and archive readiness
 
-- [ ] 4.1 Enter `add-glob-tool/finalize` with `$gh-stack` before `$openspec-sync-specs` writes. Sync the delta and run `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
-- [ ] 4.2 Verify the proposal approval and each implementation head's CI, expected bot reviews, and open threads from GitHub. Record the evidence once, here, as prose. Confirm no task remains unchecked before archiving.
+- [x] 4.1 Enter `add-glob-tool/finalize` with `$gh-stack` before `$openspec-sync-specs` writes. Sync the delta and run `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [x] 4.2 Verify the proposal approval and each implementation head's CI, expected bot reviews, and open threads from GitHub. Record the evidence once, here, as prose. Confirm no task remains unchecked before archiving.
+
+GitHub evidence at archive readiness:
+
+- Proposal [#2176](https://github.com/usestead/stead/pull/2176) merged as `60f396926`.
+- Daemon [#2181](https://github.com/usestead/stead/pull/2181) at `9da10c95`: 58 checks passed and one skipped. [Codex](https://github.com/usestead/stead/pull/2181#issuecomment-7447314713) found no issues on this head.
+- Base tool [#2188](https://github.com/usestead/stead/pull/2188) at `900a826e`: 48 checks passed and one skipped. The [API mutation gate](https://github.com/usestead/stead/actions/runs/47582749742/job/145874524722) passed at 88.07%. [Codex](https://github.com/usestead/stead/pull/2188#issuecomment-7447647181) found no issues on this head.
+- Ranking [#2190](https://github.com/usestead/stead/pull/2190) at `bd7ace6a`: 48 checks passed and one skipped. The [API mutation gate](https://github.com/usestead/stead/actions/runs/47584184675/job/145877744103) passed at 85.19%. [Codex](https://github.com/usestead/stead/pull/2190#issuecomment-7447852797) found no issues on this head.
+
+No implementation PR had an unresolved review thread. The implementation PRs remained open. These checks do not record merge or deployment.
 
 After readiness, run `$openspec-archive-change`. Publish the finalize draft and follow the repository review and monitoring gates. Merge only with explicit permission.
