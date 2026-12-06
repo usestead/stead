@@ -38,11 +38,11 @@ function Timestamp({ at }: { at: string }) {
 
 /** A value the session recorded, or a plain "Not recorded" so a missing
  *  value never reads as data. */
-function Recorded({ value }: { value: ReactNode }) {
+function Recorded({ value, mono }: { value: ReactNode; mono?: boolean }) {
   return value === null ? (
     <span className="text-muted-foreground">Not recorded</span>
   ) : (
-    <span>{value}</span>
+    <span className={mono ? "font-mono" : undefined}>{value}</span>
   );
 }
 
@@ -64,7 +64,7 @@ function MomentLine({
         {at === null ? null : (
           <>
             {" · "}
-            <Recorded value={ip} />
+            <Recorded value={ip} mono />
           </>
         )}
       </dd>
