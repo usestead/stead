@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 
 import { SidebarInset } from "@/app/shell/app-sidebar";
 import { WeakPasswordBanner } from "@/app/shell/weak-password-banner";
+import { canAccessAdministration } from "@/lib/services/auth/administration.server";
 
 import { AdminHeader } from "./components/admin-header";
 import { AdminSectionNav } from "./components/admin-section-nav";
@@ -18,6 +19,10 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  if (!(await canAccessAdministration())) {
+    return <SidebarInset>{children}</SidebarInset>;
+  }
+
   // Display-only caption for the section nav's footer ("instance · <host>").
   // Host is client-controlled unless the proxy validates it — never use this
   // value for links, redirects, or authorization.

@@ -31,6 +31,7 @@ import request from 'supertest';
 import { AppModule } from '../app.module';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { configureApp } from '../app.setup';
+import { InstanceConfigService } from '../instance-config/instance-config.service';
 
 import { cookieOf } from '../testing/support';
 import { TEST_PASSWORD } from '../testing/test-password';
@@ -120,10 +121,78 @@ d('org-units + memberships e2e — real HTTP + Postgres', () => {
       registerUser('e'),
       registerUser('f'),
     ]);
+    mod.get(InstanceConfigService).config.adminUserIds = [
+      a.id,
+      b.id,
+      c.id,
+      e.id,
+      f.id,
+    ];
   });
 
   afterAll(async () => {
     await app?.close();
+  });
+
+  it('denies every lifecycle route after an organization owner loses access', async () => {
+    const root = await createRoot(a, 'Still owned');
+    const config = app.get(InstanceConfigService).config;
+    const original = config.adminUserIds;
+
+    const before = await request(http)
+      .get('/auth/v1/me')
+      .set('Cookie', a.cookie);
+
+    expect(before.status).toBe(200);
+    expect(before.headers['cache-control']).toBe('no-store');
+    expect(before.body).toMatchObject({
+      id: a.id,
+      canAccessAdministration: true,
+    });
+    expect(before.body).not.toHaveProperty('adminUserIds');
+
+    // Replace the boot-resolved list without invalidating the existing session.
+    config.adminUserIds = original.filter((id) => id !== a.id);
+
+    try {
+      const client = request(http);
+      const base = '/api/v1/org-units';
+      const unit = `${base}/${root.id}`;
+
+      const operations = [
+        () => client.get(base),
+        () => client.get(unit),
+        () => client.post(base).send({ name: 'Denied root' }),
+        () => client.post(`${unit}/children`).send({ name: 'Denied child' }),
+        () => client.patch(unit).send({ name: 'Denied rename' }),
+        () => client.delete(unit),
+      ];
+
+      for (const operation of operations) {
+        await operation().expect(401);
+        await operation().set('Cookie', a.cookie).expect(403);
+      }
+
+      const after = await client
+        .get('/auth/v1/me')
+        .set('Cookie', a.cookie)
+        .expect(200);
+
+      expect(after.body.canAccessAdministration).toBe(false);
+      await client
+        .get(`${unit}/memberships/me`)
+        .set('Cookie', a.cookie)
+        .expect(200);
+    } finally {
+      config.adminUserIds = original;
+    }
+
+    const unchanged = await request(http)
+      .get(`/api/v1/org-units/${root.id}`)
+      .set('Cookie', a.cookie)
+      .expect(200);
+
+    expect(unchanged.body.name).toBe('Still owned');
   });
 
   it('create root → creator is owner, sees `/me`, default settings {}', async () => {

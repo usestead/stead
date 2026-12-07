@@ -22,6 +22,7 @@ import {
 import type {
   AuthTokenResponse,
   ChangePasswordDto,
+  CurrentUserResponse,
   PublicUserResponse,
 } from "../../api/generated/models";
 import { InvalidCredentialsError } from "./errors";
@@ -45,7 +46,7 @@ function optionalAuthFetch(): typeof fetch {
   return createOptionalAuthFetch(globalThis.fetch);
 }
 
-export async function fetchMe(): Promise<PublicUserResponse> {
+export async function fetchMe(): Promise<CurrentUserResponse> {
   return getCurrentUser(undefined, authenticatedFetch());
 }
 

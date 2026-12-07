@@ -4,8 +4,7 @@
  * Walks the LIVE web surface against the real stack: the settings→admin
  * redirect, the first-run empty state, create a root organization, nest a
  * child unit under it, rename it, move it under a sibling, and delete it.
- * Uses a `freshAccount` (not the shared worker account) so the empty-state
- * assertion is against a genuinely membership-less caller.
+ * Uses the listed account seeded into the disposable browser-test database.
  *
  * Updated for the tree redesign (admin-area-org-tree change, tasks.md
  * section 3–4): the old flat-indented tree's per-row "Actions for X"
@@ -28,11 +27,60 @@
  */
 
 import { expect, loginViaUi, test } from "../../support/fixtures";
+import { E2E_API_URL } from "../../support/model-server-client";
 
 test.describe("org-units admin UI", () => {
+  test("unlisted users cannot enter Administration through direct links", async ({
+    page,
+    request,
+    freshAccount,
+  }) => {
+    await page.goto("/login");
+    await loginViaUi(page, freshAccount);
+    await expect(
+      page.getByRole("button", { name: freshAccount.email }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Administration" }),
+    ).toHaveCount(0);
+
+    for (const route of [
+      "/admin",
+      "/admin/organizations",
+      "/admin/machines",
+      "/admin/models",
+      "/settings/organizations",
+    ]) {
+      await page.goto(route);
+      await expect(
+        page.getByRole("heading", { name: "Access denied" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Create organization" }),
+      ).toHaveCount(0);
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+    await expect(
+      page.getByRole("link", { name: "Administration" }),
+    ).toHaveCount(0);
+
+    for (const resource of [
+      "/auth/v1/me",
+      "/api/v1/models",
+      "/api/v1/machines",
+    ]) {
+      const response = await request.get(`${E2E_API_URL}${resource}`, {
+        headers: { Authorization: `Bearer ${freshAccount.token}` },
+      });
+
+      expect(response.status()).toBe(200);
+    }
+  });
+
   test("redirect → create → nest → rename → move → delete", async ({
     page,
-    freshAccount,
   }) => {
     // Every Dialog/AlertDialog content in @workspace/ui carries a CSS exit
     // animation, and the closing element keeps its role while it fades out,
@@ -53,8 +101,19 @@ test.describe("org-units admin UI", () => {
       page.getByRole("treeitem", { name, exact: true });
 
     await page.goto("/login");
-    await loginViaUi(page, freshAccount);
+    await loginViaUi(page, {
+      email: "e2e-admin@example.com",
+      password: "E2eAdminPassword123!",
+    });
+    await page.getByRole("link", { name: "Administration" }).click();
+    await expect(page).toHaveURL(/\/admin\/organizations$/);
+    await page.getByRole("link", { name: "Models", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Models", exact: true }),
+    ).toBeVisible();
 
+    await page.goto("/admin");
+    await expect(page).toHaveURL(/\/admin\/organizations$/);
     await page.goto("/settings/organizations");
 
     // org-admin-ui spec "Former settings route redirects".

@@ -516,6 +516,7 @@ export type ArtifactBoundsConfig = {
  * this assignable everywhere a plain parsed-JSON record is still expected.
  */
 export interface RawInstanceConfig extends Record<string, unknown> {
+  adminUserIds?: Array<string>;
   tools?: RawToolsConfig;
   mcpServers?: Record<string, RawMcpServerEntry>;
   knowledge?: RawKnowledgeConfig;
@@ -629,6 +630,7 @@ export type NativeWebAdapterConfig = Exclude<
 >;
 
 export type SteadConfig = {
+  adminUserIds: ReadonlyArray<string>;
   credentialStore: { readonly keys: ReadonlyArray<string> };
   credentialReferences: ReadonlyMap<string, CredentialKind>;
   defaults: {

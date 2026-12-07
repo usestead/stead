@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import {
   AuthController,
   clearSessionCookie,
@@ -129,7 +130,9 @@ describe('AuthController forwarding', () => {
       { check: vi.fn().mockReturnValue(null) },
     );
 
-    const controller = new AuthController(authService);
+    const controller = new AuthController(authService, {
+      config: { ...BUILT_IN_DEFAULTS, adminUserIds: ['user-1'] },
+    });
 
     return { controller, authService };
   }
@@ -175,7 +178,15 @@ describe('AuthController forwarding', () => {
       .spyOn(authService, 'getCurrentSession')
       .mockResolvedValue(current);
 
-    await expect(controller.me('user-1')).resolves.toBe(publicUser);
+    await expect(controller.me('user-1')).resolves.toEqual({
+      ...publicUser,
+      canAccessAdministration: true,
+    });
+    getCurrentUser.mockResolvedValue({ ...publicUser, id: 'User-1' });
+    await expect(controller.me('User-1')).resolves.toHaveProperty(
+      'canAccessAdministration',
+      false,
+    );
     await expect(controller.sessions('user-1', 'session-1')).resolves.toBe(
       sessions,
     );

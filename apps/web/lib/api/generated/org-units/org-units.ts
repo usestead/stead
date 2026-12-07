@@ -17,7 +17,7 @@ import type {
   UpdateOrgUnitDto,
 } from "../models";
 
-export type createRootOrgUnitError = void | void | void;
+export type createRootOrgUnitError = void | void | void | void;
 
 export const getCreateRootOrgUnitUrl = () => {
   return `/api/v1/org-units`;
@@ -58,7 +58,7 @@ export const createRootOrgUnit = async (
   return data;
 };
 
-export type listOrgUnitsError = void | void;
+export type listOrgUnitsError = void | void | void;
 
 export const getListOrgUnitsUrl = () => {
   return `/api/v1/org-units`;
@@ -138,7 +138,7 @@ export const createChildOrgUnit = async (
   return data;
 };
 
-export type getOrgUnitError = void | void | void;
+export type getOrgUnitError = void | void | void | void;
 
 export const getGetOrgUnitUrl = (id: string) => {
   return `/api/v1/org-units/${id}`;

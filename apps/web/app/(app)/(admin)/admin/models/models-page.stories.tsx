@@ -11,7 +11,7 @@ import type {
 // hook.
 import * as modelQueries from "@/lib/services/models/queries";
 
-import AdminModelsPage from "./page";
+import AdminModelsPage from "./models-view";
 
 const useModelsQuery = vi.mocked(modelQueries.useModelsQuery, {
   partial: true,

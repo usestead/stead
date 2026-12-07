@@ -54,7 +54,7 @@ export async function registerAccount(
 
 export async function loginViaUi(
   page: Page,
-  account: TestAccount,
+  account: Pick<TestAccount, "email" | "password">,
 ): Promise<void> {
   await page.getByLabel(/email/i).fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);

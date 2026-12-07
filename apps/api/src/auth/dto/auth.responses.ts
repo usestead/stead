@@ -27,6 +27,13 @@ export class DeviceSummaryResponse {
   deviceType!: (typeof DEVICE_TYPES)[number] | null;
 }
 
+export class CurrentUserResponse extends PublicUserResponse {
+  @ApiProperty({
+    description: 'Whether the current user can access Administration.',
+  })
+  canAccessAdministration!: boolean;
+}
+
 export class SessionResponse {
   @ApiProperty({ format: 'uuid' })
   id!: string;

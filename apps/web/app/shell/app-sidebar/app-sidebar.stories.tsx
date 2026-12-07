@@ -10,7 +10,8 @@ import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import { MobileViewport } from "@/lib/test-support/mobile-viewport";
 import { AppSidebar, SidebarProvider } from "./index";
 
-const ME: PublicUserResponse = {
+const ME: PublicUserResponse & { canAccessAdministration: boolean } = {
+  canAccessAdministration: true,
   id: "user-1",
   name: "Ada Lovelace",
   email: "ada@example.com",

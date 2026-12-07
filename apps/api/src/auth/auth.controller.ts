@@ -3,7 +3,9 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
+  Inject,
   Param,
   ParseUUIDPipe,
   Post,
@@ -49,17 +51,26 @@ import {
 import {
   AuthTokenResponse,
   PasswordErrorResponse,
+  CurrentUserResponse,
   SessionResponse,
   SessionRevocationResponse,
   SessionsResponse,
 } from './dto/auth.responses';
 import { Public } from './public.decorator';
-import { PublicUserResponse } from '../users/public-user.response';
+import {
+  InstanceConfigService,
+  type InstanceConfigReader,
+} from '../instance-config/instance-config.service';
+import { canAccessAdministration } from './administration-access.guard';
 
 @ApiTags('auth')
 @Controller('auth/v1')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    @Inject(InstanceConfigService)
+    private readonly instanceConfig: InstanceConfigReader,
+  ) {}
 
   @Public()
   // Brute-force / mass-signup ceiling (#68), per client IP.
@@ -170,13 +181,27 @@ export class AuthController {
   }
 
   @Get('me')
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ operationId: 'getCurrentUser' })
   @ApiBearerAuth('bearer')
   @ApiCookieAuth('cookie')
-  @ApiOkResponse({ type: PublicUserResponse })
+  @ApiOkResponse({ type: CurrentUserResponse })
   @ApiUnauthorizedResponse()
-  async me(@CurrentUser() userId: string): Promise<PublicUserResponse> {
-    return this.authService.getCurrentUser(userId);
+  async me(@CurrentUser() userId: string): Promise<CurrentUserResponse> {
+    const { id, name, email, emailVerified, image } =
+      await this.authService.getCurrentUser(userId);
+
+    return {
+      id,
+      name,
+      email,
+      emailVerified,
+      image,
+      canAccessAdministration: canAccessAdministration(
+        this.instanceConfig.config,
+        userId,
+      ),
+    };
   }
 
   @Get('sessions')

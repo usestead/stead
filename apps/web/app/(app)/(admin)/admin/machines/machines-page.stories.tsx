@@ -9,7 +9,7 @@ import * as machinesQueries from "@/lib/services/machines/queries";
 import { refetchMachines } from "@/lib/services/machines/__mocks__/queries";
 import type { MachineResponse } from "@/lib/services/machines/queries";
 
-import AdminMachinesPage from "./page";
+import AdminMachinesPage from "./machines-view";
 
 const useMachinesQuery = vi.mocked(machinesQueries.useMachinesQuery, {
   partial: true,

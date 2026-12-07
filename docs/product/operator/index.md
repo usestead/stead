@@ -21,6 +21,9 @@ you enable host tools, Machines, or Workspace MCP for several users.
 
 ## Tools and permissions
 
+- [Administration access](administration.md): set the user IDs that can open
+  Administration and use its organization editor.
+
 - [Native files](native-files.md): the host and default Machine, `read`, `edit`,
   `write`, `bash`, Workspace entry, and permission modes.
 - [Background jobs](background-jobs.md): host async commands, lifetime and

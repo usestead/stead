@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 
-// `/admin` bare route has no content of its own — Organizations is the only
-// built section, so this lands there directly (org-admin-ui spec).
-export default function AdminIndexPage() {
+import { canAccessAdministration } from "@/lib/services/auth/administration.server";
+import { AdministrationAccessDenied } from "./components/administration-page";
+
+export default async function AdminIndexPage() {
+  if (!(await canAccessAdministration())) return <AdministrationAccessDenied />;
+
   redirect("/admin/organizations");
 }

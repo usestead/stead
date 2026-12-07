@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -27,6 +28,7 @@ import {
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 
+import { AdministrationAccessGuard } from '../auth/administration-access.guard';
 import { CurrentUser } from '../auth/auth-context';
 import {
   OrgUnitConflictErrorResponse,
@@ -58,8 +60,10 @@ import {
 export class IdentityController {
   constructor(private readonly identity: IdentityService) {}
 
+  @UseGuards(AdministrationAccessGuard)
   @Post()
   @ApiOperation({ operationId: 'createRootOrgUnit' })
+  @ApiForbiddenResponse({ description: 'Administration access is required' })
   @HttpCode(201)
   @ApiBody({ type: CreateOrgUnitDto })
   @ApiCreatedResponse({ type: OrgUnitResponse })
@@ -77,6 +81,7 @@ export class IdentityController {
     return toOrgUnitResponse(unit);
   }
 
+  @UseGuards(AdministrationAccessGuard)
   @Post(':id/children')
   @ApiOperation({ operationId: 'createChildOrgUnit' })
   @HttpCode(201)
@@ -107,8 +112,10 @@ export class IdentityController {
     return toOrgUnitResponse(unit);
   }
 
+  @UseGuards(AdministrationAccessGuard)
   @Get()
   @ApiOperation({ operationId: 'listOrgUnits' })
+  @ApiForbiddenResponse({ description: 'Administration access is required' })
   @ApiOkResponse({ type: OrgUnitResponse, isArray: true })
   @ApiUnauthorizedResponse()
   async listOrgUnits(
@@ -119,8 +126,10 @@ export class IdentityController {
     return units.map(toOrgUnitResponse);
   }
 
+  @UseGuards(AdministrationAccessGuard)
   @Get(':id')
   @ApiOperation({ operationId: 'getOrgUnit' })
+  @ApiForbiddenResponse({ description: 'Administration access is required' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({ type: OrgUnitResponse })
   @ApiNotFoundResponse({ description: 'Org unit not found / not visible' })
@@ -137,6 +146,7 @@ export class IdentityController {
   // PATCH (partial update) — rename, replace settings, and/or move, whichever
   // fields are present (RESTful, not RPC verb handles per AGENTS.md). `parentId:
   // null` promotes to root; a unit id moves under it; absence leaves it in place.
+  @UseGuards(AdministrationAccessGuard)
   @Patch(':id')
   @ApiOperation({ operationId: 'updateOrgUnit' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -180,6 +190,7 @@ export class IdentityController {
   }
 
   // Leaf-only (FK RESTRICT — no silent subtree cascade); owner-tier on the path.
+  @UseGuards(AdministrationAccessGuard)
   @Delete(':id')
   @ApiOperation({ operationId: 'deleteOrgUnit' })
   @HttpCode(204)
