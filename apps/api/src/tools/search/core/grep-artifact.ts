@@ -368,6 +368,10 @@ function cutToInline(
   if (lines.at(-1) === '') lines.pop();
 
   const cutAt = (last: number): GrepPassage => ({
+    // Keep adapter-owned corpus identity and presentation metadata. In
+    // particular, a cut Chat passage still needs its role/timestamp header for
+    // rendering the chat:// message locator to the model.
+    ...passage,
     locator: formatPassageLocator(file, startLine, last),
     content: lines.slice(0, last - startLine + 1).join('\n'),
     matches: passage.matches.filter((match) => match <= last),

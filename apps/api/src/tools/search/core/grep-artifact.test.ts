@@ -1,4 +1,5 @@
 import type { GrepPassage } from '@workspace/native-file-tools';
+import { renderSearchText } from '@workspace/native-file-tools';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +10,7 @@ import {
 import { ArtifactsRepository } from '../../artifacts/artifacts-repository';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
 import { type ToolContext, type ToolResult } from '../../types';
+import { groupGrepResults } from './grep-results';
 import { finishGrepCall as rawFinishGrepCall } from './grep-artifact';
 import { addGrepPassages, createPageState, type PageState } from './grep-page';
 
@@ -286,5 +288,54 @@ describe('grep artifact result bounds', () => {
     expect(result).toHaveProperty('results.0.cut', true);
     expect(result).toHaveProperty('results.0.locator', 'file:///a.ts:L1-1168');
     expect(result.truncationNotice).toContain(':L');
+  });
+
+  it('keeps Chat locator headers when cutting a passage to the inline bound', async () => {
+    const state = createPageState({
+      maxBytes: 50_000,
+      mayCarryKnowledge: false,
+    });
+
+    const chatPassage: GrepPassage = {
+      locator: 'chat://chat-a/1:L1-3',
+      content: [
+        'E2E_EPISODIC_FIRST_LINE'.padEnd(6000, 'x'),
+        'Owner evidence E2E_EPISODIC_SOURCE_MARKER: the deployment decision is preserved.'.padEnd(
+          6000,
+          'x',
+        ),
+        'E2E_EPISODIC_CONTINUATION_LINE_3'.padEnd(6000, 'x'),
+      ].join('\n'),
+      matches: [2],
+      item: { locator: 'chat://chat-a', kind: 'chat' },
+      header: {
+        role: 'user',
+        timestamp: '2026-12-07T12:00:00.000Z',
+      },
+    };
+
+    addGrepPassages(state.artifact, [chatPassage]);
+
+    const result = await finishGrepCall(
+      state,
+      context({ runId: undefined }),
+      10,
+      {},
+    );
+
+    const modelText = renderSearchText(groupGrepResults(result));
+
+    expect(result).toHaveProperty('results.0.locator', 'chat://chat-a/1:L1-2');
+    expect(result).toHaveProperty('results.0.item', {
+      locator: 'chat://chat-a',
+      kind: 'chat',
+    });
+    expect(result).toHaveProperty('results.0.header', {
+      role: 'user',
+      timestamp: '2026-12-07T12:00:00.000Z',
+    });
+    expect(modelText).toContain(
+      '@ chat://chat-a/1:L1-2 user 2026-12-07T12:00:00.000Z',
+    );
   });
 });
