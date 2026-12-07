@@ -258,6 +258,7 @@ describe('KnowledgeToolCandidateResolver', () => {
       toolCallId: 'old-call',
       state: 'output-available',
     };
+
     const resolver = new KnowledgeToolCandidateResolver(makeConfig(undefined));
 
     const candidates = await makeInput(resolver, {

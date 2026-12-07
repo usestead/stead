@@ -4535,6 +4535,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       tenantDb,
       new KnowledgeSpaceLocalResolver(root),
     );
+
     const runtimeResolver = new KnowledgeToolRuntimeResolver(
       knowledgeSpaceService,
     );
