@@ -45,7 +45,7 @@ import {
   appendSegment,
   budgetAfter,
   createPageState,
-  grepArtifactBytes,
+  pageFixedReserve,
   type PageState,
   type SegmentPage,
 } from './grep-page';

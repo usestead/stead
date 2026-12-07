@@ -14,6 +14,7 @@
 
 import {
   formatPassageLocator,
+  GREP_LIMITS,
   measureGrepRendering,
   grepArtifactLines,
   grepFileLocator,
