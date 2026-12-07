@@ -1,6 +1,6 @@
 ---
 name: resolve-mutation-gate
-description: This skill should be used when the mutation gate fails, when a pull request reports survived or uncovered mutants, when asked to "kill mutants", "resolve mutation testing", or "improve the mutation score". Covers reading the changed-lines report, killing mutants in clusters, and confirming a margin above the threshold with scoped Stryker runs instead of repeated gate runs.
+description: This skill should be used when the mutation gate fails, when a pull request reports survived or uncovered mutants, when asked to "kill mutants", "resolve mutation testing", or "improve the mutation score". Covers reading the changed-lines report, killing mutants in clusters, and confirming a margin above the threshold, with the API measured on CI rather than locally.
 metadata:
   version: "2.0.0"
   scope: "stead-mutation-gate"
@@ -14,10 +14,11 @@ The goal is a **margin**, not the threshold. A branch that measures 80.0% locall
 
 ## 1. Measure
 
-Work from the JSON report, not the log.
+Work from the JSON report, not the log. CI is where `apps/api` is measured: it splits the API mutants across six runners. On a workstation the same mutants take hours, because each static mutant runs every related test. One local run of 59 API mutants managed 6 in 29 minutes. Never run the `apps/api` gate or an unscoped API Stryker run locally.
 
 - From CI: `gh run download <run-id> --pattern 'mutation-report-*' --dir <scratch>`.
-- Locally: `node scripts/mutation-changed-lines.mjs run --workspace <workspace> --base <base>` writes `<workspace>/reports/mutation/mutation.json`. It takes 7-15 minutes for `apps/api`, and far longer on a shared machine; run it at most once here and once in step 5.
+- A fresh CI measurement is the pull request's next push. Without one, dispatch the workflow on the pushed branch: `gh workflow run mutation.yml --ref <branch> -f base=<base sha>`.
+- `packages/config-interpolation` and `packages/runtime-safety` are small enough to measure locally: `node scripts/mutation-changed-lines.mjs run --workspace <workspace> --base <base>` writes `<workspace>/reports/mutation/mutation.json`.
 
 `<base>` is `origin/<baseRefName>` after `git fetch`, where `gh pr view --json baseRefName` names the pull request's base. A bare branch name resolves to the local branch, which can be stale. A stack layer's base is its parent branch, not `origin/master`, and measuring against the wrong base measures a different set of lines.
 
@@ -49,18 +50,22 @@ Rank clusters by mutant count. Plan to kill every cluster that has a test to wri
 
 Clusters in different test files are independent, so they can be written in parallel.
 
-## 4. Verify the cluster with a scoped Stryker run
+## 4. Verify the cluster
 
-Stryker's own status per mutant is the proof that a test kills it. Run Stryker over only the cluster's files:
+Prove each mutant **red** by hand: apply that one mutation, mark it `// todo`, run the unit file, and expect it to fail. Then restore the line, remove the marker, and confirm the file is green again before the next mutation. Apply one hand mutation at a time: two applied together mask each other, so a red run proves only that at least one was caught. This costs one unit-file run per mutant, so it is the verification loop for every workspace.
+
+A scoped Stryker run reproduces the gate's exact mutants. In the small workspaces it is cheap; run it for the whole set of clusters at once:
 
 ```bash
 node scripts/mutation-changed-lines.mjs plan --base <base>
-pnpm --filter api test:mutation --mutate "<range>,<range>"
+pnpm --filter <package> test:mutation --mutate "<range>,<range>"
 ```
 
-Copy the ranges verbatim from the `plan` output, which lists the exact `file:start-end` ranges the gate mutates. Hand-typed line ranges select a different mutant set, because the gate merges hunks within three lines of each other. The scoped run takes minutes instead of the gate's quarter hour, and its report lists every mutant's new status.
+Copy the ranges verbatim from the `plan` output, which lists the exact `file:start-end` ranges the gate mutates. Hand-typed line ranges select a different mutant set, because the gate merges hunks within three lines of each other.
 
-A mutant still `Survived` gets another test, not a rerun. To check a single mutant faster while designing its test, apply that one mutation by hand, mark it `// todo`, run the unit file, and expect it to go **red**. Then restore the line, remove the marker, and confirm the file is green again before any Stryker run or the next mutation. Apply one hand mutation at a time: two applied together mask each other, so a red run proves only that at least one was caught.
+In `apps/api`, add `--ignoreStatic`, run one Stryker process at a time, and only when the machine has the capacity. Static mutants then report as `Ignored` and stay unverified until CI measures them. The initial test run alone still takes about ten minutes.
+
+A mutant still `Survived` gets another test, not a rerun.
 
 ## 5. Confirm the margin
 
@@ -71,18 +76,14 @@ The pull request passes this step when, over all its mutants:
 
 With fewer than about 20 mutants both bars can be out of reach. There, the bar is every mutant killed except the ones reported as equivalent, and the 80% gate must still pass. When equivalent mutants alone keep a small set below 80%, stop and report them: whether to change the production code is the owner's decision.
 
-`Timeout` is excluded because a timeout on a local machine can come back `Survived` on a CI runner. Measure with one full run per touched workspace:
+`Timeout` is excluded because a timeout can come back `Survived` on the next run. Measure every touched workspace as step 1 says: `apps/api` on CI, the small workspaces locally or on CI.
 
-```bash
-node scripts/mutation-changed-lines.mjs run --workspace apps/api --base <base>
-```
-
-That run prints the gate score, which counts `Timeout` as detected, so it cannot show the bars above. Compute both from the report:
+The gate prints a score that counts `Timeout` as detected, so it cannot show the bars above. Compute both from the reports:
 
 ```bash
 jq -s '[.[].files[].mutants[].status] | {k: map(select(. == "Killed")) | length,
   v: map(select(. == "Killed" or . == "Timeout" or . == "Survived" or . == "NoCoverage")) | length}
-  | {killed_only: (100 * .k / .v), margin: (.k - ((0.8 * .v) | ceil))}' <workspace>/reports/mutation/mutation.json
+  | {killed_only: (100 * .k / .v), margin: (.k - ((0.8 * .v) | ceil))}' <reports…>
 ```
 
 The measurement must be of the final tree. Measure again after any change, including:
