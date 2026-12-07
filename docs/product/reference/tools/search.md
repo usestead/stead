@@ -1,9 +1,9 @@
 ---
+spec: grep-tool
 summary: "Search content across host paths, Machines, Knowledge Spaces, and skills"
 read_when:
   - you need to search one or more content scopes
   - you need to interpret corpus items, passages, or scope outcomes
-spec: search-tool
 configured_by:
   - ../../operator/native-files.md
   - ../../operator/knowledge.md
