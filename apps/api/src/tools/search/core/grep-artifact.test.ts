@@ -191,6 +191,7 @@ describe('grep artifact result bounds', () => {
       passage(
         'file:///a.ts:1-3000',
         Array.from({ length: 3000 }, () => 'x'.repeat(10)).join('\n'),
+        Array.from({ length: 3000 }, (_, index) => index + 1),
       ),
     ]);
 
@@ -201,6 +202,12 @@ describe('grep artifact result bounds', () => {
       {},
     );
 
+    expect(result).toHaveProperty('results.0.locator', 'file:///a.ts:L1-1357');
+    expect(result).toHaveProperty(
+      'results.0.matches',
+      Array.from({ length: 1357 }, (_, index) => index + 1),
+    );
+    expect(result.leftOut).toHaveProperty('count', 1643);
     expect(result.leftOut).toHaveProperty('of', 'lines');
   });
 });
