@@ -1593,6 +1593,7 @@ describe('Machine passage continuation', () => {
 
     const passages = passagesOf(result);
 
+    expect(GREP_LIMITS.passagesPerFile).toBe(20);
     expect(passages).toHaveLength(GREP_LIMITS.passagesPerFile);
     expect(passages.at(-1)).toMatchObject({ truncated: true });
   });
