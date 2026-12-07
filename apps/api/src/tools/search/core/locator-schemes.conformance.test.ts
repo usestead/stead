@@ -666,7 +666,7 @@ const GREP_ROWS: ReadonlyArray<GrepRow> = [
   [
     'ARTIFACT://grep-1',
     'This path scheme cannot be searched.',
-    'ARTIFACT://grep-1',
+    'artifact://grep-1',
     undefined,
   ],
   ['job://j1', 'This path scheme cannot be searched.', 'job://j1', undefined],
