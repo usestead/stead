@@ -39,11 +39,30 @@ import {
   toolResultOutput,
 } from '../media/epoch-admission';
 import { registeredTool } from './registry';
-import { type Tool, type ToolResult } from './types';
+import { type Tool, type ToolClassification, type ToolResult } from './types';
 
 const RETIRED_TEXT_RENDERERS = {
   grep: renderGrepText,
 } satisfies Readonly<Record<string, NonNullable<Tool['renderText']>>>;
+
+const RETIRED_TOOL_CLASSIFICATIONS = {
+  grep: 'read_only',
+  knowledge_search: 'read_only',
+  search_conversations: 'read_only',
+} satisfies Readonly<Record<string, ToolClassification>>;
+
+export function retiredToolClassification(
+  toolName: string,
+): ToolClassification | undefined {
+  switch (toolName) {
+    case 'grep':
+    case 'knowledge_search':
+    case 'search_conversations':
+      return RETIRED_TOOL_CLASSIFICATIONS[toolName];
+    default:
+      return undefined;
+  }
+}
 
 function textRendererOf(toolName: string): Tool['renderText'] {
   const registeredRenderer = registeredTool(toolName)?.renderText;

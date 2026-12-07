@@ -19,7 +19,7 @@ Stead was called llame until December 2026.
   [provider routing](docs/product/operator/providers/routing.md) and
   [model request settings](docs/product/operator/providers/model-settings.md).
 - **Projects** group an owner's Chats, with pinning and reversible archive.
-- **Native tools** on the host or a remote Machine: `read`, `grep`, `edit`,
+- **Native tools** on the host or a remote Machine: `read`, `search`, `edit`,
   `write`, `bash`, and Workspace entry, under per-call permission rules and
   per-Run permission modes. See
   [native files](docs/product/operator/native-files.md) and

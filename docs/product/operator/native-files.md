@@ -66,7 +66,8 @@ Absolute-path access and `bash` need a configured Machine, named in the
 
 `machines.local` names the Machine this process hosts, and its entry needs no
 `destination`. `machines.default` is the Machine an unbound Chat uses. Startup
-rejects configurations that set both fields.
+fails when either names no entry, when `default` is not this process's `local`
+and has no `destination`, and when `tools.nativeExecutorId` is present.
 Without `machines.default`, Machine-bound native tools are not offered, but
 `search` remains available for non-Machine scopes. See [Machines](machines.md)
 for the full field list and the child daemon.
@@ -152,8 +153,10 @@ walks a host scope.
 
 `search` uses the `tools.permissions.search` group. An absent group rejects
 every call. The group runs once per scope before any file is opened. A clause
-on `scopes` sees the literal prefix of that scope. One refused scope is
-reported as unavailable; other submitted scopes remain searchable.
+on `scopes` sees the literal prefix of that scope. If any submitted scope is
+refused, the whole call fails with `permission_denied`; no scope is searched. If
+`scopes` is omitted from a pattern search, the Workspace root is the admitted
+scope.
 
 ```json
 {
@@ -169,8 +172,11 @@ reported as unavailable; other submitted scopes remain searchable.
 ```
 
 `search` walks without a file, entry, byte, or file-size bound unless the
-operator sets one. A bound that stops a walk reports the scope outcome and
-warning; each bound applies across the call's scopes.
+operator sets one. Its call deadline is the outer tool timeout minus a margin:
+the larger of five seconds and one tenth of the timeout, but at most half of
+it. Without a timeout in the call context, it uses `tools.callTimeoutSeconds`.
+A bound or deadline that stops a walk reports the scope outcome and warning;
+each bound applies across the call's scopes.
 
 ```jsonc
 {

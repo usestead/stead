@@ -11,6 +11,7 @@
 
 import { isRecord } from '@workspace/runtime-safety';
 
+import { retiredToolClassification } from '../tools/model-text';
 import { toolRegistry } from '../tools/registry';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import { isSettledToolPart } from './follow-up/continue-kept-parts';
@@ -90,5 +91,9 @@ export function discardsNonReadOnlyCall(
 
   if (toolName.startsWith('mcp__')) return true;
 
-  return toolRegistry().get(toolName)?.classification !== 'read_only';
+  const resolvedClassification =
+    toolRegistry().get(toolName)?.classification ??
+    retiredToolClassification(toolName);
+
+  return resolvedClassification !== 'read_only';
 }

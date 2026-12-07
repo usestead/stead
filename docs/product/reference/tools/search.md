@@ -60,6 +60,9 @@ scope without a glob names one directory or file. Search walks directories
 recursively. A Knowledge or skill scope may use its scheme's canonical locator
 rules. Search does not parse read selectors in scopes.
 
+The tool refuses unsupported glob operators such as `{a,b}` and `[ab]` as
+`invalid_path`, naming the operator. `%2A` and `%3F` spell literal `*` and `?`.
+
 ### Artifact scopes
 
 Pattern search accepts `artifact://`, `artifact://<tool>-<n>`, and
@@ -77,7 +80,20 @@ continues with readable artifacts. A named artifact or part with no readable
 parts is `unavailable` with reason `not_found`. Unknown artifacts have the
 same unavailable outcome.
 
-## Chat scopes
+When stored, an artifact holds the ordered result text: the Knowledge notice,
+when present, followed by each run's `## <item locator>` heading and its
+passages. Warnings, ignored directories, an unfinished file, the remainder,
+and the final artifact notice appear only in the inline text. The remainder
+names up to ten next corpus items with their artifact line ranges. The final
+notice names the artifact and the line from which to continue. A read of the
+artifact re-checks the current `read` group for each item and withholds refused
+entries without changing line numbers.
+
+Each file run has at most 20 passages. If it has more, search returns the first
+20 in canonical order, marks the twentieth passage `truncated`, and a `read` of
+the file reaches the rest.
+
+### Chat scopes
 
 `chat://` searches the owner's Chats. Use `chat://<id>` to limit a search to one
 Chat. A `:D` selector narrows the search to a local-date window:
@@ -129,6 +145,22 @@ that exceeds the inline bound may carry an `artifact` locator. The model reads
 the stored result as text; the owner's UI groups passages under their corpus
 item.
 
+The model-facing text starts with `notice: <text>` when a Knowledge notice is
+present, then prints each run under `## <item locator>`. Passage lines use
+`N: text` and `*N: text` for matches, with a blank line between passages.
+Warnings follow, then the ranking-unavailable line when present, ignored
+directories, an unfinished-file notice, the remainder, and the artifact or
+left-out notice. The owner's UI presents the structured corpus items and
+passages.
+
+For pattern search, a configured rerank model ranks whole runs only when the
+result does not fit inline. Runs stay contiguous; ranking changes neither
+matches nor walk outcomes. The result carries `display.rerank` for the owner's
+UI, not the model. If every ranking request fails for an ordinary reason,
+search keeps the prior order, returns `ranking: "unavailable"`, and renders
+`[ranking unavailable; walk order]`; partial success puts judged runs first,
+followed by unjudged runs in their prior order.
+
 ## Behavior
 
 The `tools.permissions.search` group admits each scope. The `read` group then
@@ -147,15 +179,40 @@ fails as `invalid_path`. A scope that does not support a mode fails as
 
 The input limits above apply per call. The `limit` field bounds inline corpus
 items, not the scope walk. Global search bounds and deadlines can stop a walk;
-per-scope outcomes report the result.
+per-scope outcomes report the result. The call deadline is the outer tool
+deadline minus a margin: the larger of five seconds and one tenth of the
+timeout, but at most half of it. Without a timeout in the call context, search
+uses `tools.callTimeoutSeconds`. A pattern search stopped by a bound or deadline
+keeps passages found so far, reports `complete: false`, and names the stop in
+`warnings`.
 
 ## Errors
 
-`invalid_input` means the input is malformed or contains incompatible modes.
-`invalid_pattern` means the RE2 engine refused a pattern. `invalid_path` means
-a scope cannot be parsed or has no adapter. `unsupported_mode` means a scope's
-adapter does not support the requested search mode. Permission failures reject
-the call before execution.
+Errors include:
+
+- `invalid_input`: the input is malformed or contains incompatible modes.
+- `invalid_pattern`: the RE2 engine refused a pattern.
+- `invalid_path`: a scope cannot be parsed, has no adapter, or uses a refused
+  glob operator.
+- `unsupported_mode`: a scope's adapter does not support the requested mode.
+- `permission_denied`: the `search` group refused any scope; no scope is
+  searched.
+- `path_not_registered`: a host or Machine path is outside the Machine's
+  registered roots.
+- `not_found`: an exact path was absent or read-refused; an unknown or
+  read-refused Chat or artifact looks absent.
+- `machine_unavailable`: a required Machine or its daemon is unavailable.
+- Other Machine reasons: `machine_not_found`, `machine_identity_mismatch`,
+  `machine_update_required`, `machine_protocol_error`, or `machine_unusable`.
+- `knowledge_space_unavailable`: the Knowledge root is not configured.
+- `knowledge_space_not_configured`: bare `kb://` found no Space of the owner.
+- `knowledge_space_not_found`: the named Space is absent or belongs to another
+  owner.
+- `skill_catalog_unavailable`: the skill catalog is unavailable.
+- `skill_unavailable`: the named skill is unavailable.
+- `deadline`: a query scope did not answer before the call deadline.
+- `timed_out`: the Machine call timed out.
+- `limit_reached`: the Machine refused work at a configured limit.
 
 ## Configured by
 

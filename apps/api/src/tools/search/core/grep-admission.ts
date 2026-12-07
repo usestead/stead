@@ -1,10 +1,10 @@
 /**
- * Permission admission for native `search` scopes: each scope is admitted
- * against the `search` group on its literal prefix. A partial admission keeps
- * other scopes running. Workspace roots have no prefix to authorize and stay
- * outside the decision set.
+ * Permission admission for native `search` scopes. Each submitted scope is
+ * admitted against the `search` group on its literal prefix; any refusal
+ * rejects the whole call before a scope is searched. An omitted pattern-search
+ * scope resolves to the Workspace root and is admitted like a submitted scope.
  *
- * The call is evaluated once per scope with `scopes` replaced by that scope's
+ * A call is evaluated once per scope with `scopes` replaced by that scope's
  * canonical prefix, so a field clause on `scopes` sees one string. A reject
  * may also match the submitted spelling or the decoded path on its Machine,
  * and an all-fields reject traverses every submitted scope, prefix, and
