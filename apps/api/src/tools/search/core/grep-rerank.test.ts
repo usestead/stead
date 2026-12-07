@@ -282,7 +282,7 @@ describe('ranking grep runs', () => {
   function contextOf(judge: DecisionJudge): ToolContext {
     return {
       ...baseContext(),
-      grepBounds: {
+      searchBounds: {
         maxFilesExamined: null,
         maxEntriesListed: null,
         maxBytesRead: null,
@@ -317,7 +317,7 @@ describe('ranking grep runs', () => {
     await rankGrepRuns(
       {
         ...baseContext(),
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: null,
           maxBytesRead: null,
