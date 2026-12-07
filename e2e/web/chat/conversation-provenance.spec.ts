@@ -189,7 +189,7 @@ test.describe("conversation provenance (browser, full stack)", () => {
 
     await readTools.nth(0).click();
     await expect(readTools.nth(0).locator("..")).toContainText(
-      `chat://${sourceChatId}/1`,
+      `chat://${sourceChatId}/1:L1-`,
     );
     await expect(readTools.nth(0).locator("..")).toContainText(
       sourceLineMarkers[0],
