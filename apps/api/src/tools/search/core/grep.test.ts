@@ -482,7 +482,7 @@ describe('Knowledge scopes', () => {
         ],
       });
       expect(warningsOf(search)).toEqual([{ kind: 'file_bound', count: 1 }]);
-      expect(locatorsOf(search)).toEqual([`kb://${SPACE_B}/notes/a.md`]);
+      expect(locatorsOf(search)).toEqual([`kb://${SPACE_B}/notes/a.md:L1-1`]);
     });
   });
 
