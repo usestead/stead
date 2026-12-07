@@ -252,13 +252,7 @@ describe('KnowledgeToolCandidateResolver', () => {
     });
   });
 
-  it('Removed reader is not recreated from history', async () => {
-    const historicalPart = {
-      type: 'tool-knowledge_search',
-      toolCallId: 'old-call',
-      state: 'output-available',
-    };
-
+  it('does not recreate the retired Knowledge reader from history', async () => {
     const resolver = new KnowledgeToolCandidateResolver(makeConfig(undefined));
 
     const candidates = await makeInput(resolver, {
@@ -266,7 +260,12 @@ describe('KnowledgeToolCandidateResolver', () => {
       codeOwnedTools: [...toolRegistry().values()],
     });
 
-    expect(historicalPart.type).toBe('tool-knowledge_search');
+    expect(
+      candidates.some(
+        (candidate) =>
+          candidate.state === 'available' && candidate.tool.id === 'search',
+      ),
+    ).toBe(true);
     expect(
       candidates.map((candidate) =>
         candidate.state === 'available' ? candidate.tool.id : candidate.id,

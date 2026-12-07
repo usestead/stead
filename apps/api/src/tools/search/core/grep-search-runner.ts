@@ -208,14 +208,27 @@ async function walkSearchScope(
   if (failure !== undefined) return failure;
 
   if (!request.searchState.state.complete) {
-    const reason = searchStopReason(request.searchState.state);
-    request.searchState.reports[index] = { scope, outcome: 'stopped', reason };
-    markUnreachedScopes(request.searchState.reports, index + 1, reason);
+    reportStoppedSearchScope(request, index, scope);
   } else if (request.searchState.reports[index]?.outcome !== 'unavailable') {
     request.searchState.reports[index] = { scope, outcome: 'complete' };
   }
 
   return undefined;
+}
+
+function reportStoppedSearchScope(
+  request: ScopeWalkRequest,
+  index: number,
+  scope: string,
+): void {
+  const { reports, state } = request.searchState;
+  const reason = searchStopReason(state);
+  const report = reports[index];
+
+  if (report?.outcome !== 'unavailable')
+    reports[index] = { scope, outcome: 'stopped', reason };
+
+  markUnreachedScopes(reports, index + 1, reason);
 }
 
 function prepareSearchScope(request: ScopeWalkRequest, index: number): boolean {

@@ -446,6 +446,51 @@ describe('Knowledge scopes', () => {
     });
   });
 
+  it('keeps unavailable bare Knowledge outcome when its walk stops', async () => {
+    await withRoot(async (root) => {
+      const broken = await spaceFixture(root, SPACE_A, {});
+
+      const healthy = await spaceFixture(root, SPACE_B, {
+        'notes/a.md': lineNumbered('needle in healthy Space'),
+        'notes/b.md': lineNumbered('another file'),
+      });
+
+      await rm(broken.directory, { recursive: true, force: true });
+
+      const search = await runSearch(
+        contextOf({
+          resolver: knowledgeResolver(
+            new Map([
+              [SPACE_A, broken.binding],
+              [SPACE_B, healthy.binding],
+            ]),
+          ),
+          searchBounds: {
+            maxFilesExamined: 1,
+            maxEntriesListed: null,
+            maxBytesRead: null,
+            maxFileBytes: null,
+          },
+        }),
+        { patterns: ['needle'], scopes: ['kb://'] },
+      );
+
+      expect(search).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: 'kb://',
+            outcome: 'unavailable',
+            reason: 'knowledge_space_unavailable',
+          },
+        ],
+      });
+      expect(warningsOf(search)).toEqual([{ kind: 'file_bound', count: 1 }]);
+      expect(locatorsOf(search)).toEqual([`kb://${SPACE_B}/notes/a.md`]);
+    });
+  });
+
   it('reports knowledge_space_not_configured for a bare scope with no Space', async () => {
     const result = await run(
       contextOf({ resolver: knowledgeResolver(new Map()) }),
