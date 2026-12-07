@@ -55,8 +55,8 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 
 ## 4. Artifacts (`unified-search-tool/artifacts`)
 
-- [ ] 4.1 Register the `artifact://` adapter over stored lines with whole-line matching and the finding re-check; verify "A spilled command output is searched", "A match across two pieces is found", "A newly rejected source is withheld", and "Another Chat's artifact is not found".
-- [ ] 4.2 Document `artifact://` scopes in the tool reference and amend the changeset; verify `pnpm lint:markdown`.
+- [x] 4.1 Register the `artifact://` adapter over stored lines with whole-line matching and the finding re-check; verify "A spilled command output is searched", "A match across two pieces is found", "A newly rejected source is withheld", and "Another Chat's artifact is not found".
+- [x] 4.2 Document `artifact://` scopes in the tool reference and amend the changeset; verify `pnpm lint:markdown`.
 
 ## 5. Retire grep (`unified-search-tool/retire-grep`)
 
