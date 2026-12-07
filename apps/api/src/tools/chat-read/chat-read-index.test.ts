@@ -154,6 +154,47 @@ describe('readChatIndex selection boundaries', () => {
     expect(content(result)).toContain(`eligible-${startSeq}`);
   });
 
+  it('applies date-window message bounds and forwards the remaining selector to index pagination', async () => {
+    const repo = repository([row(2), row(3), row(4)]);
+
+    const listDateRows = vi
+      .spyOn(repo, 'listEligibleIndexInDateWindow')
+      .mockResolvedValue([row(2), row(3), row(4)]);
+
+    const after = new Date('2026-09-01T00:00:00.000Z');
+
+    const before = new Date('2026-10-01T00:00:00.000Z');
+
+    const result = await readChatIndex({
+      repository: repo,
+      owner: 'owner',
+      chatId: CHAT_ID,
+      path: `chat://${CHAT_ID}`,
+      selector: 'D2026-09,M2-4',
+      dateWindow: { after, before },
+    });
+
+    expect(listDateRows).toHaveBeenCalledWith(CHAT_ID, 'owner', {
+      start: 2,
+      end: 4,
+      after,
+      before,
+      limit: 51,
+    });
+
+    expect(result).toMatchObject({
+      status: 'success',
+      kind: 'chat-index',
+      dateSelector: 'D2026-09',
+      shownSeqRange: { startSeq: 2, endSeq: 4 },
+      truncated: false,
+    });
+
+    expect(content(result)).toContain('eligible-2');
+
+    expect(content(result)).toContain('eligible-4');
+  });
+
   it('distinguishes an empty owned chat from a chat not owned by the caller', async () => {
     const owned = await read(repository([]));
     const notOwned = await read(repository([], false));
