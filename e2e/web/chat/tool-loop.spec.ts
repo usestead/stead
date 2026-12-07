@@ -3,9 +3,9 @@
  * (openspec/changes/tool-calling-loop).
  *
  * The whole stack: the mock model emits an OpenAI-compatible tool call → the
- * api's real AI SDK tool loop executes `search_conversations` (D7's ONE
- * shipped tool: own-data, read-only, real DB search — see e2e/support/model-server.ts)
- * → run_events persist the tool parts (`type: "tool-search_conversations"`)
+ * api's real AI SDK tool loop executes the code-owned `search` tool (read-only
+ * own-data search; see e2e/support/model-server.ts)
+ * → run_events persist the tool parts (`type: "tool-search"`)
  * → the stream bridge translates them to UI parts → useChat parses them →
  * `ToolCallPart` renders. The render path is the seam the unit/integration
  * tests couldn't reach; this is the positive-path eval (agent uses the tool
@@ -41,7 +41,7 @@ import { expect, test } from "../../support/fixtures";
 const TOOL_ANSWER = "Here are the past conversations I found.";
 
 test.describe("tool-calling loop (browser, full stack)", () => {
-  test("the agent calls search_conversations and its use is visible in chat", async ({
+  test("the agent calls search and its use is visible in chat", async ({
     page,
   }) => {
     await page.goto("/");
@@ -56,7 +56,7 @@ test.describe("tool-calling loop (browser, full stack)", () => {
     // The tool use is VISIBLE: the ToolCallPart chip shows the tool name
     // (present in the DOM through call → running → result — one element
     // updated in place, not swapped, per design.md D5's "one renderer").
-    await expect(log.getByText("search_conversations")).toBeVisible({
+    await expect(log.getByText("search", { exact: true })).toBeVisible({
       timeout: 20_000,
     });
 
@@ -100,8 +100,8 @@ test.describe("tool-calling loop (browser, full stack)", () => {
 
     // Reconstructed from the persisted run: the tool activity survived the
     // refresh (still shows as done, not re-executed/re-triggered — no
-    // second "search_conversations" chip appears), and the answer completes.
-    await expect(log.getByText("search_conversations")).toHaveCount(1);
+    // second "search" chip appears), and the answer completes.
+    await expect(log.getByText("search", { exact: true })).toHaveCount(1);
     await expect(log.getByText("Completed")).toBeVisible({ timeout: 10_000 });
     await expect(log.getByText(TOOL_ANSWER)).toBeVisible({ timeout: 25_000 });
   });
@@ -121,12 +121,11 @@ test.describe("tool-calling loop (browser, full stack)", () => {
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/, { timeout: 15_000 });
 
     // A full reload re-fetches history (GET :id/messages) instead of
-    // replaying the live stream — the persisted `tool-search_conversations`
-    // part must render through the exact same ToolCallPart, not a
-    // degraded/placeholder view.
+    // replaying the live stream — the persisted `tool-search` part must render
+    // through the exact same ToolCallPart, not a degraded/placeholder view.
     await page.reload();
 
-    await expect(log.getByText("search_conversations")).toBeVisible({
+    await expect(log.getByText("search", { exact: true })).toBeVisible({
       timeout: 15_000,
     });
     await expect(log.getByText("Completed")).toBeVisible({ timeout: 15_000 });

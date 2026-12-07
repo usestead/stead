@@ -2,7 +2,7 @@
  * The latest turn's Continue and Regenerate actions, end to end
  * (openspec/changes/continue-regenerate-turns, task 5.5).
  *
- * Continue: the mock model calls `search_conversations` and then fails the
+ * Continue: the mock model calls `search` and then fails the
  * next request, which leaves the Run `failed` with its settled tool step
  * persisted — the state the action resumes from. The owner continues it, the
  * api replays the kept step, and the reply holds the kept tool part once
@@ -46,7 +46,7 @@ test("continues a failed agentic turn from its settled tool step", async ({
   const log = page.getByRole("log");
   // The tool call settled before the Run failed, so the failure left a reply
   // with a completed tool step.
-  await expect(log.getByText("search_conversations")).toBeVisible({
+  await expect(log.getByText("search", { exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await expect(log.getByText("Completed")).toBeVisible({ timeout: 30_000 });
@@ -77,7 +77,7 @@ test("continues a failed agentic turn from its settled tool step", async ({
   await expect(log.getByText("Here are the past conversations")).toBeVisible({
     timeout: 30_000,
   });
-  await expect(log.getByText("search_conversations")).toHaveCount(1);
+  await expect(log.getByText("search", { exact: true })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
 });
 

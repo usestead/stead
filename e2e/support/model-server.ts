@@ -12,15 +12,15 @@
  * drips tokens over ~4s so tests can reload the page mid-answer (the resume
  * proof); anything else streams immediately. A prompt mentioning "search"
  * (and no prior tool result) instead emits an OpenAI-compatible
- * `search_conversations` tool_call — the real api-side loop
+ * `search` tool_call — the real api-side loop
  * (openspec/changes/tool-calling-loop) executes it against a real DB-backed
  * search and re-invokes this mock with the tool result attached, which then
  * falls through to the tool-answer branch (still SLOW-drippable). One unique
  * natural-language fixture-evidence prompt requests only the fixture MCP tool,
  * and a fixture-only result sentinel selects the fixed sourced answer. A
- * separate unique episodic prompt performs the acceptance chain: search,
- * parse canonical source coordinates from that result, read the exact range,
- * then answer. Ordinary prompts never enter that branch. Knowledge reads go
+ * separate unique episodic prompt searches literal text over `chat://`, parses
+ * the rendered passage locator, reads the exact range, and then answers.
+ * Ordinary prompts never enter that branch. Knowledge reads go
  * through the code-owned native `read` tool with a `kb://` locator argument
  * (there is no dedicated Knowledge-only read tool); a separate unique prompt
  * performs the locator-passthrough acceptance chain: `search` with a `kb://`
@@ -307,7 +307,6 @@ const INTENT_TOOLS = new Set([
   "wait",
   "stop",
   "enter_workspace",
-  "search_conversations",
   "search",
   "web_search",
 ]);
@@ -394,12 +393,15 @@ function findStringProperty(value: JsonValue, key: string): string | undefined {
   return undefined;
 }
 
-function findSearchResult(value: JsonValue): JsonObject | undefined {
-  const parsed = parseJsonValue(value);
+/** Extract the first rendered Chat passage locator from a Search result. */
+function findChatSearchPassage(value: JsonValue): string | undefined {
+  if (isJsonString(value)) {
+    return /^@ (chat:\/\/\S+?:L\d+-\d+) /mu.exec(value)?.[1];
+  }
 
-  if (Array.isArray(parsed)) {
-    for (const item of parsed.toReversed()) {
-      const found = findSearchResult(item);
+  if (Array.isArray(value)) {
+    for (const item of value.toReversed()) {
+      const found = findChatSearchPassage(item);
 
       if (found !== undefined) return found;
     }
@@ -407,14 +409,10 @@ function findSearchResult(value: JsonValue): JsonObject | undefined {
     return undefined;
   }
 
-  if (!isJsonObject(parsed)) return undefined;
+  if (!isJsonObject(value)) return undefined;
 
-  if (parsed.status === "success" && Array.isArray(parsed.results)) {
-    return parsed;
-  }
-
-  for (const item of Object.values(parsed).toReversed()) {
-    const found = findSearchResult(item);
+  for (const item of Object.values(value).toReversed()) {
+    const found = findChatSearchPassage(item);
 
     if (found !== undefined) return found;
   }
@@ -691,7 +689,9 @@ function classify(raw: string) {
       readTextLocator;
 
     const knowledge = classifyKnowledgeRequest(content);
-    const conversationSearchResult = findSearchResult(currentTurnMessages);
+
+    const conversationLocatorFromSearch =
+      findChatSearchPassage(currentTurnMessages);
 
     return {
       hasTools,
@@ -714,14 +714,11 @@ function classify(raw: string) {
       hasNativeReadTool: toolIsOffered(body.tools, NATIVE_READ_TOOL_ID),
       asksConversationRecall: content.includes(CONVERSATION_PROMPT_MARKER),
       hasConversationTools:
-        toolIsOffered(body.tools, "search_conversations") &&
+        toolIsOffered(body.tools, SEARCH_TOOL_ID) &&
         toolIsOffered(body.tools, NATIVE_READ_TOOL_ID),
-      hasConversationSearchResult: conversationSearchResult !== undefined,
+      hasConversationSearchResult: conversationLocatorFromSearch !== undefined,
       hasConversationReadResult: readTextLocator !== undefined,
-      conversationLocatorFromSearch:
-        conversationSearchResult !== undefined
-          ? findStringProperty(conversationSearchResult.results, "locator")
-          : undefined,
+      conversationLocatorFromSearch,
       knowledgeOperation: knowledge.operation,
       knowledgeSpaceId: knowledge.spaceId,
       knowledgeReadPath: knowledge.readPath,
@@ -822,9 +819,8 @@ function writeAnswer(ctx: ChunkContext, tokens: ReadonlyArray<string>): void {
   ctx.res.end();
 }
 
-// Conversation recall acceptance chain. The read calls consume the search
-// result's locator and any native read continuation verbatim, without knowing
-// a chat UUID, message sequence, or source coordinates.
+// Search passage locator and any native read continuation verbatim, without
+// knowing a chat UUID, message sequence, or source coordinates.
 function tryConversationSearchTurn(ctx: ChunkContext): boolean {
   if (
     !ctx.asksConversationRecall ||
@@ -836,8 +832,13 @@ function tryConversationSearchTurn(ctx: ChunkContext): boolean {
 
   writeToolCall(ctx.res, {
     id: "call_conversation_search_e2e",
-    name: "search_conversations",
-    arguments: { mode: "content", query: CONVERSATION_SEARCH_QUERY, limit: 5 },
+    name: SEARCH_TOOL_ID,
+    arguments: {
+      patterns: [CONVERSATION_SEARCH_QUERY],
+      literal: true,
+      scopes: ["chat://"],
+      limit: 5,
+    },
   });
 
   return true;
@@ -1233,7 +1234,7 @@ function tryPermissionAnswerTurn(ctx: ChunkContext): boolean {
   return true;
 }
 
-// Native tool-loop first turn: the real DB-backed search is unchanged.
+// Native tool-loop first turn: the real DB-backed Search is unchanged.
 function tryNativeToolLoopFirstTurn(ctx: ChunkContext): boolean {
   if (
     ctx.asksMcpFixtureSearch ||
@@ -1248,8 +1249,8 @@ function tryNativeToolLoopFirstTurn(ctx: ChunkContext): boolean {
 
   writeToolCall(ctx.res, {
     id: "call_search_e2e",
-    name: "search_conversations",
-    arguments: { mode: "content", query: "budget" },
+    name: SEARCH_TOOL_ID,
+    arguments: { query: "budget", scopes: ["chat://"], limit: 5 },
   });
 
   return true;
