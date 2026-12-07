@@ -62,8 +62,12 @@ function withAdapter<T>(adapter: SearchAdapter, run: () => T): T {
   return withAdapters([...WALKED_SEARCH_ADAPTERS, adapter], run);
 }
 
-function adapter(scheme: string, modes: SearchAdapter['modes']): SearchAdapter {
+function adapter(
+  scheme: string,
+  modes: SearchAdapter['modes'],
+): Extract<SearchAdapter, { readonly source: 'walked' }> {
   return {
+    source: 'walked',
     scheme,
     modes,
     refuse: () => undefined,
@@ -191,8 +195,7 @@ describe('search mode regressions', () => {
     if (!queryWithoutScope.success) {
       expect(queryWithoutScope.error.issues).toContainEqual(
         expect.objectContaining({
-          message:
-            'Query search requires scopes that support it; chat:// query search will be available in a later layer.',
+          message: 'Query search requires scopes that support it.',
         }),
       );
     }
@@ -243,7 +246,7 @@ describe('search mode regressions', () => {
   it('checks every explicit scope and refuses an unsupported mode before adapter work', () => {
     let work = 0;
 
-    const custom: SearchAdapter = {
+    const custom: Extract<SearchAdapter, { readonly source: 'walked' }> = {
       ...adapter('notes', ['literal']),
       project: () => {
         work += 1;
@@ -301,23 +304,6 @@ describe('search mode regressions', () => {
     );
 
     expect(JSON.stringify(result)).toContain('machine_unavailable');
-  });
-
-  it('returns a structured refusal when query mode reaches execution', async () => {
-    const result = await searchTool.execute(
-      context,
-      searchInputSchema.parse({
-        query: 'needle',
-        scopes: ['machine://m/repo'],
-      }),
-    );
-
-    expect(result).toMatchObject({
-      status: 'error',
-      type: 'unsupported_mode',
-      message:
-        'Query search is not supported by any currently registered search scope.',
-    });
   });
 
   it('passes explicit scopes into core execution', async () => {
