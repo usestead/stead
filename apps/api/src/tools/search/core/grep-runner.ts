@@ -49,11 +49,7 @@ import {
   type PageState,
   type SegmentPage,
 } from './grep-page';
-import {
-  grepScopeStrings,
-  machineBackendUnavailable,
-  resolveScopes,
-} from './grep-scopes';
+import { grepScopeStrings, resolveScopes } from './grep-scopes';
 import { type ResolvedScopes } from './grep-scope-shape';
 import {
   GrepScopeFailure,
@@ -61,6 +57,7 @@ import {
   unavailableSearchReason,
   type SearchCoreResult,
   unavailableSearchReason,
+  type SearchCoreResult,
 } from './grep-results';
 import { type ToolContext, type ToolResult } from '../../types';
 import {

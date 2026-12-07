@@ -1,6 +1,5 @@
 export {
   executeGrep,
-  executeSearch,
   grepInputSchema,
   type GrepArguments,
 } from './search/core/grep-runner';
