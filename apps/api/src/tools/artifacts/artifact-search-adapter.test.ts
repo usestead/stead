@@ -118,6 +118,7 @@ describe('artifact search adapter', () => {
       expect.objectContaining({
         locator: 'artifact://bash-12/stdout:L1-2',
         matches: [1],
+        content: `1: ${'x'.repeat(512)}…\n2: KEN`,
       }),
     ]);
   });
@@ -270,6 +271,15 @@ describe('artifact search adapter', () => {
 
     expect(longLine.passages[0]?.content).toBe(`1: ${'x'.repeat(512)}…`);
 
+    stubPart('x'.repeat(512) + '\n');
+
+    const boundaryLine = await ARTIFACT_SEARCH_ADAPTER.produce(
+      'literal',
+      call('artifact://bash-12/stdout', 'x'),
+    );
+
+    expect(boundaryLine.passages[0]?.content).toBe(`1: ${'x'.repeat(512)}`);
+
     stubPart(Array.from({ length: 4001 }, () => 'needle').join('\n'));
 
     const longRun = await ARTIFACT_SEARCH_ADAPTER.produce(
@@ -359,6 +369,56 @@ describe('artifact search adapter', () => {
     ]);
   });
 
+  it('withholds a denied finding across split artifact pieces', async () => {
+    const part: StoredPart = {
+      ...storedPart(`${'x'.repeat(7998)}secret needle\n`),
+      findings: {
+        version: 1,
+        findings: [
+          {
+            locators: ['/home/u/secrets/file.ts'],
+            rule: 'allow_only',
+            start: 2,
+            end: 2,
+          },
+        ],
+      },
+    };
+
+    vi.spyOn(ArtifactsRepository.prototype, 'findParts').mockResolvedValue({
+      createdAt: new Date(),
+      parts: [
+        {
+          name: 'stdout',
+          lineCount: part.lineCount,
+          byteSize: part.content.byteLength,
+        },
+      ],
+    });
+    vi.spyOn(ArtifactsRepository.prototype, 'readPart').mockResolvedValue(part);
+
+    const denied = context({
+      permissionPolicy: compileToolPermissionMap(
+        {
+          read: {
+            allow: true,
+            reject: [{ field: 'path', regex: '^/home/u/secrets/' }],
+          },
+        },
+        'test',
+      ),
+    });
+
+    const request = call('artifact://bash-12/stdout', 'needle');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      context: denied,
+    });
+
+    expect(result.passages).toEqual([]);
+  });
+
   it('does not match or include a withheld source line as context', async () => {
     const part: StoredPart = {
       ...storedPart('public before\nsecret needle\npublic after\n'),
@@ -412,5 +472,267 @@ describe('artifact search adapter', () => {
     expect(
       result.passages.map(({ content }) => content).join('\n'),
     ).not.toContain('secret needle');
+  });
+
+  it('declares its supported scheme and search modes', () => {
+    expect(ARTIFACT_SEARCH_ADAPTER).toMatchObject({
+      scheme: 'artifact',
+      modes: ['regex', 'literal'],
+    });
+  });
+  it('rejects malformed artifact scopes without touching storage', () => {
+    const findParts = vi.spyOn(ArtifactsRepository.prototype, 'findParts');
+
+    expect(
+      ARTIFACT_SEARCH_ADAPTER.refuse('artifact://bash-12/stdout'),
+    ).toBeUndefined();
+    expect(
+      ARTIFACT_SEARCH_ADAPTER.refuse('artifact://bash-0/stdout'),
+    ).toMatchObject({
+      type: 'invalid_path',
+    });
+    expect(
+      ARTIFACT_SEARCH_ADAPTER.refuse('artifact://bash-12/stdout:1-2'),
+    ).toMatchObject({
+      type: 'invalid_path',
+    });
+    expect(findParts).not.toHaveBeenCalled();
+  });
+
+  it('does not search for an empty owner identity', async () => {
+    const findParts = vi.spyOn(ArtifactsRepository.prototype, 'findParts');
+
+    for (const userId of ['', '   ']) {
+      const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+        ...call('artifact://bash-12/stdout', 'needle'),
+        context: context({ userId }),
+      });
+
+      expect(result).toEqual({
+        outcome: 'unavailable',
+        reason: 'not_found',
+        passages: [],
+      });
+    }
+
+    expect(findParts).not.toHaveBeenCalled();
+  });
+
+  it('returns invalid_pattern for an invalid regular expression', async () => {
+    const findParts = vi.spyOn(ArtifactsRepository.prototype, 'findParts');
+    const request = call('artifact://bash-12/stdout', '[');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('regex', request);
+
+    expect(result).toEqual({
+      outcome: 'unavailable',
+      reason: 'invalid_pattern',
+      passages: [],
+    });
+    expect(findParts).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes literal and regular-expression matching', async () => {
+    stubPart('axb\n');
+
+    const request = call('artifact://bash-12/stdout', 'a.b');
+    const literal = await ARTIFACT_SEARCH_ADAPTER.produce('literal', request);
+    const regex = await ARTIFACT_SEARCH_ADAPTER.produce('regex', request);
+
+    expect(literal.passages).toEqual([]);
+    expect(regex.passages).toHaveLength(1);
+    expect(regex.passages[0]?.matches).toEqual([1]);
+  });
+
+  it('stops at the deadline before reading an artifact', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(100);
+    const readPart = vi.spyOn(ArtifactsRepository.prototype, 'readPart');
+
+    vi.spyOn(ArtifactsRepository.prototype, 'findParts').mockResolvedValue({
+      createdAt: new Date(),
+      parts: [{ name: 'stdout', lineCount: 1, byteSize: 7 }],
+    });
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...call('artifact://bash-12/stdout', 'needle'),
+      deadlineAt: 100,
+    });
+
+    expect(result).toMatchObject({
+      outcome: 'stopped',
+      reason: 'deadline',
+      passages: [],
+      bytesRead: 0,
+    });
+    expect(readPart).not.toHaveBeenCalled();
+  });
+
+  it('reads a part that exactly fits the remaining byte budget', async () => {
+    const first = storedPart('needle\n');
+
+    const readPart = vi
+      .spyOn(ArtifactsRepository.prototype, 'readPart')
+      .mockResolvedValue(first);
+
+    vi.spyOn(ArtifactsRepository.prototype, 'listChat').mockResolvedValue(
+      [4, 6].map((byteSize, index) => ({
+        toolName: 'bash',
+        seq: index + 1,
+        createdAt: new Date(),
+        lineCount: 1,
+        byteSize,
+      })),
+    );
+    vi.spyOn(ArtifactsRepository.prototype, 'findParts').mockImplementation(
+      (_chatId, _toolName, seq) =>
+        Promise.resolve({
+          createdAt: new Date(),
+          parts: [
+            {
+              name: 'stdout',
+              lineCount: 1,
+              byteSize: seq === 1 ? 4 : 6,
+            },
+          ],
+        }),
+    );
+
+    const request = call('artifact://', 'needle');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      budget: { ...request.budget, bytes: 10 },
+    });
+
+    expect(result).toMatchObject({ outcome: 'complete', bytesRead: 10 });
+    expect(readPart).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops before a part that exceeds the remaining byte budget', async () => {
+    const first = storedPart('needle\n');
+
+    const readPart = vi
+      .spyOn(ArtifactsRepository.prototype, 'readPart')
+      .mockResolvedValue(first);
+
+    vi.spyOn(ArtifactsRepository.prototype, 'listChat').mockResolvedValue(
+      [4, 7].map((byteSize, index) => ({
+        toolName: 'bash',
+        seq: index + 1,
+        createdAt: new Date(),
+        lineCount: 1,
+        byteSize,
+      })),
+    );
+    vi.spyOn(ArtifactsRepository.prototype, 'findParts').mockImplementation(
+      (_chatId, _toolName, seq) =>
+        Promise.resolve({
+          createdAt: new Date(),
+          parts: [
+            {
+              name: 'stdout',
+              lineCount: 1,
+              byteSize: seq === 1 ? 4 : 7,
+            },
+          ],
+        }),
+    );
+
+    const request = call('artifact://', 'needle');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      budget: { ...request.budget, bytes: 10 },
+    });
+
+    expect(result).toMatchObject({
+      outcome: 'stopped',
+      reason: 'byte_bound',
+      bytesRead: 4,
+    });
+    expect(readPart).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts exact byte budgets and stops before a following part', async () => {
+    const first = storedPart('needle\n');
+
+    const readPart = vi
+      .spyOn(ArtifactsRepository.prototype, 'readPart')
+      .mockResolvedValue(first);
+
+    vi.spyOn(ArtifactsRepository.prototype, 'listChat').mockResolvedValue(
+      [first.content.byteLength, 0].map((byteSize, index) => ({
+        toolName: 'bash',
+        seq: index + 1,
+        createdAt: new Date(),
+        lineCount: 1,
+        byteSize,
+      })),
+    );
+    vi.spyOn(ArtifactsRepository.prototype, 'findParts').mockImplementation(
+      (_chatId, _toolName, seq) =>
+        Promise.resolve({
+          createdAt: new Date(),
+          parts: [
+            {
+              name: 'stdout',
+              lineCount: 1,
+              byteSize: seq === 1 ? first.content.byteLength : 0,
+            },
+          ],
+        }),
+    );
+
+    const request = call('artifact://', 'needle');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      budget: { ...request.budget, bytes: first.content.byteLength },
+    });
+
+    expect(result).toMatchObject({ outcome: 'stopped', reason: 'byte_bound' });
+    expect(result.bytesRead).toBe(first.content.byteLength);
+    expect(readPart).toHaveBeenCalledTimes(1);
+  });
+
+  it('strips CRLF and limits each part to twenty passages', async () => {
+    const source = Array.from({ length: 103 }, (_, index) =>
+      index % 5 === 2 ? 'needle' : 'context',
+    ).join('\r\n');
+
+    stubPart(source);
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce(
+      'literal',
+      call('artifact://bash-12/stdout', 'needle'),
+    );
+
+    expect(result.passages).toHaveLength(20);
+    expect(result.passages[0]?.content).toBe(
+      '2: context\n3: needle\n4: context',
+    );
+    expect(result.passages[19]).toMatchObject({ truncated: true });
+    expect(
+      result.passages
+        .slice(0, 19)
+        .every(({ truncated }) => truncated === undefined),
+    ).toBe(true);
+    expect(result.passages[0]?.content).not.toContain('\r');
+
+    stubPart(
+      Array.from({ length: 98 }, (_, index) =>
+        index % 5 === 2 ? 'needle' : 'context',
+      ).join('\n'),
+    );
+
+    const exactlyCapped = await ARTIFACT_SEARCH_ADAPTER.produce(
+      'literal',
+      call('artifact://bash-12/stdout', 'needle'),
+    );
+
+    expect(exactlyCapped.passages).toHaveLength(20);
+    expect(
+      exactlyCapped.passages.every(({ truncated }) => truncated === undefined),
+    ).toBe(true);
   });
 });
