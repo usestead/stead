@@ -145,32 +145,9 @@ async function finishSearchCall(
   reports: ReadonlyArray<SearchScopeReport>,
   input: GrepArguments,
 ): Promise<ToolResult> {
-  const protector = await grepProtector(context);
+  const protectedReports = await protectReports(context, reports);
 
-  const protectedReports =
-    protector === undefined
-      ? reports
-      : reports.map((report) => ({
-          ...report,
-          scope: protector(report.scope),
-          ...(report.reason !== undefined && {
-            reason: protector(report.reason),
-          }),
-        }));
-
-  const inlineMeasure = (page: ToolResult): number => {
-    const grouped = groupGrepResults(page);
-
-    if (grouped.status !== 'success') return GREP_LIMITS.pageCodeUnits + 1;
-
-    return measureSearchRendering({
-      ...grouped,
-      scopes: protectedReports,
-      ...(grouped.results.some((item) => item.kind === 'chat') && {
-        untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
-      }),
-    });
-  };
+  const inlineMeasure = searchInlineMeasure(protectedReports);
 
   const page = pageResult(state);
 
@@ -197,6 +174,41 @@ async function finishSearchCall(
     protectedReports,
     state.artifact.blocks.map(({ newRun }) => newRun),
   );
+}
+
+/** Measure a page as the rendered search text, with its final scope notices. */
+function searchInlineMeasure(
+  reports: ReadonlyArray<SearchScopeReport>,
+): (page: ToolResult) => number {
+  return (page) => {
+    const grouped = groupGrepResults(page);
+
+    if (grouped.status !== 'success') return GREP_LIMITS.pageCodeUnits + 1;
+
+    return measureSearchRendering({
+      ...grouped,
+      scopes: reports,
+      ...(grouped.results.some((item) => item.kind === 'chat') && {
+        untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+      }),
+    });
+  };
+}
+
+/** Apply the presentation protector to each report's spelling and reason. */
+async function protectReports(
+  context: ToolContext,
+  reports: ReadonlyArray<SearchScopeReport>,
+): Promise<ReadonlyArray<SearchScopeReport>> {
+  const protector = await grepProtector(context);
+
+  if (protector === undefined) return reports;
+
+  return reports.map((report) => ({
+    ...report,
+    scope: protector(report.scope),
+    ...(report.reason !== undefined && { reason: protector(report.reason) }),
+  }));
 }
 
 type ScopeWalkRequest = SearchExecutionRequest & {
