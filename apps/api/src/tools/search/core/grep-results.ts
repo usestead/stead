@@ -57,6 +57,7 @@ export function unavailableSearchReason(
     case 'knowledge_space_not_configured':
     case 'knowledge_space_not_found':
     case 'skill_catalog_unavailable':
+    case 'skill_unavailable':
     case 'not_found':
       return result.type;
     default:

@@ -102,6 +102,7 @@ describe('search scope regressions', () => {
       'knowledge_space_not_configured',
       'knowledge_space_not_found',
       'skill_catalog_unavailable',
+      'skill_unavailable',
       'not_found',
     ] as const;
 
