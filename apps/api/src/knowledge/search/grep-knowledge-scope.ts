@@ -7,40 +7,48 @@
 import {
   isKnowledgeSpaceId,
   validatePath,
-} from '../../../knowledge/knowledge-filesystem-validation';
-import { KnowledgeFilesystemError } from '../../../knowledge/knowledge-filesystem';
+} from '../knowledge-filesystem-validation';
+import { KnowledgeFilesystemError } from '../knowledge-filesystem';
 import {
   formatKnowledgeLocator,
   resolveKnowledgeSpaceAccess,
-} from '../../../knowledge/knowledge-locator';
+} from '../knowledge-locator';
 import {
   knowledgeNotConfiguredResult,
   knowledgeNotFoundResult,
   knowledgeUnavailableResult,
-} from '../../../knowledge/knowledge-results';
-import { type KnowledgeSpaceCursor } from '../../../knowledge/knowledge-space.cursor';
-import { splitGrepScope, type GrepScope } from '@workspace/native-file-tools';
+} from './knowledge-results';
+import { type KnowledgeSpaceCursor } from '../knowledge-space.cursor';
+import {
+  parsePathScheme,
+  splitGrepScope,
+  type GrepScope,
+} from '@workspace/native-file-tools';
+import { KNOWLEDGE_CONTENT_NOTICE } from '../knowledge-content-notice';
+import { KNOWLEDGE_LOCATOR_IDENTITY } from '../knowledge-locator';
 
-import { type GrepReadAdmission } from './grep-admission';
-import {
-  createKnowledgeWalkPort,
-  joinedPath,
-  probeKnowledgePath,
-} from './grep-ports';
-import {
-  isGrepToolError,
-  invalidPathResult,
-  selectorColonResult,
-  unsupportedGlobResult,
-  type GrepToolError,
-} from './grep-results';
 import {
   buildScope,
   hasGlobOperator,
+  invalidPathResult,
+  isGrepToolError,
+  projectAuthorityScope,
+  selectorColonResult,
   splitScopePath,
+  unsupportedGlobResult,
+  type GrepReadAdmission,
+  type GrepToolError,
   type ScopeOutcome,
-} from './grep-scope-shape';
-import { type ToolContext } from '../../types';
+  type SearchAdapter,
+  type SearchAdapterCall,
+  type SearchAdapterMode,
+  type ToolContext,
+} from '../../sdk';
+import {
+  createKnowledgeWalkPort,
+  probeKnowledgePath,
+} from './knowledge-walk-port';
+import { joinedPath } from '../../sdk';
 
 /**
  * The text checks a `kb://` scope passes before any probe or permission
@@ -225,3 +233,18 @@ function knowledgeLocatorFor(spaceId: string, prefixPath: string) {
     );
   };
 }
+
+export const knowledgeSearchAdapter: SearchAdapter = {
+  scheme: KNOWLEDGE_LOCATOR_IDENTITY.schemes[0],
+  modes: ['regex', 'literal'],
+  contentNotice: KNOWLEDGE_CONTENT_NOTICE,
+  refuse: (_scope, rest) => refuseUnsearchableKnowledgeScope(rest),
+  project: (scope) => projectAuthorityScope(scope, KNOWLEDGE_LOCATOR_IDENTITY),
+  execute: (_mode: SearchAdapterMode, call: SearchAdapterCall) =>
+    resolveKnowledgeScope(
+      call.context,
+      parsePathScheme(call.scope)?.rest ?? '',
+      call.index,
+      call.admission,
+    ),
+};

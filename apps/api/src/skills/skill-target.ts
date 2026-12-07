@@ -8,7 +8,7 @@ import {
   formatSkillLocator,
   parseSkillLocator,
   type ParsedSkillLocator,
-} from './skill-locator';
+} from './reading/skill-locator';
 import {
   joinCatalogPath,
   type SkillCatalogEntry,

@@ -25,7 +25,10 @@ import {
 import { z } from 'zod';
 
 import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
-import { KNOWLEDGE_CONTENT_NOTICE } from '../../../knowledge/knowledge-content-notice';
+import {
+  searchAdapterNoticeForReservation,
+  searchPassageNotice,
+} from './search-adapter';
 import {
   createGrepReadAdmission,
   type GrepReadAdmission,
@@ -155,12 +158,11 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
 
   const state = createPageState({
     maxBytes: artifactMaxBytes(request.context),
-    // A `kb://` segment can give a Knowledge passage, whose notice line the
-    // artifact must keep room for from the start.
+    // A scope's registered adapter supplies the notice its passages need.
     mayCarryKnowledge: segmentsOf(resolved).some(
       (segment) =>
         !isMachineGrepScope(segment) &&
-        segment.locatorPrefix.startsWith('kb://'),
+        searchPassageNotice(segment.locatorPrefix) !== undefined,
     ),
   });
 
@@ -521,7 +523,7 @@ export function pageFixedReserve(): number {
     measureGrepRendering({
       results: [],
       complete: true,
-      notice: KNOWLEDGE_CONTENT_NOTICE,
+      notice: searchAdapterNoticeForReservation(),
     }) + 2
   );
 }

@@ -29,8 +29,10 @@ import {
   type GrepWarningKind,
 } from '@workspace/native-file-tools';
 
-import { KNOWLEDGE_CONTENT_NOTICE } from '../../../knowledge/knowledge-content-notice';
-import { KNOWLEDGE_LOCATOR_SCHEME } from '../../../knowledge/knowledge-locator';
+import {
+  searchAdapterNoticeForReservation,
+  searchPassageNotice,
+} from './search-adapter';
 import { type ArtifactFinding } from '../../artifacts/findings';
 import { artifactLinePieceCount } from '../../artifacts/lines';
 import { type GrepReadAdmission } from './grep-admission';
@@ -102,7 +104,10 @@ export function createGrepArtifact(options: GrepArtifactOptions): GrepArtifact {
     lineBytes: 0,
     knowledge: false,
     noticeBytes: options.mayCarryKnowledge
-      ? Buffer.byteLength(`notice: ${KNOWLEDGE_CONTENT_NOTICE}`, 'utf8') + 1
+      ? Buffer.byteLength(
+          `notice: ${searchAdapterNoticeForReservation() ?? ''}`,
+          'utf8',
+        ) + 1
       : 0,
     full: false,
     maxBytes: options.maxBytes,
@@ -162,7 +167,7 @@ function appendBlock(artifact: GrepArtifact, passage: GrepPassage): boolean {
   artifact.blocks.push(block);
   artifact.lineBytes += block.bytes;
 
-  if (passage.locator.startsWith(`${KNOWLEDGE_LOCATOR_SCHEME}://`))
+  if (searchPassageNotice(passage.locator) !== undefined)
     artifact.knowledge = true;
 
   return true;
@@ -273,10 +278,10 @@ export function grepArtifactHasNotice(artifact: GrepArtifact): boolean {
 
 /** The stored text of the artifact: the notice line, then the passages. */
 export function grepArtifactText(artifact: GrepArtifact): string {
+  const notice = noticeOfPassages(artifact.results);
+
   return grepArtifactLines({
-    ...(grepArtifactHasNotice(artifact) && {
-      notice: KNOWLEDGE_CONTENT_NOTICE,
-    }),
+    ...(notice !== undefined && { notice }),
     results: artifact.results,
     // The artifact's own run boundaries, so a ranked order never merges two
     // runs of one file that now sit side by side.
@@ -532,6 +537,7 @@ export function pageResult(
   results: ReadonlyArray<GrepPassage> = state.artifact.results,
 ): ToolResult & { status: 'success' } {
   const ignored = ignoredReportOf(state);
+  const notice = noticeOfPassages(state.artifact.results);
 
   return {
     status: 'success',
@@ -544,9 +550,7 @@ export function pageResult(
     ...(state.ranking !== undefined && { ranking: state.ranking }),
     ...(state.rerank !== undefined && { display: { rerank: state.rerank } }),
     ...(ignored !== undefined && { ignored }),
-    ...(carriesKnowledgePassage(state.artifact.results) && {
-      notice: KNOWLEDGE_CONTENT_NOTICE,
-    }),
+    ...(notice !== undefined && { notice }),
   };
 }
 
@@ -555,8 +559,14 @@ export function pageResult(
  * in the same way a `kb://` read is, so the whole result carries the closed
  * notice, exactly as `read` and `knowledge_search` do.
  */
-function carriesKnowledgePassage(results: ReadonlyArray<GrepPassage>): boolean {
-  return results.some((passage) =>
-    passage.locator.startsWith(`${KNOWLEDGE_LOCATOR_SCHEME}://`),
-  );
+function noticeOfPassages(
+  results: ReadonlyArray<GrepPassage>,
+): string | undefined {
+  for (const passage of results) {
+    const notice = searchPassageNotice(passage.locator);
+
+    if (notice !== undefined) return notice;
+  }
+
+  return undefined;
 }

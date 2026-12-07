@@ -265,6 +265,17 @@ module.exports = {
       },
       to: { path: TOOL_CODE },
     },
+    {
+      name: "search-core-imports-no-corpus-features",
+      comment:
+        "The search core depends on adapter contracts, not Knowledge or Skills implementations.",
+      severity: "error",
+      from: {
+        path: `^${SRC}/tools/search/core/`,
+        pathNot: String.raw`\.test\.ts$`,
+      },
+      to: { path: `^${SRC}/(knowledge|skills)/` },
+    },
     ...knownEdgeRules,
     {
       name: "features-import-nothing-specific",

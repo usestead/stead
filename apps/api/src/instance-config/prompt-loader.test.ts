@@ -16,7 +16,7 @@ import {
   type PromptUserInput,
   type PromptSkillsInput,
 } from '../models/model-catalog';
-import { isValidSkillName } from '../skills/skill-name';
+import { isValidSkillName } from '../skills/packages/skill-name';
 import { isRecord } from '@workspace/runtime-safety';
 import { parseWebLocator } from '../web/locator';
 import type {

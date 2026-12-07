@@ -25,32 +25,12 @@ import {
 } from './search-adapter';
 import { grepScopeStrings } from './grep-scope-input';
 
-import { KNOWLEDGE_LOCATOR_IDENTITY } from '../../../knowledge/knowledge-locator';
 import {
   formatMachineLocator,
   MACHINE_LOCATOR_IDENTITY,
 } from '../../../locators/machine-locator';
-import { SKILL_LOCATOR_IDENTITY } from '../../../skills/skill-locator';
 import { MEDIA_LOCATOR_SCHEME } from '../../../media/media-locator';
-import { isValidSkillName } from '../../../skills/skill-name';
-import {
-  type SkillCatalogEntry,
-  type SkillCatalogSnapshot,
-} from '../../../skills/skill-catalog';
-import {
-  NO_SKILL_SELECTION,
-  skillCatalogUnavailableResult,
-  skillNotFoundResult,
-  skillRequiresSelectionResult,
-  skillUnavailableResult,
-  type SkillSelection,
-} from '../../../skills/skill-target';
-import { workspaceSkillSources } from '../../../skills/workspace-skill-sources';
 import { type GrepReadAdmission } from './grep-admission';
-import {
-  resolveKnowledgeScope,
-  refuseUnsearchableKnowledgeScope,
-} from './grep-knowledge-scope';
 import {
   isMachineGrepScope,
   machineScopeOf,
@@ -61,22 +41,18 @@ import {
 import { decodeFileAlias, isFileAlias } from '../../../locators/file-alias';
 import {
   invalidPathResult,
-  selectorColonResult,
   unsupportedGlobResult,
   type GrepToolError,
 } from './grep-results';
 import {
-  hasGlobOperator,
   hostLiteralStart,
   type ResolvedScopes,
   type ScopeOutcome,
 } from './grep-scope-shape';
-import { resolveSkillPackage } from './grep-skill-package';
 import { type LocatorIdentity } from '../../../locators/locator-spelling';
 import { type ToolContext } from '../../types';
 import {
   projectGrepScope as projectScope,
-  projectAuthorityScope,
   projectMachineScope,
   type ProjectedGrepScope,
 } from './grep-scope-projection';
@@ -115,19 +91,6 @@ function adaptersForIdentity(
 export const HOST_PATH_SCHEME = '';
 
 export const WALKED_SEARCH_ADAPTERS: ReadonlyArray<SearchAdapter> = [
-  ...adaptersForIdentity(
-    KNOWLEDGE_LOCATOR_IDENTITY,
-    (_scope, rest) => refuseUnsearchableKnowledgeScope(rest),
-    (call, rest) =>
-      resolveKnowledgeScope(call.context, rest, call.index, call.admission),
-    (scope) => projectAuthorityScope(scope, KNOWLEDGE_LOCATOR_IDENTITY),
-  ),
-  ...adaptersForIdentity(
-    SKILL_LOCATOR_IDENTITY,
-    (_scope, rest) => refuseUnsearchableSkillScope(rest),
-    (call, rest) => resolveSkillScope(call, rest),
-    (scope) => projectAuthorityScope(scope, SKILL_LOCATOR_IDENTITY),
-  ),
   ...adaptersForIdentity(
     MACHINE_LOCATOR_IDENTITY,
     (scope) => {
@@ -232,9 +195,6 @@ function unsearchableSchemeResult(scheme: string): GrepToolError {
 /** One submitted scope and the call state its resolution may spend. */
 type ScopeRequest = SearchAdapterCall;
 
-/** The call state one skill package expansion spends. */
-type SkillCall = Pick<ScopeRequest, 'context' | 'admission' | 'deadlineAt'>;
-
 type ResolveOptions = {
   readonly deadlineAt?: number;
   readonly args: GrepSearchArguments;
@@ -336,22 +296,6 @@ async function resolveScope(request: ScopeRequest): Promise<ScopeOutcome> {
   return adapter.execute(mode, request);
 }
 
-/** The text checks a `skill://` scope passes before any catalog lookup. */
-function refuseUnsearchableSkillScope(rest: string): GrepToolError | undefined {
-  const separator = rest.indexOf('/');
-  const name = separator < 0 ? rest : rest.slice(0, separator);
-  const rawPath = separator < 0 ? '' : rest.slice(separator + 1);
-
-  if (name.includes(':') || rawPath.includes(':'))
-    return selectorColonResult('skill');
-
-  if (hasGlobOperator(name))
-    return invalidPathResult('A skill name cannot hold a glob.');
-  const split = splitGrepScope(rawPath);
-
-  return 'error' in split ? unsupportedGlobResult(split.operator) : undefined;
-}
-
 /**
  * One host scope: the locator rule places it on its Machine, lexical
  * normalization settles `.` and `..` before any policy text is read, and the
@@ -434,159 +378,6 @@ function decodedHostPrefix(
     encodedPrefix.slice(0, literalStart) +
     decodeGrepLiteralSpelling(encodedPrefix.slice(literalStart))
   );
-}
-
-async function resolveSkillScope(
-  request: ScopeRequest,
-  rest: string,
-): Promise<ScopeOutcome> {
-  const { context, index, admission, deadlineAt } = request;
-
-  if (rest.length === 0) return resolveEverySkill(request);
-  const refused = refuseUnsearchableSkillScope(rest);
-
-  if (refused !== undefined) return { result: refused };
-  const separator = rest.indexOf('/');
-  const name = separator < 0 ? rest : rest.slice(0, separator);
-  const rawPath = separator < 0 ? '' : rest.slice(separator + 1);
-
-  if (!isValidSkillName(name)) {
-    return { result: invalidPathResult('The skill locator is invalid.') };
-  }
-
-  const entry = readableSkillPackage(context, name);
-
-  if ('result' in entry) return entry;
-
-  return resolveSkillPackage({
-    context,
-    skillDirectory: entry.skillDirectory,
-    name: entry.name,
-    rawPath,
-    index,
-    admission,
-    deadlineAt,
-  });
-}
-
-/** A package whose directory this process can walk. */
-type ReadableSkillPackage = {
-  readonly name: string;
-  readonly skillDirectory: string;
-};
-
-/** The package a `skill://<name>` scope names, once its access is settled. */
-function readableSkillPackage(
-  context: ToolContext,
-  name: string,
-): ReadableSkillPackage | { readonly result: GrepToolError } {
-  const snapshot = readSkillCatalog(context);
-
-  if ('result' in snapshot) return snapshot;
-  const entry = snapshot.entries.find((candidate) => candidate.name === name);
-
-  if (entry === undefined) return { result: skillNotFoundResult() };
-
-  if (!entry.available || entry.skillDirectory === null) {
-    return { result: skillUnavailableResult() };
-  }
-
-  if (!entry.proactive && !selectionOf(context).has(entry.name)) {
-    return { result: skillRequiresSelectionResult(entry.name) };
-  }
-
-  return { name: entry.name, skillDirectory: entry.skillDirectory };
-}
-
-async function resolveEverySkill(request: ScopeRequest): Promise<ScopeOutcome> {
-  const { context, admission, deadlineAt } = request;
-
-  if (context.skillCatalog === undefined) return { scopes: [], machines: [] };
-  const snapshot = readSkillCatalog(context);
-
-  if ('result' in snapshot) return snapshot;
-  const selection = selectionOf(context);
-
-  const packages = snapshot.entries
-    .filter((entry) => entry.proactive || selection.has(entry.name))
-    .sort((left, right) =>
-      Buffer.compare(
-        Buffer.from(left.name, 'utf8'),
-        Buffer.from(right.name, 'utf8'),
-      ),
-    );
-
-  const scopes: Array<GrepScope> = [];
-  const machines: Array<MachineGrepScope> = [];
-  // A package keeps its place in the byte order, whether a host path or a
-  // Machine locator: a mixed catalog stays one expansion in package order.
-  let ordinal = request.index;
-
-  for (const entry of packages) {
-    const outcome = await expandSkill(
-      { context, admission, deadlineAt },
-      entry,
-      ordinal,
-    );
-
-    if ('result' in outcome) return outcome;
-
-    if ('machine' in outcome) machines.push(outcome.machine);
-    else scopes.push(...outcome.scopes);
-
-    ordinal += 1;
-  }
-
-  return { scopes, machines };
-}
-
-/** One package of a bare scope, expanded at its place in the byte order. */
-function expandSkill(
-  call: SkillCall,
-  entry: SkillCatalogEntry,
-  index: number,
-): Promise<ScopeOutcome> {
-  const { context } = call;
-
-  if (!entry.available || entry.skillDirectory === null) {
-    return Promise.resolve({ result: skillUnavailableResult() });
-  }
-
-  return resolveSkillPackage({
-    context,
-    skillDirectory: entry.skillDirectory,
-    name: entry.name,
-    rawPath: '',
-    index,
-    admission: call.admission,
-    deadlineAt: call.deadlineAt,
-  });
-}
-
-function selectionOf(context: ToolContext): SkillSelection {
-  return context.skillSelection ?? NO_SKILL_SELECTION;
-}
-
-/**
- * The skill catalog a `skill://` scope searches. A bound Workspace's own roots
- * are Machine locators the attempt's snapshot read from the Workspace's
- * Machine; operator skills stay installation resources.
- */
-function readSkillCatalog(
-  context: ToolContext,
-): SkillCatalogSnapshot | { readonly result: GrepToolError } {
-  const catalog = context.skillCatalog;
-
-  if (catalog === undefined) return { result: skillCatalogUnavailableResult() };
-  const root = context.workspaceRoot?.current();
-
-  const snapshot = catalog.getSnapshot(
-    root === undefined ? undefined : workspaceSkillSources(root),
-  );
-
-  return snapshot.available
-    ? snapshot
-    : { result: skillCatalogUnavailableResult() };
 }
 
 /**

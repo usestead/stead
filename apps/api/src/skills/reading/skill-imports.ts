@@ -18,7 +18,7 @@ import {
   formatSkillLocator,
   SKILL_MAX_PATH_BYTES,
   SKILL_MAX_PATH_COMPONENTS,
-} from '../skill-locator';
+} from './skill-locator';
 import type { PermissionDecision } from '../../db/schema';
 
 /** The activated package's own document: already loaded, never an import. */

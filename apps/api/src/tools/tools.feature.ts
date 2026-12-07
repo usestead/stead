@@ -3,11 +3,12 @@ import {
   defineFeature,
   LOCATOR_IDENTITY_POINT,
   LOCATOR_READER_POINT,
+  MACHINE_LOCATOR_IDENTITY,
   SEARCH_ADAPTER_POINT,
   TOOL_POINT,
 } from '../sdk';
 import { WALKED_SEARCH_ADAPTERS } from './walked-search-adapters';
-import { MACHINE_LOCATOR_IDENTITY } from '../locators/machine-locator';
+
 import { ARTIFACT_LOCATOR_IDENTITY } from './artifact-locator';
 import { bashTool } from './bash';
 import { nativeGrepTool } from './grep';

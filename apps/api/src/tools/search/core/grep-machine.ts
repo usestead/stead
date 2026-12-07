@@ -52,7 +52,6 @@ export {
   isMachineGrepScope,
   machineScopeOf,
   resolveMachineScope,
-  resolveParsedMachineScope,
 } from './grep-machine-resolve';
 
 /** One Machine scope: the prefix the daemon searches and its glob suffix. */

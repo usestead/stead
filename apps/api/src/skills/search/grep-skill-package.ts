@@ -11,23 +11,22 @@ import path from 'node:path';
 import { normalizeHostScope } from '@workspace/native-file-tools';
 
 import {
-  formatMachineLocator,
-  parseMachineLocator,
-} from '../../../locators/machine-locator';
-import {
   formatSkillLocator,
   validateSkillResourcePath,
-} from '../../../skills/skill-locator';
-import { skillUnavailableResult } from '../../../skills/skill-target';
-import { type GrepReadAdmission } from './grep-admission';
-import { resolveParsedMachineScope } from './grep-machine';
-import { createSkillWalkPort, joinedPath, probeSkillPath } from './grep-ports';
+} from '../reading/skill-locator';
+import { skillUnavailableResult } from '../skill-target';
 import {
   buildScope,
+  formatMachineLocator,
+  joinedPath,
+  parseMachineLocator,
+  resolveParsedMachineScope,
   splitScopePath,
+  type GrepReadAdmission,
   type ScopeOutcome,
-} from './grep-scope-shape';
-import { type ToolContext } from '../../types';
+  type ToolContext,
+} from '../../sdk';
+import { createSkillWalkPort, probeSkillPath } from './skill-walk-port';
 
 export type SkillPackageScope = {
   readonly context: ToolContext;

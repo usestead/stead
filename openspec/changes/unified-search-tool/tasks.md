@@ -28,7 +28,7 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 ## 1. Core extraction (`unified-search-tool/core`)
 
 - [x] 1.1 Move `apps/api/src/tools/grep/*` into `apps/api/src/tools/search/core/` and keep `grep` as a front end over the core; verify the `grep` unit and integration tests pass unchanged and `pnpm lint:boundaries` passes.
-- [ ] 1.2 Define `SEARCH_ADAPTER_POINT` and the walked-scope building blocks, export them from `apps/api/src/sdk.ts`, and register each walked adapter from the feature that owns its corpus: host paths and `machine://` from the tools feature, `kb://` from the Knowledge feature, `skill://` from the skills feature; verify `sdk.test.ts`, that the core imports no Knowledge or skills module, and `pnpm lint:boundaries`.
+- [x] 1.2 Define `SEARCH_ADAPTER_POINT` and the walked-scope building blocks, export them from `apps/api/src/sdk.ts`, and register each walked adapter from the feature that owns its corpus: host paths and `machine://` from the tools feature, `kb://` from the Knowledge feature, `skill://` from the skills feature; verify `sdk.test.ts`, that the core imports no Knowledge or skills module, and `pnpm lint:boundaries`.
 - [x] 1.3 Make the core result unit the corpus item with passages, with the `grep` front end rendering file runs; verify the `grep` model-text and artifact snapshot tests stay byte-identical.
 
 ## 2. Search over local scopes (`unified-search-tool/local`)

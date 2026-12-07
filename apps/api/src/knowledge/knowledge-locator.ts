@@ -22,7 +22,7 @@ import {
   knowledgeNotFoundResult,
   knowledgeUnavailableResult,
   mapKnowledgeResolverFailure,
-} from './knowledge-results';
+} from './search/knowledge-results';
 import {
   authorityLocator,
   decodeRelativePath,

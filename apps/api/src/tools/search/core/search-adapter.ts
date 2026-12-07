@@ -24,6 +24,8 @@ export type SearchAdapter = {
   /** Empty string identifies a scheme-less host path, never a parsed scheme. */
   readonly scheme: string;
   readonly modes: ReadonlyArray<SearchAdapterMode>;
+  /** Notice carried whenever a result contains a passage from this scheme. */
+  readonly contentNotice?: string;
   refuse(scope: string, rest: string): GrepToolError | undefined;
   project(scope: string, context: LocatorContext): ProjectedGrepScope;
   execute(
@@ -31,6 +33,32 @@ export type SearchAdapter = {
     call: SearchAdapterCall,
   ): Promise<ScopeOutcome>;
 };
+
+export function searchPassageNotice(locator: string): string | undefined {
+  for (const adapter of SEARCH_ADAPTER_POINT.read()) {
+    const schemeLength = adapter.scheme.length;
+
+    if (
+      schemeLength > 0 &&
+      locator.startsWith(adapter.scheme) &&
+      locator.charCodeAt(schemeLength) === 58 &&
+      locator.charCodeAt(schemeLength + 1) === 47 &&
+      locator.charCodeAt(schemeLength + 2) === 47
+    ) {
+      return adapter.contentNotice;
+    }
+  }
+
+  return undefined;
+}
+
+export function searchAdapterNoticeForReservation(): string | undefined {
+  for (const adapter of SEARCH_ADAPTER_POINT.read()) {
+    if (adapter.contentNotice !== undefined) return adapter.contentNotice;
+  }
+
+  return undefined;
+}
 
 function assertUniqueSchemes(adapters: ReadonlyArray<SearchAdapter>): void {
   const schemes = new Set<string>();

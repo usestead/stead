@@ -8,13 +8,16 @@ import {
   KnowledgeFilesystemAdapter,
   KnowledgeFilesystemError,
   type KnowledgeFilesystemBinding,
-} from '../../../knowledge/knowledge-filesystem';
-import { type KnowledgeSpaceCursor } from '../../../knowledge/knowledge-space.cursor';
-import { type GrepReadAdmission } from './grep-admission';
+} from '../knowledge-filesystem';
+import { type KnowledgeSpaceCursor } from '../knowledge-space.cursor';
+import { type GrepReadAdmission } from '../../tools/search/core/grep-admission';
 import { resolveKnowledgeScope } from './grep-knowledge-scope';
-import { type ScopeOutcome } from './grep-scope-shape';
-import { type KnowledgeToolResolver, type ToolContext } from '../../types';
-import { bindOwnerRunner } from '../../../db/tenant-db.service';
+import { type ScopeOutcome } from '../../tools/search/core/grep-scope-shape';
+import {
+  type KnowledgeToolResolver,
+  type ToolContext,
+} from '../../tools/types';
+import { bindOwnerRunner } from '../../db/tenant-db.service';
 
 const SPACE_A = '11111111-1111-4111-8111-111111111111';
 const SPACE_B = '22222222-2222-4222-8222-222222222222';

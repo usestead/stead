@@ -24,11 +24,13 @@ import {
 
 import {
   createKnowledgeWalkPort,
-  createSkillWalkPort,
-  joinedPath,
   probeKnowledgePath,
+} from '../../../knowledge/search/knowledge-walk-port';
+import {
+  createSkillWalkPort,
   probeSkillPath,
-} from './grep-ports';
+} from '../../../skills/search/skill-walk-port';
+import { joinedPath } from '../../../sdk';
 
 const SPACE_ID = '11111111-1111-4111-8111-111111111111';
 

@@ -31,7 +31,7 @@ import {
   type ArtifactNoticeHostFiles,
 } from '@workspace/runtime-safety';
 
-import { KNOWLEDGE_CONTENT_NOTICE } from '../../../knowledge/knowledge-content-notice';
+import { searchAdapterNoticeForReservation } from './search-adapter';
 import {
   artifactFindings,
   type ArtifactFinding,
@@ -252,7 +252,11 @@ function inlineHead(
   const notice = grepArtifactHasNotice(artifact);
   // The notice line and its newline start the text, so they take their room
   // first.
-  let used = notice ? `notice: ${KNOWLEDGE_CONTENT_NOTICE}`.length + 1 : 0;
+
+  let used = notice
+    ? `notice: ${searchAdapterNoticeForReservation() ?? ''}`.length + 1
+    : 0;
+
   let files = 0;
   let artifactLines = notice ? 1 : 0;
 

@@ -3,7 +3,7 @@ import {
   parsePathScheme,
 } from '@workspace/native-file-tools';
 
-import { isValidSkillName } from './skill-name';
+import { isValidSkillName } from '../packages/skill-name';
 import {
   authorityLocator,
   decodeRelativePath,
@@ -12,7 +12,7 @@ import {
   type LocatorIdentity,
   selectorRefusalMessage,
   type LocatorParseFailure,
-} from '../locators/locator-spelling';
+} from '../../locators/locator-spelling';
 
 /** The scheme this capability resolves; every other scheme fails closed. */
 export const SKILL_LOCATOR_SCHEME = 'skill';
