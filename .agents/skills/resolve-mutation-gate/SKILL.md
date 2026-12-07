@@ -17,9 +17,11 @@ The goal is a **margin**, not the threshold. A branch that measures 80.0% locall
 Work from the JSON report, not the log.
 
 - From CI: `gh run download <run-id> --pattern 'mutation-report-*' --dir <scratch>`.
-- Locally: `node scripts/mutation-changed-lines.mjs run --workspace apps/api --base <base>` writes `apps/api/reports/mutation/mutation.json`. It takes 7-15 minutes for `apps/api`; run it at most once here and once in step 5.
+- Locally: `node scripts/mutation-changed-lines.mjs run --workspace <workspace> --base <base>` writes `<workspace>/reports/mutation/mutation.json`. It takes 7-15 minutes for `apps/api`, and far longer on a shared machine; run it at most once here and once in step 5.
 
-`<base>` is the pull request's base, the ref CI diffs against: `gh pr view --json baseRefName`. A stack layer's base is its parent branch, not `origin/master`, and measuring against the wrong base measures a different set of lines. Run `git fetch` first.
+`<base>` is `origin/<baseRefName>` after `git fetch`, where `gh pr view --json baseRefName` names the pull request's base. A bare branch name resolves to the local branch, which can be stale. A stack layer's base is its parent branch, not `origin/master`, and measuring against the wrong base measures a different set of lines.
+
+CI gates each workspace on its own: `apps/api`, `packages/config-interpolation`, and `packages/runtime-safety`. `node scripts/mutation-changed-lines.mjs plan --base <base>` lists which of them the diff touches. Work through every touched workspace; the steps below say `apps/api`, but `--filter` and `--workspace` take any of them.
 
 Count statuses and list every undetected mutant with its file and line:
 
@@ -58,7 +60,7 @@ pnpm --filter api test:mutation --mutate "<range>,<range>"
 
 Copy the ranges verbatim from the `plan` output, which lists the exact `file:start-end` ranges the gate mutates. Hand-typed line ranges select a different mutant set, because the gate merges hunks within three lines of each other. The scoped run takes minutes instead of the gate's quarter hour, and its report lists every mutant's new status.
 
-A mutant still `Survived` gets another test, not a rerun. To check a single mutant faster while designing its test, apply that one mutation by hand, mark it `// todo`, run the unit file, and expect it to go **red**. Apply one hand mutation at a time: two applied together mask each other, so a red run proves only that at least one was caught.
+A mutant still `Survived` gets another test, not a rerun. To check a single mutant faster while designing its test, apply that one mutation by hand, mark it `// todo`, run the unit file, and expect it to go **red**. Then restore the line, remove the marker, and confirm the file is green again before any Stryker run or the next mutation. Apply one hand mutation at a time: two applied together mask each other, so a red run proves only that at least one was caught.
 
 ## 5. Confirm the margin
 
@@ -67,21 +69,27 @@ The pull request passes this step when, over all its mutants:
 - the score counting `Killed` only, leaving `Timeout` out, is at least 85%, and
 - `Killed − ceil(0.8 × valid)` is at least 3, where `valid` is the score's denominator.
 
-With fewer than about 20 mutants both bars can be out of reach. There, the bar is every mutant killed except the ones reported as equivalent.
+With fewer than about 20 mutants both bars can be out of reach. There, the bar is every mutant killed except the ones reported as equivalent, and the 80% gate must still pass. When equivalent mutants alone keep a small set below 80%, stop and report them: whether to change the production code is the owner's decision.
 
-`Timeout` is excluded because a timeout on a local machine can come back `Survived` on a CI runner. Confirm with one full run at the raised level:
+`Timeout` is excluded because a timeout on a local machine can come back `Survived` on a CI runner. Measure with one full run per touched workspace:
 
 ```bash
-node scripts/mutation-changed-lines.mjs run --workspace apps/api --base <base> --threshold 85
+node scripts/mutation-changed-lines.mjs run --workspace apps/api --base <base>
 ```
 
-Measure again after any of these, since each changes the mutant set:
+That run prints the gate score, which counts `Timeout` as detected, so it cannot show the bars above. Compute both from the report:
 
-- a production-code edit, including a refactor that makes code testable, adds changed lines and therefore mutants;
-- a rebase or a base-branch update moves the merge base;
-- a test moved into or out of an integration file changes which mutants are covered.
+```bash
+jq -s '[.[].files[].mutants[].status] | {k: map(select(. == "Killed")) | length,
+  v: map(select(. == "Killed" or . == "Timeout" or . == "Survived" or . == "NoCoverage")) | length}
+  | {killed_only: (100 * .k / .v), margin: (.k - ((0.8 * .v) | ceil))}' <workspace>/reports/mutation/mutation.json
+```
 
-Test-only commits add no mutants.
+The measurement must be of the final tree. Measure again after any change, including:
+
+- a production-code edit, including a refactor that makes code testable, which adds changed lines and therefore mutants;
+- a test edit, which can turn a killed mutant back into a survivor;
+- a rebase or a base-branch update, which moves the merge base.
 
 ## Rules
 
