@@ -21,7 +21,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import jsoncParse from "markdownlint-cli2/parsers/jsonc";
@@ -601,16 +601,11 @@ function git(arguments_, cwd) {
   });
 }
 
-/** Every tracked Markdown document still present in the working tree. */
+/** Every tracked Markdown document this checker owns. */
 export function trackedDocuments(root) {
   return git(["ls-files", "-z", "--", "*.md"], root)
     .split("\0")
-    .filter(
-      (file) =>
-        file !== "" &&
-        !isIgnored(toPosix(file)) &&
-        existsSync(path.join(root, file)),
-    )
+    .filter((file) => file !== "" && !isIgnored(toPosix(file)))
     .map((file) => path.join(root, file));
 }
 
