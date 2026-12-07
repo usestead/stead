@@ -1,5 +1,5 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   type FsGrepPassage,
@@ -261,5 +261,140 @@ describe('search scope regressions', () => {
     expect((await peer.session(0)).calls.map(({ method }) => method)).toEqual([
       'fs.grep',
     ]);
+  });
+
+  it('forwards the literal and case options to the Machine walk', async () => {
+    const { peer, context } = fixture();
+
+    await runSearch(context, {
+      patterns: ['Needle'],
+      literal: true,
+      ignoreCase: true,
+      scopes: ['machine://test/root/**'],
+    });
+
+    const grep = (await peer.session(0)).calls.find(
+      ({ method }) => method === 'fs.grep',
+    );
+
+    expect(grep?.params).toMatchObject({ literal: true, ignoreCase: true });
+  });
+
+  it('keeps at most limit corpus items inline', async () => {
+    const passages: Array<FsGrepPassage> = ['a.ts', 'b.ts'].map((path) => ({
+      path,
+      startLine: 1,
+      endLine: 1,
+      content: '1: needle',
+      matches: [1],
+    }));
+
+    const { context } = fixture({
+      answers: { 'fs.grep': { value: emptyPage(passages) } },
+    });
+
+    const limited = await runSearch(context, {
+      patterns: ['needle'],
+      limit: 1,
+      scopes: ['machine://test/root/**'],
+    });
+
+    const unlimited = await runSearch(context, {
+      patterns: ['needle'],
+      scopes: ['machine://test/root/**'],
+    });
+
+    expect(limited).toMatchObject({
+      results: [{ locator: 'machine://test/root/a.ts' }],
+    });
+    expect(limited.status === 'success' && limited.results).toHaveLength(1);
+    expect(unlimited.status === 'success' && unlimited.results).toHaveLength(2);
+  });
+
+  it('stops later scopes at the shared entry bound', async () => {
+    const passage: FsGrepPassage = {
+      path: 'a.ts',
+      startLine: 1,
+      endLine: 1,
+      content: '1: needle',
+      matches: [1],
+    };
+
+    const { peer, context } = fixture({
+      answers: { 'fs.grep': { value: emptyPage([passage]) } },
+    });
+
+    const result = await runSearch(
+      {
+        ...context,
+        searchBounds: {
+          maxFilesExamined: null,
+          maxEntriesListed: 1,
+          maxBytesRead: null,
+          maxFileBytes: null,
+        },
+      },
+      {
+        patterns: ['needle'],
+        scopes: ['machine://test/root/a/**', 'machine://test/root/b/**'],
+      },
+    );
+
+    expect(result).toMatchObject({
+      complete: false,
+      scopes: [
+        { scope: 'machine://test/root/a/**', outcome: 'complete' },
+        {
+          scope: 'machine://test/root/b/**',
+          outcome: 'stopped',
+          reason: 'entry_bound',
+        },
+      ],
+    });
+    expect(
+      (await peer.session(0)).calls.filter(
+        ({ method }) => method === 'fs.grep',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('stops later scopes at the call deadline with the deadline reason', async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+    try {
+      const { peer, context } = fixture({
+        answer: (call) => {
+          if (call.method !== 'fs.grep') return undefined;
+          // The first scope's walk outlives the whole call deadline.
+          now += 10 * 60 * 1000;
+
+          return { value: emptyPage([]) };
+        },
+      });
+
+      const result = await runSearch(context, {
+        patterns: ['needle'],
+        scopes: ['machine://test/root/a/**', 'machine://test/root/b/exact.txt'],
+      });
+
+      expect(result).toMatchObject({
+        complete: false,
+        scopes: [
+          { scope: 'machine://test/root/a/**', outcome: 'complete' },
+          {
+            scope: 'machine://test/root/b/exact.txt',
+            outcome: 'stopped',
+            reason: 'deadline',
+          },
+        ],
+      });
+      // No later scope is resolved once the deadline passed: no `fs.stat`.
+      expect((await peer.session(0)).calls.map(({ method }) => method)).toEqual(
+        ['fs.grep'],
+      );
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

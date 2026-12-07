@@ -796,7 +796,9 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     const searchDetails = searchCard.locator("..");
     await expect(searchDetails).toContainText("kb://");
     const searchText = await searchDetails.innerText();
-    const locatorMatch = /kb:\/\/[^\s"]+/u.exec(searchText);
+    // The row renders the corpus-item locator beside its kind label, so stop
+    // at the file extension rather than at the next whitespace.
+    const locatorMatch = /kb:\/\/[^\s"]+?\.md/u.exec(searchText);
 
     if (locatorMatch === null) {
       throw new Error("search card did not render a kb:// locator");
