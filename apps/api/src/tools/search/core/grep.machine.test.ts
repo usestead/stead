@@ -15,6 +15,7 @@ import {
 } from '@workspace/machine-protocol';
 import {
   encodeGrepCursor,
+  GREP_LIMITS,
   grepIgnoredUnits,
   spellGrepMachineScopeLocator,
   type GrepBudget,
@@ -1493,6 +1494,195 @@ describe('Machine request shape', () => {
       expect(second).toMatchObject({ truncated: true });
     },
   );
+});
+
+describe('Machine passage continuation', () => {
+  it('merges adjacent passages across daemon pages without losing markers', async () => {
+    let pageNumber = 0;
+
+    const { connector } = fixture({
+      answer: (call) => {
+        if (call.method !== 'fs.grep') return undefined;
+        pageNumber += 1;
+
+        return pageNumber === 1
+          ? {
+              value: page([passage('a.go', 1, 1, [1])], {
+                complete: false,
+                cursor: 'next',
+              }),
+            }
+          : {
+              value: page(
+                [
+                  {
+                    ...passage('a.go', 1, 2, [1, 2]),
+                    content: '1: needle\n2: needle',
+                    truncated: true,
+                  },
+                ],
+                { complete: true },
+              ),
+            };
+      },
+    });
+
+    const result = await run(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/app/**'],
+    });
+
+    expect(passagesOf(result)).toEqual([
+      {
+        locator: 'machine://devl/srv/app/a.go:L1-2',
+        content: '1: needle\n2: needle',
+        matches: [1, 2],
+        truncated: true,
+      },
+    ]);
+  });
+
+  it('keeps separate files and non-adjacent ranges as separate passages', async () => {
+    let pageNumber = 0;
+
+    const { connector } = fixture({
+      answer: (call) => {
+        if (call.method !== 'fs.grep') return undefined;
+        pageNumber += 1;
+
+        return pageNumber === 1
+          ? {
+              value: page([passage('a.go', 1, 1)], {
+                complete: false,
+                cursor: 'next',
+              }),
+            }
+          : {
+              value: page([passage('a.go', 3, 3), passage('b.go', 1, 1)], {
+                complete: true,
+              }),
+            };
+      },
+    });
+
+    const result = await run(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/app/**'],
+    });
+
+    expect(passagesOf(result)).toMatchObject([
+      { locator: 'machine://devl/srv/app/a.go:L1-1' },
+      { locator: 'machine://devl/srv/app/a.go:L3-3' },
+      { locator: 'machine://devl/srv/app/b.go:L1-1' },
+    ]);
+  });
+  it('limits per-file passages and marks the last retained passage truncated', async () => {
+    const results = Array.from(
+      { length: GREP_LIMITS.passagesPerFile + 2 },
+      (_, index) => passage('a.go', index * 2 + 1, index * 2 + 1),
+    );
+
+    const { connector } = fixture({
+      answers: { 'fs.grep': { value: page(results) } },
+    });
+
+    const result = await run(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/app/**'],
+    });
+
+    const passages = passagesOf(result);
+
+    expect(passages).toHaveLength(GREP_LIMITS.passagesPerFile);
+    expect(passages.at(-1)).toMatchObject({ truncated: true });
+  });
+
+  it('does not mark another file truncated at the per-file limit', async () => {
+    const sameFile = Array.from(
+      { length: GREP_LIMITS.passagesPerFile },
+      (_, index) => passage('a.go', index * 2 + 1, index * 2 + 1),
+    );
+
+    const results = [
+      ...sameFile,
+      passage('b.go', 1, 1),
+      passage('a.go', 100, 100),
+    ];
+
+    const { connector } = fixture({
+      answers: { 'fs.grep': { value: page(results) } },
+    });
+
+    const result = await run(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/app/**'],
+    });
+
+    const passages = passagesOf(result);
+
+    expect(passages).toHaveLength(GREP_LIMITS.passagesPerFile + 1);
+    expect(passages.at(-1)).toMatchObject({
+      locator: 'machine://devl/srv/app/b.go:L1-1',
+    });
+    expect(passages.at(-1)).not.toHaveProperty('truncated');
+  });
+
+  it('does not merge adjacent line ranges across files', async () => {
+    let pageNumber = 0;
+
+    const { connector } = fixture({
+      answer: (call) => {
+        if (call.method !== 'fs.grep') return undefined;
+        pageNumber += 1;
+
+        return pageNumber === 1
+          ? {
+              value: page([passage('a.go', 1, 1)], {
+                complete: false,
+                cursor: 'next',
+              }),
+            }
+          : { value: page([passage('b.go', 1, 1)]) };
+      },
+    });
+
+    const result = await run(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/app/**'],
+    });
+
+    expect(locatorsOf(result)).toEqual([
+      'machine://devl/srv/app/a.go:L1-1',
+      'machine://devl/srv/app/b.go:L1-1',
+    ]);
+  });
+
+  it('does not continue a file after one passage reports truncation', async () => {
+    const { connector } = fixture({
+      answers: {
+        'fs.grep': {
+          value: page([
+            { ...passage('a.go', 1, 1), truncated: true },
+            passage('a.go', 3, 3),
+          ]),
+        },
+      },
+    });
+
+    const result = await run(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/app/**'],
+    });
+
+    expect(passagesOf(result)).toEqual([
+      {
+        locator: 'machine://devl/srv/app/a.go:L1-1',
+        content: '1: needle',
+        matches: [1],
+        truncated: true,
+      },
+    ]);
+  });
 });
 
 describe('Machine page bounds', () => {
