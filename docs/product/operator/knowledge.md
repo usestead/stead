@@ -4,7 +4,7 @@ read_when:
   - you are configuring knowledge.root or which Knowledge tools are offered
   - you are mounting the Knowledge root across API and worker hosts
 behavior:
-  - ../reference/tools/knowledge-search.md
+  - ../reference/tools/search.md
   - ../reference/locators/kb.md
   - ../reference/instruction-files.md
   - ../reference/context-documents.md
@@ -13,9 +13,9 @@ behavior:
 # Personal Knowledge
 
 Opt-in, owner-scoped read access to live files under multiple Knowledge Spaces.
-`knowledge_search` indexes Markdown only; a `kb://` `read` opens any regular
-file in the Space. Disk contents are authoritative, including uncommitted
-edits.
+`search` searches Markdown in a `kb://` scope; a `kb://` `read` opens any
+regular file in the Space. Disk contents are authoritative, including
+uncommitted edits.
 
 `knowledge_read` is deleted. Knowledge files are read through the native `read`
 tool's `kb://<knowledgeSpaceId>/<path>[:selector]` locator instead. See
@@ -41,15 +41,12 @@ create-or-replace write, each fenced by the durable pre-effect attempt log and
 neither binding the Run to a worker. A create may name directories that do not
 exist yet.
 
-Two Knowledge tool ids exist. `knowledge_search` is deprecated in favor of the
-unified `search` tool ([#1967](https://github.com/usestead/stead/issues/1967));
-it scans Markdown across a Space,
-and native `read`, `edit`, and `write` open, change, or create a Space's files
-by locator. `read` must also be offered. A configured
-`knowledge.root` serves `kb://` on its own, while an absolute path uses the
-current Machine. An absolute path never resolves through the Knowledge root, and
-it fails closed with `machine_unavailable` when the current Machine is
-unreachable.
+`search` searches Knowledge when a caller includes a `kb://` scope. Native
+`read`, `edit`, and `write` open, change, or create a Space's files by locator.
+`read` must also be offered. A configured `knowledge.root` serves `kb://` on
+its own, while an absolute path uses the current Machine. An absolute path
+never resolves through the Knowledge root, and it fails closed with
+`machine_unavailable` when the current Machine is unreachable.
 
 The authenticated collection is:
 
@@ -111,12 +108,14 @@ hardlinks; do not use tenant-writable or synchronization-managed mounts.
 ## Reading, search, and disabling
 
 Reading a Space file and listing its directory are documented in
-[kb locators](../reference/locators/kb.md); the Markdown scanner that finds
-candidates is [`knowledge_search`](../reference/tools/knowledge-search.md).
+[kb locators](../reference/locators/kb.md). Use
+[`search`](../reference/tools/search.md) with `kb://` to find content.
 
 `kb://` reads are not a shell, generic filesystem, Workspace, Sandbox, or
-Personal Realm. `knowledge_search` is offered only when `knowledge.root` is configured. Disable it
-by setting `tools.permissions.knowledge_search` to `false`; disable `kb://` reads by also setting `tools.permissions.read` to
-`false` (which also disables absolute-path native access) or removing
-`knowledge.root`. Restart to apply;
-existing rows and files persist for later reuse.
+Personal Realm. The `search` tool is offered independently of
+`knowledge.root`; a `kb://` scope is unavailable when no root is configured.
+Disable search by setting `tools.permissions.search` to `false`; this also
+disables searches over other scopes. Disable `kb://` reads by also setting
+`tools.permissions.read` to `false` (which also disables absolute-path native
+access) or removing `knowledge.root`. Restart to apply. Existing rows and files
+persist for later reuse.

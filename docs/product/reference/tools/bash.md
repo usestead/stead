@@ -90,8 +90,8 @@ to the background, with cause `message`. The model receives the authoritative
 tool result before the new message is delivered. The
 command keeps running, and its result carries no interrupt marker. One message
 can move every host command in the current step. A pending message also applies
-to a host command that starts before the step delivers it. Reads and `grep`
-continue to their results on a steer; an interrupt still cancels them. SSH and
+to a host command that starts before the step delivers it. Reads, `grep`, and
+`search` continue to their results on a steer; an interrupt still cancels them. SSH and
 Machine commands keep their interrupt cancellation behavior, including a
 Machine Workspace call whose `cwd` is omitted.
 
@@ -161,7 +161,7 @@ the script on stdin, never on an `ssh` argv.
 The shared model-facing neutralizer escapes reserved tool delimiters in the
 copy sent to the model. Host `bash` can also discover a mounted Knowledge root
 through ordinary filesystem commands; that is separate from the owner-scoped
-`knowledge_search` and `kb://` capabilities.
+`search` and `kb://` capabilities.
 
 ### Credential redaction
 
@@ -181,7 +181,7 @@ a member its 32,000-unit bound cut is dropped without a marker. A command that
 exits on its own keeps any partial value it printed itself.
 
 Matching is exact substring replacement, so an encoded or split form (`base64`,
-`cut`, or a value assembled from pieces) is not matched. Native `read`/`grep`,
+`cut`, or a value assembled from pieces) is not matched. Native `read`/`search`,
 another tool's result, and a Workspace's own `.mcp.json` secrets are outside
 this set.
 

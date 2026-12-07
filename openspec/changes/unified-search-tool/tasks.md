@@ -42,7 +42,7 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 - [ ] 2.7 Add `apps/api/src/prompts/tools/search.md`, make `grep.md` prefer `search`, and update `read.md`; verify `tool-descriptions.test.ts`.
 - [ ] 2.8 Add the retired-renderer map to the rendering function and delete `knowledge_search` (declaration, executor, cursor, prompt, offer rule); verify a replay fixture of a stored `knowledge_search` part renders as recorded, "Removed reader is not recreated from history", and "A stale permission group stays inert".
 - [ ] 2.9 Add the `search` tool part to `packages/ui` and `apps/web` with its story; verify the story tests and the preview.
-- [ ] 2.10 Add the glossary terms of [Grill the search tool name and glossary terms](https://github.com/usestead/stead/issues/2239#issuecomment-7468564507), with Scope outcome listing `complete`, `indexed`, `stopped`, and `unavailable` for a pattern search; update the tool reference and permission docs; create `.changeset/unified-search-tool.md`; verify `pnpm lint:markdown`.
+- [x] 2.10 Add the glossary terms of [Grill the search tool name and glossary terms](https://github.com/usestead/stead/issues/2239#issuecomment-7468564507), with Scope outcome listing `complete`, `indexed`, `stopped`, and `unavailable` for a pattern search; update the tool reference and permission docs; create `.changeset/unified-search-tool.md`; verify `pnpm lint:markdown`.
 
 ## 3. Chats (`unified-search-tool/chats`)
 

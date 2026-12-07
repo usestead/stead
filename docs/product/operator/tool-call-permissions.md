@@ -229,7 +229,7 @@ jobs.
 
 There is no built-in policy: omitting `tools.permissions` rejects every call.
 The example has ten code-owned permission groups. Nine allow a whole tool:
-`bash`, `stop`, `read`, `edit`, `write`, `knowledge_search`,
+`bash`, `stop`, `read`, `edit`, `write`, `search`,
 `search_conversations`, `wait`, and `exit_workspace`. The
 `enter_workspace.path` group allows trusted roots. The map has reject clauses.
 The `B` rows recognize common destructive host operations. The `F` rows cover

@@ -16,7 +16,7 @@ file, instance-wide or for a single model. The same template subset that renders
 `systemPromptFile` renders these, against the same variable projection.
 
 The Stead-owned tool ids are `bash`, `edit`, `enter_workspace`,
-`exit_workspace`, `grep`, `knowledge_search`, `read`,
+`exit_workspace`, `grep`, `read`, `search`,
 `search_conversations`, `stop`, `wait`, `web_search`, and `write`. MCP tool
 descriptions come from their server and are never templated. `chat://` uses the
 native `read` description; it is not a separate tool id.

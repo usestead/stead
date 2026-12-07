@@ -218,7 +218,7 @@ locator, its canonical key is that same locator, and its pages are read through
 the native `read` tool under the same `instructions` origin and `read` permission
 group under that exact locator, so a `read` reject rule is evaluated for those
 pages exactly as it is for the model's own read of that Space.
-`knowledge_search` hits never trigger. When Space and Machine files are
+`search` results never trigger. When Space and Machine files are
 pending at the same step, they resolve into one item. After the Machine
 instruction tier, Space directory files precede Machine directory files.
 Each directory group loads broadest first. A Space that

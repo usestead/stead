@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { BashTool } from "@workspace/ui/components/custom/bash";
 import { ConversationReadTool } from "@workspace/ui/components/custom/conversation-read";
 import { EditTool } from "@workspace/ui/components/custom/edit";
+import { SearchTool } from "@workspace/ui/components/custom/search";
 import { GrepTool } from "@workspace/ui/components/custom/grep";
 import { KnowledgeSearchTool } from "@workspace/ui/components/custom/knowledge-search";
 import { McpTool } from "@workspace/ui/components/custom/mcp-tool";
@@ -40,20 +41,7 @@ function markdownToolRow(
   }
 }
 
-/** Dedicated renderer for supported tools; unknown calls keep the generic row. */
-export function dedicatedToolRow({
-  toolName,
-  props,
-  renderers,
-}: {
-  toolName: string;
-  props: ToolPartProps;
-  renderers: ChatMarkdownRenderers;
-}): ReactNode {
-  const markdownRow = markdownToolRow(toolName, props, renderers);
-
-  if (markdownRow !== null) return markdownRow;
-
+function nonMarkdownToolRow(toolName: string, props: ToolPartProps): ReactNode {
   switch (toolName) {
     case "bash":
       return <BashTool {...props} />;
@@ -65,6 +53,8 @@ export function dedicatedToolRow({
       return <EditTool {...props} />;
     case "write":
       return <WriteTool {...props} />;
+    case "search":
+      return <SearchTool {...props} />;
     case "grep":
       return <GrepTool {...props} />;
     case "search_conversations":
@@ -81,4 +71,21 @@ export function dedicatedToolRow({
         <McpTool {...props} name={toolName} />
       ) : null;
   }
+}
+
+/** Dedicated renderer for supported tools; unknown calls keep the generic row. */
+export function dedicatedToolRow({
+  toolName,
+  props,
+  renderers,
+}: {
+  toolName: string;
+  props: ToolPartProps;
+  renderers: ChatMarkdownRenderers;
+}): ReactNode {
+  const markdownRow = markdownToolRow(toolName, props, renderers);
+
+  if (markdownRow !== null) return markdownRow;
+
+  return nonMarkdownToolRow(toolName, props);
 }
