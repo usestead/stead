@@ -49,7 +49,16 @@ import {
   type PageState,
   type SegmentPage,
 } from './grep-page';
-import { grepScopeStrings, resolveScopes } from './grep-scopes';
+import {
+  SEARCH_ADAPTER_POINT,
+  type SearchProducerResult,
+  type SearchProducerAdapter,
+} from './search-adapter';
+import {
+  grepScopeStrings,
+  machineBackendUnavailable,
+  resolveScopes,
+} from './grep-scopes';
 import { type ResolvedScopes } from './grep-scope-shape';
 import {
   GrepScopeFailure,
@@ -59,6 +68,7 @@ import {
   unavailableSearchReason,
   type SearchCoreResult,
 } from './grep-results';
+import { UNTRUSTED_HISTORY_NOTICE } from '../prompts/untrusted-history-notice';
 import { type ToolContext, type ToolResult } from '../../types';
 import {
   compileSubmittedPatterns,
@@ -75,8 +85,9 @@ export const grepInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(20).optional(),
   objective: z.string().min(1).max(2000).optional(),
 });
-
-export type GrepArguments = z.infer<typeof grepInputSchema>;
+export type GrepArguments = z.infer<typeof grepInputSchema> & {
+  query?: string;
+};
 
 export async function executeGrep(
   context: ToolContext,
@@ -126,9 +137,362 @@ export async function executeGrep(
 
 type SearchScopeReport = {
   readonly scope: string;
-  outcome: 'complete' | 'stopped' | 'unavailable';
+  outcome:
+    | 'complete'
+    | 'indexed'
+    | 'stopped'
+    | 'full'
+    | 'degraded'
+    | 'unavailable';
   reason?: string;
 };
+
+type SearchResolvedScopes = {
+  scopes: Array<GrepScope>;
+  machines: Array<MachineGrepScope>;
+};
+
+type SearchScopeResolution = {
+  resolved: SearchResolvedScopes;
+  scopeForSegment: Map<number, number>;
+  producerScopes: Array<{
+    adapter: SearchProducerAdapter;
+    scope: string;
+    index: number;
+    reportIndex: number;
+  }>;
+};
+/**
+ * Search mode keeps adapter failures local to their submitted scope. Resolve
+ * scopes independently, then walk admitted segments in scope order.
+ */
+export async function executeSearch(
+  context: ToolContext,
+  input: GrepArguments,
+): Promise<ToolResult> {
+  const deadlineAt = Date.now() + grepWalkMs(context);
+
+  context.abortSignal?.throwIfAborted();
+  const submitted = grepScopeStrings(input, context.workspaceRoot?.current());
+
+  if (submitted === undefined) return scopesRequiredResult(context, 'search');
+
+  if (input.query !== undefined)
+    return runQuerySearch(context, input, submitted, deadlineAt);
+  const patterns = compileSubmittedPatterns(input);
+
+  if ('status' in patterns) return patterns;
+
+  return runSearch({ context, input, submitted, patterns, deadlineAt });
+}
+
+async function runQuerySearch(
+  context: ToolContext,
+  input: GrepArguments,
+  submitted: ReadonlyArray<string>,
+  deadlineAt: number,
+): Promise<ToolResult> {
+  const admission = createGrepReadAdmission(context);
+  const budget = grepBudget(context);
+  const reports: Array<SearchScopeReport> = submitted.map((scope) => ({
+    scope,
+    outcome: 'unavailable',
+    reason: 'unsupported_mode',
+  }));
+  const calls = submitted.map(async (scope, index) => {
+    const schemeEnd = scope.indexOf('://');
+    const scheme = schemeEnd < 0 ? '' : scope.slice(0, schemeEnd).toLowerCase();
+    const adapter = SEARCH_ADAPTER_POINT.read().find(
+      (candidate) => candidate.scheme === scheme,
+    );
+
+    if (adapter === undefined || adapter.source !== 'producer') {
+      reports[index] = {
+        scope,
+        outcome: 'unavailable',
+        reason: 'unsupported_mode',
+      };
+
+      return [];
+    }
+
+    const remaining = budgetAfter(
+      budget,
+      { files: 0, entries: 0, bytes: 0 },
+      deadlineAt,
+    );
+    const call = adapter.produce('query', {
+      context,
+      scope,
+      index,
+      args: {
+        patterns: input.patterns ?? [],
+        literal: false,
+        ignoreCase: false,
+        query: input.query,
+      },
+      budget: remaining,
+      deadlineAt,
+      admission,
+    });
+    const timeoutMs = Math.max(0, deadlineAt - Date.now());
+    const deadline = Promise.withResolvers<never>();
+    const timer = setTimeout(
+      () => deadline.reject(new Error('deadline')),
+      timeoutMs,
+    );
+    const timeout = deadline.promise;
+
+    try {
+      const result = await Promise.race([call, timeout]);
+      reports[index] = {
+        scope,
+        outcome: result.outcome,
+        ...(result.reason !== undefined && { reason: result.reason }),
+      };
+
+      return [result] as const;
+    } catch (error) {
+      reports[index] = {
+        scope,
+        outcome: 'unavailable',
+        reason: error instanceof Error && error.message === 'deadline'
+          ? 'deadline'
+          : error instanceof Error
+            ? error.name || 'producer_error'
+            : 'producer_error',
+      };
+
+      return [] as const;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  });
+
+  try {
+    const produced = await Promise.all(calls);
+    const ranked = new Map<
+      string,
+      { passage: GrepPassage; score: number; scope: number; rank: number }
+    >();
+    const admitted = new Set<string>();
+
+    for (const [scopeIndex, values] of produced.entries()) {
+      const result = values[0] as SearchProducerResult | undefined;
+
+      if (result === undefined) continue;
+
+      for (const [rank, passage] of result.passages.entries()) {
+        const key = passage.item?.locator ?? passage.locator;
+
+        if (!admitted.has(key)) {
+          admitted.add(key);
+
+          if (!admission.admit(key)) continue;
+        }
+
+        const found = ranked.get(key);
+        const score = 1 / (60 + rank + 1);
+
+        if (found !== undefined) found.score += score;
+        else ranked.set(key, { passage, score, scope: scopeIndex, rank });
+      }
+    }
+
+    const passages = [...ranked.values()]
+      .sort(
+        (left, right) =>
+          right.score - left.score ||
+          left.scope - right.scope ||
+          left.rank - right.rank,
+      )
+      .map(({ passage }) => passage);
+    const state = createPageState({
+      maxBytes: artifactMaxBytes(context),
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, passages);
+    if (passages.length > 0) state.progressed = true;
+    const result = await finishGrepCall(
+      state,
+      context,
+      input.limit ?? GREP_LIMITS.filesPerPage,
+      { patterns: [], objective: input.query, toolName: 'search' },
+    );
+    const grouped = groupGrepResults(result);
+
+    if (grouped.status !== 'success') return grouped;
+    const { complete: _complete, ...queryResult } = grouped;
+
+    return {
+      ...queryResult,
+      scopes: reports,
+      ...(grouped.results.some((item) => item.kind === 'chat') && {
+        untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+      }),
+      ...(passages.length === 0 && { emptyQuery: true }),
+    };
+  } finally {
+    admission.recordRefusals();
+  }
+}
+
+
+type SearchExecutionRequest = {
+  context: ToolContext;
+  input: GrepArguments;
+  submitted: ReadonlyArray<string>;
+  patterns: CompiledGrepPatterns;
+  deadlineAt: number;
+};
+
+type SearchScopeRequest = {
+  context: ToolContext;
+  input: GrepArguments;
+  submitted: ReadonlyArray<string>;
+  reports: Array<SearchScopeReport>;
+  admission: GrepReadAdmission;
+  deadlineAt: number;
+};
+
+async function runSearch({
+  context,
+  input,
+  submitted,
+  patterns,
+  deadlineAt,
+}: SearchExecutionRequest): Promise<ToolResult> {
+  const admission = createGrepReadAdmission(context);
+
+  const reports = submitted.map((scope): SearchScopeReport => ({
+    scope,
+    outcome: 'complete',
+  }));
+
+  try {
+    const resolution = await resolveSearchScopes({
+      context,
+      input,
+      submitted,
+      reports,
+      admission,
+      deadlineAt,
+    });
+    if ('status' in resolution) return resolution;
+
+    const result = await scanPassages({
+      context,
+      input,
+      patterns,
+      admission,
+      resolved: resolution.resolved,
+      deadlineAt,
+      scopeReports: reports,
+      scopeForSegment: resolution.scopeForSegment,
+      toolName: 'search',
+      producerScopes: resolution.producerScopes,
+    });
+
+    return finishSearch(result, reports);
+  } finally {
+    admission.recordRefusals();
+  }
+}
+
+function finishSearch(
+  result: ToolResult,
+  reports: ReadonlyArray<SearchScopeReport>,
+): ToolResult {
+  const grouped = groupGrepResults(result);
+
+  if (grouped.status !== 'success') return grouped;
+
+  const scopes = reports.map((report) =>
+    report.outcome === 'complete' && !grouped.complete
+      ? { ...report, outcome: 'stopped' as const }
+      : report,
+  );
+
+  return {
+    ...grouped,
+    complete:
+      grouped.complete &&
+      !scopes.some((scope) =>
+        ['indexed', 'stopped', 'unavailable'].includes(scope.outcome),
+      ),
+    scopes,
+    ...(grouped.results.some((item) => item.kind === 'chat') && {
+      untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+    }),
+  };
+}
+
+async function resolveSearchScopes({
+  context,
+  input,
+  submitted,
+  reports,
+  admission,
+  deadlineAt,
+}: SearchScopeRequest): Promise<SearchScopeResolution | GrepToolError> {
+  const producerScopes: SearchScopeResolution['producerScopes'] = [];
+  const resolved: SearchResolvedScopes = { scopes: [], machines: [] };
+  const scopeForSegment = new Map<number, number>();
+  const budget = grepBudget(context);
+  let nextSegmentIndex = 0;
+
+  for (const [index, scope] of submitted.entries()) {
+    const schemeEnd = scope.indexOf('://');
+    const scheme = schemeEnd < 0 ? '' : scope.slice(0, schemeEnd).toLowerCase();
+    const adapter = SEARCH_ADAPTER_POINT.read().find(
+      (candidate) => candidate.scheme === scheme,
+    );
+
+    if (adapter?.source === 'producer') {
+      const segmentIndex = nextSegmentIndex++;
+      scopeForSegment.set(segmentIndex, index);
+      producerScopes.push({
+        adapter,
+        scope,
+        index: segmentIndex,
+        reportIndex: index,
+      });
+      continue;
+    }
+
+    const outcome = await resolveScopes(context, [scope], admission, {
+      deadlineAt,
+      args: searchArgumentsOf(input),
+      budget,
+    });
+
+    if ('result' in outcome) {
+      const reason = machineBackendUnavailable(context, scope)
+        ? 'machine_unavailable'
+        : unavailableSearchReason(outcome.result);
+
+      if (reason === undefined) return outcome.result;
+      reports[index] = { scope, outcome: 'unavailable', reason };
+      continue;
+    }
+
+    const expansion = [...outcome.scopes, ...(outcome.machines ?? [])].sort(
+      (left, right) => left.index - right.index,
+    );
+
+    for (const item of expansion) {
+      const segmentIndex = nextSegmentIndex++;
+      scopeForSegment.set(segmentIndex, index);
+
+      if (isMachineGrepScope(item))
+        resolved.machines.push({ ...item, index: segmentIndex });
+      else resolved.scopes.push({ ...item, index: segmentIndex });
+    }
+  }
+
+  return { resolved, scopeForSegment, producerScopes };
+}
 
 type ScanRequest = {
   readonly context: ToolContext;
@@ -136,30 +500,22 @@ type ScanRequest = {
   readonly patterns: CompiledGrepPatterns;
   readonly admission: GrepReadAdmission;
   readonly resolved: ResolvedScopes;
+  readonly producerScopes?: SearchScopeResolution['producerScopes'];
   /** The instant the walk stops, computed at `executeGrep` entry. */
   readonly deadlineAt: number;
   readonly scopeReports?: Array<SearchScopeReport>;
   readonly scopeForSegment?: ReadonlyMap<number, number>;
   readonly toolName?: 'search';
 };
-
-export async function walkSearchSegments(
-  request: ScanRequest,
-  state: PageState,
-): Promise<ToolResult | undefined> {
-  return walkSegments(
-    { ...request, toolName: 'search' },
-    state,
-    request.patterns,
-  );
-}
-
 /**
  * One ordered unit of work, in scope order: an installation scope the engine
  * walks in process (Knowledge or skill), or a Machine scope whose own
  * `fs.grep` pages run on its box.
  */
-type GrepSegment = GrepScope | MachineGrepScope;
+type GrepSegment =
+  | GrepScope
+  | MachineGrepScope
+  | SearchScopeResolution['producerScopes'][number];
 
 /** Walk the call's scopes in submitted order; the caller records what policy hid. */
 async function scanPassages(request: ScanRequest): Promise<ToolResult> {
@@ -168,8 +524,12 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
   const state = createPageState({
     maxBytes: artifactMaxBytes(request.context),
     // A scope's registered adapter supplies the notice its passages need.
-    mayCarryKnowledge: segmentsOf(resolved).some(
+    mayCarryKnowledge: segmentsOf(
+      resolved,
+      request.producerScopes ?? [],
+    ).some(
       (segment) =>
+        !('adapter' in segment) &&
         !isMachineGrepScope(segment) &&
         searchPassageNotice(segment.locatorPrefix) !== undefined,
     ),
@@ -201,7 +561,10 @@ async function walkSegments(
   const budget = grepBudget(request.context);
   const { deadlineAt } = request;
 
-  for (const segment of segmentsOf(request.resolved)) {
+  for (const segment of segmentsOf(
+    request.resolved,
+    request.producerScopes ?? [],
+  )) {
     if (!state.complete) break;
 
     const remaining = budgetAfter(budget, state.consumed, deadlineAt);
@@ -271,8 +634,11 @@ function endAtArtifactBound(state: PageState): void {
  * installation scope under the page budget the call has left, and a Machine
  * scope runs its own `fs.grep` pages (design D7).
  */
-function segmentsOf(resolved: ResolvedScopes): ReadonlyArray<GrepSegment> {
-  return [...resolved.scopes, ...(resolved.machines ?? [])].sort(
+function segmentsOf(
+  resolved: ResolvedScopes,
+  producers: SearchScopeResolution['producerScopes'] = [],
+): ReadonlyArray<GrepSegment> {
+  return [...resolved.scopes, ...(resolved.machines ?? []), ...producers].sort(
     (left, right) => left.index - right.index,
   );
 }
@@ -294,9 +660,47 @@ type SegmentRun = {
 
 /** Run one segment: the engine walks an installation scope, a Machine its own. */
 async function runSegment(run: SegmentRun): Promise<ToolResult | undefined> {
+  if ('adapter' in run.segment) return runProducerSegment(run, run.segment);
+
   return isMachineGrepScope(run.segment)
     ? runMachineSegment(run, run.segment)
     : runEngineSegment(run, run.segment);
+}
+async function runProducerSegment(
+  run: SegmentRun,
+  segment: SearchScopeResolution['producerScopes'][number],
+): Promise<ToolResult | undefined> {
+  const report = run.request.scopeReports?.[segment.reportIndex];
+
+  try {
+    const result = await segment.adapter.produce(
+      run.request.input.literal === true ? 'literal' : 'regex',
+      {
+        context: run.request.context,
+        scope: segment.scope,
+        index: segment.reportIndex,
+        args: searchArgumentsOf(run.request.input),
+        budget: run.budget,
+        deadlineAt: run.request.deadlineAt,
+        admission: run.request.admission,
+      },
+    );
+
+    if (report !== undefined) {
+      report.outcome = result.outcome;
+      report.reason = result.reason;
+    }
+
+    run.state.consumed.bytes += result.bytesRead ?? 0;
+    keepPassages(run, result.passages);
+  } catch (error) {
+    if (report !== undefined) {
+      report.outcome = 'unavailable';
+      report.reason = error instanceof Error ? error.name : 'producer_error';
+    }
+  }
+
+  return undefined;
 }
 
 /**

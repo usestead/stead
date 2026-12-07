@@ -102,6 +102,7 @@ describe('search refusal before scope work', () => {
 
   function withChatAdapter<T>(callback: () => T): T {
     const adapter: SearchAdapter = {
+      source: 'walked',
       scheme: 'chat',
       modes: ['literal', 'query'],
       refuse: () => undefined,

@@ -101,7 +101,6 @@ export const PORTABLE_TOOL_PERMISSIONS: ToolPermissionMap = {
   edit: { allow: true, reject: MUTATE_REJECTS },
   write: { allow: true, reject: MUTATE_REJECTS },
   search: { allow: true },
-  search_conversations: { allow: true },
   wait: { allow: true },
   enter_workspace: { allow: [ENTRY_ALLOW], reject: ENTRY_REJECTS },
   exit_workspace: { allow: true },

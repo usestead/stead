@@ -61,6 +61,7 @@ export function buildChatSearchQuery(
   const { scope, rangePreference } = resolveSearchScopes(
     ownerUserId,
     options.timeRange,
+    options.chatId,
   );
 
   return buildHybridSearchQuery({

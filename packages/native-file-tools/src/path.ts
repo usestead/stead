@@ -421,11 +421,10 @@ export async function resolveReadTarget(input: string): Promise<ReadTarget> {
 /** One bare line member: `N`, `N-M`, `N+K`, `N-`, or `-K`. */
 const BARE_MEMBER_SOURCE = String.raw`\d+(?:[+-]\d+|-)?|-\d+`;
 
-/** The unit letters, in either case: `L` names lines, and `P` and `M` are
- *  reserved for units no source reads yet. Any other letter is no shape, so
- *  `notes:X5` stays part of the path on a source that keeps unknown suffixes. */
+/** `P`, `M`, and `D` are reserved units; Chat readers interpret `D`. */
 const LINE_UNIT = "[Ll]";
 const RESERVED_UNIT = "[PpMm]";
+const DATE_UNIT = "[Dd]";
 
 /**
  * One member carrying a unit letter: `L5`, `L5-10`, `L5-L10`, `L5+10`, `L5-`,
@@ -451,7 +450,8 @@ const LINE_MEMBER_SOURCE = `(?:${BARE_MEMBER_SOURCE}|${unitMemberSource(LINE_UNI
  * literal probe claims them as a selector, and the applier rather than the
  * path refuses them.
  */
-const MEMBER_SOURCE = `(?:${LINE_MEMBER_SOURCE}|${unitMemberSource(RESERVED_UNIT)}|${misplacedMemberSource(LINE_UNIT)}|${misplacedMemberSource(RESERVED_UNIT)})`;
+const DATE_MEMBER_SOURCE = `${DATE_UNIT}\\d{4}(?:-\\d{2}(?:-\\d{2})?)?(?:\\.\\.(?:\\d{4}(?:-\\d{2}(?:-\\d{2})?)?)?)?|${DATE_UNIT}\\.\\.\\d{4}(?:-\\d{2}(?:-\\d{2})?)?`;
+const MEMBER_SOURCE = `(?:${LINE_MEMBER_SOURCE}|${unitMemberSource(RESERVED_UNIT)}|${DATE_MEMBER_SOURCE}|${misplacedMemberSource(LINE_UNIT)}|${misplacedMemberSource(RESERVED_UNIT)})`;
 const MEMBER_LIST_SOURCE = `${MEMBER_SOURCE}(?:,${MEMBER_SOURCE})*`;
 
 /**
@@ -482,8 +482,7 @@ const MISPLACED_LINE_MEMBER = new RegExp(
   "u",
 );
 
-/** Any member that names a reserved unit, at its start or after a minus. */
-const RESERVED_MEMBER = new RegExp(`^-?${RESERVED_UNIT}`, "u");
+const RESERVED_MEMBER = new RegExp(`^-?(?:${RESERVED_UNIT}|${DATE_UNIT})`, "u");
 
 export function isSelectorSuffix(value: string): boolean {
   return SELECTOR_SUFFIX.test(value);

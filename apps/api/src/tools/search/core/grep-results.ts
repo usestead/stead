@@ -15,7 +15,8 @@ import { type ToolResult } from '../../types';
 
 export type GrepCorpusItem = {
   readonly locator: string;
-  readonly kind: 'file' | 'knowledge' | 'skill';
+  readonly kind: 'file' | 'knowledge' | 'skill' | 'chat' | 'artifact';
+  readonly title?: string;
   readonly passages: ReadonlyArray<GrepPassage>;
 };
 
@@ -32,7 +33,7 @@ type GroupedSuccess = {
   readonly ranking?: unknown;
   readonly display?: unknown;
   readonly ignored?: unknown;
-  readonly notice?: string;
+  readonly untrustedHistoryNotice?: string;
 };
 
 export type SearchCoreResult = GrepToolError | GroupedSuccess;
@@ -78,31 +79,37 @@ export function groupGrepResults(
 
   if (!isGrepPassages(result.results))
     throw new TypeError('The grep scan returned an invalid passages list.');
-
   const grouped: Array<{
     readonly locator: string;
     readonly kind: GrepCorpusItem['kind'];
+    readonly title?: string;
     readonly passages: Array<GrepPassage>;
   }> = [];
 
   for (const [index, passage] of result.results.entries()) {
     const locator =
-      parsePassageLocator(passage.locator)?.file ?? passage.locator;
+      passage.item?.locator ??
+      parsePassageLocator(passage.locator)?.file ??
+      passage.locator;
+    const previous = grouped.at(-1);
 
-    let item = grouped.at(-1);
+    let item =
+      previous?.locator === locator &&
+      previous.kind === (passage.item?.kind ?? previous.kind)
+        ? previous
+        : undefined;
 
-    if (
-      item === undefined ||
-      item.locator !== locator ||
-      (index > 0 && runStarts?.[index] === true)
-    ) {
+    if (item === undefined || (index > 0 && runStarts?.[index] === true)) {
       item = {
         locator,
-        kind: locator.startsWith('kb://')
-          ? 'knowledge'
-          : locator.startsWith('skill://')
-            ? 'skill'
-            : 'file',
+        kind:
+          passage.item?.kind ??
+          (locator.startsWith('kb://')
+            ? 'knowledge'
+            : locator.startsWith('skill://')
+              ? 'skill'
+              : 'file'),
+        ...(passage.item?.title !== undefined && { title: passage.item.title }),
         passages: [],
       };
       grouped.push(item);

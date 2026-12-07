@@ -261,8 +261,8 @@ _Avoid_: range argument, offset
 
 **Unit letter**:
 The letter before a number in a selector that names what the number counts.
-`L` counts lines, and a member without a letter counts lines too. `P` and `M`
-are reserved for pages and messages, and no source accepts them yet.
+`L` counts lines, a member without a letter counts lines too, `M` counts
+messages, `D` names a date window, and `P` is reserved.
 _Avoid_: unit, suffix letter
 
 **Walk policy**:
@@ -275,6 +275,12 @@ _Avoid_: exclude list, skip rules
 **Listing**:
 What `read` returns for a locator that names a collection rather than one
 file, such as a directory or a Knowledge Space root.
+
+**Date listing**:
+A `read` result listing Chats with eligible messages in a date window.
+
+**Date window**:
+A half-open interval of local dates selected with `D` on a Chat locator.
 
 **Outline**:
 The `:outline` representation of a Markdown file: its headings, frontmatter

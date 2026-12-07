@@ -583,6 +583,29 @@ describe("splitSelectorSuffix", () => {
   });
 
   it.each([
+    ["chat://:D2026-09", "chat://", "D2026-09"],
+    ["chat://:D2026-09,21-40", "chat://", "D2026-09,21-40"],
+    ["chat://12345678-1234-1234-1234-123456789abc:D2026-09-01..2026-10-01", "chat://12345678-1234-1234-1234-123456789abc", "D2026-09-01..2026-10-01"],
+    ["chat://12345678-1234-1234-1234-123456789abc:D2026-09,M120-200", "chat://12345678-1234-1234-1234-123456789abc", "D2026-09,M120-200"],
+  ])("splits Chat date selector %s", (input, path, selector) => {
+    expect(splitSelectorSuffix(input)).toStrictEqual({ path, selector });
+  });
+
+  it("recognizes D as a reserved selector on a text file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "native-date-unit-"));
+
+    try {
+      const path = join(directory, "notes.md");
+      await writeFile(path, "ordinary text");
+      await expect(
+        readFile({ path: `${path}:D2026-13` }),
+      ).resolves.toMatchObject({ status: "error", type: "invalid_selector" });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
     ["/root/a.md:41-53", "/root/a.md", "41-53"],
     ["/root/a.md:raw", "/root/a.md", "raw"],
     ["/root/a.md:raw:1-2000", "/root/a.md", "raw:1-2000"],

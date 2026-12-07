@@ -9,6 +9,7 @@ import {
 import { ChatReadRepository } from './chat-read-repository';
 import { readChatResource } from '../tools/chat-read';
 import { type ToolContext } from '../tools/types';
+import { parseChatDateWindow } from './date-window';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 
@@ -344,5 +345,106 @@ describe('Chat reader owner isolation', () => {
     expect(JSON.stringify(result)).toContain('Title: (untitled)');
     expect(JSON.stringify(result)).toContain('Opening: A🙂 β');
     expect(JSON.stringify(result)).toContain('Latest: reply');
+  });
+  it('lists in-window activity, including archived Chats, without crossing owners', async () => {
+    const window = parseChatDateWindow('D2026-08-10')!;
+    const owned = await seed(owner, 'Date-window owner');
+    const archived = await seed(owner, 'Archived date-window');
+    const foreignChat = await seed(foreign, 'Foreign date-window');
+    const firstAt = new Date(window.after!.getTime() + 60 * 60 * 1000);
+    const lastAt = new Date(window.after!.getTime() + 3 * 60 * 60 * 1000);
+    const outsideAt = new Date(window.before!.getTime() + 60 * 60 * 1000);
+
+    await tenantDb.runAs(owner, async (tx) => {
+      await tx.execute(sql`UPDATE messages SET created_at = ${firstAt}
+        WHERE chat_id = ${owned}::uuid AND seq = 1`);
+      await tx.execute(sql`UPDATE messages SET created_at = ${outsideAt}
+        WHERE chat_id = ${owned}::uuid AND seq = 2`);
+      await tx.execute(sql`UPDATE messages SET role = 'user', sender_user_id = ${owner}
+        WHERE chat_id = ${owned}::uuid AND seq = 2`);
+      await tx.execute(sql`UPDATE messages SET created_at = ${lastAt}
+        WHERE chat_id = ${owned}::uuid AND seq = 3`);
+      await tx.execute(sql`UPDATE chats SET archived_at = now() WHERE id = ${archived}::uuid`);
+      await tx.execute(sql`UPDATE messages SET created_at = ${firstAt}
+        WHERE chat_id = ${archived}::uuid AND seq IN (1, 3)`);
+    });
+    await tenantDb.runAs(foreign, (tx) =>
+      tx.execute(sql`UPDATE messages SET created_at = ${firstAt}
+        WHERE chat_id = ${foreignChat}::uuid AND seq IN (1, 3)`),
+    );
+
+    const listing = await readChatResource(
+      context(owner),
+      'read',
+      'chat://:D2026-08-10',
+    );
+
+    expect(listing).toMatchObject({ status: 'success', kind: 'directory' });
+    expect(JSON.stringify(listing)).toContain('Date-window owner');
+    expect(JSON.stringify(listing)).toContain('Archived date-window');
+    expect(JSON.stringify(listing)).not.toContain('Foreign date-window');
+    expect(JSON.stringify(listing)).toContain(`chat://${owned}/1`);
+    expect(JSON.stringify(listing)).toContain(`chat://${owned}/3`);
+    expect(JSON.stringify(listing)).toContain('Eligible messages in date window: 2');
+
+    const firstMessage = await readChatResource(
+      context(owner),
+      'read',
+      `chat://${owned}/1`,
+    );
+    expect(firstMessage).toMatchObject({ status: 'success' });
+
+
+    const dateRead = await readChatResource(
+      context(owner),
+      'read',
+      `chat://${owned}:D2026-08-10`,
+    );
+
+    expect(dateRead).toMatchObject({ status: 'success', kind: 'chat-index' });
+    expect(JSON.stringify(dateRead)).toContain(`chat://${owned}/1`);
+    expect(JSON.stringify(dateRead)).toContain(`chat://${owned}/3`);
+    expect(JSON.stringify(dateRead)).not.toContain(`chat://${owned}/2`);
+  });
+
+  it('continues a date listing by row with the date window retained', async () => {
+    const window = parseChatDateWindow('D2026-09-12')!;
+
+    const chats = await Promise.all(
+      Array.from({ length: 21 }, (_, index) =>
+        seed(owner, `Date page ${String(index + 1).padStart(2, '0')}`),
+      ),
+    );
+
+    const activityAt = new Date(window.after!.getTime() + 60 * 60 * 1000);
+
+    await tenantDb.runAs(owner, async (tx) => {
+      const updates = chats.map(
+        (id) =>
+          sql`UPDATE messages SET created_at = ${activityAt}
+            WHERE chat_id = ${id}::uuid AND seq = 1`,
+      );
+
+      for (const update of updates) await tx.execute(update);
+    });
+
+    const first = await readChatResource(
+      context(owner),
+      'read',
+      'chat://:D2026-09',
+    );
+
+    expect(first).toMatchObject({ status: 'success', truncated: true });
+    expect(JSON.stringify(first)).toContain('chat://:D2026-09,21-21');
+
+    const next = await readChatResource(
+      context(owner),
+      'read',
+      'chat://:D2026-09,21-21',
+    );
+
+    expect(next).toMatchObject({ status: 'success' });
+
+    expect(JSON.stringify(next)).toContain('Date page');
   });
 });

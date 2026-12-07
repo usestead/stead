@@ -8,6 +8,7 @@ import {
   ChatReadRepository,
   type ChatIndexRow,
 } from '../../chats/chat-read-repository';
+import { type ChatDateWindow } from '../../chats/date-window';
 import { formatChatLocator } from '../../chats/chat-locator';
 import { formatChatExcerpt } from '../../chats/chat-row';
 import { measureToolResultForModel } from '../model-text';
@@ -40,7 +41,7 @@ type IndexInput = {
   chatId: string;
   path: string;
   selector?: string;
-};
+  dateWindow?: ChatDateWindow;
 
 type IndexPage = {
   input: IndexInput;
@@ -57,7 +58,10 @@ export async function readChatIndex(input: IndexInput): Promise<ToolResult> {
   let request: MessageRequest;
 
   try {
-    request = parseMessageRequest(input.selector);
+    const requestSelector = input.dateWindow
+      ? input.selector?.split(',').slice(1).join(',') || undefined
+
+    request = parseMessageRequest(requestSelector);
   } catch {
     return error('invalid_selector', INVALID_SELECTOR);
   }
@@ -74,31 +78,27 @@ async function loadIndexPage(
   request: MessageRequest,
 ): Promise<IndexPage | undefined> {
   const { repository, chatId, owner } = input;
+
   const latest = await repository.maxCommittedSequence(chatId, owner);
-  const window = indexWindow(request, latest);
-  const rows = await repository.listEligibleIndex(chatId, owner, window);
+  const rows = await loadIndexRows(input, request, latest);
   const runStatus = await repository.currentRunStatus(chatId, owner);
 
   if (rows.length === 0 && !(await repository.ownsChat(chatId, owner)))
     return undefined;
-  const keepsNewest = request.kind === 'default';
-  const hasMore = rows.length > INDEX_PAGE;
+
+  const keepsNewest = !input.dateWindow && request.kind === 'default';
 
   const visibleRows = keepsNewest
     ? rows.slice(-INDEX_PAGE)
-    : rows.slice(0, INDEX_PAGE);
 
-  const first = visibleRows[0];
 
-  const previousRows =
-    keepsNewest && hasMore && first
-      ? await repository.previousEligibleSequences(
-          chatId,
-          owner,
-          first.seq,
-          INDEX_PAGE,
-        )
-      : [];
+  const previousRows = await getPreviousRows({
+    repository,
+    owner,
+    chatId,
+    first,
+    keepsNewest: keepsNewest && hasMore,
+  });
 
   return {
     input,
@@ -110,6 +110,51 @@ async function loadIndexPage(
     previousRows,
     entries: renderIndexRows(chatId, visibleRows),
   };
+
+async function loadIndexRows(
+  input: IndexInput,
+  request: MessageRequest,
+  latest: number,
+): Promise<Array<ChatIndexRow>> {
+  const { repository, chatId, owner, dateWindow } = input;
+
+  if (dateWindow)
+    return repository.listEligibleIndexInDateWindow(chatId, owner, {
+      ...dateIndexWindow(request, latest),
+      ...dateWindow,
+      limit: INDEX_PAGE + 1,
+    });
+
+  return repository.listEligibleIndex(
+    chatId,
+    owner,
+    indexWindow(request, latest),
+  );
+}
+
+type PreviousRowsInput = {
+  repository: ChatReadRepository;
+  owner: string;
+  chatId: string;
+  first: ChatIndexRow | undefined;
+  keepsNewest: boolean;
+};
+
+async function getPreviousRows({
+  repository,
+  owner,
+  chatId,
+  first,
+  keepsNewest,
+}: PreviousRowsInput): Promise<Array<{ seq: number }>> {
+  if (!keepsNewest || !first) return [];
+
+  return repository.previousEligibleSequences(
+    chatId,
+    owner,
+    first.seq,
+    INDEX_PAGE,
+  );
 }
 
 function indexWindow(request: MessageRequest, latest: number) {
@@ -129,8 +174,22 @@ function indexWindow(request: MessageRequest, latest: number) {
   return { beforeSeq: latest + 1, limit: INDEX_PAGE + 1 };
 }
 
+function dateIndexWindow(request: MessageRequest, latest: number) {
+  if (request.kind === 'range')
+    return { start: request.start, end: request.end };
+
+  if (request.kind === 'forward')
+    return { start: request.start, end: latest };
+
+  if (request.kind === 'tail')
+    return { start: Math.max(1, latest - request.count + 1), end: latest };
+
+  return {};
+}
+
 function fitIndexPage(page: IndexPage): ToolResult {
-  const explicit = page.request.kind !== 'default';
+  const explicit =
+
   let start = 0;
   let end = page.visibleRows.length;
 
@@ -173,7 +232,9 @@ function createIndexResult(
     shownSeqRange:
       first && last ? { startSeq: first.seq, endSeq: last.seq } : null,
     runStatus: page.runStatus,
-    chatId: input.chatId,
+    dateSelector: input.dateWindow
+      ? page.input.selector?.split(',')[0]
+      : undefined,
     notice: CONVERSATION_HISTORY_NOTICE,
     truncated: page.hasMore || visibleRows.length < page.visibleRows.length,
     earlierLocator,
@@ -205,8 +266,8 @@ function getEarlierLocator(
   page: IndexPage,
   first: ChatIndexRow | undefined,
 ): string | undefined {
-  if (!first || page.request.kind !== 'default') return undefined;
-
+  if (!first || page.input.dateWindow || page.request.kind !== 'default')
+    return undefined;
   const priorRows = [
     ...page.previousRows.toReversed(),
     ...page.visibleRows.filter((row) => row.seq < first.seq),
@@ -232,6 +293,14 @@ function getContinuationLocator(
   )
     return undefined;
   const end = page.request.kind === 'range' ? page.request.end : page.latest;
+
+  if (page.input.dateWindow) {
+    const dateMember = page.input.selector?.split(',')[0];
+
+    return dateMember
+      ? `${formatChatLocator(page.input.chatId)}:${dateMember},M${last.seq + 1}-${end}`
+      : undefined;
+  }
 
   return `${formatChatLocator(page.input.chatId)}:M${last.seq + 1}-${end}`;
 }

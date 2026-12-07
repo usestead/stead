@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { NativeFileError } from '@workspace/native-file-tools';
+import { parseChatDateWindow } from './date-window';
+
+describe('parseChatDateWindow', () => {
+  it('converts whole dates in the requested timezone to a half-open instant range', () => {
+    expect(parseChatDateWindow('D2026-09', 'UTC')).toEqual({
+      after: new Date('2026-09-01T00:00:00.000Z'),
+      before: new Date('2026-10-01T00:00:00.000Z'),
+    });
+    expect(parseChatDateWindow('D2026-09-01..2026-09-02', 'UTC')).toEqual({
+      after: new Date('2026-09-01T00:00:00.000Z'),
+      before: new Date('2026-09-03T00:00:00.000Z'),
+    });
+  });
+
+  it('accepts a calendar-year selector', () => {
+    expect(parseChatDateWindow('D2026', 'UTC')).toEqual({
+      after: new Date('2026-01-01T00:00:00.000Z'),
+      before: new Date('2027-01-01T00:00:00.000Z'),
+    });
+  });
+  it('resolves each local midnight with the applicable daylight-saving offset', () => {
+    expect(parseChatDateWindow('D2026-03-08..2026-03-09', 'America/New_York')).toEqual({
+      after: new Date('2026-03-08T05:00:00.000Z'),
+      before: new Date('2026-03-10T04:00:00.000Z'),
+    });
+  });
+
+  it('leaves open bounds absent and reads a trailing row or message member separately', () => {
+    expect(parseChatDateWindow('D2026-09-01..,21-40', 'UTC')).toEqual({
+      after: new Date('2026-09-01T00:00:00.000Z'),
+      before: undefined,
+    });
+    expect(parseChatDateWindow('D..2026-09-01,M120-200', 'UTC')).toEqual({
+      after: undefined,
+      before: new Date('2026-09-02T00:00:00.000Z'),
+    });
+    expect(parseChatDateWindow('21-40', 'UTC')).toBeNull();
+  });
+
+  it.each([
+    'D2026-13',
+    'D2026-02-30',
+    'D2026-10-01..2026-09-01',
+    'D2026-09..2026-08',
+    'D2026-09-01...2026-09-02',
+  ])('refuses invalid date selector %s with accepted forms', (selector) => {
+    try {
+      parseChatDateWindow(selector, 'UTC');
+      throw new Error('Expected invalid date window');
+    } catch (error) {
+      expect(error).toBeInstanceOf(NativeFileError);
+
+      if (!(error instanceof Error)) throw error;
+
+      expect(error.message).toContain('D<date>..<date>');
+    }
+  });
+});

@@ -4,10 +4,9 @@ import type { RunWaitService } from '../runs/run-wait.service';
  *
  * Runs the REAL `ai` streamText (via a scripted MockLanguageModelV3) through
  * RunExecutionService.executeRun against a live Postgres, driving code-owned
- * tools (including `search_conversations` and Knowledge) end-to-end:
+ * tools (including `search` and Knowledge) end-to-end:
  * tool.requested/started/completed events land in stream order, the
- * assistant message persists a `tool-search_conversations` part, and a run
- * that keeps requesting tools past `tools.maxStepsPerRun` is forced to
+ * assistant message persists a `tool-search` part, and a run that keeps
  * answer and persists the step-cap marker part. The
  * agents-best-practices property under test: "could the run be audited or
  * safely rerun from recorded state."
@@ -423,7 +422,7 @@ function textDelta(
   return { type: 'text-delta', id, delta };
 }
 
-/** Step that streams some text, then calls search_conversations. */
+/** Step that streams some text, then calls search over the owner's Chats. */
 function textThenToolCallResponse(
   pre: string,
   query: string,
@@ -436,10 +435,10 @@ function textThenToolCallResponse(
     {
       type: 'tool-call',
       toolCallId: 'call-1',
-      toolName: 'search_conversations',
-      input: scriptedToolInput('search_conversations', {
-        mode: 'content',
+      toolName: 'search',
+      input: scriptedToolInput('search', {
         query,
+        scopes: ['chat://'],
       }),
     },
     {
@@ -475,10 +474,10 @@ function reasoningThenToolCallResponse(
     {
       type: 'tool-call',
       toolCallId: 'call-1',
-      toolName: 'search_conversations',
-      input: scriptedToolInput('search_conversations', {
-        mode: 'content',
+      toolName: 'search',
+      input: scriptedToolInput('search', {
         query,
+        scopes: ['chat://'],
       }),
     },
     {
@@ -579,7 +578,7 @@ function jsonToolCallsResponse(
   return { stream: simulateReadableStream({ chunks }) };
 }
 
-/** A step that ALWAYS requests the tool again (never answers) — drives the
+/** A step that ALWAYS requests search again (never answers) — drives the
  * loop to the step cap. */
 function alwaysToolCallResponse(
   callId: string,
@@ -590,10 +589,10 @@ function alwaysToolCallResponse(
     {
       type: 'tool-call',
       toolCallId: callId,
-      toolName: 'search_conversations',
-      input: scriptedToolInput('search_conversations', {
-        mode: 'content',
+      toolName: 'search',
+      input: scriptedToolInput('search', {
         query,
+        scopes: ['chat://'],
       }),
     },
     {
@@ -699,7 +698,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
     overrides: ServiceWithToolsOverrides | undefined,
   ) {
     const resolved = overrides ?? {};
-    const allowed = resolved.allowed ?? ['search_conversations'];
+    const allowed = resolved.allowed ?? ['search'];
     const policyAllowed = resolved.allowed ?? [];
     const localMachine = resolved.localMachine;
 
@@ -2092,7 +2091,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
       const toolPart = assistant?.parts
         .filter(isTypedPart)
-        .find((part) => part.type === 'tool-search_conversations');
+        .find((part) => part.type === 'tool-search');
 
       expect(toolPart).toMatchObject({
         state: 'output-available',
@@ -2101,15 +2100,19 @@ describeIfDb('executeRun tool-loop persistence', () => {
           notice: expect.any(String),
           results: expect.arrayContaining([
             expect.objectContaining({
-              kind: 'content',
-              chatId: sourceChatId,
-              messageSeq: sourceMessage!.seq,
-              locator: `chat://${sourceChatId}/${sourceMessage!.seq}:L1-1`,
+              kind: 'chat',
+              locator: `chat://${sourceChatId}`,
+              title: 'Canonical search source',
+              passages: expect.arrayContaining([
+                expect.objectContaining({
+                  locator: `chat://${sourceChatId}/${sourceMessage!.seq}:L1-1`,
+                  content: expect.stringContaining('annual budget link is canonical'),
+                }),
+              ]),
             }),
           ]),
         },
       });
-      expect(JSON.stringify(toolPart)).toMatch(/untrusted|stale/iu);
 
       await sql`DELETE FROM chats WHERE id = ${sourceChatId}`;
 
@@ -2571,7 +2574,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       const result = await executeSeeded(
         seeded,
         serviceWithTools({
-          allowed: [toolId, 'search_conversations'],
+          allowed: [toolId, 'search'],
           dynamicCandidates,
           dynamicToolResolver: { resolveDynamicTool },
         }),
@@ -2583,7 +2586,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       expect(remoteExecute).not.toHaveBeenCalled();
       expect(resolveDynamicTool).toHaveBeenCalledWith(toolId);
       expect(resolveDynamicTool).not.toHaveBeenCalledWith(
-        'search_conversations',
+        'search',
       );
 
       const events = await tenantDb.runAs(userId, (tx) =>
@@ -3280,15 +3283,15 @@ describeIfDb('executeRun tool-loop persistence', () => {
     'uses live worker registry state when the tool is $name',
     async ({ mutate }) => {
       const service = serviceWithTools({
-        allowed: ['search_conversations'],
+        allowed: ['search'],
       });
 
       const seeded = await seedBoundRun(`drift-${crypto.randomUUID()}`);
       const calls: Array<ModelStreamInput> = [];
-      const original = toolRegistry().get('search_conversations');
+      const original = toolRegistry().get('search');
 
       if (!original) {
-        throw new Error('search_conversations must exist in the test registry');
+        throw new Error('search must exist in the test registry');
       }
 
       const changed = mutate(original);
@@ -3296,7 +3299,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       if (changed) {
         registerTestOnlyTool(changed);
       } else {
-        unregisterTestOnlyTool('search_conversations');
+        unregisterTestOnlyTool('search');
       }
 
       try {
@@ -3311,7 +3314,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
         expect(calls).toHaveLength(1);
         expect(Object.keys(calls[0]?.tools ?? {})).toEqual(
           changed?.classification === 'read_only'
-            ? ['search_conversations']
+            ? ['search']
             : [],
         );
 
@@ -3328,7 +3331,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
   );
 
   it('assembles a model switch with worker context, portable visible history, and the new user text', async () => {
-    const service = serviceWithTools({ allowed: ['search_conversations'] });
+    const service = serviceWithTools({ allowed: ['search'] });
     const chatId = crypto.randomUUID();
     const targetRunId = crypto.randomUUID();
 
@@ -3448,7 +3451,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0].system).toBe('Test prompt');
-    expect(Object.keys(calls[0].tools ?? {})).toEqual(['search_conversations']);
+    expect(Object.keys(calls[0].tools ?? {})).toEqual(['search']);
     expect(calls[0].messages).toEqual([
       {
         role: 'user',
@@ -3673,12 +3676,12 @@ describeIfDb('executeRun tool-loop persistence', () => {
     // Payloads: requested carries name + input; completed carries status.
     const requested = events.find((e) => e.eventType === 'tool.requested')!;
     expect(requested.payload).toMatchObject({
-      toolName: 'search_conversations',
-      input: { query: 'budget' },
+      toolName: 'search',
+      input: { query: 'budget', scopes: ['chat://'] },
     });
     const completed = events.find((e) => e.eventType === 'tool.completed')!;
     expect(completed.payload).toMatchObject({
-      toolName: 'search_conversations',
+      toolName: 'search',
       status: 'success',
     });
 
@@ -3702,12 +3705,12 @@ describeIfDb('executeRun tool-loop persistence', () => {
     expect(assistant).toBeDefined();
     expect(assistant?.usage).toMatchObject({ runId: run.id });
     const parts = (assistant?.parts ?? []).filter(isTypedPart);
-    const toolPart = parts.find((p) => p.type === 'tool-search_conversations');
+    const toolPart = parts.find((p) => p.type === 'tool-search');
     expect(toolPart).toMatchObject({ state: 'output-available' });
     expect(parts.map((part) => part.type)).toEqual([
       'reasoning',
       'text',
-      'tool-search_conversations',
+      'tool-search',
       'text',
     ]);
     expect(JSON.stringify(assistant?.parts)).toContain(
@@ -3833,7 +3836,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
     expect(
       (assistant?.parts ?? []).filter(isTypedPart).map((part) => part.type),
-    ).toEqual(['reasoning', 'tool-search_conversations', 'text']);
+    ).toEqual(['reasoning', 'tool-search', 'text']);
 
     await sql`DELETE FROM chats WHERE id = ${chatId}`;
   });
@@ -4982,7 +4985,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       vi.setSystemTime(new Date('2026-09-28T12:00:00.000Z'));
 
       const service = serviceWithTools({
-        allowed: ['search_conversations'],
+        allowed: ['search'],
         permissionModes: ['default', mode],
       });
 

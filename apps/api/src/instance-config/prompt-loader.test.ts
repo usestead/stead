@@ -859,6 +859,23 @@ describe('retired chats prompt namespace', () => {
       'tools.promptFiles: "knowledge_search" is retired; use search with a kb:// scope',
     );
   });
+  it('rejects a retired search_conversations prompt override with its replacement', () => {
+    const promptPath = path.join(
+      path.dirname(configPath),
+      'retired-search-conversations.md',
+    );
+
+    writeFileSync(promptPath, 'Search old Chats.');
+
+    expect(() =>
+      createToolPromptRenderer({
+        configPath,
+        instancePromptFiles: { search_conversations: promptPath },
+      }),
+    ).toThrow(
+      'tools.promptFiles: "search_conversations" is retired; use search with a chat:// scope, or read chat://:D… for a date listing',
+    );
+  });
 
   it('rejects a tool prompt override with its tool identity', () => {
     const promptPath = path.join(path.dirname(configPath), 'retired-tool.md');
@@ -1787,14 +1804,14 @@ describe('Stead-owned tool description templates', () => {
       template,
       model: { id: 'model' },
       anchor: TEST_ANCHOR,
-      admittedToolIds: ['search_conversations'],
+      admittedToolIds: ['search'],
     });
 
     const withRead = renderSystemPromptTemplate({
       template,
       model: { id: 'model' },
       anchor: TEST_ANCHOR,
-      admittedToolIds: ['read', 'search_conversations'],
+      admittedToolIds: ['read', 'search'],
     });
 
     expect(withoutRead.text).toBe('');

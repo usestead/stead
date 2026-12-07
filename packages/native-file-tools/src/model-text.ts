@@ -167,6 +167,9 @@ function counted(count: number, singular: "line" | "entry"): string {
  *  coordinates, not line numbers or an inferred total. */
 function chatIndexHeader(result: UnknownRecord): string {
   const path = isNonEmptyString(result.path) ? oneLine(result.path) : "";
+  const dateSelector = isNonEmptyString(result.dateSelector)
+    ? oneLine(result.dateSelector)
+    : undefined;
   const range = result.shownSeqRange;
 
   if (
@@ -178,9 +181,11 @@ function chatIndexHeader(result: UnknownRecord): string {
     Number.isSafeInteger(range.endSeq) &&
     range.endSeq >= range.startSeq
   )
-    return `${path}:M${range.startSeq}-${range.endSeq}`;
+    return dateSelector
+      ? `${path}:${dateSelector},M${range.startSeq}-${range.endSeq}`
+      : `${path}:M${range.startSeq}-${range.endSeq}`;
 
-  return `${path}: empty`;
+  return dateSelector ? `${path}:${dateSelector}` : `${path}: empty`;
 }
 
 /** Chat-index navigation is locator-based; never reinterpret sequence values
@@ -343,6 +348,18 @@ function continuationLine(result: UnknownRecord): string | undefined {
     label = `${left} more ${noun(left, "line")}. `;
   }
 
+  if (
+    result.kind === "directory" &&
+    isNonEmptyString(result.continuationLocator)
+  ) {
+    const { entryCount } = result;
+    const label =
+      isNumber(entryCount) && entryCount > nextOffset
+        ? `${entryCount - nextOffset} more ${noun(entryCount - nextOffset, "entry")}. `
+        : "";
+
+    return `[${label}Use ${oneLine(result.continuationLocator)} to continue]`;
+  }
   const path = isNonEmptyString(result.path) ? oneLine(result.path) : "";
 
   // Every colon a web locator's query or fragment opened is URL text, so a

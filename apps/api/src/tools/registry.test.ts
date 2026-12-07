@@ -1,4 +1,3 @@
-import { searchConversationsTool } from './search-conversations';
 import { webSearchTool } from './web-search/tool';
 import { searchTool } from './search-tool';
 import {
@@ -14,14 +13,13 @@ import { bindOwnerRunner } from '../db/tenant-db.service';
 
 describe('tool registry', () => {
   it('registers all code-owned read-only tools', () => {
-    expect(toolRegistry().get('search_conversations')).toBe(
-      searchConversationsTool,
-    );
-    expect(toolRegistry().get('web_search')).toBe(webSearchTool);
     expect(toolRegistry().get('search')).toBe(searchTool);
+    expect(toolRegistry().get('web_search')).toBe(webSearchTool);
     expect(searchTool.classification).toBe('read_only');
   });
-  it('does not register or advertise the retired conversation_read id', () => {
+  it('does not register or advertise retired tool ids', () => {
+    expect(toolRegistry().has('search_conversations')).toBe(false);
+    expect(resolveAdvertisedTools(new Set(['search_conversations']))).toEqual([]);
     expect(toolRegistry().has('conversation_read')).toBe(false);
     expect(resolveAdvertisedTools(new Set(['conversation_read']))).toEqual([]);
     expect(resolveAdvertisedTools(['conversation_*'])).toEqual([]);
@@ -29,7 +27,7 @@ describe('tool registry', () => {
 
   it('does not advertise an MCP tool hidden by an exclusion rule', () => {
     const tool = (id: string): Tool => ({
-      ...searchConversationsTool,
+      ...searchTool,
       id,
       classification: 'unverified',
     });
@@ -54,7 +52,7 @@ describe('registry startup validation (fail loud, not at call time)', () => {
   // caught here, not silently drifted from.
   it('rejects an unclassified tool at startup', () => {
     const unclassified = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'no_classification',
       classification: undefined,
     };
@@ -66,7 +64,7 @@ describe('registry startup validation (fail loud, not at call time)', () => {
     'rejects invalid classification %j at startup',
     (classification) => {
       const invalid = {
-        ...searchConversationsTool,
+        ...searchTool,
         id: 'invalid_classification',
         classification,
       };
@@ -76,7 +74,7 @@ describe('registry startup validation (fail loud, not at call time)', () => {
   );
   it('accepts the unverified classification for a classified tool', () => {
     const mcpAdapter = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'remote_adapter',
       classification: 'unverified' as const,
     };
@@ -85,20 +83,20 @@ describe('registry startup validation (fail loud, not at call time)', () => {
   });
 
   it('rejects a duplicate tool id at startup, naming it', () => {
-    const dup = { ...searchConversationsTool };
-    expect(() => buildRegistry([searchConversationsTool, dup])).toThrow(
-      /duplicate id "search_conversations"/,
+    const dup = { ...searchTool };
+    expect(() => buildRegistry([searchTool, dup])).toThrow(
+      /duplicate id "search"/,
     );
   });
 
   it('rejects an id outside the shared provider-safe grammar', () => {
-    const invalid = { ...searchConversationsTool, id: 'search.docs' };
+    const invalid = { ...searchTool, id: 'search.docs' };
     expect(() => buildRegistry([invalid])).toThrow(/invalid id/);
   });
 
   it('rejects code-owned ids in the reserved MCP namespace', () => {
     const reserved = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'mcp__web__search',
     };
 
@@ -112,13 +110,13 @@ describe('resolveAdvertisedTools (fail-closed source and allowlist gate)', () =>
   });
 
   it('advertises an allowlisted read_only tool', () => {
-    const available = resolveAdvertisedTools(new Set(['search_conversations']));
-    expect(available.map((t) => t.id)).toEqual(['search_conversations']);
+    const available = resolveAdvertisedTools(new Set(['search']));
+    expect(available.map((t) => t.id)).toEqual(['search']);
   });
 
   it('does not advertise a non-read_only tool even if allowlisted', () => {
     const writeTool: Tool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'write_something',
       classification: 'write_low_risk',
     };
@@ -129,7 +127,7 @@ describe('resolveAdvertisedTools (fail-closed source and allowlist gate)', () =>
   });
   it('does not advertise an unverified non-MCP id without a host capability', () => {
     const unverifiedTool: Tool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'remote_adapter',
       classification: 'unverified',
     };
@@ -140,19 +138,19 @@ describe('resolveAdvertisedTools (fail-closed source and allowlist gate)', () =>
   });
   it('uses the MCP namespace before accepting unverified tools', () => {
     const mcpTool: Tool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'mcp__web__search',
       classification: 'unverified',
     };
 
     const otherTool: Tool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'remote_adapter',
       classification: 'unverified',
     };
 
     const wrongMcpTool: Tool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'mcp__web__wrong',
       classification: 'read_only',
     };
@@ -171,13 +169,13 @@ describe('resolveAdvertisedTools (fail-closed source and allowlist gate)', () =>
 
   it('matches a namespace wildcard by exact, case-sensitive id prefix without crossing server boundaries', () => {
     const webTool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'mcp__web__search',
       classification: 'unverified' as const,
     };
 
     const webExtraTool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'mcp__webExtra__search',
       classification: 'unverified' as const,
     };
@@ -191,7 +189,7 @@ describe('resolveAdvertisedTools (fail-closed source and allowlist gate)', () =>
   });
   it('retains a candidate once when exact and namespace permissions overlap', () => {
     const tool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'mcp__web__search',
       classification: 'unverified' as const,
     };
@@ -213,9 +211,8 @@ describe('resolveAdvertisedTools (fail-closed source and allowlist gate)', () =>
     ).toBe(false);
     expect(
       matchesAllowedToolId(
-        'search_conversations',
-        ['search_conversations'],
-        false,
+        'search',
+        ['search'],
       ),
     ).toBe(true);
   });
@@ -293,7 +290,7 @@ describe('interrupt fate (run-steering D7)', () => {
 
   it('every MCP binding is cancelled', () => {
     const binding: Tool = {
-      ...searchConversationsTool,
+      ...searchTool,
       id: 'mcp__docs__search',
       classification: 'unverified',
     };

@@ -18,6 +18,7 @@ export {
   type SearchAdapterCall,
   type SearchAdapterMode,
 } from './search/core/search-adapter';
+export { type SearchAdapterCall, type SearchProducerResult } from './search/core/search-adapter';
 
 export { WALKED_SEARCH_ADAPTERS } from './search/core/grep-scopes';
 

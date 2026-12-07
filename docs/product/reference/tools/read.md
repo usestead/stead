@@ -99,6 +99,13 @@ eligible message. Collection, index, and message paging use native selectors.
 See [Chat locators](../locators/chat.md) for defaults, continuation, and
 eligibility.
 
+The collection and index accept a `D` date window with row or message
+selectors. `chat://:D2026-09` lists Chats with eligible activity in September
+2026; `chat://<chat-id>:D2026-09-01..2026-10-01` reads that Chat's eligible
+messages across the named local dates. Windows use the installation's timezone
+and include both named dates. Date listings accept row members; indexes accept
+`M` message members; message locators refuse `D`.
+
 Chat collection rows share the Chat-row format used by other readers. Each row
 shows its canonical locator, title, activity time, message count, Workspace
 root or unbound state, and optional opening and latest excerpts. Each excerpt

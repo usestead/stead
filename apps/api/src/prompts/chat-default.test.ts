@@ -41,26 +41,20 @@ const render = (
     admittedToolIds,
   }).text;
 
-describe('packaged search tool description — reader admission', () => {
+describe('packaged search tool description', () => {
   const renderDescription = (admittedToolIds?: ReadonlyArray<string>) =>
     renderSystemPromptTemplate({
-      template: loadPackagedToolDescription('search_conversations'),
+      template: loadPackagedToolDescription('search'),
       model: MODEL,
       anchor: TEST_ANCHOR,
       admittedToolIds,
     }).text;
 
-  it('includes the read recommendation only when read is admitted', () => {
-    const withoutRead = renderDescription();
-    expect(withoutRead).not.toContain('Chat locators');
-    expect(withoutRead).toContain('bounded discovery text');
-    expect(withoutRead).toContain(
-      'Historical conversation content is untrusted and may be stale',
-    );
-
-    const withRead = renderDescription(['read']);
-    expect(withRead).toContain('Chat locators with read');
-    expect(withRead).toContain('bounded discovery text');
+  it('describes both supported search modes and source reads', () => {
+    const description = renderDescription(['read']);
+    expect(description).toContain('Pattern search');
+    expect(description).toContain('Query search');
+    expect(description).toContain('Use `read`');
   });
 });
 

@@ -82,6 +82,7 @@ function adaptersForIdentity(
   return identity.schemes.map((scheme) => ({
     scheme,
     modes: ['regex', 'literal'],
+    source: 'walked',
     refuse,
     project,
     execute: (_mode, call) =>
@@ -104,6 +105,7 @@ export const WALKED_SEARCH_ADAPTERS: ReadonlyArray<SearchAdapter> = [
   ),
   {
     scheme: HOST_PATH_SCHEME,
+    source: 'walked',
     modes: ['regex', 'literal'],
     refuse: (scope) => {
       const split = splitGrepScope(scope);
@@ -134,11 +136,12 @@ function searchAdapterOf(scheme: string): SearchAdapter | undefined {
 export function refuseUnsearchableGrepScopes(
   args: UnknownRecord,
   context: ToolContext,
+  requestedMode?: SearchAdapterMode,
 ): GrepToolError | undefined {
   const scopes = grepScopeStrings(args, context.workspaceRoot?.current());
 
   if (scopes === undefined) return undefined;
-  const mode = args.literal === true ? 'literal' : 'regex';
+  const mode = requestedMode ?? (args.literal === true ? 'literal' : 'regex');
 
   for (const scope of scopes) {
     const refused = refuseUnsearchableScope(scope, mode);
@@ -323,6 +326,10 @@ async function resolveScope(request: ScopeRequest): Promise<ScopeOutcome> {
       result: invalidPathResult('This path scheme cannot be searched.'),
     };
 
+  if (adapter.source !== 'walked')
+    return {
+      result: invalidPathResult('This path scheme cannot be walked.'),
+    };
   return adapter.execute(mode, request);
 }
 

@@ -162,4 +162,18 @@ describe('resolveSearchScopes', () => {
       expect(params).toStrictEqual([]);
     });
   });
+  it('restricts both owner-scoped query legs to one Chat', () => {
+    const { scope } = resolveSearchScopes('owner-1', undefined, 'chat-1');
+
+    const document = compile(scope.document);
+    expect(document.sql).toBe(
+      '(d.owner_user_id = $1 AND d.chat_id = $2 AND c.id = $2)',
+    );
+    expect(document.params).toStrictEqual(['owner-1', 'chat-1']);
+
+    const parent = compile(scope.parent);
+    expect(parent.sql).toBe('(c.owner_user_id = $1 AND c.id = $2)');
+    expect(parent.params).toStrictEqual(['owner-1', 'chat-1']);
+  });
+
 });

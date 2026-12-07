@@ -15,11 +15,19 @@ export type SearchByOwnerOptions = {
   limit: number;
   vector?: { queryVector: ReadonlyArray<number>; modelKey: string };
   timeRange?: TimeRange;
+  chatId?: string;
 };
 
-/** The document-span overlap clauses shared by the required-range filter and
- *  the preferred-range bonus predicate — kept as one builder so the two never
- *  drift apart. */
+/** Restrict both the projection and parent row to one Chat. */
+function withChatId(scope: SQL, chatId: string): SQL {
+  return sql`(${scope} AND d.chat_id = ${chatId} AND c.id = ${chatId})`;
+}
+
+/**
+ * The document-span overlap clauses shared by the required-range filter and
+ * the preferred-range bonus predicate — kept as one builder so the two never
+ * drift apart.
+ */
 function documentSpanOverlapClauses(range: TimeRange): Array<SQL> {
   const clauses: Array<SQL> = [];
 
@@ -74,9 +82,14 @@ function rangeOverlapPredicate(range: TimeRange): SQL {
 export function resolveSearchScopes(
   ownerUserId: string,
   timeRange?: TimeRange,
+  chatId?: string,
 ) {
-  const ownerDoc = sql`d.owner_user_id = ${ownerUserId}`;
-  const ownerParent = sql`c.owner_user_id = ${ownerUserId}`;
+  const baseOwnerDoc = sql`d.owner_user_id = ${ownerUserId}`;
+  const baseOwnerParent = sql`c.owner_user_id = ${ownerUserId}`;
+  const ownerDoc = chatId ? withChatId(baseOwnerDoc, chatId) : baseOwnerDoc;
+  const ownerParent = chatId
+    ? sql`(${baseOwnerParent} AND c.id = ${chatId})`
+    : baseOwnerParent;
   const isRequired = timeRange?.constraint === 'required';
 
   return {
@@ -94,3 +107,4 @@ export function resolveSearchScopes(
         : undefined,
   };
 }
+
