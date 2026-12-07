@@ -99,6 +99,23 @@ function isGrepPassages(value: unknown): value is ReadonlyArray<GrepPassage> {
   );
 }
 
+function isGrepPassages(value: unknown): value is ReadonlyArray<GrepPassage> {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (passage) =>
+        isRecord(passage) &&
+        isString(passage.locator) &&
+        isString(passage.content) &&
+        Array.isArray(passage.matches) &&
+        passage.matches.every(isNumber) &&
+        (passage.cut === undefined || passage.cut === true) &&
+        (passage.truncated === undefined || passage.truncated === true) &&
+        (passage.incomplete === undefined || passage.incomplete === true),
+    )
+  );
+}
+
 /**
  * A scope that failed while the engine walked it. The walk itself has no
  * result vocabulary, so the port carries the closed result the call returns.

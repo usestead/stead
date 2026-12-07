@@ -207,7 +207,11 @@ export async function resolveScopes(
   admission: GrepReadAdmission,
   options: ResolveOptions,
 ): Promise<ResolvedScopes | { readonly result: GrepToolError }> {
-  const { deadlineAt = Number.POSITIVE_INFINITY, args, budget } = options;
+  const {
+    deadlineAt = Number.POSITIVE_INFINITY,
+    args = defaultGrepArguments(),
+    budget = defaultGrepBudget(),
+  } = options;
 
   const scopes: Array<GrepScope> = [];
   const machines: Array<MachineGrepScope> = [];
