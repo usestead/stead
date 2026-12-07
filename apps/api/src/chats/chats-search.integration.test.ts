@@ -23,8 +23,15 @@ import { type Sql } from 'postgres';
 import { and, eq, sql } from 'drizzle-orm';
 
 import * as schema from '../db/schema';
-import { TenantDbService, type Db } from '../db/tenant-db.service';
+import {
+  TenantDbService,
+  bindOwnerRunner,
+  type Db,
+} from '../db/tenant-db.service';
 import { SearchIndexService } from '../search/search-index.service';
+import { type ToolContext } from '../tools/types';
+import type { SearchAdapterCall, SearchProducerResult } from '../tools/search/core/search-adapter';
+import { CHAT_SEARCH_ADAPTER } from './chat-search-adapter';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import { createCompactionCheckpointPart } from './context-item-producers';
 
@@ -43,7 +50,10 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
   let a: string;
   let b: string;
   let controlProjectionChat: string;
-  // chat ids captured so we can reindex after seeding (post-commit).
+  let titleOnlyChat: string;
+  let literalOldChat: string;
+  let dateRangeChat: string;
+  let foreignLiteralChat: string;
   const owned: Array<{ id: string; owner: string }> = [];
 
   const search = (userId: string, q: string, limit = 20) =>
@@ -87,6 +97,74 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
     return id;
   }
 
+  function literalCall(
+    userId: string,
+    scope: string,
+    patterns: ReadonlyArray<string>,
+    admit: (locator: string) => boolean = () => true,
+  ): SearchAdapterCall {
+    const context: ToolContext = {
+      userId,
+      chatId: owned[0]?.id ?? '',
+      configuredCredentials: [],
+      ownerDb: bindOwnerRunner(tenantDb, userId),
+    };
+
+    return {
+      context,
+      scope,
+      index: 0,
+      args: { patterns, literal: true, ignoreCase: false },
+      budget: {
+        files: null,
+        entries: null,
+        bytes: null,
+        maxFileBytes: null,
+        deadlineMs: 10000,
+        limit: 20,
+        pageUnits: 20000,
+        fixedReserve: 0,
+      },
+      deadlineAt: Date.now() + 10000,
+      admission: {
+        admit,
+        allows: () => true,
+        refused: 0,
+        recordRefusals: () => {},
+      },
+    };
+  }
+
+  async function literalSearch(
+    userId: string,
+    scope: string,
+    patterns: ReadonlyArray<string>,
+    admit?: (locator: string) => boolean,
+  ): Promise<SearchProducerResult> {
+    return CHAT_SEARCH_ADAPTER.produce(
+      'literal',
+      literalCall(userId, scope, patterns, admit),
+    );
+  }
+
+  async function querySearch(
+    userId: string,
+    scope: string,
+    query: string,
+    queryEmbedder?: ToolContext['queryEmbedder'],
+  ): Promise<SearchProducerResult> {
+    const call = literalCall(userId, scope, []);
+
+    return CHAT_SEARCH_ADAPTER.produce('query', {
+      ...call,
+      context: {
+        ...call.context,
+        ...(queryEmbedder !== undefined && { queryEmbedder }),
+      },
+      args: { patterns: [], literal: false, ignoreCase: false, query },
+    });
+  }
+
   beforeAll(async () => {
     const postgres = await import('postgres');
     const connect = postgres.default ?? postgres;
@@ -110,21 +188,40 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
       { role: 'tool', text: 'TOOLINTERNALTOKEN abc123' },
     ]);
     // A: title-only (no matching content).
-    await seedChat(a, 'Groceries', [{ role: 'user', text: 'buy milk' }]);
+    titleOnlyChat = await seedChat(a, 'Groceries', [
+      { role: 'user', text: 'buy milk' },
+    ]);
     // A: untitled, content-only.
     await seedChat(a, null, [
       { role: 'user', text: 'untitled zorptangle question' },
     ]);
+
+    literalOldChat = await seedChat(a, 'Old Endesa tariff', [
+      { role: 'user', text: 'Endesa tariff 2.0TD' },
+    ]);
+    await tenantDb.runAs(a, (tx) =>
+      tx.execute(
+        sql`UPDATE messages SET created_at = '2025-03-15T12:00:00Z' WHERE chat_id = ${literalOldChat}`,
+      ),
+    );
+
+    dateRangeChat = await seedChat(a, 'September tariff', [
+      { role: 'user', text: 'septemberneedle tariff' },
+    ]);
+    await tenantDb.runAs(a, (tx) =>
+      tx.execute(
+        sql`UPDATE messages SET created_at = '2026-09-15T12:00:00Z' WHERE chat_id = ${dateRangeChat}`,
+      ),
+    );
+
     // A: Cyrillic title + content (case-insensitive non-ASCII).
     await seedChat(a, 'Проект Альфа', [
       { role: 'user', text: 'привет мир как дела' },
     ]);
 
-    // B (cross-tenant): would match A's queries.
-    await seedChat(b, 'TypeScript secrets', [
+    foreignLiteralChat = await seedChat(b, 'TypeScript secrets', [
       { role: 'user', text: 'zorptangle generics' },
     ]);
-
     // B: a PUBLIC chat with distinctive content — must never surface for A.
     const pub = await seedChat(b, 'Public thing', [
       { role: 'user', text: 'zzpublicsecretterm unique marker' },
@@ -232,6 +329,108 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
       await sqlClient`DELETE FROM users WHERE id IN (${a}, ${b})`;
       await sqlClient.end();
     }
+  });
+
+  it('finds old indexed Chat literals and emits a message locator', async () => {
+    const result = await literalSearch(a, 'chat://', ['2.0TD']);
+
+    expect(result.outcome).toBe('indexed');
+    expect(result.passages).toContainEqual(
+      expect.objectContaining({
+        locator: `chat://${literalOldChat}/1:L1-1`,
+        content: 'Endesa tariff 2.0TD',
+      }),
+    );
+  });
+
+  it('preselects by title and leaves title-only Chat items without excerpts', async () => {
+    const result = await literalSearch(a, 'chat://', ['Groceries']);
+
+    expect(result.passages).toContainEqual(
+      expect.objectContaining({
+        locator: `chat://${titleOnlyChat}`,
+        content: '',
+        item: expect.objectContaining({
+          locator: `chat://${titleOnlyChat}`,
+          title: 'Groceries',
+        }),
+      }),
+    );
+  });
+
+  it('returns indexed empty results, enforces one-Chat scopes, and hides refused Chats', async () => {
+    const empty = await literalSearch(a, 'chat://', ['not-present']);
+    const single = await literalSearch(
+      a,
+      `chat://${literalOldChat}`,
+      ['tariff'],
+    );
+    const refused = await literalSearch(
+      a,
+      `chat://${literalOldChat}`,
+      ['Endesa'],
+      () => false,
+    );
+
+    expect(empty).toMatchObject({ outcome: 'indexed', passages: [] });
+    expect(single.passages.every((passage) => passage.item?.locator === `chat://${literalOldChat}`)).toBe(true);
+    expect(refused).toEqual({
+      outcome: 'unavailable',
+      reason: 'not_found',
+      passages: [],
+    });
+  });
+
+  it('filters candidates by owner and refuses empty identities', async () => {
+    const ownSearch = await literalSearch(a, 'chat://', ['zorptangle']);
+    const emptyIdentity = await literalSearch('', 'chat://', ['zorptangle']);
+
+    expect(ownSearch.passages.some((passage) => passage.item?.locator === `chat://${foreignLiteralChat}`)).toBe(false);
+    expect(emptyIdentity).toEqual({
+      outcome: 'unavailable',
+      reason: 'not_found',
+      passages: [],
+    });
+  });
+
+  it('applies date windows to literal and query searches', async () => {
+    const literal = await literalSearch(
+      a,
+      'chat://:D2026-09',
+      ['septemberneedle'],
+    );
+    const titleOnly = await literalSearch(
+      a,
+      'chat://:D2026-09',
+      ['Groceries'],
+    );
+    const query = await querySearch(
+      a,
+      'chat://:D2026-09',
+      'septemberneedle',
+    );
+
+    expect(literal.passages.map((passage) => passage.item?.locator)).toEqual([
+      `chat://${dateRangeChat}`,
+    ]);
+    expect(titleOnly.passages).toEqual([]);
+    expect(query.outcome).toBe('full');
+    expect(query.passages.map((passage) => passage.item?.locator)).toEqual([
+      `chat://${dateRangeChat}`,
+    ]);
+  });
+
+  it('reports embedding fallback as degraded and the no-model path as full', async () => {
+    const full = await querySearch(a, 'chat://', 'zorptangle');
+    const degraded = await querySearch(a, 'chat://', 'zorptangle', {
+      embedQueryForSearch: async () => ({ fallback: 'provider_error' }),
+    });
+
+    expect(full.outcome).toBe('full');
+    expect(degraded).toMatchObject({
+      outcome: 'degraded',
+      reason: 'provider_error',
+    });
   });
 
   it('matches by title (snippet null for a title-only match)', async () => {

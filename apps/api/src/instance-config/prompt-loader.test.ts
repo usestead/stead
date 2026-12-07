@@ -860,10 +860,7 @@ describe('retired chats prompt namespace', () => {
     );
   });
   it('rejects a retired search_conversations prompt override with its replacement', () => {
-    const promptPath = path.join(
-      path.dirname(configPath),
-      'retired-search-conversations.md',
-    );
+    const promptPath = path.join(path.dirname(configPath), 'retired-search.md');
 
     writeFileSync(promptPath, 'Search old Chats.');
 

@@ -21,6 +21,7 @@ import {
   type GrepScope,
   type GrepWarningKind,
 } from '@workspace/native-file-tools';
+import { artifactMaxBytes } from '../../artifacts/spill';
 import { z } from 'zod';
 
 import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
@@ -36,7 +37,6 @@ import {
   type MachineGrepScope,
 } from './grep-machine';
 import { namedUnfinished } from './grep-machine-wire';
-import { artifactMaxBytes } from '../../artifacts/spill';
 import { finishGrepCall } from './grep-artifact';
 import {
   addGrepPassages,
@@ -45,13 +45,11 @@ import {
   budgetAfter,
   createPageState,
   grepArtifactBytes,
-  pageFixedReserve,
   type PageState,
   type SegmentPage,
 } from './grep-page';
 import {
   SEARCH_ADAPTER_POINT,
-  type SearchProducerResult,
   type SearchProducerAdapter,
 } from './search-adapter';
 import {
@@ -68,14 +66,16 @@ import {
   unavailableSearchReason,
   type SearchCoreResult,
 } from './grep-results';
-import { UNTRUSTED_HISTORY_NOTICE } from '../prompts/untrusted-history-notice';
+import { UNTRUSTED_HISTORY_NOTICE } from '../untrusted-history-notice';
 import { type ToolContext, type ToolResult } from '../../types';
 import {
   compileSubmittedPatterns,
+  grepBudget,
   grepWalkMs,
   scopesRequiredResult,
   searchArgumentsOf,
 } from './grep-runner-input';
+import { runQuerySearch } from './grep-query-runner';
 
 export const grepInputSchema = z.strictObject({
   patterns: z.array(z.string().min(1).max(512)).min(1).max(8),
@@ -186,157 +186,6 @@ export async function executeSearch(
   return runSearch({ context, input, submitted, patterns, deadlineAt });
 }
 
-async function runQuerySearch(
-  context: ToolContext,
-  input: GrepArguments,
-  submitted: ReadonlyArray<string>,
-  deadlineAt: number,
-): Promise<ToolResult> {
-  const admission = createGrepReadAdmission(context);
-  const budget = grepBudget(context);
-  const reports: Array<SearchScopeReport> = submitted.map((scope) => ({
-    scope,
-    outcome: 'unavailable',
-    reason: 'unsupported_mode',
-  }));
-  const calls = submitted.map(async (scope, index) => {
-    const schemeEnd = scope.indexOf('://');
-    const scheme = schemeEnd < 0 ? '' : scope.slice(0, schemeEnd).toLowerCase();
-    const adapter = SEARCH_ADAPTER_POINT.read().find(
-      (candidate) => candidate.scheme === scheme,
-    );
-
-    if (adapter === undefined || adapter.source !== 'producer') {
-      reports[index] = {
-        scope,
-        outcome: 'unavailable',
-        reason: 'unsupported_mode',
-      };
-
-      return [];
-    }
-
-    const remaining = budgetAfter(
-      budget,
-      { files: 0, entries: 0, bytes: 0 },
-      deadlineAt,
-    );
-    const call = adapter.produce('query', {
-      context,
-      scope,
-      index,
-      args: {
-        patterns: input.patterns ?? [],
-        literal: false,
-        ignoreCase: false,
-        query: input.query,
-      },
-      budget: remaining,
-      deadlineAt,
-      admission,
-    });
-    const timeoutMs = Math.max(0, deadlineAt - Date.now());
-    const deadline = Promise.withResolvers<never>();
-    const timer = setTimeout(
-      () => deadline.reject(new Error('deadline')),
-      timeoutMs,
-    );
-    const timeout = deadline.promise;
-
-    try {
-      const result = await Promise.race([call, timeout]);
-      reports[index] = {
-        scope,
-        outcome: result.outcome,
-        ...(result.reason !== undefined && { reason: result.reason }),
-      };
-
-      return [result] as const;
-    } catch (error) {
-      reports[index] = {
-        scope,
-        outcome: 'unavailable',
-        reason: error instanceof Error && error.message === 'deadline'
-          ? 'deadline'
-          : error instanceof Error
-            ? error.name || 'producer_error'
-            : 'producer_error',
-      };
-
-      return [] as const;
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
-  });
-
-  try {
-    const produced = await Promise.all(calls);
-    const ranked = new Map<
-      string,
-      { passage: GrepPassage; score: number; scope: number; rank: number }
-    >();
-    const admitted = new Set<string>();
-
-    for (const [scopeIndex, values] of produced.entries()) {
-      const result = values[0] as SearchProducerResult | undefined;
-
-      if (result === undefined) continue;
-
-      for (const [rank, passage] of result.passages.entries()) {
-        const key = passage.item?.locator ?? passage.locator;
-
-        if (!admitted.has(key)) {
-          admitted.add(key);
-
-          if (!admission.admit(key)) continue;
-        }
-
-        const found = ranked.get(key);
-        const score = 1 / (60 + rank + 1);
-
-        if (found !== undefined) found.score += score;
-        else ranked.set(key, { passage, score, scope: scopeIndex, rank });
-      }
-    }
-
-    const passages = [...ranked.values()]
-      .sort(
-        (left, right) =>
-          right.score - left.score ||
-          left.scope - right.scope ||
-          left.rank - right.rank,
-      )
-      .map(({ passage }) => passage);
-    const state = createPageState({
-      maxBytes: artifactMaxBytes(context),
-      mayCarryKnowledge: false,
-    });
-
-    addGrepPassages(state.artifact, passages);
-    if (passages.length > 0) state.progressed = true;
-    const result = await finishGrepCall(
-      state,
-      context,
-      input.limit ?? GREP_LIMITS.filesPerPage,
-      { patterns: [], objective: input.query, toolName: 'search' },
-    );
-    const grouped = groupGrepResults(result);
-
-    if (grouped.status !== 'success') return grouped;
-    const { complete: _complete, ...queryResult } = grouped;
-
-    return {
-      ...queryResult,
-      scopes: reports,
-      ...(grouped.results.some((item) => item.kind === 'chat') && {
-        untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
-      }),
-      ...(passages.length === 0 && { emptyQuery: true }),
-    };
-  } finally {
-    admission.recordRefusals();
-  }
-}
 
 
 type SearchExecutionRequest = {

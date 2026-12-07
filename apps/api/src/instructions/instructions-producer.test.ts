@@ -787,7 +787,7 @@ describe('instructions producer triggers', () => {
       readCall('skill://name'),
       readCall('https://example.com/AGENTS.md'),
       readCall('media://0190f5e2-7c1a-7b3e-9d4f-2a6b8c0d1e2f'),
-      readCall(join(root, 'apps/api/x.ts'), 'search_conversations'),
+      readCall(join(root, 'apps/api/x.ts'), 'search'),
     ];
 
     const { producer, staged, prepare } = attemptOf();
@@ -1089,8 +1089,8 @@ describe('instructions producer triggers', () => {
 
     for (const [toolName, result] of [
       [exitWorkspaceTool.id, { status: 'success', state: 'exited' }],
-      ['search_conversations', { status: 'success', state: 'bound', root }],
-      ['search', { status: 'success', state: 'switched', root }],
+      ['search', { status: 'success', state: 'bound', root }],
+      ['grep', { status: 'success', state: 'switched', root }],
     ] as const) {
       const { producer, staged, prepare } = attemptOf();
 

@@ -33,9 +33,13 @@ const sourceResult = {
   status: 'success' as const,
   results: [
     {
-      kind: 'content' as const,
-      chatId: '0b6f5499-dde4-43cf-89fe-037998a0fe64',
-      locator: 'chat://0b6f5499-dde4-43cf-89fe-037998a0fe64/2:L1-4',
+      locator: 'chat://0b6f5499-dde4-43cf-89fe-037998a0fe64',
+      kind: 'chat' as const,
+      passages: [
+        {
+          locator: 'chat://0b6f5499-dde4-43cf-89fe-037998a0fe64/2:L1-4',
+        },
+      ],
     },
   ],
 };
@@ -44,8 +48,12 @@ type ScriptedReadResult = { status: 'success'; nextOffset?: number };
 
 function recallTools(search = vi.fn(() => sourceResult)) {
   return {
-    search_conversations: tool({
-      inputSchema: z.object({ query: z.string(), limit: z.number() }),
+    search: tool({
+      inputSchema: z.object({
+        query: z.string(),
+        scopes: z.array(z.string()),
+        limit: z.number(),
+      }),
       execute: search,
     }),
     read: tool({
@@ -275,7 +283,7 @@ describe('ScriptedModelsService', () => {
       finalText: 'nothing found',
     });
     const tools = recallTools();
-    tools.search_conversations.execute = () => ({
+    tools.search.execute = () => ({
       status: 'success' as const,
       results: [],
     });
@@ -341,7 +349,7 @@ describe('ScriptedModelsService', () => {
     const searchArgs: Array<unknown> = [];
     const readArgs: Array<unknown> = [];
     const tools = recallTools();
-    tools.search_conversations.execute = (input) => {
+    tools.search.execute = (input) => {
       searchArgs.push(input);
 
       return sourceResult;
@@ -360,7 +368,11 @@ describe('ScriptedModelsService', () => {
       maxSteps: 5,
     }).text;
 
-    expect(searchArgs[0]).toEqual({ query: 'needle', limit: 5 });
+    expect(searchArgs[0]).toEqual({
+      query: 'needle',
+      scopes: ['chat://'],
+      limit: 5,
+    });
     expect(readArgs).toHaveLength(2);
     expect(readArgs[0]).toEqual({
       path: 'chat://0b6f5499-dde4-43cf-89fe-037998a0fe64/2:L1-4',
@@ -410,7 +422,7 @@ describe('ScriptedModelsService', () => {
       status: 'success' as const,
     }));
 
-    const locator = sourceResult.results[0]?.locator;
+    const locator = sourceResult.results[0]?.passages[0]?.locator;
 
     const priorMessages: Array<ModelMessage> = [
       ...messages,
@@ -420,8 +432,8 @@ describe('ScriptedModelsService', () => {
           {
             type: 'tool-call',
             toolCallId: 'search-call',
-            toolName: 'search_conversations',
-            input: { query: 'needle', limit: 5 },
+            toolName: 'search',
+            input: { query: 'needle', scopes: ['chat://'], limit: 5 },
           },
         ],
       },
@@ -431,7 +443,7 @@ describe('ScriptedModelsService', () => {
           {
             type: 'tool-result',
             toolCallId: 'search-call',
-            toolName: 'search_conversations',
+            toolName: 'search',
             output: { type: 'text', value: JSON.stringify(sourceResult) },
           },
         ],
@@ -496,7 +508,7 @@ describe('ScriptedModelsService', () => {
           {
             type: 'tool-call',
             toolCallId: 'search-call',
-            toolName: 'search_conversations',
+            toolName: 'search',
             input: '{}',
           },
         ],
@@ -507,7 +519,7 @@ describe('ScriptedModelsService', () => {
           {
             type: 'tool-result',
             toolCallId: 'search-call',
-            toolName: 'search_conversations',
+            toolName: 'search',
             output: { type: 'text', value: 'not-json' },
           },
         ],
@@ -660,7 +672,11 @@ describe('ScriptedModelsService observable contract', () => {
       finalText: 'source read',
     });
 
-    const searchCalls: Array<{ query: string; limit: number }> = [];
+    const searchCalls: Array<{
+      query: string;
+      scopes: Array<string>;
+      limit: number;
+    }> = [];
 
     const readCalls: Array<{ path: string }> = [];
 
@@ -670,8 +686,12 @@ describe('ScriptedModelsService observable contract', () => {
       chat,
       messages,
       tools: {
-        search_conversations: tool({
-          inputSchema: z.object({ query: z.string(), limit: z.number() }),
+        search: tool({
+          inputSchema: z.object({
+            query: z.string(),
+            scopes: z.array(z.string()),
+            limit: z.number(),
+          }),
           execute: (args) => {
             searchCalls.push(args);
 
@@ -703,12 +723,10 @@ describe('ScriptedModelsService observable contract', () => {
     ]);
     expect(
       steps.flatMap((step) => step.toolCalls.map((call) => call.toolCallId)),
-    ).toEqual([
-      'conversation-search',
-      'conversation-read-1',
-      'conversation-read-2',
+    ).toEqual(['search-call', 'conversation-read-1', 'conversation-read-2']);
+    expect(searchCalls).toEqual([
+      { query: 'needle', scopes: ['chat://'], limit: 5 },
     ]);
-    expect(searchCalls).toEqual([{ query: 'needle', limit: 5 }]);
     expect(readCalls).toEqual([
       { path: 'chat://0b6f5499-dde4-43cf-89fe-037998a0fe64/2:L1-4' },
       { path: 'chat://0b6f5499-dde4-43cf-89fe-037998a0fe64/2:L3-4' },
@@ -738,7 +756,7 @@ describe('ScriptedModelsService observable contract', () => {
     const steps = await result.steps;
     expect(
       steps.flatMap((step) => step.toolCalls.map((call) => call.toolCallId)),
-    ).toEqual(['conversation-search', 'conversation-read-1']);
+    ).toEqual(['search-call', 'conversation-read-1']);
     expect(steps.map((step) => step.finishReason)).toEqual([
       'tool-calls',
       'tool-calls',
@@ -757,7 +775,7 @@ describe('ScriptedModelsService observable contract', () => {
 
     const result = service.createClient('text-output-recall').streamText({
       chat,
-      messages: priorSearchMessages('search_conversations'),
+      messages: priorSearchMessages('search'),
       tools: recallTools(search),
       maxSteps: 5,
     });
@@ -793,7 +811,7 @@ describe('ScriptedModelsService observable contract', () => {
     const steps = await result.steps;
     expect(
       steps.flatMap((step) => step.toolCalls.map((call) => call.toolCallId)),
-    ).toEqual(['conversation-search']);
+    ).toEqual(['search-call']);
   });
 
   it('withholds a delayed completion until its delay elapses', async () => {

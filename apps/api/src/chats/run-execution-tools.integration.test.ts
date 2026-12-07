@@ -862,9 +862,8 @@ describeIfDb('executeRun tool-loop persistence', () => {
     userId = crypto.randomUUID();
     await sql`INSERT INTO users (id, name, email) VALUES (${userId}, 'Tools', ${`tools-${userId}@test.com`})`;
 
-    // A chat search_conversations can genuinely match, so the tool's own
-    // ChatsRepository.searchByOwner call exercises a real result (not just
-    // an empty-array happy path).
+    // Chat search can genuinely match, so its owner-scoped repository path
+    // exercises a real result (not just an empty-array happy path).
     await tenantDb.runAs(userId, async (tx) => {
       const chatsRepo = new ChatsRepository(tx);
       const messagesRepo = new MessagesRepository(tx);
@@ -1468,7 +1467,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       await events.append(seeded.run.id, 'model.delta', { text: 'Before. ' });
       await events.append(seeded.run.id, 'tool.requested', {
         toolCallId: 'dead-call',
-        toolName: 'search_conversations',
+        toolName: 'search',
         input: { query: 'budget' },
       });
       await events.append(seeded.run.id, 'model.delta', { text: 'After.' });
@@ -1524,7 +1523,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       expect(assistant?.parts).toEqual([
         { type: 'text', text: 'Before. ' },
         expect.objectContaining({
-          type: 'tool-search_conversations',
+          type: 'tool-search',
           toolCallId: 'dead-call',
           state: 'output-error',
           resultProviderMetadata: { llame: { cancelled: true } },
@@ -1726,7 +1725,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
       expect(assistant?.parts).toContainEqual(
         expect.objectContaining({
-          type: 'tool-search_conversations',
+          type: 'tool-search',
           toolCallId: 'call-1',
           state: 'output-error',
           resultProviderMetadata: { llame: { cancelled: true } },
@@ -1786,7 +1785,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
     await tenantDb.runAs(userId, (tx) =>
       new RunEventsRepository(tx).append(seeded.run.id, 'tool.requested', {
         toolCallId: 'unsettled-call',
-        toolName: 'search_conversations',
+        toolName: 'search',
         input: { query: 'budget' },
       }),
     );
@@ -2097,7 +2096,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
         state: 'output-available',
         output: {
           status: 'success',
-          notice: expect.any(String),
+          untrustedHistoryNotice: expect.any(String),
           results: expect.arrayContaining([
             expect.objectContaining({
               kind: 'chat',
@@ -2106,7 +2105,9 @@ describeIfDb('executeRun tool-loop persistence', () => {
               passages: expect.arrayContaining([
                 expect.objectContaining({
                   locator: `chat://${sourceChatId}/${sourceMessage!.seq}:L1-1`,
-                  content: expect.stringContaining('annual budget link is canonical'),
+                  content: expect.stringContaining(
+                    'annual budget link is canonical',
+                  ),
                 }),
               ]),
             }),
@@ -2156,194 +2157,6 @@ describeIfDb('executeRun tool-loop persistence', () => {
     } finally {
       await sql`DELETE FROM chats WHERE id = ${seeded.chatId}`;
       await sql`DELETE FROM chats WHERE id = ${sourceChatId}`;
-    }
-  });
-
-  it('timeline mode then native read persists appliedRange, truncation, and directly readable boundaries (task 2.9)', async () => {
-    const sourceChatId = crypto.randomUUID();
-    let sourceMessage: Awaited<ReturnType<MessagesRepository['create']>>;
-    await tenantDb.runAs(userId, async (tx) => {
-      await new ChatsRepository(tx).createIfAbsent({
-        id: sourceChatId,
-        ownerUserId: userId,
-        title: 'Timeline source',
-      });
-      sourceMessage = await new MessagesRepository(tx).create({
-        chatId: sourceChatId,
-        role: 'user',
-        senderUserId: userId,
-        parts: [{ type: 'text', text: 'Yesterday I planned the launch.' }],
-      });
-    });
-
-    const after = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    const before = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-
-    const seeded = await seedBoundRun(
-      `timeline-then-read-${crypto.randomUUID()}`,
-    );
-
-    const service = serviceWithTools({
-      allowed: ['search_conversations', 'read'],
-    });
-
-    let turn = 0;
-
-    const model = new MockLanguageModelV3({
-      doStream: () => {
-        turn += 1;
-
-        if (turn === 1) {
-          return Promise.resolve(
-            jsonToolCallResponse('timeline-call', 'search_conversations', {
-              mode: 'timeline',
-              after,
-              before,
-            }),
-          );
-        }
-
-        if (turn === 2) {
-          return Promise.resolve(
-            jsonToolCallResponse('read-call', 'read', {
-              path: `chat://${sourceChatId}/${sourceMessage!.seq}`,
-            }),
-          );
-        }
-
-        return Promise.resolve(
-          textResponse('Yesterday you planned the launch.'),
-        );
-      },
-    });
-
-    try {
-      const result = await executeSeeded(
-        seeded,
-        service,
-        createMockModelClient(model),
-      );
-
-      await result.consumeStream?.();
-
-      expect(turn).toBe(3);
-
-      const messages = await tenantDb.runAs(userId, (tx) =>
-        new MessagesRepository(tx).findByChatId(seeded.chatId, userId),
-      );
-
-      const assistant = messages.find(
-        (message) =>
-          message.role === 'assistant' &&
-          message.inReplyTo === seeded.userMessage.id,
-      );
-
-      const parts = assistant?.parts.filter(isTypedPart) ?? [];
-
-      const searchPart = parts.find(
-        (part) => part.type === 'tool-search_conversations',
-      );
-
-      expect(searchPart).toMatchObject({
-        toolCallId: 'timeline-call',
-        state: 'output-available',
-        output: {
-          status: 'success',
-          appliedRange: { after, before },
-          truncated: false,
-          results: expect.arrayContaining([
-            expect.objectContaining({
-              kind: 'timeline',
-              chatId: sourceChatId,
-              messageCount: 1,
-              firstSeq: sourceMessage!.seq,
-              lastSeq: sourceMessage!.seq,
-              firstLocator: `chat://${sourceChatId}/${sourceMessage!.seq}`,
-              lastLocator: `chat://${sourceChatId}/${sourceMessage!.seq}`,
-            }),
-          ]),
-        },
-      });
-
-      const readPart = parts.find((part) => part.type === 'tool-read');
-
-      expect(readPart).toMatchObject({
-        toolCallId: 'read-call',
-        state: 'output-available',
-        output: {
-          status: 'success',
-          kind: 'file',
-          path: `chat://${sourceChatId}/${sourceMessage!.seq}`,
-        },
-      });
-    } finally {
-      await sql`DELETE FROM chats WHERE id = ${seeded.chatId}`;
-      await sql`DELETE FROM chats WHERE id = ${sourceChatId}`;
-    }
-  });
-
-  it('timeline mode with no bound receives invalid_input and the Run continues (task 2.9)', async () => {
-    const seeded = await seedBoundRun(
-      `timeline-no-bound-${crypto.randomUUID()}`,
-    );
-
-    const service = serviceWithTools();
-
-    let turn = 0;
-
-    const model = new MockLanguageModelV3({
-      doStream: () => {
-        turn += 1;
-
-        return Promise.resolve(
-          turn === 1
-            ? jsonToolCallResponse('timeline-invalid', 'search_conversations', {
-                mode: 'timeline',
-              })
-            : textResponse('I could not run that timeline query.'),
-        );
-      },
-    });
-
-    try {
-      const result = await executeSeeded(
-        seeded,
-        service,
-        createMockModelClient(model),
-      );
-
-      await result.consumeStream?.();
-
-      expect(turn).toBe(2);
-
-      const events = await tenantDb.runAs(userId, (tx) =>
-        new RunEventsRepository(tx).listByRunId(seeded.run.id, userId),
-      );
-
-      expect(
-        events.filter((event) => event.eventType === 'run.completed'),
-      ).toHaveLength(1);
-
-      const messages = await tenantDb.runAs(userId, (tx) =>
-        new MessagesRepository(tx).findByChatId(seeded.chatId, userId),
-      );
-
-      const assistant = messages.find(
-        (message) =>
-          message.role === 'assistant' &&
-          message.inReplyTo === seeded.userMessage.id,
-      );
-
-      expect(assistant?.parts).toContainEqual(
-        expect.objectContaining({
-          type: 'tool-search_conversations',
-          toolCallId: 'timeline-invalid',
-          state: 'output-error',
-          outcome: 'invalid_input',
-        }),
-      );
-    } finally {
-      await sql`DELETE FROM chats WHERE id = ${seeded.chatId}`;
     }
   });
 
@@ -2585,9 +2398,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
       expect(remoteExecute).not.toHaveBeenCalled();
       expect(resolveDynamicTool).toHaveBeenCalledWith(toolId);
-      expect(resolveDynamicTool).not.toHaveBeenCalledWith(
-        'search',
-      );
+      expect(resolveDynamicTool).not.toHaveBeenCalledWith('search');
 
       const events = await tenantDb.runAs(userId, (tx) =>
         new RunEventsRepository(tx).listByRunId(seeded!.run.id, userId),
@@ -3313,9 +3124,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
         expect(calls).toHaveLength(1);
         expect(Object.keys(calls[0]?.tools ?? {})).toEqual(
-          changed?.classification === 'read_only'
-            ? ['search']
-            : [],
+          changed?.classification === 'read_only' ? ['search'] : [],
         );
 
         const completed = await tenantDb.runAs(userId, (tx) =>
@@ -5898,7 +5707,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
         return Promise.resolve(
           turn === 1
-            ? unlistedToolCallResponse('search_conversations', 'budget')
+            ? unlistedToolCallResponse('search', 'budget')
             : textResponse('The unavailable tool was not executed.'),
         );
       },
@@ -5920,9 +5729,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
         return events.some((event) => event.eventType === 'run.completed');
       });
 
-      expect(Object.keys(calls[0]?.tools ?? {})).not.toContain(
-        'search_conversations',
-      );
+      expect(Object.keys(calls[0]?.tools ?? {})).not.toContain('search');
 
       const events = await tenantDb.runAs(userId, (tx) =>
         new RunEventsRepository(tx).listByRunId(seeded.run.id, userId),
@@ -5954,7 +5761,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
       expect(assistant?.parts).toContainEqual(
         expect.objectContaining({
-          type: 'tool-search_conversations',
+          type: 'tool-search',
           outcome: 'not_available',
         }),
       );
@@ -6044,18 +5851,18 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
             if (turn === 1) {
               return Promise.resolve(
-                jsonToolCallResponse('call-1', 'search_conversations', {
-                  mode: 'content',
+                jsonToolCallResponse('call-1', 'search', {
                   query: 'budget',
+                  scopes: ['chat://'],
                 }),
               );
             }
 
             if (turn === 2) {
               return Promise.resolve(
-                jsonToolCallResponse('call-2', 'search_conversations', {
-                  mode: 'content',
+                jsonToolCallResponse('call-2', 'search', {
                   query: 'annual budget',
+                  scopes: ['chat://'],
                 }),
               );
             }
@@ -6109,9 +5916,9 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
           const parts = (assistant?.parts ?? []).filter(isTypedPart);
           expect(parts.map((part) => part.type)).toEqual([
-            'tool-search_conversations',
+            'tool-search',
             'data-context',
-            'tool-search_conversations',
+            'tool-search',
             'text',
           ]);
           expect(parts[0]).toMatchObject({ toolCallId: 'call-1' });
@@ -6190,16 +5997,16 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
             historyAtFirstRequest.push(...history.map(({ role }) => role));
 
-            return jsonToolCallResponse('call-1', 'search_conversations', {
-              mode: 'content',
+            return jsonToolCallResponse('call-1', 'search', {
               query: 'budget',
+              scopes: ['chat://'],
             });
           }
 
           if (turn === 2) {
-            return jsonToolCallResponse('call-2', 'search_conversations', {
-              mode: 'content',
+            return jsonToolCallResponse('call-2', 'search', {
               query: 'annual budget',
+              scopes: ['chat://'],
             });
           }
 
@@ -6262,7 +6069,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
         // request that first carried it, after call-1's tool part.
         const snapshot = (replyAtRequest[1]?.parts ?? []).filter(isTypedPart);
         expect(snapshot.map((part) => part.type)).toEqual([
-          'tool-search_conversations',
+          'tool-search',
           'data-context',
         ]);
         expect(snapshot[0]).toMatchObject({ toolCallId: 'call-1' });
@@ -6280,9 +6087,9 @@ describeIfDb('executeRun tool-loop persistence', () => {
         const assistant = await replyRow(seeded);
         const parts = (assistant?.parts ?? []).filter(isTypedPart);
         expect(parts.map((part) => part.type)).toEqual([
-          'tool-search_conversations',
+          'tool-search',
           'data-context',
-          'tool-search_conversations',
+          'tool-search',
         ]);
         expect(parts[0]).toMatchObject({ toolCallId: 'call-1' });
         expect(parts[1]).toMatchObject({

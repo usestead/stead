@@ -5,8 +5,12 @@ import { WALKED_SEARCH_ADAPTERS } from './walked-search-adapters';
 import {
   SEARCH_ADAPTER_POINT,
   type SearchAdapter,
+  type SearchProducerAdapter,
+  type SearchProducerResult,
 } from './search/core/search-adapter';
-import { type ToolErrorResult, type ToolContext } from './types';
+import { type ToolErrorResult, type ToolContext, type ToolResult } from './types';
+import { compileToolPermissionMap } from './permissions/compile-permissions';
+import { executeSearch, type GrepArguments } from './search';
 import { searchInputSchema, searchTool } from './search-tool';
 
 describe('search tool identity', () => {
@@ -164,5 +168,168 @@ describe('search refusal before scope work', () => {
 
     expect(result.type).toBe('unsupported_mode');
     expect(result.message).toContain('chat:// (supports literal, query)');
+  });
+});
+
+describe('query search producers', () => {
+  const context: ToolContext = {
+    userId: 'owner',
+    chatId: 'chat',
+    configuredCredentials: [],
+    ownerDb: bindOwnerRunner(
+      {
+        runAs: () =>
+          Promise.reject(new Error('fake query producers do not use the database')),
+      },
+      'owner',
+    ),
+    permissionPolicy: compileToolPermissionMap(
+      { read: { allow: true } },
+      'search-test',
+    ),
+  };
+
+  function adapter(
+    scheme: string,
+    produce: SearchProducerAdapter['produce'],
+  ): SearchAdapter {
+    return {
+      source: 'producer',
+      scheme,
+      modes: ['query'],
+      refuse: () => undefined,
+      project: (scope) => ({ submitted: scope, prefix: scope }),
+      produce,
+    };
+  }
+
+  function passage(id: string): SearchProducerResult['passages'][number] {
+    const locator = `chat://${id}`;
+
+    return {
+      locator: `${locator}/1:L1-1`,
+      content: id,
+      matches: [],
+      item: { locator, kind: 'chat' },
+    };
+  }
+
+  async function withAdapters<T>(
+    adapters: ReadonlyArray<SearchAdapter>,
+    callback: () => Promise<T>,
+  ): Promise<T> {
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([...WALKED_SEARCH_ADAPTERS, ...adapters]);
+
+    try {
+      return await callback();
+    } finally {
+      read.mockRestore();
+    }
+  }
+
+  function search(
+    scopes: ReadonlyArray<string>,
+    timeoutMs?: number,
+  ): Promise<ToolResult> {
+    return executeSearch(
+      { ...context, ...(timeoutMs !== undefined && { timeoutMs }) },
+      { patterns: [], query: 'ranking query', scopes: [...scopes] } satisfies GrepArguments,
+    );
+  }
+
+  it('merges producer ranks with RRF, preserving scope order for ties without scores', async () => {
+    const result = await withAdapters(
+      [
+        adapter('query-a', () =>
+          Promise.resolve({
+            outcome: 'full',
+            passages: [passage('first'), passage('shared')],
+          }),
+        ),
+        adapter('query-b', () =>
+          Promise.resolve({
+            outcome: 'degraded',
+            reason: 'provider_error',
+            passages: [passage('shared'), passage('last')],
+          }),
+        ),
+      ],
+      () => search(['query-a://', 'query-b://']),
+    );
+
+    expect(result).toMatchObject({
+      results: [
+        { locator: 'chat://shared' },
+        { locator: 'chat://first' },
+        { locator: 'chat://last' },
+      ],
+      scopes: [{ outcome: 'full' }, { outcome: 'degraded' }],
+    });
+    expect(JSON.stringify(result)).not.toContain('score');
+  });
+
+  it('keeps fast query scopes when a producer misses the call deadline', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const resultPromise = withAdapters(
+        [
+          adapter(
+            'query-slow',
+            () => {
+              const { promise, resolve } =
+                Promise.withResolvers<SearchProducerResult>();
+              setTimeout(
+                () => resolve({ outcome: 'full', passages: [passage('late')] }),
+                20,
+              );
+
+              return promise;
+            },
+          ),
+          adapter('query-fast', () =>
+            Promise.resolve({
+              outcome: 'full',
+              passages: [passage('ready')],
+            }),
+          ),
+        ],
+        () => search(['query-slow://', 'query-fast://'], 5),
+      );
+
+      await vi.advanceTimersByTimeAsync(6);
+      const result = await resultPromise;
+
+      expect(result).toMatchObject({
+        results: [{ locator: 'chat://ready' }],
+        scopes: [
+          { scope: 'query-slow://', outcome: 'unavailable', reason: 'deadline' },
+          { scope: 'query-fast://', outcome: 'full' },
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names pattern search as the exact-text follow-up when no query matches', async () => {
+    const result = await withAdapters(
+      [
+        adapter('query-empty', () =>
+          Promise.resolve({
+            outcome: 'full',
+            passages: [],
+          }),
+        ),
+      ],
+      () => search(['query-empty://']),
+    );
+
+    expect(result).toHaveProperty('emptyQuery', true);
+    expect(searchTool.renderText?.({ status: 'success', emptyQuery: true })).toContain(
+      'No ranked match. A query search does not prove absence; use a pattern search to check exact text.',
+    );
   });
 });

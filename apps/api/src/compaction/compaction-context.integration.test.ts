@@ -114,7 +114,7 @@ const SECOND_REASONING_METADATA = {
 const FIRST_CALL_METADATA = { test: { itemId: 'call-first-search' } };
 
 /** Sized so a request carrying the two seeded rows cannot fit, a checkpoint can. */
-const SMALL_WINDOW = 1000;
+const SMALL_WINDOW = 1400;
 const OLD_REQUEST = `OLD REQUEST ${'x'.repeat(1200)}`;
 const OLD_ANSWER = `OLD ANSWER ${'y'.repeat(1200)}`;
 
@@ -1719,9 +1719,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
       const seeded = await seedSwitch({
         switchMarker: false,
         sourceModel: TARGET_MODEL,
-        sourceAvailability: [
-          { id: 'search', state: 'unavailable' },
-        ],
+        sourceAvailability: [{ id: 'search', state: 'unavailable' }],
       });
 
       const turn = turnOf(seeded);
@@ -2255,9 +2253,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
         lane: 'main',
       });
       expect(targetRequest.system).toBe('Test prompt: default');
-      expect(Object.keys(targetRequest.tools ?? {})).toEqual([
-        'search',
-      ]);
+      expect(Object.keys(targetRequest.tools ?? {})).toEqual(['search']);
       expect(targetRequest.messages[0]).toEqual({
         role: 'user',
         content: [
@@ -2579,7 +2575,12 @@ describeIfDb('snapshot-bound compaction continuity', () => {
             compactionClient({
               model: SOURCE_MODEL,
               calls: [],
-              toolCalls: [{ toolName: 'search', input: { query: 'x', scopes: ['chat://'] } }],
+              toolCalls: [
+                {
+                  toolName: 'search',
+                  input: { query: 'x', scopes: ['chat://'] },
+                },
+              ],
             }),
           ),
         },

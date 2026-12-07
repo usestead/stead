@@ -19,7 +19,9 @@ describe('tool registry', () => {
   });
   it('does not register or advertise retired tool ids', () => {
     expect(toolRegistry().has('search_conversations')).toBe(false);
-    expect(resolveAdvertisedTools(new Set(['search_conversations']))).toEqual([]);
+    expect(resolveAdvertisedTools(new Set(['search_conversations']))).toEqual(
+      [],
+    );
     expect(toolRegistry().has('conversation_read')).toBe(false);
     expect(resolveAdvertisedTools(new Set(['conversation_read']))).toEqual([]);
     expect(resolveAdvertisedTools(['conversation_*'])).toEqual([]);
@@ -209,12 +211,7 @@ describe('resolveAdvertisedTools (fail-closed source and allowlist gate)', () =>
     expect(
       matchesAllowedToolId('mcp__Web__search', ['mcp__web__*'], false),
     ).toBe(false);
-    expect(
-      matchesAllowedToolId(
-        'search',
-        ['search'],
-      ),
-    ).toBe(true);
+    expect(matchesAllowedToolId('search', ['search'], false)).toBe(true);
   });
 });
 

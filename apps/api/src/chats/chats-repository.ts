@@ -387,8 +387,8 @@ export class ChatsRepository {
    * MUST be called with a transaction-scoped `Db` (constructed inside a
    * `TenantDbService.runAs` callback) — `SET LOCAL statement_timeout` reverts at
    * transaction end only inside one. Two call sites, both already inside `runAs`:
-   * `ChatsService.searchChats` (web chat search) and the `search_conversations`
-   * tool, which calls this SAME method (tool-calling D7 — one search path).
+   * `ChatsService.searchChats` (web chat search) and the `search` tool's
+   * `chat://` adapter, which shares this query builder (tool-calling D7).
    */
   async searchByOwner(
     ownerUserId: string,

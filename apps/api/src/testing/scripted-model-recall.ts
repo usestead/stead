@@ -27,12 +27,11 @@ type ConversationRead = {
   path: string;
 };
 
-const conversationSearchOutputSchema = z.object({
+const searchOutputSchema = z.object({
   status: z.literal('success'),
   results: z.array(
     z.object({
-      kind: z.literal('content'),
-      locator: z.string(),
+      passages: z.array(z.object({ locator: z.string() })),
     }),
   ),
 });
@@ -99,22 +98,17 @@ function parseReadOutput(
 }
 
 function findSearchOutputs(prompt: LanguageModelV3CallOptions['prompt']) {
-  const outputs: Array<z.output<typeof conversationSearchOutputSchema>> = [];
+  const outputs: Array<z.output<typeof searchOutputSchema>> = [];
 
   for (const message of prompt) {
     if (message.role !== 'tool') continue;
 
     for (const content of message.content) {
-      if (
-        content.type !== 'tool-result' ||
-        content.toolName !== 'search_conversations'
-      )
+      if (content.type !== 'tool-result' || content.toolName !== 'search') {
         continue;
+      }
 
-      const parsed = parseToolOutput(
-        content.output,
-        conversationSearchOutputSchema,
-      );
+      const parsed = parseToolOutput(content.output, searchOutputSchema);
 
       if (parsed !== undefined) outputs.push(parsed);
     }
@@ -170,8 +164,7 @@ function recallStep(
 
   const readOutputs = findReadOutputs(prompt);
   const result = searchOutputs[0]?.results[0];
-
-  const locator = result?.locator;
+  const locator = result?.passages[0]?.locator;
 
   if (locator !== undefined && readOutputs.length === 0) {
     return {
@@ -221,11 +214,11 @@ export function conversationRecallParts(
     return [
       {
         type: 'tool-call',
-        toolCallId: 'conversation-search',
-        toolName: 'search_conversations',
-        input: scriptedToolInput('search_conversations', {
-          mode: 'content',
+        toolCallId: 'search-call',
+        toolName: 'search',
+        input: scriptedToolInput('search', {
           query: script.query,
+          scopes: ['chat://'],
           limit: 5,
         }),
       },

@@ -21,6 +21,7 @@ export {
   grepSearchScopeUnits,
   grepSearchScopeUpperBound,
 } from "./search-layout";
+import { appendChatSearchPassages } from "./search-chat-text";
 
 /*
  * The model-facing text of a `grep` result (tool-result-rendering "A grep page
@@ -51,6 +52,7 @@ interface PassageView {
   };
 
 }
+
 /** The line a capped twentieth passage ends with: the file holds more, and a
  *  `read` is the only way to see them. */
 const CAPPED_PASSAGE_MARKER =
@@ -606,7 +608,9 @@ export function renderSearchText(result: UnknownRecord): string {
     lines.push(
       "No ranked match. A query search does not prove absence; use a pattern search to check exact text.",
     );
+
   if (isNonEmptyString(result.notice)) lines.push(`notice: ${result.notice}`);
+
   if (isNonEmptyString(result.untrustedHistoryNotice))
     lines.push(`notice: ${result.untrustedHistoryNotice}`);
 
@@ -619,8 +623,8 @@ export function renderSearchText(result: UnknownRecord): string {
 }
 
 function appendSearchItems(lines: Array<string>, value: unknown): void {
-
   if (!Array.isArray(value)) return;
+
   for (const item of value) {
     if (isRecord(item)) appendSearchItem(lines, item);
   }
@@ -644,35 +648,18 @@ function appendSearchPassages(
   passages: ReadonlyArray<PassageView>,
   kind: "file" | "chat" | "artifact",
 ): void {
+  if (kind === "chat") {
+    appendChatSearchPassages(lines, passages);
+
+    return;
+  }
+
   for (const [index, passage] of passages.entries()) {
     if (index > 0) lines.push("");
-
-    if (passage.header !== undefined) {
-      lines.push(
-        `@ ${oneLine(passage.locator)} ${oneLine(passage.header.role)} ${oneLine(passage.header.timestamp)}`,
-      );
-      lines.push(
-        ...passage.content.replace(/\n$/u, "").split("\n").filter(Boolean),
-      );
-    } else {
-      lines.push(...passageLines(passage, true));
-    }
-
-    if (passage.truncated && lines.at(-1) === CAPPED_PASSAGE_MARKER) {
-      lines[lines.length - 1] = cappedPassageMarker(kind);
-    }
+    lines.push(...passageLines(passage, true));
   }
 }
 
-function cappedPassageMarker(kind: "file" | "chat" | "artifact"): string {
-  if (kind === "chat")
-    return "[more passages in this Chat; read it to see them]";
-
-  if (kind === "artifact")
-    return "[more passages in this artifact; read it to see them]";
-
-  return CAPPED_PASSAGE_MARKER;
-}
 
 function appendSearchBeforeScopes(
   lines: Array<string>,

@@ -976,9 +976,7 @@ describe('loadInstanceConfig — tools.* (openspec/changes/tool-calling-loop)', 
   it('offers every registered tool whose prerequisite is configured', () => {
     writeConfig('{ "tools": {} }');
     const allowed = loadInstanceConfig().tools.allowed;
-    expect(allowed).toEqual(
-      expect.arrayContaining(['search', 'wait']),
-    );
+    expect(allowed).toEqual(expect.arrayContaining(['search', 'wait']));
     // Search needs no default Machine; unavailable Machine scopes fail per-scope.
     expect(allowed).toContain('search');
     // Prerequisites missing: omitted, not a startup failure.
@@ -1006,13 +1004,13 @@ describe('loadInstanceConfig — tools.* (openspec/changes/tool-calling-loop)', 
     expect(config.tools.permissions).toHaveProperty('search_conversations');
   });
 
-  it('keeps a tool offered when its group only has a clause reject', () => {
+  it('keeps search offered when a stale permission group only has a clause reject', () => {
     writeConfig(
       '{ "tools": { "permissions": { "search_conversations": { "allow": true, "reject": [{ "field": "query", "literal": "x" }] } } } }',
     );
-    expect(loadInstanceConfig().tools.allowed).toContain(
-      'search_conversations',
-    );
+    const config = loadInstanceConfig();
+    expect(config.tools.allowed).toContain('search');
+    expect(config.tools.allowed).not.toContain('search_conversations');
   });
 
   it('A stale permission group stays inert', () => {

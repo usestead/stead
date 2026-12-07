@@ -1615,7 +1615,7 @@ describeIfDb(
 
       await finish(firstRun.id, 'completed');
       systemPrompt = 'Later prompt';
-      allowedTools.push('search_conversations');
+      allowedTools.push('search');
 
       await send(chatId, crypto.randomUUID(), 'later context');
       const secondJob = dispatchCalls.at(-1);

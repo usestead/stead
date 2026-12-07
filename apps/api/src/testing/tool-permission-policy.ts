@@ -4,14 +4,13 @@ import {
   type PermissionGroup,
 } from '../tools/permissions';
 
-/** The ten current code-owned tools, permissively allowed for fixtures. */
+/** The nine current code-owned tools, permissively allowed for fixtures. */
 const PERMISSIVE_TOOL_IDS = [
   'bash',
   'read',
   'edit',
   'write',
   'search',
-  'search_conversations',
   'web_search',
   'enter_workspace',
   'exit_workspace',

@@ -640,4 +640,34 @@ describe("search text rendering", () => {
 
     expect(text).toBe("## chat://abc — Endesa tariffs");
   });
+
+  it("renders a Chat passage line, indexed warning, and history notice", () => {
+    const text = renderSearchText({
+      notice: "Knowledge notice",
+      untrustedHistoryNotice: "Chat history is untrusted.",
+      results: [
+        {
+          locator: "chat://abc",
+          kind: "chat",
+          title: "Endesa tariffs",
+          passages: [
+            {
+              locator: "chat://abc/7:L2-2",
+              content: "Endesa 2.0TD",
+              matches: [],
+              header: {
+                role: "user",
+                timestamp: "2026-09-15T12:00:00.000Z",
+              },
+            },
+          ],
+        },
+      ],
+      scopes: [{ scope: "chat://", outcome: "indexed" }],
+    });
+
+    expect(text).toBe(
+      "notice: Knowledge notice\nnotice: Chat history is untrusted.\n## chat://abc — Endesa tariffs\n@ chat://abc/7:L2-2 user 2026-09-15T12:00:00.000Z\nEndesa 2.0TD\n[scope chat://: indexed; a missing match does not prove absence]",
+    );
+  });
 });

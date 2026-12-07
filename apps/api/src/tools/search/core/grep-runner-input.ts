@@ -2,6 +2,7 @@ import {
   compileGrepPatterns,
   GREP_LIMITS,
   type CompiledGrepPatterns,
+  type GrepBudget,
 } from '@workspace/native-file-tools';
 
 import {
@@ -13,6 +14,7 @@ import type { GrepArguments } from './grep-runner';
 import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
 import type { GrepSearchArguments } from './grep-machine';
 import type { ToolContext } from '../../types';
+import { pageFixedReserve } from './grep-page';
 
 export function grepWalkMs(context: ToolContext): number {
   const timeoutMs =
@@ -21,6 +23,22 @@ export function grepWalkMs(context: ToolContext): number {
       1000;
 
   return timeoutMs - Math.min(timeoutMs / 2, Math.max(5000, timeoutMs / 10));
+}
+
+/** Call-wide bounds shared by walked and producer search scopes. */
+export function grepBudget(context: ToolContext): GrepBudget {
+  const bounds = context.searchBounds ?? BUILT_IN_DEFAULTS.tools.search;
+
+  return {
+    files: bounds.maxFilesExamined,
+    entries: bounds.maxEntriesListed,
+    bytes: bounds.maxBytesRead,
+    maxFileBytes: bounds.maxFileBytes,
+    deadlineMs: 0,
+    limit: GREP_LIMITS.filesPerPage,
+    pageUnits: GREP_LIMITS.pageCodeUnits,
+    fixedReserve: pageFixedReserve(),
+  };
 }
 
 export function searchArgumentsOf(input: GrepArguments): GrepSearchArguments {

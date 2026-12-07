@@ -38,7 +38,7 @@ function makeInput(
   return resolver.resolve({
     tx: fakeDb(),
     ownerUserId: OWNER_ID,
-    allowedToolRules: ['search_conversations'],
+    allowedToolRules: ['search'],
     ...overrides,
   });
 }

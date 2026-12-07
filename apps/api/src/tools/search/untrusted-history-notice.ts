@@ -1,4 +1,4 @@
-import { loadPackagedTemplate } from '../../../prompts/template-engine';
+import { loadPackagedTemplate } from '../../prompts/template-engine';
 
 const renderNotice = loadPackagedTemplate<Record<string, never>>(
   __dirname,

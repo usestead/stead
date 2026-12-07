@@ -16,7 +16,6 @@ describe('BUILT_IN_FEATURES', () => {
       'wait',
       'enter_workspace',
       'exit_workspace',
-      'search_conversations',
       'glob',
       'web_search',
     ]);
