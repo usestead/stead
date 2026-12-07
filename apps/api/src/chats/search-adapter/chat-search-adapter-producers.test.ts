@@ -130,19 +130,43 @@ describe('chat search adapter producers', () => {
   it('returns title-only matches with the chat locator and title metadata', async () => {
     const searchCall = call([[], [candidate], []], { patterns: ['needle'] });
 
-    await expect(
-      literalChats({ chatId: undefined, timeRange: undefined }, searchCall),
-    ).resolves.toMatchObject({
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      searchCall,
+    );
+
+    expect(result).toEqual({
       outcome: 'indexed',
       passages: [
         {
           locator: `chat://${CHAT_ID}`,
           content: '',
+          matches: [],
           item: {
             locator: `chat://${CHAT_ID}`,
             kind: 'chat',
             title: 'needle in title',
           },
+        },
+      ],
+      bytesRead: 0,
+    });
+  });
+  it('treats metacharacters in patterns as literal text for chat titles', async () => {
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [{ ...candidate, title: 'opening [ bracket' }], []], {
+        patterns: ['['],
+      }),
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'indexed',
+      passages: [
+        {
+          locator: `chat://${CHAT_ID}`,
+          content: '',
+          item: { title: 'opening [ bracket' },
         },
       ],
     });

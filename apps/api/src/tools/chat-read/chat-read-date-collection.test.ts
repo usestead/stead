@@ -41,19 +41,61 @@ function fixture(rows: Array<ChatDateReadRow>, total = rows.length) {
 describe('readChatDateCollection', () => {
   it('rejects invalid date selectors before querying the repository', async () => {
     const page = fixture([dateRow(1)]);
-    await expect(
-      readChatDateCollection(page.repository, 'owner', 'D2026-13'),
-    ).rejects.toMatchObject({ type: 'invalid_selector' });
+    const result = readChatDateCollection(page.repository, 'owner', 'D2026-13');
+
+    await expect(result).rejects.toMatchObject({ type: 'invalid_selector' });
+    await expect(result).rejects.toThrow('The Chat date selector is invalid.');
     expect(page.listDateRows).not.toHaveBeenCalled();
   });
 
   it('rejects malformed row selectors before querying the repository', async () => {
     const page = fixture([dateRow(1)]);
-    await expect(
-      readChatDateCollection(page.repository, 'owner', 'D2026-09,1,,2'),
-    ).resolves.toMatchObject({ status: 'error', type: 'invalid_selector' });
+
+    const result = await readChatDateCollection(
+      page.repository,
+      'owner',
+      'D2026-09,1,,2',
+    );
+
+    expect(result).toMatchObject({ status: 'error', type: 'invalid_selector' });
+    expect(result).toHaveProperty(
+      'message',
+      'The Chat date listing selector is invalid.',
+    );
     expect(page.listDateRows).not.toHaveBeenCalled();
   });
+  it.each(['+', '1++', '1--', '1,,2', '1,-', '1-2,'])(
+    'rejects malformed row-selector syntax %s before querying rows',
+    async (rowSelector) => {
+      const page = fixture([dateRow(1)]);
+
+      await expect(
+        readChatDateCollection(
+          page.repository,
+          'owner',
+          `D2026-09,${rowSelector}`,
+        ),
+      ).resolves.toMatchObject({ status: 'error', type: 'invalid_selector' });
+
+      expect(page.listDateRows).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['1-', '1-2', '21-25', '-1'])(
+    'accepts row-selector syntax %s',
+    async (rowSelector) => {
+      const page = fixture([dateRow(1), dateRow(2), dateRow(3), dateRow(4)]);
+
+      const result = await readChatDateCollection(
+        page.repository,
+        'owner',
+        `D2026-09,${rowSelector}`,
+      );
+
+      expect(result).toMatchObject({ status: 'success' });
+      expect(page.listDateRows).toHaveBeenCalled();
+    },
+  );
 
   it('lists the first page with date bounds and renders row metadata', async () => {
     const page = fixture(
@@ -242,6 +284,7 @@ describe('readChatDateCollection', () => {
     ).resolves.toMatchObject({
       status: 'error',
       type: 'representation_too_large',
+      message: 'A Chat date-listing row exceeds the result limit.',
     });
   });
 });

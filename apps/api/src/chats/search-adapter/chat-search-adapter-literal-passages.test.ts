@@ -32,12 +32,14 @@ const item = {
 
 describe('Chat literal passage collection', () => {
   it('marks the twentieth passage truncated when the next message has another hit', () => {
-    const firstLines = Array.from({ length: 80 }, (_, index) =>
+    const firstLines = Array.from({ length: 84 }, (_, index) =>
       index % 4 === 1 ? 'needle' : `line ${index}`,
     );
 
+    const firstText = firstLines.join('\n');
+
     const result = candidatePassages({
-      messages: [message(1, firstLines.join('\n')), message(2, 'needle')],
+      messages: [message(1, firstText), message(2, 'needle')],
       range: undefined,
       patterns: compiled.compiled,
       item,
@@ -46,8 +48,32 @@ describe('Chat literal passage collection', () => {
     });
 
     expect(result.passages).toHaveLength(20);
-    expect(result.passages.at(-1)).toMatchObject({ truncated: true });
+    expect(result.bytesRead).toBe(firstText.length);
+    expect(result.passages.at(-1)).toMatchObject({
+      locator: `${item.locator}/1:L77-79`,
+      content: 'line 76\nneedle\nline 78',
+      matches: [78],
+      truncated: true,
+    });
   });
+  it('does not mark exactly twenty matching windows as truncated', () => {
+    const lines = Array.from({ length: 80 }, (_, index) =>
+      index % 4 === 1 ? 'needle' : `line ${index}`,
+    );
+
+    const result = candidatePassages({
+      messages: [message(1, lines.join('\n'))],
+      range: undefined,
+      patterns: compiled.compiled,
+      item,
+      maxBytes: Number.POSITIVE_INFINITY,
+      deadlineAt: Date.now() + 10_000,
+    });
+
+    expect(result.passages).toHaveLength(20);
+    expect(result.passages.at(-1)).not.toHaveProperty('truncated');
+  });
+
   it('keeps already acquired passages and stops before exceeding its byte budget', () => {
     const result = candidatePassages({
       messages: [message(1, 'needle'), message(2, 'needle')],
@@ -119,6 +145,43 @@ describe('Chat literal passage collection', () => {
       { content: 'i\nneedle', matches: [10] },
     ]);
   });
+  it('merges adjacent context windows without dropping either match', () => {
+    const result = candidatePassages({
+      messages: [message(1, 'needle\nmiddle\nsafe\nneedle')],
+      range: undefined,
+      patterns: compiled.compiled,
+      item,
+      maxBytes: Number.POSITIVE_INFINITY,
+      deadlineAt: Date.now() + 10_000,
+    });
+
+    expect(result.passages).toMatchObject([
+      {
+        content: 'needle\nmiddle\nsafe\nneedle',
+        matches: [1, 4],
+        locator: `${item.locator}/1:L1-4`,
+      },
+    ]);
+  });
+  it('extends overlapping context windows through the later match', () => {
+    const result = candidatePassages({
+      messages: [message(1, 'needle\nmiddle\nneedle')],
+      range: undefined,
+      patterns: compiled.compiled,
+      item,
+      maxBytes: Number.POSITIVE_INFINITY,
+      deadlineAt: Date.now() + 10_000,
+    });
+
+    expect(result.passages).toMatchObject([
+      {
+        content: 'needle\nmiddle\nneedle',
+        matches: [1, 3],
+        locator: `${item.locator}/1:L1-3`,
+      },
+    ]);
+  });
+
   it('applies inclusive after and exclusive before bounds', () => {
     const after = new Date('2026-09-15T12:00:00Z');
     const before = new Date('2026-09-15T12:00:00.001Z');
@@ -205,7 +268,7 @@ describe('Chat literal passage collection', () => {
         maxBytes: 100,
         deadlineAt: Date.now() + 10_000,
       }),
-    ).toEqual({ passages: [], bytesRead: 12 });
+    ).toStrictEqual({ passages: [], bytesRead: 12 });
   });
   it('marks a message passage truncated when it exceeds the remaining passage limit', () => {
     const lines = Array.from({ length: 84 }, (_, index) =>
@@ -222,7 +285,12 @@ describe('Chat literal passage collection', () => {
     });
 
     expect(result.passages).toHaveLength(20);
-    expect(result.passages.at(-1)).toMatchObject({ truncated: true });
+    expect(result.passages.at(-1)).toMatchObject({
+      locator: `${item.locator}/1:L76-78`,
+      content: 'line 75\nneedle\nline 77',
+      matches: [77],
+      truncated: true,
+    });
   });
   it('returns an empty result without truncation when there are no matching windows', () => {
     const result = candidatePassages({

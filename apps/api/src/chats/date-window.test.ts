@@ -38,7 +38,11 @@ describe('parseChatDateWindow', () => {
       after: undefined,
       before: new Date('2026-09-02T00:00:00.000Z'),
     });
-    expect(parseChatDateWindow('21-40', 'UTC')).toBeNull();
+  });
+  it('returns null for an empty selector or one without a date member', () => {
+    expect(parseChatDateWindow('')).toBeNull();
+    expect(parseChatDateWindow(',1-3')).toBeNull();
+    expect(parseChatDateWindow('M120-200')).toBeNull();
   });
 
   it('finds the first instant of a date when local midnight is skipped', () => {
@@ -60,6 +64,12 @@ describe('parseChatDateWindow', () => {
     'D2026-10-01..2026-09-01',
     'D2026-09..2026-08',
     'D2026-09-01...2026-09-02',
+    'D2026-09junk',
+    'D2026-09-01..2026-09-01x',
+    'D2026-02-29',
+    'D2026-00',
+    'D2026-09-00',
+    'D..',
   ])('refuses invalid date selector %s with accepted forms', (selector) => {
     try {
       parseChatDateWindow(selector, 'UTC');
