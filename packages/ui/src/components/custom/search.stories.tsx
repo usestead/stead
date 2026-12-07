@@ -145,7 +145,9 @@ export const QueryWithoutMatches: Story = {
     await userEvent.click(canvas.getByRole("button", { name: /search/iu }));
     await expect(canvas.getByText("Query search")).toBeInTheDocument();
     await expect(canvas.getByText("No results.")).toBeInTheDocument();
-    await expect(canvas.getByText("full")).toBeInTheDocument();
+    await expect(canvas.getByRole("listitem")).toHaveTextContent(
+      "chat://: full",
+    );
     await expect(canvas.queryByText("Complete:")).not.toBeInTheDocument();
   },
 };
