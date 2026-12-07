@@ -24,13 +24,14 @@ import {
   type GrepWalkEvent,
   type GrepWalkRun,
 } from "./readahead";
-import type {
-  GrepCappedPassage,
-  GrepPassage,
-  GrepScanInput,
-  GrepScanResult,
-  GrepScope,
-  GrepWarningKind,
+import {
+  GrepPortError,
+  type GrepCappedPassage,
+  type GrepPassage,
+  type GrepScanInput,
+  type GrepScanResult,
+  type GrepScope,
+  type GrepWarningKind,
 } from "./types";
 import { compareRel } from "./walk";
 
@@ -111,6 +112,11 @@ export async function runGrepScan(
 
       if (await takeEvent(state, walk, event)) break;
     }
+  } catch (error) {
+    // The caller charges what the failed page already examined.
+    if (error instanceof GrepPortError) error.consumed = { ...state.consumed };
+
+    throw error;
   } finally {
     // A stop, a page that filled, and an answer all end the same way: the
     // reads still queued release their files before the call returns.

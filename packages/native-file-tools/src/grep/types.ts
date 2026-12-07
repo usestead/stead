@@ -71,7 +71,10 @@ export interface GrepWalkPort {
 }
 
 /** A failure a port raises while listing; the call fails as a whole. */
-export class GrepPortError extends Error {}
+export class GrepPortError extends Error {
+  /** What the failed page already examined, set by the engine as it unwinds. */
+  consumed: { files: number; entries: number; bytes: number } | undefined;
+}
 
 /** One admitted scope plus the walk port that serves it. */
 export interface GrepScope {

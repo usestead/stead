@@ -437,7 +437,12 @@ async function runEngineSegment(
       walk = next;
     }
   } catch (error) {
-    if (error instanceof GrepScopeFailure) return error.result;
+    if (error instanceof GrepScopeFailure) {
+      chargeFailedSegment(run.state, error.consumed);
+
+      return error.result;
+    }
+
     throw error;
   }
 }

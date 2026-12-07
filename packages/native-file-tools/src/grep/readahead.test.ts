@@ -477,6 +477,28 @@ describe("grep read-ahead", () => {
     expect(result.complete).toBe(false);
   });
 
+  it("records what the failed page examined on the port failure", async () => {
+    const first = createGatedPort({ "a.ts": { content: "hit\n" } });
+
+    const failing = {
+      followsLinks: false,
+      list: () => Promise.reject(new GrepPortError("later scope list failed")),
+      open: () => Promise.resolve({ kind: "unreadable" as const }),
+    };
+
+    const failure = await runMemoryScan(
+      [memoryScope(0, "/repo/", first), memoryScope(1, "/later/", failing)],
+      ["hit"],
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(GrepPortError);
+    // The first scope's file was read before the later listing failed.
+    expect(failure instanceof GrepPortError && failure.consumed).toMatchObject({
+      files: 1,
+      bytes: 4,
+    });
+  });
+
   it("stops a scan whose page filled before the next file", async () => {
     const long = createGatedPort({
       "a.ts": { content: "hit\n".repeat(30) },
