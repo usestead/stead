@@ -27,6 +27,11 @@ describe('parseSkillLocator', () => {
       name: 'pdf',
       trailingSeparator: true,
     });
+    expect(parseSkillLocator('pdf/:raw')).toEqual({
+      name: 'pdf',
+      selector: 'raw',
+      trailingSeparator: true,
+    });
     expect(parseSkillLocator('pdf/references/formats.md')).toEqual({
       name: 'pdf',
       relativePath: 'references/formats.md',
