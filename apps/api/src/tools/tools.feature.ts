@@ -5,8 +5,8 @@ import {
   LOCATOR_READER_POINT,
   SEARCH_ADAPTER_POINT,
   TOOL_POINT,
-  WALKED_SEARCH_ADAPTERS,
 } from '../sdk';
+import { WALKED_SEARCH_ADAPTERS } from './walked-search-adapters';
 import { MACHINE_LOCATOR_IDENTITY } from '../locators/machine-locator';
 import { ARTIFACT_LOCATOR_IDENTITY } from './artifact-locator';
 import { bashTool } from './bash';

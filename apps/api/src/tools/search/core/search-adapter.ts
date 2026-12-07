@@ -1,8 +1,11 @@
 import { type GrepBudget } from '@workspace/native-file-tools';
 import type { ToolContext } from '../../types';
 import { defineExtensionPoint } from '../../../features/extension-point';
+import type { LocatorContext } from '../../../machines/workspace-path';
+import type { ProjectedGrepScope } from './grep-scope-projection';
 import type { GrepReadAdmission } from './grep-admission';
 import type { GrepSearchArguments } from './grep-machine';
+import type { GrepToolError } from './grep-results';
 import type { ScopeOutcome } from './grep-scope-shape';
 
 export type SearchAdapterMode = 'regex' | 'literal' | 'query';
@@ -18,8 +21,11 @@ export type SearchAdapterCall = {
 };
 
 export type SearchAdapter = {
+  /** Empty string identifies a scheme-less host path, never a parsed scheme. */
   readonly scheme: string;
   readonly modes: ReadonlyArray<SearchAdapterMode>;
+  refuse(scope: string, rest: string): GrepToolError | undefined;
+  project(scope: string, context: LocatorContext): ProjectedGrepScope;
   execute(
     mode: SearchAdapterMode,
     call: SearchAdapterCall,

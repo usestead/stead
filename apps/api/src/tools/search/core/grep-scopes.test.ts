@@ -1,3 +1,4 @@
+import { type GrepBudget } from '@workspace/native-file-tools';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,7 +16,10 @@ import {
 import { createProtocolPeer } from '../../../testing/machine-protocol-peer';
 import { type GrepReadAdmission } from './grep-admission';
 import { machineUnsupportedResult } from './grep-results';
-import { resolveScopes, refuseUnsearchableGrepScopes } from './grep-scopes';
+import {
+  resolveScopes as resolveSearchScopes,
+  refuseUnsearchableGrepScopes,
+} from './grep-scopes';
 import { type ScopeOutcome } from './grep-scope-shape';
 import { type ToolContext } from '../../types';
 import { createWorkspaceRootCell } from '../../../machines/workspace-path';
@@ -27,6 +31,32 @@ const admission: GrepReadAdmission = {
   refused: 0,
   recordRefusals() {},
 };
+
+const resolveOptions: Parameters<typeof resolveSearchScopes>[3] = {
+  args: { patterns: [], literal: false, ignoreCase: false },
+  budget: {
+    files: 1,
+    entries: 1,
+    bytes: 1,
+    maxFileBytes: 1,
+    deadlineMs: 1,
+    limit: 1,
+    pageUnits: 1,
+    fixedReserve: 1,
+  } satisfies GrepBudget,
+};
+
+function resolveScopes(
+  context: ToolContext,
+  submitted: ReadonlyArray<string>,
+  readAdmission: GrepReadAdmission,
+  options: Partial<Parameters<typeof resolveSearchScopes>[3]> = {},
+) {
+  return resolveSearchScopes(context, submitted, readAdmission, {
+    ...resolveOptions,
+    ...options,
+  });
+}
 
 function catalogOf(
   entries: ReadonlyArray<SkillCatalogEntry>,

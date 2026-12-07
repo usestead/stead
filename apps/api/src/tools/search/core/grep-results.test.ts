@@ -80,4 +80,31 @@ describe('grep results', () => {
       warnings: [],
     });
   });
+  it('starts a new item for a non-consecutive file run', () => {
+    const passages = [
+      { locator: '/repo/app.js:L1-1', content: 'app first', matches: [1] },
+      { locator: '/repo/zeta.js:L1-1', content: 'zeta', matches: [1] },
+      { locator: '/repo/app.js:L3-3', content: 'app again', matches: [3] },
+    ];
+
+    const grouped = groupGrepResults({
+      status: 'success',
+      results: passages,
+      complete: true,
+    });
+
+    expect(grouped).toMatchObject({
+      status: 'success',
+      results: [
+        { locator: '/repo/app.js', passages: [passages[0]] },
+        { locator: '/repo/zeta.js', passages: [passages[1]] },
+        { locator: '/repo/app.js', passages: [passages[2]] },
+      ],
+    });
+
+    if (grouped.status === 'success')
+      expect(grouped.results.flatMap((item) => item.passages)).toEqual(
+        passages,
+      );
+  });
 });

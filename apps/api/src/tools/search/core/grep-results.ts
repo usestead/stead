@@ -51,22 +51,19 @@ export function groupGrepResults(result: ToolResult): SearchCoreResult {
   if (!isGrepPassages(result.results))
     throw new TypeError('The grep scan returned an invalid passages list.');
 
-  const grouped = new Map<
-    string,
-    {
-      readonly locator: string;
-      readonly kind: GrepCorpusItem['kind'];
-      readonly passages: Array<GrepPassage>;
-    }
-  >();
+  const grouped: Array<{
+    readonly locator: string;
+    readonly kind: GrepCorpusItem['kind'];
+    readonly passages: Array<GrepPassage>;
+  }> = [];
 
   for (const passage of result.results) {
     const locator =
       parsePassageLocator(passage.locator)?.file ?? passage.locator;
 
-    let item = grouped.get(locator);
+    let item = grouped.at(-1);
 
-    if (item === undefined) {
+    if (item === undefined || item.locator !== locator) {
       item = {
         locator,
         kind: locator.startsWith('kb://')
@@ -76,13 +73,13 @@ export function groupGrepResults(result: ToolResult): SearchCoreResult {
             : 'file',
         passages: [],
       };
-      grouped.set(item.locator, item);
+      grouped.push(item);
     }
 
     item.passages.push(passage);
   }
 
-  return { ...result, results: [...grouped.values()] };
+  return { ...result, results: grouped };
 }
 
 function isGrepPassages(value: unknown): value is ReadonlyArray<GrepPassage> {

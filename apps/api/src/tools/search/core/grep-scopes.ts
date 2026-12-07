@@ -97,95 +97,70 @@ export {
 export { grepScopeStrings };
 
 /**
- * One scheme a grep scope can search: its grammar, the text checks it passes
- * before policy, how it resolves into engine scopes, and the prefix policy
- * matches. A scheme with no source has no backend on this process. Source
- * availability stays inside `resolve`: grep refuses an unconfigured source
- * with the source's own closed result, after policy.
+ * Built-in adapter implementations. Their refusal and policy projection are
+ * registered beside execution so every scope decision uses the same point.
  */
-type GrepScopeSource = {
-  readonly identity: LocatorIdentity;
-  readonly refuse: (scope: string, rest: string) => GrepToolError | undefined;
-  readonly resolve: (
-    request: ScopeRequest,
-    rest: string,
-  ) => Promise<ScopeOutcome>;
-  readonly project: (
-    scope: string,
-    context: LocatorContext,
-  ) => ProjectedGrepScope;
-};
+function adaptersForIdentity(
+  identity: LocatorIdentity,
+  refuse: (scope: string, rest: string) => GrepToolError | undefined,
+  resolve: (request: ScopeRequest, rest: string) => Promise<ScopeOutcome>,
+  project: (scope: string, context: LocatorContext) => ProjectedGrepScope,
+): ReadonlyArray<SearchAdapter> {
+  return identity.schemes.map((scheme) => ({
+    scheme,
+    modes: ['regex', 'literal'],
+    refuse,
+    project,
+    execute: (_mode, call) =>
+      resolve(call, parsePathScheme(call.scope)?.rest ?? ''),
+  }));
+}
 
-const GREP_SCOPE_SOURCES: ReadonlyArray<GrepScopeSource> = [
-  {
-    identity: KNOWLEDGE_LOCATOR_IDENTITY,
-    refuse: (_scope, rest) => refuseUnsearchableKnowledgeScope(rest),
-    resolve: ({ context, index, admission }, rest) =>
-      resolveKnowledgeScope(context, rest, index, admission),
-    project: (scope) =>
-      projectAuthorityScope(scope, KNOWLEDGE_LOCATOR_IDENTITY),
-  },
-  {
-    identity: SKILL_LOCATOR_IDENTITY,
-    refuse: (_scope, rest) => refuseUnsearchableSkillScope(rest),
-    resolve: (request, rest) => resolveSkillScope(request, rest),
-    project: (scope) => projectAuthorityScope(scope, SKILL_LOCATOR_IDENTITY),
-  },
-  {
-    identity: MACHINE_LOCATOR_IDENTITY,
-    refuse: (scope) => {
+export const HOST_PATH_SCHEME = '';
+
+export const WALKED_SEARCH_ADAPTERS: ReadonlyArray<SearchAdapter> = [
+  ...adaptersForIdentity(
+    KNOWLEDGE_LOCATOR_IDENTITY,
+    (_scope, rest) => refuseUnsearchableKnowledgeScope(rest),
+    (call, rest) =>
+      resolveKnowledgeScope(call.context, rest, call.index, call.admission),
+    (scope) => projectAuthorityScope(scope, KNOWLEDGE_LOCATOR_IDENTITY),
+  ),
+  ...adaptersForIdentity(
+    SKILL_LOCATOR_IDENTITY,
+    (_scope, rest) => refuseUnsearchableSkillScope(rest),
+    (call, rest) => resolveSkillScope(call, rest),
+    (scope) => projectAuthorityScope(scope, SKILL_LOCATOR_IDENTITY),
+  ),
+  ...adaptersForIdentity(
+    MACHINE_LOCATOR_IDENTITY,
+    (scope) => {
       const parsed = machineScopeOf(scope, 0);
 
       return 'status' in parsed ? parsed : undefined;
     },
-    resolve: (request) => resolveMachineScope(request),
-    project: (scope, context) =>
-      projectMachineScope(scope, context, true, false),
-  },
-];
-
-export const HOST_PATH_SCHEME = 'host';
-
-export const WALKED_SEARCH_ADAPTERS: ReadonlyArray<SearchAdapter> = [
-  ...GREP_SCOPE_SOURCES.flatMap((source) =>
-    source.identity.schemes.map((scheme) => ({
-      scheme,
-      modes: ['regex', 'literal'] as const,
-      execute: (_mode: SearchAdapterMode, call: SearchAdapterCall) =>
-        source.resolve(
-          {
-            context: call.context,
-            scope: call.scope,
-            index: call.index,
-            args: call.args,
-            budget: call.budget,
-            admission: call.admission,
-            deadlineAt: call.deadlineAt,
-          },
-          parsePathScheme(call.scope)?.rest ?? '',
-        ),
-    })),
+    (call) => resolveMachineScope(call),
+    (scope, context) => projectMachineScope(scope, context, true, false),
   ),
   {
     scheme: HOST_PATH_SCHEME,
     modes: ['regex', 'literal'],
-    execute: (_mode, call) =>
-      resolveHostScope({
-        context: call.context,
-        scope: call.scope,
-        index: call.index,
-        args: call.args,
-        budget: call.budget,
-        admission: call.admission,
-        deadlineAt: call.deadlineAt,
-      }),
+    refuse: (scope) => {
+      const split = splitGrepScope(scope);
+
+      return 'error' in split
+        ? unsupportedGlobResult(split.operator)
+        : undefined;
+    },
+    project: (scope, context) =>
+      projectMachineScope(scope, context, false, false),
+    execute: (_mode, call) => resolveHostScope(call),
   },
 ];
 
-/** The source that searches a parsed, lower-cased scheme. */
-export function grepScopeSourceOf(scheme: string): GrepScopeSource | undefined {
-  return GREP_SCOPE_SOURCES.find((source) =>
-    source.identity.schemes.includes(scheme),
+function searchAdapterOf(scheme: string): SearchAdapter | undefined {
+  return SEARCH_ADAPTER_POINT.read().find(
+    (candidate) => candidate.scheme === scheme,
   );
 }
 
@@ -203,9 +178,10 @@ export function refuseUnsearchableGrepScopes(
   const scopes = grepScopeStrings(args, context.workspaceRoot?.current());
 
   if (scopes === undefined) return undefined;
+  const mode = args.literal === true ? 'literal' : 'regex';
 
   for (const scope of scopes) {
-    const refused = refuseUnsearchableScope(scope);
+    const refused = refuseUnsearchableScope(scope, mode);
 
     if (refused !== undefined) return refused;
   }
@@ -214,33 +190,32 @@ export function refuseUnsearchableGrepScopes(
 }
 
 /** One scope's text refusal, shared with its resolution. */
-function refuseUnsearchableScope(scope: string): GrepToolError | undefined {
+function refuseUnsearchableScope(
+  scope: string,
+  mode: SearchAdapterMode,
+): GrepToolError | undefined {
   if (isFileAlias(scope)) {
     const alias = decodeFileAlias(scope);
 
     if (!alias.ok) return invalidPathResult(alias.message);
-    // The decoded path is the text its own scope is split at, and a glob
-    // operator it carries is one the engine refuses.
     const split = splitGrepScope(alias.hostPath);
 
     return 'error' in split ? unsupportedGlobResult(split.operator) : undefined;
   }
 
-  const scheme = parsePathScheme(scope);
+  const parsed = parsePathScheme(scope);
+  const scheme = parsed?.scheme ?? HOST_PATH_SCHEME;
+  const adapter = searchAdapterOf(scheme);
 
-  if (scheme === undefined) {
-    // A scheme-less scope is a host path: grep parses no selector there, but
-    // a glob operator it carries is still the engine's to refuse.
-    const split = splitGrepScope(scope);
+  if (adapter === undefined)
+    return parsed === undefined
+      ? undefined
+      : unsearchableSchemeResult(parsed.scheme);
 
-    return 'error' in split ? unsupportedGlobResult(split.operator) : undefined;
-  }
+  if (!adapter.modes.includes(mode))
+    return invalidPathResult('This path scheme cannot be searched.');
 
-  const source = grepScopeSourceOf(scheme.scheme);
-
-  return source === undefined
-    ? unsearchableSchemeResult(scheme.scheme)
-    : source.refuse(scope, scheme.rest);
+  return adapter.refuse(scope, parsed?.rest ?? '');
 }
 
 /** The closed result a scheme without a backend on this process returns. */
@@ -266,38 +241,17 @@ type SkillCall = Pick<ScopeRequest, 'context' | 'admission' | 'deadlineAt'>;
 
 type ResolveOptions = {
   readonly deadlineAt?: number;
-  readonly args?: GrepSearchArguments;
-  readonly budget?: GrepBudget;
+  readonly args: GrepSearchArguments;
+  readonly budget: GrepBudget;
 };
-
-function defaultGrepArguments(): GrepSearchArguments {
-  return { patterns: [], literal: false, ignoreCase: false };
-}
-
-function defaultGrepBudget(): GrepBudget {
-  return {
-    files: 0,
-    entries: 0,
-    bytes: 0,
-    maxFileBytes: 0,
-    deadlineMs: 0,
-    limit: 0,
-    pageUnits: 0,
-    fixedReserve: 0,
-  };
-}
 
 export async function resolveScopes(
   context: ToolContext,
   submitted: ReadonlyArray<string>,
   admission: GrepReadAdmission,
-  options: ResolveOptions = {},
+  options: ResolveOptions,
 ): Promise<ResolvedScopes | { readonly result: GrepToolError }> {
-  const {
-    deadlineAt = Number.POSITIVE_INFINITY,
-    args = defaultGrepArguments(),
-    budget = defaultGrepBudget(),
-  } = options;
+  const { deadlineAt = Number.POSITIVE_INFINITY, args, budget } = options;
 
   const scopes: Array<GrepScope> = [];
   const machines: Array<MachineGrepScope> = [];
@@ -368,9 +322,7 @@ async function resolveScope(request: ScopeRequest): Promise<ScopeOutcome> {
       ? HOST_PATH_SCHEME
       : parsed.scheme;
 
-  const adapter = SEARCH_ADAPTER_POINT.read().find(
-    (candidate) => candidate.scheme === scheme,
-  );
+  const adapter = searchAdapterOf(scheme);
 
   if (adapter === undefined) {
     return {
@@ -378,7 +330,14 @@ async function resolveScope(request: ScopeRequest): Promise<ScopeOutcome> {
     };
   }
 
-  return adapter.execute(request.args.literal ? 'literal' : 'regex', request);
+  const mode = request.args.literal ? 'literal' : 'regex';
+
+  if (!adapter.modes.includes(mode))
+    return {
+      result: invalidPathResult('This path scheme cannot be searched.'),
+    };
+
+  return adapter.execute(mode, request);
 }
 
 /** The text checks a `skill://` scope passes before any catalog lookup. */
@@ -642,5 +601,5 @@ export function projectGrepScope(
   scope: string,
   context: LocatorContext = {},
 ): ProjectedGrepScope {
-  return projectScope(scope, context, grepScopeSourceOf);
+  return projectScope(scope, context, (scheme) => searchAdapterOf(scheme));
 }
