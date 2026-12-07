@@ -19,6 +19,20 @@ describe("classifyOrgUnitsError", () => {
     expect(result.message).toMatch(/admin or owner/i);
   });
 
+  it("directs an unlisted user to the operator, not the organization owner", async () => {
+    const result = await classifyOrgUnitsError(
+      protocolError(403, {
+        statusCode: 403,
+        error: "Forbidden",
+        message: "Administration access is required",
+      }),
+    );
+
+    expect(result.kind).toBe("forbidden");
+    expect(result.message).toMatch(/contact the operator/i);
+    expect(result.message).not.toMatch(/admin or owner/i);
+  });
+
   it("maps 404 to not-found without leaking existence details", async () => {
     const result = await classifyOrgUnitsError(
       protocolError(404, { message: "Org unit abc-123 not found" }),

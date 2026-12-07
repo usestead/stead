@@ -170,7 +170,8 @@ d('org-units + memberships e2e — real HTTP + Postgres', () => {
 
       for (const operation of operations) {
         await operation().expect(401);
-        await operation().set('Cookie', a.cookie).expect(403);
+        const denied = await operation().set('Cookie', a.cookie).expect(403);
+        expect(denied.body.message).toBe('Administration access is required');
       }
 
       const after = await client
