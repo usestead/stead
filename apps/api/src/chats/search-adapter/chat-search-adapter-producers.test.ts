@@ -1,0 +1,452 @@
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { Db } from '../../db/tenant-db.service';
+import type { SearchAdapterCall } from '../../tools/search/core/search-adapter';
+import type { QueryEmbedderPort } from '../../search/chat-search-query-embedder';
+import { literalChats, queryChats } from './chat-search-adapter-producers';
+
+const CHAT_ID = '00000000-0000-4000-8000-000000000001';
+const USER_ID = '00000000-0000-4000-8000-000000000002';
+const DOCUMENT_ID = '00000000-0000-4000-8000-000000000003';
+const MESSAGE_ID = '00000000-0000-4000-8000-000000000004';
+
+function call(
+  responses: Array<ReadonlyArray<object>>,
+  options: {
+    patterns?: ReadonlyArray<string>;
+    query?: string;
+    deadlineAt?: number;
+    bytes?: number | null;
+    admit?: (locator: string) => boolean;
+    queryEmbedder?: QueryEmbedderPort;
+  } = {},
+): SearchAdapterCall {
+  const tx: Db = drizzle.mock();
+  vi.spyOn(tx, 'execute').mockImplementation(() => {
+    const rows = responses.shift() ?? [];
+
+    return Promise.resolve(rows);
+  });
+
+  return {
+    context: {
+      userId: USER_ID,
+      chatId: CHAT_ID,
+      configuredCredentials: [],
+      ownerDb: {
+        run: async <T>(fn: (tx: Db) => Promise<T>): Promise<T> => fn(tx),
+      },
+      ...(options.queryEmbedder !== undefined && {
+        queryEmbedder: options.queryEmbedder,
+      }),
+    },
+    scope: 'chat://',
+    index: 0,
+    args: {
+      patterns: options.patterns ?? [],
+      literal: true,
+      ignoreCase: false,
+      ...(options.query !== undefined && { query: options.query }),
+    },
+    budget: {
+      files: null,
+      entries: null,
+      bytes: options.bytes ?? null,
+      maxFileBytes: null,
+      deadlineMs: 10_000,
+      limit: 20,
+      pageUnits: 20_000,
+      fixedReserve: 0,
+    },
+    deadlineAt: options.deadlineAt ?? Date.now() + 10_000,
+    admission: {
+      admit: options.admit ?? (() => true),
+      allows: () => true,
+      refused: 0,
+      recordRefusals: () => {},
+    },
+  };
+}
+
+const candidate = {
+  chat_id: CHAT_ID,
+  title: 'needle in title',
+  best_document_id: null,
+};
+
+const queryCandidate = {
+  id: CHAT_ID,
+  title: 'title',
+  snippet: null,
+  updatedAt: new Date('2026-09-15T12:00:00Z'),
+  bestDocumentId: DOCUMENT_ID,
+};
+
+const hydratedMessage = {
+  message_id: MESSAGE_ID,
+  message_chat_id: CHAT_ID,
+  message_seq: '1',
+  message_role: 'user',
+  message_sender_user_id: USER_ID,
+  message_parts: [{ type: 'text', text: 'a relevant message 😀' }],
+  message_usage: null,
+  message_revised_at: null,
+  message_created_at: new Date('2026-09-15T12:00:00Z'),
+  first_message_id: MESSAGE_ID,
+  last_message_id: MESSAGE_ID,
+  first_seq: '1',
+  last_seq: '1',
+  first_message_text_offset: 0,
+  last_message_text_offset_exclusive: 21,
+};
+
+const vectorEmbedder: QueryEmbedderPort = {
+  embedQueryForSearch: () =>
+    Promise.resolve({
+      vector: [0.25, 0.75],
+      modelKey: 'test-model',
+    }),
+};
+
+describe('chat search adapter producers', () => {
+  it('returns an invalid-pattern result without opening a database transaction', async () => {
+    const searchCall = call([], {
+      patterns: Array.from({ length: 9 }, () => 'needle'),
+    });
+
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      searchCall,
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'unavailable',
+      reason: 'invalid_pattern',
+      passages: [],
+    });
+  });
+
+  it('returns title-only matches with the chat locator and title metadata', async () => {
+    const searchCall = call([[], [candidate], []], { patterns: ['needle'] });
+
+    await expect(
+      literalChats({ chatId: undefined, timeRange: undefined }, searchCall),
+    ).resolves.toMatchObject({
+      outcome: 'indexed',
+      passages: [
+        {
+          locator: `chat://${CHAT_ID}`,
+          content: '',
+          item: {
+            locator: `chat://${CHAT_ID}`,
+            kind: 'chat',
+            title: 'needle in title',
+          },
+        },
+      ],
+    });
+  });
+
+  it('returns literal content passages hydrated from canonical chat messages', async () => {
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call(
+        [
+          [],
+          [
+            {
+              ...candidate,
+              title: null,
+              best_document_id: DOCUMENT_ID,
+            },
+          ],
+          [{ id: DOCUMENT_ID }],
+          [hydratedMessage],
+          [],
+          [],
+        ],
+        {
+          patterns: ['relevant'],
+        },
+      ),
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'indexed',
+      passages: [
+        {
+          locator: `chat://${CHAT_ID}/1:L1-1`,
+          content: 'a relevant message 😀',
+          item: { locator: `chat://${CHAT_ID}`, kind: 'chat' },
+          header: { role: 'user', timestamp: '2026-09-15T12:00:00.000Z' },
+        },
+      ],
+    });
+  });
+
+  it('does not emit title-only matches for untitled candidates', async () => {
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [{ ...candidate, title: null }], []], { patterns: ['needle'] }),
+    );
+
+    expect(result.passages).toEqual([]);
+  });
+
+  it('does not emit title matches when candidate admission refuses the chat', async () => {
+    const admitted: Array<string> = [];
+
+    const searchCall = call([[], [candidate], []], {
+      patterns: ['needle'],
+      admit: (locator) => {
+        admitted.push(locator);
+
+        return false;
+      },
+    });
+
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      searchCall,
+    );
+
+    expect(admitted).toEqual([`chat://${CHAT_ID}`]);
+    expect(result.passages).toEqual([]);
+    expect(result.bytesRead).toBe(0);
+  });
+  it('stops canonical passage collection at the remaining byte budget', async () => {
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call(
+        [
+          [],
+          [
+            {
+              ...candidate,
+              title: null,
+              best_document_id: DOCUMENT_ID,
+            },
+          ],
+          [{ id: DOCUMENT_ID }],
+          [hydratedMessage],
+          [],
+          [],
+        ],
+        {
+          patterns: ['relevant'],
+          bytes: 10,
+        },
+      ),
+    );
+
+    expect(result.reason).toBe('byte_bound');
+    expect(result.passages).toEqual([]);
+  });
+
+  it('reports an expired deadline before querying candidate pages', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100);
+
+    try {
+      const result = await literalChats(
+        { chatId: undefined, timeRange: undefined },
+        call([], { patterns: ['needle'], deadlineAt: 100 }),
+      );
+
+      expect(result).toMatchObject({
+        outcome: 'indexed',
+        reason: 'deadline',
+        passages: [],
+      });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('reports a zero-byte budget before querying candidate pages', async () => {
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call([], { patterns: ['needle'], bytes: 0 }),
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'indexed',
+      reason: 'byte_bound',
+      passages: [],
+    });
+  });
+
+  it('returns a full empty query result when no query embedder is configured', async () => {
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], []], { query: 'needle' }),
+    );
+
+    expect(result).toEqual({ outcome: 'full', passages: [] });
+  });
+
+  it('does not hydrate or return a candidate refused by admission', async () => {
+    const searchCall = call([[], [queryCandidate]], {
+      query: 'needle',
+      admit: () => false,
+    });
+
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      searchCall,
+    );
+
+    expect(result).toEqual({ outcome: 'full', passages: [] });
+  });
+  it('does not duplicate a stored snippet when canonical preview has no match', async () => {
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call(
+        [
+          [],
+          [{ ...queryCandidate, snippet: 'stored preview' }],
+          [hydratedMessage],
+          [],
+        ],
+        {
+          query: 'absent phrase',
+        },
+      ),
+    );
+
+    expect(result.passages).toEqual([]);
+  });
+
+  it('returns a canonical vector-fallback passage when no lexical preview matches', async () => {
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [queryCandidate], [hydratedMessage], []], {
+        query: 'absent phrase',
+        queryEmbedder: vectorEmbedder,
+      }),
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'full',
+      passages: [
+        {
+          locator: `chat://${CHAT_ID}/1:L1-1`,
+          content: 'a relevant message 😀',
+          item: { locator: `chat://${CHAT_ID}`, kind: 'chat', title: 'title' },
+          header: { role: 'user', timestamp: '2026-09-15T12:00:00.000Z' },
+        },
+      ],
+    });
+  });
+
+  it('excludes canonical vector fallback messages outside the requested time range', async () => {
+    const result = await queryChats(
+      {
+        chatId: undefined,
+        timeRange: {
+          after: new Date('2026-10-01T00:00:00Z'),
+          constraint: 'required',
+        },
+      },
+      call([[], [queryCandidate], [hydratedMessage]], {
+        query: 'absent phrase',
+        queryEmbedder: vectorEmbedder,
+      }),
+    );
+
+    expect(result).toEqual({ outcome: 'full', passages: [] });
+  });
+  it('includes a canonical fallback message at the inclusive lower range boundary', async () => {
+    const result = await queryChats(
+      {
+        chatId: undefined,
+        timeRange: {
+          after: new Date('2026-09-15T12:00:00Z'),
+          constraint: 'required',
+        },
+      },
+      call([[], [queryCandidate], [hydratedMessage], []], {
+        query: 'absent phrase',
+        queryEmbedder: vectorEmbedder,
+      }),
+    );
+
+    expect(result.passages).toHaveLength(1);
+  });
+
+  it('excludes a canonical fallback message at the exclusive upper range boundary', async () => {
+    const result = await queryChats(
+      {
+        chatId: undefined,
+        timeRange: {
+          before: new Date('2026-09-15T12:00:00Z'),
+          constraint: 'required',
+        },
+      },
+      call([[], [queryCandidate], [hydratedMessage]], {
+        query: 'absent phrase',
+        queryEmbedder: vectorEmbedder,
+      }),
+    );
+
+    expect(result.passages).toEqual([]);
+  });
+  it('uses the canonical message line count in vector-fallback locators', async () => {
+    const multilineMessage = {
+      ...hydratedMessage,
+      message_parts: [{ type: 'text', text: 'first\nsecond' }],
+      last_message_text_offset_exclusive: 12,
+    };
+
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [queryCandidate], [multilineMessage]], {
+        query: 'absent phrase',
+        queryEmbedder: vectorEmbedder,
+      }),
+    );
+
+    expect(result.passages[0]?.locator).toBe(`chat://${CHAT_ID}/1:L1-2`);
+  });
+
+  it('clips vector-fallback content at a Unicode code-point boundary', async () => {
+    const text = '😀'.repeat(501);
+
+    const longMessage = {
+      ...hydratedMessage,
+      message_parts: [{ type: 'text', text }],
+      last_message_text_offset_exclusive: text.length,
+    };
+
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [queryCandidate], [longMessage]], {
+        query: 'absent phrase',
+        queryEmbedder: vectorEmbedder,
+      }),
+    );
+
+    expect(Array.from(result.passages[0]?.content ?? '')).toEqual(
+      Array.from(text).slice(0, 500),
+    );
+  });
+
+  it('reports the embedder fallback while keeping lexical query results usable', async () => {
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], []], {
+        query: 'needle',
+        queryEmbedder: {
+          embedQueryForSearch: () =>
+            Promise.resolve({ fallback: 'provider_error' }),
+        },
+      }),
+    );
+
+    expect(result).toEqual({
+      outcome: 'degraded',
+      reason: 'provider_error',
+      passages: [],
+    });
+  });
+});
