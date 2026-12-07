@@ -10,6 +10,13 @@ import { resolveSkillPackage } from './grep-skill-package';
 import { skillSearchAdapter } from './grep-skill-adapter';
 import type { SearchAdapterCall } from '../../sdk';
 
+function walkedSkillAdapter() {
+  if (skillSearchAdapter.source !== 'walked')
+    throw new Error('The skill adapter must be a walked adapter.');
+
+  return skillSearchAdapter;
+}
+
 const admission = {
   admit: () => true,
   allows: () => true,
@@ -150,7 +157,7 @@ describe('skillSearchAdapter', () => {
     try {
       const directory = packageAt(root, 'alpha');
 
-      const outcome = await skillSearchAdapter.execute(
+      const outcome = await walkedSkillAdapter().execute(
         'literal',
         call('skill://alpha', new SkillCatalog([root])),
       );
@@ -172,7 +179,7 @@ describe('skillSearchAdapter', () => {
       mkdirSync(path.join(directory, 'references'));
       writeFileSync(path.join(directory, 'references', 'guide.md'), 'needle\n');
 
-      const outcome = await skillSearchAdapter.execute(
+      const outcome = await walkedSkillAdapter().execute(
         'literal',
         call('skill://alpha/references/guide.md', new SkillCatalog([root])),
       );
@@ -194,7 +201,7 @@ describe('skillSearchAdapter', () => {
       packageAt(root, 'zeta');
       packageAt(root, 'alpha');
 
-      const outcome = await skillSearchAdapter.execute(
+      const outcome = await walkedSkillAdapter().execute(
         'literal',
         call('skill://', new SkillCatalog([root])),
       );
@@ -213,7 +220,7 @@ describe('skillSearchAdapter', () => {
 
   it('returns an empty expansion when the catalog is absent', async () => {
     await expect(
-      skillSearchAdapter.execute('literal', call('skill://')),
+      walkedSkillAdapter().execute('literal', call('skill://')),
     ).resolves.toEqual({ scopes: [], machines: [] });
   });
 });
