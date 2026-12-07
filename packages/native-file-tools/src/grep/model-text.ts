@@ -743,6 +743,9 @@ export function measureGrepRendering(result: UnknownRecord): number {
   return neutralizeReservedDelimiters(renderGrepText(result)).length;
 }
 
+export const measureSearchRendering = (result: UnknownRecord): number =>
+  neutralizeReservedDelimiters(renderSearchText(result)).length;
+
 /**
  * The rendered width one passage adds to a page's text after `previous`: its
  * own lines and the blank line or `## <locator>` line that joins it. The pair

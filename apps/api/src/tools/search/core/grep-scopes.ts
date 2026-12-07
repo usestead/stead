@@ -144,7 +144,10 @@ export function refuseUnsearchableGrepScopes(
   const mode = requestedMode ?? (args.literal === true ? 'literal' : 'regex');
 
   for (const scope of scopes) {
-    const refused = refuseUnsearchableScope(scope, mode);
+    const refused = refuseUnsearchableScope(
+      scope,
+      requestedMode === undefined ? undefined : mode,
+    );
 
     if (refused !== undefined) return refused;
   }
@@ -155,7 +158,7 @@ export function refuseUnsearchableGrepScopes(
 /** One scope's text refusal, shared with its resolution. */
 function refuseUnsearchableScope(
   scope: string,
-  mode: SearchAdapterMode,
+  mode: SearchAdapterMode | undefined,
 ): GrepToolError | undefined {
   if (isFileAlias(scope)) {
     const alias = decodeFileAlias(scope);
@@ -175,7 +178,10 @@ function refuseUnsearchableScope(
       ? undefined
       : unsearchableSchemeResult(parsed.scheme);
 
-  if (!adapter.modes.includes(mode))
+  if (
+    (mode !== undefined && !adapter.modes.includes(mode)) ||
+    (mode === undefined && adapter.source !== 'walked')
+  )
     return invalidPathResult('This path scheme cannot be searched.');
 
   return adapter.refuse(scope, parsed?.rest ?? '');

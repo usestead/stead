@@ -38,10 +38,11 @@ server the configuration already reports as unavailable keeps its own reason.
 The tool availability reminder reports the removed declarations as
 `Removed tools:`.
 
-Egress is not contained: `read` of an `http(s)` locator and `web_search` still
-reach the network under the operator policy, and a remote `ssh://` read still
-runs Stead's bounded read script. `read-only` prevents mutation, not data
-leaving the process.
+Egress is not contained: `read` of an `http(s)` locator, `web_search`, and a
+query search over `chat://` still reach the network under the operator policy;
+a Chat query calls the embedding provider. A remote `ssh://` read still runs
+Stead's bounded read script. `read-only` prevents mutation, not data leaving the
+process.
 
 Chat creation with a `worktree` under `read-only` still creates it: the owner,
 not the model, starts that Workspace step, and its path decisions evaluate as in

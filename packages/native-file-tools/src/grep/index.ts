@@ -76,6 +76,7 @@ export {
   grepSearchScopeUpperBound,
   grepWarningsUnits,
   measureGrepRendering,
+  measureSearchRendering,
   renderGrepText,
   renderSearchText,
 } from "./model-text";

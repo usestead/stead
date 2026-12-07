@@ -33,7 +33,7 @@ import {
   type GrepArtifact,
   type PageState,
 } from './grep-page';
-import { type ToolContext } from '../../types';
+import { type ToolContext, type ToolResult } from '../../types';
 
 /** One card holds the file path and up to three matching lines. */
 export const GREP_RERANK_CARD_UNITS = 384;
@@ -195,6 +195,7 @@ export type GrepRankRequest = {
   readonly objective?: string | undefined;
   readonly toolName?: 'search' | undefined;
   readonly inlineReserve?: number | undefined;
+  readonly inlineMeasure?: ((result: ToolResult) => number) | undefined;
 };
 
 async function rankSafely(

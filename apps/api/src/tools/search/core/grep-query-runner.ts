@@ -1,4 +1,9 @@
-import { GREP_LIMITS, type GrepPassage } from '@workspace/native-file-tools';
+import {
+  GREP_LIMITS,
+  measureGrepRendering,
+  measureSearchRendering,
+  type GrepPassage,
+} from '@workspace/native-file-tools';
 
 import { artifactMaxBytes } from '../../artifacts/spill';
 import type { ToolContext, ToolResult } from '../../types';
@@ -7,7 +12,13 @@ import {
   createGrepReadAdmission,
   type GrepReadAdmission,
 } from './grep-admission';
-import { addGrepPassages, budgetAfter, createPageState } from './grep-page';
+import {
+  addGrepPassages,
+  budgetAfter,
+  createPageState,
+  pageResult,
+  type PageState,
+} from './grep-page';
 import { groupGrepResults } from './grep-results';
 import { finishGrepCall } from './grep-artifact';
 import { grepBudget } from './grep-runner-input';
@@ -18,6 +29,7 @@ import {
   type SearchProducerResult,
 } from './search-adapter';
 import type { GrepArguments } from './grep-runner';
+import { producerErrorReason } from './grep-producer-segment';
 
 type QueryScopeReport = {
   readonly scope: string;
@@ -92,20 +104,29 @@ async function finishQuerySearch({
   passages,
   reports,
 }: QuerySearchFinishRequest): Promise<ToolResult> {
-  const state = createPageState({
-    maxBytes: artifactMaxBytes(context),
-    mayCarryKnowledge: false,
-  });
+  const state = createQueryPageState(context, passages);
 
-  addGrepPassages(state.artifact, passages);
+  const inlineMeasure = (page: ToolResult): number =>
+    measureQueryInline(page, reports, passages.length === 0);
 
-  if (passages.length > 0) state.progressed = true;
+  const page = pageResult(state);
+
+  const inlineReserve = Math.max(
+    0,
+    inlineMeasure(page) - measureGrepRendering(page),
+  );
 
   const result = await finishGrepCall(
     state,
     context,
     input.limit ?? GREP_LIMITS.filesPerPage,
-    { patterns: [], objective: input.query, toolName: 'search' },
+    {
+      patterns: [],
+      objective: input.query,
+      toolName: 'search',
+      inlineReserve,
+      inlineMeasure,
+    },
   );
 
   const grouped = groupGrepResults(result);
@@ -122,6 +143,41 @@ async function finishQuerySearch({
     }),
     ...(passages.length === 0 && { emptyQuery: true }),
   };
+}
+
+function measureQueryInline(
+  page: ToolResult,
+  reports: ReadonlyArray<QueryScopeReport>,
+  emptyQuery: boolean,
+): number {
+  const grouped = groupGrepResults(page);
+
+  if (grouped.status !== 'success') return GREP_LIMITS.pageCodeUnits + 1;
+
+  return measureSearchRendering({
+    ...grouped,
+    scopes: reports,
+    ...(grouped.results.some((item) => item.kind === 'chat') && {
+      untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+    }),
+    ...(emptyQuery && { emptyQuery: true }),
+  });
+}
+
+function createQueryPageState(
+  context: ToolContext,
+  passages: ReadonlyArray<GrepPassage>,
+): PageState {
+  const state = createPageState({
+    maxBytes: artifactMaxBytes(context),
+    mayCarryKnowledge: false,
+  });
+
+  addGrepPassages(state.artifact, passages);
+
+  if (passages.length > 0) state.progressed = true;
+
+  return state;
 }
 
 type QueryScopeRequest = {
@@ -170,10 +226,7 @@ async function runQueryScope({
     reports[index] = {
       scope,
       outcome: 'unavailable',
-      reason:
-        error instanceof Error
-          ? error.name || 'producer_error'
-          : 'producer_error',
+      reason: producerErrorReason(error),
     };
 
     return undefined;
@@ -268,9 +321,7 @@ async function settleProducer({
     const reason =
       error instanceof Error && error.message === 'deadline'
         ? 'deadline'
-        : error instanceof Error
-          ? error.name || 'producer_error'
-          : 'producer_error';
+        : producerErrorReason(error);
 
     reports[index] = { scope: call.scope, outcome: 'unavailable', reason };
 

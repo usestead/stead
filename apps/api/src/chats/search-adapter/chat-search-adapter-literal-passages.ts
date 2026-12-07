@@ -17,7 +17,7 @@ type ChatCorpusItem = {
 type PassageBatch = {
   passages: Array<GrepPassage>;
   bytesRead: number;
-  reason?: 'budget' | 'deadline';
+  reason?: 'byte_bound' | 'deadline';
 };
 
 type LiteralPassageRequest = {
@@ -44,7 +44,7 @@ export function candidatePassages({
 }: LiteralPassageRequest): PassageBatch {
   const passages: Array<GrepPassage> = [];
   let bytesRead = 0;
-  let reason: 'budget' | 'deadline' | undefined;
+  let reason: 'byte_bound' | 'deadline' | undefined;
 
   for (const message of messages) {
     if (Date.now() >= deadlineAt) {
@@ -55,7 +55,7 @@ export function candidatePassages({
     const messageBytes = Buffer.byteLength(message.visibleText, 'utf8');
 
     if (bytesRead + messageBytes > maxBytes) {
-      reason = 'budget';
+      reason = 'byte_bound';
       break;
     }
 

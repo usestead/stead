@@ -62,7 +62,7 @@ describe('Chat literal passage collection', () => {
 
     expect(result.passages).toHaveLength(1);
     expect(result.bytesRead).toBe(6);
-    expect(result.reason).toBe('budget');
+    expect(result.reason).toBe('byte_bound');
   });
 
   it('keeps acquired passages when the deadline expires between messages', () => {

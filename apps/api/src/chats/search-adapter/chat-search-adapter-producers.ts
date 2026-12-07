@@ -61,7 +61,7 @@ type ChatCorpusItem = {
 type PassageBatch = {
   passages: Array<GrepPassage>;
   bytesRead: number;
-  reason?: 'budget' | 'deadline';
+  reason?: 'byte_bound' | 'deadline';
 };
 
 export async function literalChats(
@@ -90,7 +90,7 @@ export async function literalChats(
 type LiteralPassageResult = {
   passages: Array<GrepPassage>;
   bytesRead: number;
-  reason?: 'budget' | 'deadline';
+  reason?: 'byte_bound' | 'deadline';
 };
 
 async function collectLiteralResults(
@@ -115,7 +115,7 @@ async function collectLiteralResults(
     }
 
     if (call.budget.bytes !== null && state.bytesRead >= call.budget.bytes) {
-      state.reason = 'budget';
+      state.reason = 'byte_bound';
       break;
     }
 
@@ -298,7 +298,7 @@ async function hydrateLiteralCandidates({
   return call.context.ownerDb.run(async (tx) => {
     const passages: Array<GrepPassage> = [];
     let bytesRead = 0;
-    let reason: 'budget' | 'deadline' | undefined;
+    let reason: 'byte_bound' | 'deadline' | undefined;
 
     for (const candidate of candidates) {
       if (Date.now() >= call.deadlineAt) {

@@ -1,7 +1,7 @@
 import {
-  grepSearchScopeUnits,
-  grepSearchScopeUpperBound,
   GREP_LIMITS,
+  measureGrepRendering,
+  measureSearchRendering,
   type CompiledGrepPatterns,
   type GrepBudget,
   type GrepScope,
@@ -21,6 +21,7 @@ import {
   addWarning,
   budgetAfter,
   createPageState,
+  pageResult,
   type PageState,
 } from './grep-page';
 import {
@@ -157,6 +158,27 @@ async function finishSearchCall(
           }),
         }));
 
+  const inlineMeasure = (page: ToolResult): number => {
+    const grouped = groupGrepResults(page);
+
+    if (grouped.status !== 'success') return GREP_LIMITS.pageCodeUnits + 1;
+
+    return measureSearchRendering({
+      ...grouped,
+      scopes: protectedReports,
+      ...(grouped.results.some((item) => item.kind === 'chat') && {
+        untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+      }),
+    });
+  };
+
+  const page = pageResult(state);
+
+  const inlineReserve = Math.max(
+    0,
+    inlineMeasure(page) - measureGrepRendering(page),
+  );
+
   const result = await finishGrepCall(
     state,
     context,
@@ -165,7 +187,8 @@ async function finishSearchCall(
       patterns: input.patterns,
       objective: input.objective,
       toolName: 'search',
-      inlineReserve: searchFramingReserve(protectedReports),
+      inlineReserve,
+      inlineMeasure,
     },
   );
 
@@ -283,9 +306,9 @@ async function walkProducerScope(
         addWarning(state, 'artifact_bound');
       }
 
-      if (result.reason === 'deadline') {
+      if (result.reason === 'deadline' || result.reason === 'byte_bound') {
         state.complete = false;
-        addWarning(state, 'deadline');
+        addWarning(state, result.reason);
       }
     },
   });
@@ -439,22 +462,6 @@ function exhaustedBudgetReason(
   if (budget.bytes === 0) return 'byte_bound';
 
   return undefined;
-}
-
-function searchFramingReserve(
-  reports: ReadonlyArray<SearchScopeReport>,
-): number {
-  const notices = reports.map((report) => ({
-    scope: report.scope,
-    outcome:
-      report.outcome === 'complete' ? ('indexed' as const) : report.outcome,
-    ...(report.reason !== undefined && { reason: report.reason }),
-  }));
-
-  return Math.max(
-    grepSearchScopeUnits(notices),
-    grepSearchScopeUpperBound(reports.length),
-  );
 }
 
 function createSearchPageState(

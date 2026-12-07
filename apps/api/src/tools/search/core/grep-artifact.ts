@@ -85,7 +85,9 @@ export async function finishGrepCall(
   const protector = await grepProtector(context);
   protectPresentation(state, protector);
 
-  if (fitsInlinePage(state, limit, inlineReserve)) return pageResult(state);
+  if (fitsInlinePage(state, limit, inlineReserve, request.inlineMeasure)) {
+    return pageResult(state);
+  }
 
   await rankGrepRuns(context, state, request, protector);
 
@@ -102,12 +104,17 @@ function fitsInlinePage(
   state: PageState,
   limit: number,
   inlineReserve: number,
+  inlineMeasure: GrepRankRequest['inlineMeasure'],
 ): boolean {
+  const result = pageResult(state);
+
+  const renderedUnits =
+    inlineMeasure?.(result) ?? measureGrepRendering(result) + inlineReserve;
+
   return (
     filesOf(state.artifact) <= limit &&
     grepArtifactBytes(state.artifact) <= 3 * GREP_LIMITS.pageCodeUnits &&
-    measureGrepRendering(pageResult(state)) + inlineReserve <=
-      GREP_LIMITS.pageCodeUnits
+    renderedUnits <= GREP_LIMITS.pageCodeUnits
   );
 }
 

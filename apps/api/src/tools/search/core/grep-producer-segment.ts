@@ -91,9 +91,21 @@ export async function runProducerSegment({
   } catch (error) {
     if (report !== undefined) {
       report.outcome = 'unavailable';
-      report.reason = error instanceof Error ? error.name : 'producer_error';
+      report.reason = producerErrorReason(error);
     }
   }
+}
+
+export function producerErrorReason(
+  error: unknown,
+): 'timed_out' | 'producer_error' {
+  if (!(error instanceof Error)) return 'producer_error';
+
+  return /abort|timeout|statement timeout/iu.test(
+    `${error.name} ${error.message}`,
+  )
+    ? 'timed_out'
+    : 'producer_error';
 }
 
 async function produceBeforeDeadline(

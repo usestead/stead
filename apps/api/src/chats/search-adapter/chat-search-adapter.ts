@@ -30,7 +30,11 @@ function scopeParts(scope: string): ChatSearchScope | undefined {
 
   if (id !== '' && !CHAT_ID.test(id)) return undefined;
 
-  if (selector !== undefined && !/^D/iu.test(selector)) return undefined;
+  if (
+    selector !== undefined &&
+    (!/^D/iu.test(selector) || selector.includes(','))
+  )
+    return undefined;
 
   return {
     ...(id !== '' && { chatId: id }),
