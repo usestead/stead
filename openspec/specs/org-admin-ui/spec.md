@@ -78,7 +78,7 @@ For each unit the UI SHALL offer create-child, rename, move (choose a new parent
 #### Scenario: Server denial surfaces honestly
 
 - **WHEN** the API returns `403` for an action because the user lacks the necessary organization role
-- **THEN** the web app explains the role that the action requires
+- **THEN** the web app explains that the action requires an admin or owner role on the unit or an ancestor
 
 #### Scenario: An open page reports loss of Administration access
 
