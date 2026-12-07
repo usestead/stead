@@ -70,7 +70,10 @@ export function isGrepToolError(result: ToolResult): result is GrepToolError {
   return result.status === 'error';
 }
 
-export function groupGrepResults(result: ToolResult): SearchCoreResult {
+export function groupGrepResults(
+  result: ToolResult,
+  runStarts?: ReadonlyArray<boolean>,
+): SearchCoreResult {
   if (result.status !== 'success') return result;
 
   if (!isGrepPassages(result.results))
@@ -82,13 +85,17 @@ export function groupGrepResults(result: ToolResult): SearchCoreResult {
     readonly passages: Array<GrepPassage>;
   }> = [];
 
-  for (const passage of result.results) {
+  for (const [index, passage] of result.results.entries()) {
     const locator =
       parsePassageLocator(passage.locator)?.file ?? passage.locator;
 
     let item = grouped.at(-1);
 
-    if (item === undefined || item.locator !== locator) {
+    if (
+      item === undefined ||
+      item.locator !== locator ||
+      (index > 0 && runStarts?.[index] === true)
+    ) {
       item = {
         locator,
         kind: locator.startsWith('kb://')

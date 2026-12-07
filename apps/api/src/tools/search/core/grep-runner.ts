@@ -216,6 +216,7 @@ async function walkSegments(
       segment,
       budget: remaining,
       progressed: state.progressed,
+      startNewRun: request.toolName === 'search',
     });
 
     const reported = reportSegmentFailure(request, segment, failure);
@@ -285,6 +286,8 @@ type SegmentRun = {
 
   /** Whether the call already progressed in an earlier segment. */
   readonly progressed: boolean;
+  /** Search scopes start distinct runs even when their file locator repeats. */
+  startNewRun: boolean;
 };
 
 /** Run one segment: the engine walks an installation scope, a Machine its own. */
@@ -302,7 +305,12 @@ function keepPassages(
   run: SegmentRun,
   passages: ReadonlyArray<GrepPassage>,
 ): boolean {
-  if (addGrepPassages(run.state.artifact, passages)) return true;
+  if (addGrepPassages(run.state.artifact, passages, run.startNewRun)) {
+    if (passages.length > 0) run.startNewRun = false;
+
+    return true;
+  }
+
   endAtArtifactBound(run.state);
 
   return false;

@@ -149,27 +149,43 @@ export function grepArtifactBytes(artifact: GrepArtifact): number {
 export function addGrepPassages(
   artifact: GrepArtifact,
   passages: ReadonlyArray<GrepPassage>,
+  forceNewRun: boolean = false,
 ): boolean {
+  let first = true;
+
   for (const passage of passages) {
     const previous = artifact.results.at(-1);
+    const opens = first && forceNewRun;
 
     const merged =
-      previous === undefined ? undefined : mergeCutPassage(previous, passage);
+      opens || previous === undefined
+        ? undefined
+        : mergeCutPassage(previous, passage);
 
     if (
       merged !== undefined
         ? !replaceCutPassage(artifact, merged, passage)
-        : !appendBlock(artifact, passage)
+        : !appendBlock(artifact, passage, opens)
     )
       return false;
+
+    first = false;
   }
 
   return true;
 }
 
 /** Append one passage's block, or end the artifact when it does not fit. */
-function appendBlock(artifact: GrepArtifact, passage: GrepPassage): boolean {
-  const block = artifactBlock(artifact.results.at(-1), passage);
+function appendBlock(
+  artifact: GrepArtifact,
+  passage: GrepPassage,
+  forceNewRun: boolean = false,
+): boolean {
+  const block = artifactBlock(
+    artifact.results.at(-1),
+    passage,
+    forceNewRun || undefined,
+  );
 
   if (grepArtifactBytes(artifact) + block.bytes > artifact.maxBytes) {
     artifact.full = true;

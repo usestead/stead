@@ -146,7 +146,11 @@ async function finishSearchCall(
     },
   );
 
-  return finishSearch(result, reports);
+  return finishSearch(
+    result,
+    reports,
+    state.artifact.blocks.map(({ newRun }) => newRun),
+  );
 }
 
 type ScopeWalkRequest = SearchExecutionRequest & {
@@ -368,8 +372,9 @@ function createSearchPageState(
 function finishSearch(
   result: ToolResult,
   reports: ReadonlyArray<SearchScopeReport>,
+  runStarts: ReadonlyArray<boolean>,
 ): ToolResult {
-  const grouped = groupGrepResults(result);
+  const grouped = groupGrepResults(result, runStarts);
 
   if (grouped.status !== 'success') return grouped;
 

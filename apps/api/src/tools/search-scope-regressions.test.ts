@@ -218,6 +218,39 @@ describe('search scope regressions', () => {
     expect(methods).toEqual(['fs.grep']);
   });
 
+  it('keeps an overlapping scope match in its own consecutive run', async () => {
+    const passage: FsGrepPassage = {
+      path: 'a.ts',
+      startLine: 1,
+      endLine: 1,
+      content: '1: needle',
+      matches: [1],
+    };
+
+    const { context } = fixture({
+      answers: { 'fs.grep': { value: emptyPage([passage]) } },
+    });
+
+    const result = await runSearch(context, {
+      patterns: ['needle'],
+      scopes: ['machine://test/root/**', 'machine://test/root/**'],
+    });
+
+    expect(result).toMatchObject({
+      status: 'success',
+      results: [
+        {
+          locator: 'machine://test/root/a.ts',
+          passages: [{ locator: 'machine://test/root/a.ts:L1-1' }],
+        },
+        {
+          locator: 'machine://test/root/a.ts',
+          passages: [{ locator: 'machine://test/root/a.ts:L1-1' }],
+        },
+      ],
+    });
+  });
+
   it('stops later probes with the exhausted shared bound while retaining earlier matches', async () => {
     const passage: FsGrepPassage = {
       path: 'a.ts',

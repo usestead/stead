@@ -108,6 +108,31 @@ describe('grep results', () => {
         passages,
       );
   });
+  it('keeps ranked runs of the same file separate', () => {
+    const passages = [
+      { locator: '/repo/app.js:L1-1', content: 'first run', matches: [1] },
+      { locator: '/repo/app.js:L3-3', content: 'second passage', matches: [3] },
+      { locator: '/repo/app.js:L8-8', content: 'ranked run', matches: [8] },
+    ];
+
+    const grouped = groupGrepResults(
+      {
+        status: 'success',
+        results: passages,
+        complete: true,
+        display: { rerank: { runLengths: [2, 1] } },
+      },
+      [true, false, true],
+    );
+
+    expect(grouped).toMatchObject({
+      status: 'success',
+      results: [
+        { locator: '/repo/app.js', passages: passages.slice(0, 2) },
+        { locator: '/repo/app.js', passages: [passages[2]] },
+      ],
+    });
+  });
 
   it('rejects every malformed passage shape before grouping', () => {
     const invalidPassages: ReadonlyArray<unknown> = [
