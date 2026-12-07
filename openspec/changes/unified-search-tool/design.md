@@ -28,13 +28,13 @@ The single tool with two modes and per-scope outcomes has no direct prior art; g
 
 ## Decisions
 
-### D1: A search feature owns the tool and a search adapter point
+### D1: The search tool owns a search adapter point
 
-`apps/api/src/search/` becomes a feature that contributes `TOOL_POINT` (`search`) and defines `SEARCH_ADAPTER_POINT`. An adapter is plain data plus one function: `{ scheme, modes: ('regex' | 'literal' | 'query')[], execute(mode, scope, args, budget) }`, where `execute` returns ordered corpus items with passages and one scope outcome, never scores. The core resolves each scope through `LOCATOR_IDENTITY_POINT` to its scheme, checks modes before admission, admits, schedules, merges, ranks, renders, and spills. Alternatives: a closed `switch` over schemes (rejected: the core may not import tool features, and the recall map needs the same seam); one adapter per scope string pattern (rejected: schemes already have identities).
+`apps/api/src/tools/search/` holds the core and the `search` tool, inside `tools/`, so it can use `tools/permissions` and `tools/artifacts` under the dependency rules. (`apps/api/src/search/` is the chat projection module and stays as it is.) The tools feature contributes `TOOL_POINT` (`search`) and defines `SEARCH_ADAPTER_POINT`, exported through `sdk.ts`. An adapter is plain data plus one function: `{ scheme, modes: ('regex' | 'literal' | 'query')[], execute(mode, scope, args, budget) }`, where `execute` returns ordered corpus items with passages and one scope outcome, never scores. The tools feature registers the walked and artifact adapters; the chats feature registers the `chat://` adapter. The core resolves each scope through `LOCATOR_IDENTITY_POINT`, checks modes before admission, admits, schedules, merges, ranks, renders, and spills. Alternatives: a closed `switch` over schemes (rejected: the core may not import the chats feature, and the recall map needs the same seam); one adapter per scope string pattern (rejected: schemes already have identities).
 
 ### D2: The core is the grep executor, generalized, behind a grep front end
 
-Layer 1 moves `tools/grep/*` into `search/core/` without behavior change, and `grep` becomes a front end that calls the core with patterns-only input and renders passages back as file runs. `grep`'s spec scenarios stay its tests and so guard the core. Layer 5 deletes the front end. Alternative: a new implementation beside `grep` (rejected: two walk executors would drift).
+Layer 1 moves `tools/grep/*` into `tools/search/core/` without behavior change, and `grep` becomes a front end that calls the core with patterns-only input and renders passages back as file runs. `grep`'s spec scenarios stay its tests and guard the core. Before layer 5 deletes the front end, it moves those walk, bound, rank, and admission tests onto the `search` entry point. Alternative: a new implementation beside `grep` (rejected: two walk executors would drift).
 
 ### D3: Walked scopes keep their engines
 
@@ -42,11 +42,11 @@ The walked adapter covers host paths, `machine://`, `kb://`, and `skill://` with
 
 ### D4: The Chat adapter reuses chat search
 
-Query search calls the existing embed, `searchByOwner`, and canonical hydration path with the query text, a `:D` window, and a 50-Chat depth; an embedding fallback sets the scope outcome to `degraded` instead of a silent log only. Literal pattern search selects candidate documents through the projection's `normalized_content` and `pg_trgm` index for each normalized literal, then verifies each candidate line in process against the original literal with the `ignoreCase` rule, and matches titles in process. Chats are processed newest activity first under the byte bound; the projection's startup coverage gate makes "no match" complete over covered messages. Regular expressions are refused at mode check (grilling Q44), because the projection cannot preselect RE2 safely.
+Query search calls the existing embed, `searchByOwner`, and canonical hydration path with the query text, a `:D` window, an optional single-Chat filter (a new parameter of `searchByOwner`), and a 50-Chat depth. An embedding fallback reason other than `no_model` sets the scope outcome to `degraded`. Literal pattern search selects candidate documents through the projection's `normalized_content` and `pg_trgm` index for each normalized literal, verifies each candidate line in process against the original literal with the `ignoreCase` rule, and matches titles in process; Chats are ordered newest activity first and capped at 50. The index cannot prove absence (chunks split long messages at any character, NFKC with lowercase is not substring-preserving, a running turn is not indexed yet), so the scope reports `indexed` and the result carries `complete: false`. Regular expressions are refused at mode check (grilling Q44).
 
 ### D5: The artifact adapter reads stored lines and re-checks findings
 
-The adapter reads `tool_artifact_parts` through the artifact line splitter and runs RE2 per line. Before a line can match or appear as context, it applies the same finding re-check that `read` applies (`artifacts/findings.ts`), so a withheld finding never becomes a passage.
+The adapter reads `tool_artifact_parts` through the artifact line splitter, joins the pieces of each source line for matching, and runs RE2 per source line; a passage covers every piece of a matched line. Before a line can match or appear as context, it applies the same finding re-check that `read` applies (`artifacts/findings.ts`), so a withheld finding never becomes a passage. A single-artifact scope that `read` refuses reports `not_found`, like a missing artifact.
 
 ### D6: One result shape, rendered by the shared model text
 
@@ -62,11 +62,15 @@ Each query adapter returns rank order; the core fuses several lists with RRF (`k
 
 ### D9: The `D` member parses in the shared selector grammar
 
-`path.ts` adds `D` as a reserved unit with date forms; only the Chat locator reader applies it. The date listing reuses the timeline SQL of `search_conversations` (eligible message timestamps, owner identity in the statement) and returns shared Chat rows with first and last in-range locators and counts. A single-Chat date read filters the Chat index rows by timestamp.
+`path.ts` adds `D` as a reserved unit with date forms; only the Chat locator reader applies it, and Chat locators accept `D` with bare row members (collection) or `M` members (index). The date listing extends the timeline SQL of `search_conversations` (eligible message timestamps, owner identity checked in the statement, empty identity refused) with shared Chat row fields, row paging, and archived Chats. A single-Chat date read filters the Chat index rows by timestamp, and its continuation keeps the `D` member.
 
 ### D10: Stored parts of retired tools keep their renderers
 
-Existing Chats hold `grep`, `knowledge_search`, and `search_conversations` parts. Their text renderers stay registered as stored-part renderers without executors, so replay bytes do not change; the web keeps their part components. No migration rewrites stored parts.
+Existing Chats hold `grep`, `knowledge_search`, and `search_conversations` parts. Today `model-text.ts` finds a text renderer only through the tool registry, so an unregistered tool with a text shape would replay as JSON and change bytes. The change adds a retired-renderer map that the rendering function consults when the registry has no entry; it holds the text renderer of each retired tool that had one, and no executor. A retired tool that rendered as JSON keeps its JSON rendering. The web keeps their part components. No migration rewrites stored parts. The `search_conversations` untrusted-history notice file stays, moved next to the `search` tool, and the `search` result uses it.
+
+### D11: `search` needs no Machine
+
+`search` is offered whenever `tools.permissions` does not deny it, like `knowledge_search` and `search_conversations` today. A host or `machine://` scope on a process without `machines.default` reports `unavailable` with reason `machine_unavailable`; Chat, Knowledge, skill, and artifact scopes still run.
 
 ## Risks / Trade-offs
 
@@ -82,3 +86,7 @@ Existing Chats hold `grep`, `knowledge_search`, and `search_conversations` parts
 2. Layer 2 changes configuration: operators rename `tools.grep` to `tools.search` and add a `search` permission group before they deploy it.
 3. Each layer that changes a declaration follows "Search declaration cutover drains prior Runs": stop acceptance, drain, deploy matching API and worker binaries, resume.
 4. Rollback restores the previous binaries after a drain; stored parts need no data change in either direction.
+
+## Revision history
+
+- Round 1, two reviewers (spec consistency, feasibility): 46 findings, 3 P0, 18 P1, 25 P2. Fixed: literal `chat://` search reports `indexed` instead of a false `complete`; artifact matching joins line pieces; `search` needs no Machine; the core moves under `tools/search/`; retired tools keep a renderer map; the `search` scope projection, the tenant-boundary rule, and the own-data rule became MODIFIED blocks; date reads continue with `D` plus `M`; prompt ids and example groups retire in the layer that deletes each tool; tasks name scenarios and move the `grep` tests. Rejected: renaming "listing", which is an existing glossary term.

@@ -69,7 +69,7 @@ A date listing MUST return at most 20 rows by default. Bare members after the `D
 
 ### Requirement: A date window on one Chat reads its in-range messages
 
-`read("chat://<chatId>:D…")` MUST read the eligible messages of that Chat with a timestamp in the window, in sequence order, with the rows of the Chat index. It MUST skip an out-of-range message between two in-range messages. It MUST keep the bounds and continuation rules of the Chat index.
+`read("chat://<chatId>:D…")` MUST read the eligible messages of that Chat with a timestamp in the window, in sequence order, with the rows of the Chat index. It MUST skip an out-of-range message between two in-range messages. It MUST keep the bounds of the Chat index. Its continuation MUST keep the `D` member and add an `M` member, such as `chat://<chatId>:D2026-09,M120-200`.
 
 #### Scenario: Sequence order does not prove period membership
 
@@ -78,7 +78,7 @@ A date listing MUST return at most 20 rows by default. Bare members after the `D
 
 ### Requirement: A date read keeps owner isolation
 
-A date listing or a date read MUST use only the trusted Run owner identity. It MUST NOT name, count, or reveal a Chat of another owner.
+A date listing or a date read MUST use only the trusted Run owner identity, and its statements MUST verify that identity. It MUST refuse empty identity, also when a real owner id comes with it. It MUST NOT name, count, or reveal a Chat of another owner.
 
 #### Scenario: Another owner's activity is invisible
 

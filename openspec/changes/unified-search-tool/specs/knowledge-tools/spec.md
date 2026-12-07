@@ -45,7 +45,7 @@ A `search` corpus item from a `kb://` scope MUST carry the logical Space identif
 
 These fields MUST describe what the live call observed. They MUST NOT claim that a path, a display name, an authorization binding, coordinates, or content stays the same or replays forever. New results MUST expose no content hash, expected hash, revision, configured root, or resolved host path.
 
-The fields MUST stay complete in the persisted tool-result part, in the live event stream, and in browser reconstruction. Later model replay MUST carry the result as the live loop sent it, under `turn-replay`. A search that records `complete: false` MUST keep that field in each later replay.
+The fields MUST stay complete across the persisted tool-result part and its artifact, in the live event stream, and in browser reconstruction. Later model replay MUST carry the result as the live loop sent it, under `turn-replay`. A search that records `complete: false` MUST keep that field in each later replay.
 
 Historical persisted Knowledge observations MUST stay immutable. A result written before this change can keep its original `contentHash`, matching-line, and snippet fields. Replay and browser reconstruction MUST keep those fields as recorded. They MUST NOT add new range fields or remove historical attribution. Historical `knowledge_read` and `knowledge_search` observations MUST render as recorded. Neither tool exists, and a Run whose snapshot names one fails closed before the provider request.
 

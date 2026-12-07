@@ -224,7 +224,7 @@ When a pattern search omits `scopes` and a Workspace is entered, the tool MUST s
 
 ### Requirement: A Chat scope names the Chats of the Run owner
 
-A Chat scope MUST be `chat://` or `chat://<chatId>`, each with an optional `:D` date selector that the `conversation-reads` capability defines. `chat://` names every owned Chat that chat search covers. `chat://<chatId>` names one owned Chat. A message locator or another selector MUST fail as `invalid_path`. An unknown or foreign Chat MUST give the scope outcome `unavailable` with reason `not_found`.
+A Chat scope MUST be `chat://` or `chat://<chatId>`, each with an optional `:D` date selector that the `conversation-reads` capability defines. `chat://` names every owned Chat that chat search covers. `chat://<chatId>` names one owned Chat. A message locator or another selector MUST fail as `invalid_path`. An unknown, foreign, or `read`-refused Chat MUST give the scope outcome `unavailable` with reason `not_found`.
 
 #### Scenario: A date window narrows the Chats
 
@@ -242,6 +242,11 @@ A Chat scope MUST be `chat://` or `chat://<chatId>`, each with an optional `:D` 
 - **THEN** that scope reports `unavailable` with reason `not_found`
 - **AND** the result is identical for a Chat that does not exist
 
+#### Scenario: A refused Chat looks missing
+
+- **WHEN** the `read` group rejects `chat://<chatId>` and a scope names that Chat
+- **THEN** that scope reports `unavailable` with reason `not_found`
+
 ### Requirement: A Chat scope searches titles and visible message text
 
 A Chat scope MUST search the Chat title and the visible user and assistant message text that chat search covers. It MUST NOT search reasoning, tool parts, context items, or attachments. A passage MUST use the message locator `chat://<chatId>/<messageSeq>:L<start>-<end>` from the `chat-search` capability. A title-only match MUST give the Chat locator with no excerpt.
@@ -256,9 +261,9 @@ A Chat scope MUST search the Chat title and the visible user and assistant messa
 - **WHEN** the literal pattern matches only the title of a Chat
 - **THEN** the corpus item carries the Chat locator and no passage excerpt
 
-### Requirement: A pattern search on a Chat scope matches literal text in lines
+### Requirement: A pattern search on a Chat scope matches literal text through the chat search index
 
-A pattern search on a Chat scope MUST test each literal pattern as a substring of each visible message line and of the title. `ignoreCase` MUST apply the same case rule as on other scopes. A Chat corpus item MUST hold at most 20 passages in message order. Chats MUST follow their latest activity, newest first, then the Chat identifier.
+A pattern search on a Chat scope MUST select candidates through the chat search index and titles, then verify each literal pattern as a substring of a visible message line or of the title. `ignoreCase` MUST apply the same case rule as on other scopes. A Chat corpus item MUST hold at most 20 passages in message order. The scope MUST return at most 50 Chats, newest latest activity first, then the Chat identifier.
 
 #### Scenario: A literal match in an old Chat is found
 
@@ -270,19 +275,24 @@ A pattern search on a Chat scope MUST test each literal pattern as a substring o
 - **WHEN** `ignoreCase` is `true` and the literal pattern is `endesa`
 - **THEN** a message line that contains `Endesa` matches
 
-### Requirement: A pattern search on a Chat scope reports complete coverage honestly
+#### Scenario: A title match under a date window needs an in-range message
 
-A Chat pattern search MUST be complete over the messages that chat search covers. The byte bound MUST count the message text that the search reads. When the byte bound or the call deadline stops the search, the Chat scope outcome MUST be `stopped`. The result MUST then carry `complete: false` and the stop warning.
+- **WHEN** a literal pattern matches only the title of a Chat and the scope is `chat://:D2026-09`
+- **THEN** the Chat is returned only if it has an eligible message in September 2026
+
+### Requirement: A Chat pattern search does not prove absence
+
+An index can miss a match: text that a chunk boundary or Unicode normalization splits, or a message that the index does not hold yet. A Chat scope in a pattern search MUST therefore report the outcome `indexed`, not `complete`. A pattern search with an `indexed` scope MUST carry `complete: false`.
 
 #### Scenario: No literal match in any Chat
 
-- **WHEN** a literal pattern occurs in no covered message and no title
-- **THEN** the result holds no Chat corpus item and the `chat://` scope outcome is `complete`
+- **WHEN** a literal pattern occurs in no indexed message and no title
+- **THEN** the result holds no Chat corpus item, the `chat://` scope reports `indexed`, and the result carries `complete: false`
 
-#### Scenario: The byte bound stops a Chat search
+#### Scenario: Another owner's Chats are never candidates
 
-- **WHEN** `tools.search.maxBytesRead` is reached before the last candidate Chat
-- **THEN** the `chat://` scope outcome is `stopped` and the result carries `complete: false`
+- **WHEN** another owner has a Chat with a line that contains the literal pattern
+- **THEN** the result does not name that Chat and counts none of its messages
 
 ### Requirement: A query search on a Chat scope uses the chat search ranking
 
@@ -300,17 +310,26 @@ A query search on a Chat scope MUST rank Chats with the fused relevance path of 
 
 ### Requirement: An artifact scope names stored tool results of the Chat
 
-An artifact scope MUST be `artifact://`, which names every artifact of the current Chat, or one artifact locator `artifact://<tool>-<n>` or `artifact://<tool>-<n>/<part>`. A selector MUST fail as `invalid_path`. An unknown artifact MUST give the scope outcome `unavailable` with reason `not_found`. The search MUST use the stored lines of each part, as `read` numbers them.
+An artifact scope MUST be `artifact://`, which names every artifact of the current Chat, or one artifact locator `artifact://<tool>-<n>` or `artifact://<tool>-<n>/<part>`. A selector MUST fail as `invalid_path`. An unknown or `read`-refused artifact MUST give the scope outcome `unavailable` with reason `not_found`. The search MUST number lines as `read` does.
 
 #### Scenario: A spilled command output is searched
 
-- **WHEN** `artifact://bash-12` holds 40,000 lines and line 31,002 contains `ERROR`
-- **THEN** a search for `ERROR` over that scope returns a passage `artifact://bash-12:L31001-31003`
+- **WHEN** `artifact://bash-12/stdout` holds 40,000 lines and line 31,002 contains `ERROR`
+- **THEN** a search for `ERROR` over that scope returns a passage `artifact://bash-12/stdout:L31001-31003`
 
 #### Scenario: Another Chat's artifact is not found
 
 - **WHEN** a scope names an artifact of another Chat
 - **THEN** that scope reports `unavailable` with reason `not_found`
+
+### Requirement: An artifact source line is matched whole
+
+An artifact part stores a long source line as several line pieces. The search MUST test each source line whole, across its pieces. The passage locator MUST cover each piece of a matched source line.
+
+#### Scenario: A match across two pieces is found
+
+- **WHEN** a source line of 12,000 code units stores `TOKEN` across the boundary of its two pieces
+- **THEN** a search for `TOKEN` returns one passage that covers both pieces
 
 ### Requirement: Artifact lines that read withholds give no passage
 
@@ -423,7 +442,7 @@ When a walked scope has no glob, the tool MUST probe that path first. The `read`
 
 Unless protected-key replacement changes it, each passage locator MUST be the canonical item locator plus `:L<start>-<end>`, a one-based inclusive line range. That value MUST be a valid `read` argument. Admission MUST use the canonical identity before replacement. `kb://` and `skill://` segments MUST use the canonical formatter of their scheme. A locator MUST NOT carry a configured root or a Machine host path.
 
-#### Scenario: A hit is a valid read argument
+#### Scenario: A passage locator is a valid read argument
 
 - **WHEN** line 12 of `kb://<id>/notes/a.md` matches
 - **THEN** the passage locator is `kb://<id>/notes/a.md:L11-13`
@@ -476,7 +495,7 @@ A successful result MUST carry `results`, a list of corpus items. Each corpus it
 
 ### Requirement: Each scope reports its scope outcome
 
-A successful result MUST carry `scopes`, one entry per resolved scope in scope order, with its outcome. A pattern search outcome is `complete`, `stopped`, or `unavailable`. A query search outcome is `full`, `degraded`, or `unavailable`. An `unavailable` entry MUST carry a reason code. A `stopped` entry MUST name the stop.
+A successful result MUST carry `scopes`, one entry per submitted scope in scope order, with its outcome. Expansions of a bare scope MUST fold into the entry of that scope. A pattern search outcome is `complete`, `indexed`, `stopped`, or `unavailable`. A query search outcome is `full`, `degraded`, or `unavailable`. An `unavailable` entry MUST carry a reason code. A `stopped` entry MUST name the stop.
 
 #### Scenario: A sleeping laptop does not hide the Chats
 
@@ -487,7 +506,7 @@ A successful result MUST carry `scopes`, one entry per resolved scope in scope o
 
 ### Requirement: A scope failure is reported for that scope
 
-A scope backend failure MUST give that scope the `unavailable` outcome with the failure code as reason. The other scopes MUST still run. A pattern search with an `unavailable` scope MUST carry `complete: false`. Failures of input, grammar, mode, or admission MUST still fail the whole call.
+An adapter failure MUST give that scope the `unavailable` outcome with the failure code as reason. The other scopes MUST still run. A pattern search with an `unavailable` scope MUST carry `complete: false`. Failures of input, grammar, mode, or admission MUST still fail the whole call.
 
 #### Scenario: An unknown Machine fails only its scope
 
@@ -775,7 +794,7 @@ Windows in one file that overlap or touch MUST merge into one passage. A passage
 
 ### Requirement: The search deadline derives from the tool call timeout
 
-The search MUST stop at its call deadline. The enclosing tool deadline is the call start plus the tool call timeout. The call deadline is that deadline minus a margin. The margin is the larger of 5 seconds and one tenth of the timeout, but at most half of it. Without a timeout in the call context, the timeout MUST be `tools.callTimeoutSeconds`.
+The search MUST stop at its call deadline. The outer tool deadline is the call start plus the tool call timeout. The call deadline is that deadline minus a margin. The margin is the larger of 5 seconds and one tenth of the timeout, but at most half of it. Without a timeout in the call context, the timeout MUST be `tools.callTimeoutSeconds`.
 
 #### Scenario: The default timeout leaves a margin
 
@@ -800,7 +819,7 @@ The search MUST stop at its call deadline. The enclosing tool deadline is the ca
 
 ### Requirement: The call deadline keeps found passages
 
-At the call deadline, a pattern search result MUST carry the passages found so far, `complete: false`, and a `deadline` warning. A configured rank call MUST use only the time before the enclosing tool deadline. When that deadline elapses, the runner timeout observation MUST apply instead of a rank-failure line.
+At the call deadline, a pattern search result MUST carry the passages found so far, `complete: false`, and a `deadline` warning. A configured rank call MUST use only the time before the outer tool deadline. When that deadline elapses, the runner timeout observation MUST apply instead of a rank-failure line.
 
 #### Scenario: A deadline with no match stays incomplete
 
@@ -809,7 +828,7 @@ At the call deadline, a pattern search result MUST carry the passages found so f
 
 #### Scenario: A rank call cannot consume a fresh tool timeout
 
-- **WHEN** the walk stops at 108 seconds and its rank request outlives the 120-second enclosing deadline
+- **WHEN** the walk stops at 108 seconds and its rank request outlives the 120-second outer deadline
 - **THEN** the request aborts and the tool returns the runner's timeout observation
 - **AND** the result does not report ordinary rank unavailability
 
@@ -1017,7 +1036,7 @@ A result fits the inline part when it holds at most `limit` corpus items and its
 
 ### Requirement: A ranking failure keeps the prior order and says so
 
-When no card receives an answer, the tool MUST keep the canonical or fused order and store `ranking: "unavailable"` without `display.rerank`. The enclosing timeout and a cancellation MUST take precedence. On partial success, judged runs MUST precede unjudged runs in prior order, without the `ranking` field. `tool-result-rendering` specifies the failure line.
+When no card receives an answer, the tool MUST keep the canonical or fused order and store `ranking: "unavailable"` without `display.rerank`. The outer timeout and a cancellation MUST take precedence. On partial success, judged runs MUST precede unjudged runs in prior order, without the `ranking` field. `tool-result-rendering` specifies the failure line.
 
 #### Scenario: An unreachable endpoint keeps the walk order
 
@@ -1034,17 +1053,18 @@ When no card receives an answer, the tool MUST keep the canonical or fused order
 
 ### Requirement: The tool is advertised whenever it is offered
 
-The candidate resolver MUST admit `search` when it is offered. `search` is not offered when `machines.default` is absent, when `tools.permissions.search` is `false`, or when its group has a whole-tool reject. A missing `machines.default` MUST NOT fail startup. The packaged description MUST be a complete template under the tool-prompt-templates rules.
+The candidate resolver MUST admit `search` when it is offered. `search` is not offered when `tools.permissions.search` is `false` or when its group has a whole-tool reject. Without `machines.default`, a host or `machine://` scope MUST report `unavailable` with reason `machine_unavailable`, and other scopes MUST still run. The packaged description MUST be a complete template under the tool-prompt-templates rules.
 
 #### Scenario: An offered search is advertised
 
 - **WHEN** `search` is not denied and `machines.default` is `devl`
 - **THEN** `search` is advertised
 
-#### Scenario: Search without a default Machine is not offered
+#### Scenario: Search without a default Machine still searches Chats and Knowledge
 
 - **WHEN** a Knowledge root is configured and `machines.default` is absent
-- **THEN** startup succeeds and `search` is not offered
+- **THEN** startup succeeds and `search` is offered
+- **AND** a `kb://` or `chat://` scope is searched, and a host scope reports `unavailable` with reason `machine_unavailable`
 
 ### Requirement: A walk ends at its end, a bound, or the deadline
 
@@ -1080,7 +1100,7 @@ A pattern search MUST continue until it reaches the end of the last scope, a con
 #### Scenario: Oversized file is skipped and counted
 
 - **WHEN** `tools.search.maxFileBytes` is 1 MiB and a candidate is 2 MiB
-- **THEN** it contributes no hit
+- **THEN** it contributes no passage
 - **AND** `warnings` counts one oversized skip
 
 #### Scenario: A stopped walk returns no cursor
@@ -1125,7 +1145,7 @@ from it, exceed the bound.
 #### Scenario: A file that grows past the file-size bound is skipped
 
 - **WHEN** `tools.search.maxFileBytes` is 1 MiB and a file is 900 KiB when the walk opens it and 2 MiB when the walk reads it
-- **THEN** the file contributes no hit
+- **THEN** the file contributes no passage
 - **AND** `warnings` counts one oversized skip
 
 #### Scenario: A byte bound in the first file skips it
@@ -1289,13 +1309,13 @@ offset. It MUST skip a file with a line longer than 4 MiB of UTF-8 bytes as
 #### Scenario: Binary file is skipped and counted
 
 - **WHEN** a candidate contains a NUL byte in its first 8 KiB
-- **THEN** it contributes no hit
+- **THEN** it contributes no passage
 - **AND** `warnings` counts one binary skip
 
 #### Scenario: A line longer than 4 MiB skips its file
 
 - **WHEN** no bound is configured and a candidate holds one line of 5 MiB
-- **THEN** the file contributes no hit
+- **THEN** the file contributes no passage
 - **AND** `warnings` counts one oversized skip
 
 #### Scenario: A late invalid byte drops the file
@@ -1309,7 +1329,8 @@ offset. It MUST skip a file with a line longer than 4 MiB of UTF-8 bytes as
 The ordinal of a scope is its position in the resolved scope list. Submitted
 scopes MUST keep their submitted order. A bare `kb://` scope MUST expand in
 byte order of the Space identifier. A bare `skill://` scope MUST expand in
-byte order of the package name. Each expansion and each Machine scope MUST
+byte order of the package name. A bare `artifact://` scope MUST expand from
+the lowest artifact number to the highest. Each expansion and each Machine scope MUST
 take its own ordinal from one counter.
 
 #### Scenario: Each expansion of a bare scope takes its own ordinal

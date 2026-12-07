@@ -6,12 +6,12 @@ Tracks [feat(tools): one search tool over files, Knowledge, Chats, and artifacts
 
 ## What Changes
 
-- A new code-owned `read_only` tool, `search`, takes exactly one of `patterns` (pattern search) or `query` (query search) and up to 16 `scopes`. Scope families: host paths, `machine://`, `kb://`, `skill://`, `chat://`, and `artifact://`.
+- A new code-owned `read_only` tool, `search`, takes exactly one of `patterns` (pattern search) or `query` (query search) and up to 16 `scopes`. Scope families: host paths, `machine://`, `kb://`, `skill://`, `chat://`, and `artifact://`. `search` is offered without `machines.default`, so Knowledge and Chat search keep working on an instance with no Machine; host and Machine scopes then report `unavailable`.
 - A pattern search keeps the `grep` contract: RE2 or literal patterns, per-line matching, walk bounds, and a `complete` flag. A complete pattern search with no match proves absence over its range.
 - A query search ranks corpus items by relevance and never claims completeness. Each scope reports `full`, `degraded`, or `unavailable`; a failed embedding call becomes `degraded` instead of a silent fallback.
 - Results list corpus items (a file, a Chat, a Knowledge document, a skill file, an artifact), each with passages whose locators `read` accepts. Each scope reports its scope outcome.
 - Features contribute search adapters through a new extension point. Each adapter declares its scope family and the modes it supports; a call whose mode a scope's adapter does not support fails before any adapter runs.
-- `chat://` scopes accept literal pattern search and query search over Chat titles and visible user and assistant text. Regular-expression patterns on `chat://` fail.
+- `chat://` scopes accept literal pattern search and query search over Chat titles and visible user and assistant text. Regular-expression patterns on `chat://` fail. A literal pattern search over Chats runs through the chat search index, so its scope reports `indexed` and never proves absence.
 - A `:D` date selector names a window of dates on `chat://` locators: `read("chat://:D2026-09")` lists the Chats active in September 2026, `read("chat://<id>:D…")` reads the in-range messages of one Chat, and `search` accepts the same windows as scopes.
 - `artifact://` scopes accept pattern search over stored tool results. Lines whose findings `read` withholds give no passage.
 - **BREAKING** `grep`, `knowledge_search`, and `search_conversations` are deleted. `read("chat://:D…")` replaces the `timeline` mode of `search_conversations`.
@@ -33,6 +33,10 @@ Assumptions that follow from those decisions and were not asked separately:
 - `chat://<id>/<seq>` is not a scope; a scope names a corpus, and one message is not one.
 - `:D` ranges include both named dates and use the instance timezone.
 
+## Clarification of the grilling record
+
+Grilling Q44 allowed literal patterns on `chat://` and asked to "run what current chat search supports". Review round 1 found that the chat search index cannot prove absence: a long message splits into chunks at any character, Unicode normalization can join or split characters, and a new message is indexed only after its turn. So a `chat://` scope in a pattern search reports the new outcome `indexed`, and the result carries `complete: false`. Leo, please confirm this reading; the alternative, an exact scan of every Chat under the byte bound, contradicts the efficiency reason behind Q44.
+
 ## Capabilities
 
 ### New Capabilities
@@ -45,7 +49,7 @@ Assumptions that follow from those decisions and were not asked separately:
 - `chat-search`: the `search_conversations` contract moves to the `chat://` search adapter; the timeline mode moves to `conversation-reads`.
 - `knowledge-tools`: `knowledge_search` removed; Knowledge content search is `search` on `kb://`.
 - `conversation-reads`: the `:D` date selector on `chat://` collection and Chat locators.
-- `native-file-tools`: the `D` unit letter in selectors on `chat://` locators.
+- `native-file-tools`: the `D` unit letter, and the `D` plus row or `M` members on Chat locators.
 - `tool-artifacts`: `search` is the producer the requirements name; `artifact://` scopes.
 - `walk-policy`, `tool-result-rendering`, `tool-call-permissions`, `instance-config`, `tool-calling`, `instruction-files`, `decision-models`, `rerank-models`, `remote-machines`, `prompt-imports`, `owner-chat-forks`, `provider-failures`, `run-steering`, `turn-actions`, `turn-replay`: each requirement that names `grep`, `knowledge_search`, or `search_conversations` now names `search` or its scopes. `tool-result-rendering` adds the scope-outcome line and the Chat title on a corpus item heading; `tool-calling` keeps stored observations of the retired tools; `instance-config` refuses `tools.grep` and retired prompt overrides.
 
@@ -54,19 +58,18 @@ Scenario headings that contain `grep` stay as written, because a MODIFIED block 
 Deliberately unchanged, with the reading under which each holds after this change:
 
 - `tool-calling` "Attempt availability is disclosed against the preceding dispatched turn": its scenarios use `grep` and `search` only as example tool ids; the rules hold for any id.
-- `tool-call-permissions` "Match submitted string values without serialization artifacts": "a `grep` scope prefix" reads as the `search` scope prefix, which "Search scopes are admitted per scope and corpus items per hit" defines.
-- `instruction-files` "Entry, native file tools, and accepted turns are the only triggers": `knowledge_search` in its list of non-triggers names a deleted tool; a `search` call falls under "any other" call and triggers no load.
-- `native-file-tools` "Knowledge locators resolve through trusted owner authority": its scenario reads a locator that `knowledge_search` returned; a `kb://` passage locator from `search` has the same form and the same rules.
+- `instruction-files` "Entry, native file tools, and accepted turns are the only triggers": its trigger list is closed, so a `search` call triggers no load; `knowledge_search` in its non-trigger list names a deleted tool and changes nothing.
+- `native-file-tools` "Knowledge locators resolve through trusted owner authority": its scenario reads a bare range that `knowledge_search` returned; a `kb://` passage locator from `search` carries the `L` form, which selects the same lines under the same rules.
 
 The exact requirement list per capability is in each delta file. Finalize updates the Purpose of `chat-search` and `walk-policy`, which name the deleted tools, and deletes the emptied `grep-tool` spec.
 
 ## Impact
 
-- API: new `apps/api/src/search/` core and feature, adapters contributed by the Machines, Knowledge, skills, Chats, and artifacts features; `apps/api/src/tools/grep*`, `knowledge/search/knowledge-tools.ts`, and `tools/search-conversations*` deleted; `packages/native-file-tools` grep modules generalized; locator selector parsing gains `D`.
+- API: a new `apps/api/src/tools/search/` core and tool with the search adapter point; the walked and artifact adapters register from the tools feature, the `chat://` adapter from the chats feature; `apps/api/src/tools/grep*`, `knowledge/search/knowledge-tools.ts`, and `tools/search-conversations*` deleted, with renderers kept for their stored parts; `packages/native-file-tools` grep modules generalized; locator selector parsing gains `D`.
 - Configuration schema, defaults, and loader: `tools.search`; `tools.grep` refused.
 - Packaged prompts: `search.md` replaces `grep.md`, `knowledge_search.md`, and `search_conversations.md`; `read.md` documents `:D`.
 - Operator documentation: tool reference, permission examples, configuration reference.
-- Web: owner transcript rendering of `search` tool parts replaces the `grep`, `knowledge_search`, and `search_conversations` renderers.
+- Web: a `search` tool part component; the `grep`, `knowledge_search`, and `search_conversations` components stay for stored parts.
 
 ## Non-Goals
 

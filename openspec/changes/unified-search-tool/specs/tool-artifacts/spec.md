@@ -166,7 +166,7 @@ made.
 
 ### Requirement: An artifact read checks each finding again
 
-A `search` or `web_search` part MUST record the source locators and the line
+A `search`, `web_search`, or stored `grep` part MUST record the source locators and the line
 range of each file, result, or answer that it holds. The range MUST include
 its heading line. An answer records each of its citation URLs. Each read MUST evaluate the current `read` group on each finding that
 the read serves. A refused finding MUST render each of its lines as
@@ -190,7 +190,7 @@ the read serves. A refused finding MUST render each of its lines as
 
 ### Requirement: Each producer keeps its own admission rule
 
-A re-check MUST use the rule that admitted the finding. A `search` finding is
+A re-check MUST use the rule that admitted the finding. A `search` or stored `grep` finding is
 refused unless the decision is an allow. A `web_search` finding is refused
 only when a reject clause matches its URL. A `bypass` attempt MUST evaluate no
 finding.

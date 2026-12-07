@@ -2,7 +2,7 @@
 
 ### Requirement: Results are ranked by reciprocal rank fusion
 
-Search MUST rank candidates by Reciprocal Rank Fusion across independent full-text, trigram, and optional vector legs. It MUST NOT combine raw scores. Weighted top-N document scores MUST aggregate into Chats with deterministic ties. Recorded constants MUST define the fusion weights and the rank constant, not runtime settings.
+Chat search MUST rank candidates by Reciprocal Rank Fusion across independent full-text, trigram, and optional vector legs. It MUST NOT combine raw scores. Weighted top-N document scores MUST aggregate into Chats with deterministic ties. Recorded constants MUST define the fusion weights and the rank constant, not runtime settings.
 
 #### Scenario: Raw scores are never combined
 
@@ -26,7 +26,7 @@ The vector leg MUST use an owner-filtered exact cosine scan when the corpus sele
 
 ### Requirement: The web palette keeps its result shape
 
-The web result MUST keep `id`, nullable `title`, nullable `snippet`, and `updatedAt`. Content matches MUST keep projection snippets with role attribution. Title-only matches MUST have a null snippet. A vector-only winner MUST show the unhighlighted leading fragment of its winning document.
+The web result MUST keep `id`, nullable `title`, nullable `snippet`, and `updatedAt`. Content matches MUST keep projection snippets with role attribution. Title-only matches MUST have a null snippet. A vector-only winner MUST show the unhighlighted leading fragment of the document that won.
 
 #### Scenario: Content match returns a highlighted snippet
 
@@ -91,24 +91,24 @@ For each winner, a query search over Chat scopes MUST reauthorize and hydrate th
 
 #### Scenario: Stale candidate never becomes model evidence
 
-- **WHEN** a winning derived document cannot resolve to a currently authorized immutable source
+- **WHEN** a derived document that won cannot resolve to a currently authorized immutable source
 - **THEN** the query search omits that Chat or returns fewer Chats
 - **AND** it never substitutes projection content as excerpt text
 
 ### Requirement: A Chat passage maps the match to its raw source window
 
-The first exact normalized occurrence MUST map back to its raw source span. A fuzzy or full-text match without that occurrence MUST crop from the first code point of the qualifying line. Each qualifying line MUST form a window with at most one adjacent line on each side. Touching windows MUST merge within one message. Intervals beyond 2,000 lines MUST divide into adjacent passages of at most 2,000 lines, each with a qualifying line.
+The first exact normalized occurrence MUST map back to its raw source span. A fuzzy or full-text match without that occurrence MUST crop from the first code point of the line that qualifies. Each line that qualifies MUST form a window with at most one adjacent line on each side. Touching windows MUST merge within one message. Intervals beyond 2,000 lines MUST divide into adjacent passages of at most 2,000 lines, each with a line that qualifies.
 
 #### Scenario: Fuzzy match has a fixed crop fallback
 
 - **WHEN** full-text or trigram search qualifies a line without an exact normalized query occurrence
-- **THEN** the excerpt crop starts at the first code point of the qualifying raw line
+- **THEN** the excerpt crop starts at the first code point of the raw line that qualifies
 - **AND** a repeated query over unchanged input gives identical excerpt bytes and coordinates
 
 #### Scenario: Long merged window stays reader-compatible
 
 - **WHEN** touching windows span more than 2,000 logical lines
-- **THEN** the selector divides them into adjacent passages with a qualifying line in each
+- **THEN** the selector divides them into adjacent passages with a line that qualifies in each
 - **AND** the earliest bounded passage supplies a readable locator
 
 ### Requirement: A Chat query search gives the earliest passage of each Chat
@@ -117,13 +117,13 @@ A query search over Chat scopes MUST return the earliest bounded passage of each
 
 #### Scenario: Multiple matching windows choose one deterministic passage
 
-- **WHEN** the winning document contains several non-touching matching windows
+- **WHEN** the document that won contains several non-touching matching windows
 - **THEN** the result returns only the earliest window in sequence and offset order
 - **AND** the result does not imply that every matching region in the Chat was returned
 
 ### Requirement: Unusable winners are omitted
 
-A query search over Chat scopes MUST omit unauthorized, stale, mutable, or unhydrated winners. It MUST omit a cross-message-only match without a qualifying individual line. It MUST NOT substitute projection bytes or an arbitrary message. The corpus item count is a maximum, not a claim of completeness.
+A query search over Chat scopes MUST omit unauthorized, stale, mutable, or unhydrated winners. It MUST omit a cross-message-only match without an individual line that qualifies. It MUST NOT substitute projection bytes or an arbitrary message. The corpus item count is a maximum, not a claim of completeness.
 
 #### Scenario: Cross-message-only match is not forced into one source
 
@@ -136,7 +136,7 @@ A Chat passage MUST carry the role, the message timestamp, the locator `chat://<
 
 #### Scenario: Lexical model result carries reusable line coordinates
 
-- **WHEN** a current winning document contains a qualifying canonical line
+- **WHEN** a current document that won contains a canonical line that qualifies
 - **THEN** the passage carries its message locator with the merged bounded `L` window
 - **AND** read accepts the locator without coordinate translation
 
@@ -158,7 +158,7 @@ An excerpt MUST NOT contain generated line prefixes, internal UUIDs, hashes, ver
 
 ### Requirement: A vector-only winner uses its first-message window
 
-A vector-only winner MUST use the same authorization and hydration. Its source MUST be the first message of the winning document. The window MUST start at the logical line that contains the first-message offset of the document. It MUST end at the visible-text end of that message, or at the exclusive end of the document when both ends fall in one message.
+A vector-only winner MUST use the same authorization and hydration. Its source MUST be the first message of the document that won. The window MUST start at the logical line that contains the first-message offset of the document. It MUST end at the visible-text end of that message, or at the exclusive end of the document when both ends fall in one message.
 
 #### Scenario: Vector-only winner returns the document window
 
@@ -170,20 +170,20 @@ A vector-only winner MUST use the same authorization and hydration. Its source M
 
 A `:D` window on a Chat scope MUST qualify candidates by canonical eligible message timestamps before rank selection. Hydrated passages MUST use only in-range messages. A vector-only winner whose first-message anchor falls outside the window MUST be omitted. A title-only result MUST have at least one in-range eligible message.
 
-#### Scenario: Required range filters by canonical message time
+#### Scenario: A date window filters by canonical message time
 
 - **WHEN** a query matches a passage whose message timestamp is outside the `:D` window while its projection document overlaps the window
 - **THEN** that passage is omitted after hydration
 - **AND** a passage whose message timestamp is inside the window is returned with that timestamp
 
-#### Scenario: Required range gates title-only results by activity
+#### Scenario: A date window gates title-only results by activity
 
 - **WHEN** a Chat matches only by title under a `:D` window
 - **THEN** it is returned only if at least one of its eligible messages falls inside the window
 
 ### Requirement: Query embedding is bounded per surface and reports degradation
 
-With a selected embedding model, search MUST embed the trimmed raw query before the tenant transaction opens. The budget MUST be 10 seconds for a query search and 1.5 seconds for the web palette. A missing model, provider error, timeout, empty vector, or wrong dimension MUST skip the vector leg without a retry. A query search MUST then report its Chat scope as `degraded`.
+With a selected embedding model, chat search MUST embed the trimmed raw query before the tenant transaction opens. The budget MUST be 10 seconds for a query search and 1.5 seconds for the web palette. A provider error, timeout, empty vector, or wrong dimension MUST skip the vector leg without a retry. A query search MUST then report its Chat scope as `degraded`. Without a selected model, the Chat scope MUST report `full`.
 
 #### Scenario: Provider is down
 
@@ -274,6 +274,84 @@ An opt-in run against a real embedding provider MUST record the semantic categor
 
 - **WHEN** a change causes a date-window fixture to return its out-of-range match, or a date-listing fixture to return a different Chat set or count
 - **THEN** the eval harness fails
+
+### Requirement: Search matches titles and conversation text, case- and typo-tolerantly
+
+Chat search MUST match the Chats of a user by title and by the text content of user and assistant turns. It MUST combine full-text matching (`simple` configuration, `websearch_to_tsquery` semantics) with trigram matching (`word_similarity`). Case differences, some inflections, typos, and partial words then still find the Chat.
+
+Synthetic structural role labels that format snippets MUST NOT match or affect rank. Literal occurrences of those words in a title or a user or assistant message body MUST stay searchable. Chat search MUST NOT detect a language. Matches MUST behave the same for English, Russian, Spanish, and mixed-language content.
+
+#### Scenario: Exact title in different case
+
+- **WHEN** a user searches the exact title of one of their Chats in all-lowercase, a Cyrillic title included
+- **THEN** that Chat is returned
+
+#### Scenario: Typo'd content term
+
+- **WHEN** a user searches a content word with a small typo or as an incomplete prefix
+- **THEN** the Chat that contains the correct form is returned through the trigram leg
+
+#### Scenario: Blank query
+
+- **WHEN** the web palette submits an empty or whitespace-only query
+- **THEN** the result is an empty list and no table scan occurs
+- **AND** a `search` call with an empty `query` instead returns `invalid_input`, as `search-tool` defines
+
+#### Scenario: Synthetic role label does not match
+
+- **WHEN** a user searches `user` or `assistant` and those words occur only as synthetic chunk role labels
+- **THEN** the Chat is not returned and its labels do not affect the rank
+
+#### Scenario: Synthetic role-label prefix does not match
+
+- **WHEN** a user searches a prefix such as `assis` that occurs only within a synthetic chunk role label
+- **THEN** the Chat is not returned and the trigram substring path does not add the label to the rank
+
+#### Scenario: Synthetic role-label typo does not match
+
+- **WHEN** a user searches a small typo such as `assistnt` that is similar only to a synthetic chunk role label
+- **THEN** the Chat is not returned and the trigram fuzzy path does not add the label to the rank
+
+#### Scenario: Literal role word remains searchable
+
+- **WHEN** a user searches `assistant` and that literal word occurs in a title or a user or assistant message body
+- **THEN** the Chat is returned through the title or content match path
+
+### Requirement: Search never crosses the tenant boundary
+
+Chat search MUST return only the Chats of the trusted owner. RLS MUST enforce ownership, with explicit owner predicates as defense in depth. The public visibility of another owner's Chat MUST grant no access. Chat search MUST match or excerpt no system prompt, tool payload, or reasoning part.
+
+The vector leg MUST carry the same owner predicate. Date-window queries, date listings, date reads, and literal Chat pattern searches MUST also verify trusted session identity inside their statements. They MUST refuse empty identity, also when a real owner id comes with it. Public-read policies MUST NOT satisfy these owner queries.
+
+Negative datastore checks MUST cover both owners, foreign public Chats, and empty identity. These checks MUST prove that foreign text, vectors, activity rows, counts, titles, sequences, and metadata stay absent.
+
+#### Scenario: Cross-tenant exclusion
+
+- **WHEN** user B searches a term that exactly matches content that exists only in user A's Chats
+- **THEN** user B receives no result from user A's Chats, in both directions
+
+#### Scenario: Public chats of others are not searchable
+
+- **WHEN** user B searches a term that matches only a public Chat of user A
+- **THEN** the Chat does not appear in the results of user B
+
+#### Scenario: Vector leg respects the tenant boundary
+
+- **WHEN** owner B searches a vector nearest to owner A content, a public Chat included
+- **THEN** A contributes no result
+- **AND** empty identity grants no vector access
+
+#### Scenario: Timeline discovery respects the tenant boundary
+
+- **WHEN** owner B reads the date listing of a period with only owner A activity
+- **THEN** no foreign row, count, title, sequence, or metadata appears
+- **AND** empty identity with a real owner id also reveals nothing
+
+#### Scenario: Literal Chat pattern search respects the tenant boundary
+
+- **WHEN** owner B runs a literal pattern search over `chat://` for text that only owner A's Chats contain
+- **THEN** owner B receives no Chat corpus item
+- **AND** empty identity with a real owner id also reveals nothing
 
 ## REMOVED Requirements
 

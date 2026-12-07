@@ -17,7 +17,7 @@ classification MUST NOT determine that eligibility. An MCP invocation MUST
 execute only when its tool is offered. The `tools.permissions` policy of
 the process that executes it MUST also allow that invocation.
 
-The initial native set is `read` and `search` with `read_only`, plus `edit` and
+The initial native set is `read` with `read_only`, plus `edit` and
 `write` with `write_low_risk`. A later native capability, such as bash, MUST
 declare its own exact tools and its own retry policy. A classification alone
 MUST NOT admit any other write tool or execution tool.
@@ -29,9 +29,9 @@ authority resolves only the media of the Run owner. These tools are not a
 general permission engine. Their Machine authority MUST NOT grant authority to
 MCP tools.
 
-The candidate resolver MUST admit `read`, `search`, `edit`, and `write` whenever they are offered. A native tool MUST NOT be offered when `machines.default` is absent, so a Machine can always serve a path. That absence MUST NOT fail startup. Skill, web, `media://`, and `kb://` locators need no Machine. When the current Machine is unreachable, a path on it MUST still fail closed with `machine_unavailable`.
+The candidate resolver MUST admit `read`, `edit`, and `write` whenever they are offered. A native tool MUST NOT be offered when `machines.default` is absent, so a Machine can always serve a path. That absence MUST NOT fail startup. Skill, web, `media://`, and `kb://` locators need no Machine. When the current Machine is unreachable, a path on it MUST still fail closed with `machine_unavailable`.
 
-The `search-tool` capability owns the scope and the admission rules of `search`. A configured Knowledge root alone admits no host-capability tool. `bash`, `enter_workspace`, `exit_workspace`, and every other host-capability tool MUST need `machines.default`.
+`search` is a code-owned `read_only` tool that MUST NOT need `machines.default`. The `search-tool` capability owns its scopes, its admission rules, and the outcome of a scope without a Machine. A configured Knowledge root alone admits no host-capability tool. `bash`, `enter_workspace`, `exit_workspace`, and every other host-capability tool MUST need `machines.default`.
 
 The exact host-capability set MUST include `enter_workspace` and
 `exit_workspace`. `enter_workspace` MUST have the `execute_code` classification,
@@ -166,8 +166,8 @@ across source kinds.
 - **WHEN** `search` is offered, the process has a configured skill
   source and no Knowledge root, and its current Machine is unreachable
 - **THEN** the system advertises `search`
-- **AND** a host scope returns `machine_unavailable`
-- **AND** a `kb://` scope returns `knowledge_space_unavailable`
+- **AND** a host scope reports `unavailable` with reason `machine_unavailable`
+- **AND** a `kb://` scope reports `unavailable` with reason `knowledge_space_unavailable`
 
 #### Scenario: A worktree entry records one worktree attempt
 
@@ -228,6 +228,47 @@ Owner history, events, kept-part replay, and live streams MUST preserve the sepa
 
 - **WHEN** an MCP schema defines and receives `i`
 - **THEN** the host neither replaces nor strips that server argument
+
+### Requirement: Code-owned tools stay own-data, and web read and web search are the only code-owned web tools
+
+A query search over Chat scopes MUST search only the Chats of the requesting user. It MUST use the same server-side search service that the web chat search uses. Code-owned tools MUST take authorization identity only from trusted Run context. They MUST stay tenant-scoped by datastore enforcement.
+
+MCP tools can read or change external systems only through the `mcp-tools` capability. Either transport is possible: a remote Streamable HTTP endpoint, or a local server that Stead runs as a child process. The operator MUST configure the source, or permit entry into a Workspace whose MCP configuration supplies it. The loader then offers the namespace of that server.
+
+An exact entry or a namespace wildcard of the offered-tool list MUST decide eligibility for matching, safely admitted MCP declarations. An offer MUST NOT attest that an operation is read-only. The `tools.permissions` policy of the executing process MUST authorize each invocation. MCP execution MUST receive no Stead tenant authorization context.
+
+An operator-configured server MUST receive no credential beyond what the operator configured for it. For a remote server, these are request headers. For a local server, these are declared environment values and arguments. A Workspace MCP server is an explicit exception. Its configuration can interpolate values from the environment and filesystem of the executing process, the Stead process environment included. This is an accepted risk of entry into an audited repository, and `mcp-tools` still protects the resolved values.
+
+A local server also executes with the host privileges of the Stead process, which the operator accepts by its configuration. Stead bounds the protocol that the server speaks, not what the program does. The operator can offer write, send, delete, execute, financial, or administrative MCP operations. Each such invocation MUST still need an applicable `tools.permissions` allow. Stead MUST NOT infer or verify semantic effects from MCP metadata.
+
+Code-owned tools can reach external networks only as their own capabilities define. Two of them are dedicated web tools that fetch or search external content for the model. These are native `read` on an `http:` or `https:` locator, with its operator-declared adapter targets, under `native-file-tools`, and `web_search` through operator-configured engines, under `web-search`.
+
+`tools.permissions` MUST authorize each call of these two tools before any request. They MUST receive no Stead tenant datastore context. Host `bash` executes with the network access of the Stead process under `bash-execution`. A query search that embeds its query sends it to the embedding provider of the operator under `search-embeddings`. A `web-search` engine can call a vendor MCP tool as its internal transport under `web-search`. That tool is never declared to the model and is not an MCP tool of `mcp-tools`.
+
+#### Scenario: Conversation search over own chats
+
+- **WHEN** the model runs a query search over `chat://`
+- **THEN** it returns matches only from Chats that the owner of the Run owns
+
+#### Scenario: Tool and UI search share one implementation
+
+- **WHEN** a query search over `chat://` and the web chat search run the same query for the same user
+- **THEN** the same underlying search service serves both
+
+#### Scenario: No external network egress from tools
+
+- **WHEN** the shipped code-owned toolset is enumerated
+- **THEN** none is a dedicated web-fetch or web-search tool except native `read` on an `http:` or `https:` locator and `web_search`
+- **AND** host `bash` keeps the network access of the process under `bash-execution`
+- **AND** each of those two sends a request only after its `tools.permissions` decision allows the call
+- **AND** beyond those two code-owned tools, the only external-tool exception is an operator-permitted MCP tool, which `tools.permissions` authorizes
+
+#### Scenario: Explicit MCP tools are the only external-tool exception
+
+- **WHEN** the shipped toolset is enumerated
+- **THEN** external network tools are limited to explicitly configured operator MCP ids, or MCP ids from a successfully entered Workspace, that match the offered-tool list
+- **AND** the code-owned native `read` and `web_search` tools are the other external network tools, when offered and authorized by `tools.permissions`
+- **AND** no remote tool receives the trusted tenant datastore context of Stead
 
 ## ADDED Requirements
 

@@ -52,7 +52,7 @@ it is the one exception. The SDK makes its live result, and `turn-replay` define
 ### Requirement: Results that carry content render as text
 
 The function that renders results MUST render a `read`, `edit`, `write`, `search`, `bash`,
-or `web_search` success as plain text. An image, PDF, or skill-catalog result
+or `web_search` success, and a stored `grep` success, as plain text. An image, PDF, or skill-catalog result
 MUST keep its JSON form. A file `read`, an `edit`, and a `write` MUST
 begin with one header line. A `search` text opens with its notice when it
 carries one, or with its first `## <locator>` line. A file read and an `edit`
@@ -168,7 +168,7 @@ Unless protected-key replacement changes the locator,
 `<locator>:<start>-<end>` from a rendered line number MUST be a valid `read` argument.
 One blank line MUST separate the passages under one line. A
 capped twentieth passage MUST end with `[more passages in this <kind>; read it
-to see them]`, where `<kind>` is `file`, `Chat`, or `artifact`. Notices MUST render first,
+to see them]`, where `<kind>` is `file` for a `file`, `knowledge`, or `skill` item, `Chat`, or `artifact`. Notices MUST render first,
 the Knowledge notice before the untrusted-history notice.
 For ranked output, explicit run boundaries MUST determine the headings.
 Adjacent ranked runs of the same corpus item MUST NOT merge.

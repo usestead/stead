@@ -11,7 +11,7 @@ The configuration MUST NOT accept `tools.allowed`. A file that sets it MUST fail
 
 The loader MUST derive the resolved offered-tool list from the configuration. The list MUST contain:
 
-- every registered code-owned tool, with two exceptions: `web_search` when `webSearch` is not configured, and the native tools (`read`, `edit`, `write`, `search`, `bash`, `enter_workspace`, `exit_workspace`, `stop`) when `machines.default` is not configured;
+- every registered code-owned tool, with two exceptions: `web_search` when `webSearch` is not configured, and the native tools (`read`, `edit`, `write`, `bash`, `enter_workspace`, `exit_workspace`, `stop`) when `machines.default` is not configured;
 - `mcp__<server>__*` for every configured `mcpServers` entry, which admits operator-sourced candidates only;
 - every exact MCP tool id and every `mcp__<server>__*` key in `tools.permissions`.
 
