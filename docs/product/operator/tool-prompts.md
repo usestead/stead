@@ -201,8 +201,8 @@ renders descriptions.
 Rendering is per attempt. Before the target model request, each description is
 rendered with that attempt's admitted tool set; if the rendered result is empty,
 the attempt fails there. The Run is marked failed with `description rendered
-empty`, the user message and the Run survive, and no tool is silently dropped or
-backfilled with its packaged text. Rendered descriptions stay in the worker's
+empty`, the user message and the Run survive, and no tool is silently dropped
+or backfilled with its packaged text. Rendered descriptions stay in the worker's
 memory for that attempt.
 
 ## Receipts
@@ -220,11 +220,11 @@ Every attempt that reaches prompt preparation writes one immutable receipt.
 system prompt selection only.
 
 A receipt is system-only. It carries no tool catalog, declaration, schema,
-rendered description, or availability manifest, and no filesystem path; a `promptHash`
-covers the rendered system prompt alone. Because descriptions are rendered per
-attempt and never stored, a receipt is not a historical record of what the model
-was shown: editing a template changes nothing already stored, and no surface can
-answer which description text a past attempt sent.
+rendered description, or availability manifest, and no filesystem path; a
+`promptHash` covers the rendered system prompt alone. Because descriptions are
+rendered per attempt and never stored, a receipt is not a historical record of
+what the model was shown: editing a template changes nothing already stored,
+and no surface can answer which description text a past attempt sent.
 
 The only committed tool state is the minimal per-successful-turn record: exact
 tool ids with `available` or `unavailable`, written only when a turn commits
@@ -264,8 +264,12 @@ summary call on its next over-threshold turn; no tool records cross a
 checkpoint.
 
 Search tool declarations are versioned Run inputs. For a `grep` to `search`
-cutover, stop accepting new Runs, drain Runs bound to the `grep` declaration,
-deploy matching API and worker binaries, then resume admission. Do not mix
+cutover, stop accepting new Runs and drain Runs bound to the `grep`
+declaration. Before starting the new binaries, remove `grep` entries from
+`tools.promptFiles` and `models[].toolPromptFiles`. Remove any
+`tools.permissions.grep` entry because it does not apply to `search`. The
+loader accepts unknown permission keys, so that entry does not fail startup.
+Deploy matching API and worker binaries, then resume admission. Do not mix
 workers that recognize different declarations. To roll back, stop admission
 again and drain Runs bound to the newer `search` declaration before deploying
 the prior API and worker binaries and resuming.

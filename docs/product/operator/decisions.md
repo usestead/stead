@@ -303,10 +303,6 @@ stops ranking.
 }
 ```
 
-A `rerank.model` that neither `decisionModels[]` nor `rerankModels[]` defines
-fails startup naming the path (`webSearch.rerank.model`,
-`tools.search.rerank.model`), so a typo cannot silently rank with nothing.
-
 ### What naming a model discloses
 
 Naming a model is the operator's declaration, for everything that tool admits.
@@ -335,7 +331,9 @@ not detect arbitrary secrets in a filename or caller text.
   not a candidate set, so it is never ranked.
 - **`search`** takes an optional `objective`. It ranks corpus items after the
   walk, only when the result cannot fit inline, asking whether each item likely
-  holds what the objective (or its patterns) look for.
+  holds what the objective (or its patterns) look for. A Chat query search can
+  also rerank query results that do not fit inline, using the query as its
+  ranking objective.
 - **`glob`** ranks one card per admitted path. The card contains the path and
   whether it is a file or directory. It submits a rank request only when the
   result exceeds the inline bound. If ranking is unavailable, the result

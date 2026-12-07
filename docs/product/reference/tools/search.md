@@ -87,7 +87,9 @@ and the final artifact notice appear only in the inline text. The remainder
 names up to ten next corpus items with their artifact line ranges. The final
 notice names the artifact and the line from which to continue. A read of the
 artifact re-checks the current `read` group for each item and withholds refused
-entries without changing line numbers.
+entries without changing line numbers. This check is skipped in `bypass` mode,
+which admits permission evaluations without consulting the configured policy.
+See [permission modes](../permission-modes.md).
 
 Each file run has at most 20 passages. If it has more, search returns the first
 20 in canonical order, marks the twentieth passage `truncated`, and a `read` of
@@ -146,12 +148,13 @@ the stored result as text; the owner's UI groups passages under their corpus
 item.
 
 The model-facing text starts with `notice: <text>` when a Knowledge notice is
-present, then prints each run under `## <item locator>`. Passage lines use
+present, then prints each run under `## <item locator>`. File passage lines use
 `N: text` and `*N: text` for matches, with a blank line between passages.
-Warnings follow, then the ranking-unavailable line when present, ignored
-directories, an unfinished-file notice, the remainder, and the artifact or
-left-out notice. The owner's UI presents the structured corpus items and
-passages.
+Chat passages instead start with an `@ chat://…` message header, followed by
+unnumbered excerpt lines. Warnings follow, then the ranking-unavailable line
+when present, ignored directories, an unfinished-file notice, the remainder,
+and the artifact or left-out notice. The owner's UI presents the structured
+corpus items and passages.
 
 For pattern search, a configured rerank model ranks whole runs only when the
 result does not fit inline. Runs stay contiguous; ranking changes neither
@@ -187,6 +190,10 @@ keeps passages found so far, reports `complete: false`, and names the stop in
 `warnings`.
 
 ## Errors
+
+These are call-level errors. A successful result can report an individual scope
+as `unavailable` with a reason while other scopes still run. See
+[scope outcomes](#result) for those per-scope reports.
 
 Errors include:
 
