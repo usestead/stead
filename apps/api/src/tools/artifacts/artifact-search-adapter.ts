@@ -1,7 +1,9 @@
 import {
   compileGrepPatterns,
+  parsePathScheme,
   splitSourceLines,
   splitSelectorSuffix,
+  GREP_LIMITS,
   type CompiledGrepPatterns,
   type GrepPassage,
 } from '@workspace/native-file-tools';
@@ -45,13 +47,15 @@ type SourceLine = {
 type PassageRange = { readonly start: number; readonly end: number };
 
 function parseScope(scope: string): ArtifactScope | undefined {
-  if (!scope.startsWith('artifact://')) return undefined;
+  const scheme = parsePathScheme(scope);
+
+  if (scheme?.scheme !== 'artifact') return undefined;
 
   const { path, selector } = splitSelectorSuffix(scope);
 
   if (selector !== undefined) return undefined;
 
-  if (path === 'artifact://') return { kind: 'all' };
+  if (scheme.rest === '') return { kind: 'all' };
 
   const locator = parseArtifactLocatorText(path);
 
@@ -188,17 +192,23 @@ async function allArtifactTargets(
   const targets: Array<ArtifactTarget> = [];
 
   for (const artifact of artifacts) {
-    if (!readAdmitsArtifact(call.context, artifact.toolName, artifact.seq))
-      return undefined;
-
     const found = await repository.findParts(
       call.context.chatId,
       artifact.toolName,
       artifact.seq,
     );
 
-    if (found !== undefined)
-      for (const summary of found.parts)
+    if (found === undefined) continue;
+
+    for (const summary of found.parts)
+      if (
+        readAdmitsArtifact(
+          call.context,
+          artifact.toolName,
+          artifact.seq,
+          summary.name,
+        )
+      )
         targets.push({
           toolName: artifact.toolName,
           seq: artifact.seq,
@@ -214,9 +224,6 @@ async function namedArtifactTargets(
   call: SearchAdapterCall,
   repository: ArtifactsRepository,
 ): Promise<ReadonlyArray<ArtifactTarget> | undefined> {
-  if (!readAdmitsArtifact(call.context, scope.toolName, scope.seq))
-    return undefined;
-
   const found = await repository.findParts(
     call.context.chatId,
     scope.toolName,
@@ -227,10 +234,18 @@ async function namedArtifactTargets(
 
   const parts =
     scope.part === undefined
-      ? found.parts
+      ? found.parts.filter(({ name }) =>
+          readAdmitsArtifact(call.context, scope.toolName, scope.seq, name),
+        )
       : found.parts.filter(({ name }) => name === scope.part);
 
   if (parts.length === 0) return undefined;
+
+  if (
+    scope.part !== undefined &&
+    !readAdmitsArtifact(call.context, scope.toolName, scope.seq, scope.part)
+  )
+    return undefined;
 
   return parts.map((summary) => ({
     toolName: scope.toolName,
@@ -342,12 +357,10 @@ function passageForRange({
     last === undefined ? startLine : last.firstLine + last.pieces.length - 1;
 
   const content = included
-    .flatMap(({ firstLine, pieces, matched }) =>
-      pieces.map((piece, index) => {
-        const line = firstLine + index;
-
-        return `${matched && index === 0 ? '*' : ''}${line}: ${piece}`;
-      }),
+    .flatMap(({ firstLine, pieces }) =>
+      pieces.map(
+        (piece, index) => `${firstLine + index}: ${displayPiece(piece)}`,
+      ),
     )
     .join('\n');
 
@@ -375,25 +388,65 @@ function passageRanges(lines: ReadonlyArray<SourceLine>): Array<PassageRange> {
     while (segmentEnd + 1 < lines.length && !lines[segmentEnd + 1]?.withheld)
       segmentEnd += 1;
 
-    for (let index = segmentStart; index <= segmentEnd; index += 1) {
-      if (!lines[index]?.matched) continue;
-
-      const start = Math.max(segmentStart, index - 1);
-      const end = Math.min(segmentEnd, index + 1);
-      const previous = ranges.at(-1);
-
-      if (previous !== undefined && start <= previous.end) {
-        ranges[ranges.length - 1] = {
-          start: previous.start,
-          end: Math.max(previous.end, end),
-        };
-      } else {
-        ranges.push({ start, end });
-      }
-    }
-
+    for (const window of matchedWindows(lines, segmentStart, segmentEnd))
+      ranges.push(...partitionWindow(lines, window));
     segmentStart = segmentEnd + 1;
   }
+
+  return ranges;
+}
+
+function matchedWindows(
+  lines: ReadonlyArray<SourceLine>,
+  segmentStart: number,
+  segmentEnd: number,
+): Array<PassageRange> {
+  const windows: Array<PassageRange> = [];
+
+  for (let index = segmentStart; index <= segmentEnd; index += 1) {
+    if (!lines[index]?.matched) continue;
+
+    const start = Math.max(segmentStart, index - 1);
+    const end = Math.min(segmentEnd, index + 1);
+    const previous = windows.at(-1);
+
+    if (previous !== undefined && start <= previous.end + 1)
+      windows[windows.length - 1] = {
+        start: previous.start,
+        end: Math.max(previous.end, end),
+      };
+    else windows.push({ start, end });
+  }
+
+  return windows;
+}
+
+function partitionWindow(
+  lines: ReadonlyArray<SourceLine>,
+  window: PassageRange,
+): Array<PassageRange> {
+  const ranges: Array<PassageRange> = [];
+  let start = window.start;
+  let lastMatch = -1;
+
+  for (let index = window.start; index <= window.end; index += 1) {
+    if (!lines[index]?.matched) continue;
+
+    const startLine = lines[start]?.firstLine ?? 1;
+    const matchLine = lines[index]?.firstLine ?? Number.POSITIVE_INFINITY;
+
+    if (
+      lastMatch >= 0 &&
+      matchLine > startLine + GREP_LIMITS.passageLines - 1
+    ) {
+      ranges.push({ start, end: lastMatch });
+      start = lastMatch + 1;
+    }
+
+    lastMatch = index;
+  }
+
+  if (lastMatch >= 0) ranges.push({ start, end: window.end });
 
   return ranges;
 }
@@ -402,4 +455,10 @@ function lineBody(line: string): string {
   if (line.endsWith('\r\n')) return line.slice(0, -2);
 
   return line.endsWith('\n') ? line.slice(0, -1) : line;
+}
+
+function displayPiece(piece: string): string {
+  return piece.length > GREP_LIMITS.lineCodeUnits
+    ? `${piece.slice(0, GREP_LIMITS.lineCodeUnits)}…`
+    : piece;
 }
