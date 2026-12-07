@@ -397,4 +397,68 @@ describe('search scope regressions', () => {
       clock.mockRestore();
     }
   });
+
+  it('charges a failed Machine scope for the pages it already walked', async () => {
+    let pages = 0;
+
+    const { peer, context } = fixture({
+      answer: (call) => {
+        if (call.method !== 'fs.grep') return undefined;
+        pages += 1;
+
+        // The first scope walks one file, then its daemon fails.
+        if (pages === 1)
+          return {
+            value: {
+              ...emptyPage([]),
+              complete: false,
+              cursor: 'next',
+              progressed: true,
+              consumed: { files: 1, entries: 1, bytes: 0 },
+            },
+          };
+
+        if (pages === 2) return { error: 'internal' };
+
+        return { value: emptyPage([]) };
+      },
+    });
+
+    const result = await runSearch(
+      {
+        ...context,
+        searchBounds: {
+          maxFilesExamined: 3,
+          maxEntriesListed: null,
+          maxBytesRead: null,
+          maxFileBytes: null,
+        },
+      },
+      {
+        patterns: ['needle'],
+        scopes: ['machine://test/root/a/**', 'machine://test/root/b/**'],
+      },
+    );
+
+    expect(result).toMatchObject({
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://test/root/a/**',
+          outcome: 'unavailable',
+          reason: 'machine_protocol_error',
+        },
+        { scope: 'machine://test/root/b/**', outcome: 'complete' },
+      ],
+    });
+
+    const greps = (await peer.session(0)).calls.filter(
+      ({ method }) => method === 'fs.grep',
+    );
+
+    // The second scope starts with the three-file bound minus the one file
+    // the failed scope already walked.
+    expect(greps).toHaveLength(3);
+    expect(greps[2]?.params).toMatchObject({ bounds: { files: 2 } });
+  });
 });

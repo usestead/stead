@@ -7,6 +7,7 @@
  * deadline. The engine's pages and the daemon's pages continue inside the call.
  */
 
+import { type FsGrepConsumed } from '@workspace/machine-protocol';
 import {
   decodeGrepCursor,
   GREP_LIMITS,
@@ -325,7 +326,12 @@ async function runMachineSegment(
     keepPassages: (passages) => keepPassages(run, passages),
   });
 
-  if (machine.status === 'error') return machine.result;
+  if (machine.status === 'error') {
+    chargeFailedSegment(run.state, machine.consumed);
+
+    return machine.result;
+  }
+
   const { page } = machine;
 
   const unfinished =
@@ -349,6 +355,18 @@ async function runMachineSegment(
   if (page.complete !== true) run.state.complete = false;
 
   return undefined;
+}
+
+/** A scope that failed after successful pages still spent the call's bounds. */
+function chargeFailedSegment(
+  state: PageState,
+  consumed: FsGrepConsumed | undefined,
+): void {
+  if (consumed === undefined) return;
+
+  state.consumed.files += consumed.files;
+  state.consumed.entries += consumed.entries;
+  state.consumed.bytes += consumed.bytes;
 }
 
 /**
