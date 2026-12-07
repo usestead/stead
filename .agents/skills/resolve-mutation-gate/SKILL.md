@@ -24,16 +24,23 @@ Work from the JSON report, not the log. CI is where `apps/api` is measured: it s
 
 CI gates each workspace on its own: `apps/api`, `packages/config-interpolation`, and `packages/runtime-safety`. `node scripts/mutation-changed-lines.mjs plan --base <base>` lists which of them the diff touches. Work through every touched workspace; the steps below say `apps/api`, but `--filter` and `--workspace` take any of them.
 
-Count statuses and list every undetected mutant with its file and line:
+`node scripts/mutation-changed-lines.mjs gate <reports…>` re-scores downloaded reports without running Stryker. To count statuses, compute the margin, and list every undetected mutant, use Node: `jq` rejects real reports, whose embedded source can hold an invalid Unicode escape.
 
 ```bash
-jq -s '[.[].files[].mutants[].status] | group_by(.) | map({(.[0]): length}) | add' <reports…>
-jq -rs '.[].files | to_entries[] | .key as $f | .value.mutants[]
-  | select(.status == "Survived" or .status == "NoCoverage")
-  | "\($f):\(.location.start.line) \(.status) \(.mutatorName) \(.replacement // "")"' <reports…> | sort
+node -e '
+const c = {}, u = [];
+for (const f of process.argv.slice(1))
+  for (const [p, r] of Object.entries(JSON.parse(require("fs").readFileSync(f, "utf8")).files))
+    for (const m of r.mutants) {
+      c[m.status] = (c[m.status] ?? 0) + 1;
+      if (m.status === "Survived" || m.status === "NoCoverage")
+        u.push(`${p}:${m.location.start.line} ${m.status} ${m.mutatorName} ${m.replacement ?? ""}`);
+    }
+const k = c.Killed ?? 0, v = k + (c.Timeout ?? 0) + (c.Survived ?? 0) + (c.NoCoverage ?? 0);
+console.log(c, { killedOnly: (100 * k / v).toFixed(2), margin: k - Math.ceil(0.8 * v) });
+console.log(u.sort().join("\n"));
+' <reports…>
 ```
-
-`node scripts/mutation-changed-lines.mjs gate <reports…> --threshold 85` re-scores downloaded reports without running Stryker.
 
 ## 2. Cluster
 
@@ -54,6 +61,8 @@ Clusters in different test files are independent, so they can be written in para
 
 Prove each mutant **red** by hand: apply that one mutation, mark it `// todo`, run the unit file, and expect it to fail. Then restore the line, remove the marker, and confirm the file is green again before the next mutation. Apply one hand mutation at a time: two applied together mask each other, so a red run proves only that at least one was caught. This costs one unit-file run per mutant, so it is the verification loop for every workspace.
 
+A red hand mutation proves a kill only for a runtime mutant. A static mutant sits in code that runs while the module loads: a top-level call, a module constant, an index built at import. A mutation there that throws turns the unit file red locally, yet Stryker can still report it `Survived`; on one branch, eleven such hand-verified kills all stayed `Survived` on CI. Count static mutants as unverified until CI measures them, and leave them out of the expected score.
+
 A scoped Stryker run reproduces the gate's exact mutants. In the small workspaces it is cheap; run it for the whole set of clusters at once:
 
 ```bash
@@ -69,22 +78,15 @@ A mutant still `Survived` gets another test, not a rerun.
 
 ## 5. Confirm the margin
 
-The pull request passes this step when, over all its mutants:
+The pull request passes this step when, in every touched workspace, the margin is at least 1:
 
-- the score counting `Killed` only, leaving `Timeout` out, is at least 85%, and
-- `Killed − ceil(0.8 × valid)` is at least 3, where `valid` is the score's denominator.
+`margin = Killed − ceil(0.8 × valid)`, where `valid` is the score's denominator.
 
-With fewer than about 20 mutants both bars can be out of reach. There, the bar is every mutant killed except the ones reported as equivalent, and the 80% gate must still pass. When equivalent mutants alone keep a small set below 80%, stop and report them: whether to change the production code is the owner's decision.
+The margin counts `Killed` only. A timeout can come back `Survived` on the next run, and the same commit has scored 79.41% and then 78.68% when two of them flipped. A margin of 1 keeps the gate green even if every `Timeout` flips and one more killed mutant moves. The gate prints a score that counts `Timeout` as detected, so read the margin from the Node command in step 1.
 
-`Timeout` is excluded because a timeout can come back `Survived` on the next run. Measure every touched workspace as step 1 says: `apps/api` on CI, the small workspaces locally or on CI.
+When equivalent or static mutants keep the margin below 1 after every killable mutant has a test, stop and report them. Changing the production code to reach them is the owner's decision.
 
-The gate prints a score that counts `Timeout` as detected, so it cannot show the bars above. Compute both from the reports:
-
-```bash
-jq -s '[.[].files[].mutants[].status] | {k: map(select(. == "Killed")) | length,
-  v: map(select(. == "Killed" or . == "Timeout" or . == "Survived" or . == "NoCoverage")) | length}
-  | {killed_only: (100 * .k / .v), margin: (.k - ((0.8 * .v) | ceil))}' <reports…>
-```
+Measure every touched workspace as step 1 says: `apps/api` on CI, the small workspaces locally or on CI.
 
 The measurement must be of the final tree. Measure again after any change, including:
 
@@ -95,9 +97,10 @@ The measurement must be of the final tree. Measure again after any change, inclu
 ## Rules
 
 - Keep production code and its behaviour as the branch intends. A `// Stryker disable` comment or an equivalent is metric gaming, and the repository bans it.
+- Test through the path a real caller uses. Production code never changes to make it testable: no new `export`, parameter, or seam for a test. A mutant reachable only through such a change is reported, not killed.
 - A mutant no input can distinguish is equivalent. Report it with the argument and count it against the margin, since the gate still counts it as undetected.
 - Before finishing, `git diff` the production files to prove no `// todo` marker or hand mutation remains, and say so in the result.
-- Report the final counts, the score with and without `Timeout`, and the margin in mutants.
+- Report the final counts, the gate score, and the margin in mutants.
 
 ## When the gate itself fails
 
