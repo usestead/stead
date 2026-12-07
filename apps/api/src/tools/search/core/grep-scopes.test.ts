@@ -852,6 +852,7 @@ describe('machineBackendUnavailable', () => {
 describe('resolveScopes failure shape', () => {
   it('omits scopeFailure when every adapter resolves cleanly', async () => {
     const adapter: SearchAdapter = {
+      source: 'walked',
       scheme: 'notes',
       modes: ['regex'],
       refuse: () => undefined,
