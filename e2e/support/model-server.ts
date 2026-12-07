@@ -866,10 +866,15 @@ function tryConversationReadTurn(ctx: ChunkContext): boolean {
 
   if (ctx.conversationLocatorFromSearch === undefined) return false;
 
+  // The 18,000-character source passage is cut at the search inline bound, so
+  // its printed range stops early. Read the whole message from its locator,
+  // which exercises read's own continuation.
   writeToolCall(ctx.res, {
     id: "call_chat_read_e2e",
     name: NATIVE_READ_TOOL_ID,
-    arguments: { path: ctx.conversationLocatorFromSearch },
+    arguments: {
+      path: ctx.conversationLocatorFromSearch.replace(/:L\d+-\d+$/u, ""),
+    },
   });
 
   return true;
