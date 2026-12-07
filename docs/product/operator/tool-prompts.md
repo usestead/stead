@@ -266,9 +266,10 @@ checkpoint.
 Search tool declarations are versioned Run inputs. For a `grep` to `search`
 cutover, stop accepting new Runs and drain Runs bound to the `grep`
 declaration. Before starting the new binaries, remove `grep` entries from
-`tools.promptFiles` and `models[].toolPromptFiles`. Remove any
-`tools.permissions.grep` entry because it does not apply to `search`. The
-loader accepts unknown permission keys, so that entry does not fail startup.
+`tools.promptFiles` and `models[].toolPromptFiles`. Add a `tools.permissions.search`
+group; a `tools.permissions.grep` group does not apply to `search`. Keep the
+`grep` group until the rollback window closes: the loader accepts it and the new
+release ignores it, and the prior release rejects every `grep` call without it.
 Deploy matching API and worker binaries, then resume admission. Do not mix
 workers that recognize different declarations. To roll back, stop admission
 again and drain Runs bound to the newer `search` declaration before deploying
