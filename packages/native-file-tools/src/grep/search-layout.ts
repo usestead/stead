@@ -125,6 +125,16 @@ export function grepSearchScopeUnits(
   );
 }
 
+/** Upper bound for scope lines and their omitted-count line. */
+export function grepSearchScopeUpperBound(scopeCount: number): number {
+  if (scopeCount === 0) return 0;
+
+  return (
+    SCOPE_CONTENT_UNITS +
+    renderedUnits(`[scope notices omitted: ${String(scopeCount)}]\n`)
+  );
+}
+
 /** Rendered width of a search notice and its separating newline. */
 export function grepSearchNoticeUnits(notice: string | undefined): number {
   return notice === undefined || notice.length === 0

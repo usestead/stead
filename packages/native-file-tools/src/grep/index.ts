@@ -73,6 +73,7 @@ export {
   grepUnfinishedUnits,
   grepSearchNoticeUnits,
   grepSearchScopeUnits,
+  grepSearchScopeUpperBound,
   grepWarningsUnits,
   measureGrepRendering,
   renderGrepText,

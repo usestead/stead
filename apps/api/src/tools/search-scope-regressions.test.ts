@@ -1,5 +1,5 @@
+import { renderSearchText } from '@workspace/native-file-tools';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { describe, expect, it, vi } from 'vitest';
 
 import {
   type FsGrepPassage,
@@ -216,6 +216,79 @@ describe('search scope regressions', () => {
     });
     const methods = (await peer.session(0)).calls.map(({ method }) => method);
     expect(methods).toEqual(['fs.grep']);
+  });
+  it('protects scope spellings in rendered and returned search results', async () => {
+    const secret = 'configured-secret';
+    const { context } = fixture();
+
+    const protectedContext: ToolContext = {
+      ...context,
+      searchBounds: {
+        ...context.searchBounds!,
+        rerank: { model: 'decision-model' },
+      },
+      decisions: {
+        judgeCandidates: vi.fn(),
+        presentationProtector: () =>
+          Promise.resolve((text: string) =>
+            text.replaceAll(secret, '[protected]'),
+          ),
+      },
+    };
+
+    const result = await runSearch(protectedContext, {
+      patterns: ['needle'],
+      scopes: [`machine://missing/root/${secret}/**`],
+    });
+
+    expect(result).toMatchObject({
+      scopes: [{ scope: 'machine://missing/root/[protected]/**' }],
+    });
+    expect(renderSearchText(result)).toContain(
+      'machine://missing/root/[protected]/**',
+    );
+    expect(renderSearchText(result)).not.toContain(secret);
+  });
+
+  it('keeps long unavailable-scope notices within the inline rendering limit', async () => {
+    const passage: FsGrepPassage = {
+      path: 'a.ts',
+      startLine: 1,
+      endLine: 25,
+      content: Array.from(
+        { length: 25 },
+        (_, index) => `${index + 1}: ${'x'.repeat(480)}`,
+      ).join('\n'),
+      matches: [1],
+    };
+
+    const { context } = fixture({
+      answers: { 'fs.grep': { value: emptyPage([passage]) } },
+    });
+
+    const scopes = [
+      'machine://test/root/**',
+      ...['a', 'b'].map(
+        (letter) => `machine://missing/${letter.repeat(1880)}/**`,
+      ),
+    ];
+
+    const result = await runSearch(context, {
+      patterns: ['needle'],
+      scopes,
+    });
+
+    const rendered = renderSearchText(result);
+
+    expect(result).toMatchObject({
+      scopes: [
+        { outcome: 'complete' },
+        { outcome: 'unavailable' },
+        { outcome: 'unavailable' },
+      ],
+    });
+
+    expect(rendered.length).toBeLessThanOrEqual(15_000);
   });
 
   it('keeps an overlapping scope match in its own consecutive run', async () => {

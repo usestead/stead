@@ -7,6 +7,7 @@ import {
   grepPassageUnits,
   grepSearchNoticeUnits,
   grepSearchScopeUnits,
+  grepSearchScopeUpperBound,
   GREP_RANKING_UNITS,
   measureGrepRendering,
   renderGrepText,
@@ -616,6 +617,9 @@ describe("search text rendering", () => {
     expect(text).toContain("[scope machine://laptop/");
     expect(text).toContain("[scope notices omitted: 15]");
     expect(grepSearchScopeUnits(scopes)).toBeLessThanOrEqual(4000);
+    expect(grepSearchScopeUnits(scopes)).toBeLessThanOrEqual(
+      grepSearchScopeUpperBound(scopes.length),
+    );
     expect(grepSearchNoticeUnits("Knowledge notice")).toBe(
       "notice: Knowledge notice\n".length,
     );

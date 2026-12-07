@@ -16,7 +16,11 @@ import {
   type SearchScopeNotice,
 } from "./search-layout";
 
-export { grepSearchNoticeUnits, grepSearchScopeUnits } from "./search-layout";
+export {
+  grepSearchNoticeUnits,
+  grepSearchScopeUnits,
+  grepSearchScopeUpperBound,
+} from "./search-layout";
 
 /*
  * The model-facing text of a `grep` result (tool-result-rendering "A grep page

@@ -1,5 +1,6 @@
 import {
   grepSearchScopeUnits,
+  grepSearchScopeUpperBound,
   GREP_LIMITS,
   type CompiledGrepPatterns,
   type GrepBudget,
@@ -45,6 +46,7 @@ import {
   walkSearchSegments,
   type GrepArguments,
 } from './grep-runner';
+import { grepProtector } from './grep-rerank';
 
 type SearchResolvedScopes = ResolvedScopes;
 
@@ -134,6 +136,19 @@ async function finishSearchCall(
   reports: ReadonlyArray<SearchScopeReport>,
   input: GrepArguments,
 ): Promise<ToolResult> {
+  const protector = await grepProtector(context);
+
+  const protectedReports =
+    protector === undefined
+      ? reports
+      : reports.map((report) => ({
+          ...report,
+          scope: protector(report.scope),
+          ...(report.reason !== undefined && {
+            reason: protector(report.reason),
+          }),
+        }));
+
   const result = await finishGrepCall(
     state,
     context,
@@ -142,13 +157,13 @@ async function finishSearchCall(
       patterns: input.patterns,
       objective: input.objective,
       toolName: 'search',
-      inlineReserve: searchFramingReserve(reports.map(({ scope }) => scope)),
+      inlineReserve: searchFramingReserve(protectedReports),
     },
   );
 
   return finishSearch(
     result,
-    reports,
+    protectedReports,
     state.artifact.blocks.map(({ newRun }) => newRun),
   );
 }
@@ -366,9 +381,19 @@ function exhaustedBudgetReason(
   return undefined;
 }
 
-function searchFramingReserve(submitted: ReadonlyArray<string>): number {
-  return grepSearchScopeUnits(
-    submitted.map((scope) => ({ scope, outcome: 'indexed' as const })),
+function searchFramingReserve(
+  reports: ReadonlyArray<SearchScopeReport>,
+): number {
+  const notices = reports.map((report) => ({
+    scope: report.scope,
+    outcome:
+      report.outcome === 'complete' ? ('indexed' as const) : report.outcome,
+    ...(report.reason !== undefined && { reason: report.reason }),
+  }));
+
+  return Math.max(
+    grepSearchScopeUnits(notices),
+    grepSearchScopeUpperBound(reports.length),
   );
 }
 
