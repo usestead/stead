@@ -63,7 +63,7 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 - [x] 5.1 Move the `grep` walk, bound, rank, and admission tests onto the `search` entry point; verify each scenario carried over from `grep-tool` passes against `search`, for example "Budgets span Machines", "Thirty files put three implementations first", and "A refused exact path looks missing".
 - [x] 5.2 Delete the `grep` front end, declaration, prompt, prompt id, and permission group handling, and keep its stored-part renderer; verify "A stored grep result replays as recorded" and that `grep` is absent from `toolRegistry()`.
 - [ ] 5.3 Remove remaining `grep` references from docs, prompts, and the web, and verify "Search declaration cutover drains prior Runs" in the deployment runbook; verify `pnpm lint`, `pnpm lint:markdown`, and the focused E2E for tool parts.
-- [ ] 5.4 Amend the changeset and put `Closes #2250` and `Closes #2245` on this layer's PR.
+- [x] 5.4 Amend the changeset and put `Closes #2250` and `Closes #2245` on this layer's PR.
 
 ## 6. Finalize (`unified-search-tool/finalize`)
 
