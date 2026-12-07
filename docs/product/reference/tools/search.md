@@ -191,11 +191,7 @@ keeps passages found so far, reports `complete: false`, and names the stop in
 
 ## Errors
 
-These are call-level errors. A successful result can report an individual scope
-as `unavailable` with a reason while other scopes still run. See
-[scope outcomes](#result) for those per-scope reports.
-
-Errors include:
+Call-level errors prevent a successful result:
 
 - `invalid_input`: the input is malformed or contains incompatible modes.
 - `invalid_pattern`: the RE2 engine refused a pattern.
@@ -204,6 +200,10 @@ Errors include:
 - `unsupported_mode`: a scope's adapter does not support the requested mode.
 - `permission_denied`: the `search` group refused any scope; no scope is
   searched.
+
+An individual scope can instead report `unavailable` with one of these reasons
+inside an otherwise successful result. Other scopes still run:
+
 - `path_not_registered`: a host or Machine path is outside the Machine's
   registered roots.
 - `not_found`: an exact path was absent or read-refused; an unknown or
