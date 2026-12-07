@@ -290,25 +290,6 @@ async function main(): Promise<void> {
 
     if (shuttingDown) return;
     provisionRlsFunctionOwner();
-    // Matches the ID in stead.config.e2e.json and the org-units browser fixture.
-    runWithInput(
-      "docker",
-      [
-        "exec",
-        "-i",
-        container,
-        "psql",
-        "-U",
-        "app",
-        "-d",
-        databaseName,
-        "-v",
-        "ON_ERROR_STOP=1",
-      ],
-      `INSERT INTO users (id, name, email, password)
-       VALUES ('e2e-administration', 'E2E administrator', 'e2e-admin@example.com',
-               '$2b$10$9uFNatuKaB1ldhSYNAVrVOp3OHX0Z4HSBwE7aFx1ydQVMVFcWdAWO');`,
-    );
 
     if (shuttingDown) return;
     await startReadyServer();

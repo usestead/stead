@@ -2,9 +2,9 @@
  * org-units admin UI browser e2e (org-units 4.4, org-admin-ui spec).
  *
  * Walks the LIVE web surface against the real stack: the settings→admin
- * redirect, the first-run empty state, create a root organization, nest a
- * child unit under it, rename it, move it under a sibling, and delete it.
- * Uses the listed account seeded into the disposable browser-test database.
+ * redirect, create a root organization, nest a child unit under it, rename
+ * it, move it under a sibling, and delete it. Uses a listed fixture account
+ * in the browser-test database.
  *
  * Updated for the tree redesign (admin-area-org-tree change, tasks.md
  * section 3–4): the old flat-indented tree's per-row "Actions for X"
@@ -26,8 +26,16 @@
  * placeholder only.
  */
 
+import { randomUUID } from "node:crypto";
 import { expect, loginViaUi, test } from "../../support/fixtures";
 import { E2E_API_URL } from "../../support/model-server-client";
+import { runSeedSql } from "../../support/seed-sql";
+
+// The test API allowlists this ID in stead.config.e2e.json.
+const ADMIN_ID = "e2e-administration";
+
+const ADMIN_HASH =
+  "$2b$10$9uFNatuKaB1ldhSYNAVrVOp3OHX0Z4HSBwE7aFx1ydQVMVFcWdAWO"; // gitleaks:allow
 
 test.describe("org-units admin UI", () => {
   test("unlisted users cannot enter Administration through direct links", async ({
@@ -100,6 +108,14 @@ test.describe("org-units admin UI", () => {
     const row = (name: string) =>
       page.getByRole("treeitem", { name, exact: true });
 
+    // A prior attempt may have left org units. Seed only the fixture account,
+    // without replacing an existing account or resetting either test database.
+    runSeedSql(
+      `INSERT INTO users (id, name, email, password)
+       VALUES ('${ADMIN_ID}', 'E2E administrator', 'e2e-admin@example.com', '${ADMIN_HASH}')
+       ON CONFLICT (id) DO NOTHING;`,
+      ADMIN_ID,
+    );
     await page.goto("/login");
     await loginViaUi(page, {
       email: "e2e-admin@example.com",
@@ -119,11 +135,13 @@ test.describe("org-units admin UI", () => {
     // org-admin-ui spec "Former settings route redirects".
     await expect(page).toHaveURL(/\/admin\/organizations$/);
 
-    // Requirement "Organizations overview" — Scenario "First-run empty state".
-    await expect(page.getByText("No organizations yet")).toBeVisible();
-
-    const orgName = `E2E Org ${Date.now()}`;
-    await page.getByRole("button", { name: "Create organization" }).click();
+    // A previous attempt can leave unrelated rows. This run owns only its
+    // uniquely named subtree; the empty state has a separate component test.
+    const orgName = `E2E Org ${randomUUID()}`;
+    await expect(row(orgName)).toHaveCount(0);
+    await page
+      .getByRole("button", { name: "New organization", exact: true })
+      .click();
     await openDialog().getByLabel("Name").fill(orgName);
     await openDialog()
       .getByRole("button", { name: "Create", exact: true })
