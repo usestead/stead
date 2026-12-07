@@ -108,4 +108,38 @@ describe('grep results', () => {
         passages,
       );
   });
+
+  it('rejects every malformed passage shape before grouping', () => {
+    const invalidPassages: ReadonlyArray<unknown> = [
+      null,
+      {},
+      { locator: 1, content: 'text', matches: [] },
+      { locator: 'a', content: 1, matches: [] },
+      { locator: 'a', content: 'text', matches: null },
+      { locator: 'a', content: 'text', matches: ['1'] },
+      { locator: 'a', content: 'text', matches: [], cut: false },
+      { locator: 'a', content: 'text', matches: [], truncated: false },
+      { locator: 'a', content: 'text', matches: [], incomplete: false },
+    ];
+
+    for (const passage of invalidPassages) {
+      const result = {
+        status: 'success' as const,
+        results: [{ locator: 'a', content: 'text', matches: [] }],
+        complete: true,
+      };
+
+      Object.defineProperty(result, 'results', { value: [passage] });
+
+      expect(() => groupGrepResults(result)).toThrow(
+        'The grep scan returned an invalid passages list.',
+      );
+    }
+  });
+
+  it('returns an incoming tool error unchanged', () => {
+    const error = invalidInputResult('invalid query');
+
+    expect(groupGrepResults(error)).toBe(error);
+  });
 });
