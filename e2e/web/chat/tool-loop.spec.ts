@@ -56,14 +56,18 @@ test.describe("tool-calling loop (browser, full stack)", () => {
     // The tool use is VISIBLE: the ToolCallPart chip shows the tool name
     // (present in the DOM through call → running → result — one element
     // updated in place, not swapped, per design.md D5's "one renderer").
-    await expect(log.getByText("search", { exact: true })).toBeVisible({
+    const searchTool = log
+      .getByRole("button")
+      .filter({ hasText: /\bsearch, /u });
+
+    await expect(searchTool).toBeVisible({
       timeout: 20_000,
     });
 
     // The tool resolved (state reached output-available): the chip's badge
     // reads "Completed" (AI Elements Tool chip vocabulary — the pre-#239
     // ToolCallPart chip said "done"; the stale string kept this suite red).
-    await expect(log.getByText("Completed")).toBeVisible({ timeout: 20_000 });
+    await expect(searchTool).toContainText("Completed", { timeout: 20_000 });
 
     // The follow-up answer (second turn, after the tool result reached the
     // model) streams in.
@@ -101,8 +105,12 @@ test.describe("tool-calling loop (browser, full stack)", () => {
     // Reconstructed from the persisted run: the tool activity survived the
     // refresh (still shows as done, not re-executed/re-triggered — no
     // second "search" chip appears), and the answer completes.
-    await expect(log.getByText("search", { exact: true })).toHaveCount(1);
-    await expect(log.getByText("Completed")).toBeVisible({ timeout: 10_000 });
+    const searchTool = log
+      .getByRole("button")
+      .filter({ hasText: /\bsearch, /u });
+
+    await expect(searchTool).toHaveCount(1);
+    await expect(searchTool).toContainText("Completed", { timeout: 10_000 });
     await expect(log.getByText(TOOL_ANSWER)).toBeVisible({ timeout: 25_000 });
   });
 
@@ -125,10 +133,12 @@ test.describe("tool-calling loop (browser, full stack)", () => {
     // through the exact same ToolCallPart, not a degraded/placeholder view.
     await page.reload();
 
-    await expect(log.getByText("search", { exact: true })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(log.getByText("Completed")).toBeVisible({ timeout: 15_000 });
+    const searchTool = log
+      .getByRole("button")
+      .filter({ hasText: /\bsearch, /u });
+
+    await expect(searchTool).toBeVisible({ timeout: 15_000 });
+    await expect(searchTool).toContainText("Completed", { timeout: 15_000 });
     await expect(log.getByText(TOOL_ANSWER)).toBeVisible({ timeout: 15_000 });
   });
 });

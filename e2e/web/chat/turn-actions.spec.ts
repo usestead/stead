@@ -46,9 +46,11 @@ test("continues a failed agentic turn from its settled tool step", async ({
   const log = page.getByRole("log");
   // The tool call settled before the Run failed, so the failure left a reply
   // with a completed tool step.
-  await expect(log.getByText("search", { exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
+
+  const searchTool = log.getByRole("button").filter({ hasText: /\bsearch, /u });
+
+  await expect(searchTool).toBeVisible({ timeout: 30_000 });
+  await expect(searchTool).toContainText("Completed", { timeout: 30_000 });
   await expect(log.getByText("Completed")).toBeVisible({ timeout: 30_000 });
   // The reply's own usage records the failed attempt; the transient stream
   // error alert is not asserted because the post-finish refresh clears it.
@@ -77,7 +79,7 @@ test("continues a failed agentic turn from its settled tool step", async ({
   await expect(log.getByText("Here are the past conversations")).toBeVisible({
     timeout: 30_000,
   });
-  await expect(log.getByText("search", { exact: true })).toHaveCount(1);
+  await expect(searchTool).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
 });
 

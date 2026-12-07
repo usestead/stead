@@ -393,10 +393,20 @@ function findStringProperty(value: JsonValue, key: string): string | undefined {
   return undefined;
 }
 
-/** Extract the first rendered Chat passage locator from a Search result. */
+/** Extract a Chat passage locator from rendered Search output. */
 function findChatSearchPassage(value: JsonValue): string | undefined {
   if (isJsonString(value)) {
-    return /^@ (chat:\/\/\S+?:L\d+-\d+) /mu.exec(value)?.[1];
+    const passage = /^@ (chat:\/\/\S+?:L\d+-\d+) /mu.exec(value)?.[1];
+
+    if (passage !== undefined) return passage;
+
+    const parsed = parseJsonValue(value);
+
+    if (parsed !== undefined && parsed !== value) {
+      return findChatSearchPassage(parsed);
+    }
+
+    return undefined;
   }
 
   if (Array.isArray(value)) {
@@ -691,7 +701,7 @@ function classify(raw: string) {
     const knowledge = classifyKnowledgeRequest(content);
 
     const conversationLocatorFromSearch =
-      findChatSearchPassage(currentTurnMessages);
+      findChatSearchPassage(latestToolContent);
 
     return {
       hasTools,
