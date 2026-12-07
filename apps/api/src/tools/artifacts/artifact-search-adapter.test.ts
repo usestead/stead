@@ -866,4 +866,183 @@ describe('artifact search adapter', () => {
       exactlyCapped.passages.every(({ truncated }) => truncated === undefined),
     ).toBe(true);
   });
+  it('keeps public lines searchable around a withheld line', async () => {
+    const part: StoredPart = {
+      ...storedPart('public before\nsecret needle\npublic after\n'),
+      findings: {
+        version: 1,
+        findings: [
+          {
+            locators: ['/home/u/secrets/file.ts'],
+            rule: 'allow_only',
+            start: 2,
+            end: 2,
+          },
+        ],
+      },
+    };
+
+    vi.spyOn(ArtifactsRepository.prototype, 'findParts').mockResolvedValue({
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      parts: [
+        {
+          name: 'stdout',
+          lineCount: part.lineCount,
+          byteSize: part.content.byteLength,
+        },
+      ],
+    });
+    vi.spyOn(ArtifactsRepository.prototype, 'readPart').mockResolvedValue(part);
+
+    const denied = context({
+      permissionPolicy: compileToolPermissionMap(
+        {
+          read: {
+            allow: true,
+            reject: [{ field: 'path', regex: '^/home/u/secrets/' }],
+          },
+        },
+        'test',
+      ),
+    });
+
+    const request = call('artifact://bash-12/stdout', 'public');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      context: denied,
+    });
+
+    expect(result.passages.map(({ content }) => content)).toEqual([
+      '1: public before',
+      '3: public after',
+    ]);
+    expect(
+      result.passages.map(({ content }) => content).join('\n'),
+    ).not.toContain('secret needle');
+  });
+  it.each([
+    {
+      line: 143,
+      scope: 'artifact://bash-12/stdout',
+      dateCall: 1,
+      outcome: 'stopped',
+    },
+    {
+      line: 168,
+      scope: 'artifact://bash-12/stdout',
+      dateCall: 4,
+      outcome: 'stopped',
+    },
+    {
+      line: 172,
+      scope: 'artifact://bash-12/stdout',
+      dateCall: 5,
+      outcome: 'stopped',
+    },
+    {
+      line: 197,
+      scope: 'artifact://bash-12/stdout',
+      dateCall: 6,
+      outcome: 'stopped',
+    },
+    { line: 233, scope: 'artifact://', dateCall: 2, outcome: 'stopped' },
+    { line: 236, scope: 'artifact://', dateCall: 3, outcome: 'stopped' },
+    { line: 244, scope: 'artifact://', dateCall: 4, outcome: 'stopped' },
+    { line: 249, scope: 'artifact://', dateCall: 5, outcome: 'stopped' },
+    {
+      line: 276,
+      scope: 'artifact://bash-12/stdout',
+      dateCall: 2,
+      outcome: 'stopped',
+    },
+    {
+      line: 383,
+      scope: 'artifact://bash-12/stdout',
+      dateCall: 7,
+      outcome: 'stopped',
+    },
+    {
+      line: 389,
+      scope: 'artifact://bash-12/stdout',
+      dateCall: 8,
+      outcome: 'stopped',
+    },
+  ])(
+    'honors deadline equality in artifact search line $line',
+    async ({ scope, dateCall, outcome }) => {
+      const part = storedPart('needle\n');
+
+      const findParts = vi
+        .spyOn(ArtifactsRepository.prototype, 'findParts')
+        .mockResolvedValue({
+          createdAt: new Date('2026-12-01T00:00:00.000Z'),
+          parts: [
+            { name: 'stdout', lineCount: 1, byteSize: part.content.byteLength },
+          ],
+        });
+
+      const listChat = vi
+        .spyOn(ArtifactsRepository.prototype, 'listChat')
+        .mockResolvedValue([
+          {
+            toolName: 'bash',
+            seq: 12,
+            createdAt: new Date('2026-12-01T00:00:00.000Z'),
+            lineCount: 1,
+            byteSize: part.content.byteLength,
+          },
+        ]);
+
+      const readPart = vi
+        .spyOn(ArtifactsRepository.prototype, 'readPart')
+        .mockResolvedValue(part);
+
+      const deadlineAt = 1000;
+
+      const request = call(scope, 'needle');
+
+      const matcherRequest =
+        dateCall === 8
+          ? {
+              ...request,
+              args: { ...request.args, patterns: ['not-there', 'needle'] },
+            }
+          : request;
+
+      let nowCalls = 0;
+      vi.spyOn(Date, 'now').mockImplementation(() => {
+        nowCalls += 1;
+
+        return nowCalls >= dateCall ? deadlineAt : 0;
+      });
+
+      const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+        ...matcherRequest,
+        deadlineAt,
+      });
+
+      expect(result.outcome).toBe(outcome);
+
+      if (outcome === 'stopped')
+        expect(result).toMatchObject({
+          outcome: 'stopped',
+          reason: 'deadline',
+        });
+
+      expect(readPart).toHaveBeenCalledTimes(
+        [6, 7, 8].includes(dateCall) ? 1 : 0,
+      );
+
+      if (scope === 'artifact://') {
+        expect(listChat).toHaveBeenCalledTimes(1);
+        expect(findParts).toHaveBeenCalledTimes(dateCall >= 4 ? 1 : 0);
+      } else {
+        expect(listChat).not.toHaveBeenCalled();
+        expect(findParts).toHaveBeenCalledTimes(dateCall === 1 ? 0 : 1);
+      }
+
+      expect(nowCalls).toBeGreaterThanOrEqual(dateCall);
+    },
+  );
 });
