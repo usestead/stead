@@ -30,7 +30,10 @@ export const searchInputSchema = z
   })
   .superRefine((input, ctx) => {
     if ((input.patterns === undefined) === (input.query === undefined)) {
-      ctx.addIssue({ code: 'custom', message: 'Provide exactly one of patterns or query.' });
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Provide exactly one of patterns or query.',
+      });
     }
 
     if (input.query !== undefined) {
@@ -42,8 +45,16 @@ export const searchInputSchema = z
         });
       }
 
-      if (input.literal !== undefined || input.ignoreCase !== undefined || input.objective !== undefined) {
-        ctx.addIssue({ code: 'custom', message: 'The query is the ranking key; literal, ignoreCase, and objective apply only to pattern search.' });
+      if (
+        input.literal !== undefined ||
+        input.ignoreCase !== undefined ||
+        input.objective !== undefined
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            'The query is the ranking key; literal, ignoreCase, and objective apply only to pattern search.',
+        });
       }
     }
   });
@@ -65,47 +76,62 @@ export const searchTool: Tool<SearchArguments> = {
   execute: executeSearch,
 };
 
-function refuseSearch(
+type SearchMode = 'query' | 'literal' | 'regex';
+
+function searchMode(args: SearchArguments): SearchMode {
+  if (args.query !== undefined) return 'query';
+
+  return args.literal ? 'literal' : 'regex';
+}
+
+/** The scheme a scope names; a host path, relative path, or `file:` alias has none. */
+function scopeScheme(scope: string): string {
+  if (scope.startsWith('file:') || !scope.includes('://')) return '';
+
+  return scope.slice(0, scope.indexOf('://')).toLowerCase();
+}
+
+function submittedScopes(
   args: SearchArguments,
   context: ToolContext,
-) {
-  const scopes = args.scopes ?? (context.workspaceRoot?.current() ? [context.workspaceRoot.current()!] : []);
-  const mode = args.query !== undefined ? 'query' : args.literal ? 'literal' : 'regex';
+): ReadonlyArray<string> {
+  if (args.scopes) return args.scopes;
+
+  const root = context.workspaceRoot?.current();
+
+  return root ? [root] : [];
+}
+
+function refuseSearch(args: SearchArguments, context: ToolContext) {
+  const mode = searchMode(args);
   const adapters = SEARCH_ADAPTER_POINT.read();
-  const unsupported: Array<{ scope: string; modes: ReadonlyArray<string> }> = [];
+  const unsupported: Array<string> = [];
 
-  for (const scope of scopes) {
-    const scheme =
-      scope.startsWith('file:') || !scope.includes('://')
-        ? ''
-        : scope.slice(0, scope.indexOf('://')).toLowerCase();
-
-    const adapter = adapters.find((candidate) => candidate.scheme === scheme);
+  for (const scope of submittedScopes(args, context)) {
+    const adapter = adapters.find(
+      (candidate) => candidate.scheme === scopeScheme(scope),
+    );
 
     if (adapter === undefined) {
-      if (scope.includes('://')) {
-        return {
-          status: 'error' as const,
-          type: 'invalid_path' as const,
-          message: `Unsupported search scope scheme in "${scope}".`,
-        };
-      }
+      if (!scope.includes('://')) continue;
 
-      continue;
+      return {
+        status: 'error' as const,
+        type: 'invalid_path' as const,
+        message: `Unsupported search scope scheme in "${scope}".`,
+      };
     }
 
-    if (!adapter.modes.includes(mode)) unsupported.push({ scope, modes: adapter.modes });
+    if (!adapter.modes.includes(mode)) {
+      unsupported.push(`${scope} (supports ${adapter.modes.join(', ')})`);
+    }
   }
 
   if (unsupported.length > 0) {
-    const details = unsupported
-      .map(({ scope, modes }) => `${scope} (supports ${modes.join(', ')})`)
-      .join('; ');
-
     return {
       status: 'error' as const,
       type: 'unsupported_mode' as const,
-      message: `Search mode "${mode}" is not supported by: ${details}.`,
+      message: `Search mode "${mode}" is not supported by: ${unsupported.join('; ')}.`,
     };
   }
 
@@ -136,4 +162,3 @@ async function executeSearch(context: ToolContext, input: SearchArguments) {
 
   return executeSearchCore(context, coreInput);
 }
-

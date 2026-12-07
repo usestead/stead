@@ -4,7 +4,11 @@ import {
   type CompiledGrepPatterns,
 } from '@workspace/native-file-tools';
 
-import { invalidInputResult, invalidPatternResult, type GrepToolError } from './grep-results';
+import {
+  invalidInputResult,
+  invalidPatternResult,
+  type GrepToolError,
+} from './grep-results';
 import type { GrepArguments } from './grep-runner';
 import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
 import type { GrepSearchArguments } from './grep-machine';

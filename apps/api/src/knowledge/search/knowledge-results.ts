@@ -36,14 +36,6 @@ export function knowledgeUnavailableResult(): KnowledgeToolError {
   };
 }
 
-export function knowledgeLimitResult(): KnowledgeToolError {
-  return {
-    status: 'error',
-    type: 'knowledge_limit_exceeded',
-    message: 'The Knowledge operation exceeded its result limit.',
-  };
-}
-
 /** A cancelled operation is the caller's own abort; it is never an owner-facing
  *  result and must reach the runner as a rejection. */
 export function mapKnowledgeFailure(error: unknown): KnowledgeToolError {

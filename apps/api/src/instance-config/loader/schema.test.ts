@@ -124,24 +124,22 @@ describe('published schema — raw (pre-interpolation) file validity, as an edit
   it('accepts and bounds tools.search through nullable numbers or tokens', () => {
     const validate = getConfigValidator();
     expect(validate({ tools: { search: null } })).toBe(true);
-    expect(
-      validate({ tools: { search: { maxBytesRead: 33_554_432 } } }),
-    ).toBe(true);
+    expect(validate({ tools: { search: { maxBytesRead: 33_554_432 } } })).toBe(
+      true,
+    );
     expect(
       validate({ tools: { search: { maxFilesExamined: '{env:X:-5000}' } } }),
     ).toBe(true);
     expect(validate({ tools: { search: { maxFilesExamined: null } } })).toBe(
       true,
     );
-    expect(
-      validate({ tools: { search: { maxFilesExamined: 0 } } }),
-    ).toBe(false);
-    expect(
-      validate({ tools: { search: { maxFilesExamined: 1.5 } } }),
-    ).toBe(false);
-    expect(
-      validate({ tools: { search: { deadlineSeconds: 5 } } }),
-    ).toBe(false);
+    expect(validate({ tools: { search: { maxFilesExamined: 0 } } })).toBe(
+      false,
+    );
+    expect(validate({ tools: { search: { maxFilesExamined: 1.5 } } })).toBe(
+      false,
+    );
+    expect(validate({ tools: { search: { deadlineSeconds: 5 } } })).toBe(false);
     expect(validate({ tools: { grep: null } })).toBe(false);
   });
 

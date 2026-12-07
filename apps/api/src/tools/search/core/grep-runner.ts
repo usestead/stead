@@ -190,9 +190,10 @@ async function runSearch({
 }: SearchExecutionRequest): Promise<ToolResult> {
   const admission = createGrepReadAdmission(context);
 
-  const reports = submitted.map(
-    (scope): SearchScopeReport => ({ scope, outcome: 'complete' }),
-  );
+  const reports = submitted.map((scope): SearchScopeReport => ({
+    scope,
+    outcome: 'complete',
+  }));
 
   try {
     const resolution = await resolveSearchScopes({
@@ -241,7 +242,8 @@ function finishSearch(
   return {
     ...grouped,
     complete:
-      grouped.complete && !scopes.some((scope) => scope.outcome === 'unavailable'),
+      grouped.complete &&
+      !scopes.some((scope) => scope.outcome === 'unavailable'),
     scopes,
   };
 }
@@ -292,7 +294,6 @@ async function resolveSearchScopes({
 
   return { resolved, scopeForSegment };
 }
-
 
 type ScanRequest = {
   readonly context: ToolContext;
@@ -662,7 +663,6 @@ function enginePage(scan: GrepScanResult): SegmentPage {
     ...(scan.ignored !== undefined && { ignored: scan.ignored }),
   };
 }
-
 
 /**
  * What one call may walk with: the operator's `tools.grep` bounds (an unset

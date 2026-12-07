@@ -618,7 +618,8 @@ function appendSearchPassages(
 }
 
 function cappedPassageMarker(kind: "file" | "chat" | "artifact"): string {
-  if (kind === "chat") return "[more passages in this Chat; read it to see them]";
+  if (kind === "chat")
+    return "[more passages in this Chat; read it to see them]";
 
   if (kind === "artifact")
     return "[more passages in this artifact; read it to see them]";
@@ -634,7 +635,8 @@ function appendSearchBeforeScopes(
 
   if (warnings !== undefined) lines.push(warnings);
 
-  if (result.ranking === "unavailable") lines.push(GREP_RANKING_UNAVAILABLE_LINE);
+  if (result.ranking === "unavailable")
+    lines.push(GREP_RANKING_UNAVAILABLE_LINE);
 
   const ignored = ignoredOf(result.ignored);
 

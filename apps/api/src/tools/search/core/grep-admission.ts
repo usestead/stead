@@ -49,9 +49,7 @@ export function evaluateGrepPermission(
   const scopes = grepScopeStrings(args, root);
 
   if (scopes === undefined) {
-    return admitPermission(context, (evaluate) =>
-      evaluate({ toolId, args }),
-    );
+    return admitPermission(context, (evaluate) => evaluate({ toolId, args }));
   }
 
   const projected = projectScopes(scopes, context);

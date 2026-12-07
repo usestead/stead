@@ -217,7 +217,9 @@ async function writeAt(
 }
 
 /** Operator grep bounds, every field unset unless named. */
-function bounds(overrides: Partial<SearchBoundsConfig> = {}): SearchBoundsConfig {
+function bounds(
+  overrides: Partial<SearchBoundsConfig> = {},
+): SearchBoundsConfig {
   return {
     maxFilesExamined: null,
     maxEntriesListed: null,
