@@ -422,6 +422,33 @@ function findSearchResult(value: JsonValue): JsonObject | undefined {
   return undefined;
 }
 
+/** The model-facing Search result renders each corpus item as a locator heading. */
+function findKnowledgeSearchHeading(value: JsonValue): string | undefined {
+  if (isJsonString(value)) {
+    return /^## (kb:\/\/\S+)$/mu.exec(value)?.[1];
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value.toReversed()) {
+      const found = findKnowledgeSearchHeading(item);
+
+      if (found !== undefined) return found;
+    }
+
+    return undefined;
+  }
+
+  if (!isJsonObject(value)) return undefined;
+
+  for (const item of Object.values(value).toReversed()) {
+    const found = findKnowledgeSearchHeading(item);
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
 /** A `read` success reaches the model as its text shape, whose first line is
  *  `locator:L<start>-<end>` (or an empty or skipped-line form). A result
  *  stored before the unit letter keeps its bare `locator:<start>-<end>`, so
@@ -652,10 +679,9 @@ function classify(raw: string) {
     const readTextLocator = findReadTextLocator(readResults);
     const readContinuation = findReadContinuation(readResults);
 
-    const knowledgeResultLocator = findStringProperty(
-      latestToolContent,
-      "locator",
-    );
+    const knowledgeResultLocator =
+      findStringProperty(latestToolContent, "locator") ??
+      findKnowledgeSearchHeading(latestToolContent);
 
     const knowledgeResultPath =
       findStringProperty(latestToolContent, "path") ??
@@ -701,10 +727,7 @@ function classify(raw: string) {
       knowledgeReadPath: knowledge.readPath,
       knowledgeContinuation: readContinuation,
       knowledgeResultPath,
-      knowledgeLocatorFromSearch:
-        conversationSearchResult !== undefined
-          ? findStringProperty(conversationSearchResult.results, "locator")
-          : undefined,
+      knowledgeLocatorFromSearch: knowledgeResultLocator,
       hasKnowledgeLocatorReadResult: readTextLocator !== undefined,
       // The provider model id the api routed this request to: the role
       // failover fixture fails one model, not every request.

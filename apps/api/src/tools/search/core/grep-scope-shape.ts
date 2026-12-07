@@ -89,6 +89,8 @@ export type ResolvedScopes = {
   readonly scopes: ReadonlyArray<GrepScope>;
   /** Machine scopes, each executed as one request on its Machine. */
   readonly machines?: ReadonlyArray<MachineGrepScope>;
+  /** First per-scope failure retained when an expansion is only partially usable. */
+  readonly scopeFailure?: GrepToolError;
 };
 
 /** Either one Machine scope, a resolved scope set, or the result that ends the call. */

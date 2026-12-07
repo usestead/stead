@@ -105,6 +105,8 @@ export async function executeGrep(
 
     if ('result' in resolved) return resolved.result;
 
+    if (resolved.scopeFailure !== undefined) return resolved.scopeFailure;
+
     return groupGrepResults(
       await scanPassages({
         context,

@@ -217,6 +217,7 @@ export async function resolveScopes(
   const scopes: Array<GrepScope> = [];
   const machines: Array<MachineGrepScope> = [];
   let ordinal = 0;
+  let scopeFailure: GrepToolError | undefined;
 
   for (const [index, scope] of submitted.entries()) {
     const outcome = await resolveScope({
@@ -231,10 +232,14 @@ export async function resolveScopes(
 
     if ('result' in outcome) return outcome;
 
+    scopeFailure ??=
+      'scopeFailure' in outcome ? outcome.scopeFailure : undefined;
     ordinal = appendResolvedScope(outcome, scopes, machines, ordinal);
   }
 
-  return { scopes, machines };
+  return scopeFailure === undefined
+    ? { scopes, machines }
+    : { scopes, machines, scopeFailure };
 }
 
 function appendResolvedScope(

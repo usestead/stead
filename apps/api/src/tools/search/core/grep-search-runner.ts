@@ -188,6 +188,17 @@ async function walkSearchScope(
   if ('result' in outcome)
     return reportResolutionFailure(request, index, scope, outcome.result);
 
+  if (outcome.scopeFailure !== undefined) {
+    const failure = reportResolutionFailure(
+      request,
+      index,
+      scope,
+      outcome.scopeFailure,
+    );
+
+    if (failure !== undefined) return failure;
+  }
+
   const failure = await walkResolvedScope(request, index, outcome);
 
   if (failure !== undefined) return failure;
