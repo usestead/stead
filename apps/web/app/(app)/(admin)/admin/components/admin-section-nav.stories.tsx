@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { SidebarProvider } from "@workspace/ui/components/sidebar";
-import { expect, within } from "storybook/test";
+import { expect, screen, userEvent, within } from "storybook/test";
 
+import { AdminHeader } from "./admin-header";
 import { AdminSectionNav } from "./admin-section-nav";
 
 const meta = {
@@ -68,5 +69,29 @@ export const Basic: Story = {
     ).not.toBeInTheDocument();
 
     await expect(canvas.getByText(/instance · stead\.local/)).toBeVisible();
+  },
+};
+
+/** On mobile the breadcrumb picker replaces the desktop section rail. */
+export const MobilePicker: Story = {
+  tags: ["ai-generated"],
+  render: () => <AdminHeader />,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Organizations" }),
+    );
+
+    const menu = within(await screen.findByRole("menu"));
+
+    await expect(
+      menu.getByRole("menuitem", { name: /^Models$/ }),
+    ).toHaveAttribute("href", "/admin/models");
+    await expect(
+      menu.getByRole("menuitem", { name: /^Machines$/ }),
+    ).toHaveAttribute("href", "/admin/machines");
+    await expect(
+      menu.getByRole("menuitem", { name: /Audit log/i }),
+    ).toHaveAttribute("aria-disabled", "true");
   },
 };
