@@ -549,9 +549,11 @@ function partitionWindow(
     const startLine = lines[start]?.firstLine ?? 1;
     const matchLine = lines[index]?.firstLine ?? Number.POSITIVE_INFINITY;
 
+    const matchEndLine = matchLine + (lines[index]?.pieces.length ?? 1) - 1;
+
     if (
       lastMatch >= 0 &&
-      matchLine > startLine + GREP_LIMITS.passageLines - 1
+      matchEndLine > startLine + GREP_LIMITS.passageLines - 1
     ) {
       ranges.push({ start, end: lastMatch });
       start = lastMatch + 1;

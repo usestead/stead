@@ -258,9 +258,8 @@ describe('artifact search adapter', () => {
         { name: 'stdout', lineCount: 1, byteSize: allowed.content.byteLength },
       ],
     });
-    vi.spyOn(ArtifactsRepository.prototype, 'readPart').mockImplementation(
-      (_chatId, toolName) =>
-        Promise.resolve(toolName === 'search' ? allowed : undefined),
+    vi.spyOn(ArtifactsRepository.prototype, 'readPart').mockResolvedValue(
+      allowed,
     );
 
     const request = call('artifact://', 'needle');
@@ -280,11 +279,34 @@ describe('artifact search adapter', () => {
     const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
       ...request,
       context: restricted,
+      admission: createGrepReadAdmission(restricted),
     });
 
     expect(result.passages.map(({ locator }) => locator)).toEqual([
       'artifact://search-2/stdout:L1-1',
     ]);
+  });
+
+  it('moves a whole matched multi-piece line into the next passage', async () => {
+    const singlePieceLines = Array.from({ length: 1999 }, () => 'needle').join(
+      '\n',
+    );
+
+    const twoPieceLine = `needle${'x'.repeat(7995)}`;
+
+    stubPart(`${singlePieceLines}\n${twoPieceLine}`);
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce(
+      'literal',
+      call('artifact://bash-12/stdout', 'needle'),
+    );
+
+    expect(result.passages.map(({ locator }) => locator)).toEqual([
+      'artifact://bash-12/stdout:L1-1999',
+      'artifact://bash-12/stdout:L2000-2001',
+    ]);
+    expect(result.passages[1]?.matches).toEqual([2000]);
+    expect(result.passages[1]?.content).toContain('2001: ');
   });
 
   it('merges touching context windows and stores unmarked line prefixes', async () => {
