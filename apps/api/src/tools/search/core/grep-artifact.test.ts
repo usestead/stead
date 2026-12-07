@@ -8,9 +8,9 @@ import {
 } from '../../../db/tenant-db.service';
 import { ArtifactsRepository } from '../../artifacts/artifacts-repository';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
-import { type ToolContext } from '../../types';
-import { finishGrepCall } from './grep-artifact';
-import { addGrepPassages, createPageState } from './grep-page';
+import { type ToolContext, type ToolResult } from '../../types';
+import { finishGrepCall as rawFinishGrepCall } from './grep-artifact';
+import { addGrepPassages, createPageState, type PageState } from './grep-page';
 
 const fakeDispatchDb = drizzle.mock();
 
@@ -31,7 +31,31 @@ function context(overrides: Partial<ToolContext> = {}): ToolContext {
       'test',
     ),
     ...overrides,
+    configuredCredentials: overrides.configuredCredentials ?? [],
   };
+}
+
+function successResult(
+  result: ToolResult,
+): Extract<ToolResult, { status: 'success' }> {
+  if (result.status !== 'success') {
+    throw new Error(`Expected successful grep result, received ${result.type}`);
+  }
+
+  return result;
+}
+
+async function finishGrepCall(
+  state: PageState,
+  callContext: ToolContext,
+  limit: number,
+  request: { readonly patterns?: ReadonlyArray<string> },
+): Promise<Extract<ToolResult, { status: 'success' }>> {
+  const result = await rawFinishGrepCall(state, callContext, limit, {
+    patterns: request.patterns ?? [],
+  });
+
+  return successResult(result);
 }
 
 beforeEach(() => {
@@ -59,11 +83,10 @@ describe('grep artifact result bounds', () => {
 
     addGrepPassages(state.artifact, [passage('file:///a.ts', 'needle')]);
 
-    const result = await finishGrepCall(
-      state,
-      context({ runId: undefined }),
-      10,
-      {},
+    const result = successResult(
+      await finishGrepCall(state, context({ runId: undefined }), 10, {
+        patterns: [],
+      }),
     );
 
     expect(result.results).toHaveLength(1);
@@ -77,7 +100,7 @@ describe('grep artifact result bounds', () => {
     });
 
     addGrepPassages(state.artifact, [
-      { ...passage('file:///a.ts', 'needle'), cut: true, truncated: false },
+      { ...passage('file:///a.ts', 'needle'), cut: true },
     ]);
 
     const result = await finishGrepCall(
@@ -203,6 +226,10 @@ describe('grep artifact result bounds', () => {
     );
 
     expect(result).toHaveProperty('results.0.locator', 'file:///a.ts:L1-1357');
+    expect(result).toHaveProperty(
+      'results.0.content',
+      Array.from({ length: 1357 }, () => 'x'.repeat(10)).join('\n'),
+    );
     expect(result).toHaveProperty(
       'results.0.matches',
       Array.from({ length: 1357 }, (_, index) => index + 1),
