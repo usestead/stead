@@ -296,6 +296,9 @@ describe('host path shape', () => {
         '/workspace/outside.ts',
       ),
     ).toBe('/workspace/'.length);
+  });
+
+  it('uses the entire path when no Workspace root is bound', () => {
     expect(hostLiteralStart('relative.ts', undefined, '/relative.ts')).toBe(0);
   });
 });
