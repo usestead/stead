@@ -164,8 +164,10 @@ The Knowledge `notice` of a `search` result MUST NOT fold its line breaks.
 A `search` text MUST render each run of consecutive passages of one corpus item under
 one `## <locator>` line. That line MUST hold the corpus item locator and no line
 range. A corpus item with a `title` MUST add one space, `—`, one space, and the title after the locator.
-Unless protected-key replacement changes the locator,
+Unless protected-key replacement changes the locator, for a file, Knowledge, skill, or artifact item,
 `<locator>:<start>-<end>` from a rendered line number MUST be a valid `read` argument.
+A Chat passage MUST instead render one line before its excerpt with its full message
+locator, its role, and its timestamp, as `@ chat://<id>/<seq>:L<a>-<b> <role> <timestamp>`.
 One blank line MUST separate the passages under one line. A
 capped twentieth passage MUST end with `[more passages in this <kind>; read it
 to see them]`, where `<kind>` is `file` for a `file`, `knowledge`, or `skill` item, `Chat`, or `artifact`. Notices MUST render first,
@@ -191,10 +193,11 @@ line renders only when it applies:
   `(+<rest> or more)`.
 - An `unfinishedFile` field MUST render as
   `[not searched to the end: <locator>]`.
-- Each scope whose outcome is `stopped`, `degraded`, or `unavailable` MUST
+- Each scope whose outcome is `indexed`, `stopped`, `degraded`, or `unavailable` MUST
   render one `[scope <scope>: <outcome>]` line, in scope order. An
   `unavailable` outcome MUST add its reason, as `[scope <scope>: unavailable
-  (<reason>)]`.
+  (<reason>)]`. An `indexed` outcome MUST read `[scope <scope>: indexed; a
+  missing match does not prove absence]`.
 - A query search with no corpus item MUST render the fixed line that
   `search-tool` defines.
 - The remainder line MUST follow them. The artifact notice line MUST follow
@@ -204,6 +207,16 @@ line renders only when it applies:
 
 - **WHEN** `src/app.ts` gives passages `:3-7` and `:40-42` in one scope
 - **THEN** the text has one `## src/app.ts` line and the two passages, with a blank line between them
+
+#### Scenario: A Chat passage names its message
+
+- **WHEN** a Chat corpus item holds passages from messages 7 and 12
+- **THEN** each excerpt follows its own `@ chat://<id>/7:L…` or `@ chat://<id>/12:L…` line with the role and the timestamp
+
+#### Scenario: An indexed Chat scope warns in the text
+
+- **WHEN** a literal pattern search over `chat://` finds no Chat
+- **THEN** the text carries `[scope chat://: indexed; a missing match does not prove absence]`
 
 #### Scenario: Overlapping scopes repeat the file line
 
