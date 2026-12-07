@@ -3375,4 +3375,33 @@ describe('daemon page stop conditions', () => {
     ]);
     expect(result).not.toHaveProperty('cursor');
   });
+  it('stops when the daemon repeats a cursor', async () => {
+    let searches = 0;
+    const { peer, connector } = fixture({
+      answer: (call) => {
+        if (call.method !== 'fs.grep') return undefined;
+        searches += 1;
+
+        return {
+          value: page([passage('a.go', searches, searches)], {
+            complete: false,
+            cursor: 'daemon-next',
+            consumed: { files: 1, entries: 1, bytes: 10 },
+          }),
+        };
+      },
+    });
+
+    const result = await run(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/app/**'],
+    });
+    const asked = (await peer.session(0)).calls.filter(
+      (call) => call.method === 'fs.grep',
+    );
+
+    expect(asked).toHaveLength(2);
+    expect(success(result).complete).toBe(false);
+    expect(result).not.toHaveProperty('cursor');
+  });
 });

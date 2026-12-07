@@ -366,26 +366,41 @@ describe('ranking grep runs', () => {
       { locator: '/b.ts:1-1', content: '1: needle b', matches: [1] },
     ]);
 
-    const judge = judgeOf(
-      vi.fn(() =>
-        Promise.resolve({
-          status: 'answered' as const,
-          probabilities: new Map([
-            ['p0', 0.1],
-            ['p1', 0.9],
-          ]),
-          unanswered: [],
-          usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.01 },
-          model: 'served-model',
-          latencyMs: 25,
-        }),
-      ),
+    const judgeCandidates = vi.fn(() =>
+      Promise.resolve({
+        status: 'answered' as const,
+        probabilities: new Map([
+          ['p0', 0.1],
+          ['p1', 0.9],
+        ]),
+        unanswered: [],
+        usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.01 },
+        model: 'served-model',
+        latencyMs: 25,
+      }),
     );
+    const judge = judgeOf(judgeCandidates);
 
     await rankGrepRuns(contextOf(judge), state, {
       patterns: ['needle'],
       objective: 'relevant file',
     });
+
+    expect(judgeCandidates).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'catalog-model',
+        runId: 'run',
+        chatId: 'chat',
+        objective: 'relevant file',
+        query: 'needle',
+        cardBound: GREP_RERANK_CARD_UNITS,
+        abortSignal,
+        cards: [
+          { key: 'p0', text: '/a.ts\n1: needle a' },
+          { key: 'p1', text: '/b.ts\n1: needle b' },
+        ],
+      }),
+    );
 
     expect(grepFileRuns(state.artifact).map((run) => run.path)).toEqual([
       '/b.ts',
