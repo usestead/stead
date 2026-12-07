@@ -33,10 +33,10 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 
 ## 2. Search over local scopes (`unified-search-tool/local`)
 
-- [ ] 2.1 Register `search` (offered without `machines.default`) with the strict input and its bounds; verify scenarios "Unknown property is refused", "Both modes are refused", "An objective in a query search is refused", "A query search without scopes is refused", "Search without a default Machine still searches Chats and Knowledge".
-- [ ] 2.2 Check modes against adapters before admission; verify "A query over a Machine path fails before the walk" and "An unregistered scheme is refused".
-- [ ] 2.3 Report scope outcomes per submitted scope and keep other scopes on an adapter failure; verify "A sleeping laptop does not hide the Chats", "An unknown Machine fails only its scope", and "A refused exact path looks missing".
-- [ ] 2.4 Render corpus items, scope-outcome lines, and each notice once; verify "A file-only result carries no notice", "A mixed result carries both notices", and the `tool-result-rendering` scenario "An unavailable scope is named".
+- [x] 2.1 Register `search` (offered without `machines.default`) with the strict input and its bounds; verify scenarios "Unknown property is refused", "Both modes are refused", "An objective in a query search is refused", "A query search without scopes is refused", "Search without a default Machine still searches Chats and Knowledge".
+- [x] 2.2 Check modes against adapters before admission; verify "A query over a Machine path fails before the walk" and "An unregistered scheme is refused".
+- [x] 2.3 Report scope outcomes per submitted scope and keep other scopes on an adapter failure; verify "A sleeping laptop does not hide the Chats", "An unknown Machine fails only its scope", and "A refused exact path looks missing".
+- [x] 2.4 Render corpus items, scope-outcome lines, and each notice once; verify "A file-only result carries no notice", "A mixed result carries both notices", and the `tool-result-rendering` scenario "An unavailable scope is named".
 - [x] 2.5 Add `tools.search` to the schema, defaults, and loader; make the `grep` front end read `tools.search` bounds and keep its own `grep` permission group; refuse `tools.grep` and the `knowledge_search` prompt id; verify "A leftover grep block fails startup" and "A retired prompt override fails startup".
 - [x] 2.6 Declare `scopes` for `tools.permissions.search` with the fifth and sixth exceptions, and replace the `knowledge_search` example group with `search`; verify `portable-tool-policy.test.ts`, "Prefix of a glob scope is the matched identity", and "A grep scope does not miss a bare reject".
 - [x] 2.7 Add `apps/api/src/prompts/tools/search.md`, make `grep.md` prefer `search`, and update `read.md`; verify `tool-descriptions.test.ts`.
