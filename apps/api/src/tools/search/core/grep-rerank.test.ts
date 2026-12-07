@@ -379,9 +379,11 @@ describe('ranking grep runs', () => {
         latencyMs: 25,
       }),
     );
+
     const judge = judgeOf(judgeCandidates);
 
-    await rankGrepRuns(contextOf(judge), state, {
+    const abortSignal = new AbortController().signal;
+    await rankGrepRuns({ ...contextOf(judge), abortSignal }, state, {
       patterns: ['needle'],
       objective: 'relevant file',
     });

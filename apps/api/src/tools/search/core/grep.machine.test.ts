@@ -3377,6 +3377,7 @@ describe('daemon page stop conditions', () => {
   });
   it('stops when the daemon repeats a cursor', async () => {
     let searches = 0;
+
     const { peer, connector } = fixture({
       answer: (call) => {
         if (call.method !== 'fs.grep') return undefined;
@@ -3396,6 +3397,7 @@ describe('daemon page stop conditions', () => {
       patterns: ['needle'],
       scopes: ['machine://devl/srv/app/**'],
     });
+
     const asked = (await peer.session(0)).calls.filter(
       (call) => call.method === 'fs.grep',
     );
