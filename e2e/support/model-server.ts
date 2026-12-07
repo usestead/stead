@@ -470,14 +470,15 @@ const READ_CONTINUATION_RE =
   /Use ((\S+?):(?:raw:|outline:)?L?(\d+)(?:-\S*)?) to continue\]/u;
 
 /**
- * The contents of the current turn's `read` tool results, oldest first. A
+ * The contents of the current turn's results of one tool, oldest first. A
  * tool message names its call only by id, so the assistant turns' calls map
- * the id back to the function name; any other tool's result is not text.
+ * the id back to the function name.
  */
-function readCallResults(
+function toolCallResults(
   messages: ReadonlyArray<ChatMessage>,
+  toolName: string,
 ): Array<JsonValue> {
-  const readCallIds = new Set<string>();
+  const callIds = new Set<string>();
 
   for (const message of messages) {
     // SAFETY: a chat message is a JSON record; a turn without calls has no
@@ -491,8 +492,8 @@ function readCallResults(
       const id = call["id"];
       const fn = call["function"];
 
-      if (isJsonString(id) && isJsonObject(fn) && fn["name"] === "read") {
-        readCallIds.add(id);
+      if (isJsonString(id) && isJsonObject(fn) && fn["name"] === toolName) {
+        callIds.add(id);
       }
     }
   }
@@ -505,7 +506,7 @@ function readCallResults(
     // no `tool_call_id` member, which the string check rejects.
     const callId = (message as { tool_call_id?: unknown }).tool_call_id;
 
-    if (isJsonString(callId) && readCallIds.has(callId)) {
+    if (isJsonString(callId) && callIds.has(callId)) {
       contents.push(message.content);
     }
   }
@@ -683,7 +684,11 @@ function classify(raw: string) {
 
     // Only a `read` call's result is read text: search results can carry
     // locators whose one-line reading would otherwise look like a read header.
-    const readResults = readCallResults(currentTurnMessages);
+    const readResults = toolCallResults(
+      currentTurnMessages,
+      NATIVE_READ_TOOL_ID,
+    );
+
     const readTextLocator = findReadTextLocator(readResults);
     const readContinuation = findReadContinuation(readResults);
 
@@ -700,8 +705,11 @@ function classify(raw: string) {
 
     const knowledge = classifyKnowledgeRequest(content);
 
-    const conversationLocatorFromSearch =
-      findChatSearchPassage(latestToolContent);
+    // A later read result is the latest tool message, so look the passage up
+    // in this turn's search results rather than in the latest result.
+    const conversationLocatorFromSearch = findChatSearchPassage(
+      toolCallResults(currentTurnMessages, SEARCH_TOOL_ID),
+    );
 
     return {
       hasTools,
