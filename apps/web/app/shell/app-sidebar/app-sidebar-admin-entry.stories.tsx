@@ -8,6 +8,7 @@ import { AppSidebarAdminEntry } from "./app-sidebar-admin-entry";
 
 const meta = {
   component: AppSidebarAdminEntry,
+  args: { allowed: true },
   tags: ["autodocs"],
   parameters: {
     layout: "centered",
@@ -79,6 +80,17 @@ export const ActiveOnAdminRoute: Story = {
  *
  * @summary the Administration entry links to /admin on a phone
  */
+export const HiddenWhenUnlisted: Story = {
+  tags: ["ai-generated"],
+  args: { allowed: false },
+  parameters: { mobileViewport: true },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).queryByRole("link", { name: /Administration/i }),
+    ).not.toBeInTheDocument();
+  },
+};
+
 export const Mobile: Story = {
   tags: ["ai-generated"],
   parameters: { mobileViewport: true },

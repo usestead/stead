@@ -4,6 +4,10 @@
 {
   "$schema": "./src/instance-config/stead.config.schema.json",
 
+  // Internal Stead user IDs allowed to open Administration.
+  // An empty or omitted list grants no access. See the operator guide.
+  "adminUserIds": [],
+
   // Each MCP tool is offered; a call still needs a tools.permissions group.
   // docs/product/operator/mcp-tools.md
   "mcpServers": {},

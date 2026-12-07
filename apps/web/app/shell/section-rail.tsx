@@ -58,6 +58,7 @@ export type RailSection = {
    *  header shows the open one as a third crumb, since the page cannot
    *  pass its title to a header the layout renders. */
   pages?: Array<{ href: Route; label: string }>;
+  prefetch?: false;
 };
 
 export type RailGroup = { label: string; sections: Array<RailSection> };
@@ -112,7 +113,7 @@ function SectionMenuItem({
     <SidebarMenuItem>
       {section.href ? (
         <SidebarMenuButton
-          render={<Link href={section.href} />}
+          render={<Link href={section.href} prefetch={section.prefetch} />}
           isActive={isActive}
           className="h-8.5"
         >
@@ -179,7 +180,9 @@ function SectionPickerItem({ section }: { section: RailSection }) {
     <DropdownMenuItem
       disabled={section.href === undefined}
       render={
-        section.href === undefined ? undefined : <Link href={section.href} />
+        section.href === undefined ? undefined : (
+          <Link href={section.href} prefetch={section.prefetch} />
+        )
       }
     >
       <section.icon />

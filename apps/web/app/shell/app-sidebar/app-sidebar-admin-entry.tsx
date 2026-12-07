@@ -11,6 +11,18 @@ import { ShieldIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useMe } from "@/lib/services/auth/queries";
+
+export function CurrentUserAdministrationEntry() {
+  const me = useMe();
+
+  return (
+    <AppSidebarAdminEntry
+      allowed={me.isSuccess && me.data.canAccessAdministration === true}
+    />
+  );
+}
+
 const ADMIN_HREF = "/admin/organizations";
 
 /**
@@ -21,9 +33,11 @@ const ADMIN_HREF = "/admin/organizations";
  * `SidebarFooter`, outside the scrolling area). On a phone the area's
  * pages switch sections from the breadcrumb, where the rail is hidden.
  */
-export function AppSidebarAdminEntry() {
+export function AppSidebarAdminEntry({ allowed }: { allowed: boolean }) {
   const pathname = usePathname();
   const isActive = pathname.startsWith("/admin");
+
+  if (!allowed) return null;
 
   return (
     <SidebarGroup>
@@ -31,7 +45,7 @@ export function AppSidebarAdminEntry() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              render={<Link href={ADMIN_HREF} />}
+              render={<Link href={ADMIN_HREF} prefetch={false} />}
               isActive={isActive}
               tooltip="Administration"
             >

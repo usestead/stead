@@ -17,7 +17,7 @@ export type AuthenticatedRequest = Request & {
   authContext?: AuthContext;
 };
 
-function getAuthContext(
+export function getAuthContext(
   request: Pick<AuthenticatedRequest, 'authContext'>,
 ): AuthContext {
   // Fail closed on a partial context: @CurrentSession trusts sessionId, so require both.

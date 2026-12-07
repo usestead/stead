@@ -75,6 +75,14 @@ and model arguments never select the acting user or tenant scope.
 - Stead issues no CSRF token. It relies on `SameSite=Lax` and exact-origin
   CORS. A new state-changing `GET` route breaks that assumption.
 - Proxy headers are ignored unless the operator sets `http.trustProxy`.
+- The API checks Administration access against the authenticated user ID on
+  each protected request. A browser flag or an organization role cannot grant
+  this access. Listed users still have only their existing organization roles
+  and row visibility.
+- Stale API replicas can admit a removed user until they leave service. Browser
+  history can show content delivered before revocation. Neither a restored view
+  nor a stale sidebar grants new API access after the cutover. See
+  [Administration access](operator/administration.md) for deployment order.
 - Session lists expose creation and activity metadata only to the authenticated
   owner. IP addresses and User-Agent values are evidence for the owner.
 - Password changes require the authenticated cookie and current local password.

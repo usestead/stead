@@ -118,6 +118,7 @@ export * from "./creationWorkspaceResponse";
 export * from "./creationWorkspaceResponseCode";
 export * from "./creationWorkspaceResponseStatus";
 export * from "./creationWorktreeResponse";
+export * from "./currentUserResponse";
 export * from "./deviceSummaryResponse";
 export * from "./deviceSummaryResponseDeviceType";
 export * from "./discoveredCheckoutWorktreeEntryResponse";

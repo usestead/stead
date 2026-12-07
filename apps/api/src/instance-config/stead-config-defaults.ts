@@ -34,6 +34,7 @@ export function resolveBuiltInWebAdapters({
  * key) — the current documented defaults for the migrated run timers.
  */
 export const BUILT_IN_DEFAULTS: SteadConfig = {
+  adminUserIds: [],
   credentialStore: { keys: [] },
   credentialReferences: new Map(),
   defaults: {

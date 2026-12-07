@@ -270,6 +270,36 @@ describe('resolvePermissionModes', () => {
   });
 });
 
+describe('Administration user IDs', () => {
+  it('defaults to no IDs and preserves an explicitly empty list', () => {
+    expect(loadInstanceConfig().adminUserIds).toEqual([]);
+    writeConfig('{ "adminUserIds": [] }');
+    expect(loadInstanceConfig().adminUserIds).toEqual([]);
+  });
+
+  it('keeps exact IDs after explicit interpolation', () => {
+    writeConfig('{ "adminUserIds": ["Admin-one", "{env:ADMIN_ID}"] }');
+    expect(loadInstanceConfig({ ADMIN_ID: 'admin-two' }).adminUserIds).toEqual([
+      'Admin-one',
+      'admin-two',
+    ]);
+  });
+
+  it.each([
+    'null',
+    '"user-1"',
+    '[5]',
+    '[" "]',
+    '["same", "same"]',
+    '["same", "{env:ADMIN_ID}"]',
+    '["{env:ADMIN_ID:-}"]',
+  ])('rejects invalid IDs at startup: %s', (value) => {
+    writeConfig(`{ "adminUserIds": ${value} }`);
+    const env = value.includes(':-') ? {} : { ADMIN_ID: 'same' };
+    expect(() => loadInstanceConfig(env)).toThrow(/adminUserIds/);
+  });
+});
+
 describe('loadInstanceConfig — file presence', () => {
   it('boots on documented built-in defaults with no error when the file is absent', () => {
     // `tools.allowed` is derived, so the empty fixture default differs: with no

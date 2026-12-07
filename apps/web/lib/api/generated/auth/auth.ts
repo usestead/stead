@@ -8,9 +8,9 @@
 import type {
   AuthTokenResponse,
   ChangePasswordDto,
+  CurrentUserResponse,
   LoginDto,
   PasswordErrorResponse,
-  PublicUserResponse,
   RegisterDto,
   RevokeSessionsParams,
   SessionResponse,
@@ -146,7 +146,7 @@ export const getGetCurrentUserUrl = () => {
 export const getCurrentUser = async (
   options: RequestInit | undefined,
   fetchFn: typeof globalThis.fetch,
-): Promise<PublicUserResponse> => {
+): Promise<CurrentUserResponse> => {
   const res = await fetchFn(getGetCurrentUserUrl(), {
     ...options,
     method: "GET",
@@ -171,7 +171,7 @@ export const getCurrentUser = async (
     err.status = res.status;
     throw err;
   }
-  const data: PublicUserResponse = body ? JSON.parse(body) : {};
+  const data: CurrentUserResponse = body ? JSON.parse(body) : {};
   return data;
 };
 

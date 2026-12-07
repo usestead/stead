@@ -175,7 +175,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicUserResponse"
+                  "$ref": "#/components/schemas/CurrentUserResponse"
                 }
               }
             }
@@ -4563,6 +4563,9 @@
           "401": {
             "description": ""
           },
+          "403": {
+            "description": "Administration access is required"
+          },
           "413": {
             "description": "The request body is larger than the server accepts."
           }
@@ -4600,6 +4603,9 @@
           },
           "401": {
             "description": ""
+          },
+          "403": {
+            "description": "Administration access is required"
           }
         },
         "security": [
@@ -4717,6 +4723,9 @@
           },
           "401": {
             "description": ""
+          },
+          "403": {
+            "description": "Administration access is required"
           },
           "404": {
             "description": "Org unit not found / not visible"
@@ -5478,6 +5487,44 @@
         },
         "required": ["currentPassword", "newPassword"],
         "additionalProperties": false
+      },
+      "CurrentUserResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "format": "email"
+          },
+          "emailVerified": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "canAccessAdministration": {
+            "type": "boolean",
+            "description": "Whether the current user can access Administration."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "emailVerified",
+          "image",
+          "canAccessAdministration"
+        ]
       },
       "SessionsResponse": {
         "type": "object",

@@ -16,7 +16,7 @@ import { Kbd } from "@workspace/ui/components/kbd";
 import { usePrimaryModifierKey } from "@workspace/ui/hooks/use-modifier-key";
 import { PanelLeftIcon } from "lucide-react";
 import { topBarClasses } from "../top-bar";
-import { AppSidebarAdminEntry } from "./app-sidebar-admin-entry";
+import { CurrentUserAdministrationEntry } from "./app-sidebar-admin-entry";
 import { AppSidebarNav } from "./app-sidebar-nav";
 import { AppSidebarPinned } from "./app-sidebar-pinned";
 import { AppSidebarUser } from "./app-sidebar-user";
@@ -155,7 +155,7 @@ export function AppSidebar({
         {/* Administration's own bottom-pinned group (AppShell.dc.html) — OUTSIDE
           the scrollable SidebarContent, directly above the user footer, not
           among the main nav items and not in the user menu. */}
-        <AppSidebarAdminEntry />
+        <CurrentUserAdministrationEntry />
 
         {/* AppShell.dc.html separates the admin group from the profile block
           (border-top on the user footer). */}

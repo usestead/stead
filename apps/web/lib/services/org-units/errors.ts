@@ -81,8 +81,8 @@ function classifyConflict(
  * status and unknown `info`; only structurally recognized fields are read.
  *
  * Status → kind mapping (org-admin-ui spec + design.md D6):
- * - 403 → "forbidden" — never re-implement authorization locally; explain
- *   the missing role instead.
+ * - 403 → "forbidden" — report the Administration denial or explain the
+ *   organization role without re-implementing authorization locally.
  * - 404 → "not-found" — no existence leak in copy.
  * - 409 → see `classifyConflict`.
  * - 422 → move-into-own-subtree validation.
@@ -106,7 +106,9 @@ export async function classifyOrgUnitsError(
     return new OrgUnitsApiError(
       403,
       "forbidden",
-      "You need admin or owner access on this unit (or an ancestor) to do that.",
+      apiMessage === "Administration access is required"
+        ? "Administration access is required. Contact the operator if you need access."
+        : "You need admin or owner access on this unit (or an ancestor) to do that.",
     );
   }
 

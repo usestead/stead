@@ -861,6 +861,13 @@
       "type": "string",
       "description": "Reference to this published schema, for editor autocomplete/hover. Ignored by the loader — the sole exemption from the closed schema below."
     },
+    "adminUserIds": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "\\S" },
+      "default": [],
+      "description": "Internal Stead user IDs allowed to access Administration. An absent or empty list grants no access. Restart all API replicas to apply changes."
+    },
     "defaults": {
       "type": "object",
       "additionalProperties": false,

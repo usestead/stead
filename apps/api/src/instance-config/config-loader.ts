@@ -33,9 +33,35 @@ import {
   resolveKnowledge,
   resolveSkillsConfig,
 } from './loader/knowledge-skills';
-import { type LoaderContext } from './loader/primitives';
+import {
+  resolveInterpolatedString,
+  type LoaderContext,
+} from './loader/primitives';
 import { resolveProviders } from './loader/providers';
 import { resolveModels } from './loader/models';
+import { BUILT_IN_DEFAULTS } from './stead-config-defaults';
+
+function resolveAdminUserIds(
+  ids: ReadonlyArray<string> = BUILT_IN_DEFAULTS.adminUserIds,
+  env: NodeJS.ProcessEnv,
+): Array<string> {
+  const resolved = ids.map((raw, index) => {
+    const path = `adminUserIds[${index}]`;
+    const id = resolveInterpolatedString(raw, path, env);
+
+    if (!/\S/.test(id)) {
+      throw new InstanceConfigError(`${path}: must resolve to a nonblank ID`);
+    }
+
+    return id;
+  });
+
+  if (new Set(resolved).size !== resolved.length) {
+    throw new InstanceConfigError('adminUserIds: resolved IDs must be unique');
+  }
+
+  return resolved;
+}
 
 export { resolvePermissionModes } from './loader/tool-permissions';
 
@@ -188,6 +214,7 @@ function resolveSections(
   credentials: ConfiguredCredentialCollector,
 ) {
   return {
+    adminUserIds: resolveAdminUserIds(raw?.adminUserIds, env),
     ...resolveOperationalSections(raw, env, configPath),
     mcpServers: resolveMcpServers(raw, { env, credentials }),
   };

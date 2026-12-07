@@ -4,6 +4,7 @@
   // playwright.config.ts). Model selection is by opaque catalog id; the mock
   // model server answers any /chat/completions regardless of the provider
   // model id, so any valid catalog ids work here.
+  "adminUserIds": ["e2e-administration"],
   "defaults": {
     "selector": "system:openai:gpt-5.4-mini",
     "titleGenerationSelector": "system:openai:gpt-5.4-nano"
