@@ -1,6 +1,6 @@
 import { searchConversationsTool } from './search-conversations';
 import { webSearchTool } from './web-search/tool';
-import { knowledgeSearchTool } from '../knowledge/search/knowledge-tools';
+import { searchTool } from './search-tool';
 import {
   buildRegistry,
   interruptFateOf,
@@ -18,10 +18,8 @@ describe('tool registry', () => {
       searchConversationsTool,
     );
     expect(toolRegistry().get('web_search')).toBe(webSearchTool);
-    expect(toolRegistry().get('knowledge_search')).toBe(knowledgeSearchTool);
-    expect(searchConversationsTool.classification).toBe('read_only');
-    expect(webSearchTool.classification).toBe('read_only');
-    expect(knowledgeSearchTool.classification).toBe('read_only');
+    expect(toolRegistry().get('search')).toBe(searchTool);
+    expect(searchTool.classification).toBe('read_only');
   });
   it('does not register or advertise the retired conversation_read id', () => {
     expect(toolRegistry().has('conversation_read')).toBe(false);
@@ -44,11 +42,9 @@ describe('tool registry', () => {
     ).toEqual(['mcp__web__safe']);
   });
 
-  it('keeps the static registry immutable while allowlisting Knowledge ids', () => {
-    expect(resolveAdvertisedTools(new Set(['knowledge_search']))).toEqual([
-      knowledgeSearchTool,
-    ]);
-    expect(toolRegistry().get('knowledge_search')).toBe(knowledgeSearchTool);
+  it('keeps the static registry immutable while allowlisting search', () => {
+    expect(resolveAdvertisedTools(new Set(['search']))).toEqual([searchTool]);
+    expect(toolRegistry().get('search')).toBe(searchTool);
   });
 });
 

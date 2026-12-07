@@ -652,13 +652,13 @@ describe('instructions producer Knowledge Space triggers', () => {
     expect(space.reads).toEqual([]);
   });
 
-  it('ignores a knowledge search and any trigger without its Space capability', async () => {
+  it('ignores a search and any trigger without its Space capability', async () => {
     await write(join(root, 'AGENTS.md'), 'host rules\n');
     const space = spaceOf({ 'CLAUDE.md': 'space rules\n' });
     const searched = attemptOf({ space });
     searched.producer.observeToolCall?.({
-      toolName: 'knowledge_search',
-      input: { query: 'rules', space: SPACE },
+      toolName: 'search',
+      input: { patterns: ['rules'], scopes: [`kb://${SPACE}/`] },
       workspaceRoot: root,
     });
     await searched.prepare();
@@ -1090,7 +1090,7 @@ describe('instructions producer triggers', () => {
     for (const [toolName, result] of [
       [exitWorkspaceTool.id, { status: 'success', state: 'exited' }],
       ['search_conversations', { status: 'success', state: 'bound', root }],
-      ['knowledge_search', { status: 'success', state: 'switched', root }],
+      ['search', { status: 'success', state: 'switched', root }],
     ] as const) {
       const { producer, staged, prepare } = attemptOf();
 

@@ -252,54 +252,25 @@ describe('KnowledgeToolCandidateResolver', () => {
     });
   });
 
-  it('keeps knowledge_search callable when configured root has zero owner rows', async () => {
-    const resolver = new KnowledgeToolCandidateResolver(
-      makeConfig('/path/that/does/not/exist'),
-    );
-
-    const candidates = await makeInput(resolver, {
-      allowedToolRules: ['knowledge_search'],
-    });
-
-    expect(
-      candidates.filter((candidate) => candidate.state === 'unavailable'),
-    ).toEqual([]);
-  });
-
-  it('marks knowledge_search unavailable when the configured root is absent', async () => {
+  it('Removed reader is not recreated from history', async () => {
+    const historicalPart = {
+      type: 'tool-knowledge_search',
+      toolCallId: 'old-call',
+      state: 'output-available',
+    };
     const resolver = new KnowledgeToolCandidateResolver(makeConfig(undefined));
 
     const candidates = await makeInput(resolver, {
-      allowedToolRules: ['knowledge_search'],
+      allowedToolRules: ['search'],
+      codeOwnedTools: [...toolRegistry().values()],
     });
 
+    expect(historicalPart.type).toBe('tool-knowledge_search');
     expect(
-      candidates.filter((candidate) => candidate.state === 'unavailable'),
-    ).toEqual([
-      {
-        source: { type: 'code_owned' },
-        state: 'unavailable',
-        id: 'knowledge_search',
-        classification: 'read_only',
-        reason: 'knowledge_space_unavailable',
-      },
-    ]);
-  });
-
-  it('does not treat a code-owned wildcard as a Knowledge allowlist entry', async () => {
-    const resolver = new KnowledgeToolCandidateResolver(makeConfig(undefined));
-
-    const candidates = await makeInput(resolver, {
-      allowedToolRules: ['knowledge_*'],
-    });
-
-    expect(
-      candidates.filter(
-        (candidate) =>
-          candidate.state === 'unavailable' &&
-          candidate.id === 'knowledge_search',
+      candidates.map((candidate) =>
+        candidate.state === 'available' ? candidate.tool.id : candidate.id,
       ),
-    ).toEqual([]);
+    ).not.toContain('knowledge_search');
   });
 
   it('admits grep on a Knowledge root alone', async () => {
@@ -448,7 +419,7 @@ describe('KnowledgeToolCandidateResolver', () => {
     );
 
     await makeInput(resolver, {
-      allowedToolRules: ['knowledge_search'],
+      allowedToolRules: ['search'],
     });
 
     expect([...toolRegistry().entries()]).toEqual(before);

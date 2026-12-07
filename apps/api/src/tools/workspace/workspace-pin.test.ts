@@ -16,7 +16,7 @@ import {
   type KnowledgeFilesystemAdapterPort,
   type KnowledgeFilesystemBinding,
 } from '../../knowledge/knowledge-filesystem';
-import { knowledgeSearchTool } from '../../knowledge/search/knowledge-tools';
+import { searchTool } from '../search-tool';
 import { MachineConnector } from '../../machines/machine-connector.service';
 import { NativeFilesRepository } from '../../runs/native-files-repository';
 import { RunEventsRepository } from '../../runs/runs-repository';
@@ -753,7 +753,7 @@ describe('Workspace pin tool admission', () => {
     expect(session.requests).toEqual(['fs.read']);
   });
 
-  it('leaves Knowledge search outside the Workspace pin ceiling', async () => {
+  it('searches a Knowledge scope outside the Workspace pin ceiling', async () => {
     const binding: KnowledgeFilesystemBinding = {
       id: '11111111-1111-4111-8111-111111111111',
       name: 'Personal',
@@ -789,8 +789,8 @@ describe('Workspace pin tool admission', () => {
     const { peer, connector } = fixture();
 
     const result = await runTool(
-      knowledgeSearchTool,
-      { query: 'pin unaffected' },
+      searchTool,
+      { patterns: ['pin unaffected'], scopes: [`kb://${binding.id}/`] },
       context(connector, { knowledgeResolver: resolver }),
       5,
     );

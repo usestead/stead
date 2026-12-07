@@ -735,7 +735,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
           maxStepsPerRun:
             resolved.maxStepsPerRun ?? BUILT_IN_DEFAULTS.tools.maxStepsPerRun,
           callTimeoutSeconds: BUILT_IN_DEFAULTS.tools.callTimeoutSeconds,
-          grep: BUILT_IN_DEFAULTS.tools.grep,
+          search: BUILT_IN_DEFAULTS.tools.search,
           artifacts: BUILT_IN_DEFAULTS.tools.artifacts,
           bash: BUILT_IN_DEFAULTS.tools.bash,
           jobs: BUILT_IN_DEFAULTS.tools.jobs,
@@ -4526,7 +4526,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
     }
   });
 
-  it('keeps Knowledge search passage attribution through events, settlement, reconstruction, and bounded replay', async () => {
+  it('searches a Knowledge scope through events, settlement, reconstruction, and bounded replay', async () => {
     const root = mkdtempSync(
       path.join(tmpdir(), 'stead-knowledge-search-run-'),
     );
@@ -4536,12 +4536,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       new KnowledgeSpaceLocalResolver(root),
     );
 
-    const runtimeResolver = new KnowledgeToolRuntimeResolver(
-      knowledgeSpaceService,
-    );
-
-    // Unscoped search covers every owner Space, and Spaces left by earlier
-    // tests have no directory under this test's fresh root.
+    // Replace prior owner Spaces so this fixture uses the fresh root.
     await tenantDb.runAs(userId, (tx) =>
       tx.delete(knowledgeSpaces).where(eq(knowledgeSpaces.ownerUserId, userId)),
     );
@@ -4570,10 +4565,11 @@ describeIfDb('executeRun tool-loop persistence', () => {
         return Promise.resolve(
           turn === 1
             ? jsonToolCallResponse(
-                'knowledge-search-call',
-                'knowledge_search',
+                'search-call',
+                'search',
                 {
-                  query: 'checkpoint',
+                  patterns: ['checkpoint'],
+                  scopes: [`kb://${space.id}/`],
                   limit: 1,
                 },
               )
@@ -4583,8 +4579,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
     });
 
     const service = serviceWithTools({
-      allowed: ['knowledge_search'],
-      knowledgeResolver: runtimeResolver,
+      allowed: ['search'],
     });
 
     try {
@@ -4619,19 +4614,16 @@ describeIfDb('executeRun tool-loop persistence', () => {
       );
 
       expect(completed?.payload).toMatchObject({
-        toolCallId: 'knowledge-search-call',
-        toolName: 'knowledge_search',
+        toolCallId: 'search-call',
+        toolName: 'search',
         status: 'success',
         output: {
           status: 'success',
           complete: true,
           results: [
             {
-              knowledgeSpaceId: space.id,
-              knowledgeSpaceName: 'Personal',
-              path: relativePath,
-              locator: `kb://${space.id}/${relativePath}:L1-1`,
-              excerpt: content,
+              locator: `kb://${space.id}/${relativePath}`,
+              passages: [expect.objectContaining({ content })],
             },
           ],
         },
@@ -4653,27 +4645,25 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
       if (assistant === undefined) {
         throw new Error(
-          'Expected a settled Knowledge search assistant message',
+          'Expected a settled search assistant message',
         );
       }
 
       const parts = assistant.parts.filter(isTypedPart);
 
       const toolPart = parts.find(
-        (part) => part.type === 'tool-knowledge_search',
+        (part) => part.type === 'tool-search',
       );
 
       expect(toolPart).toMatchObject({
-        toolCallId: 'knowledge-search-call',
+        toolCallId: 'search-call',
         state: 'output-available',
         output: {
           status: 'success',
           results: [
             {
-              knowledgeSpaceId: space.id,
-              path: relativePath,
-              locator: `kb://${space.id}/${relativePath}:L1-1`,
-              excerpt: content,
+              locator: `kb://${space.id}/${relativePath}`,
+              passages: [expect.objectContaining({ content })],
             },
           ],
         },
@@ -4682,14 +4672,12 @@ describeIfDb('executeRun tool-loop persistence', () => {
       const apiMessage = toChatMessageResponse(assistant);
       expect(apiMessage.parts).toContainEqual(
         expect.objectContaining({
-          type: 'tool-knowledge_search',
+          type: 'tool-search',
           output: expect.objectContaining({
             results: [
               expect.objectContaining({
-                knowledgeSpaceId: space.id,
-                path: relativePath,
-                locator: `kb://${space.id}/${relativePath}:L1-1`,
-                excerpt: content,
+                locator: `kb://${space.id}/${relativePath}`,
+                passages: [expect.objectContaining({ content })],
               }),
             ],
           }),
@@ -4705,14 +4693,12 @@ describeIfDb('executeRun tool-loop persistence', () => {
       expect(reconstructed).toContainEqual(
         expect.objectContaining({
           type: 'tool-output-available',
-          toolCallId: 'knowledge-search-call',
+          toolCallId: 'search-call',
           output: expect.objectContaining({
             results: [
               expect.objectContaining({
-                knowledgeSpaceId: space.id,
-                path: relativePath,
-                locator: `kb://${space.id}/${relativePath}:L1-1`,
-                excerpt: content,
+                locator: `kb://${space.id}/${relativePath}`,
+                passages: [expect.objectContaining({ content })],
               }),
             ],
           }),

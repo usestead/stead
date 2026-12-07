@@ -10,6 +10,7 @@ describe('BUILT_IN_FEATURES', () => {
       'edit',
       'write',
       'grep',
+      'search',
       'bash',
       'stop',
       'wait',
@@ -17,7 +18,6 @@ describe('BUILT_IN_FEATURES', () => {
       'exit_workspace',
       'search_conversations',
       'glob',
-      'knowledge_search',
       'web_search',
     ]);
   });
