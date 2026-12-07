@@ -6,7 +6,6 @@ import {
   evaluateGrepPermission,
   executeSearch as executeSearchCore,
   refuseUnsearchableGrepScopes,
-  type GrepArguments,
 } from './search';
 import { type Tool, type ToolContext } from './types';
 import { SEARCH_ADAPTER_POINT } from './search';
@@ -141,15 +140,8 @@ function refuseSearch(args: SearchArguments, context: ToolContext) {
 }
 
 async function executeSearch(context: ToolContext, input: SearchArguments) {
-  const coreInput: GrepArguments = {
+  return executeSearchCore(context, {
+    ...input,
     patterns: input.patterns ?? [],
-    ...(input.query !== undefined && { query: input.query }),
-    ...(input.scopes !== undefined && { scopes: input.scopes }),
-    ...(input.literal !== undefined && { literal: input.literal }),
-    ...(input.ignoreCase !== undefined && { ignoreCase: input.ignoreCase }),
-    ...(input.limit !== undefined && { limit: input.limit }),
-    ...(input.objective !== undefined && { objective: input.objective }),
-  };
-
-  return executeSearchCore(context, coreInput);
+  });
 }
