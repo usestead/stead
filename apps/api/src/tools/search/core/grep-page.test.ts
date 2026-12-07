@@ -503,7 +503,7 @@ describe('grep artifact text accounting', () => {
     expect(artifact.results).toEqual(before);
   });
 
-  it('stops when a cut passage continuation exceeds the artifact bound', () => {
+  it('rejects an oversized cut-passage continuation', () => {
     const cut = passage('a.md:1-2', '1: a\n2: b', [1], { cut: true });
     const next = passage('a.md:3-4', '3: c\n*4: d', [4]);
 

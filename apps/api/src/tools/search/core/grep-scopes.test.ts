@@ -17,6 +17,7 @@ import { createProtocolPeer } from '../../../testing/machine-protocol-peer';
 import { type GrepReadAdmission } from './grep-admission';
 import { machineUnsupportedResult } from './grep-results';
 import {
+  projectGrepScope,
   resolveScopes as resolveSearchScopes,
   refuseUnsearchableGrepScopes,
 } from './grep-scopes';
@@ -369,6 +370,14 @@ describe('resolveScopes', () => {
         status: 'error',
         type: 'invalid_path',
         message: 'The skill locator is invalid.',
+      },
+    });
+    expect(await resolveScopes(context, ['skill:///a:3'], admission)).toEqual({
+      result: {
+        status: 'error',
+        type: 'invalid_path',
+        message:
+          'Write a literal colon in a skill:// scope as %3A; grep parses no selector.',
       },
     });
   });
@@ -794,5 +803,42 @@ describe('refuseUnsearchableGrepScopes', () => {
     expect(refused(['skill://pdf'])).toBeUndefined();
     expect(refused(['src/**'], '/home/u/repo')).toBeUndefined();
     expect(refused(['file://localhost/repo/src/**'])).toBeUndefined();
+  });
+
+  it('keeps scanning scopes after a searchable one', () => {
+    expect(
+      refused(['/repo/src/**', `kb://${SPACE}/notes/{a,b}`], '/home/u/repo'),
+    ).toEqual({
+      status: 'error',
+      type: 'invalid_path',
+      message:
+        'The glob operator `{` is not supported; write `*`, `**`, and `?` instead.',
+    });
+  });
+});
+
+describe('projectGrepScope', () => {
+  it('projects a Machine locator through its Machine identity', () => {
+    expect(
+      projectGrepScope('machine://host-a/srv/a%5Bb%5D', {
+        defaultMachine: 'host-a',
+        localMachine: 'host-a',
+      }),
+    ).toMatchObject({
+      submitted: 'machine://host-a/srv/a%5Bb%5D',
+      projectedPath: '/srv/a[b]',
+    });
+  });
+
+  it('decodes an encoded glob spelling only in the host path suffix', () => {
+    expect(
+      projectGrepScope('/repo/a%5Bb%5D/**', {
+        workspaceRoot: '/repo',
+        defaultMachine: 'host-a',
+        localMachine: 'host-a',
+      }),
+    ).toMatchObject({
+      projectedPath: '/repo/a[b]/',
+    });
   });
 });
