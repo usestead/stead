@@ -14,7 +14,7 @@ import { EMBED_INPUT_VERSION } from '../../search/embed-input-version';
 import {
   resolveSearchScopes,
   type SearchByOwnerOptions,
-} from '../chats-search-scope';
+} from './chats-search-scope';
 
 const CHAT_DOCUMENT_COLUMNS = {
   table: 'search_chat_documents',

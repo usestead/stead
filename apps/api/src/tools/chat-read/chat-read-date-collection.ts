@@ -108,7 +108,9 @@ async function selectDateRows(
 
   const page =
     offset === 0
-      ? firstPage
+      ? pageLimit < firstPage.rows.length
+        ? { ...firstPage, rows: firstPage.rows.slice(0, pageLimit) }
+        : firstPage
       : await repository.listDateRows(owner, dateWindow, offset, pageLimit);
 
   return { offset, requestedEnd, page };

@@ -1,12 +1,12 @@
-import {
-  GREP_LIMITS,
-  type GrepPassage,
-} from '@workspace/native-file-tools';
+import { GREP_LIMITS, type GrepPassage } from '@workspace/native-file-tools';
 
 import { artifactMaxBytes } from '../../artifacts/spill';
 import type { ToolContext, ToolResult } from '../../types';
 import { UNTRUSTED_HISTORY_NOTICE } from '../untrusted-history-notice';
-import { createGrepReadAdmission } from './grep-admission';
+import {
+  createGrepReadAdmission,
+  type GrepReadAdmission,
+} from './grep-admission';
 import { addGrepPassages, budgetAfter, createPageState } from './grep-page';
 import { groupGrepResults } from './grep-results';
 import { finishGrepCall } from './grep-artifact';
@@ -32,84 +32,172 @@ type RankedPassage = {
   rank: number;
 };
 
-export async function runQuerySearch(
-  context: ToolContext,
-  input: GrepArguments,
-  submitted: ReadonlyArray<string>,
-  deadlineAt: number,
-): Promise<ToolResult> {
+type QuerySearchRequest = {
+  readonly context: ToolContext;
+  readonly input: GrepArguments;
+  readonly submitted: ReadonlyArray<string>;
+  readonly deadlineAt: number;
+};
+
+export async function runQuerySearch({
+  context,
+  input,
+  submitted,
+  deadlineAt,
+}: QuerySearchRequest): Promise<ToolResult> {
   const admission = createGrepReadAdmission(context);
-  const reports = submitted.map(
-    (scope): QueryScopeReport => ({
-      scope,
-      outcome: 'unavailable',
-      reason: 'unsupported_mode',
-    }),
-  );
+
+  const reports = submitted.map((scope): QueryScopeReport => ({
+    scope,
+    outcome: 'unavailable',
+    reason: 'unsupported_mode',
+  }));
 
   try {
     const results = await Promise.all(
       submitted.map((scope, index) =>
-        runQueryScope(context, input, scope, index, deadlineAt, admission, reports),
+        runQueryScope({
+          context,
+          input,
+          scope,
+          index,
+          deadlineAt,
+          admission,
+          reports,
+        }),
       ),
     );
-    const passages = mergeQueryPassages(results, admission);
-    const state = createPageState({
-      maxBytes: artifactMaxBytes(context),
-      mayCarryKnowledge: false,
-    });
 
-    addGrepPassages(state.artifact, passages);
-    if (passages.length > 0) state.progressed = true;
-
-    const result = await finishGrepCall(
-      state,
+    return await finishQuerySearch({
       context,
-      input.limit ?? GREP_LIMITS.filesPerPage,
-      { patterns: [], objective: input.query, toolName: 'search' },
-    );
-    const grouped = groupGrepResults(result);
-
-    if (grouped.status !== 'success') return grouped;
-
-    const { complete: _complete, ...queryResult } = grouped;
-
-    return {
-      ...queryResult,
-      scopes: reports,
-      ...(grouped.results.some((item) => item.kind === 'chat') && {
-        untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
-      }),
-      ...(passages.length === 0 && { emptyQuery: true }),
-    };
+      input,
+      passages: mergeQueryPassages(results, admission),
+      reports,
+    });
   } finally {
     admission.recordRefusals();
   }
 }
 
-async function runQueryScope(
-  context: ToolContext,
-  input: GrepArguments,
-  scope: string,
-  index: number,
-  deadlineAt: number,
-  admission: ReturnType<typeof createGrepReadAdmission>,
-  reports: Array<QueryScopeReport>,
-): Promise<SearchProducerResult | undefined> {
+type QuerySearchFinishRequest = {
+  readonly context: ToolContext;
+  readonly input: GrepArguments;
+  readonly passages: ReadonlyArray<GrepPassage>;
+  readonly reports: ReadonlyArray<QueryScopeReport>;
+};
+
+async function finishQuerySearch({
+  context,
+  input,
+  passages,
+  reports,
+}: QuerySearchFinishRequest): Promise<ToolResult> {
+  const state = createPageState({
+    maxBytes: artifactMaxBytes(context),
+    mayCarryKnowledge: false,
+  });
+
+  addGrepPassages(state.artifact, passages);
+
+  if (passages.length > 0) state.progressed = true;
+
+  const result = await finishGrepCall(
+    state,
+    context,
+    input.limit ?? GREP_LIMITS.filesPerPage,
+    { patterns: [], objective: input.query, toolName: 'search' },
+  );
+
+  const grouped = groupGrepResults(result);
+
+  if (grouped.status !== 'success') return grouped;
+
+  const { complete: _complete, ...queryResult } = grouped;
+
+  return {
+    ...queryResult,
+    scopes: reports,
+    ...(grouped.results.some((item) => item.kind === 'chat') && {
+      untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+    }),
+    ...(passages.length === 0 && { emptyQuery: true }),
+  };
+}
+
+type QueryScopeRequest = {
+  readonly context: ToolContext;
+  readonly input: GrepArguments;
+  readonly scope: string;
+  readonly index: number;
+  readonly deadlineAt: number;
+  readonly admission: GrepReadAdmission;
+  readonly reports: Array<QueryScopeReport>;
+};
+
+async function runQueryScope({
+  context,
+  input,
+  scope,
+  index,
+  deadlineAt,
+  admission,
+  reports,
+}: QueryScopeRequest): Promise<SearchProducerResult | undefined> {
   const adapter = producerAdapter(scope);
 
   if (adapter === undefined) {
-    reports[index] = { scope, outcome: 'unavailable', reason: 'unsupported_mode' };
+    reports[index] = {
+      scope,
+      outcome: 'unavailable',
+      reason: 'unsupported_mode',
+    };
 
     return undefined;
   }
 
-  const remaining = budgetAfter(
-    grepBudget(context),
-    { files: 0, entries: 0, bytes: 0 },
+  const call = createQueryAdapterCall({
+    context,
+    input,
+    scope,
+    index,
     deadlineAt,
-  );
-  const call: SearchAdapterCall = {
+    admission,
+  });
+
+  try {
+    return await settleProducer({ adapter, call, deadlineAt, reports, index });
+  } catch (error) {
+    reports[index] = {
+      scope,
+      outcome: 'unavailable',
+      reason:
+        error instanceof Error
+          ? error.name || 'producer_error'
+          : 'producer_error',
+    };
+
+    return undefined;
+  }
+}
+
+type QueryAdapterCallRequest = {
+  readonly context: ToolContext;
+  readonly input: GrepArguments;
+  readonly scope: string;
+  readonly index: number;
+  readonly deadlineAt: number;
+  readonly admission: GrepReadAdmission;
+};
+
+function createQueryAdapterCall({
+  context,
+  input,
+  scope,
+  index,
+  deadlineAt,
+  admission,
+}: QueryAdapterCallRequest): SearchAdapterCall {
+  return {
     context,
     scope,
     index,
@@ -119,27 +207,20 @@ async function runQueryScope(
       ignoreCase: false,
       query: input.query,
     },
-    budget: remaining,
+    budget: budgetAfter(
+      grepBudget(context),
+      { files: 0, entries: 0, bytes: 0 },
+      deadlineAt,
+    ),
     deadlineAt,
     admission,
   };
-
-  try {
-    return await settleProducer(adapter, call, deadlineAt, reports, index);
-  } catch (error) {
-    reports[index] = {
-      scope,
-      outcome: 'unavailable',
-      reason: error instanceof Error ? error.name || 'producer_error' : 'producer_error',
-    };
-
-    return undefined;
-  }
 }
 
 function producerAdapter(scope: string): SearchProducerAdapter | undefined {
   const schemeEnd = scope.indexOf('://');
   const scheme = schemeEnd < 0 ? '' : scope.slice(0, schemeEnd).toLowerCase();
+
   const adapter = SEARCH_ADAPTER_POINT.read().find(
     (candidate) => candidate.scheme === scheme,
   );
@@ -147,22 +228,35 @@ function producerAdapter(scope: string): SearchProducerAdapter | undefined {
   return adapter?.source === 'producer' ? adapter : undefined;
 }
 
-async function settleProducer(
-  adapter: SearchProducerAdapter,
-  call: SearchAdapterCall,
-  deadlineAt: number,
-  reports: Array<QueryScopeReport>,
-  index: number,
-): Promise<SearchProducerResult | undefined> {
+type SettleProducerRequest = {
+  readonly adapter: SearchProducerAdapter;
+  readonly call: SearchAdapterCall;
+  readonly deadlineAt: number;
+  readonly reports: Array<QueryScopeReport>;
+  readonly index: number;
+};
+
+async function settleProducer({
+  adapter,
+  call,
+  deadlineAt,
+  reports,
+  index,
+}: SettleProducerRequest): Promise<SearchProducerResult | undefined> {
   const timeoutMs = Math.max(0, deadlineAt - Date.now());
   const deadline = Promise.withResolvers<never>();
-  const timer = setTimeout(() => deadline.reject(new Error('deadline')), timeoutMs);
+
+  const timer = setTimeout(
+    () => deadline.reject(new Error('deadline')),
+    timeoutMs,
+  );
 
   try {
     const result = await Promise.race([
       adapter.produce('query', call),
       deadline.promise,
     ]);
+
     reports[index] = {
       scope: call.scope,
       outcome: result.outcome,
@@ -171,11 +265,13 @@ async function settleProducer(
 
     return result;
   } catch (error) {
-    const reason = error instanceof Error && error.message === 'deadline'
-      ? 'deadline'
-      : error instanceof Error
-        ? error.name || 'producer_error'
-        : 'producer_error';
+    const reason =
+      error instanceof Error && error.message === 'deadline'
+        ? 'deadline'
+        : error instanceof Error
+          ? error.name || 'producer_error'
+          : 'producer_error';
+
     reports[index] = { scope: call.scope, outcome: 'unavailable', reason };
 
     return undefined;
@@ -186,7 +282,7 @@ async function settleProducer(
 
 function mergeQueryPassages(
   results: ReadonlyArray<SearchProducerResult | undefined>,
-  admission: ReturnType<typeof createGrepReadAdmission>,
+  admission: GrepReadAdmission,
 ): Array<GrepPassage> {
   const ranked = new Map<string, RankedPassage>();
   const admitted = new Set<string>();
@@ -199,8 +295,14 @@ function mergeQueryPassages(
 
       if (!isAdmitted(key, admitted, admission)) continue;
 
-      const score = 1 / (60 + rank + 1);
-      addRankedPassage(ranked, key, passage, score, scope, rank);
+      addRankedPassage({
+        ranked,
+        key,
+        passage,
+        score: 1 / (60 + rank + 1),
+        scope,
+        rank,
+      });
     }
   }
 
@@ -217,7 +319,7 @@ function mergeQueryPassages(
 function isAdmitted(
   key: string,
   admitted: Set<string>,
-  admission: ReturnType<typeof createGrepReadAdmission>,
+  admission: GrepReadAdmission,
 ): boolean {
   if (admitted.has(key)) return true;
 
@@ -226,18 +328,28 @@ function isAdmitted(
   return admission.admit(key);
 }
 
-function addRankedPassage(
-  ranked: Map<string, RankedPassage>,
-  key: string,
-  passage: GrepPassage,
-  score: number,
-  scope: number,
-  rank: number,
-): void {
+type AddRankedPassageRequest = {
+  readonly ranked: Map<string, RankedPassage>;
+  readonly key: string;
+  readonly passage: GrepPassage;
+  readonly score: number;
+  readonly scope: number;
+  readonly rank: number;
+};
+
+function addRankedPassage({
+  ranked,
+  key,
+  passage,
+  score,
+  scope,
+  rank,
+}: AddRankedPassageRequest): void {
   const found = ranked.get(key);
 
   if (found !== undefined) {
     found.score += score;
+
     return;
   }
 

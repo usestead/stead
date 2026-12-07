@@ -41,6 +41,19 @@ describe('parseChatDateWindow', () => {
     expect(parseChatDateWindow('21-40', 'UTC')).toBeNull();
   });
 
+  it('finds the first instant of a date when local midnight is skipped', () => {
+    expect(parseChatDateWindow('D2024-03-31', 'Asia/Beirut')?.after).toEqual(
+      new Date('2024-03-30T22:00:00.000Z'),
+    );
+  });
+
+  it('accepts the lower-case date unit', () => {
+    expect(parseChatDateWindow('d2026-09', 'UTC')).toEqual({
+      after: new Date('2026-09-01T00:00:00.000Z'),
+      before: new Date('2026-10-01T00:00:00.000Z'),
+    });
+  });
+
   it.each([
     'D2026-13',
     'D2026-02-30',

@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 import { type Db } from '../db/tenant-db.service';
-import { timelineByOwner } from './chats-timeline-repository';
+import { timelineByOwner } from './timeline/chats-timeline-repository';
 
 const dialect = new PgDialect();
 

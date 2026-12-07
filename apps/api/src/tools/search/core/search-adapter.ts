@@ -1,7 +1,4 @@
-import type {
-  GrepBudget,
-  GrepPassage,
-} from '@workspace/native-file-tools';
+import type { GrepBudget, GrepPassage } from '@workspace/native-file-tools';
 import type { ToolContext } from '../../types';
 import { defineExtensionPoint } from '../../../features/extension-point';
 import type { LocatorContext } from '../../../machines/workspace-path';
@@ -86,6 +83,7 @@ export type SearchAdapter =
         call: SearchAdapterCall,
       ): Promise<SearchProducerResult>;
     });
+
 export type SearchProducerAdapter = Extract<
   SearchAdapter,
   { readonly source: 'producer' }

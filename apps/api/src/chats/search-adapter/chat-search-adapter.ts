@@ -1,3 +1,4 @@
+import { parseChatLocator } from '../chat-locator';
 import { sql } from 'drizzle-orm';
 
 import type {
@@ -5,27 +6,31 @@ import type {
   SearchAdapterCall,
   SearchProducerResult,
   ToolContext,
-} from '../sdk';
-import { parseChatDateWindow } from './date-window';
+} from '../../sdk';
+import { parseChatDateWindow } from '../date-window';
 import {
   literalChats,
   queryChats,
   type ChatSearchScope,
 } from './chat-search-adapter-producers';
 
-const CHAT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const CHAT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function scopeParts(scope: string): ChatSearchScope | undefined {
   if (!scope.startsWith('chat://')) return undefined;
 
   const rest = scope.slice('chat://'.length);
+
   if (rest.includes('/')) return undefined;
 
   const separator = rest.indexOf(':');
   const id = separator < 0 ? rest : rest.slice(0, separator);
   const selector = separator < 0 ? undefined : rest.slice(separator + 1);
+
   if (id !== '' && !CHAT_ID.test(id)) return undefined;
-  if (selector !== undefined && !selector.startsWith('D')) return undefined;
+
+  if (selector !== undefined && !/^D/iu.test(selector)) return undefined;
 
   return {
     ...(id !== '' && { chatId: id }),
@@ -58,8 +63,15 @@ export const CHAT_SEARCH_ADAPTER = {
     );
   },
   project(scope) {
-    const parsed = scopeParts(scope);
-    const locator = parsed?.chatId ? `chat://${parsed.chatId}` : 'chat://';
+    let locator = 'chat://';
+
+    try {
+      locator = parseChatLocator(scope).locator;
+    } catch {
+      const parsed = scopeParts(scope);
+
+      if (parsed?.chatId) locator = `chat://${parsed.chatId}`;
+    }
 
     return { submitted: scope, prefix: locator };
   },
@@ -68,6 +80,7 @@ export const CHAT_SEARCH_ADAPTER = {
     call: SearchAdapterCall,
   ): Promise<SearchProducerResult> {
     const parsed = scopeParts(call.scope);
+
     if (parsed === undefined)
       return { outcome: 'unavailable', reason: 'not_found', passages: [] };
 
@@ -87,7 +100,10 @@ export const CHAT_SEARCH_ADAPTER = {
   },
 } satisfies SearchAdapter;
 
-async function chatIsOwned(chatId: string, context: ToolContext): Promise<boolean> {
+async function chatIsOwned(
+  chatId: string,
+  context: ToolContext,
+): Promise<boolean> {
   return context.ownerDb.run(async (tx) => {
     const rows = await tx.execute<{ readonly id: string }>(sql`
       SELECT c.id

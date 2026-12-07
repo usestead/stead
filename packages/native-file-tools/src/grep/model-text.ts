@@ -50,7 +50,6 @@ interface PassageView {
     readonly kind: "chat" | "artifact";
     readonly title?: string;
   };
-
 }
 
 /** The line a capped twentieth passage ends with: the file holds more, and a
@@ -659,7 +658,6 @@ function appendSearchPassages(
     lines.push(...passageLines(passage, true));
   }
 }
-
 
 function appendSearchBeforeScopes(
   lines: Array<string>,

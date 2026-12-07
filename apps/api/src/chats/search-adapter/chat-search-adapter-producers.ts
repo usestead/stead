@@ -1,0 +1,445 @@
+import {
+  compileGrepPatterns,
+  type CompiledGrepPatterns,
+  type GrepPassage,
+} from '@workspace/native-file-tools';
+import { sql, type SQL } from 'drizzle-orm';
+import { candidatePassages } from './chat-search-adapter-literal-passages';
+
+export { queryChats } from './chat-search-adapter-query';
+
+import type { Db } from '../../db/tenant-db.service';
+import type { SearchAdapterCall, SearchProducerResult } from '../../sdk';
+import {
+  hydrateCanonicalSearchCandidate,
+  type CanonicalSearchMessage,
+} from '../../search/chat';
+import {
+  eligibleMessagePredicate,
+  timestamptzParam,
+} from '../message-eligibility';
+import { normalizeForSearch } from '../../retrieval/text';
+import type { TimeRange } from '../messages/chats-search-scope';
+
+export const MAX_CHATS = 50;
+
+export type ChatSearchScope = {
+  readonly chatId?: string;
+  readonly selector?: string;
+  readonly timeRange?: TimeRange;
+};
+
+type CandidateRow = {
+  chat_id: string;
+  title: string | null;
+  best_document_id: string | null;
+};
+
+type LiteralCandidate = {
+  readonly chat_id: string;
+  readonly title: string | null;
+  readonly best_document_id: string | null;
+};
+
+type LiteralQueryPredicates = {
+  readonly content: SQL;
+  readonly title: SQL;
+};
+
+type LiteralCandidateFilters = {
+  readonly after: SQL;
+  readonly before: SQL;
+  readonly chat: SQL;
+};
+
+type ChatCorpusItem = {
+  readonly locator: string;
+  readonly kind: 'chat';
+  readonly title?: string;
+};
+
+type PassageBatch = {
+  passages: Array<GrepPassage>;
+  bytesRead: number;
+  reason?: 'budget' | 'deadline';
+};
+
+export async function literalChats(
+  scope: ChatSearchScope,
+  call: SearchAdapterCall,
+): Promise<SearchProducerResult> {
+  const compiled = compileGrepPatterns({
+    patterns: call.args.patterns,
+    literal: true,
+    ignoreCase: call.args.ignoreCase,
+  });
+
+  if (!compiled.ok)
+    return { outcome: 'unavailable', reason: 'invalid_pattern', passages: [] };
+
+  const result = await collectLiteralResults(scope, call, compiled.compiled);
+
+  return {
+    outcome: 'indexed',
+    ...(result.reason !== undefined && { reason: result.reason }),
+    passages: result.passages,
+    bytesRead: result.bytesRead,
+  };
+}
+
+type LiteralPassageResult = {
+  passages: Array<GrepPassage>;
+  bytesRead: number;
+  reason?: 'budget' | 'deadline';
+};
+
+async function collectLiteralResults(
+  scope: ChatSearchScope,
+  call: SearchAdapterCall,
+  patterns: CompiledGrepPatterns,
+): Promise<LiteralPassageResult> {
+  const state: LiteralPassageResult & {
+    seenPassages: Set<string>;
+    verified: Set<string>;
+  } = {
+    passages: [],
+    bytesRead: 0,
+    seenPassages: new Set(),
+    verified: new Set(),
+  };
+
+  for (let offset = 0; ; offset += MAX_CHATS) {
+    if (Date.now() >= call.deadlineAt) {
+      state.reason = 'deadline';
+      break;
+    }
+
+    if (call.budget.bytes !== null && state.bytesRead >= call.budget.bytes) {
+      state.reason = 'budget';
+      break;
+    }
+
+    const page = await hydrateLiteralPage({
+      scope,
+      call,
+      patterns,
+      offset,
+      maxBytes:
+        call.budget.bytes === null
+          ? Number.POSITIVE_INFINITY
+          : call.budget.bytes - state.bytesRead,
+    });
+
+    if (page === null) break;
+
+    collectPagePassages(state, page);
+
+    if (state.verified.size >= MAX_CHATS || state.reason !== undefined) break;
+  }
+
+  return state;
+}
+
+function collectPagePassages(
+  state: LiteralPassageResult & {
+    seenPassages: Set<string>;
+    verified: Set<string>;
+  },
+  page: LiteralPassageResult,
+): void {
+  state.bytesRead += page.bytesRead;
+  state.reason = page.reason;
+
+  for (const passage of page.passages) {
+    state.verified.add(passage.item?.locator ?? passage.locator);
+
+    if (state.seenPassages.has(passage.locator)) continue;
+    state.seenPassages.add(passage.locator);
+    state.passages.push(passage);
+  }
+}
+
+type LiteralPageRequest = {
+  readonly scope: ChatSearchScope;
+  readonly call: SearchAdapterCall;
+  readonly patterns: CompiledGrepPatterns;
+  readonly offset: number;
+  readonly maxBytes: number;
+};
+
+async function hydrateLiteralPage({
+  scope,
+  call,
+  patterns,
+  offset,
+  maxBytes,
+}: LiteralPageRequest): Promise<LiteralPassageResult | null> {
+  const candidates = await findLiteralCandidates(scope, call, offset);
+
+  if (candidates.length === 0) return null;
+
+  return hydrateLiteralCandidates({
+    scope,
+    call,
+    candidates,
+    patterns,
+    maxBytes,
+  });
+}
+
+async function findLiteralCandidates(
+  scope: ChatSearchScope,
+  call: SearchAdapterCall,
+  offset: number,
+): Promise<Array<LiteralCandidate>> {
+  const predicates = literalQueryPredicates(call.args.patterns);
+  const filters = literalCandidateFilters(scope);
+
+  return call.context.ownerDb.run(async (tx) => {
+    await tx.execute(sql`SET LOCAL statement_timeout = 3000`);
+
+    const rows = await tx.execute<CandidateRow>(sql`
+      SELECT candidate.chat_id, candidate.title, candidate.best_document_id
+      FROM (
+        SELECT DISTINCT ON (c.id)
+          c.id AS chat_id,
+          c.title,
+          d.id AS best_document_id,
+          c.updated_at AS activity
+        FROM chats AS c
+        LEFT JOIN search_chat_documents AS d
+          ON d.chat_id = c.id AND d.owner_user_id = c.owner_user_id
+        WHERE c.owner_user_id = ${call.context.userId}
+          AND current_setting('app.current_user_id', true) = ${call.context.userId}
+          ${filters.chat}
+          AND (${predicates.content} OR ${predicates.title})
+          AND EXISTS (
+            SELECT 1 FROM messages AS m
+            WHERE m.chat_id = c.id
+              AND ${eligibleMessagePredicate('m')}
+              ${filters.after} ${filters.before}
+          )
+        ORDER BY c.id, d.id
+      ) AS candidate
+      ORDER BY candidate.activity DESC, candidate.chat_id
+      LIMIT ${MAX_CHATS} OFFSET ${offset}
+    `);
+
+    return [...rows];
+  });
+}
+
+function literalCandidateFilters(
+  scope: ChatSearchScope,
+): LiteralCandidateFilters {
+  const range = scope.timeRange;
+
+  return {
+    after: range?.after
+      ? sql`AND m.created_at >= ${timestamptzParam(range.after)}`
+      : sql``,
+    before: range?.before
+      ? sql`AND m.created_at < ${timestamptzParam(range.before)}`
+      : sql``,
+    chat: scope.chatId ? sql`AND c.id = ${scope.chatId}` : sql``,
+  };
+}
+
+function literalQueryPredicates(
+  patterns: ReadonlyArray<string>,
+): LiteralQueryPredicates {
+  const likePatterns = patterns.flatMap((pattern) => {
+    const normalized = normalizeForSearch(pattern);
+
+    return normalized.length === 0
+      ? []
+      : [`%${normalized.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`];
+  });
+
+  const content = likePredicates(
+    likePatterns,
+    (pattern) => sql`d.normalized_content ILIKE ${pattern} ESCAPE E'\\\\'`,
+  );
+
+  const title = likePredicates(
+    likePatterns,
+    (pattern) => sql`c.title ILIKE ${pattern} ESCAPE E'\\\\'`,
+  );
+
+  return { content, title };
+}
+
+function likePredicates(
+  patterns: ReadonlyArray<string>,
+  predicate: (pattern: string) => SQL,
+): SQL {
+  const clauses = patterns.map(predicate);
+
+  return clauses.length > 0
+    ? sql`(${sql.join(clauses, sql` OR `)})`
+    : sql`false`;
+}
+
+type LiteralHydrationRequest = {
+  readonly scope: ChatSearchScope;
+  readonly call: SearchAdapterCall;
+  readonly candidates: ReadonlyArray<LiteralCandidate>;
+  readonly patterns: CompiledGrepPatterns;
+  readonly maxBytes: number;
+};
+
+async function hydrateLiteralCandidates({
+  scope,
+  call,
+  candidates,
+  patterns,
+  maxBytes,
+}: LiteralHydrationRequest): Promise<LiteralPassageResult> {
+  return call.context.ownerDb.run(async (tx) => {
+    const passages: Array<GrepPassage> = [];
+    let bytesRead = 0;
+    let reason: 'budget' | 'deadline' | undefined;
+
+    for (const candidate of candidates) {
+      if (Date.now() >= call.deadlineAt) {
+        reason = 'deadline';
+        break;
+      }
+
+      const hydrated = await hydrateLiteralCandidate({
+        tx,
+        scope,
+        call,
+        candidate,
+        patterns,
+        maxBytes: maxBytes - bytesRead,
+      });
+
+      if (!hydrated) continue;
+
+      bytesRead += hydrated.bytesRead;
+      passages.push(...hydrated.passages);
+
+      if (hydrated.reason !== undefined) {
+        reason = hydrated.reason;
+        break;
+      }
+    }
+
+    return { passages, bytesRead, ...(reason !== undefined && { reason }) };
+  });
+}
+
+async function hydrateLiteralCandidate({
+  tx,
+  scope,
+  call,
+  candidate,
+  patterns,
+  maxBytes,
+}: {
+  tx: Db;
+  scope: ChatSearchScope;
+  call: SearchAdapterCall;
+  candidate: LiteralCandidate;
+  patterns: CompiledGrepPatterns;
+  maxBytes: number;
+}): Promise<PassageBatch | null> {
+  const chatLocator = `chat://${candidate.chat_id}`;
+
+  if (!call.admission.admit(chatLocator)) return null;
+
+  const item = chatCorpusItem(chatLocator, candidate);
+
+  const allMessages = await hydrateCandidateMessages(tx, call, candidate);
+
+  const result = candidatePassages({
+    messages: allMessages,
+    range: scope.timeRange,
+    patterns,
+    item,
+    maxBytes,
+    deadlineAt: call.deadlineAt,
+  });
+
+  addTitlePassage({
+    passages: result.passages,
+    candidate,
+    chatLocator,
+    item,
+    patterns,
+  });
+
+  return result;
+}
+
+async function hydrateCandidateMessages(
+  tx: Db,
+  call: SearchAdapterCall,
+  candidate: LiteralCandidate,
+): Promise<Array<CanonicalSearchMessage>> {
+  const documentIds = await tx.execute<{ id: string }>(sql`
+    SELECT d.id
+    FROM search_chat_documents AS d
+    WHERE d.chat_id = ${candidate.chat_id}
+      AND d.owner_user_id = ${call.context.userId}
+      AND current_setting('app.current_user_id', true) = ${call.context.userId}
+    ORDER BY d.first_message_at ASC, d.id ASC
+  `);
+
+  const messages = new Map<number, CanonicalSearchMessage>();
+
+  for (const row of documentIds) {
+    if (Date.now() >= call.deadlineAt) break;
+
+    const document = await hydrateCanonicalSearchCandidate(
+      tx,
+      call.context.userId,
+      { chatId: candidate.chat_id, bestDocumentId: row.id },
+    );
+
+    for (const message of document?.messages ?? []) {
+      if (!messages.has(message.messageSeq))
+        messages.set(message.messageSeq, message);
+    }
+  }
+
+  return [...messages.values()].sort(
+    (left, right) => left.messageSeq - right.messageSeq,
+  );
+}
+
+function addTitlePassage({
+  passages,
+  candidate,
+  chatLocator,
+  item,
+  patterns,
+}: {
+  passages: Array<GrepPassage>;
+  candidate: LiteralCandidate;
+  chatLocator: string;
+  item: ChatCorpusItem;
+  patterns: CompiledGrepPatterns;
+}): void {
+  if (passages.length === 0 && titleMatches(candidate.title, patterns))
+    passages.push({ locator: chatLocator, content: '', matches: [], item });
+}
+
+function chatCorpusItem(
+  locator: string,
+  candidate: LiteralCandidate,
+): ChatCorpusItem {
+  return {
+    locator,
+    kind: 'chat',
+    ...(candidate.title !== null && { title: candidate.title }),
+  };
+}
+
+function titleMatches(
+  title: string | null,
+  patterns: CompiledGrepPatterns,
+): boolean {
+  return title !== null && Boolean(patterns.matches(title));
+}

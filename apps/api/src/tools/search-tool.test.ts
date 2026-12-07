@@ -8,7 +8,11 @@ import {
   type SearchProducerAdapter,
   type SearchProducerResult,
 } from './search/core/search-adapter';
-import { type ToolErrorResult, type ToolContext, type ToolResult } from './types';
+import {
+  type ToolErrorResult,
+  type ToolContext,
+  type ToolResult,
+} from './types';
 import { compileToolPermissionMap } from './permissions/compile-permissions';
 import { executeSearch, type GrepArguments } from './search';
 import { searchInputSchema, searchTool } from './search-tool';
@@ -179,7 +183,9 @@ describe('query search producers', () => {
     ownerDb: bindOwnerRunner(
       {
         runAs: () =>
-          Promise.reject(new Error('fake query producers do not use the database')),
+          Promise.reject(
+            new Error('fake query producers do not use the database'),
+          ),
       },
       'owner',
     ),
@@ -235,7 +241,11 @@ describe('query search producers', () => {
   ): Promise<ToolResult> {
     return executeSearch(
       { ...context, ...(timeoutMs !== undefined && { timeoutMs }) },
-      { patterns: [], query: 'ranking query', scopes: [...scopes] } satisfies GrepArguments,
+      {
+        patterns: [],
+        query: 'ranking query',
+        scopes: [...scopes],
+      } satisfies GrepArguments,
     );
   }
 
@@ -276,19 +286,17 @@ describe('query search producers', () => {
     try {
       const resultPromise = withAdapters(
         [
-          adapter(
-            'query-slow',
-            () => {
-              const { promise, resolve } =
-                Promise.withResolvers<SearchProducerResult>();
-              setTimeout(
-                () => resolve({ outcome: 'full', passages: [passage('late')] }),
-                20,
-              );
+          adapter('query-slow', () => {
+            const { promise, resolve } =
+              Promise.withResolvers<SearchProducerResult>();
 
-              return promise;
-            },
-          ),
+            setTimeout(
+              () => resolve({ outcome: 'full', passages: [passage('late')] }),
+              20,
+            );
+
+            return promise;
+          }),
           adapter('query-fast', () =>
             Promise.resolve({
               outcome: 'full',
@@ -305,7 +313,11 @@ describe('query search producers', () => {
       expect(result).toMatchObject({
         results: [{ locator: 'chat://ready' }],
         scopes: [
-          { scope: 'query-slow://', outcome: 'unavailable', reason: 'deadline' },
+          {
+            scope: 'query-slow://',
+            outcome: 'unavailable',
+            reason: 'deadline',
+          },
           { scope: 'query-fast://', outcome: 'full' },
         ],
       });
@@ -328,7 +340,9 @@ describe('query search producers', () => {
     );
 
     expect(result).toHaveProperty('emptyQuery', true);
-    expect(searchTool.renderText?.({ status: 'success', emptyQuery: true })).toContain(
+    expect(
+      searchTool.renderText?.({ status: 'success', emptyQuery: true }),
+    ).toContain(
       'No ranked match. A query search does not prove absence; use a pattern search to check exact text.',
     );
   });

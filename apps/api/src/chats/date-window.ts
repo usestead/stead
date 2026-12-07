@@ -12,7 +12,7 @@ const DATE_FORMS =
 const DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/u;
 
 const DATE_MEMBER =
-  /^D((?:\d{4}(?:-\d{2}(?:-\d{2})?)?(?:\.\.(?:\d{4}(?:-\d{2}(?:-\d{2})?)?)?)?)|(?:\.\.\d{4}(?:-\d{2}(?:-\d{2})?)?))$/u;
+  /^D((?:\d{4}(?:-\d{2}(?:-\d{2})?)?(?:\.\.(?:\d{4}(?:-\d{2}(?:-\d{2})?)?)?)?)|(?:\.\.\d{4}(?:-\d{2}(?:-\d{2})?)?))$/iu;
 
 const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 
@@ -23,7 +23,7 @@ export function parseChatDateWindow(
 ): ChatDateWindow | null {
   const member = selector.split(',')[0];
 
-  if (!member.startsWith('D')) return null;
+  if (member[0]?.toUpperCase() !== 'D') return null;
 
   const match = DATE_MEMBER.exec(member);
 
@@ -128,21 +128,22 @@ function localMidnight(
 ): Date {
   const wall = new Date(0);
   wall.setUTCFullYear(year, month - 1, day);
-  const wallTime = wall.getTime();
-  let instant = wallTime;
+  const targetDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const dayMs = 24 * 60 * 60 * 1000;
+  let low = wall.getTime() - 2 * dayMs;
+  let high = wall.getTime() + 2 * dayMs;
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const offset = zoneOffset(instant, timeZone);
-    const adjusted = wallTime - offset;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
 
-    if (adjusted === instant) break;
-    instant = adjusted;
+    if (localDateKey(middle, timeZone) >= targetDate) high = middle;
+    else low = middle;
   }
 
-  return new Date(instant);
+  return new Date(high);
 }
 
-function zoneOffset(instant: number, timeZone: string): number {
+function localDateKey(instant: number, timeZone: string): string {
   let formatter = DATE_FORMATTERS.get(timeZone);
 
   if (!formatter) {
@@ -160,25 +161,9 @@ function zoneOffset(instant: number, timeZone: string): number {
   }
 
   const parts = formatter.formatToParts(new Date(instant));
+  const values = new Map(parts.map(({ type, value }) => [type, value]));
 
-  const values = Object.fromEntries(
-    parts.map(({ type, value }) => [type, value]),
-  );
-
-  const wall = new Date(0);
-  wall.setUTCFullYear(
-    Number(values.year),
-    Number(values.month) - 1,
-    Number(values.day),
-  );
-  wall.setUTCHours(
-    Number(values.hour),
-    Number(values.minute),
-    Number(values.second),
-  );
-  const wallTime = wall.getTime();
-
-  return wallTime - Math.floor(instant / 1000) * 1000;
+  return `${values.get('year')}-${values.get('month')}-${values.get('day')}`;
 }
 
 function invalidWindow(): NativeFileError {

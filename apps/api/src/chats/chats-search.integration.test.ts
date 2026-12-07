@@ -30,8 +30,11 @@ import {
 } from '../db/tenant-db.service';
 import { SearchIndexService } from '../search/search-index.service';
 import { type ToolContext } from '../tools/types';
-import type { SearchAdapterCall, SearchProducerResult } from '../tools/search/core/search-adapter';
-import { CHAT_SEARCH_ADAPTER } from './chat-search-adapter';
+import type {
+  SearchAdapterCall,
+  SearchProducerResult,
+} from '../tools/search/core/search-adapter';
+import { CHAT_SEARCH_ADAPTER } from './search-adapter/chat-search-adapter';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import { createCompactionCheckpointPart } from './context-item-producers';
 
@@ -54,6 +57,10 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
   let literalOldChat: string;
   let dateRangeChat: string;
   let foreignLiteralChat: string;
+  let canonicalMultilineChat: string;
+  let rangeWithOldFirstChat: string;
+  let casePageMatchChat: string;
+  let multiChunkChat: string;
   const owned: Array<{ id: string; owner: string }> = [];
 
   const search = (userId: string, q: string, limit = 20) =>
@@ -120,12 +127,12 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
         entries: null,
         bytes: null,
         maxFileBytes: null,
-        deadlineMs: 10000,
+        deadlineMs: 10_000,
         limit: 20,
-        pageUnits: 20000,
+        pageUnits: 20_000,
         fixedReserve: 0,
       },
-      deadlineAt: Date.now() + 10000,
+      deadlineAt: Date.now() + 10_000,
       admission: {
         admit,
         allows: () => true,
@@ -196,6 +203,17 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
       { role: 'user', text: 'untitled zorptangle question' },
     ]);
 
+    canonicalMultilineChat = await seedChat(a, 'Canonical multiline query', [
+      { role: 'user', text: 'ordinary opening line\nrare secondlinephrase' },
+    ]);
+
+    multiChunkChat = await seedChat(a, 'Multi-chunk literal hits', [
+      { role: 'user', text: `chunkorderneedle first ${'a'.repeat(3500)}` },
+      {
+        role: 'assistant',
+        text: `chunkorderneedle second ${'b'.repeat(3500)}`,
+      },
+    ]);
     literalOldChat = await seedChat(a, 'Old Endesa tariff', [
       { role: 'user', text: 'Endesa tariff 2.0TD' },
     ]);
@@ -214,6 +232,45 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
       ),
     );
 
+    rangeWithOldFirstChat = await seedChat(a, 'Range-filtered messages', [
+      { role: 'user', text: 'septemberneedle absent from this old message' },
+      { role: 'assistant', text: 'septemberonly in the second message' },
+    ]);
+    await tenantDb.runAs(a, (tx) =>
+      tx.execute(sql`
+        UPDATE messages
+        SET created_at = CASE
+          WHEN seq = 1 THEN '2026-01-15T12:00:00Z'::timestamptz
+          ELSE '2026-09-15T12:00:00Z'::timestamptz
+        END
+        WHERE chat_id = ${rangeWithOldFirstChat}
+      `),
+    );
+
+    for (let index = 0; index < 50; index++) {
+      const falsePositiveChat = await seedChat(a, `Paging candidate ${index}`, [
+        { role: 'user', text: 'CasePageHit is only a casing candidate' },
+      ]);
+
+      await tenantDb.runAs(a, (tx) =>
+        tx.execute(sql`
+          UPDATE chats
+          SET updated_at = ${new Date(Date.UTC(2027, 0, index + 1))}
+          WHERE id = ${falsePositiveChat}
+        `),
+      );
+    }
+
+    casePageMatchChat = await seedChat(a, 'Actual lower-case match', [
+      { role: 'user', text: 'casepagehit is a verified match' },
+    ]);
+    await tenantDb.runAs(a, (tx) =>
+      tx.execute(sql`
+        UPDATE chats
+        SET updated_at = '2025-01-01T00:00:00Z'::timestamptz
+        WHERE id = ${casePageMatchChat}
+      `),
+    );
     // A: Cyrillic title + content (case-insensitive non-ASCII).
     await seedChat(a, 'Проект Альфа', [
       { role: 'user', text: 'привет мир как дела' },
@@ -222,6 +279,7 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
     foreignLiteralChat = await seedChat(b, 'TypeScript secrets', [
       { role: 'user', text: 'zorptangle generics' },
     ]);
+
     // B: a PUBLIC chat with distinctive content — must never surface for A.
     const pub = await seedChat(b, 'Public thing', [
       { role: 'user', text: 'zzpublicsecretterm unique marker' },
@@ -343,28 +401,54 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
     );
   });
 
+  it('pages past case-insensitive index false positives to find verified Chats', async () => {
+    const result = await literalSearch(a, 'chat://', ['casepagehit']);
+
+    expect(result.passages.map((passage) => passage.item?.locator)).toContain(
+      `chat://${casePageMatchChat}`,
+    );
+    expect(
+      result.passages.some((passage) =>
+        passage.content.includes('CasePageHit'),
+      ),
+    ).toBe(false);
+  });
+
+  it('hydrates every matching projection chunk in message order', async () => {
+    const result = await literalSearch(a, 'chat://', ['chunkorderneedle']);
+
+    expect(
+      result.passages
+        .filter(
+          (passage) => passage.item?.locator === `chat://${multiChunkChat}`,
+        )
+        .map((passage) => passage.locator),
+    ).toEqual([
+      `chat://${multiChunkChat}/1:L1-1`,
+      `chat://${multiChunkChat}/2:L1-1`,
+    ]);
+  });
+
   it('preselects by title and leaves title-only Chat items without excerpts', async () => {
     const result = await literalSearch(a, 'chat://', ['Groceries']);
+    const locator = `chat://${titleOnlyChat}`;
+    const passage = result.passages.find((item) => item.locator === locator);
 
-    expect(result.passages).toContainEqual(
-      expect.objectContaining({
-        locator: `chat://${titleOnlyChat}`,
-        content: '',
-        item: expect.objectContaining({
-          locator: `chat://${titleOnlyChat}`,
-          title: 'Groceries',
-        }),
-      }),
-    );
+    expect(passage?.content).toBe('');
+    expect(passage?.item).toEqual({
+      locator,
+      kind: 'chat',
+      title: 'Groceries',
+    });
   });
 
   it('returns indexed empty results, enforces one-Chat scopes, and hides refused Chats', async () => {
     const empty = await literalSearch(a, 'chat://', ['not-present']);
-    const single = await literalSearch(
-      a,
-      `chat://${literalOldChat}`,
-      ['tariff'],
-    );
+
+    const single = await literalSearch(a, `chat://${literalOldChat}`, [
+      'tariff',
+    ]);
+
     const refused = await literalSearch(
       a,
       `chat://${literalOldChat}`,
@@ -373,7 +457,11 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
     );
 
     expect(empty).toMatchObject({ outcome: 'indexed', passages: [] });
-    expect(single.passages.every((passage) => passage.item?.locator === `chat://${literalOldChat}`)).toBe(true);
+    expect(
+      single.passages.every(
+        (passage) => passage.item?.locator === `chat://${literalOldChat}`,
+      ),
+    ).toBe(true);
     expect(refused).toEqual({
       outcome: 'unavailable',
       reason: 'not_found',
@@ -385,7 +473,11 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
     const ownSearch = await literalSearch(a, 'chat://', ['zorptangle']);
     const emptyIdentity = await literalSearch('', 'chat://', ['zorptangle']);
 
-    expect(ownSearch.passages.some((passage) => passage.item?.locator === `chat://${foreignLiteralChat}`)).toBe(false);
+    expect(
+      ownSearch.passages.some(
+        (passage) => passage.item?.locator === `chat://${foreignLiteralChat}`,
+      ),
+    ).toBe(false);
     expect(emptyIdentity).toEqual({
       outcome: 'unavailable',
       reason: 'not_found',
@@ -394,36 +486,67 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
   });
 
   it('applies date windows to literal and query searches', async () => {
-    const literal = await literalSearch(
+    const literal = await literalSearch(a, 'chat://:D2026-09', [
+      'septemberneedle',
+    ]);
+
+    const lowerCaseLiteral = await literalSearch(a, 'chat://:d2026-09', [
+      'septemberneedle',
+    ]);
+
+    const titleOnly = await literalSearch(a, 'chat://:D2026-09', ['Groceries']);
+    const query = await querySearch(a, 'chat://:D2026-09', 'septemberneedle');
+
+    const singleChatQuery = await querySearch(
       a,
-      'chat://:D2026-09',
-      ['septemberneedle'],
-    );
-    const titleOnly = await literalSearch(
-      a,
-      'chat://:D2026-09',
-      ['Groceries'],
-    );
-    const query = await querySearch(
-      a,
-      'chat://:D2026-09',
+      `chat://${dateRangeChat}:D2026-09`,
       'septemberneedle',
     );
+
+    const scopedMessage = await literalSearch(a, 'chat://:D2026-09', [
+      'septemberonly',
+    ]);
 
     expect(literal.passages.map((passage) => passage.item?.locator)).toEqual([
       `chat://${dateRangeChat}`,
     ]);
+    expect(
+      lowerCaseLiteral.passages.map((passage) => passage.item?.locator),
+    ).toEqual([`chat://${dateRangeChat}`]);
     expect(titleOnly.passages).toEqual([]);
     expect(query.outcome).toBe('full');
     expect(query.passages.map((passage) => passage.item?.locator)).toEqual([
       `chat://${dateRangeChat}`,
     ]);
+    expect(
+      singleChatQuery.passages.map((passage) => passage.item?.locator),
+    ).toEqual([`chat://${dateRangeChat}`]);
+    expect(scopedMessage.passages.map((passage) => passage.locator)).toEqual([
+      `chat://${rangeWithOldFirstChat}/2:L1-1`,
+    ]);
+  });
+
+  it('selects a canonical query match beyond the first message line', async () => {
+    const result = await querySearch(
+      a,
+      `chat://${canonicalMultilineChat}`,
+      'secondlinephrase',
+    );
+
+    expect(result.passages).toContainEqual(
+      expect.objectContaining({
+        locator: `chat://${canonicalMultilineChat}/1:L1-2`,
+        content: 'ordinary opening line\nrare secondlinephrase',
+      }),
+    );
   });
 
   it('reports embedding fallback as degraded and the no-model path as full', async () => {
     const full = await querySearch(a, 'chat://', 'zorptangle');
+
     const degraded = await querySearch(a, 'chat://', 'zorptangle', {
-      embedQueryForSearch: async () => ({ fallback: 'provider_error' }),
+      embedQueryForSearch: () =>
+        Promise.resolve({ fallback: 'provider_error' }),
     });
 
     expect(full.outcome).toBe('full');

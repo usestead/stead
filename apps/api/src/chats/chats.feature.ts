@@ -8,7 +8,7 @@ import {
 import { readChatResource } from '../tools/chat-read';
 
 import { CHAT_LOCATOR_IDENTITY } from './chat-locator';
-import { CHAT_SEARCH_ADAPTER } from './chat-search-adapter';
+import { CHAT_SEARCH_ADAPTER } from './search-adapter/chat-search-adapter';
 
 /** `chat://`: the owner's own Chats, read through `read`. */
 export const chatsFeature = defineFeature({

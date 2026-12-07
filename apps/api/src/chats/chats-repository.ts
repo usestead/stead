@@ -46,7 +46,7 @@ export { isCompletedAssistantTurn };
 
 import { type HybridSearchResult } from '../retrieval/fusion';
 import { normalizeForSearch } from '../retrieval/text';
-import type { SearchByOwnerOptions } from './chats-search-scope';
+import type { SearchByOwnerOptions } from './messages/chats-search-scope';
 import {
   buildChatSearchQuery,
   toHybridSearchResult,

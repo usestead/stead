@@ -21,7 +21,9 @@ export function appendChatSearchPassages(
         ...passage.content.replace(/\n$/u, "").split("\n").filter(Boolean),
       );
     } else {
-      block.push(...passage.content.replace(/\n$/u, "").split("\n").filter(Boolean));
+      block.push(
+        ...passage.content.replace(/\n$/u, "").split("\n").filter(Boolean),
+      );
     }
 
     if (passage.truncated)

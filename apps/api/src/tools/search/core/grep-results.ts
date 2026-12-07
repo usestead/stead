@@ -79,6 +79,7 @@ export function groupGrepResults(
 
   if (!isGrepPassages(result.results))
     throw new TypeError('The grep scan returned an invalid passages list.');
+
   const grouped: Array<{
     readonly locator: string;
     readonly kind: GrepCorpusItem['kind'];
@@ -91,6 +92,7 @@ export function groupGrepResults(
       passage.item?.locator ??
       parsePassageLocator(passage.locator)?.file ??
       passage.locator;
+
     const previous = grouped.at(-1);
 
     let item =

@@ -210,7 +210,7 @@ export const EVAL_FIXTURES: Array<EvalFixture> = [
     messages: [
       {
         role: 'user',
-        text: 'notes from the team standup about the zorgblatt deployment timeline',
+        text: 'notes from the team standup about the zorgblatt deployment timeline and crystal-lantern',
         createdAt: new Date('2026-02-15T10:00:00Z'),
       },
       {
@@ -222,16 +222,16 @@ export const EVAL_FIXTURES: Array<EvalFixture> = [
   },
   {
     key: 'range-jan-planning',
-    title: 'January sprint planning',
+    title: 'January sprint planning crystal-lantern crystal-lantern',
     messages: [
       {
         role: 'user',
-        text: 'sprint planning for the zorgblatt migration project',
+        text: 'sprint planning for the zorgblatt migration project; crystal-lantern crystal-lantern crystal-lantern crystal-lantern',
         createdAt: new Date('2026-01-10T14:00:00Z'),
       },
       {
         role: 'assistant',
-        text: 'planned 3 sprints for the zorgblatt migration with milestones in Feb and Mar',
+        text: 'planned 3 sprints for the zorgblatt migration with milestones in Feb and Mar; crystal-lantern crystal-lantern crystal-lantern',
         createdAt: new Date('2026-01-10T14:05:00Z'),
       },
     ],

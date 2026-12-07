@@ -127,7 +127,7 @@ export interface GrepPassage {
   incomplete?: true;
   item?: {
     readonly locator: string;
-    readonly kind: 'chat' | 'artifact';
+    readonly kind: "chat" | "artifact";
     readonly title?: string;
   };
   header?: { readonly role: string; readonly timestamp: string };

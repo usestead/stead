@@ -27,7 +27,7 @@ export async function readChatResource(
 
   let dateWindow: ChatDateWindow | undefined;
 
-  if (parsed.selector?.startsWith('D')) {
+  if (parsed.selector?.[0]?.toUpperCase() === 'D') {
     try {
       dateWindow = parseChatDateWindow(parsed.selector) ?? undefined;
     } catch (error) {

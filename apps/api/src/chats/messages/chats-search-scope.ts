@@ -3,7 +3,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import {
   eligibleMessagePredicate,
   timestamptzParam as tstz,
-} from './message-eligibility';
+} from '../message-eligibility';
 
 export type TimeRange = {
   after?: Date;
@@ -18,9 +18,9 @@ export type SearchByOwnerOptions = {
   chatId?: string;
 };
 
-/** Restrict both the projection and parent row to one Chat. */
+/** Restrict the projection rows; this predicate is used where no parent alias exists. */
 function withChatId(scope: SQL, chatId: string): SQL {
-  return sql`(${scope} AND d.chat_id = ${chatId} AND c.id = ${chatId})`;
+  return sql`(${scope} AND d.chat_id = ${chatId})`;
 }
 
 /**
@@ -87,9 +87,11 @@ export function resolveSearchScopes(
   const baseOwnerDoc = sql`d.owner_user_id = ${ownerUserId}`;
   const baseOwnerParent = sql`c.owner_user_id = ${ownerUserId}`;
   const ownerDoc = chatId ? withChatId(baseOwnerDoc, chatId) : baseOwnerDoc;
+
   const ownerParent = chatId
     ? sql`(${baseOwnerParent} AND c.id = ${chatId})`
     : baseOwnerParent;
+
   const isRequired = timeRange?.constraint === 'required';
 
   return {
@@ -107,4 +109,3 @@ export function resolveSearchScopes(
         : undefined,
   };
 }
-

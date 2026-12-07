@@ -330,6 +330,7 @@ async function resolveScope(request: ScopeRequest): Promise<ScopeOutcome> {
     return {
       result: invalidPathResult('This path scheme cannot be walked.'),
     };
+
   return adapter.execute(mode, request);
 }
 
