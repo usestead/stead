@@ -41,7 +41,7 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 - [x] 2.6 Declare `scopes` for `tools.permissions.search` with the fifth and sixth exceptions, and replace the `knowledge_search` example group with `search`; verify `portable-tool-policy.test.ts`, "Prefix of a glob scope is the matched identity", and "A grep scope does not miss a bare reject".
 - [x] 2.7 Add `apps/api/src/prompts/tools/search.md`, make `grep.md` prefer `search`, and update `read.md`; verify `tool-descriptions.test.ts`.
 - [x] 2.8 Delete `knowledge_search` (declaration, executor, cursor, prompt, offer rule); note: it had no text renderer, so historical parts replay as JSON. Verify a stored-part replay fixture, "Removed reader is not recreated from history", and "A stale permission group stays inert".
-- [x] 2.9 Add the `search` tool part to `packages/ui` and `apps/web` with its story; verify the story tests and the preview.
+- [ ] 2.9 Add the `search` tool part to `packages/ui` and `apps/web` with its story; verify the story tests and the preview.
 - [x] 2.10 Add the glossary terms of [Grill the search tool name and glossary terms](https://github.com/usestead/stead/issues/2239#issuecomment-7468564507), with Scope outcome listing `complete`, `indexed`, `stopped`, and `unavailable` for a pattern search; update the tool reference and permission docs; create `.changeset/unified-search-tool.md`; verify `pnpm lint:markdown`.
 
 ## 3. Chats (`unified-search-tool/chats`)

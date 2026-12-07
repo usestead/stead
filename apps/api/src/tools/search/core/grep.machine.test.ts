@@ -392,6 +392,58 @@ describe('Machine grep', () => {
       }),
     ).toMatchObject({ status: 'error', type: 'machine_protocol_error' });
   });
+  it('reports an unusable Machine daemon as unavailable for Search only', async () => {
+    const { connector } = fixture();
+
+    expect(
+      await runSearch(context(connector), {
+        patterns: ['needle'],
+        scopes: ['machine://devl/srv/app/**'],
+      }),
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app/**',
+          outcome: 'unavailable',
+          reason: 'machine_protocol_error',
+        },
+      ],
+    });
+  });
+  it('reports an outdated Machine daemon as unavailable for Search', async () => {
+    const update = fixture({
+      answers: { 'fs.grep': { error: 'machine_update_required' } },
+    });
+
+    expect(
+      await runSearch(context(update.connector), {
+        patterns: ['needle'],
+        scopes: ['machine://devl/srv/app/**'],
+      }),
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app/**',
+          outcome: 'unavailable',
+          reason: 'machine_update_required',
+        },
+      ],
+    });
+  });
+  it('keeps an invalid Machine scope as a call error', async () => {
+    const { connector } = fixture();
+
+    expect(
+      await runSearch(context(connector), {
+        patterns: ['needle'],
+        scopes: ['machine://devl/srv/[ab]'],
+      }),
+    ).toMatchObject({ status: 'error', type: 'invalid_path' });
+  });
 
   it('refuses an answer that names a path outside the prefix', async () => {
     const { connector } = fixture({
@@ -446,6 +498,104 @@ describe('Machine grep', () => {
         fileBytes: null,
       },
     });
+  });
+  it('does not probe later scopes after an earlier walk exhausts the shared bound', async () => {
+    const { peer, connector } = fixture({
+      answers: {
+        'fs.grep': {
+          value: page([], {
+            consumed: { files: 1, entries: 0, bytes: 0 },
+          }),
+        },
+      },
+    });
+
+    const result = await runSearch(
+      context(connector, {
+        searchBounds: {
+          maxFilesExamined: 1,
+          maxEntriesListed: null,
+          maxBytesRead: null,
+          maxFileBytes: null,
+        },
+      }),
+      {
+        patterns: ['needle'],
+        scopes: ['machine://devl/srv/a/**', 'machine://devl/srv/b/exact.txt'],
+      },
+    );
+
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        { scope: 'machine://devl/srv/a/**', outcome: 'complete' },
+        {
+          scope: 'machine://devl/srv/b/exact.txt',
+          outcome: 'stopped',
+          reason: 'file_bound',
+        },
+      ],
+    });
+    expect((await peer.session(0)).calls.map((call) => call.method)).toEqual([
+      'fs.grep',
+    ]);
+  });
+  it('walks an earlier scope before probing a later exact Machine path', async () => {
+    const { peer, connector } = fixture({
+      answers: {
+        'fs.grep': { value: page([]) },
+        'fs.stat': { value: { kind: 'file', isLink: false } },
+      },
+    });
+
+    await runSearch(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/a/**', 'machine://devl/srv/b/exact.txt'],
+    });
+
+    expect((await peer.session(0)).calls.map((call) => call.method)).toEqual([
+      'fs.grep',
+      'fs.stat',
+      'fs.grep',
+    ]);
+  });
+
+  it('reserves bounded Search scope framing before keeping near-page passages', async () => {
+    const longMissingScope = `machine://devl/${'a'.repeat(3000)}`;
+
+    const passages = Array.from({ length: 20 }, (_, index) => ({
+      ...passage(`srv/app-${String(index).padStart(2, '0')}.md`, 1, 2),
+      content: `1: ${'x'.repeat(480)}needle\n2: ${'x'.repeat(480)}context`,
+    }));
+
+    const { connector } = fixture({
+      answers: {
+        'fs.stat': { error: 'machine_update_required' },
+        'fs.grep': { value: page(passages) },
+      },
+    });
+
+    const result = await runSearch(context(connector), {
+      patterns: ['needle'],
+      scopes: [longMissingScope, 'machine://devl/srv/app/**'],
+    });
+
+    const text = renderToolResultText('search', result);
+
+    expect(text.length).toBeLessThanOrEqual(15_000);
+    expect(result).toMatchObject({
+      status: 'success',
+      scopes: [
+        {
+          scope: longMissingScope,
+          outcome: 'unavailable',
+          reason: 'machine_update_required',
+        },
+        { scope: 'machine://devl/srv/app/**', outcome: 'complete' },
+      ],
+    });
+    expect(text).toContain('machine_update_required');
   });
 
   it('travels an unset bound as null', async () => {

@@ -4,10 +4,10 @@
  * The fixture uses one process-scoped operator root and provisions one stable
  * child per Playwright worker. Files are written directly into those children:
  * no Git checkout or index is involved, so the browser exercises live bytes.
- * The model fixture requests only `knowledge_search` and the code-owned
- * native `read` tool (addressed through a `kb://` locator) for the prompts
- * below; the generic renderer shows `knowledge_search` results and the
- * dedicated `read` renderer shows reads, envelope fields included.
+ * The model fixture requests `search` with `kb://` scopes and the code-owned
+ * native `read` tool for the prompts below; the dedicated search renderer
+ * shows corpus results and the dedicated `read` renderer shows reads,
+ * envelope fields included.
  */
 
 import {
@@ -278,7 +278,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
 
     const allSpacesCard = log
       .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
+      .filter({ hasText: "search" })
       .first();
 
     await expect(allSpacesCard).toContainText("Completed", { timeout: 30_000 });
@@ -292,16 +292,11 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
       page,
       `Please search the explicit knowledge fixture. Knowledge Space ID: ${second.id}`,
     );
-    await expectCompletedTool(
-      log,
-      "knowledge_search",
-      "notes/worker-note.md",
-      1,
-    );
+    await expectCompletedTool(log, "search", "notes/worker-note.md", 1);
 
     const explicitSearchCard = log
       .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
+      .filter({ hasText: "search" })
       .nth(1);
 
     await expect(explicitSearchCard.locator("..")).toContainText(second.id);
@@ -338,11 +333,11 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
       page,
       `Please search the ${KNOWLEDGE_CHANGED_MARKER} across all current spaces.`,
     );
-    await expectCompletedTool(log, "knowledge_search", "notes/new-note.md", 2);
+    await expectCompletedTool(log, "search", "notes/new-note.md", 2);
 
     const addedSearchCard = log
       .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
+      .filter({ hasText: "search" })
       .nth(2);
 
     await expect(addedSearchCard.locator("..")).toContainText(added.id);
@@ -364,7 +359,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
 
     const reloadedSearch = log
       .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
+      .filter({ hasText: "search" })
       .nth(2);
 
     await reloadedSearch.click();
@@ -374,7 +369,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     );
   });
 
-  test("returns usable all-space results with an incomplete warning", async ({
+  test("returns usable all-space results and marks an incomplete scope", async ({
     account,
     page,
     request,
@@ -397,15 +392,17 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     const card = page
       .getByRole("log")
       .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
+      .filter({ hasText: "search" })
       .first();
 
     await expect(card).toContainText("Completed", { timeout: 30_000 });
     await card.click();
     const details = card.locator("..");
     await expect(details).toContainText("notes/worker-note.md");
-    // The degraded space is named with its stable id under the results.
-    await expect(details).toContainText(`Warning: Broken (${broken.id})`);
+    // The broken space makes the all-space result incomplete while healthy
+    // Knowledge results remain usable.
+    await expect(details).toContainText("Complete: no");
+    await expect(details).toContainText("unavailable");
   });
 
   test("finds live notes, renders a relative-path citation, and sees a new file", async ({
@@ -425,7 +422,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     );
 
     const log = page.getByRole("log");
-    await expectCompletedTool(log, "knowledge_search", "notes/worker-note.md");
+    await expectCompletedTool(log, "search", "notes/worker-note.md");
     await expect(
       log.getByText("I found the note at notes/worker-note.md."),
     ).toBeVisible({ timeout: 30_000 });
@@ -444,7 +441,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
       page,
       `Please search the ${KNOWLEDGE_CHANGED_MARKER} and cite the new note path.`,
     );
-    await expectCompletedTool(log, "knowledge_search", "notes/new-note.md", 1);
+    await expectCompletedTool(log, "search", "notes/new-note.md", 1);
     await expect(
       log.getByText("I found the changed note at notes/new-note.md."),
     ).toBeVisible({ timeout: 30_000 });
@@ -454,7 +451,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
 
     const reloadedCard = log
       .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
+      .filter({ hasText: "search" })
       .last();
 
     await reloadedCard.click();
@@ -466,7 +463,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
     );
   });
 
-  test("navigates long notes with ranges and paged literal passages", async ({
+  test("navigates long notes with ranges and searches literal passages", async ({
     account,
     page,
     request,
@@ -563,46 +560,37 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
       `Please search the knowledge fixture for the ${KNOWLEDGE_PAGED_MARKER}. Knowledge Space ID: ${rangedSpace.id}`,
     );
 
-    const firstSearch = log
+    const search = log
       .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
+      .filter({ hasText: "search" })
       .first();
 
-    await expect(firstSearch).toContainText("Completed", { timeout: 30_000 });
-    await firstSearch.click();
-    const firstSearchDetails = firstSearch.locator("..");
-    await expect(firstSearchDetails).toContainText(KNOWLEDGE_LONG_PATH);
-    await expect(firstSearchDetails).toContainText(rangedSpace.id);
-    await expect(firstSearchDetails).toContainText('"limit": 1');
-    // The result's `locator` is a ready `read` argument: the canonical
-    // one-based inclusive `path:L<start>-<end>` range of the emitted window,
-    // not the old zero-based offset/limit.
-    await expect(firstSearchDetails).toContainText(
+    await expect(search).toContainText("Completed", { timeout: 30_000 });
+    await search.click();
+    const searchDetails = search.locator("..");
+    await expect(searchDetails).toContainText(KNOWLEDGE_LONG_PATH);
+    await expect(searchDetails).toContainText(rangedSpace.id);
+    // One `kb://` pattern search returns the matching passages in canonical
+    // line order; each locator is ready to pass to `read` unchanged.
+    await expect(searchDetails).toContainText(
       `kb://${rangedSpace.id}/${KNOWLEDGE_LONG_PATH}:L2-4`,
     );
-    await expect(firstSearchDetails).toContainText(
+    await expect(searchDetails).toContainText(
       `${KNOWLEDGE_PAGED_QUERY} first passage`,
     );
-    await expect(firstSearchDetails).not.toContainText(requireKnowledgeRoot());
-
-    const secondSearch = log
-      .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
-      .nth(1);
-
-    await expect(secondSearch).toContainText("Completed", { timeout: 30_000 });
-    await secondSearch.click();
-    const secondSearchDetails = secondSearch.locator("..");
-    await expect(secondSearchDetails).toContainText(KNOWLEDGE_LONG_PATH);
-    await expect(secondSearchDetails).toContainText('"cursor":');
-    await expect(secondSearchDetails).toContainText('"limit": 1');
-    await expect(secondSearchDetails).toContainText(
+    await expect(searchDetails).toContainText(
       `kb://${rangedSpace.id}/${KNOWLEDGE_LONG_PATH}:L1102-1104`,
     );
-    await expect(secondSearchDetails).toContainText(
+    await expect(searchDetails).toContainText(
       `${KNOWLEDGE_PAGED_QUERY} second passage`,
     );
-    await expect(secondSearchDetails).not.toContainText(requireKnowledgeRoot());
+    await expect(searchDetails).toContainText(
+      `kb://${rangedSpace.id}/${KNOWLEDGE_LONG_PATH}:L2002-2004`,
+    );
+    await expect(searchDetails).toContainText(
+      `${KNOWLEDGE_PAGED_QUERY} final passage`,
+    );
+    await expect(searchDetails).not.toContainText(requireKnowledgeRoot());
 
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByRole("log")).toContainText(KNOWLEDGE_LONG_PATH);
@@ -646,15 +634,11 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
       "Please search the knowledge fixture and cite the note path.",
     );
     const workerLog = page.getByRole("log");
-    await expectCompletedTool(
-      workerLog,
-      "knowledge_search",
-      "notes/worker-note.md",
-    );
+    await expectCompletedTool(workerLog, "search", "notes/worker-note.md");
     await expect(
       workerLog
         .getByRole("button")
-        .filter({ hasText: "knowledge_search" })
+        .filter({ hasText: "search" })
         .first()
         .locator(".."),
     ).toContainText(workerKnowledgeSpace.id);
@@ -680,15 +664,11 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
         "Please search the knowledge fixture and cite the note path.",
       );
       const freshLog = freshPage.getByRole("log");
-      await expectCompletedTool(
-        freshLog,
-        "knowledge_search",
-        "notes/worker-note.md",
-      );
+      await expectCompletedTool(freshLog, "search", "notes/worker-note.md");
       await expect(
         freshLog
           .getByRole("button")
-          .filter({ hasText: "knowledge_search" })
+          .filter({ hasText: "search" })
           .first()
           .locator(".."),
       ).toContainText(freshSpace.id);
@@ -806,7 +786,7 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
 
     const searchCard = log
       .getByRole("button")
-      .filter({ hasText: "knowledge_search" })
+      .filter({ hasText: "search" })
       .first();
 
     await expect(searchCard).toContainText("Completed", { timeout: 30_000 });

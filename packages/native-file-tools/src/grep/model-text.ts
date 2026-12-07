@@ -10,6 +10,13 @@ import { isNonEmptyString, oneLine } from "../model-text";
 import { GREP_LIMITS } from "./limits";
 import { formatPassageLocator, parsePassageLocator } from "./locator";
 import type { GrepPassage } from "./types";
+import {
+  isSearchScopeOutcome,
+  renderSearchScopeLines,
+  type SearchScopeNotice,
+} from "./search-layout";
+
+export { grepSearchNoticeUnits, grepSearchScopeUnits } from "./search-layout";
 
 /*
  * The model-facing text of a `grep` result (tool-result-rendering "A grep page
@@ -574,7 +581,7 @@ export function renderSearchText(result: UnknownRecord): string {
 
   appendSearchItems(lines, result.results);
   appendSearchBeforeScopes(lines, result);
-  appendSearchScopes(lines, result.scopes);
+  appendSearchScopes(lines, result);
   appendSearchAfterScopes(lines, result);
 
   return lines.join("\n");
@@ -646,39 +653,32 @@ function appendSearchBeforeScopes(
     lines.push(grepUnfinishedLine(result.unfinishedFile));
 }
 
-function appendSearchScopes(lines: Array<string>, value: unknown): void {
-  if (!Array.isArray(value)) return;
+function searchScopesOf(result: UnknownRecord): Array<SearchScopeNotice> {
+  if (!Array.isArray(result.scopes)) return [];
 
-  for (const scope of value) {
-    if (!isRecord(scope) || !isNonEmptyString(scope.scope)) continue;
+  const scopes: Array<SearchScopeNotice> = [];
 
-    const outcome = scope.outcome;
+  for (const scope of result.scopes) {
+    if (
+      !isRecord(scope) ||
+      !isNonEmptyString(scope.scope) ||
+      !isSearchScopeOutcome(scope.outcome)
+    ) {
+      continue;
+    }
 
-    if (!isSearchScopeNotice(outcome)) continue;
-
-    const detail = scopeNoticeDetail(outcome, scope.reason);
-    lines.push(`[scope ${oneLine(scope.scope)}: ${outcome}${detail}]`);
+    scopes.push({
+      scope: scope.scope,
+      outcome: scope.outcome,
+      ...(isNonEmptyString(scope.reason) && { reason: scope.reason }),
+    });
   }
+
+  return scopes;
 }
 
-function isSearchScopeNotice(
-  value: unknown,
-): value is "indexed" | "stopped" | "degraded" | "unavailable" {
-  return (
-    value === "indexed" ||
-    value === "stopped" ||
-    value === "degraded" ||
-    value === "unavailable"
-  );
-}
-
-function scopeNoticeDetail(outcome: string, reason: unknown): string {
-  if (outcome === "unavailable" && isNonEmptyString(reason))
-    return ` (${oneLine(reason)})`;
-
-  if (outcome === "indexed") return "; a missing match does not prove absence";
-
-  return "";
+function appendSearchScopes(lines: Array<string>, result: UnknownRecord): void {
+  lines.push(...renderSearchScopeLines(searchScopesOf(result)));
 }
 
 function appendSearchAfterScopes(

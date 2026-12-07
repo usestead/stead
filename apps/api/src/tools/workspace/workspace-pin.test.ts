@@ -1,4 +1,6 @@
-import { posix } from 'node:path';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, posix } from 'node:path';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { z } from 'zod';
 
@@ -12,8 +14,9 @@ import {
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import { BashJobRegistry } from '../../jobs/bash-job-registry';
 import { BashJobRegistryRunStageService } from '../../jobs/bash-job-registry-run-stage.service';
+
 import {
-  type KnowledgeFilesystemAdapterPort,
+  KnowledgeFilesystemAdapter,
   type KnowledgeFilesystemBinding,
 } from '../../knowledge/knowledge-filesystem';
 import { searchTool } from '../search-tool';
@@ -754,50 +757,55 @@ describe('Workspace pin tool admission', () => {
   });
 
   it('searches a Knowledge scope outside the Workspace pin ceiling', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'stead-workspace-pin-'));
+
     const binding: KnowledgeFilesystemBinding = {
       id: '11111111-1111-4111-8111-111111111111',
       name: 'Personal',
-      root: '/srv/knowledge',
-      directory: '/srv/knowledge/11111111-1111-4111-8111-111111111111',
+      root,
+      directory: join(root, '11111111-1111-4111-8111-111111111111'),
     };
 
-    const adapter: KnowledgeFilesystemAdapterPort = {
-      search: () =>
-        Promise.resolve([
-          { path: 'note.md', offset: 0, limit: 1, excerpt: 'pin unaffected' },
-        ]),
-      resolveHostPath: () => Promise.resolve(binding.directory),
-      isInsideSpace: () => Promise.resolve(true),
-    };
+    try {
+      await mkdir(binding.directory, { recursive: true });
+      await writeFile(join(binding.directory, 'note.md'), 'pin unaffected\n');
+      const adapter = new KnowledgeFilesystemAdapter(binding);
 
-    const resolver: KnowledgeToolResolver = {
-      listForOwnerPage: () =>
-        Promise.resolve({
-          spaces: [
-            {
-              id: binding.id,
-              name: binding.name ?? binding.id,
-              createdAt: new Date(0),
-            },
-          ],
-        }),
-      resolveBindingForOwnerById: (_owner, id) =>
-        Promise.resolve(id === binding.id ? binding : undefined),
-      createAdapter: () => adapter,
-    };
+      const resolver: KnowledgeToolResolver = {
+        listForOwnerPage: () =>
+          Promise.resolve({
+            spaces: [
+              {
+                id: binding.id,
+                name: binding.name ?? binding.id,
+                createdAt: new Date(0),
+              },
+            ],
+          }),
+        resolveBindingForOwnerById: (_owner, id) =>
+          Promise.resolve(id === binding.id ? binding : undefined),
+        createAdapter: () => adapter,
+      };
 
-    const { peer, connector } = fixture();
+      const { peer, connector } = fixture();
 
-    const result = await runTool(
-      searchTool,
-      { patterns: ['pin unaffected'], scopes: [`kb://${binding.id}/`] },
-      context(connector, { knowledgeResolver: resolver }),
-      5,
-    );
+      const result = await runTool(
+        searchTool,
+        { patterns: ['pin unaffected'], scopes: [`kb://${binding.id}/`] },
+        context(connector, { knowledgeResolver: resolver }),
+        5,
+      );
 
-    expect(result).toMatchObject({ status: 'success' });
-    expect(JSON.stringify(result)).toContain('note.md');
-    expect(peer.sessions).toHaveLength(0);
+      expect(result).toMatchObject({
+        status: 'success',
+        complete: true,
+        scopes: [{ scope: `kb://${binding.id}/`, outcome: 'complete' }],
+      });
+      expect(JSON.stringify(result)).toContain('note.md');
+      expect(peer.sessions).toHaveLength(0);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
   });
 
   it('leaves an otherwise-authorized connector call outside the pin ceiling', async () => {

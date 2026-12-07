@@ -50,7 +50,29 @@ const outputSchema = z.looseObject({
     }),
   ),
   complete: z.boolean().optional(),
-  warnings: z.array(z.unknown()).optional(),
+  warnings: z
+    .array(z.object({ kind: z.string(), count: z.number() }))
+    .optional(),
+  unfinishedFile: z.string().optional(),
+  remainder: z
+    .object({
+      files: z.number(),
+      passages: z.number(),
+      next: z
+        .array(
+          z.object({
+            locator: z.string(),
+            start: z.number(),
+            end: z.number(),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
+  leftOut: z
+    .object({ count: z.number(), of: z.enum(["lines", "files", "results"]) })
+    .optional(),
+  truncationNotice: z.string().optional(),
   notice: z.string().optional(),
   artifact: z.string().optional(),
   display: rankDisplaySchema,
@@ -77,23 +99,62 @@ function SearchScopeOutcomes({ scopes }: { scopes: SearchOutput["scopes"] }) {
   );
 }
 
-function SearchDetails({ output }: { output: SearchOutput }) {
-  return (
-    <ToolDetails
-      rows={[
-        [
-          "Complete",
-          output.complete === undefined
-            ? undefined
-            : output.complete
-              ? "yes"
-              : "no",
-        ],
-        ["Notice", output.notice],
-        ["Artifact", output.artifact],
-      ]}
-    />
+function remainderSummary(output: SearchOutput): string | undefined {
+  const { remainder, artifact } = output;
+
+  if (!remainder) return undefined;
+
+  const nextItems = remainder.next?.map(({ locator, start, end }) =>
+    artifact ? `${locator} (${artifact}:L${start}-${end})` : locator,
   );
+
+  return `${remainder.files} ${remainder.files === 1 ? "item" : "items"}, ${remainder.passages} ${remainder.passages === 1 ? "passage" : "passages"} remain${nextItems?.length ? `: ${nextItems.join(", ")}` : ""}`;
+}
+
+function hasTruncatedPassage(output: SearchOutput): boolean {
+  return output.results.some((item) =>
+    item.passages.some((passage) => passage.cut || passage.truncated),
+  );
+}
+
+function searchDetailRows(
+  output: SearchOutput,
+): Array<readonly [string, string | undefined]> {
+  return [
+    [
+      "Complete",
+      output.complete === undefined
+        ? undefined
+        : output.complete
+          ? "yes"
+          : "no",
+    ],
+    ["More results", remainderSummary(output)],
+    [
+      "Left out",
+      output.leftOut
+        ? `${output.leftOut.count} ${output.leftOut.of}; full result not stored`
+        : undefined,
+    ],
+    ["Unfinished", output.unfinishedFile],
+    ...(output.warnings ?? []).map(({ kind, count }): [string, string] => [
+      "Warning",
+      `${kind} (${count})`,
+    ]),
+    [
+      "Truncated",
+      hasTruncatedPassage(output)
+        ? "a passage was cut or more passages were omitted"
+        : undefined,
+    ],
+    ["Note", output.truncationNotice],
+    ["Notice", output.notice],
+    ["Artifact", output.artifact],
+  ];
+}
+
+function SearchDetails({ output }: { output: SearchOutput }) {
+  return <ToolDetails rows={searchDetailRows(output)} />;
 }
 
 /** Renders one corpus item with its passages. */
@@ -119,6 +180,12 @@ function SearchResultItemRow({ item }: { item: SearchResultItem }) {
               <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 p-2 text-xs">
                 {passage.content}
               </pre>
+              {passage.cut || passage.truncated ? (
+                <p className="text-muted-foreground text-xs">
+                  {passage.cut ? "Passage cut at a page boundary. " : ""}
+                  {passage.truncated ? "More passages were omitted." : ""}
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>

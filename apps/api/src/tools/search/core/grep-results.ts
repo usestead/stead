@@ -46,8 +46,13 @@ export function unavailableSearchReason(
   switch (result.type) {
     case 'machine_unavailable':
     case 'machine_not_found':
+    case 'machine_identity_mismatch':
+    case 'machine_update_required':
+    case 'machine_protocol_error':
     case 'machine_unusable':
     case 'path_not_registered':
+    case 'timed_out':
+    case 'limit_reached':
     case 'knowledge_space_unavailable':
     case 'knowledge_space_not_configured':
     case 'knowledge_space_not_found':

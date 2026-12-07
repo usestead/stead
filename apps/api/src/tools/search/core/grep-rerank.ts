@@ -194,6 +194,7 @@ export type GrepRankRequest = {
   readonly patterns: ReadonlyArray<string>;
   readonly objective?: string | undefined;
   readonly toolName?: 'search' | undefined;
+  readonly inlineReserve?: number | undefined;
 };
 
 async function rankSafely(

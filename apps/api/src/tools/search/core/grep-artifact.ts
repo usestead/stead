@@ -18,6 +18,7 @@ import {
   grepPassageBlockLines,
   grepPassageUnits,
   grepRemainderUnits,
+  grepSearchNoticeUnits,
   GREP_RANKING_UNITS,
   grepUnfinishedUnits,
   grepWarningsUnits,
@@ -79,24 +80,47 @@ export async function finishGrepCall(
   request: GrepRankRequest,
 ): Promise<ToolResult> {
   const artifact = state.artifact;
+  const inlineReserve = request.inlineReserve ?? 0;
   dropDanglingCut(artifact);
   const protector = await grepProtector(context);
   protectPresentation(state, protector);
-  // UTF-16 units are at least a third of the UTF-8 bytes, so a larger
-  // artifact cannot fit and needs no render.
 
-  const withinReach =
-    grepArtifactBytes(artifact) <= 3 * GREP_LIMITS.pageCodeUnits;
+  if (fitsInlinePage(state, limit, inlineReserve)) return pageResult(state);
 
-  if (
-    filesOf(artifact) <= limit &&
-    withinReach &&
-    measureGrepRendering(pageResult(state)) <= GREP_LIMITS.pageCodeUnits
-  )
-    return pageResult(state);
   await rankGrepRuns(context, state, request, protector);
-  const trailing = trailingUnits(state);
-  const findings = grepArtifactFindings(artifact);
+
+  return finishStoredArtifact({
+    state,
+    context,
+    limit,
+    request,
+    inlineReserve,
+  });
+}
+
+function fitsInlinePage(
+  state: PageState,
+  limit: number,
+  inlineReserve: number,
+): boolean {
+  return (
+    filesOf(state.artifact) <= limit &&
+    grepArtifactBytes(state.artifact) <= 3 * GREP_LIMITS.pageCodeUnits &&
+    measureGrepRendering(pageResult(state)) + inlineReserve <=
+      GREP_LIMITS.pageCodeUnits
+  );
+}
+
+async function finishStoredArtifact(input: {
+  readonly state: PageState;
+  readonly context: ToolContext;
+  readonly limit: number;
+  readonly request: GrepRankRequest;
+  readonly inlineReserve: number;
+}): Promise<ToolResult> {
+  const { state, context, limit, request, inlineReserve } = input;
+  const trailing = trailingUnits(state) + inlineReserve;
+  const findings = grepArtifactFindings(state.artifact);
 
   const written = await storeGrepArtifact(
     state,
@@ -256,12 +280,12 @@ function inlineHead(
   const budget = GREP_LIMITS.pageCodeUnits - reserve;
   const results: Array<GrepPassage> = [];
   const notice = grepArtifactHasNotice(artifact);
+
   // The notice line and its newline start the text, so they take their room
   // first.
-
-  let used = notice
-    ? `notice: ${searchAdapterNoticeForReservation() ?? ''}`.length + 1
-    : 0;
+  let used = grepSearchNoticeUnits(
+    notice ? searchAdapterNoticeForReservation() : undefined,
+  );
 
   let files = 0;
   let artifactLines = notice ? 1 : 0;

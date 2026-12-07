@@ -1,9 +1,10 @@
 export {
   executeGrep,
-  executeSearch,
   grepInputSchema,
   type GrepArguments,
 } from './search/core/grep-runner';
+
+export { executeSearch } from './search/core/grep-search-runner';
 
 export { pageFixedReserve } from './search/core/grep-page';
 

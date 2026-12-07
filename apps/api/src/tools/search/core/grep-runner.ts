@@ -23,6 +23,7 @@ import {
 import { z } from 'zod';
 
 import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
+
 import {
   searchAdapterNoticeForReservation,
   searchPassageNotice,
@@ -50,18 +51,13 @@ import {
   type PageState,
   type SegmentPage,
 } from './grep-page';
-import {
-  grepScopeStrings,
-  machineBackendUnavailable,
-  resolveScopes,
-} from './grep-scopes';
+import { grepScopeStrings, resolveScopes } from './grep-scopes';
 import { type ResolvedScopes } from './grep-scope-shape';
 import {
   GrepScopeFailure,
   groupGrepResults,
-  type GrepToolError,
-  type SearchCoreResult,
   unavailableSearchReason,
+  type SearchCoreResult,
 } from './grep-results';
 import { type ToolContext, type ToolResult } from '../../types';
 import {
@@ -132,169 +128,6 @@ type SearchScopeReport = {
   reason?: string;
 };
 
-type SearchResolvedScopes = {
-  scopes: Array<GrepScope>;
-  machines: Array<MachineGrepScope>;
-};
-
-type SearchScopeResolution = {
-  resolved: SearchResolvedScopes;
-  scopeForSegment: Map<number, number>;
-};
-
-/**
- * Search mode keeps adapter failures local to their submitted scope. Resolve
- * scopes independently, then walk admitted segments in scope order.
- */
-export async function executeSearch(
-  context: ToolContext,
-  input: GrepArguments,
-): Promise<ToolResult> {
-  const deadlineAt = Date.now() + grepWalkMs(context);
-
-  context.abortSignal?.throwIfAborted();
-  const submitted = grepScopeStrings(input, context.workspaceRoot?.current());
-
-  if (submitted === undefined) return scopesRequiredResult(context, 'search');
-
-  const patterns = compileSubmittedPatterns(input);
-
-  if ('status' in patterns) return patterns;
-
-  return runSearch({ context, input, submitted, patterns, deadlineAt });
-}
-
-type SearchExecutionRequest = {
-  context: ToolContext;
-  input: GrepArguments;
-  submitted: ReadonlyArray<string>;
-  patterns: CompiledGrepPatterns;
-  deadlineAt: number;
-};
-
-type SearchScopeRequest = {
-  context: ToolContext;
-  input: GrepArguments;
-  submitted: ReadonlyArray<string>;
-  reports: Array<SearchScopeReport>;
-  admission: GrepReadAdmission;
-  deadlineAt: number;
-};
-
-async function runSearch({
-  context,
-  input,
-  submitted,
-  patterns,
-  deadlineAt,
-}: SearchExecutionRequest): Promise<ToolResult> {
-  const admission = createGrepReadAdmission(context);
-
-  const reports = submitted.map((scope): SearchScopeReport => ({
-    scope,
-    outcome: 'complete',
-  }));
-
-  try {
-    const resolution = await resolveSearchScopes({
-      context,
-      input,
-      submitted,
-      reports,
-      admission,
-      deadlineAt,
-    });
-
-    if ('status' in resolution) return resolution;
-
-    const result = await scanPassages({
-      context,
-      input,
-      patterns,
-      admission,
-      resolved: resolution.resolved,
-      deadlineAt,
-      scopeReports: reports,
-      scopeForSegment: resolution.scopeForSegment,
-      toolName: 'search',
-    });
-
-    return finishSearch(result, reports);
-  } finally {
-    admission.recordRefusals();
-  }
-}
-
-function finishSearch(
-  result: ToolResult,
-  reports: ReadonlyArray<SearchScopeReport>,
-): ToolResult {
-  const grouped = groupGrepResults(result);
-
-  if (grouped.status !== 'success') return grouped;
-
-  const scopes = reports.map((report) =>
-    report.outcome === 'complete' && !grouped.complete
-      ? { ...report, outcome: 'stopped' as const }
-      : report,
-  );
-
-  return {
-    ...grouped,
-    complete:
-      grouped.complete &&
-      !scopes.some((scope) => scope.outcome === 'unavailable'),
-    scopes,
-  };
-}
-
-async function resolveSearchScopes({
-  context,
-  input,
-  submitted,
-  reports,
-  admission,
-  deadlineAt,
-}: SearchScopeRequest): Promise<SearchScopeResolution | GrepToolError> {
-  const resolved: SearchResolvedScopes = { scopes: [], machines: [] };
-  const scopeForSegment = new Map<number, number>();
-  const budget = grepBudget(context);
-  let nextSegmentIndex = 0;
-
-  for (const [index, scope] of submitted.entries()) {
-    const outcome = await resolveScopes(context, [scope], admission, {
-      deadlineAt,
-      args: searchArgumentsOf(input),
-      budget,
-    });
-
-    if ('result' in outcome) {
-      const reason = machineBackendUnavailable(context, scope)
-        ? 'machine_unavailable'
-        : unavailableSearchReason(outcome.result);
-
-      if (reason === undefined) return outcome.result;
-      reports[index] = { scope, outcome: 'unavailable', reason };
-      continue;
-    }
-
-    const expansion = [...outcome.scopes, ...(outcome.machines ?? [])].sort(
-      (left, right) => left.index - right.index,
-    );
-
-    for (const item of expansion) {
-      const segmentIndex = nextSegmentIndex++;
-      scopeForSegment.set(segmentIndex, index);
-
-      if (isMachineGrepScope(item))
-        resolved.machines.push({ ...item, index: segmentIndex });
-      else resolved.scopes.push({ ...item, index: segmentIndex });
-    }
-  }
-
-  return { resolved, scopeForSegment };
-}
-
 type ScanRequest = {
   readonly context: ToolContext;
   readonly input: GrepArguments;
@@ -307,6 +140,17 @@ type ScanRequest = {
   readonly scopeForSegment?: ReadonlyMap<number, number>;
   readonly toolName?: 'search';
 };
+
+export async function walkSearchSegments(
+  request: ScanRequest,
+  state: PageState,
+): Promise<ToolResult | undefined> {
+  return walkSegments(
+    { ...request, toolName: 'search' },
+    state,
+    request.patterns,
+  );
+}
 
 /**
  * One ordered unit of work, in scope order: an installation scope the engine
@@ -728,4 +572,7 @@ function joinKinds(kinds: ReadonlyArray<string>): string {
   if (kinds.length === 1) return kinds[0];
 
   return `${kinds.slice(0, -1).join(', ')}, and ${kinds.at(-1)}`;
+export function grepSearchBudget(context: ToolContext): GrepBudget {
+  return grepBudget(context);
+}
 }

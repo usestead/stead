@@ -331,9 +331,11 @@ export function machineBackendUnavailable(
     ? scope.slice(0, scope.indexOf('://')).toLowerCase()
     : '';
 
+  if (scheme === 'machine') return context.machines === undefined;
+
   return (
     currentMachine(locatorContext(context)) === undefined &&
-    (scheme === '' || scheme === 'machine' || scope.startsWith('file:'))
+    (scheme === '' || scope.startsWith('file:'))
   );
 }
 

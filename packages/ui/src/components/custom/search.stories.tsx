@@ -16,6 +16,7 @@ const result = {
           content:
             "8: Search across the Knowledge Space.\n9: Results include passages.\n10: Open a passage with read.",
           matches: [8, 9],
+          cut: true,
         },
       ],
     },
@@ -28,6 +29,7 @@ const result = {
           content:
             "21: Search adapter modes are declared per scope.\n22: Unsupported modes fail before execution.",
           matches: [21],
+          truncated: true,
         },
       ],
     },
@@ -42,7 +44,21 @@ const result = {
     },
   ],
   complete: false,
-  warnings: [],
+  warnings: [{ kind: "unreadable", count: 2 }],
+  remainder: {
+    files: 2,
+    passages: 4,
+    next: [
+      {
+        locator: "kb://space-1/more.md",
+        start: 14,
+        end: 16,
+      },
+    ],
+  },
+  leftOut: { count: 3, of: "lines" },
+  truncationNotice: "A passage was cut to fit the inline result.",
+  artifact: "artifact://search-1",
 };
 
 const meta = {
@@ -86,9 +102,24 @@ export const Basic: Story = {
     await expect(
       canvas.getByText(/unavailable \(machine_unavailable\)/u),
     ).toBeInTheDocument();
-    await expect(canvas.getByText("Complete").parentElement).toHaveTextContent(
+    await expect(canvas.getByText("Complete:").parentElement).toHaveTextContent(
       "no",
     );
+    await expect(
+      canvas.getByText(/2 items, 4 passages remain/u),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByText("3 lines; full result not stored"),
+    ).toBeInTheDocument();
+    await expect(canvas.getByText("Warning:").parentElement).toHaveTextContent(
+      "unreadable (2)",
+    );
+    await expect(
+      canvas.getByText("Passage cut at a page boundary."),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByText("More passages were omitted."),
+    ).toBeInTheDocument();
   },
 };
 
@@ -105,10 +136,9 @@ export const QueryWithoutMatches: Story = {
       scopes: ["chat://"],
     },
     output: {
-      ...result,
+      status: "success",
       results: [],
       scopes: [{ scope: "chat://", outcome: "full" }],
-      complete: undefined,
     },
   },
   play: async ({ canvas, userEvent }) => {
@@ -116,5 +146,6 @@ export const QueryWithoutMatches: Story = {
     await expect(canvas.getByText("Query search")).toBeInTheDocument();
     await expect(canvas.getByText("No results.")).toBeInTheDocument();
     await expect(canvas.getByText("full")).toBeInTheDocument();
+    await expect(canvas.queryByText("Complete:")).not.toBeInTheDocument();
   },
 };

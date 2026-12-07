@@ -5,6 +5,8 @@ import {
   grepFileLocator,
   grepIgnoredUnits,
   grepPassageUnits,
+  grepSearchNoticeUnits,
+  grepSearchScopeUnits,
   GREP_RANKING_UNITS,
   measureGrepRendering,
   renderGrepText,
@@ -600,6 +602,24 @@ describe("search text rendering", () => {
     expect(text).toBe(
       "notice: Knowledge notice\n## src/app.ts\n*2: hit\n[scope machine://laptop/notes: unavailable (machine_unavailable)]",
     );
+  });
+
+  it("bounds long scope notices and accounts for the omitted scopes", () => {
+    const scopes = Array.from({ length: 16 }, () => ({
+      scope: "machine://laptop/" + "x".repeat(30_000),
+      outcome: "unavailable" as const,
+      reason: "machine_unavailable",
+    }));
+
+    const text = renderSearchText({ scopes });
+
+    expect(text).toContain("[scope machine://laptop/");
+    expect(text).toContain("[scope notices omitted: 15]");
+    expect(grepSearchScopeUnits(scopes)).toBeLessThanOrEqual(4000);
+    expect(grepSearchNoticeUnits("Knowledge notice")).toBe(
+      "notice: Knowledge notice\n".length,
+    );
+    expect(text.split("\n").every((line) => line.length <= 2000)).toBe(true);
   });
 
   it("adds a title suffix to corpus-item headings", () => {

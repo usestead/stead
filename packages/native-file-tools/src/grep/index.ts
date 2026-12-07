@@ -71,6 +71,8 @@ export {
   grepPassageUnits,
   GREP_RANKING_UNITS,
   grepUnfinishedUnits,
+  grepSearchNoticeUnits,
+  grepSearchScopeUnits,
   grepWarningsUnits,
   measureGrepRendering,
   renderGrepText,
