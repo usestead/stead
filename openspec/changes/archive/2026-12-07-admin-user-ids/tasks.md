@@ -30,4 +30,6 @@ Leo [approved `4468e54`](https://github.com/usestead/stead/pull/2236#issuecommen
 
 Cutover [#2240](https://github.com/usestead/stead/pull/2240) at `a1cfd9b` passed 48 checks and skipped 1. Patch coverage was 86.36%. [Codex completed review on `a1cfd9b`](https://github.com/usestead/stead/pull/2240#issuecomment-7469140494). The [ready-head watch](https://github.com/usestead/stead/pull/2240#issuecomment-7469411909) lasted 17 minutes. Neither PR had open review threads at finalization. Leo confirmed that the completed reviews were sufficient to proceed without Pullfrog or Greptile.
 
+After review fixes, cutover `8d7e3c0` passed 49 checks and skipped 1. Patch coverage was 86.67%. [Codex completed review on the new head](https://github.com/usestead/stead/pull/2240#issuecomment-7490916554). [CodeRabbit approved it](https://github.com/usestead/stead/pull/2240#issuecomment-7490206689), and its inline threads were resolved after the ready-head watch.
+
 Strict validation passed for 77 specs and all 81 active items before the archive. The sync preserves unrelated requirements. It corrects the mobile scenario title to match its approved steps without changing those steps.
