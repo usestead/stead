@@ -591,8 +591,8 @@ type ExecutionServiceOptions = {
   sshClientFactory?: SshClientFactory;
   /** The resolved `webSearch` section the declared description renders from. */
   webSearch?: WebSearchConfig;
-  /** The operator's `tools.grep` bounds; absent leaves every bound unset. */
-  grepBounds?: InstanceConfigReader['config']['tools']['grep'];
+  /** The operator's `tools.search` bounds; absent leaves every bound unset. */
+  searchBounds?: InstanceConfigReader['config']['tools']['search'];
   /** The operator's `tools.artifacts` bound; absent uses the built-in one. */
   artifacts?: InstanceConfigReader['config']['tools']['artifacts'];
   /** The operator's global per-call timeout. */
@@ -626,7 +626,7 @@ function executionToolsConfig(
     promptFiles: options.toolPromptFiles ?? BUILT_IN_DEFAULTS.tools.promptFiles,
     permissionModes:
       options.permissionModes ?? BUILT_IN_DEFAULTS.tools.permissionModes,
-    grep: options.grepBounds ?? BUILT_IN_DEFAULTS.tools.grep,
+    search: options.searchBounds ?? BUILT_IN_DEFAULTS.tools.search,
     artifacts: options.artifacts ?? BUILT_IN_DEFAULTS.tools.artifacts,
     callTimeoutSeconds:
       options.callTimeoutSeconds ?? BUILT_IN_DEFAULTS.tools.callTimeoutSeconds,
@@ -2191,7 +2191,7 @@ describe('RunExecutionService executeRun', () => {
       artifactSeq: 0,
     });
 
-    const grepBounds = {
+    const searchBounds = {
       maxFilesExamined: 7,
       maxEntriesListed: null,
       maxBytesRead: 2048,
@@ -2218,7 +2218,7 @@ describe('RunExecutionService executeRun', () => {
             tool: capture,
           },
         ],
-        grepBounds,
+        searchBounds,
         artifacts: { maxBytes: 4096 },
         callTimeoutSeconds: 45,
       },
@@ -2229,7 +2229,7 @@ describe('RunExecutionService executeRun', () => {
       const options = capturing.streamOptions();
       await executeBoundTool(options, { q: 'context' }, 'grep-bounds');
       expect(observedContexts).toHaveLength(1);
-      expect(observedContexts[0]?.grepBounds).toEqual(grepBounds);
+      expect(observedContexts[0]?.searchBounds).toEqual(searchBounds);
       expect(observedContexts[0]?.artifactMaxBytes).toBe(4096);
       // This Run does not allowlist `read`, so it cannot open an artifact.
       expect(observedContexts[0]?.artifactReadable).toBe(false);
@@ -22312,7 +22312,7 @@ describe('RunExecutionService prompt imports', () => {
       bindChat(root);
       const read = vi.spyOn(nativeReadTool, 'execute');
 
-      const grepBounds = {
+      const searchBounds = {
         maxFilesExamined: 7,
         maxEntriesListed: null,
         maxBytesRead: 2048,
@@ -22325,7 +22325,7 @@ describe('RunExecutionService prompt imports', () => {
         'host-a',
         {
           allowed: ['enter_workspace', 'read'],
-          grepBounds,
+          searchBounds,
           callTimeoutSeconds: 45,
         },
       );
@@ -22336,7 +22336,7 @@ describe('RunExecutionService prompt imports', () => {
 
       await expect(result.text).resolves.toBe('answer');
       expect(read).toHaveBeenCalledOnce();
-      expect(read.mock.calls[0]?.[0].grepBounds).toEqual(grepBounds);
+      expect(read.mock.calls[0]?.[0].searchBounds).toEqual(searchBounds);
       expect(read.mock.calls[0]?.[0].artifactMaxBytes).toBe(8_388_608);
       expect(read.mock.calls[0]?.[0].artifactReadable).toBe(true);
       expect(read.mock.calls[0]?.[0].callTimeoutSeconds).toBe(45);

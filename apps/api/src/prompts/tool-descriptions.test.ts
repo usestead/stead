@@ -36,9 +36,14 @@ describe('isToolPromptId', () => {
       expect(isToolPromptId(id)).toBe(true);
     }
   });
+  it('registers the unified search description', () => {
+    expect(TOOL_PROMPT_IDS).toContain('search');
+    expect(loadPackagedToolDescription('search')).toContain('Pattern search');
+  });
 
-  it('rejects retired conversation_read prompt id', () => {
+  it('rejects retired prompt ids', () => {
     expect(isToolPromptId('conversation_read')).toBe(false);
+    expect(isToolPromptId('knowledge_search')).toBe(false);
     expect(isToolPromptId('never_registered')).toBe(false);
     expect(isToolPromptId('')).toBe(false);
     expect(isToolPromptId('mcp__demo__lookup')).toBe(false);

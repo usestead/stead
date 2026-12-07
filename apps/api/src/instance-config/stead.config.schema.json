@@ -477,7 +477,7 @@
         "wire": { "$ref": "#/$defs/modelWire" },
         "id": {
           "type": "string",
-          "description": "Unique catalogue id, referenced by `webSearch.rerank.model` or `tools.grep.rerank.model` (boot failure if blank or duplicated)."
+          "description": "Unique catalogue id, referenced by `webSearch.rerank.model` or `tools.search.rerank.model` (boot failure if blank or duplicated)."
         },
         "provider": {
           "type": "string",
@@ -521,7 +521,7 @@
         "wire": { "$ref": "#/$defs/modelWire" },
         "id": {
           "type": "string",
-          "description": "Unique catalogue id, referenced by `webSearch.rerank.model` or `tools.grep.rerank.model` (boot failure if blank or duplicated, also against `decisionModels[].id`)."
+          "description": "Unique catalogue id, referenced by `webSearch.rerank.model` or `tools.search.rerank.model` (boot failure if blank or duplicated, also against `decisionModels[].id`)."
         },
         "provider": {
           "type": "string",

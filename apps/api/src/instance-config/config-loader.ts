@@ -142,7 +142,7 @@ function buildInstanceConfig(
   const { providers, providersById, models, modelRoles } =
     resolveCatalogAndRoles(raw, env, configPath, credentials);
 
-  // The catalogue resolves first: `tools.grep.rerank` and `webSearch.rerank`
+  // The catalogue resolves first: `tools.search.rerank` and `webSearch.rerank`
   // name a catalogue id, and that reference is checked while resolving them.
   const decisionModels = resolveDecisionModels(raw, env, providersById);
 

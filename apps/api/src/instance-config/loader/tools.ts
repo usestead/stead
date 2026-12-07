@@ -143,7 +143,7 @@ function resolveSearchBounds(
 }
 
 /**
- * One tool's opt-in rerank block (`webSearch.rerank`, `tools.grep.rerank`).
+ * One tool's opt-in rerank block (`webSearch.rerank`, `tools.search.rerank`).
  * Absent or `null` means no ranking — the tool never asks a decision model.
  * Present, it names a catalogue id through `model`, which interpolates like
  * any string, must resolve nonblank, and must exist, so a typo fails at boot

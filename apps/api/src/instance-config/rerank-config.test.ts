@@ -362,24 +362,24 @@ describe('rerankModels config', () => {
         chain: ['duckduckgo'],
         rerank: { model: 'rr-fast' },
       },
-      tools: { grep: { rerank: { model: 'jev' } } },
+      tools: { search: { rerank: { model: 'jev' } } },
     });
 
     const config = loadInstanceConfig();
     expect(config.webSearch?.rerank).toEqual({ model: 'rr-fast' });
-    expect(config.tools.grep.rerank).toEqual({ model: 'jev' });
+    expect(config.tools.search.rerank).toEqual({ model: 'jev' });
   });
 
   it('still rejects a rerank block naming no catalogue id', () => {
     writeConfig({
       providers: [COHERE_PROVIDER],
       rerankModels: [RERANK_MODEL],
-      tools: { grep: { rerank: { model: 'missing' } } },
+      tools: { search: { rerank: { model: 'missing' } } },
     });
 
     expect(() => loadInstanceConfig()).toThrow(
       new InstanceConfigError(
-        'tools.grep.rerank.model: does not reference any configured decisionModels[].id or rerankModels[].id',
+        'tools.search.rerank.model: does not reference any configured decisionModels[].id or rerankModels[].id',
       ),
     );
   });

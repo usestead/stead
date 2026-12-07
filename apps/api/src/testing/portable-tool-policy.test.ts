@@ -282,19 +282,20 @@ describe('portable web address policy', () => {
     }
   });
 
-  it('contains exactly the ten portable permission groups, without the retired reader', () => {
+  it('contains exactly the ten portable permission groups, including search', () => {
     expect(Object.keys(PORTABLE_TOOL_PERMISSIONS)).toEqual([
       'bash',
       'read',
       'edit',
       'write',
-      'knowledge_search',
+      'search',
       'search_conversations',
       'wait',
       'enter_workspace',
       'exit_workspace',
       'stop',
     ]);
+    expect(PORTABLE_TOOL_PERMISSIONS).not.toHaveProperty('knowledge_search');
     expect(PORTABLE_TOOL_PERMISSIONS).not.toHaveProperty('conversation_read');
   });
 

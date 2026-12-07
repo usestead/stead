@@ -391,7 +391,13 @@ describe('portable policy fixture', () => {
       'explicit_reject',
     ],
     ['write', { path: '/home/operator/.npmrc' }, 'reject', 'explicit_reject'],
-    ['knowledge_search', { query: 'anything' }, 'allow', 'matched_allow'],
+    [
+      'search',
+      { patterns: ['anything'], scopes: ['kb://'] },
+      'allow',
+      'matched_allow',
+    ],
+    ['knowledge_search', { query: 'anything' }, 'reject', 'no_allow'],
   ] as const)('decides %s %o', (toolId, args, decision, reason) => {
     expect(decide(PORTABLE_TOOL_PERMISSIONS, toolId, args)).toMatchObject({
       decision,
