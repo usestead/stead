@@ -77,8 +77,14 @@ For each unit the UI SHALL offer create-child, rename, move (choose a new parent
 
 #### Scenario: Server denial surfaces honestly
 
-- **WHEN** the API answers 403 to an attempted action
-- **THEN** the UI explains the missing role (admin/owner on this unit or an ancestor) rather than failing silently or showing a generic error
+- **WHEN** the API returns `403` for an action because the user lacks the necessary organization role
+- **THEN** the web app explains the role that the action requires
+
+#### Scenario: An open page reports loss of Administration access
+
+- **WHEN** the API reports that a lifecycle action requires Administration access
+- **THEN** the web app tells the user to contact the operator for Administration access
+- **AND** it does not report a missing organization role
 
 ### Requirement: Domain error semantics in UX copy
 

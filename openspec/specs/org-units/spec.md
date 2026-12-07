@@ -109,7 +109,7 @@ All org-unit access SHALL be enforced by FORCE row-level security keyed on `app.
 
 ### Requirement: Org-unit HTTP lifecycle surface
 
-The API MUST expose the org-unit lifecycle under `/api/v1/org-units`. It MUST list visible units in path order. It MUST support single-unit reads, root and child creation, updates, and deletion. `PATCH` MUST support rename, settings, and move. A `parentId` of `null` moves a unit to root. The API MUST validate requests and define response types in OpenAPI.
+The API MUST expose the org-unit lifecycle under `/api/v1/org-units`. It MUST list visible units in path order. It MUST support single-unit reads, root and child creation, updates, and deletion through `DELETE`. `PATCH` MUST support rename, settings, and move. A `parentId` of `null` moves a unit to root. The API MUST validate requests and define response types in OpenAPI.
 
 The API MUST require a valid session and `adminUserIds` membership for all six lifecycle operations. It MUST return `401` without valid authentication and `403` for a signed-in user outside the list. A listed user MUST still pass the existing organization checks. The API MUST return `403` for denied actions, `404` for invisible units, and `409` for integrity conflicts.
 
