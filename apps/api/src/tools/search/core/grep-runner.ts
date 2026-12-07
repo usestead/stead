@@ -119,6 +119,104 @@ export async function executeGrep(
   }
 }
 
+type SearchScopeReport = {
+  readonly scope: string;
+  outcome: 'complete' | 'stopped' | 'unavailable';
+  reason?: string;
+};
+
+/**
+ * Search mode keeps adapter failures local to their submitted scope. Resolve
+ * scopes independently, then walk the admitted segments together so budgets
+ * and the deadline remain global to the call.
+ */
+export async function executeSearch(
+  context: ToolContext,
+  input: GrepArguments,
+): Promise<ToolResult> {
+  const deadlineAt = Date.now() + grepWalkMs(context);
+  context.abortSignal?.throwIfAborted();
+  const submitted = grepScopeStrings(input, context.workspaceRoot?.current());
+  if (submitted === undefined) return scopesRequiredResult(context);
+
+  const patterns = compileSubmittedPatterns(input);
+  if ('status' in patterns) return patterns;
+
+  const admission = createGrepReadAdmission(context);
+  const reports: Array<SearchScopeReport> = submitted.map((scope) => ({
+    scope,
+    outcome: 'complete',
+  }));
+  const resolved: { scopes: Array<GrepScope>; machines: Array<MachineGrepScope> } = {
+    scopes: [],
+    machines: [],
+  };
+
+  try {
+    const budget = grepBudget(context);
+    for (const [index, scope] of submitted.entries()) {
+      const outcome = await resolveScopes(context, [scope], admission, {
+        deadlineAt,
+        args: searchArgumentsOf(input),
+        budget,
+      });
+
+      if ('result' in outcome) {
+        const reason = unavailableSearchReason(outcome.result);
+        if (reason === undefined) return outcome.result;
+        reports[index] = { scope, outcome: 'unavailable', reason };
+        continue;
+      }
+
+      resolved.scopes.push(...outcome.scopes.map((item) => ({ ...item, index })));
+      resolved.machines.push(
+        ...(outcome.machines ?? []).map((item) => ({ ...item, index })),
+      );
+    }
+
+    const result = await scanPassages({
+      context,
+      input,
+      patterns,
+      admission,
+      resolved,
+      deadlineAt,
+      scopeReports: reports,
+    });
+    const grouped = groupGrepResults(result);
+    if (grouped.status !== 'success') return grouped;
+
+    const scopes = reports.map((report) =>
+      report.outcome === 'complete' && !grouped.complete
+        ? { ...report, outcome: 'stopped' as const }
+        : report,
+    );
+    const complete =
+      grouped.complete && !scopes.some((scope) => scope.outcome === 'unavailable');
+
+    return { ...grouped, complete, scopes };
+  } finally {
+    admission.recordRefusals();
+  }
+}
+
+function unavailableSearchReason(result: GrepToolError): string | undefined {
+  switch (result.type) {
+    case 'machine_unavailable':
+    case 'machine_not_found':
+    case 'machine_unusable':
+    case 'path_not_registered':
+    case 'knowledge_space_unavailable':
+    case 'knowledge_space_not_configured':
+    case 'knowledge_space_not_found':
+    case 'skill_catalog_unavailable':
+    case 'not_found':
+      return result.type;
+    default:
+      return undefined;
+  }
+}
+
 /**
  * How long one call's walk may run: the call timeout minus the margin a
  * listing in progress or one over-long line test can add past the check. The
@@ -142,6 +240,7 @@ type ScanRequest = {
   readonly resolved: ResolvedScopes;
   /** The instant the walk stops, computed at `executeGrep` entry. */
   readonly deadlineAt: number;
+  readonly scopeReports?: Array<SearchScopeReport>;
 };
 
 /**
@@ -185,7 +284,14 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
       progressed: state.progressed,
     });
 
-    if (failure !== undefined) return failure;
+    if (failure !== undefined) {
+      const report = request.scopeReports?.[segment.index];
+      const reason = unavailableSearchReason(failure);
+      if (report === undefined || reason === undefined) return failure;
+      report.outcome = 'unavailable';
+      report.reason = reason;
+      state.complete = false;
+    }
   }
 
   return finishGrepCall(
@@ -497,7 +603,7 @@ function compileSubmittedPatterns(
  * segment derives its own remaining time from the call deadline.
  */
 function grepBudget(context: ToolContext): GrepBudget {
-  const bounds = context.grepBounds ?? BUILT_IN_DEFAULTS.tools.grep;
+  const bounds = context.searchBounds ?? BUILT_IN_DEFAULTS.tools.search;
 
   return {
     files: bounds.maxFilesExamined,

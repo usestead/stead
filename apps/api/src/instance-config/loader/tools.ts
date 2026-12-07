@@ -62,7 +62,7 @@ export function resolveToolsConfig(
       ...readLeaf(raw, 'tools', 'permissionModes'),
     }),
     ...resolveToolNumbers(raw, env),
-    grep: resolveGrepBounds(raw, env, decisionModelIds),
+    search: resolveSearchBounds(raw, env, decisionModelIds),
     artifacts: resolveArtifactBounds(raw, env),
     bash: resolveBashBounds(raw, env),
     jobs: resolveJobBounds(raw, env),
@@ -103,38 +103,32 @@ function resolveToolNumbers(
 }
 
 /**
- * The operator `tools.grep` block (grep-scan-throughput D1): the walk bounds
- * and the tool's own rerank setting. Each bound resolves through the same
- * nullable numeric path as `tools.maxStepsPerRun`, so an absent field, an
- * explicit `null`, and an empty-resolving token all mean "no bound", and zero,
- * a negative number, or a fraction fails startup naming the field. An absent
- * or `null` object bounds nothing and reranks nothing. `rerank.model` must name
- * a `decisionModels[].id`, so the catalogue is resolved first.
+ * Resolve the operator's `tools.search` walk bounds and optional rank model.
  */
-function resolveGrepBounds(
+function resolveSearchBounds(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
   decisionModelIds: ReadonlySet<string>,
-): SteadConfig['tools']['grep'] {
-  const bounds = raw?.tools?.grep;
+): SteadConfig['tools']['search'] {
+  const bounds = raw?.tools?.search;
 
-  if (!isRecord(bounds)) return BUILT_IN_DEFAULTS.tools.grep;
+  if (!isRecord(bounds)) return BUILT_IN_DEFAULTS.tools.search;
 
   const resolve = (
-    key: Exclude<keyof SteadConfig['tools']['grep'], 'rerank'>,
+    key: Exclude<keyof SteadConfig['tools']['search'], 'rerank'>,
   ) =>
     resolveNumeric({
-      configPath: `tools.grep.${key}`,
+      configPath: `tools.search.${key}`,
       present: Object.hasOwn(bounds, key),
       raw: bounds[key],
-      builtInDefault: BUILT_IN_DEFAULTS.tools.grep[key],
+      builtInDefault: BUILT_IN_DEFAULTS.tools.search[key],
       nullable: true,
       env,
     });
 
   const rerank = resolveToolRerank(
     bounds.rerank,
-    'tools.grep.rerank',
+    'tools.search.rerank',
     env,
     decisionModelIds,
   );

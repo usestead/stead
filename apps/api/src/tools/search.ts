@@ -1,5 +1,6 @@
 export {
   executeGrep,
+  executeSearch,
   grepInputSchema,
   pageFixedReserve,
   type GrepArguments,

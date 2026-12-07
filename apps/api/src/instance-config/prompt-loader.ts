@@ -522,7 +522,8 @@ export function createModelPromptLoader(
 }
 
 const RETIRED_TOOL_PROMPT_IDS = {
-  conversation_read: true,
+  conversation_read: 'use read with a chat:// locator',
+  knowledge_search: 'use search with a kb:// scope',
 } as const;
 
 function assertToolPromptOverrideKeys(
@@ -531,8 +532,10 @@ function assertToolPromptOverrideKeys(
 ): void {
   for (const id of Object.keys(files ?? {})) {
     if (Object.hasOwn(RETIRED_TOOL_PROMPT_IDS, id)) {
+      const replacement =
+        RETIRED_TOOL_PROMPT_IDS[id as keyof typeof RETIRED_TOOL_PROMPT_IDS];
       throw new InstanceConfigError(
-        `${field}: "${id}" is retired; use read with a chat:// locator`,
+        `${field}: "${id}" is retired; ${replacement}`,
       );
     }
 

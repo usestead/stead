@@ -9,12 +9,12 @@ const INTENT_TOOLS = new Set([
   'read',
   'edit',
   'write',
+  'search',
   'grep',
   'wait',
   'stop',
   'enter_workspace',
   'search_conversations',
-  'knowledge_search',
   'web_search',
 ]);
 

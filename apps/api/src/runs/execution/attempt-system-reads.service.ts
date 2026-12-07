@@ -111,7 +111,7 @@ export class AttemptSystemReads {
       configuredCredentials: configuredCredentials(this.instanceConfig.config),
       webAdapters: this.instanceConfig.config.tools.webAdapters,
       webSearch: this.instanceConfig.config.webSearch,
-      grepBounds: this.instanceConfig.config.tools.grep,
+      searchBounds: this.instanceConfig.config.tools.search,
       ...this.artifactReadContext(),
       callTimeoutSeconds: this.instanceConfig.config.tools.callTimeoutSeconds,
       workerDeadAfterSeconds: workerDeadAfterSeconds(

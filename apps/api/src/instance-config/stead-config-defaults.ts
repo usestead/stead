@@ -60,7 +60,7 @@ export const BUILT_IN_DEFAULTS: SteadConfig = {
     permissionModes: ['default'],
     maxStepsPerRun: null,
     callTimeoutSeconds: 120,
-    grep: {
+    search: {
       maxFilesExamined: null,
       maxEntriesListed: null,
       maxBytesRead: null,

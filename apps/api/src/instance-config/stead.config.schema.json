@@ -1203,22 +1203,22 @@
           "$ref": "#/$defs/numberOrToken",
           "description": "Global timeout, in seconds, for a single tool call (a tool may declare a per-tool override at registration — a code-level property, not a config key). Falls back to the built-in default, 120."
         },
-        "grep": {
+        "search": {
           "type": ["object", "null"],
           "additionalProperties": false,
-          "description": "Optional walk bounds for the `grep` tool, per call and across every scope. Absent or null bounds nothing: the call timeout is then the only stop. Each field is a positive integer, null, or a whole-value {env:}/{path:} token; zero, a negative number, a fraction, or an unknown field fails startup naming the path. Byte fields count bytes, so 33554432 is 32 MiB.",
+          "description": "Optional walk bounds for the `search` tool, per call and across every scope. Absent or null bounds nothing: the call timeout is then the only stop. Each field is a positive integer, null, or a whole-value {env:}/{path:} token; zero, a negative number, a fraction, or an unknown field fails startup naming the path. Byte fields count bytes, so 33554432 is 32 MiB.",
           "properties": {
             "maxFilesExamined": {
               "$ref": "#/$defs/nullableNumberOrToken",
-              "description": "Files one grep call may take for a match. Omitted or null = no file bound; at the bound the walk stops with a `file_bound` warning."
+              "description": "Files one search call may take for a match. Omitted or null = no file bound; at the bound the walk stops with a `file_bound` warning."
             },
             "maxEntriesListed": {
               "$ref": "#/$defs/nullableNumberOrToken",
-              "description": "Directory entries one grep call may list. Omitted or null = no entry bound; at the bound the walk stops with an `entry_bound` warning."
+              "description": "Directory entries one search call may list. Omitted or null = no entry bound; at the bound the walk stops with an `entry_bound` warning."
             },
             "maxBytesRead": {
               "$ref": "#/$defs/nullableNumberOrToken",
-              "description": "Bytes one grep call may read from the files it takes, plus what it read so far of the file it waits on. Omitted or null = no byte bound; at the bound the walk stops with a `byte_bound` warning."
+              "description": "Bytes one search call may read from the files it takes, plus what it read so far of the file it waits on. Omitted or null = no byte bound; at the bound the walk stops with a `byte_bound` warning."
             },
             "maxFileBytes": {
               "$ref": "#/$defs/nullableNumberOrToken",
@@ -1243,7 +1243,7 @@
         "artifacts": {
           "type": ["object", "null"],
           "additionalProperties": false,
-          "description": "Optional bounds on stored tool-result artifacts. A part holds the whole result that did not fit inline, and every `read(\"artifact://…\")` serves it. Absent or null takes the built-in 8 MiB bound, as an absent `tools.grep` bounds nothing.",
+          "description": "Optional bounds on stored tool-result artifacts. A part holds the whole result that did not fit inline, and every `read(\"artifact://…\")` serves it. Absent or null takes the built-in 8 MiB bound, as an absent `tools.search` bounds nothing.",
           "properties": {
             "maxBytes": {
               "$ref": "#/$defs/artifactMaxBytesOrToken",

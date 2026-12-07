@@ -43,13 +43,14 @@ export { type GrepReadAdmission } from './grep-read-admission';
 export function evaluateGrepPermission(
   args: UnknownRecord,
   context: ToolContext,
+  toolId: 'grep' | 'search' = 'grep',
 ): PermissionDecision | undefined {
   const root = context.workspaceRoot?.current();
   const scopes = grepScopeStrings(args, root);
 
   if (scopes === undefined) {
     return admitPermission(context, (evaluate) =>
-      evaluate({ toolId: 'grep', args }),
+      evaluate({ toolId, args }),
     );
   }
 
@@ -69,14 +70,13 @@ export function evaluateGrepPermission(
     for (const scope of projected) {
       last = evaluateCanonicalWithRejectTexts(
         evaluate,
-        scopeDecisionTexts(args, scope, texts),
+        scopeDecisionTexts(args, scope, texts, toolId),
       );
 
       if (last.decision === 'reject') return last;
     }
 
-    // `scopes` is non-empty by schema, so `last` is always decided here.
-    return last ?? evaluate({ toolId: 'grep', args });
+    return last ?? evaluate({ toolId, args });
   });
 }
 
@@ -106,23 +106,24 @@ function scopeDecisionTexts(
   args: UnknownRecord,
   scope: ProjectedGrepScope,
   texts: GrepCallTexts,
+  toolId: 'grep' | 'search',
 ): CanonicalEvaluation {
   const rejectTexts: Array<EvaluatePermissionOptions> = [
     {
-      toolId: 'grep',
+      toolId,
       args: { ...args, [GREP_SCOPES_FIELD]: scope.submitted },
     },
   ];
 
   if (scope.projectedPath !== undefined)
     rejectTexts.push({
-      toolId: 'grep',
+      toolId,
       args: { ...args, [GREP_SCOPES_FIELD]: scope.projectedPath },
     });
 
   return {
     canonical: {
-      toolId: 'grep',
+      toolId,
       args: {
         ...args,
         [GREP_SCOPES_FIELD]: scope.prefix,

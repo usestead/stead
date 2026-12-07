@@ -214,6 +214,10 @@ export function assertValidRaw(
       const extra = (e.params as { additionalProperty?: string })
         .additionalProperty;
 
+      if (e.instancePath === '/tools' && extra === 'grep') {
+        return 'tools.grep has been removed; move its settings to tools.search';
+      }
+
       return `${instancePath}/${extra ?? '?'}: unrecognized key`;
     }
 
