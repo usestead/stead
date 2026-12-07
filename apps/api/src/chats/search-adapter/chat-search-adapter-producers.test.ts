@@ -151,6 +151,7 @@ describe('chat search adapter producers', () => {
       ],
       bytesRead: 0,
     });
+    expect(result).not.toHaveProperty('reason');
   });
   it('treats metacharacters in patterns as literal text for chat titles', async () => {
     const result = await literalChats(
@@ -472,5 +473,65 @@ describe('chat search adapter producers', () => {
       reason: 'provider_error',
       passages: [],
     });
+  });
+  it('deduplicates repeated title passages for one Chat', async () => {
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [candidate, candidate], [], []], { patterns: ['needle'] }),
+    );
+
+    expect(result.passages).toHaveLength(1);
+    expect(result.passages[0]?.locator).toBe(`chat://${CHAT_ID}`);
+  });
+
+  it('stops candidate paging after the per-call Chat limit', async () => {
+    const candidates = Array.from({ length: 50 }, (_, index) => ({
+      ...candidate,
+      chat_id: `00000000-0000-4000-8000-${String(index + 10).padStart(12, '0')}`,
+      title: 'needle',
+    }));
+
+    const beyondLimit = {
+      ...candidate,
+      chat_id: '00000000-0000-4000-8000-000000000099',
+      title: 'needle',
+    };
+
+    const responses = [
+      [],
+      candidates,
+      ...Array.from({ length: 50 }, () => []),
+      [],
+      [beyondLimit],
+      [],
+    ];
+
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call(responses, { patterns: ['needle'] }),
+    );
+
+    expect(result.passages).toHaveLength(50);
+    expect(result.passages.at(-1)?.locator).toBe(
+      `chat://${candidates.at(-1)?.chat_id}`,
+    );
+  });
+
+  it('returns a canonical preview passage when its text matches the query', async () => {
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [queryCandidate], [hydratedMessage], [{ line_id: 0 }]], {
+        query: 'relevant',
+      }),
+    );
+
+    expect(result.passages).toMatchObject([
+      {
+        locator: `chat://${CHAT_ID}/1:L1-1`,
+        content: 'a relevant message 😀',
+        item: { locator: `chat://${CHAT_ID}`, kind: 'chat', title: 'title' },
+        header: { role: 'user', timestamp: '2026-09-15T12:00:00.000Z' },
+      },
+    ]);
   });
 });

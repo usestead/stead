@@ -81,7 +81,7 @@ describe('readChatDateCollection', () => {
     },
   );
 
-  it.each(['1-', '1-2', '21-25', '-1'])(
+  it.each(['1-', '1-2', '21-25', '-1', '-12', '1+2'])(
     'accepts row-selector syntax %s',
     async (rowSelector) => {
       const page = fixture([dateRow(1), dateRow(2), dateRow(3), dateRow(4)]);

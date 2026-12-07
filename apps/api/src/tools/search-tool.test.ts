@@ -9,6 +9,7 @@ import {
   type SearchProducerAdapter,
   type SearchProducerResult,
 } from './search/core/search-adapter';
+import { runQuerySearch } from './search/core/grep-query-runner';
 import {
   type ToolErrorResult,
   type ToolContext,
@@ -288,6 +289,14 @@ describe('query search producers', () => {
       ],
       scopes: [{ outcome: 'full' }, { outcome: 'degraded' }],
     });
+
+    if (result.status !== 'success') throw new Error('Expected query success');
+
+    expect(result.scopes).toStrictEqual([
+      { scope: 'query-a://', outcome: 'full' },
+      { scope: 'query-b://', outcome: 'degraded', reason: 'provider_error' },
+    ]);
+    expect(result).not.toHaveProperty('emptyQuery');
     expect(JSON.stringify(result)).not.toContain('score');
   });
 
@@ -467,5 +476,79 @@ describe('query search producers', () => {
         },
       ],
     });
+  });
+  it('preserves scope order when independent producers return equal ranks', async () => {
+    const result = await withAdapters(
+      [
+        adapter('rank-a', () =>
+          Promise.resolve({ outcome: 'full', passages: [passage('first')] }),
+        ),
+        adapter('rank-b', () =>
+          Promise.resolve({ outcome: 'full', passages: [passage('second')] }),
+        ),
+      ],
+      () => search(['rank-a://', 'rank-b://']),
+    );
+
+    expect(result).toMatchObject({
+      results: [{ locator: 'chat://first' }, { locator: 'chat://second' }],
+    });
+  });
+
+  it('reports an unsupported producer scope as empty query search', async () => {
+    const result = await runQuerySearch({
+      context,
+      input: {
+        patterns: [],
+        query: 'ranking query',
+        scopes: ['unsupported://'],
+      },
+      submitted: ['unsupported://'],
+      deadlineAt: Date.now() + 1000,
+    });
+
+    expect(result).toMatchObject({
+      status: 'success',
+      results: [],
+      scopes: [
+        {
+          scope: 'unsupported://',
+          outcome: 'unavailable',
+          reason: 'unsupported_mode',
+        },
+      ],
+      emptyQuery: true,
+    });
+  });
+  it('adds history provenance only when query results include a Chat', async () => {
+    const artifactPassage: SearchProducerResult['passages'][number] = {
+      locator: 'artifact://result',
+      content: 'Stored artifact',
+      matches: [],
+      item: { locator: 'artifact://result', kind: 'artifact' },
+    };
+
+    const adapters = [
+      adapter('chat-result', () =>
+        Promise.resolve({
+          outcome: 'full',
+          passages: [passage('history'), artifactPassage],
+        }),
+      ),
+      adapter('file-result', () =>
+        Promise.resolve({ outcome: 'full', passages: [artifactPassage] }),
+      ),
+    ];
+
+    const mixed = await withAdapters(adapters, () =>
+      search(['chat-result://', 'file-result://']),
+    );
+
+    const filesOnly = await withAdapters([adapters[1]], () =>
+      search(['file-result://']),
+    );
+
+    expect(mixed).toHaveProperty('untrustedHistoryNotice');
+    expect(filesOnly).not.toHaveProperty('untrustedHistoryNotice');
   });
 });

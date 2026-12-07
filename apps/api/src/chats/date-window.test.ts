@@ -20,6 +20,16 @@ describe('parseChatDateWindow', () => {
       before: new Date('2027-01-01T00:00:00.000Z'),
     });
   });
+  it('accepts a closed single-day range and a leap-day selector', () => {
+    expect(parseChatDateWindow('D2026-09-10..2026-09-10', 'UTC')).toEqual({
+      after: new Date('2026-09-10T00:00:00.000Z'),
+      before: new Date('2026-09-11T00:00:00.000Z'),
+    });
+    expect(parseChatDateWindow('D2024-02-29', 'UTC')).toEqual({
+      after: new Date('2024-02-29T00:00:00.000Z'),
+      before: new Date('2024-03-01T00:00:00.000Z'),
+    });
+  });
   it('resolves each local midnight with the applicable daylight-saving offset', () => {
     expect(
       parseChatDateWindow('D2026-03-08..2026-03-09', 'America/New_York'),
