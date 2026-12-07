@@ -100,7 +100,7 @@ describe('grep artifact result bounds', () => {
     });
 
     addGrepPassages(state.artifact, [
-      { ...passage('file:///a.ts', 'needle'), cut: true },
+      { ...passage('file:///a.ts', 'needle'), cut: true, truncated: true },
     ]);
 
     const result = await finishGrepCall(
@@ -113,7 +113,7 @@ describe('grep artifact result bounds', () => {
     expect(result.results).toEqual([
       expect.objectContaining({ locator: 'file:///a.ts' }),
     ]);
-    expect(result).not.toHaveProperty('results.0.truncated');
+    expect(result).toHaveProperty('results.0.truncated', true);
     expect(result).not.toHaveProperty('results.0.cut');
   });
 
@@ -151,6 +151,7 @@ describe('grep artifact result bounds', () => {
     expect(result.artifact).toBe('artifact://grep-1');
     expect(result.truncationNotice).toContain('artifact://grep-1');
     expect(result.truncationNotice).toContain('L1-');
+    expect(result.truncationNotice).not.toContain(']');
   });
 
   it('reserves the knowledge notice line before the continuation range', async () => {
