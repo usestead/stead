@@ -21,7 +21,7 @@ The Organizations section MUST show each org unit visible to the user in a tree 
 - **WHEN** a listed user opens the former `/settings/organizations` route
 - **THEN** the web app redirects to `/admin/organizations`
 
-#### Scenario: Mobile renders a disabled entry
+#### Scenario: Mobile shows the Administration link for listed users
 
 - **WHEN** the web app renders the primary rail on mobile for a listed user
 - **THEN** it shows an Administration link that opens the area
