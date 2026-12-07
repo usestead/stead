@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { vi } from "vitest";
 
 // Import through the real specifier: sb.mock redirects it to the controllable
@@ -80,5 +80,55 @@ export const Rows: Story = {
     await expect(item).toHaveTextContent("daemon 0.6.1, outdated");
     await expect(within(item).queryByRole("switch")).toBeNull();
     await expect(within(item).getByText("16 cores")).toBeVisible();
+  },
+};
+
+export const Pending: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    useMachinesQuery.mockReturnValue({ isPending: true });
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvasElement.querySelector('[data-slot="skeleton"]'),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByText("This instance has no Machines configured."),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const Empty: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    useMachinesQuery.mockReturnValue({
+      data: [],
+      isPending: false,
+      isError: false,
+    });
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText("This instance has no Machines configured."),
+    ).toBeVisible();
+  },
+};
+
+export const Retry: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    refetchMachines.mockClear();
+    useMachinesQuery.mockReturnValue({
+      isPending: false,
+      isError: true,
+      refetch: refetchMachines,
+    });
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "Could not load Machines.",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(refetchMachines).toHaveBeenCalledOnce();
   },
 };

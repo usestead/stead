@@ -103,6 +103,34 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+export const Unavailable: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    useModelsQuery.mockReturnValue({ isPending: false, isError: true });
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "The model catalog could not be loaded.",
+    );
+    await expect(
+      canvas.queryByRole("textbox", { name: "Search models" }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const Pending: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    useModelsQuery.mockReturnValue({ isPending: true });
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvasElement.querySelector('[data-slot="skeleton"]'),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+  },
+};
+
 /**
  * A role is its fallback chain, top to bottom: numbered steps, the first
  * marked Primary and the rest Fallback, each with its effort and a Paid mark
