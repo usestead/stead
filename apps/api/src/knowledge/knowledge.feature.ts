@@ -4,7 +4,6 @@ import {
   LOCATOR_IDENTITY_POINT,
   LOCATOR_READER_POINT,
   SEARCH_ADAPTER_POINT,
-  TOOL_POINT,
 } from '../sdk';
 import { knowledgeSearchAdapter } from './search/grep-knowledge-scope';
 import { KNOWLEDGE_LOCATOR_IDENTITY } from './knowledge-locator';

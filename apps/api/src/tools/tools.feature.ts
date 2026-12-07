@@ -6,7 +6,6 @@ import {
   MACHINE_LOCATOR_IDENTITY,
   SEARCH_ADAPTER_POINT,
   TOOL_POINT,
-  WALKED_SEARCH_ADAPTERS,
 } from '../sdk';
 import { WALKED_SEARCH_ADAPTERS } from './walked-search-adapters';
 

@@ -25,10 +25,7 @@ import { z } from 'zod';
 
 import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
 
-import {
-  searchAdapterNoticeForReservation,
-  searchPassageNotice,
-} from './search-adapter';
+import { searchPassageNotice } from './search-adapter';
 import {
   createGrepReadAdmission,
   type GrepReadAdmission,
@@ -553,51 +550,6 @@ function grepBudget(context: ToolContext): GrepBudget {
   };
 }
 
-/**
- * The rendered width of a page's own lines beside `results`: the Knowledge
- * notice line, its separating newline, and one spare newline. The engine keeps
- * exactly this much back from the page's bound and adds its own continuation
- * line; the `[warnings: …]` line and its newline are reserved separately as
- * counts arrive (design D7).
- */
-export function pageFixedReserve(): number {
-  return (
-    measureGrepRendering({
-      results: [],
-      complete: true,
-      notice: searchAdapterNoticeForReservation(),
-    }) + 2
-  );
-}
-
-/**
- * The kinds this process can serve, and only those: no Space identifier, no
- * Machine name, and no absolute path may reach this message.
- */
-function scopesRequiredResult(context: ToolContext): GrepToolError {
-  const kinds: Array<string> = [];
-
-  if (context.localMachine !== undefined)
-    kinds.push('paths on the current Machine');
-
-  if (context.machines !== undefined) kinds.push('machine:// locators');
-
-  if (context.knowledgeResolver !== undefined) kinds.push('kb:// locators');
-
-  if (context.skillCatalog !== undefined) kinds.push('skill:// locators');
-
-  return invalidInputResult(
-    kinds.length === 0
-      ? 'grep requires scopes, and this process has no searchable backend.'
-      : `grep requires scopes: this process can search ${joinKinds(kinds)}.`,
-  );
-}
-
-function joinKinds(kinds: ReadonlyArray<string>): string {
-  if (kinds.length === 1) return kinds[0];
-
-  return `${kinds.slice(0, -1).join(', ')}, and ${kinds.at(-1)}`;
 export function grepSearchBudget(context: ToolContext): GrepBudget {
   return grepBudget(context);
-}
 }

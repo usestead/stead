@@ -47,7 +47,7 @@ export function pageFixedReserve(): number {
     measureGrepRendering({
       results: [],
       complete: true,
-      notice: KNOWLEDGE_CONTENT_NOTICE,
+      notice: searchAdapterNoticeForReservation(),
     }) + 2
   );
 }
