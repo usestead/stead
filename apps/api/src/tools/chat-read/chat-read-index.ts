@@ -42,6 +42,7 @@ type IndexInput = {
   path: string;
   selector?: string;
   dateWindow?: ChatDateWindow;
+};
 
 type IndexPage = {
   input: IndexInput;
@@ -60,6 +61,7 @@ export async function readChatIndex(input: IndexInput): Promise<ToolResult> {
   try {
     const requestSelector = input.dateWindow
       ? input.selector?.split(',').slice(1).join(',') || undefined
+      : input.selector;
 
     request = parseMessageRequest(requestSelector);
   } catch {
@@ -87,10 +89,13 @@ async function loadIndexPage(
     return undefined;
 
   const keepsNewest = !input.dateWindow && request.kind === 'default';
+  const hasMore = rows.length > INDEX_PAGE;
 
   const visibleRows = keepsNewest
     ? rows.slice(-INDEX_PAGE)
+    : rows.slice(0, INDEX_PAGE);
 
+  const first = visibleRows[0];
 
   const previousRows = await getPreviousRows({
     repository,
@@ -110,6 +115,7 @@ async function loadIndexPage(
     previousRows,
     entries: renderIndexRows(chatId, visibleRows),
   };
+}
 
 async function loadIndexRows(
   input: IndexInput,
@@ -178,8 +184,7 @@ function dateIndexWindow(request: MessageRequest, latest: number) {
   if (request.kind === 'range')
     return { start: request.start, end: request.end };
 
-  if (request.kind === 'forward')
-    return { start: request.start, end: latest };
+  if (request.kind === 'forward') return { start: request.start, end: latest };
 
   if (request.kind === 'tail')
     return { start: Math.max(1, latest - request.count + 1), end: latest };
@@ -189,6 +194,7 @@ function dateIndexWindow(request: MessageRequest, latest: number) {
 
 function fitIndexPage(page: IndexPage): ToolResult {
   const explicit =
+    page.request.kind !== 'default' || page.input.dateWindow !== undefined;
 
   let start = 0;
   let end = page.visibleRows.length;
@@ -268,6 +274,7 @@ function getEarlierLocator(
 ): string | undefined {
   if (!first || page.input.dateWindow || page.request.kind !== 'default')
     return undefined;
+
   const priorRows = [
     ...page.previousRows.toReversed(),
     ...page.visibleRows.filter((row) => row.seq < first.seq),

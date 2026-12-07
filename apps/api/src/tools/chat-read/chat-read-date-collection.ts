@@ -1,7 +1,10 @@
 import { MAX_RESULT_CODE_UNITS } from '@workspace/native-file-tools';
 import { loadPackagedTemplate } from '../../prompts/template-engine';
 import { CONVERSATION_HISTORY_NOTICE } from '../../chats/conversation-evidence';
-import { type ChatDateReadRow, ChatReadRepository } from '../../chats/chat-read-repository';
+import {
+  type ChatDateReadRow,
+  ChatReadRepository,
+} from '../../chats/chat-read-repository';
 import { formatChatLocator } from '../../chats/chat-locator';
 import { parseChatDateWindow } from '../../chats/date-window';
 import { renderChatRow } from '../../chats/chat-row';
@@ -39,18 +42,60 @@ export async function readChatDateCollection(
   owner: string,
   selector: string,
 ): Promise<ToolResult> {
+  const page = await loadDateListingPage(repository, owner, selector);
+
+  if ('status' in page) return page;
+
+  return fitDateListingPage(page);
+}
+
+async function loadDateListingPage(
+  repository: ChatReadRepository,
+  owner: string,
+  selector: string,
+): Promise<DateListingPage | ToolResult> {
   const [dateMember = '', ...rowMembers] = selector.split(',');
   const dateWindow = parseChatDateWindow(dateMember);
   const rowSelector = rowMembers.join(',') || undefined;
 
   if (!dateWindow || !isDateListingRowSelector(rowSelector))
-    return error('invalid_selector', 'The Chat date listing selector is invalid.');
+    return error(
+      'invalid_selector',
+      'The Chat date listing selector is invalid.',
+    );
 
-  const firstPage = await repository.listDateRows(owner, dateWindow, 0, PAGE_SIZE);
+  const selected = await selectDateRows(
+    repository,
+    owner,
+    dateWindow,
+    rowSelector,
+  );
+
+  if ('status' in selected) return selected;
+
+  return { ...selected, dateMember, rowSelector };
+}
+
+async function selectDateRows(
+  repository: ChatReadRepository,
+  owner: string,
+  dateWindow: NonNullable<ReturnType<typeof parseChatDateWindow>>,
+  rowSelector: string | undefined,
+): Promise<Omit<DateListingPage, 'dateMember' | 'rowSelector'> | ToolResult> {
+  const firstPage = await repository.listDateRows(
+    owner,
+    dateWindow,
+    0,
+    PAGE_SIZE,
+  );
+
   const placed = placeListingSelector('chat://', rowSelector, firstPage.total);
 
   if ('refusal' in placed)
-    return error('invalid_selector', 'The Chat date listing selector is invalid.');
+    return error(
+      'invalid_selector',
+      'The Chat date listing selector is invalid.',
+    );
 
   const offset = placed.window.offset;
 
@@ -58,6 +103,7 @@ export async function readChatDateCollection(
     firstPage.total,
     offset + (placed.window.limit ?? firstPage.total - offset),
   );
+
   const pageLimit = Math.max(0, Math.min(PAGE_SIZE, requestedEnd - offset));
 
   const page =
@@ -65,13 +111,7 @@ export async function readChatDateCollection(
       ? firstPage
       : await repository.listDateRows(owner, dateWindow, offset, pageLimit);
 
-  return fitDateListingPage({
-    dateMember,
-    rowSelector,
-    offset,
-    requestedEnd,
-    page,
-  });
+  return { offset, requestedEnd, page };
 }
 
 function isDateListingRowSelector(selector: string | undefined): boolean {
@@ -92,10 +132,16 @@ function fitDateListingPage(page: DateListingPage): ToolResult {
     if (fits(result) <= MAX_RESULT_CODE_UNITS) return result;
 
     if (included <= 1)
-      return error('representation_too_large', 'A Chat date-listing row exceeds the result limit.');
+      return error(
+        'representation_too_large',
+        'A Chat date-listing row exceeds the result limit.',
+      );
   }
 
-  return error('representation_too_large', 'The Chat date listing exceeds the result limit.');
+  return error(
+    'representation_too_large',
+    'The Chat date listing exceeds the result limit.',
+  );
 }
 
 function createDateListingResult(
@@ -104,8 +150,9 @@ function createDateListingResult(
   included: number,
 ): ToolResult {
   const shownEnd = page.offset + included;
-  const moreRequested =
-  const continuationEnd = Math.min(page.requestedEnd, shownEnd + PAGE_SIZE);
+
+  const moreRequested = shownEnd < Math.min(page.page.total, page.requestedEnd);
+
   const continuationEnd = Math.min(page.requestedEnd, shownEnd + PAGE_SIZE);
 
   return {

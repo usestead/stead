@@ -21,7 +21,9 @@ describe('parseChatDateWindow', () => {
     });
   });
   it('resolves each local midnight with the applicable daylight-saving offset', () => {
-    expect(parseChatDateWindow('D2026-03-08..2026-03-09', 'America/New_York')).toEqual({
+    expect(
+      parseChatDateWindow('D2026-03-08..2026-03-09', 'America/New_York'),
+    ).toEqual({
       after: new Date('2026-03-08T05:00:00.000Z'),
       before: new Date('2026-03-10T04:00:00.000Z'),
     });

@@ -11,7 +11,9 @@ const DATE_FORMS =
 
 const DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/u;
 
-const DATE_MEMBER = /^D((?:\d{4}(?:-\d{2}(?:-\d{2})?)?(?:\.\.(?:\d{4}(?:-\d{2}(?:-\d{2})?)?)?)?)|(?:\.\.\d{4}(?:-\d{2}(?:-\d{2})?)?))$/u;
+const DATE_MEMBER =
+  /^D((?:\d{4}(?:-\d{2}(?:-\d{2})?)?(?:\.\.(?:\d{4}(?:-\d{2}(?:-\d{2})?)?)?)?)|(?:\.\.\d{4}(?:-\d{2}(?:-\d{2})?)?))$/u;
+
 const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 
 /** Parse the leading D member; return null when the selector has no date unit. */
@@ -107,7 +109,11 @@ function daysInMonth(year: number, month: number): number {
   return end.getUTCDate();
 }
 
-function nextDate(year: number, month: number, day: number): [number, number, number] {
+function nextDate(
+  year: number,
+  month: number,
+  day: number,
+): [number, number, number] {
   const next = new Date(0);
   next.setUTCFullYear(year, month - 1, day + 1);
 
@@ -154,7 +160,11 @@ function zoneOffset(instant: number, timeZone: string): number {
   }
 
   const parts = formatter.formatToParts(new Date(instant));
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+
+  const values = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+
   const wall = new Date(0);
   wall.setUTCFullYear(
     Number(values.year),

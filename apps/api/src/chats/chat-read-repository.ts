@@ -6,7 +6,10 @@ import {
 } from './chat-row';
 import { type Db } from '../db/tenant-db.service';
 import { findConversationMessage } from './messages/conversation-message-lookup';
-import { eligibleMessagePredicate, timestamptzParam as tstz } from './message-eligibility';
+import {
+  eligibleMessagePredicate,
+  timestamptzParam as tstz,
+} from './message-eligibility';
 import { messageJsonb } from './messages/message-json';
 
 export type ChatReadMessage = {
@@ -68,17 +71,13 @@ export class ChatReadRepository {
       eligible,
     ];
 
-    if (start !== undefined)
-      conditions.push(sql`m.seq >= ${start}`);
+    if (start !== undefined) conditions.push(sql`m.seq >= ${start}`);
 
-    if (end !== undefined)
-      conditions.push(sql`m.seq <= ${end}`);
+    if (end !== undefined) conditions.push(sql`m.seq <= ${end}`);
 
-    if (after)
-      conditions.push(sql`m.created_at >= ${tstz(after)}`);
+    if (after) conditions.push(sql`m.created_at >= ${tstz(after)}`);
 
-    if (before)
-      conditions.push(sql`m.created_at < ${tstz(before)}`);
+    if (before) conditions.push(sql`m.created_at < ${tstz(before)}`);
 
     const rows = await this.db.execute<ChatIndexQueryRow>(sql`
       SELECT m.seq, m.role, m.parts, m.created_at AS "createdAt"
@@ -285,16 +284,15 @@ function dateMessageConditions(
     eligible,
   ];
 
-  if (window.after)
-    conditions.push(sql`m.created_at >= ${tstz(window.after)}`);
+  if (window.after) conditions.push(sql`m.created_at >= ${tstz(window.after)}`);
 
   if (window.before)
     conditions.push(sql`m.created_at < ${tstz(window.before)}`);
 
-
   return conditions;
 }
 
+function dateActiveQuery(conditions: Array<SQL>): SQL {
   return sql`SELECT m.chat_id, min(m.seq)::int AS first_seq,
     max(m.seq)::int AS last_seq, count(*)::int AS in_range_count,
     max(m.created_at) AS last_activity
@@ -302,7 +300,6 @@ function dateMessageConditions(
     WHERE ${sql.join(conditions, sql` AND `)}
     GROUP BY m.chat_id`;
 }
-
 
 function dateListingQuery(
   ownerUserId: string,

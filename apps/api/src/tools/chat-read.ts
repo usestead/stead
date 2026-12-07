@@ -35,9 +35,11 @@ export async function readChatResource(
     }
 
     if (parsed.kind === 'message')
-      return error('invalid_selector', 'Message locators do not accept date selectors.');
+      return error(
+        'invalid_selector',
+        'Message locators do not accept date selectors.',
+      );
   }
-
 
   if (!context.userId.trim()) return error('not_found', CLOSED_NOT_FOUND);
 

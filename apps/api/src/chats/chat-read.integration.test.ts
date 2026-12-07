@@ -364,7 +364,9 @@ describe('Chat reader owner isolation', () => {
         WHERE chat_id = ${owned}::uuid AND seq = 2`);
       await tx.execute(sql`UPDATE messages SET created_at = ${lastAt}
         WHERE chat_id = ${owned}::uuid AND seq = 3`);
-      await tx.execute(sql`UPDATE chats SET archived_at = now() WHERE id = ${archived}::uuid`);
+      await tx.execute(
+        sql`UPDATE chats SET archived_at = now() WHERE id = ${archived}::uuid`,
+      );
       await tx.execute(sql`UPDATE messages SET created_at = ${firstAt}
         WHERE chat_id = ${archived}::uuid AND seq IN (1, 3)`);
     });
@@ -385,15 +387,17 @@ describe('Chat reader owner isolation', () => {
     expect(JSON.stringify(listing)).not.toContain('Foreign date-window');
     expect(JSON.stringify(listing)).toContain(`chat://${owned}/1`);
     expect(JSON.stringify(listing)).toContain(`chat://${owned}/3`);
-    expect(JSON.stringify(listing)).toContain('Eligible messages in date window: 2');
+    expect(JSON.stringify(listing)).toContain(
+      'Eligible messages in date window: 2',
+    );
 
     const firstMessage = await readChatResource(
       context(owner),
       'read',
       `chat://${owned}/1`,
     );
-    expect(firstMessage).toMatchObject({ status: 'success' });
 
+    expect(firstMessage).toMatchObject({ status: 'success' });
 
     const dateRead = await readChatResource(
       context(owner),

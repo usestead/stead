@@ -118,7 +118,7 @@ describe('Chat locator normalization and refusal', () => {
     });
     expect(formatChatLocator(ID, 12)).toBe(`chat://${LOWER_ID}/12`);
   });
-  
+
   it('parses a date member on a Chat index locator', () => {
     expect(parseChatLocator(`chat://${ID}:D2026-09,M120-200`)).toEqual({
       kind: 'index',
@@ -139,7 +139,8 @@ describe('Chat locator normalization and refusal', () => {
 
     expect(result.status).toBe('error');
 
-    if (result.status !== 'error') throw new Error('Expected invalid selector.');
+    if (result.status !== 'error')
+      throw new Error('Expected invalid selector.');
 
     expect(result.type).toBe('invalid_selector');
     expect(result.message).toContain('D<date>..<date>');
