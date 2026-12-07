@@ -283,7 +283,7 @@ Its dispatch MUST replace the old reply, including a completed reply. The old re
 #### Scenario: A replaced completed reply leaves search
 
 - **WHEN** a Regenerate Run replaces a `completed` reply and then completes
-- **THEN** `search_conversations` omits that reply and its Chat read returns `not_found`
+- **THEN** a `search` over `chat://` omits that reply and its Chat read returns `not_found`
 
 ### Requirement: Regenerate discloses non-read-only tool calls to the new attempt
 

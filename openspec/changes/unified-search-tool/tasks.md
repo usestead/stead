@@ -41,7 +41,7 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 - [x] 2.6 Declare `scopes` for `tools.permissions.search` with the fifth and sixth exceptions, and replace the `knowledge_search` example group with `search`; verify `portable-tool-policy.test.ts`, "Prefix of a glob scope is the matched identity", and "A grep scope does not miss a bare reject".
 - [x] 2.7 Add `apps/api/src/prompts/tools/search.md`, make `grep.md` prefer `search`, and update `read.md`; verify `tool-descriptions.test.ts`.
 - [x] 2.8 Delete `knowledge_search` (declaration, executor, cursor, prompt, offer rule); note: it had no text renderer, so historical parts replay as JSON. Verify a stored-part replay fixture, "Removed reader is not recreated from history", and "A stale permission group stays inert".
-- [ ] 2.9 Add the `search` tool part to `packages/ui` and `apps/web` with its story; verify the story tests and the preview.
+- [x] 2.9 Add the `search` tool part to `packages/ui` and `apps/web` with its story; verify the story tests and the preview.
 - [x] 2.10 Add the glossary terms of [Grill the search tool name and glossary terms](https://github.com/usestead/stead/issues/2239#issuecomment-7468564507), with Scope outcome listing `complete`, `indexed`, `stopped`, and `unavailable` for a pattern search; update the tool reference and permission docs; create `.changeset/unified-search-tool.md`; verify `pnpm lint:markdown`.
 
 ## 3. Chats (`unified-search-tool/chats`)
@@ -62,13 +62,13 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 
 - [x] 5.1 Move the `grep` walk, bound, rank, and admission tests onto the `search` entry point; verify each scenario carried over from `grep-tool` passes against `search`, for example "Budgets span Machines", "Thirty files put three implementations first", and "A refused exact path looks missing".
 - [x] 5.2 Delete the `grep` front end, declaration, prompt, prompt id, and permission group handling, and keep its stored-part renderer; verify "A stored grep result replays as recorded" and that `grep` is absent from `toolRegistry()`.
-- [ ] 5.3 Remove remaining `grep` references from docs, prompts, and the web, and verify "Search declaration cutover drains prior Runs" in the deployment runbook; verify `pnpm lint`, `pnpm lint:markdown`, and the focused E2E for tool parts.
+- [x] 5.3 Remove remaining `grep` references from docs, prompts, and the web, and verify "Search declaration cutover drains prior Runs" in the deployment runbook; verify `pnpm lint`, `pnpm lint:markdown`, and the focused E2E for tool parts.
 - [x] 5.4 Amend the changeset and put `Closes #2250` and `Closes #2245` on this layer's PR.
 
 ## 6. Finalize (`unified-search-tool/finalize`)
 
-- [ ] 6.1 Enter `unified-search-tool/finalize` with `$gh-stack` before `$openspec-sync-specs` writes, then sync every delta into `openspec/specs`.
-- [ ] 6.2 Update the Purpose of `chat-search` and `walk-policy`, delete `openspec/specs/grep-tool/`, and check that `search-tool` carries the Purpose from its delta; verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
-- [ ] 6.3 Check `openspec status --change unified-search-tool --json` and every task above for completion.
+- [x] 6.1 Enter `unified-search-tool/finalize` with `$gh-stack` before `$openspec-sync-specs` writes, then sync every delta into `openspec/specs`.
+- [x] 6.2 Update the Purpose of `chat-search` and `walk-policy`, delete `openspec/specs/grep-tool/`, and check that `search-tool` carries the Purpose from its delta; verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [x] 6.3 Check `openspec status --change unified-search-tool --json` and every task above for completion.
 
 After 6.3, archive the change with `$openspec-archive-change`, record GitHub readiness evidence once in the finalize commit, publish the finalize PR as draft, self-review it, and run the review loop.

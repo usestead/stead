@@ -823,7 +823,7 @@ A bare absolute path, a relative path, `file:/path`, `file:///path`, and `file:/
 
 ### Requirement: Host-path wording in tool capabilities names the current Machine
 
-This rule covers `native-file-tools`, `grep-tool`, `bash-execution`, `workspace-entry`, `instruction-files`, `prompt-imports`, and `repositories`. There, "host path" and "local path" for a tool argument mean a path on the current Machine. "Native host", "native executor", and "trusted host executor" MUST mean the current Machine through its daemon. "Local executor" means the `machines.local` Machine.
+This rule covers `native-file-tools`, `search-tool`, `bash-execution`, `workspace-entry`, `instruction-files`, `prompt-imports`, and `repositories`. There, "host path" and "local path" for a tool argument mean a path on the current Machine. "Native host", "native executor", and "trusted host executor" MUST mean the current Machine through its daemon. "Local executor" means the `machines.local` Machine.
 
 #### Scenario: A host path argument resolves on the current Machine
 

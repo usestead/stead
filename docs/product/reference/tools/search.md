@@ -1,6 +1,6 @@
 ---
 spec:
-  - grep-tool
+  - search-tool
   - chat-search
 summary: "Search content across host paths, Machines, Knowledge Spaces, skills, Chats, and artifacts"
 read_when:

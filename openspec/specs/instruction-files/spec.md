@@ -96,7 +96,7 @@ One step's host-path and `kb://` triggers MUST resolve into at most one item. Th
 
 #### Scenario: A search hit does not trigger
 
-- **WHEN** a `knowledge_search` result names a file that holds a candidate chain name
+- **WHEN** a `search` result names a `kb://` file that holds a candidate chain name
 - **THEN** the load produces no instructions item for that result
 
 #### Scenario: The bundle names logical locators only

@@ -161,7 +161,7 @@ across source kinds.
 - **THEN** the call returns the current unsupported-operation error
 - **AND** no media object changes and no stored variant changes
 
-#### Scenario: Grep is admitted by any serving backend
+#### Scenario: Search is admitted by any serving backend
 
 - **WHEN** `search` is offered, the process has a configured skill
   source and no Knowledge root, and its current Machine is unreachable

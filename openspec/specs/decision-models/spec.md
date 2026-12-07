@@ -428,7 +428,7 @@ This exact-key presentation exception MUST override source-fidelity rules, witho
 
 #### Scenario: A source excerpt contains the configured decision key
 
-- **WHEN** received grep or web-search source text contains that complete key
+- **WHEN** received search or web-search source text contains that complete key
 - **THEN** its decision card, inline output, artifact, and replay use the same protected replacement
 - **AND** the source file, matching decisions, line identities, counts, and unrelated text stay unchanged
 

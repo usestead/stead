@@ -30,7 +30,7 @@ requirements. The rerank provider's key MUST be the protected key.
 - **THEN** that request is unavailable
 - **AND** neither the id nor the key reaches logs, results, or `display.rerank`
 
-#### Scenario: A grep excerpt contains the rerank key
+#### Scenario: A search excerpt contains the rerank key
 
 - **WHEN** a ranked search result holds a source line that contains the rerank provider's resolved key
 - **THEN** the card, the inline text, the artifact, and the replay hold the protected replacement

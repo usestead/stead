@@ -73,7 +73,7 @@ After the evaluator validates the call schema, it MUST match the parsed argument
 
 An omitted or non-string field MUST NOT match, except for an omitted `bash.cwd` while a Workspace is entered. All-fields rejection MUST examine every submitted string value in nested objects and arrays separately, without concatenation. For a native path parameter, all-fields rejection MUST also examine the projected path and the canonical locator.
 
-Native `read`, `edit`, and `write` `path` values, `enter_workspace` `path` values, and `bash` `cwd` values MUST project to a canonical `machine://` locator. An absolute path `p` projects to `machine://<name>p` on the current Machine. The projected path of every Machine value is its decoded absolute path without the scheme and the Machine name. This holds for a bare path, a `file:` locator, a `machine://` locator, a `grep` scope prefix, and each derived or stored value: a canonical root, a main clone, a copy source, a worktree directory, and the re-checked Workspace root. While a Workspace is entered, a relative path MUST first resolve from the canonical Workspace root. Resolution MUST be lexical like POSIX `path.posix.resolve`, it MUST keep a trailing separator, and `..` can leave the root.
+Native `read`, `edit`, and `write` `path` values, `enter_workspace` `path` values, and `bash` `cwd` values MUST project to a canonical `machine://` locator. An absolute path `p` projects to `machine://<name>p` on the current Machine. The projected path of every Machine value is its decoded absolute path without the scheme and the Machine name. This holds for a bare path, a `file:` locator, a `machine://` locator, and a `search` scope prefix. It also holds for each derived or stored value: a canonical root, a main clone, a copy source, a worktree directory, and the re-checked Workspace root. While a Workspace is entered, a relative path MUST first resolve from the canonical Workspace root. Resolution MUST be lexical like POSIX `path.posix.resolve`, it MUST keep a trailing separator, and `..` can leave the root.
 
 For `read`, the evaluator MUST remove the split-off read selector from the
 texts it matches, after resolution. The tool MUST keep the selector as the
@@ -120,9 +120,9 @@ Canonical-path evaluation of an instruction import is a fourth named exception. 
 
 The silent pre-evaluation of a prompt or instruction import target before any probe MUST record no decision of its own. The audited `read` that follows records the call decision. In `bypass`, it MUST admit without evaluation, as every other evaluation does.
 
-The `grep` scope projection is a fifth named exception. Each evaluation of the `grep` group MUST see `scopes` as one string: the projected literal prefix of one scope. A host scope prefix MUST project to its canonical locator on the current Machine. A reject on `scopes` MUST also see the projected path of the prefix. While a Workspace is entered, the evaluator MUST evaluate an omitted `scopes` as the canonical Workspace root. All-fields rejection MUST also examine each projected prefix, so a reject that matches the submitted scope or its prefix refuses.
+The `search` scope projection is a fifth named exception. Each evaluation of the `search` group MUST see `scopes` as one string: the projected literal prefix of one scope. A host scope prefix MUST project to its canonical locator on the current Machine. A `chat://` or `artifact://` scope MUST project to its text without a selector. A reject on `scopes` MUST also see the projected path of the prefix. While a Workspace is entered, the evaluator MUST evaluate an omitted `scopes` as the canonical Workspace root. All-fields rejection MUST also examine each projected prefix, so a reject that matches the submitted scope or its prefix refuses.
 
-The per-file evaluation of a `grep` call is a sixth named exception. The `read` group MUST evaluate each candidate file with `path` set to its canonical locator under the `read` projection. The evaluator MUST NOT record these file decisions one by one.
+The per-item evaluation of a `search` call is a sixth named exception. The `read` group MUST evaluate each candidate corpus item with `path` set to its canonical locator under the `read` projection. The evaluator MUST NOT record these item decisions one by one.
 
 #### Scenario: Nested string triggers all-fields reject
 
@@ -183,18 +183,21 @@ The per-file evaluation of a `grep` call is a sixth named exception. The `read` 
 
 #### Scenario: Workspace-relative read path is matched after projection
 
-- **WHEN** the entered Workspace root is `machine://devl/home/operator/project/subdirectory`, the `read` group allows the call but rejects `path` with regex `(^|[/\\])\.ssh([/\\]|$|:)`, and `read` submits the relative path `../../.ssh/id_ed25519`
+- **WHEN** the entered Workspace root is `machine://devl/home/operator/project/subdirectory`, and the `read` group allows the call but rejects `path` with regex `(^|[/\\])\.ssh([/\\]|$|:)`
+- **AND** `read` submits the relative path `../../.ssh/id_ed25519`
 - **THEN** the permission value is `machine://devl/home/operator/.ssh/id_ed25519` and the call is rejected before the file is read
 - **AND** the submitted relative spelling is not matched
 
 #### Scenario: Omitted bash cwd is matched as the Workspace root
 
-- **WHEN** the entered Workspace root is `machine://devl/home/operator/project`, `bash` has a whole-tool allow with a reject for `cwd` with regex `^machine://devl/home/operator/project$`, and `bash` submits `git status` without a `cwd`
+- **WHEN** the entered Workspace root is `machine://devl/home/operator/project`, and `bash` has a whole-tool allow with a reject for `cwd` with regex `^machine://devl/home/operator/project$`
+- **AND** `bash` submits `git status` without a `cwd`
 - **THEN** the permission value for `cwd` is `machine://devl/home/operator/project` and the call is rejected before execution
 
 #### Scenario: Workspace projection does not change bash command matching
 
-- **WHEN** a Workspace is entered, `bash` has a whole-tool allow with a reject for `command` with regex `^git push$`, and `bash` submits `git push` with a relative `cwd`
+- **WHEN** a Workspace is entered and `bash` has a whole-tool allow with a reject for `command` with regex `^git push$`
+- **AND** `bash` submits `git push` with a relative `cwd`
 - **THEN** the `command` reject matches the submitted command text and the call is rejected
 - **AND** only `cwd`, not `command`, is projected from the Workspace root
 
@@ -280,7 +283,8 @@ The per-file evaluation of a `grep` call is a sixth named exception. The `read` 
 
 #### Scenario: A canonical-path rejection denies an instruction import
 
-- **WHEN** the canonical path of an instruction import differs from its resolved path, the resolved path is allowed, and the `read` group rejects the canonical path
+- **WHEN** the canonical path of an instruction import differs from its resolved path, and the resolved path is allowed
+- **AND** the `read` group rejects the canonical path
 - **THEN** the rejection is recorded as a derived `canonical` decision on the first page read call of the import
 - **AND** the call is denied with `requested` and `completed` events but no `started` event, and the import is denied
 
@@ -290,22 +294,22 @@ The per-file evaluation of a `grep` call is a sixth named exception. The `read` 
 - **THEN** exactly one decision is recorded, the decision of the audited `read`
 - **AND** the silent pre-evaluation records no decision of its own
 
-#### Scenario: A grep scope is evaluated as its projected prefix
+#### Scenario: A search scope is evaluated as its projected prefix
 
-- **WHEN** the `grep` group allows `field: "scopes"` with `literal: "machine://devl/work/project/src/"`, the current Machine is `devl`, and a call submits the scope `/work/project/src/**/*.ts`
-- **THEN** the `grep` group is evaluated with `scopes` set to `machine://devl/work/project/src/`
+- **WHEN** the `search` group allows `field: "scopes"` with `literal: "machine://devl/work/project/src/"`, the current Machine is `devl`, and a call submits the scope `/work/project/src/**/*.ts`
+- **THEN** the `search` group is evaluated with `scopes` set to `machine://devl/work/project/src/`
 - **AND** the call is allowed
 
-#### Scenario: Each grep candidate file is evaluated as a read locator
+#### Scenario: Each search candidate item is evaluated as a read locator
 
-- **WHEN** the `grep` group allows the call and the `read` group rejects `path` with regex `(^|/)\.env$`
+- **WHEN** the `search` group allows the call and the `read` group rejects `path` with regex `(^|/)\.env$`
 - **AND** the walk meets the file `machine://devl/work/project/.env`
 - **THEN** the file contributes no passage
 - **AND** `tool.requested` records the call decision only, and the completion audit counts that file as refused
 
 ### Requirement: A path rule anchored at a bare root fails startup
 
-A regex clause on a path parameter MUST NOT start with `^/`. The path parameters are `read`, `edit`, and `write` `path`, `grep` `scopes`, `enter_workspace` `path`, and `bash` `cwd`. Startup MUST fail and name the group, the list, and the clause index of such a clause, for an allow or a reject. The operator rewrites such a rule once in canonical form. A literal clause stays a substring match. A reject in another spelling, such as `^\/etc\/`, loads and keeps its effect, because rejects also see the projected path.
+A regex clause on a path parameter MUST NOT start with `^/`. The path parameters are `read`, `edit`, and `write` `path`, `search` `scopes`, `enter_workspace` `path`, and `bash` `cwd`. Startup MUST fail and name the group, the list, and the clause index of such a clause, for an allow or a reject. The operator rewrites such a rule once in canonical form. A literal clause stays a substring match. A reject in another spelling, such as `^\/etc\/`, loads and keeps its effect, because rejects also see the projected path.
 
 #### Scenario: A bare root regex fails startup
 
@@ -334,9 +338,9 @@ A regex clause on a path parameter MUST NOT start with `^/`. The path parameters
 - **WHEN** the `read` group rejects `path` with regex `^\/etc\/` and the model reads `file:///etc/passwd` or `machine://devl/etc/passwd`
 - **THEN** the reject matches the projected path `/etc/passwd` and each call is refused
 
-#### Scenario: A grep scope does not miss a bare reject
+#### Scenario: A search scope does not miss a bare reject
 
-- **WHEN** the `grep` group rejects `scopes` with regex `^\/etc\/` and a scope is `machine://devl/etc/**`
+- **WHEN** the `search` group rejects `scopes` with regex `^\/etc\/` and a scope is `machine://devl/etc/**`
 - **THEN** the reject matches the projected prefix `/etc/` and the call is refused
 
 #### Scenario: An all-fields reject sees the projected path
@@ -709,7 +713,7 @@ Tool call stopped by operator permissions. Every address of the target host was 
 
 ### Requirement: Recommended portable policy with explicit replacement
 
-When `tools.permissions` is absent, the system MUST create no groups and reject every call. No fallback policy exists. The example MUST document ten groups. They are `bash`, `read`, `edit`, `write`, `knowledge_search`, `search_conversations`, `wait`, `stop`, `enter_workspace`, and `exit_workspace`. Every group except `enter_workspace` MUST have a whole-tool allow. The example MUST retain the B1-B8, F1-F4, E1-E3, W1-W2, F5a-F5f, F6, and F7 rejects below.
+When `tools.permissions` is absent, the system MUST create no groups and reject every call. No fallback policy exists. The example MUST document nine groups. They are `bash`, `read`, `edit`, `write`, `search`, `wait`, `stop`, `enter_workspace`, and `exit_workspace`. Every group except `enter_workspace` MUST have a whole-tool allow. The example MUST retain the B1-B8, F1-F4, E1-E3, W1-W2, F5a-F5f, F6, and F7 rejects below.
 
 The `enter_workspace` group MUST instead use an operator-edited field allow on `path`, such as `{ "field": "path", "regex": "^machine://[^/]+/home/operator/projects/[^/]+/?$" }`. Its allow is not a whole-tool allow. It MUST contain the F1-F3 and E1-E3 path rejects against its `path` field and no other recommended rejects. Every directory that this field allow admits is trusted to run code and read secrets of its Machine through its Workspace MCP configuration.
 
@@ -992,16 +996,17 @@ The recorded decisions also include the derived `canonical` decision attached to
 - **WHEN** a `bypass` attempt creates a Worktree from a subdirectory of a linked Worktree
 - **THEN** the `copy_source` decision is recorded with `allow`, reason `permission_mode_bypass`, the process's policy-instance ID, and no clause reference
 
-### Requirement: Grep scopes are admitted per scope and files per hit
+### Requirement: Search scopes are admitted per scope and corpus items per passage
 
-The system MUST evaluate a `grep` call against the `grep` group once per
-submitted scope, in scope order, before the tool opens any file. Each
-evaluation uses the `grep` scope projection of `Match submitted string values
-without serialization artifacts`, which the `grep-tool` capability defines. A
-field clause on `scopes` MUST match the projected prefix.
+The system MUST evaluate a `search` call against the `search` group once per
+submitted scope, in scope order, before any adapter work. Each
+evaluation uses the `search` scope projection of `Match submitted string values
+without serialization artifacts`, which the `search-tool` capability defines. A
+field clause on `scopes` MUST match the projected prefix. A `chat://` or
+`artifact://` scope MUST project to its scope text without a selector.
 
 Configuration validation MUST accept `scopes` as a declared field of the
-`grep` group. Its schema is an array of strings, and each evaluation
+`search` group. Its schema is an array of strings, and each evaluation
 substitutes one string. It is the only array-valued field that a clause can
 name. An omitted `scopes` while a Workspace is entered uses the omitted-scope
 exception of that requirement. The system MUST then evaluate the canonical
@@ -1014,24 +1019,24 @@ be the first rejection in scope order, or the allow of the last scope when
 every scope is allowed. The system MUST record only that call decision on
 `tool.requested`.
 
-The per-file evaluation is the sixth named exception of that requirement. The
-system MUST evaluate each candidate file against the `read` group. Its `path`
-is the canonical locator of the file under the `read` projection of this
+The per-item evaluation is the sixth named exception of that requirement. The
+system MUST evaluate each candidate corpus item against the `read` group. Its `path`
+is the canonical locator of the item under the `read` projection of this
 capability.
-The system MUST NOT record these file decisions one by one. The completion
-audit MUST carry the count of files the `read` group refused. The tool result
+The system MUST NOT record these item decisions one by one. The completion
+audit MUST carry the count of items the `read` group refused. The tool result
 MUST NOT carry it. A bypassed Run MUST record one bypass decision for the call
-and no file decision.
+and no item decision.
 
 #### Scenario: All-fields reject sees the pattern
 
-- **WHEN** the `grep` group has `reject: [{ allFields: true, regex: "BEGIN RSA" }]` and a pattern is `BEGIN RSA`
+- **WHEN** the `search` group has `reject: [{ allFields: true, regex: "BEGIN RSA" }]` and a pattern is `BEGIN RSA`
 - **THEN** the call is refused
 - **AND** no scope is searched
 
 #### Scenario: All-fields reject sees the glob suffix
 
-- **WHEN** the `grep` group rejects `literal: ".env"` across all fields and a scope is `/repo/**/.env`
+- **WHEN** the `search` group rejects `literal: ".env"` across all fields and a scope is `/repo/**/.env`
 - **THEN** the call is refused
 
 #### Scenario: File refusals are counted, not listed
@@ -1042,13 +1047,13 @@ and no file decision.
 
 #### Scenario: A scopes clause passes configuration validation
 
-- **WHEN** `tools.permissions.grep.allow` holds `{ field: "scopes", literal: "/home/u/" }`
+- **WHEN** `tools.permissions.search.allow` holds `{ field: "scopes", literal: "/home/u/" }`
 - **THEN** worker boot succeeds
 
 #### Scenario: An omitted scopes is evaluated as the Workspace root
 
-- **WHEN** the Chat entered `/home/u/repo` and the model submits `grep` without `scopes`
-- **THEN** the `grep` group is evaluated once with `scopes` set to `/home/u/repo/`
+- **WHEN** the Chat entered `/home/u/repo` and the model submits `search` without `scopes`
+- **THEN** the `search` group is evaluated once with `scopes` set to `/home/u/repo/`
 
 ### Requirement: Worktree entry decides the submitted path before any probe
 
@@ -1249,9 +1254,9 @@ The rule that native path rejects are not search-result filters MUST keep its sc
 - **WHEN** a `read` reject clause matches `https://grokipedia.com/page` and `web_search` removed that URL from its results
 - **THEN** a `read` of that URL is refused as `explicit_reject`, exactly as without the search
 
-### Requirement: Grep evaluates excluded directories against the read group
+### Requirement: Search evaluates excluded directories against the read group
 
-The sixth named exception also covers each directory that a `grep` walk
+The sixth named exception also covers each directory that a pattern search walk
 excludes by an ignore rule. The system MUST evaluate the `read` group on that
 directory locator as written and with a final separator. The system MUST NOT
 record these decisions one by one. They MUST NOT count toward the refused-file
@@ -1261,19 +1266,19 @@ exception covers it nowhere and no result names it.
 
 #### Scenario: Directory decisions are not recorded
 
-- **WHEN** a grep walk excludes 12 directories and the `read` group refuses 2 of them
+- **WHEN** a search walk excludes 12 directories and the `read` group refuses 2 of them
 - **THEN** `tool.requested` carries one decision for the call
 - **AND** the completion audit counts no refused file for those directories
 
 #### Scenario: A bypassed Run names every excluded directory
 
-- **WHEN** a `bypass` attempt runs a grep walk that excludes `/home/u/repo/vendor`
+- **WHEN** a `bypass` attempt runs a search walk that excludes `/home/u/repo/vendor`
 - **THEN** the system evaluates no `read` group for that directory
 - **AND** `ignored.locators` holds `/home/u/repo/vendor`
 
 #### Scenario: A bypassed Run names no fixed-set directory
 
-- **WHEN** a `bypass` attempt runs a grep walk whose `.gitignore` also names `node_modules/`
+- **WHEN** a `bypass` attempt runs a search walk whose `.gitignore` also names `node_modules/`
 - **THEN** the system evaluates no `read` group for that directory
 - **AND** `ignored.locators` holds no locator below the fixed set
 
@@ -1323,7 +1328,7 @@ A `read-only` attempt MUST admit a tool call only in three cases. The tool has t
 
 #### Scenario: A read tool still needs the policy
 
-- **WHEN** a `read-only` attempt calls `grep`, and the `grep` group of the operator policy has no allow
+- **WHEN** a `read-only` attempt calls `search`, and the `search` group of the operator policy has no allow
 - **THEN** the call gets `permission_denied` with reason `no_allow`
 
 #### Scenario: A read call that the policy allows executes
