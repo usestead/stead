@@ -4,12 +4,10 @@
  *
  * The whole-step scripted model client drives the real AI SDK and the
  * production seams, so the recorded prompt of each provider request is the
- * exact request the production clients would send. Turn 1 holds reasoning and
- * text with provider metadata, a step of two parallel calls (an oversized JSON
- * result that spills, and an image read), text after the calls, a sequential
- * call in its own step, a JSON tool (a timeline search with a multi-key input),
- * a refused call, and a final text step. Turn 2 runs on the same model, on
- * another model, and after a failed reply.
+ * exact request the production clients would send. Turn 1 includes reasoning,
+ * text, parallel calls, a sequential call, a JSON tool, a refusal, and a final
+ * text step. Turn 2 runs on the same model, another model, and after a failed
+ * reply.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -65,8 +63,11 @@ const SECOND_REASONING_METADATA = { test: { signature: 'reasoning-step-1' } };
 const FAILED_TEXT_METADATA = { test: { itemId: 'text-doomed' } };
 const FINAL_TEXT = 'Turn one done.';
 
-/** The JSON tool's time bound: before the suite creates any chat. */
-const TIMELINE_AFTER = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+/** A multi-key input whose order differs from sorted order. */
+const JSON_TOOL_INPUT = { i: 'entry', after: '2026-01-01', mode: 'timeline' };
+
+/** The test-only tool returns JSON, with no text renderer. */
+const JSON_TOOL_ID = 'replay_json';
 
 /** A test-only tool whose JSON success exceeds the shared tool-result cap. */
 const SPILL_TOOL_ID = 'replay_spill';
@@ -89,6 +90,24 @@ const spillTool: Tool = {
   },
   execute: () =>
     Promise.resolve({ status: 'success', payload: 'x'.repeat(20_000) }),
+};
+
+const jsonTool: Tool = {
+  id: JSON_TOOL_ID,
+  description: 'Returns a small JSON result for replay coverage.',
+  classification: 'read_only',
+  inputSchema: {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object',
+    properties: {
+      i: { type: 'string' },
+      after: { type: 'string' },
+      mode: { type: 'string' },
+    },
+    required: ['i', 'after', 'mode'],
+    additionalProperties: false,
+  },
+  execute: () => Promise.resolve({ status: 'success' }),
 };
 
 /** 1×1 PNG, so the native read returns a real image result. */
@@ -154,9 +173,8 @@ function wholeTurn(draftPath: string, imagePath: string, notesPath: string) {
       {
         type: 'tool-call',
         toolCallId: 'call-search',
-        toolName: 'search_conversations',
-        // Not sorted the way `jsonb` would store it: `after` then `mode`.
-        input: { after: TIMELINE_AFTER, mode: 'timeline' },
+        toolName: JSON_TOOL_ID,
+        input: JSON_TOOL_INPUT,
         providerMetadata: SEARCH_CALL_METADATA,
       },
       {
@@ -211,11 +229,10 @@ describeIfDb('turn replay prefix equality', () => {
     notesPath = join(directory, 'notes.txt');
     await writeFile(notesPath, 'hello\n');
     await writeFile(imagePath, Buffer.from(PNG_1X1, 'base64'));
-    // Registered before boot, so the harness snapshots it into the advertised
-    // tool set and its allow-all permission group.
     registerTestOnlyTool(spillTool);
+    registerTestOnlyTool(jsonTool);
     harness = await bootWorkerHarness({
-      allowedTools: ['read', 'search_conversations', SPILL_TOOL_ID],
+      allowedTools: ['read', JSON_TOOL_ID, SPILL_TOOL_ID],
       localMachine: 'turn-replay-prefix',
     });
     userId = await createUser(harness.db, 'turn-replay-prefix');
@@ -224,6 +241,7 @@ describeIfDb('turn replay prefix equality', () => {
   afterAll(async () => {
     if (harness) await harness.close();
     await rm(directory, { recursive: true, force: true });
+    unregisterTestOnlyTool(JSON_TOOL_ID);
     unregisterTestOnlyTool(SPILL_TOOL_ID);
   });
 

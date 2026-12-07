@@ -70,6 +70,30 @@ function parseToolOutput<T>(
     : undefined;
 }
 
+/** Search's production text renderer includes each Chat passage locator. */
+function parseSearchOutput(
+  output: LanguageModelV3ToolResultOutput,
+): z.output<typeof searchOutputSchema> | undefined {
+  const parsed = parseToolOutput(output, searchOutputSchema);
+
+  if (parsed !== undefined || output.type !== 'text') return parsed;
+
+  const locator = /^@ (chat:\/\/\S+)/mu.exec(output.value)?.[1];
+
+  if (
+    locator === undefined &&
+    output.value.trim() !== '' &&
+    !/^(?:No ranked match\.|notice:|\[scope )/mu.test(output.value)
+  ) {
+    return undefined;
+  }
+
+  return {
+    status: 'success',
+    results: locator === undefined ? [] : [{ passages: [{ locator }] }],
+  };
+}
+
 /** Parses a read's structured error or its native text rendering. */
 function parseReadOutput(
   output: LanguageModelV3ToolResultOutput,
@@ -108,7 +132,7 @@ function findSearchOutputs(prompt: LanguageModelV3CallOptions['prompt']) {
         continue;
       }
 
-      const parsed = parseToolOutput(content.output, searchOutputSchema);
+      const parsed = parseSearchOutput(content.output);
 
       if (parsed !== undefined) outputs.push(parsed);
     }

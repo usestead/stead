@@ -31,6 +31,8 @@ const SDK_EXPORTS = [
   'ParsedLocator',
   'PromptSection',
   'PromptSectionContext',
+  'SearchAdapterCall',
+  'SearchProducerResult',
   'SEARCH_ADAPTER_POINT',
   'SearchAdapter',
   'SearchAdapterCall',
