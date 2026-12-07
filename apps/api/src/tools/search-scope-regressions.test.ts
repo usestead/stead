@@ -1,0 +1,265 @@
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { describe, expect, it } from 'vitest';
+
+import {
+  type FsGrepPassage,
+  type FsGrepSuccess,
+} from '@workspace/machine-protocol';
+import { MachineConnector } from '../machines/machine-connector.service';
+import { createProtocolPeer } from '../testing/machine-protocol-peer';
+import { compileTestPermissionPolicy } from '../testing/tool-permission-policy';
+import { bindOwnerRunner } from '../db/tenant-db.service';
+import { searchInputSchema, searchTool } from './search-tool';
+import {
+  groupGrepResults,
+  type GrepToolError,
+  unavailableSearchReason,
+} from './search/core/grep-results';
+import { type ToolContext, type ToolResult } from './types';
+
+const emptyPage = (results: ReadonlyArray<FsGrepPassage>): FsGrepSuccess => ({
+  ok: true,
+  results,
+  complete: true,
+  warnings: [],
+  consumed: { files: results.length, entries: results.length, bytes: 0 },
+  progressed: false,
+});
+
+function fixture(options: Parameters<typeof createProtocolPeer>[0] = {}) {
+  const peer = createProtocolPeer({
+    answers: {
+      'fs.stat': { value: { kind: 'directory', isLink: false } },
+      'fs.grep': { value: emptyPage([]) },
+      ...options.answers,
+    },
+    ...options,
+  });
+
+  const connector = new MachineConnector({
+    machines: {
+      ssh: { knownHostsFile: '/dev/null' },
+      hosts: { test: { destination: 'test' } },
+    },
+    hubVersion: 'test',
+    bindIdentity: () => Promise.resolve('match'),
+    transportFactory: peer.factory,
+    handshakeTimeoutMs: 1000,
+  });
+
+  const db = drizzle.mock();
+
+  const context: ToolContext = {
+    userId: 'owner',
+    chatId: 'chat',
+    runId: 'run',
+    toolCallId: 'call',
+    timeoutMs: 35_000,
+    permissionPolicy: compileTestPermissionPolicy(['grep']),
+    ownerDb: bindOwnerRunner(
+      {
+        runAs: <T>(_owner: string, callback: (tx: typeof db) => Promise<T>) =>
+          callback(db),
+      },
+      'owner',
+    ),
+    machines: connector,
+    machineStatus: { list: () => Promise.resolve([]) },
+    machineAttemptKey: 'attempt',
+    searchBounds: {
+      maxFilesExamined: 5000,
+      maxEntriesListed: 20_000,
+      maxBytesRead: 32 * 1024 * 1024,
+      maxFileBytes: null,
+    },
+    configuredCredentials: [],
+  };
+
+  return { peer, context };
+}
+
+function runSearch(context: ToolContext, args: unknown): Promise<ToolResult> {
+  const parsed = searchInputSchema.safeParse(args);
+
+  if (!parsed.success) throw new Error('test arguments must be valid');
+
+  return Promise.resolve(searchTool.execute(context, parsed.data));
+}
+
+describe('search scope regressions', () => {
+  it('keeps unavailable reasons exact and refuses ordinary validation failures as unavailable', () => {
+    const unavailable = [
+      'machine_unavailable',
+      'machine_not_found',
+      'machine_identity_mismatch',
+      'machine_update_required',
+      'machine_protocol_error',
+      'machine_unusable',
+      'path_not_registered',
+      'timed_out',
+      'limit_reached',
+      'knowledge_space_unavailable',
+      'knowledge_space_not_configured',
+      'knowledge_space_not_found',
+      'skill_catalog_unavailable',
+      'not_found',
+    ] as const;
+
+    for (const type of unavailable) {
+      const error: GrepToolError = { status: 'error', type, message: type };
+
+      expect(unavailableSearchReason(error)).toBe(type);
+    }
+
+    expect(
+      unavailableSearchReason({
+        status: 'error',
+        type: 'invalid_path',
+        message: 'bad path',
+      }),
+    ).toBeUndefined();
+
+    expect(
+      unavailableSearchReason({
+        status: 'error',
+        type: 'invalid_input',
+        message: 'bad input',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('groups passages by parsed file locator while preserving order, kinds, and payloads', () => {
+    const passages = [
+      { locator: 'kb://space/doc.md:L2-3', content: 'first', matches: [2] },
+      { locator: 'kb://space/doc.md:L5-5', content: 'second', matches: [5] },
+      {
+        locator: 'skill://guide/readme.md:L1-1',
+        content: 'skill',
+        matches: [1],
+      },
+      {
+        locator: 'machine://test/root/a.ts:L3-3',
+        content: 'file',
+        matches: [3],
+      },
+    ];
+
+    const grouped = groupGrepResults({
+      status: 'success',
+      results: passages,
+      complete: true,
+      warnings: [],
+    });
+
+    expect(grouped).toMatchObject({
+      status: 'success',
+      results: [
+        {
+          locator: 'kb://space/doc.md',
+          kind: 'knowledge',
+          passages: passages.slice(0, 2),
+        },
+        {
+          locator: 'skill://guide/readme.md',
+          kind: 'skill',
+          passages: [passages[2]],
+        },
+        {
+          locator: 'machine://test/root/a.ts',
+          kind: 'file',
+          passages: [passages[3]],
+        },
+      ],
+    });
+    expect(
+      groupGrepResults({
+        status: 'error',
+        type: 'not_found',
+        message: 'missing',
+      }),
+    ).toEqual({ status: 'error', type: 'not_found', message: 'missing' });
+  });
+
+  it('walks submitted Machine scopes sequentially and preserves a healthy result after an unavailable scope', async () => {
+    const passage: FsGrepPassage = {
+      path: 'a.ts',
+      startLine: 1,
+      endLine: 1,
+      content: '1: needle',
+      matches: [1],
+    };
+
+    const { peer, context } = fixture({
+      answers: {
+        'fs.grep': { value: emptyPage([passage]) },
+        'fs.stat': { value: { kind: 'directory', isLink: false } },
+      },
+    });
+
+    const result = await runSearch(context, {
+      patterns: ['needle'],
+      scopes: ['machine://missing/root/**', 'machine://test/root/**'],
+    });
+
+    expect(result).toMatchObject({
+      status: 'success',
+      results: [{ locator: 'machine://test/root/a.ts' }],
+      scopes: [
+        {
+          scope: 'machine://missing/root/**',
+          outcome: 'unavailable',
+          reason: 'machine_not_found',
+        },
+        { scope: 'machine://test/root/**', outcome: 'complete' },
+      ],
+    });
+    const methods = (await peer.session(0)).calls.map(({ method }) => method);
+    expect(methods).toEqual(['fs.grep']);
+  });
+
+  it('stops later probes with the exhausted shared bound while retaining earlier matches', async () => {
+    const passage: FsGrepPassage = {
+      path: 'a.ts',
+      startLine: 1,
+      endLine: 1,
+      content: '1: needle',
+      matches: [1],
+    };
+
+    const { peer, context } = fixture({
+      answers: { 'fs.grep': { value: emptyPage([passage]) } },
+    });
+
+    const boundedContext: ToolContext = {
+      ...context,
+      searchBounds: {
+        maxFilesExamined: 1,
+        maxEntriesListed: null,
+        maxBytesRead: null,
+        maxFileBytes: null,
+      },
+    };
+
+    const result = await runSearch(boundedContext, {
+      patterns: ['needle'],
+      scopes: ['machine://test/root/a/**', 'machine://test/root/b/exact.txt'],
+    });
+
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      results: [{ locator: 'machine://test/root/a/a.ts' }],
+      scopes: [
+        { scope: 'machine://test/root/a/**', outcome: 'complete' },
+        {
+          scope: 'machine://test/root/b/exact.txt',
+          outcome: 'stopped',
+          reason: 'file_bound',
+        },
+      ],
+    });
+    expect((await peer.session(0)).calls.map(({ method }) => method)).toEqual([
+      'fs.grep',
+    ]);
+  });
+});
