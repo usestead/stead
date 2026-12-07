@@ -4564,15 +4564,11 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
         return Promise.resolve(
           turn === 1
-            ? jsonToolCallResponse(
-                'search-call',
-                'search',
-                {
-                  patterns: ['checkpoint'],
-                  scopes: [`kb://${space.id}/`],
-                  limit: 1,
-                },
-              )
+            ? jsonToolCallResponse('search-call', 'search', {
+                patterns: ['checkpoint'],
+                scopes: [`kb://${space.id}/`],
+                limit: 1,
+              })
             : textResponse('The checkpoint is Friday at 09:00 UTC.'),
         );
       },
@@ -4644,16 +4640,12 @@ describeIfDb('executeRun tool-loop persistence', () => {
       );
 
       if (assistant === undefined) {
-        throw new Error(
-          'Expected a settled search assistant message',
-        );
+        throw new Error('Expected a settled search assistant message');
       }
 
       const parts = assistant.parts.filter(isTypedPart);
 
-      const toolPart = parts.find(
-        (part) => part.type === 'tool-search',
-      );
+      const toolPart = parts.find((part) => part.type === 'tool-search');
 
       expect(toolPart).toMatchObject({
         toolCallId: 'search-call',

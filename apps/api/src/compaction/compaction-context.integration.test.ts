@@ -1664,9 +1664,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
             producer: 'tool-availability',
             payload: expect.objectContaining({
               kind: 'initial',
-              unavailable: [
-                expect.objectContaining({ id: 'search' }),
-              ],
+              unavailable: [expect.objectContaining({ id: 'search' })],
             }),
           }),
         ]),

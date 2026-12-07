@@ -74,5 +74,4 @@ export class KnowledgeToolCandidateResolver {
 
     return true;
   }
-
 }

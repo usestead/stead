@@ -53,9 +53,7 @@ describe('Knowledge tool availability metadata', () => {
 
       expect(payload).not.toBeNull();
       expect(isToolAvailabilityPayload(payload)).toBe(true);
-      expect(payload?.unavailable).toEqual([
-        { id: 'search', reason },
-      ]);
+      expect(payload?.unavailable).toEqual([{ id: 'search', reason }]);
     }
   });
 
@@ -80,9 +78,7 @@ describe('Knowledge tool availability metadata', () => {
         previous: unavailable('knowledge_space_not_configured'),
         current: available,
       })?.nowAvailable,
-    ).toEqual([
-      { id: 'search', reason: 'knowledge_space_configured' },
-    ]);
+    ).toEqual([{ id: 'search', reason: 'knowledge_space_configured' }]);
     expect(
       deriveToolAvailabilityPayload({
         previous: unavailable('knowledge_space_unavailable'),
@@ -123,9 +119,7 @@ describe('author-time context rendering', () => {
           kind: 'initial',
           added: [],
           removed: [],
-          unavailable: [
-            { id: 'search', reason: 'source_disconnected' },
-          ],
+          unavailable: [{ id: 'search', reason: 'source_disconnected' }],
           becameUnavailable: [],
           nowAvailable: [],
         },
