@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AppModule } from './app.module';
 import { CanonicalSearchCoverageService } from './search/canonical-search-activation.service';
 import { configureApp } from './app.setup';
+import { InstanceConfigService } from './instance-config/instance-config.service';
 import { cookieOf } from './testing/support';
 import { TEST_PASSWORD } from './testing/test-password';
 
@@ -108,6 +109,12 @@ describe('OpenAPI error schemas match real HTTP responses', () => {
 
     expect(registered.status).toBe(201);
     cookie = cookieOf(registered);
+
+    const user = z
+      .object({ user: z.object({ id: z.string() }) })
+      .parse(registered.body).user;
+
+    moduleRef.get(InstanceConfigService).config.adminUserIds = [user.id];
 
     const root = await request(http)
       .post('/api/v1/org-units')
