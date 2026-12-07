@@ -1,10 +1,10 @@
-import { renderGrepText } from '@workspace/native-file-tools';
+import { renderSearchText } from '@workspace/native-file-tools';
 import { z } from 'zod';
 
 import { loadPackagedToolDescription } from '../prompts/tool-descriptions';
 import {
   evaluateGrepPermission,
-  executeSearch,
+  executeSearch as executeSearchCore,
   refuseUnsearchableGrepScopes,
   type GrepArguments,
 } from './search';
@@ -41,6 +41,7 @@ export const searchInputSchema = z
             'Query search requires scopes that support it; chat:// query search will be available in a later layer.',
         });
       }
+
       if (input.literal !== undefined || input.ignoreCase !== undefined || input.objective !== undefined) {
         ctx.addIssue({ code: 'custom', message: 'The query is the ranking key; literal, ignoreCase, and objective apply only to pattern search.' });
       }
@@ -55,7 +56,7 @@ export const searchTool: Tool<SearchArguments> = {
   spill: 'tool',
   description: loadPackagedToolDescription('search'),
   inputSchema: searchInputSchema,
-  renderText: renderGrepText,
+  renderText: renderSearchText,
   admission: {
     refuse: refuseSearch,
     evaluate: (args, context) =>
@@ -68,51 +69,71 @@ function refuseSearch(
   args: SearchArguments,
   context: ToolContext,
 ) {
-  const invalid = refuseUnsearchableGrepScopes(args, context);
-  if (invalid !== undefined) return invalid;
-
   const scopes = args.scopes ?? (context.workspaceRoot?.current() ? [context.workspaceRoot.current()!] : []);
   const mode = args.query !== undefined ? 'query' : args.literal ? 'literal' : 'regex';
-  const unsupported: Array<{ scope: string; modes: ReadonlyArray<string> }> = [];
   const adapters = SEARCH_ADAPTER_POINT.read();
+  const unsupported: Array<{ scope: string; modes: ReadonlyArray<string> }> = [];
 
   for (const scope of scopes) {
-    const scheme = scope.includes('://')
-      ? scope.slice(0, scope.indexOf('://')).toLowerCase()
-      : 'host';
+    const scheme =
+      scope.startsWith('file:') || !scope.includes('://')
+        ? ''
+        : scope.slice(0, scope.indexOf('://')).toLowerCase();
+
     const adapter = adapters.find((candidate) => candidate.scheme === scheme);
+
     if (adapter === undefined) {
-      return {
-        status: 'error' as const,
-        type: 'invalid_path' as const,
-        message: `Unsupported search scope scheme in "${scope}".`,
-      };
+      if (scope.includes('://')) {
+        return {
+          status: 'error' as const,
+          type: 'invalid_path' as const,
+          message: `Unsupported search scope scheme in "${scope}".`,
+        };
+      }
+
+      continue;
     }
+
     if (!adapter.modes.includes(mode)) unsupported.push({ scope, modes: adapter.modes });
   }
 
-  if (unsupported.length === 0) return undefined;
-  const details = unsupported
-    .map(({ scope, modes }) => `${scope} (supports ${modes.join(', ')})`)
-    .join('; ');
-  return {
-    status: 'error' as const,
-    type: 'unsupported_mode' as const,
-    message: `Search mode "${mode}" is not supported by: ${details}.`,
-  };
+  if (unsupported.length > 0) {
+    const details = unsupported
+      .map(({ scope, modes }) => `${scope} (supports ${modes.join(', ')})`)
+      .join('; ');
+
+    return {
+      status: 'error' as const,
+      type: 'unsupported_mode' as const,
+      message: `Search mode "${mode}" is not supported by: ${details}.`,
+    };
+  }
+
+  return refuseUnsearchableGrepScopes(args, context);
 }
 
 async function executeSearch(context: ToolContext, input: SearchArguments) {
   if (input.query !== undefined) {
-    return { status: 'error' as const, type: 'unsupported_mode' as const, message: 'Query search is not supported by any currently registered search scope.' };
+    return {
+      status: 'error' as const,
+      type: 'unsupported_mode' as const,
+      message:
+        'Query search is not supported by any currently registered search scope.',
+    };
   }
-  return executeGrep(context, {
-    patterns: input.patterns!,
-    ...(input.scopes === undefined ? {} : { scopes: input.scopes }),
-    ...(input.literal === undefined ? {} : { literal: input.literal }),
-    ...(input.ignoreCase === undefined ? {} : { ignoreCase: input.ignoreCase }),
-    ...(input.limit === undefined ? {} : { limit: input.limit }),
-    ...(input.objective === undefined ? {} : { objective: input.objective }),
-  } satisfies GrepArguments);
+
+  const coreInput: GrepArguments = { patterns: input.patterns! };
+
+  if (input.scopes !== undefined) coreInput.scopes = input.scopes;
+
+  if (input.literal !== undefined) coreInput.literal = input.literal;
+
+  if (input.ignoreCase !== undefined) coreInput.ignoreCase = input.ignoreCase;
+
+  if (input.limit !== undefined) coreInput.limit = input.limit;
+
+  if (input.objective !== undefined) coreInput.objective = input.objective;
+
+  return executeSearchCore(context, coreInput);
 }
 
