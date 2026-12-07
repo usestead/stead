@@ -91,14 +91,11 @@ export async function executeGrep(
   const admission = createGrepReadAdmission(context);
 
   try {
-    const resolved = await resolveScopes(
-      context,
-      submitted,
-      admission,
+    const resolved = await resolveScopes(context, submitted, admission, {
       deadlineAt,
-      searchArgumentsOf(input),
-      grepBudget(context),
-    );
+      args: searchArgumentsOf(input),
+      budget: grepBudget(context),
+    });
 
     if ('result' in resolved) return resolved.result;
 
@@ -533,7 +530,7 @@ export function pageFixedReserve(): number {
  * The kinds this process can serve, and only those: no Space identifier, no
  * Machine name, and no absolute path may reach this message.
  */
-function scopesRequiredResult(context: ToolContext): ToolResult {
+function scopesRequiredResult(context: ToolContext): GrepToolError {
   const kinds: Array<string> = [];
 
   if (context.localMachine !== undefined)

@@ -26,6 +26,7 @@ const SDK_EXPORTS = [
   'Tool',
   'ToolContext',
   'ToolResult',
+  'WALKED_SEARCH_ADAPTERS',
   'WEB_ADAPTER_POINT',
   'WebAdapter',
   'WebAdapterDefinition',

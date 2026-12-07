@@ -28,6 +28,7 @@ export const nativeGrepTool: Tool<GrepArguments> = {
   },
   execute: (context, input) => executeGrep(context, input),
 };
+
 async function executeGrep(
   context: ToolContext,
   input: GrepArguments,
@@ -35,7 +36,6 @@ async function executeGrep(
   const result = await executeSearchCore(context, input);
 
   if (result.status !== 'success') return result;
-  if (!Array.isArray(result.results)) return result;
 
   return {
     ...result,

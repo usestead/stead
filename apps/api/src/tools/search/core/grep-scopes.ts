@@ -16,13 +16,14 @@ import {
   type GrepBudget,
   type GrepScope,
 } from '@workspace/native-file-tools';
-import { isString, type UnknownRecord } from '@workspace/runtime-safety';
+import { type UnknownRecord } from '@workspace/runtime-safety';
 import {
   SEARCH_ADAPTER_POINT,
   type SearchAdapter,
   type SearchAdapterCall,
   type SearchAdapterMode,
 } from './search-adapter';
+import { grepScopeStrings } from './grep-scope-input';
 
 import { KNOWLEDGE_LOCATOR_IDENTITY } from '../../../knowledge/knowledge-locator';
 import {
@@ -71,13 +72,14 @@ import {
   type ScopeOutcome,
 } from './grep-scope-shape';
 import { resolveSkillPackage } from './grep-skill-package';
-import {
-  authorityOf,
-  type LocatorIdentity,
-} from '../../../locators/locator-spelling';
-import { GREP_SCOPES_FIELD } from '../../permissions/declared-fields';
-import { projectNativeFilePath } from '../../permissions/locator-projection';
+import { type LocatorIdentity } from '../../../locators/locator-spelling';
 import { type ToolContext } from '../../types';
+import {
+  projectGrepScope as projectScope,
+  projectAuthorityScope,
+  projectMachineScope,
+  type ProjectedGrepScope,
+} from './grep-scope-projection';
 import {
   literalTargetPath,
   type LocatorContext,
@@ -85,6 +87,14 @@ import {
   resolveMachinePath,
   type MachineTarget,
 } from '../../../machines/workspace-path';
+
+export {
+  projectAuthorityScope,
+  projectMachineScope,
+  type ProjectedGrepScope,
+} from './grep-scope-projection';
+
+export { grepScopeStrings };
 
 /**
  * One scheme a grep scope can search: its grammar, the text checks it passes
@@ -254,17 +264,18 @@ type ScopeRequest = SearchAdapterCall;
 /** The call state one skill package expansion spends. */
 type SkillCall = Pick<ScopeRequest, 'context' | 'admission' | 'deadlineAt'>;
 
-export async function resolveScopes(
-  context: ToolContext,
-  submitted: ReadonlyArray<string>,
-  admission: GrepReadAdmission,
-  deadlineAt: number = Number.POSITIVE_INFINITY,
-  args: GrepSearchArguments = {
-    patterns: [],
-    literal: false,
-    ignoreCase: false,
-  },
-  budget: GrepBudget = {
+type ResolveOptions = {
+  readonly deadlineAt?: number;
+  readonly args?: GrepSearchArguments;
+  readonly budget?: GrepBudget;
+};
+
+function defaultGrepArguments(): GrepSearchArguments {
+  return { patterns: [], literal: false, ignoreCase: false };
+}
+
+function defaultGrepBudget(): GrepBudget {
+  return {
     files: 0,
     entries: 0,
     bytes: 0,
@@ -273,14 +284,24 @@ export async function resolveScopes(
     limit: 0,
     pageUnits: 0,
     fixedReserve: 0,
-  },
+  };
+}
+
+export async function resolveScopes(
+  context: ToolContext,
+  submitted: ReadonlyArray<string>,
+  admission: GrepReadAdmission,
+  options: ResolveOptions = {},
 ): Promise<ResolvedScopes | { readonly result: GrepToolError }> {
+  const {
+    deadlineAt = Number.POSITIVE_INFINITY,
+    args = defaultGrepArguments(),
+    budget = defaultGrepBudget(),
+  } = options;
+
   const scopes: Array<GrepScope> = [];
-  // A bare `kb://` or `skill://` scope expands to one scope per Space or
-  // package. Each expansion is its own scope, so it takes its own ordinal in
-  // the walk order.
-  let ordinal = 0;
   const machines: Array<MachineGrepScope> = [];
+  let ordinal = 0;
 
   for (const [index, scope] of submitted.entries()) {
     const outcome = await resolveScope({
@@ -295,24 +316,34 @@ export async function resolveScopes(
 
     if ('result' in outcome) return outcome;
 
-    if ('machine' in outcome) {
-      machines.push({ ...outcome.machine, index: ordinal });
-      ordinal += 1;
-      continue;
-    }
-
-    // One expansion mixes host and Machine packages; its segments keep the
-    // order the packages were expanded in, whatever backend walks each.
-    for (const resolved of orderedExpansion(outcome)) {
-      if (isMachineGrepScope(resolved))
-        machines.push({ ...resolved, index: ordinal });
-      else scopes.push({ ...resolved, index: ordinal });
-
-      ordinal += 1;
-    }
+    ordinal = appendResolvedScope(outcome, scopes, machines, ordinal);
   }
 
   return { scopes, machines };
+}
+
+function appendResolvedScope(
+  outcome: Exclude<ScopeOutcome, { readonly result: GrepToolError }>,
+  scopes: Array<GrepScope>,
+  machines: Array<MachineGrepScope>,
+  ordinal: number,
+): number {
+  if ('machine' in outcome) {
+    machines.push({ ...outcome.machine, index: ordinal });
+
+    return ordinal + 1;
+  }
+
+  // One expansion mixes host and Machine packages; preserve their package order.
+  for (const resolved of orderedExpansion(outcome)) {
+    if (isMachineGrepScope(resolved))
+      machines.push({ ...resolved, index: ordinal });
+    else scopes.push({ ...resolved, index: ordinal });
+
+    ordinal += 1;
+  }
+
+  return ordinal;
 }
 
 /**
@@ -331,10 +362,12 @@ function orderedExpansion(
 async function resolveScope(request: ScopeRequest): Promise<ScopeOutcome> {
   const { scope } = request;
   const parsed = parsePathScheme(scope);
+
   const scheme =
     isFileAlias(scope) || parsed === undefined
       ? HOST_PATH_SCHEME
       : parsed.scheme;
+
   const adapter = SEARCH_ADAPTER_POINT.read().find(
     (candidate) => candidate.scheme === scheme,
   );
@@ -601,135 +634,13 @@ function readSkillCatalog(
     : { result: skillCatalogUnavailableResult() };
 }
 
-/** A submitted scope with the identity policy matches it as. */
-export interface ProjectedGrepScope {
-  readonly submitted: string;
-  /** The canonical locator prefix, canonical for its scheme; policy matches this. */
-  readonly prefix: string;
-  /** The decoded absolute prefix on its Machine, without scheme or name. */
-  readonly projectedPath?: string;
-}
-
-/**
- * The scope strings a call admits: the submitted `scopes`, or the Workspace
- * root when `scopes` is omitted and a Workspace is entered. `undefined` when
- * neither exists, which the tool reports as `invalid_input` after admission.
- */
-export function grepScopeStrings(
-  args: UnknownRecord,
-  root: string | undefined,
-): ReadonlyArray<string> | undefined {
-  const submitted = args[GREP_SCOPES_FIELD];
-
-  if (Array.isArray(submitted) && submitted.every(isString)) return submitted;
-
-  // The root names a directory, so its prefix carries the separator a
-  // directory clause is written with.
-  return root === undefined
-    ? undefined
-    : [root.endsWith('/') ? root : `${root}/`];
-}
-
 /**
  * Project one scope to the prefix policy matches as an allow, plus the decoded
- * absolute path a reject written as a bare path also matches. A host scope —
- * bare, relative, or a `file:` alias — is placed by the locator rule on its
- * Machine and normalized lexically, exactly as the walk resolves it; a
- * `machine://` scope takes the same canonical spelling `read` matches, and a
- * `kb://` or `skill://` prefix keeps its logical identity.
+ * absolute path a reject written as a bare path also matches.
  */
 export function projectGrepScope(
   scope: string,
   context: LocatorContext = {},
 ): ProjectedGrepScope {
-  const alias = isFileAlias(scope);
-  const scheme = alias ? undefined : parsePathScheme(scope);
-
-  if (scheme === undefined)
-    return projectMachineScope(scope, context, false, alias);
-  const source = grepScopeSourceOf(scheme.scheme);
-
-  if (source !== undefined) return source.project(scope, context);
-
-  return {
-    submitted: scope,
-    prefix: projectNativeFilePath(prefixOf(scope), context).canonical,
-  };
-}
-
-/**
- * A `kb://` or `skill://` scope's prefix. The grammar's logical authority is
- * never cut: a glob in it is the reader's to refuse, and only the path part
- * holds the literal prefix. A scope the grammar refuses has no parsed
- * authority, so its text is cut the same way.
- */
-export function projectAuthorityScope(
-  scope: string,
-  identity: LocatorIdentity,
-): ProjectedGrepScope {
-  const head = scope.slice(0, scope.indexOf('://') + 3);
-
-  const authority =
-    identity.parse(scope)?.authority ?? authorityOf(scope.slice(head.length));
-
-  const pathPart = scope.slice(head.length + authority.length);
-
-  const prefix = `${head}${authority}${prefixOf(pathPart)}`;
-
-  return { submitted: scope, prefix: projectNativeFilePath(prefix).canonical };
-}
-
-/**
- * One host or `machine://` scope's canonical prefix. A Machine scope cuts its
- * glob from the submitted text before it decodes, exactly as its own walk
- * does; a host scope resolves whole and normalizes lexically first, so a `..`
- * segment settles the way the engine settles it. The seven literal spellings
- * decode in the model's part only: a Workspace root is a real path, and a
- * `file:` alias is already decoded once by its own grammar.
- */
-export function projectMachineScope(
-  scope: string,
-  context: LocatorContext,
-  machine: boolean,
-  alias: boolean,
-): ProjectedGrepScope {
-  const cut = splitGrepScope(scope);
-
-  if ('error' in cut) return { submitted: scope, prefix: scope };
-
-  const target = resolveMachinePath(machine ? cut.prefix : scope, context);
-
-  // A scope the resolver refuses never reaches the walk: policy matches the
-  // text the refusal names, as it does for `read`.
-  if (target.kind !== 'machine') return { submitted: scope, prefix: scope };
-
-  const normalized = normalizeHostScope(literalTargetPath(target));
-  const split = machine ? cut : splitGrepScope(normalized);
-
-  if ('error' in split) return { submitted: scope, prefix: scope };
-
-  const prefixText = machine ? normalized : split.prefix;
-
-  const start =
-    alias || machine
-      ? 0
-      : hostLiteralStart(scope, context.workspaceRoot, target.path);
-
-  const projectedPath =
-    alias || machine
-      ? prefixText
-      : prefixText.slice(0, start) +
-        decodeGrepLiteralSpelling(prefixText.slice(start));
-
-  return {
-    submitted: scope,
-    prefix: formatMachineLocator(target.name, projectedPath) ?? projectedPath,
-    projectedPath,
-  };
-}
-
-function prefixOf(pathText: string): string {
-  const split = splitGrepScope(pathText);
-
-  return 'error' in split ? pathText : split.prefix;
+  return projectScope(scope, context, grepScopeSourceOf);
 }

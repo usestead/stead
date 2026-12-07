@@ -9,6 +9,7 @@ import {
   parsePassageLocator,
   type GrepPassage,
 } from '@workspace/native-file-tools';
+import { isNumber, isRecord, isString } from '@workspace/runtime-safety';
 
 import { type ToolResult } from '../../types';
 
@@ -18,13 +19,23 @@ export type GrepCorpusItem = {
   readonly passages: ReadonlyArray<GrepPassage>;
 };
 
-export type SearchCoreResult =
-  | ToolResult
-  | {
-      readonly status: 'success';
-      readonly results: ReadonlyArray<GrepCorpusItem>;
-      readonly [key: string]: unknown;
-    };
+type GroupedSuccess = {
+  readonly status: 'success';
+  readonly artifact?: string;
+  readonly results: ReadonlyArray<GrepCorpusItem>;
+  readonly complete?: boolean;
+  readonly warnings?: ReadonlyArray<{
+    readonly kind: string;
+    readonly count: number;
+  }>;
+  readonly unfinishedFile?: string;
+  readonly ranking?: unknown;
+  readonly display?: unknown;
+  readonly ignored?: unknown;
+  readonly notice?: string;
+};
+
+export type SearchCoreResult = GrepToolError | GroupedSuccess;
 
 /** The error half of a tool result, which a scope refusal always is. */
 export type GrepToolError = Extract<ToolResult, { status: 'error' }>;
@@ -33,11 +44,13 @@ export type GrepToolError = Extract<ToolResult, { status: 'error' }>;
 export function isGrepToolError(result: ToolResult): result is GrepToolError {
   return result.status === 'error';
 }
-export function groupGrepResults(result: ToolResult): SearchCoreResult {
-  if (result.status !== 'success' || !Array.isArray(result.results))
-    return result;
 
-  const passages: ReadonlyArray<GrepPassage> = result.results;
+export function groupGrepResults(result: ToolResult): SearchCoreResult {
+  if (result.status !== 'success') return result;
+
+  if (!isGrepPassages(result.results))
+    throw new TypeError('The grep scan returned an invalid passages list.');
+
   const grouped = new Map<
     string,
     {
@@ -47,9 +60,10 @@ export function groupGrepResults(result: ToolResult): SearchCoreResult {
     }
   >();
 
-  for (const passage of passages) {
+  for (const passage of result.results) {
     const locator =
       parsePassageLocator(passage.locator)?.file ?? passage.locator;
+
     let item = grouped.get(locator);
 
     if (item === undefined) {
@@ -69,6 +83,23 @@ export function groupGrepResults(result: ToolResult): SearchCoreResult {
   }
 
   return { ...result, results: [...grouped.values()] };
+}
+
+function isGrepPassages(value: unknown): value is ReadonlyArray<GrepPassage> {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (passage) =>
+        isRecord(passage) &&
+        isString(passage.locator) &&
+        isString(passage.content) &&
+        Array.isArray(passage.matches) &&
+        passage.matches.every(isNumber) &&
+        (passage.cut === undefined || passage.cut === true) &&
+        (passage.truncated === undefined || passage.truncated === true) &&
+        (passage.incomplete === undefined || passage.incomplete === true),
+    )
+  );
 }
 
 /**

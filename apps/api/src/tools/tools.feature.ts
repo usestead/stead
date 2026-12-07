@@ -5,12 +5,12 @@ import {
   LOCATOR_READER_POINT,
   SEARCH_ADAPTER_POINT,
   TOOL_POINT,
+  WALKED_SEARCH_ADAPTERS,
 } from '../sdk';
 import { MACHINE_LOCATOR_IDENTITY } from '../locators/machine-locator';
 import { ARTIFACT_LOCATOR_IDENTITY } from './artifact-locator';
 import { bashTool } from './bash';
 import { nativeGrepTool } from './grep';
-import { WALKED_SEARCH_ADAPTERS } from './search';
 import {
   LOCATOR_READERS,
   nativeEditTool,
