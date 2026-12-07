@@ -102,8 +102,20 @@ describe('parseSkillLocator', () => {
       message: 'The skill locator is invalid.',
     });
   });
+  it('accepts resource paths exactly at both configured limits', () => {
+    expect(parseSkillLocator(`pdf/${'a'.repeat(1024)}`)).toMatchObject({
+      name: 'pdf',
+      relativePath: 'a'.repeat(1024),
+    });
+    const components = Array.from({ length: 32 }, () => 'a').join('/');
+    expect(parseSkillLocator(`pdf/${components}`)).toMatchObject({
+      name: 'pdf',
+      relativePath: components,
+    });
+  });
 
   it.each([
+    ['pdf/:foo', undefined],
     // A resource path has an encoded spelling to name after the forms; the
     // catalog and a package root address no resource, so nothing is spelled.
     ['pdf/references/a:b.md', 'skill://pdf/references/a%3Ab.md'],
@@ -127,6 +139,12 @@ describe('parseSkillLocator', () => {
         expect.stringContaining(spelling),
       );
     }
+  });
+  it('does not offer a resource spelling for an empty resource path', () => {
+    expect(parseSkillLocator('pdf/:foo')).toStrictEqual({
+      type: 'invalid_selector',
+      message: SHARED_REFUSAL,
+    });
   });
 
   it('answers a malformed selector with the shared forms and the spelling', () => {
