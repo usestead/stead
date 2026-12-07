@@ -248,7 +248,6 @@ describe('interrupt fate (run-steering D7)', () => {
   it('backgrounds host bash and cancels read-only tools on interrupt', () => {
     expect(fateOfId('bash')).toBe('background');
     expect(fateOfId('read')).toBe('cancel');
-    expect(fateOfId('grep')).toBe('cancel');
     expect(fateOfId('web_search')).toBe('cancel');
   });
 

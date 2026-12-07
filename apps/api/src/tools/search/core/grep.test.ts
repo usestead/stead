@@ -23,10 +23,6 @@ import {
   loadPackagedToolDescription,
 } from '../../../prompts/tool-descriptions';
 import {
-  skillCatalogUnavailableResult,
-  skillUnavailableResult,
-} from '../../../skills/skill-target';
-import {
   type SkillCatalogEntry,
   type SkillCatalogPort,
 } from '../../../skills/skill-catalog';
@@ -39,7 +35,7 @@ import {
 import { type ToolResult } from '../../types';
 import { type KnowledgeToolResolver, type ToolContext } from '../../types';
 import { searchInputSchema, searchTool } from '../../search-tool';
-import { grepInputSchema, nativeGrepTool, pageFixedReserve } from '../../grep';
+import { pageFixedReserve } from '../../search';
 import { nativeReadTool } from '../../native-files';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
 import { type ToolPermissionMap } from '../../permissions/types';
@@ -51,7 +47,7 @@ const SPACE_A = '11111111-1111-4111-8111-111111111111';
 const SPACE_B = '22222222-2222-4222-8222-222222222222';
 
 const PERMISSIVE: ToolPermissionMap = {
-  grep: { allow: true },
+  search: { allow: true },
   read: { allow: true },
 };
 
@@ -140,7 +136,7 @@ type ContextOptions = {
   readonly map?: ToolPermissionMap;
   readonly selection?: ReadonlySet<string>;
   readonly onDerivedDecision?: (decision: DerivedDecision) => void;
-  /** Operator `tools.grep` bounds; absent means every bound is unset. */
+  /** Operator `tools.search` bounds; absent means every bound is unset. */
   readonly searchBounds?: SearchBoundsConfig;
 };
 
@@ -179,15 +175,16 @@ function success(result: ToolResult) {
 
 /** The result's passage list, as values this file still has to check. */
 function resultList(result: ToolResult): ReadonlyArray<unknown> {
-  const results = success(result).results;
+  const items = success(result).results;
 
-  if (!Array.isArray(results)) return [];
-  // Copy the unchecked list into `unknown`, so every field is parsed below.
-  const list: Array<unknown> = [];
+  if (!Array.isArray(items)) return [];
 
-  for (const entry of results) list.push(entry);
+  return items.flatMap((item) => {
+    if (!isRecord(item) || !Array.isArray(item.passages)) return [];
 
-  return list;
+    // SAFETY: Array.isArray above checked the corpus-item passage list.
+    return item.passages as ReadonlyArray<unknown>;
+  });
 }
 
 function locatorsOf(result: ToolResult): ReadonlyArray<string> {
@@ -226,11 +223,11 @@ function warningsOf(result: ToolResult): ReadonlyArray<unknown> {
 }
 
 function run(context: ToolContext, args: unknown) {
-  const parsed = grepInputSchema.safeParse(args);
+  const parsed = searchInputSchema.safeParse(args);
 
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
-  return nativeGrepTool.execute(context, parsed.data);
+  return searchTool.execute(context, parsed.data);
 }
 
 function runSearch(context: ToolContext, args: unknown) {
@@ -252,13 +249,12 @@ async function withRoot<T>(callback: (root: string) => Promise<T>): Promise<T> {
 }
 
 describe('registration', () => {
-  it('registers the tool as read-only with its packaged description', () => {
-    expect(toolRegistry().get('grep')).toBe(nativeGrepTool);
-    expect(nativeGrepTool.classification).toBe('read_only');
-    expect(nativeGrepTool.description).toBe(
-      loadPackagedToolDescription('grep'),
-    );
-    expect(TOOL_PROMPT_IDS).toContain('grep');
+  it('registers search as read-only and retires grep', () => {
+    expect(toolRegistry().get('grep')).toBeUndefined();
+    expect(toolRegistry().get('search')).toBe(searchTool);
+    expect(searchTool.classification).toBe('read_only');
+    expect(searchTool.description).toBe(loadPackagedToolDescription('search'));
+    expect(TOOL_PROMPT_IDS).not.toContain('grep');
   });
 
   it.each([
@@ -276,11 +272,11 @@ describe('registration', () => {
     ['a limit above twenty', { patterns: ['x'], limit: 21 }],
     ['a cursor', { patterns: ['x'], cursor: 'abc' }],
   ])('refuses %s', (_case, args) => {
-    expect(grepInputSchema.safeParse(args).success).toBe(false);
+    expect(searchInputSchema.safeParse(args).success).toBe(false);
   });
 
   it('accepts the minimal call', () => {
-    expect(grepInputSchema.safeParse({ patterns: ['x'] }).success).toBe(true);
+    expect(searchInputSchema.safeParse({ patterns: ['x'] }).success).toBe(true);
   });
 });
 
@@ -295,13 +291,13 @@ describe('pattern compilation', () => {
     expect('message' in result ? result.message : '').toMatch(/^Pattern 1: /);
   });
 
-  it('refuses a pattern over the 512-byte bound before any scope is admitted', async () => {
-    const result = await run(contextOf(), {
-      patterns: ['é'.repeat(300)],
-      scopes: ['skill://'],
-    });
-
-    expect(result).toMatchObject({ status: 'error', type: 'invalid_pattern' });
+  it('refuses a pattern over the 512-byte input bound before scope admission', () => {
+    expect(
+      searchInputSchema.safeParse({
+        patterns: ['é'.repeat(300)],
+        scopes: ['skill://'],
+      }).success,
+    ).toBe(false);
   });
 
   it('keeps metacharacters in literal mode', async () => {
@@ -356,17 +352,22 @@ describe('scope refusals', () => {
     expect(message).not.toContain(SPACE_A);
   });
 
-  it('fails a host scope with no current Machine', async () => {
+  it('reports a host scope with no current Machine as unavailable', async () => {
     const result = await run(contextOf(), {
       patterns: ['x'],
       scopes: ['/srv/data/**'],
     });
 
     expect(result).toMatchObject({
-      status: 'error',
-      type: 'invalid_path',
-      message:
-        'No current Machine: configure machines.default or enter a Workspace.',
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: '/srv/data/**',
+          outcome: 'unavailable',
+          reason: 'machine_unavailable',
+        },
+      ],
     });
   });
 });
@@ -413,21 +414,19 @@ describe('Knowledge scopes', () => {
 
       await rm(broken.directory, { recursive: true, force: true });
 
-      const resolver = knowledgeResolver(
-        new Map([
-          [SPACE_A, broken.binding],
-          [SPACE_B, healthy.binding],
-        ]),
+      const result = await runSearch(
+        contextOf({
+          resolver: knowledgeResolver(
+            new Map([
+              [SPACE_A, broken.binding],
+              [SPACE_B, healthy.binding],
+            ]),
+          ),
+        }),
+        { patterns: ['needle'], scopes: ['kb://'] },
       );
 
-      const context = contextOf({ resolver });
-
-      const args = { patterns: ['needle'], scopes: ['kb://'] };
-
-      const search = await runSearch(context, args);
-      const grep = await run(context, args);
-
-      expect(search).toMatchObject({
+      expect(result).toMatchObject({
         status: 'success',
         complete: false,
         scopes: [
@@ -438,11 +437,7 @@ describe('Knowledge scopes', () => {
           },
         ],
       });
-      expect(locatorsOf(search)).toEqual([`kb://${SPACE_B}/notes/b.md`]);
-      expect(grep).toMatchObject({
-        status: 'error',
-        type: 'knowledge_space_unavailable',
-      });
+      expect(locatorsOf(result)).toEqual([`kb://${SPACE_B}/notes/b.md:L1-1`]);
     });
   });
 
@@ -491,27 +486,41 @@ describe('Knowledge scopes', () => {
     });
   });
 
-  it('reports knowledge_space_not_configured for a bare scope with no Space', async () => {
-    const result = await run(
+  it('reports when no Knowledge Space is configured', async () => {
+    const result = await runSearch(
       contextOf({ resolver: knowledgeResolver(new Map()) }),
       { patterns: ['x'], scopes: ['kb://'] },
     );
 
     expect(result).toMatchObject({
-      status: 'error',
-      type: 'knowledge_space_not_configured',
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'kb://',
+          outcome: 'unavailable',
+          reason: 'knowledge_space_not_configured',
+        },
+      ],
     });
   });
 
-  it('reports knowledge_space_unavailable without a resolver', async () => {
-    const result = await run(contextOf(), {
+  it('reports an unavailable Knowledge resolver as a scope outcome', async () => {
+    const result = await runSearch(contextOf(), {
       patterns: ['x'],
       scopes: [`kb://${SPACE_A}/notes`],
     });
 
     expect(result).toMatchObject({
-      status: 'error',
-      type: 'knowledge_space_unavailable',
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: `kb://${SPACE_A}/notes`,
+          outcome: 'unavailable',
+          reason: 'knowledge_space_unavailable',
+        },
+      ],
     });
   });
 
@@ -527,8 +536,15 @@ describe('Knowledge scopes', () => {
       );
 
       expect(result).toMatchObject({
-        status: 'error',
-        type: 'knowledge_space_not_found',
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: `kb://${SPACE_B}/a.md`,
+            outcome: 'unavailable',
+            reason: 'knowledge_space_not_found',
+          },
+        ],
       });
     });
   });
@@ -600,7 +616,7 @@ describe('Knowledge scopes', () => {
       });
 
       const map: ToolPermissionMap = {
-        grep: { allow: true },
+        search: { allow: true },
         read: {
           allow: true,
           reject: [{ field: 'path', regex: '\\.env$|secret\\.md$' }],
@@ -619,8 +635,18 @@ describe('Knowledge scopes', () => {
         scopes: [`kb://${SPACE_A}/absent.md`],
       });
 
-      expect(exact).toEqual(missing);
-      expect(exact).toMatchObject({ status: 'error', type: 'not_found' });
+      expect(resultList(exact)).toEqual(resultList(missing));
+      expect(exact).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: `kb://${SPACE_A}/secret.md`,
+            outcome: 'unavailable',
+            reason: 'not_found',
+          },
+        ],
+      });
 
       const walk = await run(contextOf({ resolver, map }), {
         patterns: ['needle'],
@@ -644,7 +670,7 @@ describe('Knowledge scopes', () => {
       const scope = `kb://${SPACE_A}/secret.md`;
 
       const refusedMap: ToolPermissionMap = {
-        grep: { allow: true },
+        search: { allow: true },
         read: {
           allow: true,
           reject: [{ field: 'path', regex: 'secret\\.md$' }],
@@ -694,8 +720,6 @@ describe('Knowledge scopes', () => {
       };
 
       const result = await runSearch(contextOf({ resolver }), args);
-      const grepResult = await run(contextOf({ resolver }), args);
-
       expect(result).toMatchObject({
         status: 'success',
         complete: false,
@@ -713,8 +737,7 @@ describe('Knowledge scopes', () => {
           { scope: `kb://${SPACE_A}/notes`, outcome: 'complete' },
         ],
       });
-      expect(locatorsOf(result)).toEqual([`kb://${SPACE_A}/notes/a.md`]);
-      expect(grepResult.status).toBe('error');
+      expect(locatorsOf(result)).toEqual([`kb://${SPACE_A}/notes/a.md:L1-1`]);
     });
   });
 
@@ -731,7 +754,7 @@ describe('Knowledge scopes', () => {
         contextOf({
           resolver: knowledgeResolver(new Map([[SPACE_A, a.binding]])),
           map: {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [{ field: 'path', regex: '\\.env$' }],
@@ -761,7 +784,7 @@ describe('Knowledge scopes', () => {
         contextOf({
           resolver: knowledgeResolver(new Map([[SPACE_A, a.binding]])),
           map: {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [{ field: 'path', regex: 'secret\\.md$' }],
@@ -772,9 +795,17 @@ describe('Knowledge scopes', () => {
         { patterns: ['needle'], scopes: [`kb://${SPACE_A}/secret.md`] },
       );
 
-      // The call ends at the refused file, and the audit still learns how many
-      // files policy hid instead of losing the count with the early return.
-      expect(result).toMatchObject({ status: 'error', type: 'not_found' });
+      expect(result).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: `kb://${SPACE_A}/secret.md`,
+            outcome: 'unavailable',
+            reason: 'not_found',
+          },
+        ],
+      });
       expect(derived).toHaveLength(1);
       expect(derived[0]).toMatchObject({ kind: 'grep-file', count: 1 });
     });
@@ -862,7 +893,17 @@ describe('skill scopes', () => {
           patterns: ['needle'],
           scopes: ['skill://absent'],
         }),
-      ).toMatchObject({ status: 'error', type: 'not_found' });
+      ).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: 'skill://absent',
+            outcome: 'unavailable',
+            reason: 'not_found',
+          },
+        ],
+      });
 
       const bare = await run(contextOf({ catalog }), {
         patterns: ['needle'],
@@ -1140,6 +1181,7 @@ describe('one walk per call', () => {
         status: 'success',
         results: [],
         complete: true,
+        scopes: [{ scope: 'skill://pdf', outcome: 'complete' }],
         warnings: [],
       });
     });
@@ -1191,36 +1233,37 @@ describe('unavailable catalog', () => {
       { patterns: ['x'], scopes: ['skill://pdf'] },
     );
 
-    expect(result).toEqual(skillCatalogUnavailableResult());
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'skill://pdf',
+          outcome: 'unavailable',
+          reason: 'skill_catalog_unavailable',
+        },
+      ],
+    });
   });
 });
 
 describe('pattern and scope ordering', () => {
-  it('refuses an over-bound pattern before any scope is admitted', async () => {
-    // 300 code units, 600 UTF-8 bytes: the engine's bound is bytes.
-    const result = await run(contextOf({ catalog: catalogOf([]) }), {
-      patterns: ['é'.repeat(300)],
-      scopes: ['machine://dev/notes'],
-    });
-
-    expect(result).toEqual({
-      status: 'error',
-      type: 'invalid_pattern',
-      message: 'Pattern 0: pattern exceeds 512 UTF-8 bytes',
-    });
+  it('refuses an over-bound UTF-8 pattern at the input boundary', () => {
+    expect(
+      searchInputSchema.safeParse({
+        patterns: ['é'.repeat(300)],
+        scopes: ['machine://dev/notes'],
+      }).success,
+    ).toBe(false);
   });
 
-  it('names the first oversized pattern before compiling an earlier one', async () => {
-    const result = await run(contextOf({ catalog: catalogOf([]) }), {
-      patterns: [String.raw`(a)\1`, 'é'.repeat(300)],
-      scopes: ['machine://dev/notes'],
-    });
-
-    expect(result).toEqual({
-      status: 'error',
-      type: 'invalid_pattern',
-      message: 'Pattern 1: pattern exceeds 512 UTF-8 bytes',
-    });
+  it('refuses an oversized later pattern before execution', () => {
+    expect(
+      searchInputSchema.safeParse({
+        patterns: [String.raw`(a)\1`, 'é'.repeat(300)],
+        scopes: ['machine://dev/notes'],
+      }).success,
+    ).toBe(false);
   });
 
   it('compiles a pattern exactly at the 512-byte bound', async () => {
@@ -1303,7 +1346,7 @@ describe('no model cursor', () => {
     // The strict input object has no `cursor` field any more, so the runner
     // refuses one before any scope is admitted.
     expect(
-      grepInputSchema.safeParse({ patterns: ['needle'], cursor: 'abc' })
+      searchInputSchema.safeParse({ patterns: ['needle'], cursor: 'abc' })
         .success,
     ).toBe(false);
   });
@@ -1377,29 +1420,29 @@ describe('scope kinds message', () => {
   });
 
   it.each([
-    [{}, 'grep requires scopes, and this process has no searchable backend.'],
+    [{}, 'search requires scopes, and this process has no searchable backend.'],
     [
       { localMachine: 'host-a' },
-      'grep requires scopes: this process can search paths on the current Machine.',
+      'search requires scopes: this process can search paths on the current Machine.',
     ],
     [
       { machines: MACHINES },
-      'grep requires scopes: this process can search machine:// locators.',
+      'search requires scopes: this process can search machine:// locators.',
     ],
     [
       { knowledgeResolver: knowledgeResolver(new Map()) },
-      'grep requires scopes: this process can search kb:// locators.',
+      'search requires scopes: this process can search kb:// locators.',
     ],
     [
       { skillCatalog: catalogOf([]) },
-      'grep requires scopes: this process can search skill:// locators.',
+      'search requires scopes: this process can search skill:// locators.',
     ],
     [
       {
         knowledgeResolver: knowledgeResolver(new Map()),
         skillCatalog: catalogOf([]),
       },
-      'grep requires scopes: this process can search kb:// locators, and skill:// locators.',
+      'search requires scopes: this process can search kb:// locators, and skill:// locators.',
     ],
     [
       {
@@ -1407,7 +1450,7 @@ describe('scope kinds message', () => {
         knowledgeResolver: knowledgeResolver(new Map()),
         skillCatalog: catalogOf([]),
       },
-      'grep requires scopes: this process can search paths on the current Machine, kb:// locators, and skill:// locators.',
+      'search requires scopes: this process can search paths on the current Machine, kb:// locators, and skill:// locators.',
     ],
   ])(
     'names only the backends this process can serve',
@@ -1465,7 +1508,16 @@ describe('walk failures', () => {
         { patterns: ['needle'], scopes: ['skill://pdf/absent/**'] },
       );
 
-      expect(result).toEqual(skillUnavailableResult());
+      expect(result).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            outcome: 'unavailable',
+            reason: 'skill_unavailable',
+          },
+        ],
+      });
     });
   });
 });

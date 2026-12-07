@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { RunAbortRegistry } from './control/run-abort-registry';
 import { nativeReadTool } from '../tools/native-files';
-import { nativeGrepTool } from '../tools/grep';
+import { searchTool } from '../tools/search-tool';
 import { type Tool } from '../tools/types';
 import { waitFor } from '../testing/support';
 import {
@@ -22,7 +22,7 @@ vi.setConfig({ testTimeout: 60_000 });
 
 describe('Run segment yield', () => {
   const fx = useSegmentsFixture('run-yield', {
-    allowedTools: ['bash', 'read', 'grep'],
+    allowedTools: ['bash', 'read', 'search'],
     localMachine: 'run-yield-host',
   });
 
@@ -83,14 +83,14 @@ describe('Run segment yield', () => {
     },
   );
 
-  it.each(['read', 'grep'] as const)(
+  it.each(['read', 'search'] as const)(
     'a steer waits for the %s result without aborting it',
     async (name) => {
       const filePath = join(fx.directory, 'lookup.txt');
       await writeFile(filePath, 'Run\n');
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
-      const tool: Tool = name === 'read' ? nativeReadTool : nativeGrepTool;
+      const tool: Tool = name === 'read' ? nativeReadTool : searchTool;
       const original = { ...tool };
       let signal: AbortSignal | undefined;
       vi.spyOn(tool, 'execute').mockImplementation(async (context, args) => {

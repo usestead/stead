@@ -78,7 +78,7 @@ The listing follows the walk policy. An entry named `.git`, `.jj`, `.hg`,
 `.svn`, or `node_modules` renders with no entries below it, even when an
 ignore file names it. An entry that an `.ignore` or `.gitignore` rule excludes
 does not render and does not count, under the same rules as a
-[`grep` walk](../tools/grep.md). The directory the read names is never
+[`search` walk](../tools/search.md). The directory the read names is never
 filtered, so `read /repo/.git/` and `read /repo/dist/` still list their
 entries.
 

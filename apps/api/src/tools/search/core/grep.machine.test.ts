@@ -7,7 +7,6 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import {
   fsGrepCursorKey,
   isSerializableRecord,
-  PATH_NOT_REGISTERED_MESSAGE,
   type SerializableRecord,
   type FsGrepPassage,
   type FsGrepSuccess,
@@ -41,7 +40,7 @@ import {
   type ProtocolPeerOptions,
 } from '../../../testing/machine-protocol-peer';
 import { compileTestPermissionPolicy } from '../../../testing/tool-permission-policy';
-import { grepInputSchema, nativeGrepTool, pageFixedReserve } from '../../grep';
+import { pageFixedReserve } from '../../search';
 import { searchInputSchema, searchTool } from '../../search-tool';
 import { renderToolResultText } from '../../model-text';
 import { createGrepReadAdmission } from './grep-admission';
@@ -127,7 +126,7 @@ function context(
     // The runner's per-call deadline: 35 s less the 5 s margin is the 30 s
     // walk these request shapes assert. A frozen clock keeps them exact.
     timeoutMs: 35_000,
-    permissionPolicy: compileTestPermissionPolicy(['grep']),
+    permissionPolicy: compileTestPermissionPolicy(['search']),
     ownerDb: bindOwnerRunner(
       {
         runAs: <T>(_userId: string, callback: (tx: Db) => Promise<T>) =>
@@ -152,11 +151,11 @@ function context(
 }
 
 function run(contextOf: ToolContext, args: unknown) {
-  const parsed = grepInputSchema.safeParse(args);
+  const parsed = searchInputSchema.safeParse(args);
 
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
-  return nativeGrepTool.execute(contextOf, parsed.data);
+  return searchTool.execute(contextOf, parsed.data);
 }
 
 function runSearch(contextOf: ToolContext, args: unknown) {
@@ -205,15 +204,19 @@ function success(result: ToolResult) {
 }
 
 function locatorsOf(result: ToolResult): ReadonlyArray<string> {
-  const results = success(result).results;
+  const items = success(result).results;
 
-  if (!Array.isArray(results)) return [];
+  if (!Array.isArray(items)) return [];
 
-  return results.map((entry) => {
-    if (!isRecord(entry) || !isString(entry['locator']))
-      throw new Error('a passage carries a locator');
+  return items.flatMap((item) => {
+    if (!isRecord(item) || !Array.isArray(item.passages)) return [];
 
-    return entry['locator'];
+    return item.passages.flatMap((passage) => {
+      if (!isRecord(passage) || !isString(passage['locator']))
+        throw new Error('a passage carries a locator');
+
+      return [passage['locator']];
+    });
   });
 }
 
@@ -262,7 +265,7 @@ function stringsOf(value: unknown, found: Array<string> = []): Array<string> {
 
 function readingRejects(rejectPath: string): ToolPermissionMap {
   return {
-    grep: { allow: true },
+    search: { allow: true },
     read: {
       allow: true,
       reject: [{ field: 'path', literal: rejectPath }],
@@ -341,21 +344,16 @@ describe('Machine grep', () => {
         scopes: ['machine://devl/**'],
       }),
     ).toMatchObject({
-      status: 'error',
-      type: 'path_not_registered',
-      message: PATH_NOT_REGISTERED_MESSAGE,
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/**',
+          outcome: 'unavailable',
+          reason: 'path_not_registered',
+        },
+      ],
     });
-  });
-
-  it('fails an unknown Machine without searching another scope', async () => {
-    const { peer, connector } = fixture();
-    expect(
-      await run(context(connector), {
-        patterns: ['needle'],
-        scopes: ['machine://nope/srv/app/**', 'machine://devl/srv/app/**'],
-      }),
-    ).toMatchObject({ status: 'error', type: 'machine_not_found' });
-    expect(peer.sessions).toHaveLength(0);
   });
 
   it('reports an unknown Machine as unavailable only for that Search scope', async () => {
@@ -379,19 +377,12 @@ describe('Machine grep', () => {
         { scope: 'machine://devl/srv/app', outcome: 'complete' },
       ],
     });
-    expect(locatorsOf(result)).toEqual(['machine://devl/srv/app/srv/app.go']);
+    expect(locatorsOf(result)).toEqual([
+      'machine://devl/srv/app/srv/app.go:L1-1',
+    ]);
     expect(peer.sessions).toHaveLength(1);
   });
 
-  it('fails as Machine unusable when the daemon has no such method', async () => {
-    const { connector } = fixture();
-    expect(
-      await run(context(connector), {
-        patterns: ['needle'],
-        scopes: ['machine://devl/srv/app/**'],
-      }),
-    ).toMatchObject({ status: 'error', type: 'machine_protocol_error' });
-  });
   it('reports an unusable Machine daemon as unavailable for Search only', async () => {
     const { connector } = fixture();
 
@@ -457,7 +448,17 @@ describe('Machine grep', () => {
         patterns: ['needle'],
         scopes: ['machine://devl/srv/app/**'],
       }),
-    ).toMatchObject({ status: 'error', type: 'machine_protocol_error' });
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app/**',
+          outcome: 'unavailable',
+          reason: 'machine_protocol_error',
+        },
+      ],
+    });
   });
 
   it('carries the remaining byte bound to a second Machine scope', async () => {
@@ -796,7 +797,7 @@ describe('Machine grep', () => {
         },
         permissionPolicy: compileToolPermissionMap(
           {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [
@@ -834,7 +835,7 @@ describe('Machine grep', () => {
         skillCatalog: machineSkillCatalog(),
         permissionPolicy: compileToolPermissionMap(
           {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               // The exact file, not the package: only the spelling the probe
@@ -848,10 +849,16 @@ describe('Machine grep', () => {
       { patterns: ['needle'], scopes: ['skill://pdf/SKILL.md'] },
     );
 
-    expect(result).toEqual({
-      status: 'error',
-      type: 'not_found',
-      message: 'The target does not exist.',
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'skill://pdf/SKILL.md',
+          outcome: 'unavailable',
+          reason: 'not_found',
+        },
+      ],
     });
     // The probe settled it; the daemon never searched the file.
     const session = await peer.session(0);
@@ -869,7 +876,7 @@ describe('Machine grep', () => {
         skillCatalog: machineSkillCatalog(),
         permissionPolicy: compileToolPermissionMap(
           {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [
@@ -886,10 +893,16 @@ describe('Machine grep', () => {
       { patterns: ['needle'], scopes: ['skill://pdf/SKILL.md'] },
     );
 
-    expect(result).toEqual({
-      status: 'error',
-      type: 'not_found',
-      message: 'The target does not exist.',
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'skill://pdf/SKILL.md',
+          outcome: 'unavailable',
+          reason: 'not_found',
+        },
+      ],
     });
     const session = await peer.session(0);
     expect(session.calls.map((call) => call.method)).toEqual(['fs.stat']);
@@ -935,10 +948,16 @@ function passagesOf(result: ToolResult): ReadonlyArray<SerializableRecord> {
 
   if (!Array.isArray(results)) return [];
 
-  return results.map((entry) => {
-    if (!isSerializableRecord(entry)) throw new Error('a passage is a record');
+  return results.flatMap((item) => {
+    if (!isSerializableRecord(item) || !Array.isArray(item['passages']))
+      throw new Error('a corpus item has passages');
 
-    return entry;
+    return item['passages'].flatMap((passage) => {
+      if (!isSerializableRecord(passage))
+        throw new Error('a passage is a record');
+
+      return [passage];
+    });
   });
 }
 
@@ -1014,10 +1033,16 @@ describe('Machine scope addresses', () => {
       { patterns: ['needle'], scopes: ['machine://devl/srv/app/a.go'] },
     );
 
-    expect(result).toEqual({
-      status: 'error',
-      type: 'not_found',
-      message: 'The target does not exist.',
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app/a.go',
+          outcome: 'unavailable',
+          reason: 'not_found',
+        },
+      ],
     });
     // The probe settled it; the daemon never searched the file.
     const session = await peer.session(0);
@@ -1034,10 +1059,16 @@ describe('Machine scope addresses', () => {
       scopes: ['machine://devl/srv/app/a.go/'],
     });
 
-    expect(result).toEqual({
-      status: 'error',
-      type: 'not_found',
-      message: 'The target does not exist.',
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app/a.go/',
+          outcome: 'unavailable',
+          reason: 'not_found',
+        },
+      ],
     });
     const session = await peer.session(0);
     expect(session.calls.map((call) => call.method)).toEqual(['fs.stat']);
@@ -1067,7 +1098,7 @@ describe('Machine scope addresses', () => {
       context(connector, {
         permissionPolicy: compileToolPermissionMap(
           {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               // The directory path alone, not the files below it.
@@ -1233,11 +1264,16 @@ describe('Machine scope addresses', () => {
         patterns: ['needle'],
         scopes: ['machine://devl/srv/app'],
       }),
-    ).toEqual({
-      status: 'error',
-      type: 'machine_identity_mismatch',
-      message:
-        'The Machine "devl" answered with a different identity than the one bound to its name; an operator must check it, then run machines:forget if the change is legitimate.',
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app',
+          outcome: 'unavailable',
+          reason: 'machine_identity_mismatch',
+        },
+      ],
     });
     expect((await peer.session(0)).requests).toEqual([]);
   });
@@ -1272,10 +1308,16 @@ describe('Machine scope addresses', () => {
       scopes: ['machine://nope/srv/app/a.go'],
     });
 
-    expect(result).toEqual({
-      status: 'error',
-      type: 'machine_not_found',
-      message: 'No Machine named "nope" is configured.',
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://nope/srv/app/a.go',
+          outcome: 'unavailable',
+          reason: 'machine_not_found',
+        },
+      ],
     });
     expect(peer.sessions).toHaveLength(0);
   });
@@ -1384,8 +1426,15 @@ describe('Machine scope addresses', () => {
     });
 
     expect(result).toMatchObject({
-      status: 'error',
-      type: 'machine_protocol_error',
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app/a.go',
+          outcome: 'unavailable',
+          reason: 'machine_protocol_error',
+        },
+      ],
     });
     // A failed probe leaves no scope to search.
     const session = await peer.session(0);
@@ -1890,7 +1939,7 @@ describe('Machine page bounds', () => {
 
     // No artifact stores the rest of the passage, so the marker would lie; the
     // stop is reported by `complete` and its warning instead.
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     expect(text).not.toContain('[passage cut; the artifact holds the rest]');
     expect(text).toContain('[warnings: 1 deadline]');
     expect(success(result)).not.toHaveProperty('artifact');
@@ -3201,7 +3250,7 @@ describe('Machine excluded-directory report', () => {
       context(connector, {
         permissionPolicy: compileToolPermissionMap(
           {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [{ field: 'path', regex: '/d\\d{4}$' }],
@@ -3442,8 +3491,7 @@ describe('daemon page stop conditions', () => {
         },
         warning: 'byte_bound',
       },
-      // A directory lists entries before it reaches a candidate, so the entry
-      // bound is the one that would trip first.
+      // When one page exhausts both bounds, the file-bound stop takes priority.
       {
         policy: {
           maxFilesExamined: 1,
@@ -3451,7 +3499,7 @@ describe('daemon page stop conditions', () => {
           maxBytesRead: null,
           maxFileBytes: null,
         },
-        warning: 'entry_bound',
+        warning: 'file_bound',
       },
     ] as const;
 
@@ -3474,7 +3522,7 @@ describe('daemon page stop conditions', () => {
     }
   });
 
-  it('searches a direct-file scope when only the entry bound is spent', async () => {
+  it('stops at a spent entry bound before a later direct-file scope', async () => {
     let searches = 0;
 
     const { peer, connector } = fixture({
@@ -3511,12 +3559,14 @@ describe('daemon page stop conditions', () => {
       },
     );
 
-    // The file counts no entry, so the spent entry bound must not drop it.
-    expect(searches).toBe(2);
-    expect(locatorsOf(result)).toEqual(['machine://devl/srv/b/app.go:L1-1']);
-    expect(success(result).complete).toBe(true);
-    expect(success(result).warnings).toEqual([]);
-    expect(fsGrepCalls(await peer.session(0))).toBe(2);
+    // The prior scope used the entry budget, so the later scope is skipped.
+    expect(searches).toBe(1);
+    expect(locatorsOf(result)).toEqual([]);
+    expect(success(result).complete).toBe(false);
+    expect(success(result).warnings).toEqual([
+      { kind: 'entry_bound', count: 1 },
+    ]);
+    expect(fsGrepCalls(await peer.session(0))).toBe(1);
   });
 
   it('names the file bound for a skipped direct-file scope', async () => {

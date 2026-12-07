@@ -1271,14 +1271,31 @@ describe('locator scheme conformance', () => {
     });
   });
 
-  describe('grep scope', () => {
+  describe('search scope', () => {
     it.each(GREP_ROWS)('%s', (input, refusal, prefix, projectedPath) => {
-      expect(
-        refuseUnsearchableGrepScopes({ scopes: [input] }, BARE_CONTEXT),
-      ).toEqual(
-        refusal === undefined
+      const lower = input.toLowerCase();
+
+      const searchRefusal =
+        lower === 'artifact://grep-1'
           ? undefined
-          : { status: 'error', type: 'invalid_path', message: refusal },
+          : lower === 'artifact://bash-2/stdout:5-10'
+            ? 'An artifact search scope must be artifact://, artifact://<tool>-<n>, or artifact://<tool>-<n>/<part> without a selector.'
+            : refusal;
+
+      expect(
+        refuseUnsearchableGrepScopes(
+          { scopes: [input] },
+          BARE_CONTEXT,
+          'regex',
+        ),
+      ).toEqual(
+        searchRefusal === undefined
+          ? undefined
+          : {
+              status: 'error',
+              type: 'invalid_path',
+              message: searchRefusal.replaceAll('grep', 'search'),
+            },
       );
 
       const projected = projectGrepScope(input, LOCATOR_CONTEXT);

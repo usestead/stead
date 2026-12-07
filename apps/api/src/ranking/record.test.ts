@@ -21,7 +21,7 @@ import { GREP_RERANK_RUBRIC, WEB_SEARCH_RERANK_RUBRIC } from './rubrics';
 
 const grepCase: RankingCase = {
   name: 'case-a',
-  tool: 'grep',
+  tool: 'search',
   query: 'q',
   objective: 'find it',
   cards: [
@@ -128,7 +128,7 @@ describe('recordCase', () => {
     const request = h.judgeCandidates.mock.calls[0]?.[0];
     expect(request).toMatchObject({
       model: 'm1',
-      tool: 'grep',
+      tool: 'search',
       runId: 'ranking-record',
       chatId: 'ranking-record',
       query: 'q',

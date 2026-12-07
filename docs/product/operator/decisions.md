@@ -1,13 +1,13 @@
 ---
-summary: "Enabling rank models: the system-one and cohere-rerank provider types, the decisionModels[] and rerankModels[] catalogues, the per-tool rerank block for web_search and grep, what naming a model discloses, cost, and what a failure means"
+summary: "Enabling rank models: the system-one and cohere-rerank provider types, the decisionModels[] and rerankModels[] catalogues, the per-tool rerank block for web_search, search, and glob results, what naming a model discloses, cost, and what a failure means"
 read_when:
   - you are wiring a Jev / System One decision endpoint into Stead
   - you are wiring a Cohere, OpenRouter, Jina, or Infinity rerank endpoint into Stead
-  - you are enabling ranking of web_search, grep, or glob results
+  - you are enabling ranking of web_search, search, or glob results
   - a decision call failed and you need to know whether the output changed
 behavior:
   - ../reference/tools/web-search.md
-  - ../reference/tools/grep.md
+  - ../reference/tools/search.md
 ---
 
 # Decisions
@@ -24,7 +24,7 @@ Two layers, and they do not overlap. `decisionModels[]` and `rerankModels[]`
 are **catalogues** of rank models: they say which providers and model ids
 exist. Each **tool**
 decides for itself whether it ranks and which catalogue entry judges it,
-through its own `rerank` block (`webSearch.rerank`, `tools.grep.rerank`, or
+through its own `rerank` block (`webSearch.rerank`, `tools.search.rerank`, or
 `tools.glob.rerank`).
 
 A decision call is a **side call**. Its tokens and cost are written to one
@@ -165,7 +165,7 @@ names follow TypeSafe's `per_question_context` and `per_request_context`.
 ```
 
 The defaults fit hosted members such as Jev. **A small self-hosted model must
-declare its limits:** 32 grep cards fit the defaults and overflow a 512- or
+declare its limits:** 32 search cards fit the defaults and overflow a 512- or
 1,024-token checkpoint. Stead has no tokenizer for these models, so it
 estimates tokens as the UTF-8 bytes of the serialized state and questions,
 divided by 3 and rounded up. A server that reserves a fixed budget for the
@@ -293,7 +293,7 @@ stops ranking.
     "rerank": { "model": "jev-openrouter" },
   },
   "tools": {
-    "grep": {
+    "search": {
       "rerank": { "model": "jev-openrouter" },
     },
     "glob": {
@@ -305,7 +305,7 @@ stops ranking.
 
 A `rerank.model` that neither `decisionModels[]` nor `rerankModels[]` defines
 fails startup naming the path (`webSearch.rerank.model`,
-`tools.grep.rerank.model`), so a typo cannot silently rank with nothing.
+`tools.search.rerank.model`), so a typo cannot silently rank with nothing.
 
 ### What naming a model discloses
 
@@ -333,10 +333,9 @@ not detect arbitrary secrets in a filename or caller text.
   one card per result, asking whether the result helps answer the call's
   `objective` (or, without one, its query). A grounded `answer` is one text,
   not a candidate set, so it is never ranked.
-- **`grep`** takes an optional `objective`. It ranks whole file runs after the
-  walk, only when the result cannot fit inline: one card per run (its path plus
-  up to three matching lines), asking whether the file likely holds what the
-  objective (or its patterns) look for.
+- **`search`** takes an optional `objective`. It ranks corpus items after the
+  walk, only when the result cannot fit inline, asking whether each item likely
+  holds what the objective (or its patterns) look for.
 - **`glob`** ranks one card per admitted path. The card contains the path and
   whether it is a file or directory. It submits a rank request only when the
   result exceeds the inline bound. If ranking is unavailable, the result
@@ -344,8 +343,7 @@ not detect arbitrary secrets in a filename or caller text.
 
 Ranking changes order only. It does not change match counts, warnings, or
 stop reasons. The inline part and the full artifact share one order.
-For `grep` and `web_search`, the owner's UI can show the applied order,
-scores, answering model, latency, and cost beside a result.
+For `search` and `web_search`, the owner's UI can show the applied order,
 
 ## Cost and failure
 

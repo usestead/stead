@@ -303,7 +303,6 @@ const INTENT_TOOLS = new Set([
   "read",
   "edit",
   "write",
-  "grep",
   "wait",
   "stop",
   "enter_workspace",

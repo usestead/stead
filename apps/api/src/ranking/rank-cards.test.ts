@@ -39,7 +39,7 @@ function rank(result: CandidateJudgement | Error, input = cards) {
   return rankCards({
     judge,
     model: 'catalog-id',
-    tool: 'grep',
+    tool: 'search',
     runId: 'r',
     chatId: 'c',
     query: 'q',
@@ -149,7 +149,7 @@ describe('labeled ranking fixtures', () => {
 
         if (tool === 'glob') {
           expect(card.text).toMatch(/^(file|directory) \/[^\n]+$/u);
-        } else if (tool === 'grep') {
+        } else if (tool === 'search') {
           expect(card.text.split('\n').length).toBeLessThanOrEqual(4);
         } else {
           expect(card.text.startsWith(`[${card.key}] `)).toBe(true);
@@ -159,7 +159,7 @@ describe('labeled ranking fixtures', () => {
     }
   });
 
-  it('shows only lines the grep pattern matches after the path line', () => {
+  it('shows only lines the search pattern matches after the path line', () => {
     const retry = cases.find(({ name }) => name === 'retry-synthetic');
 
     for (const card of retry?.cards ?? []) {

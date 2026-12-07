@@ -1,8 +1,4 @@
-export {
-  executeGrep,
-  grepInputSchema,
-  type GrepArguments,
-} from './search/core/grep-runner';
+export { type GrepArguments } from './search/core/grep-runner';
 
 export { executeSearch } from './search/core/grep-search-runner';
 

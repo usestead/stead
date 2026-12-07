@@ -79,7 +79,7 @@ export function compileSubmittedPatterns(
 /** The scope kinds this process can serve, without leaking identifiers. */
 export function scopesRequiredResult(
   context: ToolContext,
-  toolName: 'grep' | 'search' = 'grep',
+  toolName: 'search' = 'search',
 ): GrepToolError {
   const kinds: Array<string> = [];
 

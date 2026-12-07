@@ -1524,7 +1524,7 @@ _Reverse-chronological record of shipped work — features, fixes, and chores. N
   file keeps the admitted content; a Run that cannot read an artifact keeps
   the head and ends with `[left out: <count> files; full result not stored]`.
   Addresses [#1519](https://github.com/leon0399/llame/issues/1519). See
-  [grep](docs/product/reference/tools/grep.md).
+  [search](docs/product/reference/tools/search.md).
 
 - `web_search` now fetches more results than it shows and keeps the rest. A new
   `webSearch.fetchLimit` (integer 1-100, default 20) sets how many results every
@@ -1551,7 +1551,7 @@ _Reverse-chronological record of shipped work — features, fixes, and chores. N
   result holds the whole walk. A stopped walk still reports `complete: false`
   and the warning that names the stop. A later call cannot resume a stopped
   walk ([#1527](https://github.com/leon0399/llame/issues/1527)). See
-  [grep](docs/product/reference/tools/grep.md).
+  [search](docs/product/reference/tools/search.md).
 
 - Tool-result artifacts are now also files on the llame host when `bash` is
   allowlisted and the process has a native executor: `$TMPDIR/llame/chats/<chatId>/artifacts/`
@@ -1637,7 +1637,7 @@ _Reverse-chronological record of shipped work — features, fixes, and chores. N
   literal prefix, and the admission projection sees the decoded path.
   Addresses [#1397](https://github.com/leon0399/llame/issues/1397) and the
   ignore item of [#1392](https://github.com/leon0399/llame/issues/1392). See
-  [grep](docs/product/reference/tools/grep.md).
+  [search](docs/product/reference/tools/search.md).
 
 - **Breaking**: the `fs.grep` request field `budget` is now `bounds`, with
   `files`, `entries`, `bytes`, and `fileBytes` nullable; a `null` field means
@@ -1659,8 +1659,8 @@ _Reverse-chronological record of shipped work — features, fixes, and chores. N
   files plus the head file's progress and stops when the count reaches it. The
   page's `[warnings: …]` reserve now grows with its rendered line instead of
   reserving six-digit counts. See
-  [grep](docs/product/reference/tools/grep.md) and
-  [Native files](docs/product/operator/native-files.md#grep).
+  [search](docs/product/reference/tools/search.md) and
+  [Native files](docs/product/operator/native-files.md).
 
 # 2026-11-01
 
@@ -1670,7 +1670,7 @@ _Reverse-chronological record of shipped work — features, fixes, and chores. N
   `read` group still refuses what it refuses. `fs.grep` carries `progressed`
   and answers its own `unfinished`, and the API and Machine widen the libuv
   pool to sixteen threads when the operator set no `UV_THREADPOOL_SIZE`. See
-  [grep](docs/product/reference/tools/grep.md).
+  [search](docs/product/reference/tools/search.md).
 - `grep` searches files as a stream, so a file of any size is searched: the
   fixed 1 MiB per-file cut is gone, and the call's byte bound and deadline stop
   a huge file between its chunks. It reads a file
@@ -1679,7 +1679,7 @@ _Reverse-chronological record of shipped work — features, fixes, and chores. N
   or an over-long line drops every passage of the file, and a line longer than
   4 MiB of UTF-8 bytes skips its file as `oversized`. A passage the page cannot
   show whole is cut at a line it holds and continues on the next call, losing
-  no line. See [grep](docs/product/reference/tools/grep.md).
+  no line. See [search](docs/product/reference/tools/search.md).
 
 - Tool-result text uses the singular for a count of one, fixing
   [#1506](https://github.com/leon0399/llame/issues/1506): `(1 line)`,
@@ -1718,7 +1718,7 @@ _Reverse-chronological record of shipped work — features, fixes, and chores. N
   optional `wallTimeMs`, an older daemon's `operation`/`executor` are mapped away,
   and the owner's `bash` row shows the wall time. The `grep` and `bash`
   descriptions and reference pages name the text shapes. See
-  [grep](docs/product/reference/tools/grep.md) and
+  [search](docs/product/reference/tools/search.md) and
   [bash](docs/product/reference/tools/bash.md).
 - `edit` and `write` results now render as text. An `edit` reads
   `edited <locator>: line <startLine>, <old> -> <new> lines (<lineCount> lines

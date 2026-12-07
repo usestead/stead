@@ -223,7 +223,7 @@ describe('grepScopeStrings', () => {
 describe('evaluateGrepPermission', () => {
   it('matches a scopes clause on the literal prefix, never the glob', () => {
     const context = contextWith({
-      grep: { allow: [{ field: 'scopes', literal: '/home/u/repo/src/' }] },
+      search: { allow: [{ field: 'scopes', literal: '/home/u/repo/src/' }] },
     });
 
     const decision = evaluateGrepPermission(
@@ -236,7 +236,7 @@ describe('evaluateGrepPermission', () => {
 
   it('refuses the whole call on the first rejected scope', () => {
     const context = contextWith({
-      grep: {
+      search: {
         allow: true,
         reject: [{ field: 'scopes', literal: '/etc/' }],
       },
@@ -255,7 +255,10 @@ describe('evaluateGrepPermission', () => {
 
   it('lets an all-fields reject see the pattern', () => {
     const context = contextWith({
-      grep: { allow: true, reject: [{ allFields: true, regex: 'BEGIN RSA' }] },
+      search: {
+        allow: true,
+        reject: [{ allFields: true, regex: 'BEGIN RSA' }],
+      },
     });
 
     expect(
@@ -268,7 +271,7 @@ describe('evaluateGrepPermission', () => {
 
   it('lets an all-fields reject see the glob suffix', () => {
     const context = contextWith({
-      grep: { allow: true, reject: [{ allFields: true, literal: '.env' }] },
+      search: { allow: true, reject: [{ allFields: true, literal: '.env' }] },
     });
 
     expect(
@@ -282,7 +285,7 @@ describe('evaluateGrepPermission', () => {
   it('evaluates an omitted scopes as the Workspace root', () => {
     const context = contextWith(
       {
-        grep: {
+        search: {
           allow: true,
           reject: [{ field: 'scopes', literal: '/home/u/repo/' }],
         },
@@ -295,15 +298,15 @@ describe('evaluateGrepPermission', () => {
     );
   });
 
-  it('allows a call with no scopes and no Workspace through the grep group', () => {
-    const context = contextWith({ grep: { allow: true } });
+  it('allows a call with no scopes and no Workspace through the search group', () => {
+    const context = contextWith({ search: { allow: true } });
     expect(evaluateGrepPermission({ patterns: ['x'] }, context)?.decision).toBe(
       'allow',
     );
   });
 
   it('decides an empty scope list once, against the submitted arguments', () => {
-    const context = contextWith({ grep: { allow: true } });
+    const context = contextWith({ search: { allow: true } });
     expect(
       evaluateGrepPermission({ patterns: ['x'], scopes: [] }, context)
         ?.decision,
@@ -315,7 +318,7 @@ describe('evaluateGrepPermission', () => {
     // which no submitted text spells; only the aggregate prefix list carries
     // it while the first scope is evaluated.
     const context = contextWith({
-      grep: {
+      search: {
         allow: true,
         reject: [
           { allFields: true, literal: '/repo/b/' },
@@ -334,13 +337,13 @@ describe('evaluateGrepPermission', () => {
 
     expect(decision).toMatchObject({
       decision: 'reject',
-      reference: { groupId: 'grep', list: 'reject', clauseIndex: 0 },
+      reference: { groupId: 'search', list: 'reject', clauseIndex: 0 },
     });
   });
 
   it('refuses a bare-path reject on a Machine scope', () => {
     const context = contextWith({
-      grep: {
+      search: {
         allow: true,
         reject: [{ field: 'scopes', regex: '^/etc/' }],
       },
@@ -359,7 +362,7 @@ describe('evaluateGrepPermission', () => {
 
   it('admits a bare scope on the Machine an allow names', () => {
     const allowed = contextWith({
-      grep: {
+      search: {
         allow: [{ field: 'scopes', regex: '^machine://host-a/srv/' }],
       },
     });
@@ -370,7 +373,7 @@ describe('evaluateGrepPermission', () => {
     ).toBe('allow');
 
     const otherMachine = contextWith({
-      grep: {
+      search: {
         allow: [{ field: 'scopes', regex: '^machine://gpu/srv/' }],
       },
     });
@@ -385,7 +388,7 @@ describe('evaluateGrepPermission', () => {
 
   it('lets an all-fields reject see a projected path', () => {
     const context = contextWith({
-      grep: { allow: true, reject: [{ allFields: true, regex: '^/etc/' }] },
+      search: { allow: true, reject: [{ allFields: true, regex: '^/etc/' }] },
     });
 
     expect(
@@ -398,7 +401,7 @@ describe('evaluateGrepPermission', () => {
 
   it('refuses an encoded bracket against a reject of the decoded path', () => {
     const context = contextWith({
-      grep: {
+      search: {
         allow: true,
         reject: [{ field: 'scopes', literal: '/home/u/repo/app/[id]' }],
       },
@@ -414,7 +417,7 @@ describe('evaluateGrepPermission', () => {
 
   it('matches a Machine reject on the decoded path', () => {
     const context = contextWith({
-      grep: {
+      search: {
         allow: true,
         reject: [{ field: 'scopes', literal: 'machine://build/srv/100A' }],
       },
@@ -428,7 +431,7 @@ describe('evaluateGrepPermission', () => {
     ).toBe('reject');
   });
 
-  it('rejects when no grep group exists', () => {
+  it('rejects when no search group exists', () => {
     const context = contextWith({ read: { allow: true } });
     expect(
       evaluateGrepPermission(
@@ -477,7 +480,7 @@ describe('createGrepReadAdmission', () => {
 
     const context = contextWith(
       {
-        grep: { allow: true },
+        search: { allow: true },
         read: { allow: true, reject: [{ field: 'path', regex: '\\.env$' }] },
       },
       undefined,
@@ -513,7 +516,7 @@ describe('createGrepReadAdmission', () => {
 
   it('admits nothing without a read group', () => {
     const admission = createGrepReadAdmission(
-      contextWith({ grep: { allow: true } }),
+      contextWith({ search: { allow: true } }),
     );
 
     expect(admission.admit(`kb://${SPACE}/notes/a.md`)).toBe(false);
@@ -537,7 +540,7 @@ describe('createGrepReadAdmission', () => {
   it('judges a hit as the read of its canonical locator', () => {
     const admission = createGrepReadAdmission(
       contextWith({
-        grep: { allow: true },
+        search: { allow: true },
         read: {
           allow: true,
           reject: [{ field: 'path', literal: `kb://${SPACE}/notes/a.md` }],
@@ -586,7 +589,7 @@ describe('createGrepReadAdmission', () => {
   it('refuses a hit under a field reject spelled as a bare path', () => {
     const admission = createGrepReadAdmission(
       contextWith({
-        grep: { allow: true },
+        search: { allow: true },
         read: {
           allow: [{ field: 'path', regex: '^machine://host-a/' }],
           reject: [{ field: 'path', regex: String.raw`^\/home\/u\/\.ssh\/` }],
@@ -601,7 +604,7 @@ describe('createGrepReadAdmission', () => {
   it('refuses a hit under an all-fields reject spelled as a bare path', () => {
     const admission = createGrepReadAdmission(
       contextWith({
-        grep: { allow: true },
+        search: { allow: true },
         read: {
           allow: [{ field: 'path', regex: '^machine://host-a/' }],
           reject: [{ allFields: true, regex: '^/home/u/\\.ssh/' }],

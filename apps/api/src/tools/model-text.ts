@@ -23,6 +23,7 @@ import { z } from 'zod';
 
 import {
   measureReadRendering,
+  renderGrepText,
   serializeNativeModelOutput,
 } from '@workspace/native-file-tools';
 import {
@@ -40,14 +41,18 @@ import {
 import { registeredTool } from './registry';
 import { type Tool, type ToolResult } from './types';
 
-/**
- * Whether the tool declares a text rendering, so its failure keeps the SDK
- * output type `text` with its JSON body. A name no tool registered, such as a
- * replayed MCP result, keeps the JSON rendering. A Machine variant shares its
- * host counterpart's name.
- */
+const RETIRED_TEXT_RENDERERS = {
+  grep: renderGrepText,
+} satisfies Readonly<Record<string, NonNullable<Tool['renderText']>>>;
+
 function textRendererOf(toolName: string): Tool['renderText'] {
-  return registeredTool(toolName)?.renderText;
+  const registeredRenderer = registeredTool(toolName)?.renderText;
+
+  if (registeredRenderer !== undefined) return registeredRenderer;
+
+  if (toolName === 'grep') return RETIRED_TEXT_RENDERERS.grep;
+
+  return undefined;
 }
 
 /** The JSON value the SDK's `json` tool output accepts, validated here. */

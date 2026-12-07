@@ -418,7 +418,7 @@ A detail read returns the checkout locators the owner registered for the
 Project's linked repositories. Each is a canonical
 `machine://<name>/<path>` locator, and the result
 labels it registered and unverified. Admitting `projects://<uuid>` grants no
-access to them. A later `read`, `grep` scope, or `enter_workspace` call is
+A later `read`, `search` scope, or `enter_workspace` call is
 decided by its own group on its own submitted locator.
 
 The result derives no SSH configuration, daemon root, Knowledge backing path,

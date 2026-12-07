@@ -1,5 +1,5 @@
 /**
- * The `grep` tool over host paths, through the host Machine's real daemon
+ * The `search` tool over host paths, through the host Machine's real daemon
  * (host-as-machine design D8, D12): every scope on the current Machine is a
  * Machine scope, so the walk, its ignore policy, its bounds, and its locators
  * are what `stead-machine` answers over `fs.grep`. The suite starts the built
@@ -34,16 +34,14 @@ import {
   localMachineConnector,
 } from '../../../testing/local-machine';
 import { ArtifactsRepository } from '../../artifacts/artifacts-repository';
-import { grepInputSchema, nativeGrepTool } from '../../grep';
-import { machineNotFoundResult } from '../../machine-call';
-import { PATH_NOT_REGISTERED_MESSAGE } from '@workspace/machine-protocol';
+import { searchInputSchema, searchTool } from '../../search-tool';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
 import { type ToolPermissionMap } from '../../permissions/types';
 import { type ToolContext, type ToolResult } from '../../types';
 import { createWorkspaceRootCell } from '../../../machines/workspace-path';
 
 const PERMISSIVE: ToolPermissionMap = {
-  grep: { allow: true },
+  search: { allow: true },
   read: { allow: true },
 };
 
@@ -100,7 +98,7 @@ type ContextOptions = {
   readonly machine?: boolean;
   readonly run?: boolean;
   readonly map?: ToolPermissionMap;
-  /** Operator `tools.grep` bounds; absent means every bound is unset. */
+  /** Operator `tools.search` bounds; absent means every bound is unset. */
   readonly searchBounds?: SearchBoundsConfig;
   /** The call's own timeout, so a spinning walk fails fast in the test. */
   readonly timeoutMs?: number;
@@ -230,11 +228,11 @@ function bounds(
 }
 
 function run(context: ToolContext, args: unknown) {
-  const parsed = grepInputSchema.safeParse(args);
+  const parsed = searchInputSchema.safeParse(args);
 
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
-  return nativeGrepTool.execute(context, parsed.data);
+  return searchTool.execute(context, parsed.data);
 }
 
 function success(result: ToolResult) {
@@ -246,14 +244,16 @@ function success(result: ToolResult) {
 }
 
 function resultList(result: ToolResult): ReadonlyArray<unknown> {
-  const results = success(result).results;
+  const items = success(result).results;
 
-  if (!Array.isArray(results)) return [];
-  const list: Array<unknown> = [];
+  if (!Array.isArray(items)) return [];
 
-  for (const entry of results) list.push(entry);
+  return items.flatMap((item) => {
+    if (!isRecord(item) || !Array.isArray(item.passages)) return [];
 
-  return list;
+    // SAFETY: Array.isArray above checked the corpus-item passage list.
+    return item.passages as ReadonlyArray<unknown>;
+  });
 }
 
 /** The nearest directory above `directory` that holds a `.git` entry. */
@@ -353,10 +353,10 @@ describe('host walk policy', () => {
           patterns: ['needle'],
           scopes: [`${root}/src/app.js/`],
         }),
-      ).resolves.toEqual({
-        status: 'error',
-        type: 'not_found',
-        message: 'The target does not exist.',
+      ).resolves.toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [{ outcome: 'unavailable', reason: 'not_found' }],
       });
 
       // The slashless form still names the file, and a directory keeps both
@@ -486,7 +486,11 @@ describe('host walk policy', () => {
         scopes: [link],
       });
 
-      expect(result).toMatchObject({ status: 'error', type: 'not_found' });
+      expect(result).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [{ outcome: 'unavailable', reason: 'not_found' }],
+      });
     });
   });
 
@@ -497,7 +501,11 @@ describe('host walk policy', () => {
         scopes: [`${root}/absent/**`],
       });
 
-      expect(result).toMatchObject({ status: 'error', type: 'not_found' });
+      expect(result).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [{ outcome: 'unavailable', reason: 'not_found' }],
+      });
     });
   });
 
@@ -513,7 +521,11 @@ describe('host walk policy', () => {
         scopes: [`${link}/**`],
       });
 
-      expect(linked).toMatchObject({ status: 'error', type: 'not_found' });
+      expect(linked).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [{ outcome: 'unavailable', reason: 'not_found' }],
+      });
 
       await writeAt(root, 'one.md', 'needle\n');
 
@@ -525,8 +537,9 @@ describe('host walk policy', () => {
       // A glob scope rooted at a regular file names a path that cannot be
       // listed, and the daemon reports that as the absent path does.
       expect(fileRoot).toMatchObject({
-        status: 'error',
-        type: 'not_found',
+        status: 'success',
+        complete: false,
+        scopes: [{ outcome: 'unavailable', reason: 'not_found' }],
       });
     });
   });
@@ -748,7 +761,7 @@ describe('host excluded-directory report', () => {
       const result = await run(
         contextOf({
           map: {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [{ field: 'path', regex: '/secrets$' }],
@@ -771,7 +784,7 @@ describe('host excluded-directory report', () => {
       const result = await run(
         contextOf({
           map: {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [{ field: 'path', literal: `${root}/secrets` }],
@@ -797,7 +810,7 @@ describe('host excluded-directory report', () => {
       const result = await run(
         contextOf({
           map: {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [{ field: 'path', literal: `${root}/.ssh/` }],
@@ -819,7 +832,7 @@ describe('host excluded-directory report', () => {
       const context: ToolContext = {
         ...contextOf({
           map: {
-            grep: { allow: true },
+            search: { allow: true },
             read: {
               allow: true,
               reject: [{ field: 'path', literal: `${root}/vendor` }],
@@ -1054,10 +1067,18 @@ describe('host Workspace rule', () => {
         patterns: ['needle'],
         scopes: ['/home/me/shop/src/**'],
       }),
-    ).toEqual(machineNotFoundResult('devl'));
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [{ outcome: 'unavailable', reason: 'machine_not_found' }],
+    });
     expect(
       await run(context, { patterns: ['needle'], scopes: ['src/**'] }),
-    ).toEqual(machineNotFoundResult('devl'));
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [{ outcome: 'unavailable', reason: 'machine_not_found' }],
+    });
   });
 });
 
@@ -1072,10 +1093,9 @@ describe('host authority', () => {
       });
 
       expect(result).toMatchObject({
-        status: 'error',
-        type: 'invalid_path',
-        message:
-          'No current Machine: configure machines.default or enter a Workspace.',
+        status: 'success',
+        complete: false,
+        scopes: [{ outcome: 'unavailable', reason: 'machine_unavailable' }],
       });
     });
   });
@@ -1105,15 +1125,22 @@ describe('host authority', () => {
     const context = contextOf({ machine: false });
     expect(
       await run(context, { patterns: ['x'], scopes: ['/srv/data/**'] }),
-    ).toMatchObject({ status: 'error', type: 'invalid_path' });
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [{ outcome: 'unavailable', reason: 'machine_unavailable' }],
+    });
     expect(
       await run(context, {
         patterns: ['x'],
         scopes: ['kb://11111111-1111-4111-8111-111111111111/notes'],
       }),
     ).toMatchObject({
-      status: 'error',
-      type: 'knowledge_space_unavailable',
+      status: 'success',
+      complete: false,
+      scopes: [
+        { outcome: 'unavailable', reason: 'knowledge_space_unavailable' },
+      ],
     });
     expect(
       await run(context, { patterns: ['x'], scopes: ['skill://'] }),
@@ -1437,9 +1464,9 @@ describe("this process's own Machine", () => {
       });
 
       expect(result).toMatchObject({
-        status: 'error',
-        type: 'path_not_registered',
-        message: PATH_NOT_REGISTERED_MESSAGE,
+        status: 'success',
+        complete: false,
+        scopes: [{ outcome: 'unavailable', reason: 'path_not_registered' }],
       });
     });
   });
@@ -1461,10 +1488,10 @@ describe("this process's own Machine", () => {
         );
 
         expect(result).toMatchObject({
-          status: 'error',
-          type: 'machine_unavailable',
+          status: 'success',
+          complete: false,
+          scopes: [{ outcome: 'unavailable', reason: 'machine_unavailable' }],
         });
-        expect(result).not.toHaveProperty('results');
       } finally {
         unreachable.dispose();
       }

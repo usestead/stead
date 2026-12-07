@@ -1,5 +1,5 @@
 {
-  "tool": "grep",
+  "tool": "search",
   "query": "set_config|app\\.current_user|row.level|runAs\\(|tenant",
   "objective": "Find the service that opens the per-request transaction and sets the RLS user id",
   "cards": [

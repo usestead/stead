@@ -8,7 +8,7 @@ import {
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 import { bashTool } from './bash';
-import { nativeGrepTool } from './grep';
+import { searchTool } from './search-tool';
 import { BASH_SETTLEMENT_GRACE_MS, messageMoveWindow } from './bash-limits';
 import { renderToolResultText } from './model-text';
 import {
@@ -1199,27 +1199,27 @@ describe('runTool permission gate', () => {
   const INPUT_LIMIT =
     'Tool call rejected before execution by operator permissions. The submitted input exceeds the permission inspection limit. Do not retry unchanged or evade a reject by splitting, encoding, switching tools, or delegating. A smaller request may be submitted only as independently permitted work. In-run approval is unavailable; explain any blocked required step to the user.';
 
-  it('admits a grep call once per scope against the projected prefix', async () => {
+  it('admits a search call once per scope against the projected prefix', async () => {
     const execute = vi.fn(() => ({
       status: 'success' as const,
       results: [],
       complete: true,
     }));
 
-    const grepTool: Tool<{ scopes: Array<string> }> = {
-      id: 'grep',
+    const searchTestTool: Tool<{ scopes: Array<string> }> = {
+      id: 'search',
       description: 'searches the scopes it names',
       classification: 'read_only',
       inputSchema: z.strictObject({ scopes: z.array(z.string()).min(1) }),
-      admission: nativeGrepTool.admission,
+      admission: searchTool.admission,
       execute,
     };
 
     const result = await runTool(
-      grepTool,
+      searchTestTool,
       { scopes: ['kb://11111111-1111-4111-8111-111111111111/notes/**'] },
       contextWith({
-        grep: {
+        search: {
           allow: [
             {
               field: 'scopes',
@@ -1235,25 +1235,25 @@ describe('runTool permission gate', () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
-  it('refuses an unsearchable grep scope before recording a decision', async () => {
+  it('refuses an unsearchable search scope before recording a decision', async () => {
     const execute = vi.fn(() => ({ status: 'success' as const }));
 
-    const grepTool: Tool<{ scopes: Array<string> }> = {
-      id: 'grep',
+    const searchTestTool: Tool<{ scopes: Array<string> }> = {
+      id: 'search',
       description: 'searches the scopes it names',
       classification: 'read_only',
       inputSchema: z.strictObject({ scopes: z.array(z.string()).min(1) }),
-      admission: nativeGrepTool.admission,
+      admission: searchTool.admission,
       execute,
     };
 
     const admitted = vi.fn();
 
     const result = await runTool(
-      grepTool,
+      searchTestTool,
       { scopes: ['https://example.test/docs'] },
-      // Rejecting every grep call: policy would answer `permission_denied`.
-      contextWith({ grep: { reject: true } }),
+      // Rejecting every search call: policy would answer `permission_denied`.
+      contextWith({ search: { reject: true } }),
       5,
       admitted,
     );
@@ -1270,22 +1270,22 @@ describe('runTool permission gate', () => {
   it('refuses an unsupported glob operator in a host scope before recording a decision', async () => {
     const execute = vi.fn(() => ({ status: 'success' as const }));
 
-    const grepTool: Tool<{ scopes: Array<string> }> = {
-      id: 'grep',
+    const searchTestTool: Tool<{ scopes: Array<string> }> = {
+      id: 'search',
       description: 'searches the scopes it names',
       classification: 'read_only',
       inputSchema: z.strictObject({ scopes: z.array(z.string()).min(1) }),
-      admission: nativeGrepTool.admission,
+      admission: searchTool.admission,
       execute,
     };
 
     const admitted = vi.fn();
 
     const result = await runTool(
-      grepTool,
+      searchTestTool,
       { scopes: ['/repo/{a,b}'] },
-      // Rejecting every grep call: policy would answer `permission_denied`.
-      contextWith({ grep: { reject: true } }),
+      // Rejecting every search call: policy would answer `permission_denied`.
+      contextWith({ search: { reject: true } }),
       5,
       admitted,
     );
@@ -2503,7 +2503,7 @@ describe('runTool read-only ceiling', () => {
         'edit',
         'write',
         'read',
-        'grep',
+        'search',
         'enter_workspace',
         'exit_workspace',
         'mcp__demo__write',
@@ -2551,17 +2551,17 @@ describe('runTool read-only ceiling', () => {
   it('still asks the policy for an admitted read', async () => {
     const execute = vi.fn(() => ({ status: 'success' as const }));
 
-    const grepTool: Tool<{ scopes: Array<string> }> = {
-      id: 'grep',
+    const searchTestTool: Tool<{ scopes: Array<string> }> = {
+      id: 'search',
       description: 'searches the scopes it names',
       classification: 'read_only',
       inputSchema: z.strictObject({ scopes: z.array(z.string()).min(1) }),
-      admission: nativeGrepTool.admission,
+      admission: searchTool.admission,
       execute,
     };
 
     const result = await runTool(
-      grepTool,
+      searchTestTool,
       { scopes: ['/repo/src'] },
       {
         ...readOnlyContext(),

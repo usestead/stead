@@ -150,8 +150,8 @@ describe('grep artifact result bounds', () => {
 
     const result = await finishGrepCall(state, context(), 0, {});
 
-    expect(result.artifact).toBe('artifact://grep-1');
-    expect(result.truncationNotice).toContain('artifact://grep-1');
+    expect(result.artifact).toBe('artifact://search-1');
+    expect(result.truncationNotice).toContain('artifact://search-1');
     expect(result.truncationNotice).toContain('L1-');
     expect(result.truncationNotice).not.toContain(']');
   });
@@ -251,7 +251,7 @@ describe('grep artifact result bounds', () => {
     const result = await finishGrepCall(state, context(), 0, {});
 
     expect(result.results).toHaveLength(0);
-    expect(result.artifact).toBe('artifact://grep-1');
+    expect(result.artifact).toBe('artifact://search-1');
   });
   it('continues after the lines held by an inline passage', async () => {
     const state = createPageState({

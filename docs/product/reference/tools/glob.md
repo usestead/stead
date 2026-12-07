@@ -13,7 +13,7 @@ configured_by: ../../operator/native-files.md
 
 ## Purpose
 
-Find paths by name. Use [`grep`](grep.md) instead to search file contents.
+Find paths by name. Use [`search`](search.md) instead to search file contents.
 
 ## Arguments
 

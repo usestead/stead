@@ -90,8 +90,8 @@ to the background, with cause `message`. The model receives the authoritative
 tool result before the new message is delivered. The
 command keeps running, and its result carries no interrupt marker. One message
 can move every host command in the current step. A pending message also applies
-to a host command that starts before the step delivers it. Reads, `grep`, and
-`search` continue to their results on a steer; an interrupt still cancels them. SSH and
+to a host command that starts before the step delivers it. Reads and `search`
+continue to their results on a steer; an interrupt still cancels them. SSH and
 Machine commands keep their interrupt cancellation behavior, including a
 Machine Workspace call whose `cwd` is omitted.
 

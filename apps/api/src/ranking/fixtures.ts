@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { GLOB_RANK_CARD_UNITS } from './rubrics';
 
 const rankingCaseSchema = z.object({
-  tool: z.enum(['glob', 'grep', 'web_search']),
+  tool: z.enum(['glob', 'search', 'web_search']),
   query: z.string(),
   objective: z.string().optional(),
   cards: z.array(
@@ -24,7 +24,7 @@ const recordedAnswerSchema = z.object({
 /** The fixed card bound each tool passes the judge, in UTF-16 code units. */
 export const CARD_BOUND = {
   glob: GLOB_RANK_CARD_UNITS,
-  grep: 384,
+  search: 384,
   web_search: 400,
 } as const;
 

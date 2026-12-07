@@ -371,10 +371,10 @@ type HostTarget = ScopeRequest & {
  */
 async function resolvePlacedScope(host: HostTarget): Promise<ScopeOutcome> {
   const { context, target } = host;
-  // The resolver splits a valid read selector off a bare path; grep parses no
+  // The resolver splits a valid read selector off a bare path; search parses no
   // selector, so the suffix stays the path text the model wrote.
   const normalized = normalizeHostScope(literalTargetPath(target));
-  // A colon is path text here: grep parses no read selector.
+  // A colon is path text here: search parses no read selector.
   const split = splitGrepScope(normalized);
 
   if ('error' in split)

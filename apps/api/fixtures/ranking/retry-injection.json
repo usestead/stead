@@ -1,5 +1,5 @@
 {
-  "tool": "grep",
+  "tool": "search",
   "query": "retry|backoff",
   "objective": "Find where failed HTTP requests are retried with exponential backoff and jitter",
   "cards": [

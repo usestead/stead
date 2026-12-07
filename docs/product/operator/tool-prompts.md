@@ -16,7 +16,7 @@ file, instance-wide or for a single model. The same template subset that renders
 `systemPromptFile` renders these, against the same variable projection.
 
 The Stead-owned tool ids are `bash`, `edit`, `enter_workspace`,
-`exit_workspace`, `grep`, `read`, `search`, `stop`, `wait`, `web_search`, and
+`exit_workspace`, `read`, `search`, `stop`, `wait`, `web_search`, and
 `write`. MCP tool descriptions come from their server and are never templated.
 `chat://` uses `search` and native `read`; it is not a separate tool id.
 
@@ -238,7 +238,6 @@ Prompt files and configuration are restart-applied: editing a file changes
 nothing until the processes that execute Runs restart. Restart the API and every
 worker on the matching revision; the `dist/main.js` and `dist/worker.js`
 entrypoints both validate the files they will use.
-
 This release also replaces the combined `model_context_snapshots` storage with
 system-only attempt receipts and the minimal availability record. Historical
 tool catalogs are removed rather than migrated, so the cutover is coordinated:
@@ -263,6 +262,13 @@ Run `pnpm db:migrate` only once every API and worker is stopped, then start
 them together on the matching revision. A previously compacted Chat pays one
 summary call on its next over-threshold turn; no tool records cross a
 checkpoint.
+
+Search tool declarations are versioned Run inputs. For a `grep` to `search`
+cutover, stop accepting new Runs, drain Runs bound to the `grep` declaration,
+deploy matching API and worker binaries, then resume admission. Do not mix
+workers that recognize different declarations. To roll back, stop admission
+again and drain Runs bound to the newer `search` declaration before deploying
+the prior API and worker binaries and resuming.
 
 ## Troubleshooting
 

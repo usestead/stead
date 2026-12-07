@@ -1090,7 +1090,7 @@ describe('instructions producer triggers', () => {
     for (const [toolName, result] of [
       [exitWorkspaceTool.id, { status: 'success', state: 'exited' }],
       ['search', { status: 'success', state: 'bound', root }],
-      ['grep', { status: 'success', state: 'switched', root }],
+      ['read', { status: 'success', state: 'switched', root }],
     ] as const) {
       const { producer, staged, prepare } = attemptOf();
 

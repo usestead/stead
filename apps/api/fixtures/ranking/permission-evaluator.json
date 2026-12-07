@@ -1,5 +1,5 @@
 {
-  "tool": "grep",
+  "tool": "search",
   "query": "permission|evaluate|allow|reject",
   "objective": "Find where a tool call is allowed or rejected against the permission policy",
   "cards": [

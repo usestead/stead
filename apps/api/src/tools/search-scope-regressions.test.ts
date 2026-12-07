@@ -55,7 +55,7 @@ function fixture(options: Parameters<typeof createProtocolPeer>[0] = {}) {
     runId: 'run',
     toolCallId: 'call',
     timeoutMs: 35_000,
-    permissionPolicy: compileTestPermissionPolicy(['grep']),
+    permissionPolicy: compileTestPermissionPolicy(['search']),
     ownerDb: bindOwnerRunner(
       {
         runAs: <T>(_owner: string, callback: (tx: typeof db) => Promise<T>) =>

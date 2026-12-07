@@ -338,7 +338,7 @@ describe('resolveScopes', () => {
         status: 'error',
         type: 'invalid_path',
         message:
-          'Write a literal colon in a skill:// scope as %3A; grep parses no selector.',
+          'Write a literal colon in a skill:// scope as %3A; search parses no selector.',
       },
     });
     expect(
@@ -348,7 +348,7 @@ describe('resolveScopes', () => {
         status: 'error',
         type: 'invalid_path',
         message:
-          'Write a literal colon in a skill:// scope as %3A; grep parses no selector.',
+          'Write a literal colon in a skill:// scope as %3A; search parses no selector.',
       },
     });
     expect(await resolveScopes(context, ['skill://pd*'], admission)).toEqual({
@@ -379,7 +379,7 @@ describe('resolveScopes', () => {
         status: 'error',
         type: 'invalid_path',
         message:
-          'Write a literal colon in a skill:// scope as %3A; grep parses no selector.',
+          'Write a literal colon in a skill:// scope as %3A; search parses no selector.',
       },
     });
   });
@@ -784,13 +784,13 @@ describe('refuseUnsearchableGrepScopes', () => {
       status: 'error',
       type: 'invalid_path',
       message:
-        'Write a literal colon in a kb:// scope as %3A; grep parses no selector.',
+        'Write a literal colon in a kb:// scope as %3A; search parses no selector.',
     });
     expect(refused(['skill://pdf/SKILL.md:3'])).toEqual({
       status: 'error',
       type: 'invalid_path',
       message:
-        'Write a literal colon in a skill:// scope as %3A; grep parses no selector.',
+        'Write a literal colon in a skill:// scope as %3A; search parses no selector.',
     });
   });
 
