@@ -1,7 +1,6 @@
 import {
   isNumber,
   isRecord,
-  isString,
   neutralizeReservedDelimiters,
   type UnknownRecord,
 } from "@workspace/runtime-safety";
@@ -10,6 +9,8 @@ import { isNonEmptyString, oneLine } from "../model-text";
 import { GREP_LIMITS } from "./limits";
 import { formatPassageLocator, parsePassageLocator } from "./locator";
 import type { GrepPassage } from "./types";
+import { passageOf, passagesOf, type PassageView } from "./passage-view";
+import { appendChatSearchPassages } from "./search-chat-text";
 import {
   isSearchScopeOutcome,
   renderSearchScopeLines,
@@ -21,14 +22,6 @@ export {
   grepSearchScopeUnits,
   grepSearchScopeUpperBound,
 } from "./search-layout";
-import { appendChatSearchPassages } from "./search-chat-text";
-import {
-  isSearchScopeOutcome,
-  renderSearchScopeLines,
-  type SearchScopeNotice,
-} from "./search-layout";
-
-export { grepSearchNoticeUnits, grepSearchScopeUnits } from "./search-layout";
 
 /*
  * The model-facing text of a `grep` result (tool-result-rendering "A grep page
@@ -37,27 +30,6 @@ export { grepSearchNoticeUnits, grepSearchScopeUnits } from "./search-layout";
  * one run are separated by one blank line, and a matched line carries the
  * `*N: text` prefix the stored passage already spells as `N: text`.
  */
-
-/** One stored passage, as the page's `results` list carries it. */
-interface PassageView {
-  /** The file's locator without its line range. */
-  readonly file: string;
-  readonly locator: string;
-  /** The one-based start line of the passage. */
-  readonly startLine: number;
-  readonly content: string;
-  readonly matches: ReadonlyArray<number>;
-  /** The inline bound cut the passage, and the artifact holds the rest. */
-  readonly cut: boolean;
-  /** The passage is its file's twentieth: the file holds more after it. */
-  readonly truncated: boolean;
-  readonly header?: { readonly role: string; readonly timestamp: string };
-  readonly item?: {
-    readonly locator: string;
-    readonly kind: "chat" | "artifact";
-    readonly title?: string;
-  };
-}
 
 /** The line a capped twentieth passage ends with: the file holds more, and a
  *  `read` is the only way to see them. */
@@ -78,56 +50,6 @@ const NUMBERED_LINE = /^(\d+): /u;
  */
 export function grepFileLocator(locator: string): string {
   return parsePassageLocator(locator)?.file ?? locator;
-}
-
-function passageOf(value: unknown): PassageView | undefined {
-  if (!isRecord(value)) return undefined;
-  const { locator, content, matches, cut, truncated, header, item } = value;
-
-  if (!isNonEmptyString(locator) || !isString(content)) return undefined;
-  const parsed = parsePassageLocator(locator);
-
-  return {
-    locator,
-    file: parsed?.file ?? locator,
-    // A locator with no readable start line opens its own run, as a malformed
-    // entry should.
-    startLine: parsed?.startLine ?? 0,
-    content,
-    matches: Array.isArray(matches)
-      ? matches.filter((line): line is number => isNumber(line))
-      : [],
-    cut: cut === true,
-    ...(isRecord(header) &&
-      isString(header.role) &&
-      isString(header.timestamp) && {
-        header: { role: header.role, timestamp: header.timestamp },
-      }),
-    ...(isRecord(item) &&
-      isString(item.locator) &&
-      (item.kind === "chat" || item.kind === "artifact") && {
-        item: {
-          locator: item.locator,
-          kind: item.kind,
-          ...(isString(item.title) && { title: item.title }),
-        },
-      }),
-    truncated: truncated === true,
-  };
-}
-
-/** The passages a stored page lists, in page order, skipping malformed ones. */
-function passagesOf(value: unknown): Array<PassageView> {
-  if (!Array.isArray(value)) return [];
-  const passages: Array<PassageView> = [];
-
-  for (const entry of value) {
-    const passage = passageOf(entry);
-
-    if (passage !== undefined) passages.push(passage);
-  }
-
-  return passages;
 }
 
 /**
