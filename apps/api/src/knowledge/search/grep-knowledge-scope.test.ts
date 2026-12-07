@@ -127,6 +127,17 @@ describe('resolveKnowledgeScope', () => {
       expect(outcome.scopes[0]?.locatorFor('notes/a.md')).toBe(
         `kb://${SPACE_A}/notes/a.md`,
       );
+
+      const directory = scopesOf(
+        await resolveKnowledgeScope(
+          contextOf(resolverFor(new Map([[SPACE_A, binding]]))),
+          `${SPACE_A}/notes`,
+          0,
+          admission,
+        ),
+      );
+
+      expect(directory.scopes[0]?.locatorPrefix).toBe(`kb://${SPACE_A}/notes/`);
     });
   });
 
@@ -244,6 +255,23 @@ describe('resolveKnowledgeScope', () => {
         status: 'error',
         type: 'invalid_path',
         message: 'The scope path is invalid.',
+      },
+    });
+  });
+
+  it('reports an owner with no Knowledge Spaces as not configured', async () => {
+    expect(
+      await resolveKnowledgeScope(
+        contextOf(resolverFor(new Map())),
+        '',
+        0,
+        admission,
+      ),
+    ).toEqual({
+      result: {
+        status: 'error',
+        type: 'knowledge_space_not_configured',
+        message: 'Knowledge Space is not configured.',
       },
     });
   });
