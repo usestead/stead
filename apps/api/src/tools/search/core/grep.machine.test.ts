@@ -139,7 +139,7 @@ function context(
     machineAttemptKey: 'attempt-1',
     // The operator bounds these tests' budget mirrors; an override replaces
     // the whole object, so a test can unset every bound.
-    grepBounds: {
+    searchBounds: {
       maxFilesExamined: 5000,
       maxEntriesListed: 20_000,
       maxBytesRead: 32 * 1024 * 1024,
@@ -387,7 +387,7 @@ describe('Machine grep', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: null,
           maxBytesRead: 32 * 1024 * 1024,
@@ -419,7 +419,7 @@ describe('Machine grep', () => {
       answers: { 'fs.grep': { value: page([passage('a.go', 1, 1)]) } },
     });
 
-    await run(context(connector, { grepBounds: undefined }), {
+    await run(context(connector, { searchBounds: undefined }), {
       patterns: ['needle'],
       scopes: ['machine://devl/srv/**'],
     });
@@ -457,7 +457,7 @@ describe('Machine grep', () => {
 
     await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: null,
           maxBytesRead: null,
@@ -2366,7 +2366,7 @@ describe('Machine pages within one call', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: 20,
           maxEntriesListed: null,
           maxBytesRead: null,
@@ -2610,7 +2610,7 @@ describe('Machine pages within one call', () => {
 
     await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: null,
           maxBytesRead: 100,
@@ -3126,7 +3126,7 @@ describe('daemon page stop conditions', () => {
     });
 
     const result = await run(
-      context(connector, { ...REJECTED, grepBounds: policy }),
+      context(connector, { ...REJECTED, searchBounds: policy }),
       { patterns: ['needle'], scopes: ['machine://devl/srv/app/**'] },
     );
 
@@ -3148,7 +3148,7 @@ describe('daemon page stop conditions', () => {
       },
     });
 
-    await run(context(connector, { ...REJECTED, grepBounds: policy }), {
+    await run(context(connector, { ...REJECTED, searchBounds: policy }), {
       patterns: ['needle'],
       scopes: ['machine://devl/srv/app/**'],
     });
@@ -3169,7 +3169,7 @@ describe('daemon page stop conditions', () => {
       },
     });
 
-    await run(context(connector, { ...REJECTED, grepBounds: policy }), {
+    await run(context(connector, { ...REJECTED, searchBounds: policy }), {
       patterns: ['needle'],
       scopes: ['machine://devl/srv/app/**'],
     });
@@ -3215,7 +3215,7 @@ describe('daemon page stop conditions', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: 1,
           maxEntriesListed: null,
           maxBytesRead: null,
@@ -3280,7 +3280,7 @@ describe('daemon page stop conditions', () => {
         },
       });
 
-      const result = await run(context(connector, { grepBounds: policy }), {
+      const result = await run(context(connector, { searchBounds: policy }), {
         patterns: ['needle'],
         scopes: ['machine://devl/srv/a/**', 'machine://devl/srv/b/**'],
       });
@@ -3314,7 +3314,7 @@ describe('daemon page stop conditions', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: 1,
           maxBytesRead: null,
@@ -3354,7 +3354,7 @@ describe('daemon page stop conditions', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: 1,
           maxEntriesListed: 1,
           maxBytesRead: null,

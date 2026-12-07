@@ -74,6 +74,7 @@ export {
   grepWarningsUnits,
   measureGrepRendering,
   renderGrepText,
+  renderSearchText,
 } from "./model-text";
 
 export type { GrepRemainder } from "./model-text";

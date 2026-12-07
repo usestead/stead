@@ -192,7 +192,8 @@ function applyRank(
 /** What the rank is asked with: the call's patterns and optional objective. */
 export type GrepRankRequest = {
   readonly patterns: ReadonlyArray<string>;
-  readonly objective?: string;
+  readonly objective?: string | undefined;
+  readonly toolName?: 'search' | undefined;
 };
 
 async function rankSafely(

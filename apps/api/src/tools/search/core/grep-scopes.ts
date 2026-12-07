@@ -57,8 +57,9 @@ import {
   type ProjectedGrepScope,
 } from './grep-scope-projection';
 import {
-  literalTargetPath,
+  currentMachine,
   type LocatorContext,
+  literalTargetPath,
   locatorContext,
   resolveMachinePath,
   type MachineTarget,
@@ -320,6 +321,20 @@ async function resolveHostScope(request: ScopeRequest): Promise<ScopeOutcome> {
     };
 
   return resolvePlacedScope({ ...request, target });
+}
+
+export function machineBackendUnavailable(
+  context: ToolContext,
+  scope: string,
+): boolean {
+  const scheme = scope.includes('://')
+    ? scope.slice(0, scope.indexOf('://')).toLowerCase()
+    : '';
+
+  return (
+    currentMachine(locatorContext(context)) === undefined &&
+    (scheme === '' || scheme === 'machine' || scope.startsWith('file:'))
+  );
 }
 
 /**

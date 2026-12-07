@@ -16,7 +16,7 @@ import {
   type KnowledgeFilesystemBinding,
 } from '../../../knowledge/knowledge-filesystem';
 import { KNOWLEDGE_CONTENT_NOTICE } from '../../../knowledge/knowledge-content-notice';
-import { type GrepBoundsConfig } from '../../../instance-config/stead-config';
+import { type SearchBoundsConfig } from '../../../instance-config/stead-config';
 import { MachineConnector } from '../../../machines/machine-connector.service';
 import {
   TOOL_PROMPT_IDS,
@@ -140,7 +140,7 @@ type ContextOptions = {
   readonly selection?: ReadonlySet<string>;
   readonly onDerivedDecision?: (decision: DerivedDecision) => void;
   /** Operator `tools.grep` bounds; absent means every bound is unset. */
-  readonly grepBounds?: GrepBoundsConfig;
+  readonly searchBounds?: SearchBoundsConfig;
 };
 
 function contextOf(options: ContextOptions = {}): ToolContext {
@@ -163,7 +163,7 @@ function contextOf(options: ContextOptions = {}): ToolContext {
     skillCatalog: options.catalog,
     skillSelection: options.selection,
     onDerivedDecision: options.onDerivedDecision,
-    grepBounds: options.grepBounds,
+    searchBounds: options.searchBounds,
   };
 }
 
@@ -810,7 +810,7 @@ describe('one walk per call', () => {
                 ],
               ]),
             ),
-            grepBounds: {
+            searchBounds: {
               maxFilesExamined: 5000,
               maxEntriesListed: null,
               maxBytesRead: null,
@@ -1136,7 +1136,7 @@ describe('no model cursor', () => {
       const result = await run(
         contextOf({
           catalog: catalogOf([packageEntry('pdf', pkg)]),
-          grepBounds: {
+          searchBounds: {
             maxFilesExamined: 1,
             maxEntriesListed: null,
             maxBytesRead: null,
@@ -1168,7 +1168,7 @@ describe('no model cursor', () => {
       const result = await run(
         contextOf({
           catalog: catalogOf([packageEntry('pdf', pkg)]),
-          grepBounds: {
+          searchBounds: {
             maxFilesExamined: null,
             maxEntriesListed: 1,
             maxBytesRead: null,

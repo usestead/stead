@@ -814,7 +814,7 @@ describe('grep rerank', () => {
   const rankedContext = (
     decisions: DecisionJudge,
     extra?: Partial<ToolContext>,
-  ) => contextOf({ decisions, grepBounds: BOUNDS, ...extra });
+  ) => contextOf({ decisions, searchBounds: BOUNDS, ...extra });
 
   /** One long single-line passage, so three of them overfill the inline part. */
   function longPassage(file: string, line: number, units = 6000): GrepPassage {
@@ -1473,7 +1473,7 @@ describe('grep rerank', () => {
     const rerankedContext = (extra?: Partial<ToolContext>) =>
       contextOf({
         decisions: rerankLane(),
-        grepBounds: rerankBounds,
+        searchBounds: rerankBounds,
         ...extra,
       });
 
@@ -1598,7 +1598,7 @@ describe('grep rerank', () => {
 
     const { runId, ...withoutRun } = contextOf({
       decisions: answers.decisions,
-      grepBounds: BOUNDS,
+      searchBounds: BOUNDS,
     });
 
     expect(runId).toBe('run-a');

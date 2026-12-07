@@ -8,10 +8,8 @@
  */
 
 import {
-  compileGrepPatterns,
   decodeGrepCursor,
   GREP_LIMITS,
-  measureGrepRendering,
   runGrepScan,
   type CompiledGrepPatterns,
   type DecodedGrepCursor,
@@ -36,7 +34,6 @@ import {
 import {
   executeMachineScope,
   isMachineGrepScope,
-  type GrepSearchArguments,
   type MachineGrepScope,
 } from './grep-machine';
 import { namedUnfinished } from './grep-machine-wire';
@@ -52,17 +49,26 @@ import {
   type PageState,
   type SegmentPage,
 } from './grep-page';
-import { grepScopeStrings, resolveScopes } from './grep-scopes';
+import {
+  grepScopeStrings,
+  machineBackendUnavailable,
+  resolveScopes,
+} from './grep-scopes';
 import { type ResolvedScopes } from './grep-scope-shape';
 import {
   GrepScopeFailure,
   groupGrepResults,
-  invalidInputResult,
-  invalidPatternResult,
   type GrepToolError,
   type SearchCoreResult,
+  unavailableSearchReason,
 } from './grep-results';
 import { type ToolContext, type ToolResult } from '../../types';
+import {
+  compileSubmittedPatterns,
+  grepWalkMs,
+  scopesRequiredResult,
+  searchArgumentsOf,
+} from './grep-runner-input';
 
 export const grepInputSchema = z.strictObject({
   patterns: z.array(z.string().min(1).max(512)).min(1).max(8),
@@ -125,112 +131,167 @@ type SearchScopeReport = {
   reason?: string;
 };
 
+type SearchResolvedScopes = {
+  scopes: Array<GrepScope>;
+  machines: Array<MachineGrepScope>;
+};
+
+type SearchScopeResolution = {
+  resolved: SearchResolvedScopes;
+  scopeForSegment: Map<number, number>;
+};
+
 /**
  * Search mode keeps adapter failures local to their submitted scope. Resolve
- * scopes independently, then walk the admitted segments together so budgets
- * and the deadline remain global to the call.
+ * scopes independently, then walk admitted segments in scope order.
  */
 export async function executeSearch(
   context: ToolContext,
   input: GrepArguments,
 ): Promise<ToolResult> {
   const deadlineAt = Date.now() + grepWalkMs(context);
+
   context.abortSignal?.throwIfAborted();
   const submitted = grepScopeStrings(input, context.workspaceRoot?.current());
-  if (submitted === undefined) return scopesRequiredResult(context);
+
+  if (submitted === undefined) return scopesRequiredResult(context, 'search');
 
   const patterns = compileSubmittedPatterns(input);
+
   if ('status' in patterns) return patterns;
 
+  return runSearch({ context, input, submitted, patterns, deadlineAt });
+}
+
+type SearchExecutionRequest = {
+  context: ToolContext;
+  input: GrepArguments;
+  submitted: ReadonlyArray<string>;
+  patterns: CompiledGrepPatterns;
+  deadlineAt: number;
+};
+
+type SearchScopeRequest = {
+  context: ToolContext;
+  input: GrepArguments;
+  submitted: ReadonlyArray<string>;
+  reports: Array<SearchScopeReport>;
+  admission: GrepReadAdmission;
+  deadlineAt: number;
+};
+
+async function runSearch({
+  context,
+  input,
+  submitted,
+  patterns,
+  deadlineAt,
+}: SearchExecutionRequest): Promise<ToolResult> {
   const admission = createGrepReadAdmission(context);
-  const reports: Array<SearchScopeReport> = submitted.map((scope) => ({
-    scope,
-    outcome: 'complete',
-  }));
-  const resolved: { scopes: Array<GrepScope>; machines: Array<MachineGrepScope> } = {
-    scopes: [],
-    machines: [],
-  };
+
+  const reports = submitted.map(
+    (scope): SearchScopeReport => ({ scope, outcome: 'complete' }),
+  );
 
   try {
-    const budget = grepBudget(context);
-    for (const [index, scope] of submitted.entries()) {
-      const outcome = await resolveScopes(context, [scope], admission, {
-        deadlineAt,
-        args: searchArgumentsOf(input),
-        budget,
-      });
+    const resolution = await resolveSearchScopes({
+      context,
+      input,
+      submitted,
+      reports,
+      admission,
+      deadlineAt,
+    });
 
-      if ('result' in outcome) {
-        const reason = unavailableSearchReason(outcome.result);
-        if (reason === undefined) return outcome.result;
-        reports[index] = { scope, outcome: 'unavailable', reason };
-        continue;
-      }
-
-      resolved.scopes.push(...outcome.scopes.map((item) => ({ ...item, index })));
-      resolved.machines.push(
-        ...(outcome.machines ?? []).map((item) => ({ ...item, index })),
-      );
-    }
+    if ('status' in resolution) return resolution;
 
     const result = await scanPassages({
       context,
       input,
       patterns,
       admission,
-      resolved,
+      resolved: resolution.resolved,
       deadlineAt,
       scopeReports: reports,
+      scopeForSegment: resolution.scopeForSegment,
+      toolName: 'search',
     });
-    const grouped = groupGrepResults(result);
-    if (grouped.status !== 'success') return grouped;
 
-    const scopes = reports.map((report) =>
-      report.outcome === 'complete' && !grouped.complete
-        ? { ...report, outcome: 'stopped' as const }
-        : report,
-    );
-    const complete =
-      grouped.complete && !scopes.some((scope) => scope.outcome === 'unavailable');
-
-    return { ...grouped, complete, scopes };
+    return finishSearch(result, reports);
   } finally {
     admission.recordRefusals();
   }
 }
 
-function unavailableSearchReason(result: GrepToolError): string | undefined {
-  switch (result.type) {
-    case 'machine_unavailable':
-    case 'machine_not_found':
-    case 'machine_unusable':
-    case 'path_not_registered':
-    case 'knowledge_space_unavailable':
-    case 'knowledge_space_not_configured':
-    case 'knowledge_space_not_found':
-    case 'skill_catalog_unavailable':
-    case 'not_found':
-      return result.type;
-    default:
-      return undefined;
+function finishSearch(
+  result: ToolResult,
+  reports: ReadonlyArray<SearchScopeReport>,
+): ToolResult {
+  const grouped = groupGrepResults(result);
+
+  if (grouped.status !== 'success') return grouped;
+
+  const scopes = reports.map((report) =>
+    report.outcome === 'complete' && !grouped.complete
+      ? { ...report, outcome: 'stopped' as const }
+      : report,
+  );
+
+  return {
+    ...grouped,
+    complete:
+      grouped.complete && !scopes.some((scope) => scope.outcome === 'unavailable'),
+    scopes,
+  };
+}
+
+async function resolveSearchScopes({
+  context,
+  input,
+  submitted,
+  reports,
+  admission,
+  deadlineAt,
+}: SearchScopeRequest): Promise<SearchScopeResolution | GrepToolError> {
+  const resolved: SearchResolvedScopes = { scopes: [], machines: [] };
+  const scopeForSegment = new Map<number, number>();
+  const budget = grepBudget(context);
+  let nextSegmentIndex = 0;
+
+  for (const [index, scope] of submitted.entries()) {
+    const outcome = await resolveScopes(context, [scope], admission, {
+      deadlineAt,
+      args: searchArgumentsOf(input),
+      budget,
+    });
+
+    if ('result' in outcome) {
+      const reason = machineBackendUnavailable(context, scope)
+        ? 'machine_unavailable'
+        : unavailableSearchReason(outcome.result);
+
+      if (reason === undefined) return outcome.result;
+      reports[index] = { scope, outcome: 'unavailable', reason };
+      continue;
+    }
+
+    const expansion = [...outcome.scopes, ...(outcome.machines ?? [])].sort(
+      (left, right) => left.index - right.index,
+    );
+
+    for (const item of expansion) {
+      const segmentIndex = nextSegmentIndex++;
+      scopeForSegment.set(segmentIndex, index);
+
+      if (isMachineGrepScope(item))
+        resolved.machines.push({ ...item, index: segmentIndex });
+      else resolved.scopes.push({ ...item, index: segmentIndex });
+    }
   }
+
+  return { resolved, scopeForSegment };
 }
 
-/**
- * How long one call's walk may run: the call timeout minus the margin a
- * listing in progress or one over-long line test can add past the check. The
- * margin is the larger of 5 s and a tenth of the timeout, but at most half of
- * it, so a short call keeps half its time for the walk.
- */
-function grepWalkMs(context: ToolContext): number {
-  const timeoutMs =
-    context.timeoutMs ??
-    (context.callTimeoutSeconds ?? BUILT_IN_DEFAULTS.tools.callTimeoutSeconds) *
-      1000;
-
-  return timeoutMs - Math.min(timeoutMs / 2, Math.max(5000, timeoutMs / 10));
-}
 
 type ScanRequest = {
   readonly context: ToolContext;
@@ -241,6 +302,8 @@ type ScanRequest = {
   /** The instant the walk stops, computed at `executeGrep` entry. */
   readonly deadlineAt: number;
   readonly scopeReports?: Array<SearchScopeReport>;
+  readonly scopeForSegment?: ReadonlyMap<number, number>;
+  readonly toolName?: 'search';
 };
 
 /**
@@ -252,8 +315,7 @@ type GrepSegment = GrepScope | MachineGrepScope;
 
 /** Walk the call's scopes in submitted order; the caller records what policy hid. */
 async function scanPassages(request: ScanRequest): Promise<ToolResult> {
-  const { patterns, resolved, deadlineAt } = request;
-  const budget = grepBudget(request.context);
+  const { patterns, resolved } = request;
 
   const state = createPageState({
     maxBytes: artifactMaxBytes(request.context),
@@ -265,11 +327,37 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
     ),
   });
 
-  for (const segment of segmentsOf(resolved)) {
+  const failure = await walkSegments(request, state, patterns);
+
+  if (failure !== undefined) return failure;
+
+  const finishInput = {
+    patterns: request.input.patterns,
+    objective: request.input.objective,
+    toolName: request.toolName,
+  };
+
+  return finishGrepCall(
+    state,
+    request.context,
+    request.input.limit ?? GREP_LIMITS.filesPerPage,
+    finishInput,
+  );
+}
+
+async function walkSegments(
+  request: ScanRequest,
+  state: PageState,
+  patterns: CompiledGrepPatterns,
+): Promise<ToolResult | undefined> {
+  const budget = grepBudget(request.context);
+  const { deadlineAt } = request;
+
+  for (const segment of segmentsOf(request.resolved)) {
     if (!state.complete) break;
+
     const remaining = budgetAfter(budget, state.consumed, deadlineAt);
 
-    // An expired deadline ends the walk before another scope is opened.
     if (remaining.deadlineMs <= 0) {
       endAtDeadline(state);
       break;
@@ -284,22 +372,35 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
       progressed: state.progressed,
     });
 
-    if (failure !== undefined) {
-      const report = request.scopeReports?.[segment.index];
-      const reason = unavailableSearchReason(failure);
-      if (report === undefined || reason === undefined) return failure;
-      report.outcome = 'unavailable';
-      report.reason = reason;
-      state.complete = false;
-    }
+    const reported = reportSegmentFailure(request, segment, failure);
+
+    if (reported !== undefined) return reported;
   }
 
-  return finishGrepCall(
-    state,
-    request.context,
-    request.input.limit ?? GREP_LIMITS.filesPerPage,
-    request.input,
-  );
+  return undefined;
+}
+
+function reportSegmentFailure(
+  request: ScanRequest,
+  segment: GrepSegment,
+  failure: ToolResult | undefined,
+): ToolResult | undefined {
+  if (failure === undefined) return undefined;
+
+  if (failure.status !== 'error') return failure;
+
+  const reportIndex =
+    request.scopeForSegment?.get(segment.index) ?? segment.index;
+
+  const report = request.scopeReports?.[reportIndex];
+  const reason = unavailableSearchReason(failure);
+
+  if (report === undefined || reason === undefined) return failure;
+
+  report.outcome = 'unavailable';
+  report.reason = reason;
+
+  return undefined;
 }
 
 /** End the walk at the call deadline with the warning the spec requires. */
@@ -561,41 +662,6 @@ function enginePage(scan: GrepScanResult): SegmentPage {
   };
 }
 
-function searchArgumentsOf(input: GrepArguments): GrepSearchArguments {
-  return {
-    patterns: input.patterns,
-    literal: input.literal === true,
-    ignoreCase: input.ignoreCase === true,
-  };
-}
-
-/** Compile the disjunction, or the refusal that names the offending index. */
-function compileSubmittedPatterns(
-  input: GrepArguments,
-): CompiledGrepPatterns | GrepToolError {
-  // Zod bounds the code units; the engine bound is UTF-8 bytes.
-  const oversized = input.patterns.findIndex(
-    (pattern) =>
-      Buffer.byteLength(pattern, 'utf8') > GREP_LIMITS.maxPatternBytes,
-  );
-
-  if (oversized !== -1) {
-    return invalidPatternResult(
-      oversized,
-      `pattern exceeds ${GREP_LIMITS.maxPatternBytes} UTF-8 bytes`,
-    );
-  }
-
-  const compiled = compileGrepPatterns({
-    patterns: input.patterns,
-    literal: input.literal === true,
-    ignoreCase: input.ignoreCase === true,
-  });
-
-  return compiled.ok
-    ? compiled.compiled
-    : invalidPatternResult(compiled.index, compiled.message);
-}
 
 /**
  * What one call may walk with: the operator's `tools.grep` bounds (an unset

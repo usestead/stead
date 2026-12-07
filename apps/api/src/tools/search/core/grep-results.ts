@@ -40,6 +40,25 @@ export type SearchCoreResult = GrepToolError | GroupedSuccess;
 /** The error half of a tool result, which a scope refusal always is. */
 export type GrepToolError = Extract<ToolResult, { status: 'error' }>;
 
+export function unavailableSearchReason(
+  result: GrepToolError,
+): string | undefined {
+  switch (result.type) {
+    case 'machine_unavailable':
+    case 'machine_not_found':
+    case 'machine_unusable':
+    case 'path_not_registered':
+    case 'knowledge_space_unavailable':
+    case 'knowledge_space_not_configured':
+    case 'knowledge_space_not_found':
+    case 'skill_catalog_unavailable':
+    case 'not_found':
+      return result.type;
+    default:
+      return undefined;
+  }
+}
+
 /** Narrow a result to the error half, so a refusal keeps its message. */
 export function isGrepToolError(result: ToolResult): result is GrepToolError {
   return result.status === 'error';

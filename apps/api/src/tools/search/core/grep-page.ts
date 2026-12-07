@@ -14,7 +14,7 @@
 
 import {
   formatPassageLocator,
-  GREP_LIMITS,
+  measureGrepRendering,
   grepArtifactLines,
   grepFileLocator,
   grepPassageBlockLines,
@@ -37,6 +37,19 @@ import { type ArtifactFinding } from '../../artifacts/findings';
 import { artifactLinePieceCount } from '../../artifacts/lines';
 import { type GrepReadAdmission } from './grep-admission';
 import { type ToolResult } from '../../types';
+
+/**
+ * Width of the Knowledge notice line plus its separators, reserved from pages.
+ */
+export function pageFixedReserve(): number {
+  return (
+    measureGrepRendering({
+      results: [],
+      complete: true,
+      notice: KNOWLEDGE_CONTENT_NOTICE,
+    }) + 2
+  );
+}
 
 /** A reported exclusion in the spelling its scheme's scope uses. */
 function spellIgnoredLocator(locator: string): string {

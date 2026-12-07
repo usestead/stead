@@ -8,6 +8,7 @@ import {
   GREP_RANKING_UNITS,
   measureGrepRendering,
   renderGrepText,
+  renderSearchText,
 } from "./model-text";
 
 /** One stored passage of the fixture page, with the marks the page adds. */
@@ -572,5 +573,47 @@ describe("grep ranking failure line", () => {
     expect(renderGrepText({ results: [], complete: true })).not.toContain(
       "ranking",
     );
+  });
+});
+
+describe("search text rendering", () => {
+  it("renders a grouped file item and scope outcomes after notices", () => {
+    const text = renderSearchText({
+      notice: "Knowledge notice",
+      results: [
+        {
+          locator: "src/app.ts",
+          kind: "file",
+          passages: [passage("src/app.ts:L2-2", "2: hit", [2])],
+        },
+      ],
+      scopes: [
+        { scope: "src/**", outcome: "complete" },
+        {
+          scope: "machine://laptop/notes",
+          outcome: "unavailable",
+          reason: "machine_unavailable",
+        },
+      ],
+    });
+
+    expect(text).toBe(
+      "notice: Knowledge notice\n## src/app.ts\n*2: hit\n[scope machine://laptop/notes: unavailable (machine_unavailable)]",
+    );
+  });
+
+  it("adds a title suffix to corpus-item headings", () => {
+    const text = renderSearchText({
+      results: [
+        {
+          locator: "chat://abc",
+          kind: "chat",
+          title: "Endesa tariffs",
+          passages: [],
+        },
+      ],
+    });
+
+    expect(text).toBe("## chat://abc — Endesa tariffs");
   });
 });

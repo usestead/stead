@@ -97,7 +97,13 @@ export async function finishGrepCall(
   await rankGrepRuns(context, state, request, protector);
   const trailing = trailingUnits(state);
   const findings = grepArtifactFindings(artifact);
-  const written = await storeGrepArtifact(state, context, findings);
+
+  const written = await storeGrepArtifact(
+    state,
+    context,
+    findings,
+    request.toolName ?? 'grep',
+  );
 
   if (written === undefined) return leftOutResult(state, limit, trailing);
 
@@ -414,8 +420,9 @@ async function storeGrepArtifact(
   state: PageState,
   context: ToolContext,
   findings: ReadonlyArray<ArtifactFinding>,
+  toolName: 'grep' | 'search',
 ): Promise<WrittenArtifact | undefined> {
-  return await storeSinglePartArtifact(context, 'grep', {
+  return await storeSinglePartArtifact(context, toolName, {
     contentType: 'text/markdown',
     content: grepArtifactText(state.artifact),
     findings: artifactFindings(findings),
