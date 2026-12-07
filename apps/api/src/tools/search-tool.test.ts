@@ -9,6 +9,12 @@ import {
 import { type ToolErrorResult, type ToolContext } from './types';
 import { searchInputSchema, searchTool } from './search-tool';
 
+describe('search tool identity', () => {
+  it('uses the public search tool id', () => {
+    expect(searchTool.id).toBe('search');
+  });
+});
+
 describe('search input', () => {
   it('refuses unknown properties', () => {
     expect(

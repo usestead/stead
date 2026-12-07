@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { bindOwnerRunner } from '../db/tenant-db.service';
+import { createWorkspaceRootCell } from '../machines/workspace-path';
 import { WALKED_SEARCH_ADAPTERS } from './walked-search-adapters';
 import {
   SEARCH_ADAPTER_POINT,
   type SearchAdapter,
+  type SearchAdapterCall,
 } from './search/core/search-adapter';
-import { createWorkspaceRootCell } from '../machines/workspace-path';
 import {
   type SearchArguments,
   searchInputSchema,
@@ -356,5 +357,132 @@ describe('search mode regressions', () => {
         }),
       ),
     ).toBeUndefined();
+  });
+  it('keeps a partial scope failure visible and omits it for a healthy scope', async () => {
+    const partialFailure: SearchAdapter = {
+      ...adapter('notes', ['regex']),
+      project: (scope) => ({
+        submitted: scope,
+        prefix: scope,
+        projectedPath: '/notes',
+      }),
+      execute: (_mode, call) =>
+        Promise.resolve(
+          call.scope.endsWith('/partial')
+            ? {
+                scopes: [],
+                scopeFailure: {
+                  status: 'error',
+                  type: 'not_found',
+                  message: 'one Space is unavailable',
+                },
+              }
+            : { scopes: [] },
+        ),
+    };
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([...WALKED_SEARCH_ADAPTERS, partialFailure]);
+
+    try {
+      const partial = await searchTool.execute(
+        context,
+        searchInputSchema.parse({
+          patterns: ['needle'],
+          scopes: ['notes://partial'],
+        }),
+      );
+
+      const healthy = await searchTool.execute(
+        context,
+        searchInputSchema.parse({
+          patterns: ['needle'],
+          scopes: ['notes://healthy'],
+        }),
+      );
+
+      expect(partial).toMatchObject({
+        status: 'success',
+        scopes: [
+          {
+            scope: 'notes://partial',
+            outcome: 'unavailable',
+            reason: 'not_found',
+          },
+        ],
+      });
+      expect(healthy).toMatchObject({
+        status: 'success',
+        scopes: [{ scope: 'notes://healthy', outcome: 'complete' }],
+      });
+    } finally {
+      read.mockRestore();
+    }
+  });
+  it('uses the workspace root as the default execution scope', async () => {
+    const workspace = '/tmp/default-search-workspace';
+
+    const workspaceContext: ToolContext = {
+      ...context,
+      workspaceRoot: createWorkspaceRootCell(workspace),
+    };
+
+    const result = await searchTool.execute(
+      workspaceContext,
+      searchInputSchema.parse({ patterns: ['needle'] }),
+    );
+
+    expect(JSON.stringify(result)).toContain(workspace);
+  });
+  it('forwards every explicit pattern option to the selected adapter', async () => {
+    let received: SearchAdapterCall | undefined;
+
+    const custom: SearchAdapter = {
+      ...adapter('notes', ['regex', 'literal']),
+      project: (scope) => ({
+        submitted: scope,
+        prefix: scope,
+        projectedPath: '/notes',
+      }),
+      execute: (_mode, call) => {
+        received = call;
+
+        return Promise.resolve({
+          result: {
+            status: 'error',
+            type: 'not_found',
+            message: 'captured options',
+          },
+        });
+      },
+    };
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([...WALKED_SEARCH_ADAPTERS, custom]);
+
+    try {
+      await searchTool.execute(
+        context,
+        searchInputSchema.parse({
+          patterns: ['needle'],
+          scopes: ['notes://all'],
+          literal: true,
+          ignoreCase: true,
+        }),
+      );
+    } finally {
+      read.mockRestore();
+    }
+
+    expect(received).toMatchObject({
+      scope: 'notes://all',
+      args: {
+        patterns: ['needle'],
+        literal: true,
+        ignoreCase: true,
+      },
+    });
   });
 });

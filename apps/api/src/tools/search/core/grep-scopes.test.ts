@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { MachineConnector } from '../../../machines/machine-connector.service';
 import { MachineIdentityMismatchError } from '../../../machines/machine-session-errors';
@@ -15,8 +15,10 @@ import {
 } from '../../../skills/skill-catalog';
 import { createProtocolPeer } from '../../../testing/machine-protocol-peer';
 import { type GrepReadAdmission } from './grep-admission';
+import { SEARCH_ADAPTER_POINT, type SearchAdapter } from './search-adapter';
 import { machineUnsupportedResult } from './grep-results';
 import {
+  machineBackendUnavailable,
   projectGrepScope,
   resolveScopes as resolveSearchScopes,
   refuseUnsearchableGrepScopes,
@@ -814,6 +816,59 @@ describe('refuseUnsearchableGrepScopes', () => {
       message:
         'The glob operator `{` is not supported; write `*`, `**`, and `?` instead.',
     });
+  });
+});
+
+describe('machineBackendUnavailable', () => {
+  it('only treats Machine scopes and host file paths as missing backends', () => {
+    expect(
+      machineBackendUnavailable(contextOf(), 'machine://host-a/repo'),
+    ).toBe(true);
+    expect(
+      machineBackendUnavailable(hostContext(), 'machine://host-a/repo'),
+    ).toBe(false);
+    expect(machineBackendUnavailable(contextOf(), '/repo')).toBe(true);
+    expect(machineBackendUnavailable(hostContext(), '/repo')).toBe(false);
+    expect(machineBackendUnavailable(contextOf(), 'file:///repo')).toBe(true);
+    expect(machineBackendUnavailable(hostContext(), 'file:///repo')).toBe(
+      false,
+    );
+    expect(machineBackendUnavailable(contextOf(), 'kb://space/doc.md')).toBe(
+      false,
+    );
+    expect(machineBackendUnavailable(contextOf(), 'skill://guide')).toBe(false);
+  });
+});
+
+describe('resolveScopes failure shape', () => {
+  it('omits scopeFailure when every adapter resolves cleanly', async () => {
+    const adapter: SearchAdapter = {
+      scheme: 'notes',
+      modes: ['regex'],
+      refuse: () => undefined,
+      project: (scope) => ({
+        submitted: scope,
+        prefix: scope,
+        projectedPath: '/notes',
+      }),
+      execute: () => Promise.resolve({ scopes: [] }),
+    };
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([adapter]);
+
+    try {
+      const outcome = await resolveScopes(
+        contextOf(),
+        ['notes://healthy'],
+        admission,
+      );
+
+      expect(outcome).not.toHaveProperty('scopeFailure');
+    } finally {
+      read.mockRestore();
+    }
   });
 });
 
