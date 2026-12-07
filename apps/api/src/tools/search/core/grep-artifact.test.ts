@@ -210,4 +210,53 @@ describe('grep artifact result bounds', () => {
     expect(result.leftOut).toHaveProperty('count', 1643);
     expect(result.leftOut).toHaveProperty('of', 'lines');
   });
+  it('honors a zero-file inline limit in the stored artifact result', async () => {
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [passage('file:///a.ts', 'needle')]);
+
+    const result = await finishGrepCall(state, context(), 0, {});
+
+    expect(result.results).toHaveLength(0);
+    expect(result.artifact).toBe('artifact://grep-1');
+  });
+  it('continues after the lines held by an inline passage', async () => {
+    const state = createPageState({
+      maxBytes: 50_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      passage('file:///a.ts:1-1', 'first'),
+      passage('file:///a.ts:2-2', 'x'.repeat(16_000)),
+    ]);
+
+    const result = await finishGrepCall(state, context(), 1, {});
+
+    expect(result.results).toHaveLength(1);
+    expect(result.truncationNotice).toContain(':L3-');
+  });
+  it('marks a cut inline passage when its rest is stored', async () => {
+    const state = createPageState({
+      maxBytes: 50_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      passage(
+        'file:///a.ts:1-3000',
+        Array.from({ length: 3000 }, () => 'x'.repeat(10)).join('\n'),
+        Array.from({ length: 3000 }, (_, index) => index + 1),
+      ),
+    ]);
+
+    const result = await finishGrepCall(state, context(), 1, {});
+
+    expect(result).toHaveProperty('results.0.cut', true);
+    expect(result).toHaveProperty('results.0.locator', 'file:///a.ts:L1-1168');
+    expect(result.truncationNotice).toContain(':L');
+  });
 });
