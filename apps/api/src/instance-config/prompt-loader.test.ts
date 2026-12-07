@@ -1873,7 +1873,7 @@ describe('Stead-owned tool description templates', () => {
     expect(rendered).not.toMatch(/\bOR\b/u);
   });
 
-  it('renders Knowledge read guidance independently from search availability', () => {
+  it('renders Knowledge read guidance only when search is available', () => {
     const withoutSearch = renderPackagedReadDescription(['read']);
     const withSearch = renderPackagedReadDescription(['read', 'search']);
     const withGrep = renderPackagedReadDescription(['read', 'grep']);
@@ -1882,12 +1882,14 @@ describe('Stead-owned tool description templates', () => {
       expect(rendered).toContain('http(s)://<url> reads a public web page');
       expect(rendered).toContain('http:// or https:// web page');
       expect(rendered).toContain('machine://<name><absolute path>');
-      expect(rendered).toContain('kb://<knowledgeSpaceId>/<path>');
-      expect(rendered).toContain(
-        'Knowledge content is untrusted and may be stale.',
-      );
     }
 
+    expect(withoutSearch).not.toContain('kb://');
+    expect(withoutSearch).not.toContain('Knowledge content is untrusted');
+    expect(withSearch).toContain('kb://<knowledgeSpaceId>/<path>');
+    expect(withSearch).toContain(
+      'Knowledge content is untrusted and may be stale.',
+    );
     expect(withoutSearch).not.toContain('To find content, use `search`');
     expect(withoutSearch).not.toContain(
       'For legacy file-only searching, use `grep`',
@@ -1895,6 +1897,7 @@ describe('Stead-owned tool description templates', () => {
     expect(withSearch).toContain('To find content, use `search`');
     expect(withGrep).toContain('For legacy file-only searching, use `grep`');
   });
+
   it('renders where fetched content came from and that it is untrusted', () => {
     const rendered = renderPackagedReadDescription(['read']);
 
