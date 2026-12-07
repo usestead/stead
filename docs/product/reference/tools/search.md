@@ -80,8 +80,12 @@ suffix limits the search to that part. Selectors are not supported.
 Matching is against each complete source line, even when `read` numbers a long
 line as multiple pieces. Passage locators cover every piece of each included
 line. The search applies the current `read` finding checks before matching:
-withheld lines neither match nor appear as context. Unknown or read-refused
-artifacts report `unavailable` with reason `not_found`.
+withheld lines neither match nor appear as context. Read-refused artifacts or
+parts are skipped. A named artifact with at least one readable part searches
+those parts and can report `complete`; a bare scope skips refused parts and
+continues with readable artifacts. A named artifact or part with no readable
+parts is `unavailable` with reason `not_found`. Unknown artifacts have the
+same unavailable outcome.
 
 ## Result
 

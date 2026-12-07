@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SearchAdapterCall } from '../../sdk';
 import { bindOwnerRunner, type TenantRunner } from '../../db/tenant-db.service';
 import { compileToolPermissionMap } from '../permissions/compile-permissions';
-import type { GrepReadAdmission } from '../search/core/grep-admission';
+import {
+  createGrepReadAdmission,
+  type GrepReadAdmission,
+} from '../search/core/grep-admission';
 import type { ToolContext } from '../types';
 import { ArtifactsRepository, type StoredPart } from './artifacts-repository';
 import { ARTIFACT_SEARCH_ADAPTER } from './artifact-search-adapter';
@@ -150,6 +153,8 @@ describe('artifact search adapter', () => {
 
     const request = call('artifact://bash-12', 'needle');
 
+    const derivedDecision = vi.fn();
+
     const deniedStdout = context({
       permissionPolicy: compileToolPermissionMap(
         {
@@ -160,30 +165,68 @@ describe('artifact search adapter', () => {
         },
         'test',
       ),
+      onDerivedDecision: derivedDecision,
     });
 
-    const named = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+    const namedRequest = {
       ...request,
       scope: 'artifact://bash-12/stdout',
       context: deniedStdout,
-    });
+      admission: createGrepReadAdmission(deniedStdout),
+    };
+
+    const named = await ARTIFACT_SEARCH_ADAPTER.produce(
+      'literal',
+      namedRequest,
+    );
+
+    const wholeAdmission = createGrepReadAdmission(deniedStdout);
 
     const whole = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
       ...request,
       context: deniedStdout,
+      admission: wholeAdmission,
     });
+
+    const bareAdmission = createGrepReadAdmission(deniedStdout);
 
     const bare = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
       ...request,
       scope: 'artifact://',
       context: deniedStdout,
+      admission: bareAdmission,
     });
+
+    namedRequest.admission.recordRefusals();
+    wholeAdmission.recordRefusals();
+    bareAdmission.recordRefusals();
+
+    const namedArtifactAdmission = createGrepReadAdmission(deniedStdout);
+
+    const namedArtifact = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      scope: 'artifact://bash-12',
+      context: deniedStdout,
+      admission: namedArtifactAdmission,
+    });
+
+    namedArtifactAdmission.recordRefusals();
 
     expect(named).toMatchObject({
       outcome: 'unavailable',
       reason: 'not_found',
       passages: [],
     });
+    expect(namedArtifact).toMatchObject({
+      outcome: 'complete',
+      passages: [
+        expect.objectContaining({
+          locator: 'artifact://bash-12/stderr:L1-1',
+          content: '1: needle stderr',
+        }),
+      ],
+    });
+    expect(derivedDecision).toHaveBeenCalledTimes(4);
 
     for (const result of [whole, bare])
       expect(result.passages.map(({ content }) => content)).toEqual([
@@ -292,6 +335,19 @@ describe('artifact search adapter', () => {
       'artifact://bash-12/stdout:L2001-4000',
       'artifact://bash-12/stdout:L4001-4001',
     ]);
+    stubPart(
+      `${Array.from({ length: 2000 }, () => 'needle').join('\n')}\ncontext`,
+    );
+
+    const boundedContext = await ARTIFACT_SEARCH_ADAPTER.produce(
+      'literal',
+      call('artifact://bash-12/stdout', 'needle'),
+    );
+
+    expect(boundedContext.passages[0]?.locator).toBe(
+      'artifact://bash-12/stdout:L1-2000',
+    );
+    expect(boundedContext.passages[0]?.content).not.toContain('2001: context');
   });
 
   it('accepts an uppercase artifact scheme', async () => {
@@ -563,6 +619,59 @@ describe('artifact search adapter', () => {
       reason: 'deadline',
       passages: [],
       bytesRead: 0,
+    });
+    expect(readPart).not.toHaveBeenCalled();
+  });
+  it('stops during line scanning and preserves passages already found', async () => {
+    vi.spyOn(ArtifactsRepository.prototype, 'findParts').mockResolvedValue({
+      createdAt: new Date(),
+      parts: [{ name: 'stdout', lineCount: 21, byteSize: 136 }],
+    });
+    vi.spyOn(ArtifactsRepository.prototype, 'readPart').mockResolvedValue(
+      storedPart(
+        `needle\n${Array.from({ length: 20 }, () => 'other').join('\n')}`,
+      ),
+    );
+    const request = call('artifact://bash-12/stdout', 'needle');
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => ++now);
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      args: { ...request.args, patterns: ['needle', 'other'] },
+      deadlineAt: 10,
+    });
+
+    expect(result).toMatchObject({
+      outcome: 'stopped',
+      reason: 'deadline',
+      passages: [
+        expect.objectContaining({
+          locator: 'artifact://bash-12/stdout:L1-2',
+          matches: [1, 2],
+        }),
+      ],
+    });
+  });
+  it('stops after a repository wait consumes the deadline', async () => {
+    const request = call('artifact://bash-12/stdout', 'needle');
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => ++now);
+    vi.spyOn(ArtifactsRepository.prototype, 'findParts').mockResolvedValue({
+      createdAt: new Date(),
+      parts: [{ name: 'stdout', lineCount: 1, byteSize: 7 }],
+    });
+    const readPart = vi.spyOn(ArtifactsRepository.prototype, 'readPart');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      deadlineAt: 2,
+    });
+
+    expect(result).toMatchObject({
+      outcome: 'stopped',
+      reason: 'deadline',
+      passages: [],
     });
     expect(readPart).not.toHaveBeenCalled();
   });

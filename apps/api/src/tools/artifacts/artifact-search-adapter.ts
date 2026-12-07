@@ -18,7 +18,6 @@ import {
   formatArtifactLocator,
 } from '../artifact-locator';
 import { artifactLinePieceCount, artifactLinePieces } from './lines';
-import { readAdmitsArtifact } from './readable';
 import {
   ArtifactsRepository,
   type ArtifactPartSummary,
@@ -44,7 +43,25 @@ type SourceLine = {
   readonly matched: boolean;
 };
 
+type ScannedArtifactLines = {
+  readonly lines: ReadonlyArray<SourceLine>;
+  readonly stopped: boolean;
+};
+
+type PartPassages = {
+  readonly passages: ReadonlyArray<GrepPassage>;
+  readonly stopped: boolean;
+};
+
 type PassageRange = { readonly start: number; readonly end: number };
+
+type ScanArtifactLinesArgs = {
+  readonly sourceLines: ReadonlyArray<string>;
+  readonly pieces: ReadonlyArray<string>;
+  readonly withheld: ReadonlySet<number>;
+  readonly patterns: CompiledGrepPatterns;
+  readonly deadlineAt: number;
+};
 
 function parseScope(scope: string): ArtifactScope | undefined {
   const scheme = parsePathScheme(scope);
@@ -79,7 +96,10 @@ export const ARTIFACT_SEARCH_ADAPTER = {
     return parseScope(scope) === undefined ? invalidPath() : undefined;
   },
   project(scope) {
-    return { submitted: scope, prefix: scope };
+    return {
+      submitted: scope,
+      prefix: scope.replace(/^artifact:/i, 'artifact:'),
+    };
   },
   async produce(
     mode: 'regex' | 'literal',
@@ -120,6 +140,14 @@ async function searchArtifacts(
   patterns: CompiledGrepPatterns,
   repository: ArtifactsRepository,
 ): Promise<SearchProducerResult> {
+  if (Date.now() >= call.deadlineAt)
+    return {
+      outcome: 'stopped',
+      reason: 'deadline',
+      passages: [],
+      bytesRead: 0,
+    };
+
   const targets = await artifactTargets(scope, call, repository);
 
   if (targets === undefined)
@@ -136,6 +164,9 @@ async function collectArtifactTargets(
 ): Promise<SearchProducerResult> {
   const passages: Array<GrepPassage> = [];
   let bytesRead = 0;
+
+  if (Date.now() >= call.deadlineAt)
+    return { outcome: 'stopped', reason: 'deadline', passages, bytesRead };
 
   for (const target of targets) {
     if (Date.now() >= call.deadlineAt)
@@ -162,7 +193,15 @@ async function collectArtifactTargets(
     if (part === undefined) continue;
 
     bytesRead += target.summary.byteSize;
-    passages.push(...partPassages(target, part, call, patterns));
+
+    if (Date.now() >= call.deadlineAt)
+      return { outcome: 'stopped', reason: 'deadline', passages, bytesRead };
+
+    const scanned = partPassages(target, part, call, patterns);
+    passages.push(...scanned.passages);
+
+    if (scanned.stopped)
+      return { outcome: 'stopped', reason: 'deadline', passages, bytesRead };
   }
 
   return { outcome: 'complete', passages, bytesRead };
@@ -191,29 +230,33 @@ async function allArtifactTargets(
   const artifacts = await repository.listChat(call.context.chatId);
   const targets: Array<ArtifactTarget> = [];
 
+  if (Date.now() >= call.deadlineAt) return targets;
+
   for (const artifact of artifacts) {
+    if (Date.now() >= call.deadlineAt) break;
+
     const found = await repository.findParts(
       call.context.chatId,
       artifact.toolName,
       artifact.seq,
     );
 
+    if (Date.now() >= call.deadlineAt) break;
+
     if (found === undefined) continue;
 
-    for (const summary of found.parts)
+    for (const summary of found.parts) {
+      if (Date.now() >= call.deadlineAt) return targets;
+
       if (
-        readAdmitsArtifact(
-          call.context,
-          artifact.toolName,
-          artifact.seq,
-          summary.name,
-        )
+        readAdmitsArtifact(call, artifact.toolName, artifact.seq, summary.name)
       )
         targets.push({
           toolName: artifact.toolName,
           seq: artifact.seq,
           summary,
         });
+    }
   }
 
   return targets;
@@ -230,28 +273,28 @@ async function namedArtifactTargets(
     scope.seq,
   );
 
+  if (Date.now() >= call.deadlineAt) return [];
+
   if (found === undefined) return undefined;
 
-  const parts =
-    scope.part === undefined
-      ? found.parts.filter(({ name }) =>
-          readAdmitsArtifact(call.context, scope.toolName, scope.seq, name),
-        )
-      : found.parts.filter(({ name }) => name === scope.part);
+  const targets: Array<ArtifactTarget> = [];
 
-  if (parts.length === 0) return undefined;
+  for (const summary of found.parts) {
+    if (Date.now() >= call.deadlineAt) return targets;
 
-  if (
-    scope.part !== undefined &&
-    !readAdmitsArtifact(call.context, scope.toolName, scope.seq, scope.part)
-  )
-    return undefined;
+    if (scope.part !== undefined && summary.name !== scope.part) continue;
 
-  return parts.map((summary) => ({
-    toolName: scope.toolName,
-    seq: scope.seq,
-    summary,
-  }));
+    if (readAdmitsArtifact(call, scope.toolName, scope.seq, summary.name))
+      targets.push({
+        toolName: scope.toolName,
+        seq: scope.seq,
+        summary,
+      });
+  }
+
+  if (targets.length === 0) return undefined;
+
+  return targets;
 }
 
 function partPassages(
@@ -259,43 +302,95 @@ function partPassages(
   part: StoredPart,
   call: SearchAdapterCall,
   patterns: CompiledGrepPatterns,
-): ReadonlyArray<GrepPassage> {
+): PartPassages {
   const source = part.content.toString('utf8');
-  const sourceLines = splitSourceLines(source);
-  const pieces = artifactLinePieces(source);
-  const withheld = withheldFindingLines(call.context, part, part.lineCount);
+
+  const scanned = scanArtifactLines({
+    sourceLines: splitSourceLines(source),
+    pieces: artifactLinePieces(source),
+    withheld: withheldFindingLines(call.context, part, part.lineCount),
+    patterns,
+    deadlineAt: call.deadlineAt,
+  });
+
+  return {
+    passages: passagesForLines(
+      target.toolName,
+      target.seq,
+      target.summary.name,
+      scanned.lines,
+    ),
+    stopped: scanned.stopped,
+  };
+}
+
+function scanArtifactLines({
+  sourceLines,
+  pieces,
+  withheld,
+  patterns,
+  deadlineAt,
+}: ScanArtifactLinesArgs): ScannedArtifactLines {
   const lines: Array<SourceLine> = [];
   let pieceIndex = 0;
   let artifactLine = 1;
+  let stopped = false;
 
   for (const sourceLine of sourceLines) {
     const body = lineBody(sourceLine);
     const pieceCount = artifactLinePieceCount(body);
-    const linePieces = pieces.slice(pieceIndex, pieceIndex + pieceCount);
-    const firstLine = artifactLine;
-    let lineWithheld = false;
 
-    for (let index = 0; index < pieceCount; index += 1) {
-      if (withheld.has(firstLine + index)) lineWithheld = true;
-    }
-
-    lines.push({
-      firstLine,
-      pieces: linePieces,
-      withheld: lineWithheld,
-      matched: !lineWithheld && patterns.matches(body) === true,
+    const scanned = scanArtifactLine({
+      body,
+      pieces: pieces.slice(pieceIndex, pieceIndex + pieceCount),
+      pieceCount,
+      firstLine: artifactLine,
+      withheld,
+      patterns,
+      deadlineAt,
     });
 
+    if (scanned === undefined) {
+      stopped = true;
+      break;
+    }
+
+    lines.push(scanned);
     pieceIndex += pieceCount;
     artifactLine += pieceCount;
   }
 
-  return passagesForLines(
-    target.toolName,
-    target.seq,
-    target.summary.name,
-    lines,
-  );
+  return { lines, stopped };
+}
+
+function scanArtifactLine({
+  body,
+  pieces,
+  pieceCount,
+  firstLine,
+  withheld,
+  patterns,
+  deadlineAt,
+}: {
+  readonly body: string;
+  readonly pieces: ReadonlyArray<string>;
+  readonly pieceCount: number;
+  readonly firstLine: number;
+  readonly withheld: ReadonlySet<number>;
+  readonly patterns: CompiledGrepPatterns;
+  readonly deadlineAt: number;
+}): SourceLine | undefined {
+  if (Date.now() >= deadlineAt) return undefined;
+
+  for (let index = 0; index < pieceCount; index += 1)
+    if (withheld.has(firstLine + index))
+      return { firstLine, pieces, withheld: true, matched: false };
+
+  const matched = patterns.matches(body, () => Date.now() >= deadlineAt);
+
+  return matched === 'stopped'
+    ? undefined
+    : { firstLine, pieces, withheld: false, matched };
 }
 
 function passagesForLines(
@@ -344,7 +439,7 @@ function passageForRange({
   readonly item: { readonly locator: string; readonly kind: 'artifact' };
   readonly truncated: boolean;
 }): GrepPassage {
-  const included = lines.slice(range.start, range.end + 1);
+  const included = boundedPassageLines(lines, range);
 
   const matches = included
     .filter(({ matched }) => matched)
@@ -371,6 +466,25 @@ function passageForRange({
     item,
     ...(truncated && { truncated: true }),
   };
+}
+
+function boundedPassageLines(
+  lines: ReadonlyArray<SourceLine>,
+  range: PassageRange,
+): ReadonlyArray<SourceLine> {
+  const maxEndLine =
+    (lines[range.start]?.firstLine ?? 1) + GREP_LIMITS.passageLines - 1;
+
+  return lines.slice(range.start, range.end + 1).flatMap((line) => {
+    if (line.firstLine > maxEndLine) return [];
+
+    return [
+      {
+        ...line,
+        pieces: line.pieces.slice(0, maxEndLine - line.firstLine + 1),
+      },
+    ];
+  });
 }
 
 function passageRanges(lines: ReadonlyArray<SourceLine>): Array<PassageRange> {
@@ -449,6 +563,18 @@ function partitionWindow(
   if (lastMatch >= 0) ranges.push({ start, end: window.end });
 
   return ranges;
+}
+
+function readAdmitsArtifact(
+  call: SearchAdapterCall,
+  toolName: string,
+  seq: number,
+  part: string,
+): boolean {
+  return (
+    call.context.artifactReadable === true &&
+    call.admission.admit(formatArtifactLocator(toolName, seq, part))
+  );
 }
 
 function lineBody(line: string): string {
