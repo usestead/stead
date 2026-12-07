@@ -228,6 +228,38 @@ describe('grep page assembly', () => {
     });
   });
 
+  it('caps listed excluded directories without capping their count', () => {
+    const state = pageState();
+    appendSegment(
+      state,
+      {
+        complete: true,
+        warnings: [],
+        consumed: { files: 0, entries: 0, bytes: 0 },
+        progressed: false,
+        ignored: {
+          paths: Array.from({ length: 6 }, (_, index) => `/r/skip-${index}`),
+          atLeast: false,
+        },
+      },
+      OPEN,
+    );
+
+    expect(pageResult(state)).toMatchObject({
+      ignored: {
+        count: 6,
+        locators: [
+          '/r/skip-0',
+          '/r/skip-1',
+          '/r/skip-2',
+          '/r/skip-3',
+          '/r/skip-4',
+        ],
+        atLeast: false,
+      },
+    });
+  });
+
   it('keeps a cut passage the walk stopped in as it is', () => {
     const state = pageState();
     appendSegment(
@@ -449,7 +481,7 @@ describe('grep artifact text accounting', () => {
     );
 
     const artifact = createGrepArtifact({
-      maxBytes: cutBytes + added,
+      maxBytes: cutBytes - 1 + added,
       mayCarryKnowledge: false,
     });
 
@@ -469,6 +501,26 @@ describe('grep artifact text accounting', () => {
     expect(addGrepPassages(artifact, [extra])).toBe(false);
     expect(artifact.full).toBe(true);
     expect(artifact.results).toEqual(before);
+  });
+
+  it('stops when a cut passage continuation exceeds the artifact bound', () => {
+    const cut = passage('a.md:1-2', '1: a\n2: b', [1], { cut: true });
+    const next = passage('a.md:3-4', '3: c\n*4: d', [4]);
+
+    const cutBytes = grepPassageBlockLines(undefined, cut, false).reduce(
+      (total, line) => total + Buffer.byteLength(line, 'utf8') + 1,
+      0,
+    );
+
+    const artifact = createGrepArtifact({
+      maxBytes: cutBytes,
+      mayCarryKnowledge: false,
+    });
+
+    expect(addGrepPassages(artifact, [cut])).toBe(true);
+    expect(addGrepPassages(artifact, [next])).toBe(false);
+    expect(artifact.full).toBe(true);
+    expect(artifact.results).toEqual([cut]);
   });
 
   it('appends only the continuation lines of a joined passage', () => {
@@ -511,7 +563,8 @@ describe('grep artifact text accounting', () => {
   it('adds no ignored field or notice to a result that has neither', () => {
     const state = pageState();
     expect(pageResult(state)).not.toHaveProperty('ignored');
-    expect(pageResult(state)).not.toHaveProperty('notice');
+    expect(pageResult(state)).not.toHaveProperty('ranking');
+    expect(pageResult(state)).not.toHaveProperty('display');
     appendSegment(
       state,
       {
@@ -524,5 +577,42 @@ describe('grep artifact text accounting', () => {
       OPEN,
     );
     expect(pageResult(state)).toMatchObject({ ignored: { count: 1 } });
+  });
+
+  it('reports a ranking failure without a rerank display', () => {
+    const state = pageState();
+    state.ranking = 'unavailable';
+
+    expect(pageResult(state)).toMatchObject({
+      ranking: 'unavailable',
+    });
+    expect(pageResult(state)).not.toHaveProperty('display');
+  });
+
+  it('reports the display-only rerank record', () => {
+    const state = pageState();
+    state.rerank = {
+      model: 'judge',
+      order: ['run-a'],
+      scores: { 'run-a': 1 },
+      latencyMs: 2,
+      costUsd: null,
+      runLengths: [1],
+    };
+
+    expect(pageResult(state)).toMatchObject({
+      display: { rerank: state.rerank },
+    });
+  });
+
+  it('adds the Knowledge notice to a result with a Knowledge passage', () => {
+    const state = pageState();
+    addGrepPassages(state.artifact, [
+      passage('kb://space/a.md:1-1', '1: text', [1]),
+    ]);
+
+    expect(pageResult(state)).toMatchObject({
+      notice: KNOWLEDGE_CONTENT_NOTICE,
+    });
   });
 });

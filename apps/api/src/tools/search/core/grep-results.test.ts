@@ -117,6 +117,7 @@ describe('grep results', () => {
       { locator: 'a', content: 1, matches: [] },
       { locator: 'a', content: 'text', matches: null },
       { locator: 'a', content: 'text', matches: ['1'] },
+      { locator: 'a', content: 'text', matches: [1, '2'] },
       { locator: 'a', content: 'text', matches: [], cut: false },
       { locator: 'a', content: 'text', matches: [], truncated: false },
       { locator: 'a', content: 'text', matches: [], incomplete: false },
@@ -141,5 +142,19 @@ describe('grep results', () => {
     const error = invalidInputResult('invalid query');
 
     expect(groupGrepResults(error)).toBe(error);
+  });
+
+  it('rejects a malformed passages container', () => {
+    const result = {
+      status: 'success' as const,
+      results: [],
+      complete: true,
+    };
+
+    Object.defineProperty(result, 'results', { value: null });
+
+    expect(() => groupGrepResults(result)).toThrow(
+      'The grep scan returned an invalid passages list.',
+    );
   });
 });
