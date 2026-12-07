@@ -49,12 +49,7 @@ import {
   type SegmentPage,
 } from './grep-page';
 import { grepScopeStrings, resolveScopes } from './grep-scopes';
-import {
-  resolveSearchScopes,
-  runProducerSegment,
-  type SearchScopeReport,
-  type SearchScopeResolution,
-} from './grep-producer-segment';
+import type { SearchScopeReport } from './grep-producer-segment';
 import { type ResolvedScopes } from './grep-scope-shape';
 import {
   GrepScopeFailure,
@@ -64,7 +59,6 @@ import {
   unavailableSearchReason,
   type SearchCoreResult,
 } from './grep-results';
-import { UNTRUSTED_HISTORY_NOTICE } from '../untrusted-history-notice';
 import { type ToolContext, type ToolResult } from '../../types';
 import {
   compileSubmittedPatterns,
@@ -73,7 +67,6 @@ import {
   scopesRequiredResult,
   searchArgumentsOf,
 } from './grep-runner-input';
-import { runQuerySearch } from './grep-query-runner';
 
 export const grepInputSchema = z.strictObject({
   patterns: z.array(z.string().min(1).max(512)).min(1).max(8),
@@ -135,108 +128,21 @@ export async function executeGrep(
 }
 
 /**
- * Search mode keeps adapter failures local to their submitted scope. Resolve
- * scopes independently, then walk admitted segments in scope order.
+ * Search mode uses the same walked-segment runner and page state as grep.
  */
-export async function executeSearch(
-  context: ToolContext,
-  input: GrepArguments,
-): Promise<ToolResult> {
-  const deadlineAt = Date.now() + grepWalkMs(context);
-
-  context.abortSignal?.throwIfAborted();
-  const submitted = grepScopeStrings(input, context.workspaceRoot?.current());
-
-  if (submitted === undefined) return scopesRequiredResult(context, 'search');
-
-  if (input.query !== undefined)
-    return runQuerySearch({ context, input, submitted, deadlineAt });
-  const patterns = compileSubmittedPatterns(input);
-
-  if ('status' in patterns) return patterns;
-
-  return runSearch({ context, input, submitted, patterns, deadlineAt });
-}
-
-type SearchExecutionRequest = {
-  context: ToolContext;
-  input: GrepArguments;
-  submitted: ReadonlyArray<string>;
-  patterns: CompiledGrepPatterns;
-  deadlineAt: number;
-};
-
-async function runSearch({
-  context,
-  input,
-  submitted,
-  patterns,
-  deadlineAt,
-}: SearchExecutionRequest): Promise<ToolResult> {
-  const admission = createGrepReadAdmission(context);
-
-  const reports = submitted.map((scope): SearchScopeReport => ({
-    scope,
-    outcome: 'complete',
-  }));
-
-  try {
-    const resolution = await resolveSearchScopes({
-      context,
-      input,
-      submitted,
-      reports,
-      admission,
-      deadlineAt,
-    });
-
-    if ('status' in resolution) return resolution;
-
-    const result = await scanPassages({
-      context,
-      input,
-      patterns,
-      admission,
-      resolved: resolution.resolved,
-      deadlineAt,
-      scopeReports: reports,
-      scopeForSegment: resolution.scopeForSegment,
-      toolName: 'search',
-      producerScopes: resolution.producerScopes,
-    });
-
-    return finishSearch(result, reports);
-  } finally {
-    admission.recordRefusals();
-  }
-}
-
-function finishSearch(
-  result: ToolResult,
-  reports: ReadonlyArray<SearchScopeReport>,
-): ToolResult {
-  const grouped = groupGrepResults(result);
-
-  if (grouped.status !== 'success') return grouped;
-
-  const scopes = reports.map((report) =>
-    report.outcome === 'complete' && !grouped.complete
-      ? { ...report, outcome: 'stopped' as const }
-      : report,
+export async function walkSearchSegments(
+  request: ScanRequest,
+  state: PageState,
+): Promise<ToolResult | undefined> {
+  return walkSegments(
+    { ...request, toolName: 'search' },
+    state,
+    request.patterns,
   );
+}
 
-  return {
-    ...grouped,
-    complete:
-      grouped.complete &&
-      !scopes.some((scope) =>
-        ['indexed', 'stopped', 'unavailable'].includes(scope.outcome),
-      ),
-    scopes,
-    ...(grouped.results.some((item) => item.kind === 'chat') && {
-      untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
-    }),
-  };
+export function grepSearchBudget(context: ToolContext): GrepBudget {
+  return grepBudget(context);
 }
 
 type ScanRequest = {
@@ -245,7 +151,6 @@ type ScanRequest = {
   readonly patterns: CompiledGrepPatterns;
   readonly admission: GrepReadAdmission;
   readonly resolved: ResolvedScopes;
-  readonly producerScopes?: SearchScopeResolution['producerScopes'];
   /** The instant the walk stops, computed at `executeGrep` entry. */
   readonly deadlineAt: number;
   readonly scopeReports?: Array<SearchScopeReport>;
@@ -258,10 +163,7 @@ type ScanRequest = {
  * walks in process (Knowledge or skill), or a Machine scope whose own
  * `fs.grep` pages run on its box.
  */
-type GrepSegment =
-  | GrepScope
-  | MachineGrepScope
-  | SearchScopeResolution['producerScopes'][number];
+type GrepSegment = GrepScope | MachineGrepScope;
 
 /** Walk the call's scopes in submitted order; the caller records what policy hid. */
 async function scanPassages(request: ScanRequest): Promise<ToolResult> {
@@ -275,7 +177,6 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
       request.producerScopes ?? [],
     ).some(
       (segment) =>
-        !('adapter' in segment) &&
         !isMachineGrepScope(segment) &&
         searchPassageNotice(segment.locatorPrefix) !== undefined,
     ),
@@ -307,10 +208,7 @@ async function walkSegments(
   const budget = grepBudget(request.context);
   const { deadlineAt } = request;
 
-  for (const segment of segmentsOf(
-    request.resolved,
-    request.producerScopes ?? [],
-  )) {
+  for (const segment of segmentsOf(request.resolved)) {
     if (!state.complete) break;
 
     const remaining = budgetAfter(budget, state.consumed, deadlineAt);
@@ -380,11 +278,8 @@ function endAtArtifactBound(state: PageState): void {
  * installation scope under the page budget the call has left, and a Machine
  * scope runs its own `fs.grep` pages (design D7).
  */
-function segmentsOf(
-  resolved: ResolvedScopes,
-  producers: SearchScopeResolution['producerScopes'] = [],
-): ReadonlyArray<GrepSegment> {
-  return [...resolved.scopes, ...(resolved.machines ?? []), ...producers].sort(
+function segmentsOf(resolved: ResolvedScopes): ReadonlyArray<GrepSegment> {
+  return [...resolved.scopes, ...(resolved.machines ?? [])].sort(
     (left, right) => left.index - right.index,
   );
 }
@@ -406,24 +301,6 @@ type SegmentRun = {
 
 /** Run one segment: the engine walks an installation scope, a Machine its own. */
 async function runSegment(run: SegmentRun): Promise<ToolResult | undefined> {
-  if ('adapter' in run.segment) {
-    await runProducerSegment({
-      segment: run.segment,
-      context: run.request.context,
-      input: run.request.input,
-      budget: run.budget,
-      deadlineAt: run.request.deadlineAt,
-      admission: run.request.admission,
-      report: run.request.scopeReports?.[run.segment.reportIndex],
-      onResult: (result) => {
-        run.state.consumed.bytes += result.bytesRead ?? 0;
-        keepPassages(run, result.passages);
-      },
-    });
-
-    return undefined;
-  }
-
   return isMachineGrepScope(run.segment)
     ? runMachineSegment(run, run.segment)
     : runEngineSegment(run, run.segment);

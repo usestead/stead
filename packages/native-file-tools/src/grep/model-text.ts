@@ -22,6 +22,13 @@ export {
   grepSearchScopeUpperBound,
 } from "./search-layout";
 import { appendChatSearchPassages } from "./search-chat-text";
+import {
+  isSearchScopeOutcome,
+  renderSearchScopeLines,
+  type SearchScopeNotice,
+} from "./search-layout";
+
+export { grepSearchNoticeUnits, grepSearchScopeUnits } from "./search-layout";
 
 /*
  * The model-facing text of a `grep` result (tool-result-rendering "A grep page
@@ -647,11 +654,7 @@ function appendSearchPassages(
   passages: ReadonlyArray<PassageView>,
   kind: "file" | "chat" | "artifact",
 ): void {
-  if (kind === "chat") {
-    appendChatSearchPassages(lines, passages);
-
-    return;
-  }
+  if (kind === "chat") return appendChatSearchPassages(lines, passages);
 
   for (const [index, passage] of passages.entries()) {
     if (index > 0) lines.push("");
