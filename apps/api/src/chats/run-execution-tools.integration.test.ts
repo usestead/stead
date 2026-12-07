@@ -4535,6 +4535,9 @@ describeIfDb('executeRun tool-loop persistence', () => {
       tenantDb,
       new KnowledgeSpaceLocalResolver(root),
     );
+    const runtimeResolver = new KnowledgeToolRuntimeResolver(
+      knowledgeSpaceService,
+    );
 
     // Replace prior owner Spaces so this fixture uses the fresh root.
     await tenantDb.runAs(userId, (tx) =>
@@ -4576,6 +4579,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
 
     const service = serviceWithTools({
       allowed: ['search'],
+      knowledgeResolver: runtimeResolver,
     });
 
     try {
@@ -4619,7 +4623,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
           results: [
             {
               locator: `kb://${space.id}/${relativePath}`,
-              passages: [expect.objectContaining({ content })],
+              passages: [expect.objectContaining({ content: `1: ${content}` })],
             },
           ],
         },
@@ -4655,7 +4659,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
           results: [
             {
               locator: `kb://${space.id}/${relativePath}`,
-              passages: [expect.objectContaining({ content })],
+              passages: [expect.objectContaining({ content: `1: ${content}` })],
             },
           ],
         },
@@ -4669,7 +4673,9 @@ describeIfDb('executeRun tool-loop persistence', () => {
             results: [
               expect.objectContaining({
                 locator: `kb://${space.id}/${relativePath}`,
-                passages: [expect.objectContaining({ content })],
+                passages: [
+                  expect.objectContaining({ content: `1: ${content}` }),
+                ],
               }),
             ],
           }),
@@ -4690,7 +4696,9 @@ describeIfDb('executeRun tool-loop persistence', () => {
             results: [
               expect.objectContaining({
                 locator: `kb://${space.id}/${relativePath}`,
-                passages: [expect.objectContaining({ content })],
+                passages: [
+                  expect.objectContaining({ content: `1: ${content}` }),
+                ],
               }),
             ],
           }),
