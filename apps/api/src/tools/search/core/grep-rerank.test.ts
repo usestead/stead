@@ -307,6 +307,7 @@ describe('ranking grep runs', () => {
 
   it('does not rank without a model, judge, or artifact runs', async () => {
     const noRuns = stateOf([]);
+    const noJudge = stateOf(files(1));
     const judgeCandidates = vi.fn();
     const judge = judgeOf(judgeCandidates);
 
@@ -324,12 +325,13 @@ describe('ranking grep runs', () => {
           rerank: { model: 'model' },
         },
       },
-      stateOf(files(1)),
+      noJudge,
       { patterns: ['needle'] },
     );
     await rankGrepRuns(contextOf(judge), noRuns, { patterns: ['needle'] });
 
     expect(judgeCandidates).not.toHaveBeenCalled();
+    expect(noJudge.ranking).toBeUndefined();
     expect(noRuns.ranking).toBeUndefined();
   });
 
