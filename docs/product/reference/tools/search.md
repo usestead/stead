@@ -98,9 +98,11 @@ item.
 ## Behavior
 
 The `tools.permissions.search` group admits each scope. The `read` group then
-admits each candidate passage on its canonical locator. A refused candidate
-contributes no result. A backend failure makes only that scope unavailable;
-other scopes still run.
+admits each candidate passage using its corpus-item locator, without the
+passage's line selector. A refused candidate contributes no result. A reject
+that matches only a passage selector such as `:L1-2` does not filter that
+passage. A backend failure makes only that scope unavailable; other scopes
+still run.
 
 The tool checks whether each scope supports the requested mode before
 permission evaluation or adapter work. An unknown scheme or invalid scope

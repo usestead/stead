@@ -314,8 +314,9 @@ modes it supports.
 _Avoid_: provider, backend, plugin
 
 **Pattern search**:
-A search for literal text or regular expressions. A pattern search that
-reports a complete range with no matches proves absence.
+A search for literal text or regular expressions. A pattern search with no
+matches proves absence only from the content it examined; skipped-file
+warnings mean it cannot prove absence from the full scope.
 
 **Query search**:
 A search ranked by relevance to a natural-language query. It never proves

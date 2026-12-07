@@ -588,39 +588,46 @@ describe('Knowledge scopes', () => {
     });
   });
 
-  it('reports a refused exact Search path as missing, like a missing path', async () => {
+  it('hides an existing exact Search path when read admission refuses it', async () => {
     await withRoot(async (root) => {
-      const a = await spaceFixture(root, SPACE_A, {});
+      const a = await spaceFixture(root, SPACE_A, {
+        'secret.md': lineNumbered('needle'),
+      });
+
       const resolver = knowledgeResolver(new Map([[SPACE_A, a.binding]]));
-      const scope = `kb://${SPACE_A}/absent.md`;
+
+      const scope = `kb://${SPACE_A}/secret.md`;
 
       const refusedMap: ToolPermissionMap = {
         grep: { allow: true },
         read: {
           allow: true,
-          reject: [{ field: 'path', regex: 'absent\\.md$' }],
+          reject: [{ field: 'path', regex: 'secret\\.md$' }],
         },
       };
 
       const refused = await runSearch(
         contextOf({ resolver, map: refusedMap }),
-        {
-          patterns: ['needle'],
-          scopes: [scope],
-        },
+        { patterns: ['needle'], scopes: [scope] },
       );
 
-      const missing = await runSearch(contextOf({ resolver }), {
-        patterns: ['needle'],
-        scopes: [scope],
-      });
-
-      expect(refused).toEqual(missing);
       expect(refused).toMatchObject({
         status: 'success',
         complete: false,
         scopes: [{ scope, outcome: 'unavailable', reason: 'not_found' }],
       });
+
+      const allowed = await runSearch(contextOf({ resolver }), {
+        patterns: ['needle'],
+        scopes: [scope],
+      });
+
+      expect(allowed).toMatchObject({
+        status: 'success',
+        complete: true,
+        scopes: [{ scope, outcome: 'complete' }],
+      });
+      expect(allowed).not.toEqual(refused);
     });
   });
 

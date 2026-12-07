@@ -15,6 +15,7 @@ import {
   runMemoryScan,
 } from "./memory-port.test-fixture";
 import type { MemoryNode, MemoryTree } from "./memory-port.test-fixture";
+import { GrepPortError } from "./types";
 import type { GrepScanResult } from "./types";
 
 function file(content: string): MemoryNode {
@@ -1427,6 +1428,40 @@ describe("grep read admission", () => {
     );
 
     expect(result.consumed).toEqual({ files: 2, entries: 2, bytes: 9 });
+  });
+});
+
+it("includes pending directory entries in a producer failure snapshot", async () => {
+  const port = {
+    followsLinks: false,
+    list: (rel: string) =>
+      rel === ""
+        ? Promise.resolve([
+            { name: "a.md", kind: "file" as const },
+            { name: "nested", kind: "directory" as const },
+          ])
+        : Promise.reject(new GrepPortError("directory became unreadable")),
+    open: () =>
+      Promise.resolve({
+        size: 0,
+        chunks: (async function* () {})(),
+        close: () => Promise.resolve(),
+      }),
+  };
+
+  let failure: GrepPortError | undefined;
+
+  try {
+    await runMemoryScan([memoryScope(0, "/repo/", port)], ["hit"]);
+  } catch (error) {
+    if (!(error instanceof GrepPortError)) throw error;
+    failure = error;
+  }
+
+  expect(failure?.consumed).toEqual({
+    files: 1,
+    entries: 2,
+    bytes: 0,
   });
 });
 

@@ -114,7 +114,10 @@ export function startGrepWalk(input: GrepWalkInput): GrepWalkRun {
   };
 
   const done = produceWalk(state)
-    .catch((error: unknown) => {
+    .catch(async (error: unknown) => {
+      // Preserve queued-event order: the consumer applies pending directory
+      // accounting before it observes the producer failure.
+      await flushRecord(state);
       queue.fail(error);
     })
     .then(async () => {
