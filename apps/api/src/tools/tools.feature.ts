@@ -31,7 +31,6 @@ import { enterWorkspaceTool, exitWorkspaceTool } from './workspace';
  * their owning features.
  */
 export const toolsFeature = defineFeature({
-
   id: 'tools',
   contributes: [
     ...[

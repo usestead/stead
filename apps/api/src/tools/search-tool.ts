@@ -40,8 +40,7 @@ export const searchInputSchema = z
       if (input.scopes === undefined) {
         ctx.addIssue({
           code: 'custom',
-          message:
-            'Query search requires scopes that support it.',
+          message: 'Query search requires scopes that support it.',
         });
       }
 

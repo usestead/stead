@@ -1271,9 +1271,7 @@ describe('ChatLoopService accept/worker context binding', () => {
           selector: model.id,
           status,
           completedAttemptId,
-          turnToolAvailability: [
-            { id: 'search', state: 'unavailable' },
-          ],
+          turnToolAvailability: [{ id: 'search', state: 'unavailable' }],
         }),
         toolsAllowed: ['search'],
       });
@@ -1298,9 +1296,7 @@ describe('ChatLoopService accept/worker context binding', () => {
             removed: [],
             unavailable: [],
             becameUnavailable: [],
-            nowAvailable: [
-              { id: 'search', reason: 'tool_restored' },
-            ],
+            nowAvailable: [{ id: 'search', reason: 'tool_restored' }],
           },
         },
       });
