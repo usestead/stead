@@ -1,0 +1,206 @@
+import type { GrepPassage } from '@workspace/native-file-tools';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  type TenantRunner,
+  bindOwnerRunner,
+} from '../../../db/tenant-db.service';
+import { ArtifactsRepository } from '../../artifacts/artifacts-repository';
+import { compileToolPermissionMap } from '../../permissions/compile-permissions';
+import { type ToolContext } from '../../types';
+import { finishGrepCall } from './grep-artifact';
+import { addGrepPassages, createPageState } from './grep-page';
+
+const fakeDispatchDb = drizzle.mock();
+
+const tenantDb: TenantRunner = {
+  runAs: (_userId, callback) => Promise.resolve(callback(fakeDispatchDb)),
+};
+
+function context(overrides: Partial<ToolContext> = {}): ToolContext {
+  return {
+    userId: 'owner-a',
+    chatId: 'chat-a',
+    runId: 'run-a',
+    toolCallId: 'call-a',
+    ownerDb: bindOwnerRunner(tenantDb, 'owner-a'),
+    artifactReadable: true,
+    permissionPolicy: compileToolPermissionMap(
+      { read: { allow: true } },
+      'test',
+    ),
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(ArtifactsRepository.prototype, 'nextSeq').mockResolvedValue(1);
+  vi.spyOn(ArtifactsRepository.prototype, 'insertArtifact').mockResolvedValue({
+    id: 'artifact-a',
+    createdAt: new Date('2026-12-01T00:00:00.000Z'),
+  });
+  vi.spyOn(ArtifactsRepository.prototype, 'insertParts').mockResolvedValue(
+    undefined,
+  );
+});
+
+function passage(locator: string, content: string, matches = [1]): GrepPassage {
+  return { locator, content, matches };
+}
+
+describe('grep artifact result bounds', () => {
+  it('returns an inline page unchanged when it fits', async () => {
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [passage('file:///a.ts', 'needle')]);
+
+    const result = await finishGrepCall(
+      state,
+      context({ runId: undefined }),
+      10,
+      {},
+    );
+
+    expect(result.results).toHaveLength(1);
+    expect(result).not.toHaveProperty('artifact');
+  });
+
+  it('keeps a dangling engine cut unmarked when the artifact cannot be stored', async () => {
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      { ...passage('file:///a.ts', 'needle'), cut: true, truncated: false },
+    ]);
+
+    const result = await finishGrepCall(
+      state,
+      context({ runId: undefined }),
+      1,
+      {},
+    );
+
+    expect(result.results).toEqual([
+      expect.objectContaining({ locator: 'file:///a.ts' }),
+    ]);
+    expect(result).not.toHaveProperty('results.0.truncated');
+    expect(result).not.toHaveProperty('results.0.cut');
+  });
+
+  it('reports files left out when an unreadable artifact is needed', async () => {
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      passage('file:///a.ts', 'first'),
+      passage('file:///b.ts', 'second'),
+    ]);
+
+    const result = await finishGrepCall(
+      state,
+      context({ runId: undefined }),
+      1,
+      {},
+    );
+
+    expect(result.leftOut).toEqual({ count: 1, of: 'files' });
+    expect(result.results).toHaveLength(1);
+  });
+  it('returns an artifact locator and a notice when a write succeeds', async () => {
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [passage('file:///a.ts', 'needle')]);
+
+    const result = await finishGrepCall(state, context(), 0, {});
+
+    expect(result.artifact).toBe('artifact://grep-1');
+    expect(result.truncationNotice).toContain('artifact://grep-1');
+    expect(result.truncationNotice).toContain('L1-');
+  });
+
+  it('reserves the knowledge notice line before the continuation range', async () => {
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: true,
+    });
+
+    addGrepPassages(state.artifact, [
+      passage('kb://space/a.md:1-1', '1: needle'),
+    ]);
+
+    const result = await finishGrepCall(state, context(), 0, {});
+
+    expect(result.truncationNotice).toContain('L2-');
+  });
+
+  it('keeps the first file in the inline head up to the file limit', async () => {
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      passage('file:///a.ts', 'first'),
+      passage('file:///b.ts', 'second'),
+    ]);
+
+    const result = await finishGrepCall(state, context(), 1, {});
+
+    expect(result).toHaveProperty('results.0.locator', 'file:///a.ts');
+  });
+  it('counts later passages of a single run as results left out', async () => {
+    const state = createPageState({
+      maxBytes: 40_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      passage('file:///a.ts:1-1', 'a'.repeat(8000)),
+      passage('file:///a.ts:2-2', 'b'.repeat(8000)),
+      passage('file:///a.ts:3-3', 'c'.repeat(8000)),
+    ]);
+
+    const result = await finishGrepCall(
+      state,
+      context({ runId: undefined }),
+      1,
+      {},
+    );
+
+    expect(result.leftOut).toEqual({ count: 2, of: 'results' });
+  });
+  it('counts source lines left out of a cut first passage', async () => {
+    const state = createPageState({
+      maxBytes: 50_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      passage(
+        'file:///a.ts:1-3000',
+        Array.from({ length: 3000 }, () => 'x'.repeat(10)).join('\n'),
+      ),
+    ]);
+
+    const result = await finishGrepCall(
+      state,
+      context({ runId: undefined }),
+      1,
+      {},
+    );
+
+    expect(result.leftOut).toHaveProperty('of', 'lines');
+  });
+});
