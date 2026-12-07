@@ -50,6 +50,7 @@ describe('grep results', () => {
       message: 'Machine locators are not available on this process.',
     });
   });
+
   it('groups passages by corpus item without changing their order', () => {
     const passages = [
       { locator: 'kb://space/a:L1-1', content: 'a', matches: [1] },

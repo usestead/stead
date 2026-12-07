@@ -4,7 +4,9 @@
  */
 
 import { type GrepPassage } from '@workspace/native-file-tools';
-import { describe, expect, it } from 'vitest';
+import { type DecisionJudge } from '../../../decisions/decisions.service';
+import { type ToolContext } from '../../types';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   addGrepPassages,
@@ -17,6 +19,7 @@ import {
   GREP_RERANK_CARD_UNITS,
   grepFileRuns,
   grepRunCard,
+  rankGrepRuns,
 } from './grep-rerank';
 
 function artifactOf(passages: ReadonlyArray<GrepPassage>): GrepArtifact {
@@ -250,5 +253,161 @@ describe('replaced artifact passages', () => {
     replaceArtifactPassages(artifact, [first, second], [true]);
 
     expect(artifact.blocks.map((block) => block.newRun)).toEqual([true, false]);
+  });
+});
+
+describe('ranking grep runs', () => {
+  function stateOf(passages: ReadonlyArray<GrepPassage>) {
+    const state = createPageState({
+      maxBytes: 10_000_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, passages);
+
+    return state;
+  }
+
+  function baseContext(): ToolContext {
+    return {
+      userId: 'owner',
+      chatId: 'chat',
+      ownerDb: {
+        run: () => Promise.reject(new Error('unused database access')),
+      },
+      configuredCredentials: [],
+    };
+  }
+
+  function contextOf(judge: DecisionJudge): ToolContext {
+    return {
+      ...baseContext(),
+      grepBounds: {
+        maxFilesExamined: null,
+        maxEntriesListed: null,
+        maxBytesRead: null,
+        maxFileBytes: null,
+        rerank: { model: 'catalog-model' },
+      },
+      decisions: judge,
+      runId: 'run',
+    };
+  }
+
+  function judgeOf(
+    judgeCandidates: DecisionJudge['judgeCandidates'],
+  ): DecisionJudge {
+    return {
+      judgeCandidates,
+      presentationProtector: vi.fn(() =>
+        Promise.resolve((text: string) => text),
+      ),
+    };
+  }
+
+  it('does not rank without a model, judge, or artifact runs', async () => {
+    const noRuns = stateOf([]);
+    const judgeCandidates = vi.fn();
+    const judge = judgeOf(judgeCandidates);
+
+    await rankGrepRuns(baseContext(), stateOf(files(1)), {
+      patterns: ['needle'],
+    });
+    await rankGrepRuns(
+      {
+        ...baseContext(),
+        grepBounds: {
+          maxFilesExamined: null,
+          maxEntriesListed: null,
+          maxBytesRead: null,
+          maxFileBytes: null,
+          rerank: { model: 'model' },
+        },
+      },
+      stateOf(files(1)),
+      { patterns: ['needle'] },
+    );
+    await rankGrepRuns(contextOf(judge), noRuns, { patterns: ['needle'] });
+
+    expect(judgeCandidates).not.toHaveBeenCalled();
+    expect(noRuns.ranking).toBeUndefined();
+  });
+
+  it('records unavailable ranking without changing the walk order', async () => {
+    const state = stateOf(files(2));
+
+    const judge = judgeOf(
+      vi.fn(() =>
+        Promise.resolve({
+          status: 'unavailable' as const,
+          probabilities: undefined,
+          unanswered: ['p0', 'p1'],
+          usage: { inputTokens: 0, outputTokens: 0, costUsd: null },
+          model: null,
+          latencyMs: 0,
+        }),
+      ),
+    );
+
+    await rankGrepRuns(contextOf(judge), state, { patterns: ['needle'] });
+
+    expect(state.ranking).toBe('unavailable');
+    expect(grepFileRuns(state.artifact).map((run) => run.path)).toEqual([
+      '/src/file-00.ts',
+      '/src/file-01.ts',
+    ]);
+  });
+
+  it('reorders whole runs and records their ranking metadata', async () => {
+    const state = stateOf([
+      { locator: '/a.ts:1-1', content: '1: needle a', matches: [1] },
+      { locator: '/b.ts:1-1', content: '1: needle b', matches: [1] },
+    ]);
+
+    const judge = judgeOf(
+      vi.fn(() =>
+        Promise.resolve({
+          status: 'answered' as const,
+          probabilities: new Map([
+            ['p0', 0.1],
+            ['p1', 0.9],
+          ]),
+          unanswered: [],
+          usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.01 },
+          model: 'served-model',
+          latencyMs: 25,
+        }),
+      ),
+    );
+
+    await rankGrepRuns(contextOf(judge), state, {
+      patterns: ['needle'],
+      objective: 'relevant file',
+    });
+
+    expect(grepFileRuns(state.artifact).map((run) => run.path)).toEqual([
+      '/b.ts',
+      '/a.ts',
+    ]);
+    expect(state.rerank).toEqual({
+      model: 'served-model',
+      order: ['p1', 'p0'],
+      scores: { p0: 0.1, p1: 0.9 },
+      latencyMs: 25,
+      costUsd: 0.01,
+      runLengths: [1, 1],
+    });
+  });
+
+  it('records ordinary judge errors as unavailable', async () => {
+    const failed = stateOf(files(1));
+
+    const errorJudge = judgeOf(
+      vi.fn(() => Promise.reject(new Error('judge unavailable'))),
+    );
+
+    await rankGrepRuns(contextOf(errorJudge), failed, { patterns: ['needle'] });
+
+    expect(failed.ranking).toBe('unavailable');
   });
 });

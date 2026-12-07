@@ -7,6 +7,8 @@ import { type GrepToolError } from './grep-results';
 import {
   buildScope,
   hasGlobOperator,
+  hostLiteralStart,
+  sameHostPath,
   splitScopePath,
   type ScopeDraft,
   type ScopeOutcome,
@@ -246,5 +248,54 @@ describe('buildScope', () => {
       locatorPrefix: 'p/',
       singleFile: false,
     });
+  });
+});
+
+describe('host path shape', () => {
+  it('compares paths after trimming only a non-root trailing separator', () => {
+    expect(sameHostPath('/workspace/repo/', '/workspace/repo')).toBe(true);
+    expect(sameHostPath('/', '/')).toBe(true);
+    expect(sameHostPath('/workspace/repo', '/workspace/repo/src')).toBe(false);
+  });
+
+  it('starts relative literals after the shared root segments', () => {
+    expect(
+      hostLiteralStart(
+        '../outside/file.ts',
+        '/workspace/repo',
+        '/workspace/outside/file.ts',
+      ),
+    ).toBe('/workspace/'.length);
+    expect(
+      hostLiteralStart('../../file.ts', '/workspace/repo', '/file.ts'),
+    ).toBe(0);
+  });
+
+  it('treats a literal naming its root as consumed and an unrelated absolute path whole', () => {
+    expect(
+      hostLiteralStart(
+        '/workspace/repo',
+        '/workspace/repo/',
+        '/workspace/repo',
+      ),
+    ).toBe('/workspace/repo'.length);
+    expect(
+      hostLiteralStart(
+        '/outside/file.ts',
+        '/workspace/repo',
+        '/outside/file.ts',
+      ),
+    ).toBe(0);
+  });
+
+  it('uses the path component of a Machine Workspace root', () => {
+    expect(
+      hostLiteralStart(
+        '../outside.ts',
+        'machine://host/workspace/repo',
+        '/workspace/outside.ts',
+      ),
+    ).toBe('/workspace/'.length);
+    expect(hostLiteralStart('relative.ts', undefined, '/relative.ts')).toBe(0);
   });
 });
