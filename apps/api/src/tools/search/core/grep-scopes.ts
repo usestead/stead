@@ -88,11 +88,7 @@ import {
   type MachineTarget,
 } from '../../../machines/workspace-path';
 
-export {
-  projectAuthorityScope,
-  projectMachineScope,
-  type ProjectedGrepScope,
-} from './grep-scope-projection';
+export { type ProjectedGrepScope } from './grep-scope-projection';
 
 export { grepScopeStrings };
 
