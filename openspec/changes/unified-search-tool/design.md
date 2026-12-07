@@ -30,7 +30,7 @@ The single tool with two modes and per-scope outcomes has no direct prior art; g
 
 ### D1: The search tool owns a search adapter point
 
-`apps/api/src/tools/search/` holds the core and the `search` tool, inside `tools/`, so it can use `tools/permissions` and `tools/artifacts` under the dependency rules. (`apps/api/src/search/` is the chat projection module and stays as it is.) The tools feature contributes `TOOL_POINT` (`search`) and defines `SEARCH_ADAPTER_POINT`, exported through `sdk.ts`. An adapter is plain data plus one function: `{ scheme, modes: ('regex' | 'literal' | 'query')[], execute(mode, scope, args, budget) }`, where `execute` returns ordered corpus items with passages and one scope outcome, never scores. The tools feature registers the walked and artifact adapters; the chats feature registers the `chat://` adapter. The core resolves each scope through `LOCATOR_IDENTITY_POINT`, checks modes before admission, admits, schedules, merges, ranks, renders, and spills. Alternatives: a closed `switch` over schemes (rejected: the core may not import the chats feature, and the recall map needs the same seam); one adapter per scope string pattern (rejected: schemes already have identities).
+`apps/api/src/tools/search/` holds the core and the `search` tool, inside `tools/`, so it can use `tools/permissions` and `tools/artifacts` under the dependency rules. (`apps/api/src/search/` is the chat projection module and stays as it is.) The tools feature contributes `TOOL_POINT` (`search`) and defines `SEARCH_ADAPTER_POINT`, exported through `sdk.ts`. An adapter is plain data plus one function: `{ scheme, modes: ('regex' | 'literal' | 'query')[], execute(mode, scope, args, budget) }`, where `execute` returns ordered corpus items with passages and one scope outcome, never scores. Each feature registers the adapter for the corpus it owns: the tools feature registers host paths, `machine://`, and `artifact://`; the Knowledge feature registers `kb://`; the skills feature registers `skill://`; the chats feature registers `chat://`. The core exports the walked-scope building blocks through `sdk.ts` and imports no feature module. The core resolves each scope through `LOCATOR_IDENTITY_POINT`, checks modes before admission, admits, schedules, merges, ranks, renders, and spills. Alternatives: a closed `switch` over schemes (rejected: the core may not import the chats feature, and the recall map needs the same seam); one adapter per scope string pattern (rejected: schemes already have identities); the tools feature registering every walked scheme (rejected: the core then imports Knowledge and skills internals, and #1961 has no seam to swap).
 
 ### D2: The core is the grep executor, generalized, behind a grep front end
 
@@ -38,7 +38,7 @@ Layer 1 moves `tools/grep/*` into `tools/search/core/` without behavior change, 
 
 ### D3: Walked scopes keep their engines
 
-The walked adapter covers host paths, `machine://`, `kb://`, and `skill://` with today's ports: the daemon `fs.grep` for Machines, the in-process Knowledge and skill walks. #1961 later swaps the Knowledge port to the daemon behind the same adapter.
+The walked adapters cover host paths, `machine://`, `kb://`, and `skill://` with today's ports: the daemon `fs.grep` for Machines, the in-process Knowledge and skill walks. Each scheme's adapter lives in the feature that owns it and builds its scopes with the core's walked-scope building blocks. #1961 later swaps the Knowledge port to the daemon inside the Knowledge feature's adapter.
 
 ### D4: The Chat adapter reuses chat search
 
@@ -90,3 +90,4 @@ Existing Chats hold `grep`, `knowledge_search`, and `search_conversations` parts
 ## Revision history
 
 - Round 1, two reviewers (spec consistency, feasibility): 46 findings, 3 P0, 18 P1, 25 P2. Fixed: literal `chat://` search reports `indexed` instead of a false `complete`; artifact matching joins line pieces; `search` needs no Machine; the core moves under `tools/search/`; retired tools keep a renderer map; the `search` scope projection, the tenant-boundary rule, and the own-data rule became MODIFIED blocks; date reads continue with `D` plus `M`; prompt ids and example groups retire in the layer that deletes each tool; tasks name scenarios and move the `grep` tests. Rejected: renaming "listing", which is an existing glossary term.
+- Implementation feedback (Leo, layer 1): each feature registers the adapter for its own corpus. `kb://` moves to the Knowledge feature and `skill://` to the skills feature; the core imports no feature module.

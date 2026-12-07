@@ -65,7 +65,7 @@ The exact requirement list per capability is in each delta file. Finalize update
 
 ## Impact
 
-- API: a new `apps/api/src/tools/search/` core and tool with the search adapter point; the walked and artifact adapters register from the tools feature, the `chat://` adapter from the chats feature; `apps/api/src/tools/grep*`, `knowledge/search/knowledge-tools.ts`, and `tools/search-conversations*` deleted, with renderers kept for their stored parts; `packages/native-file-tools` grep modules generalized; locator selector parsing gains `D`.
+- API: a new `apps/api/src/tools/search/` core and tool with the search adapter point; each feature registers the adapter for its own corpus (tools: host paths, `machine://`, `artifact://`; Knowledge: `kb://`; skills: `skill://`; chats: `chat://`); `apps/api/src/tools/grep*`, `knowledge/search/knowledge-tools.ts`, and `tools/search-conversations*` deleted, with renderers kept for their stored parts; `packages/native-file-tools` grep modules generalized; locator selector parsing gains `D`.
 - Configuration schema, defaults, and loader: `tools.search`; `tools.grep` refused.
 - Packaged prompts: `search.md` replaces `grep.md`, `knowledge_search.md`, and `search_conversations.md`; `read.md` documents `:D`.
 - Operator documentation: tool reference, permission examples, configuration reference.
