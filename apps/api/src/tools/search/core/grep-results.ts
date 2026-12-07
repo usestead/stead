@@ -4,9 +4,27 @@
  * backends can refuse without importing the tool that registered them.
  */
 
-import { GrepPortError } from '@workspace/native-file-tools';
+import {
+  GrepPortError,
+  parsePassageLocator,
+  type GrepPassage,
+} from '@workspace/native-file-tools';
 
-import { type ToolResult } from '../types';
+import { type ToolResult } from '../../types';
+
+export type GrepCorpusItem = {
+  readonly locator: string;
+  readonly kind: 'file' | 'knowledge' | 'skill';
+  readonly passages: ReadonlyArray<GrepPassage>;
+};
+
+export type SearchCoreResult =
+  | ToolResult
+  | {
+      readonly status: 'success';
+      readonly results: ReadonlyArray<GrepCorpusItem>;
+      readonly [key: string]: unknown;
+    };
 
 /** The error half of a tool result, which a scope refusal always is. */
 export type GrepToolError = Extract<ToolResult, { status: 'error' }>;
@@ -14,6 +32,43 @@ export type GrepToolError = Extract<ToolResult, { status: 'error' }>;
 /** Narrow a result to the error half, so a refusal keeps its message. */
 export function isGrepToolError(result: ToolResult): result is GrepToolError {
   return result.status === 'error';
+}
+export function groupGrepResults(result: ToolResult): SearchCoreResult {
+  if (result.status !== 'success' || !Array.isArray(result.results))
+    return result;
+
+  const passages: ReadonlyArray<GrepPassage> = result.results;
+  const grouped = new Map<
+    string,
+    {
+      readonly locator: string;
+      readonly kind: GrepCorpusItem['kind'];
+      readonly passages: Array<GrepPassage>;
+    }
+  >();
+
+  for (const passage of passages) {
+    const locator =
+      parsePassageLocator(passage.locator)?.file ?? passage.locator;
+    let item = grouped.get(locator);
+
+    if (item === undefined) {
+      item = {
+        locator,
+        kind: locator.startsWith('kb://')
+          ? 'knowledge'
+          : locator.startsWith('skill://')
+            ? 'skill'
+            : 'file',
+        passages: [],
+      };
+      grouped.set(item.locator, item);
+    }
+
+    item.passages.push(passage);
+  }
+
+  return { ...result, results: [...grouped.values()] };
 }
 
 /**

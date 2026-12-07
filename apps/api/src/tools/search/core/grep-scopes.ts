@@ -13,22 +13,29 @@ import {
   parsePathScheme,
   spellGrepMachineScopeLocator,
   splitGrepScope,
+  type GrepBudget,
   type GrepScope,
 } from '@workspace/native-file-tools';
 import { isString, type UnknownRecord } from '@workspace/runtime-safety';
+import {
+  SEARCH_ADAPTER_POINT,
+  type SearchAdapter,
+  type SearchAdapterCall,
+  type SearchAdapterMode,
+} from './search-adapter';
 
-import { KNOWLEDGE_LOCATOR_IDENTITY } from '../../knowledge/knowledge-locator';
+import { KNOWLEDGE_LOCATOR_IDENTITY } from '../../../knowledge/knowledge-locator';
 import {
   formatMachineLocator,
   MACHINE_LOCATOR_IDENTITY,
-} from '../../locators/machine-locator';
-import { SKILL_LOCATOR_IDENTITY } from '../../skills/skill-locator';
-import { MEDIA_LOCATOR_SCHEME } from '../../media/media-locator';
-import { isValidSkillName } from '../../skills/skill-name';
+} from '../../../locators/machine-locator';
+import { SKILL_LOCATOR_IDENTITY } from '../../../skills/skill-locator';
+import { MEDIA_LOCATOR_SCHEME } from '../../../media/media-locator';
+import { isValidSkillName } from '../../../skills/skill-name';
 import {
   type SkillCatalogEntry,
   type SkillCatalogSnapshot,
-} from '../../skills/skill-catalog';
+} from '../../../skills/skill-catalog';
 import {
   NO_SKILL_SELECTION,
   skillCatalogUnavailableResult,
@@ -36,8 +43,8 @@ import {
   skillRequiresSelectionResult,
   skillUnavailableResult,
   type SkillSelection,
-} from '../../skills/skill-target';
-import { workspaceSkillSources } from '../../skills/workspace-skill-sources';
+} from '../../../skills/skill-target';
+import { workspaceSkillSources } from '../../../skills/workspace-skill-sources';
 import { type GrepReadAdmission } from './grep-admission';
 import {
   resolveKnowledgeScope,
@@ -47,9 +54,10 @@ import {
   isMachineGrepScope,
   machineScopeOf,
   resolveMachineScope,
+  type GrepSearchArguments,
   type MachineGrepScope,
 } from './grep-machine';
-import { decodeFileAlias, isFileAlias } from '../../locators/file-alias';
+import { decodeFileAlias, isFileAlias } from '../../../locators/file-alias';
 import {
   invalidPathResult,
   selectorColonResult,
@@ -66,17 +74,17 @@ import { resolveSkillPackage } from './grep-skill-package';
 import {
   authorityOf,
   type LocatorIdentity,
-} from '../../locators/locator-spelling';
-import { GREP_SCOPES_FIELD } from '../permissions/declared-fields';
-import { projectNativeFilePath } from '../permissions/locator-projection';
-import { type ToolContext } from '../types';
+} from '../../../locators/locator-spelling';
+import { GREP_SCOPES_FIELD } from '../../permissions/declared-fields';
+import { projectNativeFilePath } from '../../permissions/locator-projection';
+import { type ToolContext } from '../../types';
 import {
   literalTargetPath,
   type LocatorContext,
   locatorContext,
   resolveMachinePath,
   type MachineTarget,
-} from '../../machines/workspace-path';
+} from '../../../machines/workspace-path';
 
 /**
  * One scheme a grep scope can search: its grammar, the text checks it passes
@@ -126,15 +134,49 @@ const GREP_SCOPE_SOURCES: ReadonlyArray<GrepScopeSource> = [
   },
 ];
 
-const SOURCE_BY_SCHEME: ReadonlyMap<string, GrepScopeSource> = new Map(
-  GREP_SCOPE_SOURCES.flatMap((source) =>
-    source.identity.schemes.map((scheme) => [scheme, source] as const),
+export const HOST_PATH_SCHEME = 'host';
+
+export const WALKED_SEARCH_ADAPTERS: ReadonlyArray<SearchAdapter> = [
+  ...GREP_SCOPE_SOURCES.flatMap((source) =>
+    source.identity.schemes.map((scheme) => ({
+      scheme,
+      modes: ['regex', 'literal'] as const,
+      execute: (_mode: SearchAdapterMode, call: SearchAdapterCall) =>
+        source.resolve(
+          {
+            context: call.context,
+            scope: call.scope,
+            index: call.index,
+            args: call.args,
+            budget: call.budget,
+            admission: call.admission,
+            deadlineAt: call.deadlineAt,
+          },
+          parsePathScheme(call.scope)?.rest ?? '',
+        ),
+    })),
   ),
-);
+  {
+    scheme: HOST_PATH_SCHEME,
+    modes: ['regex', 'literal'],
+    execute: (_mode, call) =>
+      resolveHostScope({
+        context: call.context,
+        scope: call.scope,
+        index: call.index,
+        args: call.args,
+        budget: call.budget,
+        admission: call.admission,
+        deadlineAt: call.deadlineAt,
+      }),
+  },
+];
 
 /** The source that searches a parsed, lower-cased scheme. */
 export function grepScopeSourceOf(scheme: string): GrepScopeSource | undefined {
-  return SOURCE_BY_SCHEME.get(scheme);
+  return GREP_SCOPE_SOURCES.find((source) =>
+    source.identity.schemes.includes(scheme),
+  );
 }
 
 /**
@@ -207,14 +249,7 @@ function unsearchableSchemeResult(scheme: string): GrepToolError {
 }
 
 /** One submitted scope and the call state its resolution may spend. */
-type ScopeRequest = {
-  readonly context: ToolContext;
-  readonly scope: string;
-  readonly index: number;
-  readonly admission: GrepReadAdmission;
-  /** The absolute instant the walk stops, shared with every probe. */
-  readonly deadlineAt: number;
-};
+type ScopeRequest = SearchAdapterCall;
 
 /** The call state one skill package expansion spends. */
 type SkillCall = Pick<ScopeRequest, 'context' | 'admission' | 'deadlineAt'>;
@@ -223,8 +258,22 @@ export async function resolveScopes(
   context: ToolContext,
   submitted: ReadonlyArray<string>,
   admission: GrepReadAdmission,
-  // A caller without a walk clock probes under the operation's own bound.
   deadlineAt: number = Number.POSITIVE_INFINITY,
+  args: GrepSearchArguments = {
+    patterns: [],
+    literal: false,
+    ignoreCase: false,
+  },
+  budget: GrepBudget = {
+    files: 0,
+    entries: 0,
+    bytes: 0,
+    maxFileBytes: 0,
+    deadlineMs: 0,
+    limit: 0,
+    pageUnits: 0,
+    fixedReserve: 0,
+  },
 ): Promise<ResolvedScopes | { readonly result: GrepToolError }> {
   const scopes: Array<GrepScope> = [];
   // A bare `kb://` or `skill://` scope expands to one scope per Space or
@@ -240,6 +289,8 @@ export async function resolveScopes(
       index,
       admission,
       deadlineAt,
+      args,
+      budget,
     });
 
     if ('result' in outcome) return outcome;
@@ -279,18 +330,22 @@ function orderedExpansion(
 
 async function resolveScope(request: ScopeRequest): Promise<ScopeOutcome> {
   const { scope } = request;
-  const scheme = parsePathScheme(scope);
+  const parsed = parsePathScheme(scope);
+  const scheme =
+    isFileAlias(scope) || parsed === undefined
+      ? HOST_PATH_SCHEME
+      : parsed.scheme;
+  const adapter = SEARCH_ADAPTER_POINT.read().find(
+    (candidate) => candidate.scheme === scheme,
+  );
 
-  // A `file:` alias is a host path (design D6), placed by the locator rule
-  // like a bare one; a scheme-less scope is a host path too.
-  if (isFileAlias(scope) || scheme === undefined)
-    return resolveHostScope(request);
+  if (adapter === undefined) {
+    return {
+      result: unsearchableSchemeResult(parsed?.scheme ?? scheme),
+    };
+  }
 
-  const source = grepScopeSourceOf(scheme.scheme);
-
-  return source === undefined
-    ? { result: unsearchableSchemeResult(scheme.scheme) }
-    : source.resolve(request, scheme.rest);
+  return adapter.execute(request.args.literal ? 'literal' : 'regex', request);
 }
 
 /** The text checks a `skill://` scope passes before any catalog lookup. */

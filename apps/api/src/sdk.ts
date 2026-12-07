@@ -36,6 +36,7 @@ export {
 } from './tools/locator-reader';
 
 export { TOOL_POINT } from './tools/registry';
+export { SEARCH_ADAPTER_POINT, type SearchAdapter } from './tools/search';
 
 export type { Tool, ToolContext, ToolResult } from './tools/types';
 

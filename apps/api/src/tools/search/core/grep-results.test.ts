@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  groupGrepResults,
   invalidInputResult,
   invalidPathResult,
   invalidPatternResult,
@@ -47,6 +48,36 @@ describe('grep results', () => {
       status: 'error',
       type: 'invalid_path',
       message: 'Machine locators are not available on this process.',
+    });
+  });
+  it('groups passages by corpus item without changing their order', () => {
+    const passages = [
+      { locator: 'kb://space/a:L1-1', content: 'a', matches: [1] },
+      { locator: 'kb://space/a:L3-3', content: 'again', matches: [3] },
+      { locator: 'skill://guide/b:L1-1', content: 'b', matches: [1] },
+      { locator: '/repo/c:L1-1', content: 'c', matches: [1] },
+    ];
+
+    expect(
+      groupGrepResults({
+        status: 'success',
+        results: passages,
+        complete: true,
+        warnings: [],
+      }),
+    ).toEqual({
+      status: 'success',
+      results: [
+        {
+          locator: 'kb://space/a',
+          kind: 'knowledge',
+          passages: [passages[0], passages[1]],
+        },
+        { locator: 'skill://guide/b', kind: 'skill', passages: [passages[2]] },
+        { locator: '/repo/c', kind: 'file', passages: [passages[3]] },
+      ],
+      complete: true,
+      warnings: [],
     });
   });
 });

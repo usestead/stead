@@ -37,33 +37,36 @@ import {
 
 import { z } from 'zod';
 
-import { type Db, bindOwnerRunner } from '../../db/tenant-db.service';
+import { type Db, bindOwnerRunner } from '../../../db/tenant-db.service';
 import {
   KnowledgeFilesystemAdapter,
   type KnowledgeWalkOpen,
-} from '../../knowledge/knowledge-filesystem';
+} from '../../../knowledge/knowledge-filesystem';
 import {
   DecisionsService,
   judgeCandidatesWith,
   type CandidateJudgement,
   type DecisionJudge,
   type JudgeCandidatesInput,
-} from '../../decisions/decisions.service';
-import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
-import { startLocalDaemon, type LocalDaemon } from '../../testing/local-daemon';
-import { ArtifactsRepository } from '../artifacts/artifacts-repository';
+} from '../../../decisions/decisions.service';
+import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
+import {
+  startLocalDaemon,
+  type LocalDaemon,
+} from '../../../testing/local-daemon';
+import { ArtifactsRepository } from '../../artifacts/artifacts-repository';
 import { finishGrepCall } from './grep-artifact';
 import { rankGrepRuns } from './grep-rerank';
 import { addGrepPassages, createPageState, pageResult } from './grep-page';
-import { grepInputSchema, nativeGrepTool } from '../grep';
-import { renderToolResultText } from '../model-text';
-import { compileToolPermissionMap } from '../permissions/compile-permissions';
+import { grepInputSchema, nativeGrepTool } from '../../grep';
+import { renderToolResultText } from '../../model-text';
+import { compileToolPermissionMap } from '../../permissions/compile-permissions';
 import {
   type KnowledgeToolResolver,
   type ToolContext,
   type ToolResult,
-} from '../types';
-import { createWorkspaceRootCell } from '../../machines/workspace-path';
+} from '../../types';
+import { createWorkspaceRootCell } from '../../../machines/workspace-path';
 
 type DecisionClient = Parameters<typeof judgeCandidatesWith>[0];
 

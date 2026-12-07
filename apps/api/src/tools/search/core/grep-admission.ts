@@ -20,17 +20,17 @@ import {
   type CanonicalEvaluation,
   evaluateCanonicalWithRejectTexts,
   admitDerivedCall,
-} from '../permissions/admit';
-import { GREP_SCOPES_FIELD } from '../permissions/declared-fields';
-import { type EvaluatePermissionOptions } from '../permissions/types';
+} from '../../permissions/admit';
+import { GREP_SCOPES_FIELD } from '../../permissions/declared-fields';
+import { type EvaluatePermissionOptions } from '../../permissions/types';
 import {
   grepScopeStrings,
   projectGrepScope,
   type ProjectedGrepScope,
 } from './grep-scopes';
-import { type ToolContext } from '../types';
-import { locatorContext } from '../../machines/workspace-path';
-import type { PermissionDecision } from '../../db/schema';
+import { type ToolContext } from '../../types';
+import { locatorContext } from '../../../machines/workspace-path';
+import type { PermissionDecision } from '../../../db/schema';
 
 /**
  * The `grep` group decision for one call: the first rejection in scope order,

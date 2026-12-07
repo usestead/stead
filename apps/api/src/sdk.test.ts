@@ -20,6 +20,8 @@ const SDK_EXPORTS = [
   'ParsedLocator',
   'PromptSection',
   'PromptSectionContext',
+  'SEARCH_ADAPTER_POINT',
+  'SearchAdapter',
   'TOOL_POINT',
   'Tool',
   'ToolContext',

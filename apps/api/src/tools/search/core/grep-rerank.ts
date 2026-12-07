@@ -24,16 +24,16 @@ import { codePointSafeCutIndex } from '@workspace/runtime-safety';
 import {
   type DecisionJudge,
   type PresentationProtector,
-} from '../../decisions/decisions.service';
-import { rankCards, type RankCardsResult } from '../../ranking/rank-cards';
-import { GREP_RERANK_RUBRIC } from '../../ranking/rubrics';
+} from '../../../decisions/decisions.service';
+import { rankCards, type RankCardsResult } from '../../../ranking/rank-cards';
+import { GREP_RERANK_RUBRIC } from '../../../ranking/rubrics';
 import {
   artifactRunLengths,
   replaceArtifactPassages,
   type GrepArtifact,
   type PageState,
 } from './grep-page';
-import { type ToolContext } from '../types';
+import { type ToolContext } from '../../types';
 
 /** One card holds the file path and up to three matching lines. */
 export const GREP_RERANK_CARD_UNITS = 384;

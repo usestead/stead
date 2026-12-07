@@ -14,27 +14,27 @@ import { parsePathScheme } from '@workspace/native-file-tools';
 import {
   locatorIdentities,
   locatorIdentityOf,
-} from '../../locators/locator-identity';
-import { createPromptImportsItem } from '../../chats/prompt-imports-item';
-import { resolvePromptImports } from '../../prompt-imports/prompt-imports';
+} from '../../../locators/locator-identity';
+import { createPromptImportsItem } from '../../../chats/prompt-imports-item';
+import { resolvePromptImports } from '../../../prompt-imports/prompt-imports';
 import { projectGrepScope } from './grep-scopes';
 import { refuseUnsearchableGrepScopes } from './grep-scopes';
 import {
   nativeReadTool,
   readAcceptsScheme,
   readLocatorSchemes,
-} from '../native-files';
+} from '../../native-files';
 import {
   nativeFileProjection,
   projectNativeFilePath,
   withoutReadSelector,
-} from '../permissions/locator-projection';
-import { type ToolContext } from '../types';
+} from '../../permissions/locator-projection';
+import { type ToolContext } from '../../types';
 import {
   createWorkspaceRootCell,
   resolveMachinePath,
-} from '../../machines/workspace-path';
-import { bindOwnerRunner } from '../../db/tenant-db.service';
+} from '../../../machines/workspace-path';
+import { bindOwnerRunner } from '../../../db/tenant-db.service';
 
 const UUID = '0190f5e2-7c1a-7b3e-9d4f-2a6b8c0d1e2f';
 

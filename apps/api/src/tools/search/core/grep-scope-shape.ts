@@ -12,12 +12,12 @@ import {
   type GrepScope,
 } from '@workspace/native-file-tools';
 
-import { decodeRelativePath } from '../../locators/locator-spelling';
-import { isFileAlias } from '../../locators/file-alias';
+import { decodeRelativePath } from '../../../locators/locator-spelling';
+import { isFileAlias } from '../../../locators/file-alias';
 import {
   isWorkspaceRelative,
   machineWorkspaceRoot,
-} from '../../machines/workspace-path';
+} from '../../../machines/workspace-path';
 import { type GrepReadAdmission } from './grep-admission';
 import { type MachineGrepScope } from './grep-machine';
 import {
