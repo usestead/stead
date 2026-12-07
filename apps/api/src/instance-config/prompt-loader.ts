@@ -521,19 +521,19 @@ export function createModelPromptLoader(
   };
 }
 
-const RETIRED_TOOL_PROMPT_IDS = {
-  conversation_read: 'use read with a chat:// locator',
-  knowledge_search: 'use search with a kb:// scope',
-} as const;
+const RETIRED_TOOL_PROMPT_IDS = new Map([
+  ['conversation_read', 'use read with a chat:// locator'],
+  ['knowledge_search', 'use search with a kb:// scope'],
+]);
 
 function assertToolPromptOverrideKeys(
   files: ToolPromptFileMap | undefined,
   field: string,
 ): void {
   for (const id of Object.keys(files ?? {})) {
-    if (Object.hasOwn(RETIRED_TOOL_PROMPT_IDS, id)) {
-      const replacement =
-        RETIRED_TOOL_PROMPT_IDS[id as keyof typeof RETIRED_TOOL_PROMPT_IDS];
+    const replacement = RETIRED_TOOL_PROMPT_IDS.get(id);
+
+    if (replacement !== undefined) {
       throw new InstanceConfigError(
         `${field}: "${id}" is retired; ${replacement}`,
       );

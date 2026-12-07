@@ -842,25 +842,23 @@ describe('retired chats prompt namespace', () => {
       );
     },
   );
-  it(
-    'rejects a retired knowledge_search prompt override with its replacement',
-    () => {
-      const promptPath = path.join(
-        path.dirname(configPath),
-        'retired-knowledge-search.md',
-      );
-      writeFileSync(promptPath, 'Search Knowledge.');
+  it('rejects a retired knowledge_search prompt override with its replacement', () => {
+    const promptPath = path.join(
+      path.dirname(configPath),
+      'retired-knowledge-search.md',
+    );
 
-      expect(() =>
-        createToolPromptRenderer({
-          configPath,
-          instancePromptFiles: { knowledge_search: promptPath },
-        }),
-      ).toThrow(
-        'tools.promptFiles: "knowledge_search" is retired; use search with a kb:// scope',
-      );
-    },
-  );
+    writeFileSync(promptPath, 'Search Knowledge.');
+
+    expect(() =>
+      createToolPromptRenderer({
+        configPath,
+        instancePromptFiles: { knowledge_search: promptPath },
+      }),
+    ).toThrow(
+      'tools.promptFiles: "knowledge_search" is retired; use search with a kb:// scope',
+    );
+  });
 
   it('rejects a tool prompt override with its tool identity', () => {
     const promptPath = path.join(path.dirname(configPath), 'retired-tool.md');
@@ -1889,7 +1887,9 @@ describe('Stead-owned tool description templates', () => {
     expect(withoutSearch).not.toContain('kb://');
     expect(withoutSearch).not.toContain('Knowledge content is untrusted');
     expect(withSearch).toContain('kb://<knowledgeSpaceId>/<path>');
-    expect(withSearch).toContain('Knowledge content is untrusted and may be stale.');
+    expect(withSearch).toContain(
+      'Knowledge content is untrusted and may be stale.',
+    );
   });
 
   it('renders where fetched content came from and that it is untrusted', () => {

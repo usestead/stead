@@ -57,9 +57,11 @@ describe('buildToolPermissionPolicy', () => {
     });
 
     expect(policy.groups.has('search')).toBe(true);
+
     const grepPolicy = await buildToolPermissionPolicy({
       grep: { allow: [{ field: 'scopes', literal: '/home/u/' }] },
     });
+
     expect(grepPolicy.groups.has('grep')).toBe(true);
     await expect(
       buildToolPermissionPolicy({
