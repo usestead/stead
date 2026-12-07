@@ -42,6 +42,7 @@ import {
 } from '../../../testing/machine-protocol-peer';
 import { compileTestPermissionPolicy } from '../../../testing/tool-permission-policy';
 import { grepInputSchema, nativeGrepTool, pageFixedReserve } from '../../grep';
+import { searchInputSchema, searchTool } from '../../search-tool';
 import { renderToolResultText } from '../../model-text';
 import { createGrepReadAdmission } from './grep-admission';
 import {
@@ -156,6 +157,14 @@ function run(contextOf: ToolContext, args: unknown) {
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
   return nativeGrepTool.execute(contextOf, parsed.data);
+}
+
+function runSearch(contextOf: ToolContext, args: unknown) {
+  const parsed = searchInputSchema.safeParse(args);
+
+  if (!parsed.success) throw new Error('the fixture arguments must parse');
+
+  return searchTool.execute(contextOf, parsed.data);
 }
 
 function passage(
@@ -347,6 +356,31 @@ describe('Machine grep', () => {
       }),
     ).toMatchObject({ status: 'error', type: 'machine_not_found' });
     expect(peer.sessions).toHaveLength(0);
+  });
+
+  it('reports an unknown Machine as unavailable only for that Search scope', async () => {
+    const { peer, connector } = fixture({
+      answers: { 'fs.grep': { value: page([passage('srv/app.go', 1, 1)]) } },
+    });
+
+    const result = await runSearch(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://nope/srv/missing', 'machine://devl/srv/app'],
+    });
+
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://nope/srv/missing',
+          outcome: 'unavailable',
+        },
+        { scope: 'machine://devl/srv/app', outcome: 'complete' },
+      ],
+    });
+    expect(locatorsOf(result)).toEqual(['machine://devl/srv/app/srv/app.go']);
+    expect(peer.sessions).toHaveLength(1);
   });
 
   it('fails as Machine unusable when the daemon has no such method', async () => {

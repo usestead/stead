@@ -38,6 +38,7 @@ import {
 } from '@workspace/native-file-tools';
 import { type ToolResult } from '../../types';
 import { type KnowledgeToolResolver, type ToolContext } from '../../types';
+import { searchInputSchema, searchTool } from '../../search-tool';
 import { grepInputSchema, nativeGrepTool, pageFixedReserve } from '../../grep';
 import { nativeReadTool } from '../../native-files';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
@@ -230,6 +231,14 @@ function run(context: ToolContext, args: unknown) {
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
   return nativeGrepTool.execute(context, parsed.data);
+}
+
+function runSearch(context: ToolContext, args: unknown) {
+  const parsed = searchInputSchema.safeParse(args);
+
+  if (!parsed.success) throw new Error('the fixture arguments must parse');
+
+  return searchTool.execute(context, parsed.data);
 }
 
 async function withRoot<T>(callback: (root: string) => Promise<T>): Promise<T> {
@@ -533,6 +542,84 @@ describe('Knowledge scopes', () => {
       expect(walk).toMatchObject({ status: 'success', complete: true });
       expect(locatorsOf(walk)).toEqual([`kb://${SPACE_A}/notes/a.md:L1-1`]);
       expect(walk).not.toHaveProperty('readRefused');
+    });
+  });
+
+  it('reports a refused exact Search path as missing, like a missing path', async () => {
+    await withRoot(async (root) => {
+      const a = await spaceFixture(root, SPACE_A, {});
+      const resolver = knowledgeResolver(new Map([[SPACE_A, a.binding]]));
+      const scope = `kb://${SPACE_A}/absent.md`;
+
+      const refusedMap: ToolPermissionMap = {
+        grep: { allow: true },
+        read: {
+          allow: true,
+          reject: [{ field: 'path', regex: 'absent\\.md$' }],
+        },
+      };
+
+      const refused = await runSearch(
+        contextOf({ resolver, map: refusedMap }),
+        {
+          patterns: ['needle'],
+          scopes: [scope],
+        },
+      );
+
+      const missing = await runSearch(contextOf({ resolver }), {
+        patterns: ['needle'],
+        scopes: [scope],
+      });
+
+      expect(refused).toEqual(missing);
+      expect(refused).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [{ scope, outcome: 'unavailable', reason: 'not_found' }],
+      });
+    });
+  });
+
+  it('keeps Knowledge passages when Machine scopes are unavailable', async () => {
+    await withRoot(async (root) => {
+      const a = await spaceFixture(root, SPACE_A, {
+        'notes/a.md': lineNumbered('needle in knowledge'),
+      });
+
+      const resolver = knowledgeResolver(new Map([[SPACE_A, a.binding]]));
+
+      const args = {
+        patterns: ['needle'],
+        scopes: [
+          'machine://sleeping/srv/repo',
+          '/srv/repo',
+          `kb://${SPACE_A}/notes`,
+        ],
+      };
+
+      const result = await runSearch(contextOf({ resolver }), args);
+      const grepResult = await run(contextOf({ resolver }), args);
+
+      expect(result).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: 'machine://sleeping/srv/repo',
+            outcome: 'unavailable',
+            reason: 'machine_unavailable',
+          },
+          {
+            scope: '/srv/repo',
+            outcome: 'unavailable',
+            reason: 'machine_unavailable',
+          },
+          { scope: `kb://${SPACE_A}/notes`, outcome: 'complete' },
+        ],
+      });
+      expect(locatorsOf(result)).toEqual([`kb://${SPACE_A}/notes/a.md`]);
+      expect(grepResult.status).toBe('error');
     });
   });
 
