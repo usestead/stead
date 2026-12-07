@@ -241,6 +241,7 @@ function knowledgeLocatorFor(spaceId: string, prefixPath: string) {
 }
 
 export const knowledgeSearchAdapter: SearchAdapter = {
+  source: 'walked',
   scheme: KNOWLEDGE_LOCATOR_IDENTITY.schemes[0],
   modes: ['regex', 'literal'],
   contentNotice: KNOWLEDGE_CONTENT_NOTICE,

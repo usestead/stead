@@ -271,30 +271,6 @@ function appendResolvedScope(
   return ordinal;
 }
 
-function appendResolvedScope(
-  outcome: Exclude<ScopeOutcome, { readonly result: GrepToolError }>,
-  scopes: Array<GrepScope>,
-  machines: Array<MachineGrepScope>,
-  ordinal: number,
-): number {
-  if ('machine' in outcome) {
-    machines.push({ ...outcome.machine, index: ordinal });
-
-    return ordinal + 1;
-  }
-
-  // One expansion mixes host and Machine packages; preserve their package order.
-  for (const resolved of orderedExpansion(outcome)) {
-    if (isMachineGrepScope(resolved))
-      machines.push({ ...resolved, index: ordinal });
-    else scopes.push({ ...resolved, index: ordinal });
-
-    ordinal += 1;
-  }
-
-  return ordinal;
-}
-
 /**
  * One expansion's segments in package order, whatever their backend. A package
  * expansion numbers its segments; a Knowledge one shares the submitted index,

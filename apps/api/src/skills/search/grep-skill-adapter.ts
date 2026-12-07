@@ -38,6 +38,7 @@ import { workspaceSkillSources } from '../workspace-skill-sources';
 import { resolveSkillPackage } from './grep-skill-package';
 
 export const skillSearchAdapter: SearchAdapter = {
+  source: 'walked',
   scheme: SKILL_LOCATOR_IDENTITY.schemes[0],
   modes: ['regex', 'literal'],
   refuse: (_scope, rest) => refuseUnsearchableSkillScope(rest),

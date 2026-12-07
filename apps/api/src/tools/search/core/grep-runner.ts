@@ -24,8 +24,6 @@ import {
 import { artifactMaxBytes } from '../../artifacts/spill';
 import { z } from 'zod';
 
-import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
-
 import { searchPassageNotice } from './search-adapter';
 import {
   createGrepReadAdmission,
@@ -54,8 +52,6 @@ import { type ResolvedScopes } from './grep-scope-shape';
 import {
   GrepScopeFailure,
   groupGrepResults,
-  unavailableSearchReason,
-  type SearchCoreResult,
   unavailableSearchReason,
   type SearchCoreResult,
 } from './grep-results';
@@ -172,10 +168,7 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
   const state = createPageState({
     maxBytes: artifactMaxBytes(request.context),
     // A scope's registered adapter supplies the notice its passages need.
-    mayCarryKnowledge: segmentsOf(
-      resolved,
-      request.producerScopes ?? [],
-    ).some(
+    mayCarryKnowledge: segmentsOf(resolved).some(
       (segment) =>
         !isMachineGrepScope(segment) &&
         searchPassageNotice(segment.locatorPrefix) !== undefined,
@@ -552,21 +545,3 @@ function enginePage(scan: GrepScanResult): SegmentPage {
  * bound stays `null`) and one internal page of the engine or the daemon. Every
  * segment derives its own remaining time from the call deadline.
  */
-function grepBudget(context: ToolContext): GrepBudget {
-  const bounds = context.searchBounds ?? BUILT_IN_DEFAULTS.tools.search;
-
-  return {
-    files: bounds.maxFilesExamined,
-    entries: bounds.maxEntriesListed,
-    bytes: bounds.maxBytesRead,
-    maxFileBytes: bounds.maxFileBytes,
-    deadlineMs: 0,
-    limit: GREP_LIMITS.filesPerPage,
-    pageUnits: GREP_LIMITS.pageCodeUnits,
-    fixedReserve: pageFixedReserve(),
-  };
-}
-
-export function grepSearchBudget(context: ToolContext): GrepBudget {
-  return grepBudget(context);
-}

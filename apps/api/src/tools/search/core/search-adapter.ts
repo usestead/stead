@@ -55,6 +55,7 @@ export function searchAdapterNoticeForReservation(): string | undefined {
 
   return undefined;
 }
+
 export type SearchProducerResult = {
   readonly outcome:
     | 'complete'

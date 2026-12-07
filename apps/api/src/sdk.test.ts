@@ -35,7 +35,6 @@ const SDK_EXPORTS = [
   'SearchProducerResult',
   'SEARCH_ADAPTER_POINT',
   'SearchAdapter',
-  'SearchAdapterCall',
   'SearchAdapterMode',
   'ScopeProbe',
   'ScopeOutcome',
