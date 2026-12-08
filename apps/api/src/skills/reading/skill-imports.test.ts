@@ -12,7 +12,7 @@ import { nativeReadTool } from '../../tools/native-files';
 import {
   SKILL_MAX_PATH_BYTES,
   SKILL_MAX_PATH_COMPONENTS,
-} from '../skill-locator';
+} from './skill-locator';
 import { MAX_OMISSION_IMPORT_NAMES } from '../../chats/skill-activation-item';
 import { type ToolContext, type ToolResult } from '../../tools/types';
 import type { PermissionDecision } from '../../db/schema';

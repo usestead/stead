@@ -27,7 +27,7 @@ import {
   knowledgeUnavailableResult as unavailableResult,
   mapKnowledgeFailure,
   mapKnowledgeResolverFailure as mapResolverFailure,
-} from '../knowledge-results';
+} from './knowledge-results';
 import { KNOWLEDGE_LOCATOR_SCHEME } from '../knowledge-locator';
 import { type KnowledgeSpaceCursor } from '../knowledge-space.cursor';
 import {

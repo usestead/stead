@@ -11,7 +11,7 @@
  * literal, not a request.
  */
 
-import { isValidSkillName } from './skill-name';
+import { isValidSkillName } from './packages/skill-name';
 
 /** The name characters the grammar admits, for boundary scanning. */
 const NAME_CHARACTER = /[a-z0-9-]/u;

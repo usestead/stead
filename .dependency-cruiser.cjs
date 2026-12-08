@@ -46,7 +46,7 @@ const CORE_FILES = [
 // Code that belongs to one specific tool, or to a module that extends one: its
 // entry, its helpers, its folder.
 const TOOL_CODE = [
-  `^${SRC}/tools/(?:bash|ssh|grep|workspace|chat-read|search-conversations|machine-files|web-search|native-files|stop|wait)(?:[-./]|$)`,
+  `^${SRC}/tools/(?:bash|ssh|grep|search|workspace|chat-read|search-conversations|machine-files|web-search|native-files|stop|wait)(?:[-./]|$)`,
   `^${SRC}/knowledge/search/knowledge-tools[-./]`,
   `^${SRC}/web/`,
   `^${SRC}/tools/glob(?:[-./]|$)`,
@@ -264,6 +264,17 @@ module.exports = {
         ],
       },
       to: { path: TOOL_CODE },
+    },
+    {
+      name: "search-core-imports-no-corpus-features",
+      comment:
+        "The search core depends on adapter contracts, not Knowledge or Skills implementations.",
+      severity: "error",
+      from: {
+        path: `^${SRC}/tools/search/core/`,
+        pathNot: String.raw`\.test\.ts$`,
+      },
+      to: { path: `^${SRC}/(knowledge|skills)/` },
     },
     ...knownEdgeRules,
     {

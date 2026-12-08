@@ -2,7 +2,7 @@ import { expandSkillImports, type SkillImport } from './reading/skill-imports';
 import {
   SKILL_MAX_PATH_BYTES,
   SKILL_MAX_PATH_COMPONENTS,
-} from './skill-locator';
+} from './reading/skill-locator';
 import {
   auditedContext,
   fileResult,

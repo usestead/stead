@@ -16,6 +16,12 @@ export { type Feature, defineFeature } from './features/feature';
 
 export { LOCATOR_IDENTITY_POINT } from './locators/locator-identity';
 
+export {
+  formatMachineLocator,
+  MACHINE_LOCATOR_IDENTITY,
+  parseMachineLocator,
+} from './tools/search';
+
 export type {
   LocatorIdentity,
   ParsedLocator,
@@ -36,6 +42,32 @@ export {
 } from './tools/locator-reader';
 
 export { TOOL_POINT } from './tools/registry';
+
+export {
+  SEARCH_ADAPTER_POINT,
+  GrepScopeFailure,
+  invalidPathResult,
+  isGrepToolError,
+  notFoundResult,
+  projectAuthorityScope,
+  resolveParsedMachineScope,
+  selectorColonResult,
+  unsupportedGlobResult,
+  buildScope,
+  hasGlobOperator,
+  joinedPath,
+  splitScopePath,
+  type GrepEntry,
+  type GrepReadAdmission,
+  type GrepToolError,
+  type GrepWalkPort,
+  type MachineGrepScope,
+  type ScopeOutcome,
+  type ScopeProbe,
+  type SearchAdapter,
+  type SearchAdapterCall,
+  type SearchAdapterMode,
+} from './tools/search';
 
 export type { Tool, ToolContext, ToolResult } from './tools/types';
 

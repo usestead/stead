@@ -3,9 +3,12 @@ import {
   defineFeature,
   LOCATOR_IDENTITY_POINT,
   LOCATOR_READER_POINT,
+  MACHINE_LOCATOR_IDENTITY,
+  SEARCH_ADAPTER_POINT,
   TOOL_POINT,
 } from '../sdk';
-import { MACHINE_LOCATOR_IDENTITY } from '../locators/machine-locator';
+import { WALKED_SEARCH_ADAPTERS } from './walked-search-adapters';
+
 import { ARTIFACT_LOCATOR_IDENTITY } from './artifact-locator';
 import { bashTool } from './bash';
 import { nativeGrepTool } from './grep';
@@ -43,6 +46,9 @@ export const toolsFeature = defineFeature({
     ].map((tool) => contribute(TOOL_POINT, tool)),
     ...[MACHINE_LOCATOR_IDENTITY, ARTIFACT_LOCATOR_IDENTITY].map((identity) =>
       contribute(LOCATOR_IDENTITY_POINT, identity),
+    ),
+    ...WALKED_SEARCH_ADAPTERS.map((adapter) =>
+      contribute(SEARCH_ADAPTER_POINT, adapter),
     ),
     ...LOCATOR_READERS.map((reader) =>
       contribute(LOCATOR_READER_POINT, reader),
