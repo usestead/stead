@@ -256,6 +256,10 @@ function literalQueryPredicates(
       : [`%${normalized.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`];
   });
 
+  if (likePatterns.length !== patterns.length) {
+    return { content: sql`true`, title: sql`true` };
+  }
+
   const content = likePredicates(
     likePatterns,
     (pattern) => sql`d.normalized_content ILIKE ${pattern} ESCAPE E'\\\\'`,

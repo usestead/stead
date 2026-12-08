@@ -1,3 +1,9 @@
+import { applySelectorSuffix } from '@workspace/native-file-tools';
+import { compileToolPermissionMap } from '../../permissions/compile-permissions';
+import { artifactFindings, withholdFindings } from '../../artifacts/findings';
+import { type ToolContext } from '../../types';
+import { bindOwnerRunner } from '../../../db/tenant-db.service';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -336,6 +342,102 @@ describe('grep page assembly', () => {
       { locators: ['a.md'], rule: 'allow_only', start: 1, end: 4 },
       { locators: ['b.md'], rule: 'allow_only', start: 5, end: 6 },
     ]);
+  });
+  it('maps Chat findings to the rendered headers and messages', () => {
+    const state = pageState();
+    const first = '00000000-0000-4000-8000-000000000001';
+    const second = '00000000-0000-4000-8000-000000000002';
+
+    addGrepPassages(state.artifact, [
+      {
+        locator: `chat://${first}/1:L1-1`,
+        content: 'first private message',
+        matches: [],
+        item: { locator: `chat://${first}`, kind: 'chat' },
+        header: { role: 'user', timestamp: '2026-09-15T12:00:00.000Z' },
+      },
+      {
+        locator: `chat://${second}/1:L1-1`,
+        content: 'second visible message',
+        matches: [],
+        item: { locator: `chat://${second}`, kind: 'chat' },
+        header: { role: 'user', timestamp: '2026-09-15T12:00:00.000Z' },
+      },
+    ]);
+
+    const text = grepArtifactText(state.artifact);
+    const lines = text.split('\n');
+
+    expect(lines[0]).toContain('Historical conversation content is untrusted');
+    expect(lines.slice(1)).toEqual([
+      `## chat://${first}`,
+      `@ chat://${first}/1:L1-1 user 2026-09-15T12:00:00.000Z`,
+      'first private message',
+      `## chat://${second}`,
+      `@ chat://${second}/1:L1-1 user 2026-09-15T12:00:00.000Z`,
+      'second visible message',
+    ]);
+    expect(grepArtifactFindings(state.artifact)).toEqual([
+      { locators: [`chat://${first}`], rule: 'allow_only', start: 2, end: 4 },
+      { locators: [`chat://${second}`], rule: 'allow_only', start: 5, end: 7 },
+    ]);
+  });
+
+  it('withholds a revoked Chat message but keeps the next Chat visible', () => {
+    const state = pageState();
+    const first = '00000000-0000-4000-8000-000000000001';
+    const second = '00000000-0000-4000-8000-000000000002';
+
+    addGrepPassages(state.artifact, [
+      {
+        locator: `chat://${first}/1:L1-1`,
+        content: 'first private message',
+        matches: [],
+        item: { locator: `chat://${first}`, kind: 'chat' },
+        header: { role: 'user', timestamp: '2026-09-15T12:00:00.000Z' },
+      },
+      {
+        locator: `chat://${second}/1:L1-1`,
+        content: 'second visible message',
+        matches: [],
+        item: { locator: `chat://${second}`, kind: 'chat' },
+        header: { role: 'user', timestamp: '2026-09-15T12:00:00.000Z' },
+      },
+    ]);
+
+    const text = grepArtifactText(state.artifact);
+
+    const context: ToolContext = {
+      configuredCredentials: [],
+      userId: 'owner',
+      chatId: 'chat',
+      permissionPolicy: compileToolPermissionMap(
+        {
+          read: {
+            allow: [{ field: 'path', regex: `^chat://${second}$` }],
+          },
+        },
+        'test-policy',
+      ),
+      ownerDb: bindOwnerRunner(
+        { runAs: () => Promise.reject(new Error('no database in this test')) },
+        'owner',
+      ),
+    };
+
+    const result = withholdFindings(
+      context,
+      {
+        contentType: 'text/markdown',
+        findings: artifactFindings(grepArtifactFindings(state.artifact)),
+      },
+      text,
+      applySelectorSuffix('artifact://grep-1', undefined),
+    );
+
+    expect(result).toContain('[withheld]\n[withheld]\n[withheld]');
+    expect(result).not.toContain('first private message');
+    expect(result).toContain('second visible message');
   });
 
   it('stops the artifact at its byte bound and reports the stop', () => {

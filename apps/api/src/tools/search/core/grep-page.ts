@@ -326,16 +326,15 @@ export function grepArtifactText(artifact: GrepArtifact): string {
   return chatArtifactText(artifact, notice);
 }
 
-function chatArtifactText(
-  artifact: GrepArtifact,
-  notice: string | undefined,
-): string {
-  const results: Array<{
-    locator: string;
-    kind: string;
-    title?: string;
-    passages: Array<GrepPassage>;
-  }> = [];
+type ChatArtifactItem = {
+  locator: string;
+  kind: string;
+  title?: string;
+  passages: Array<GrepPassage>;
+};
+
+function chatArtifactItems(artifact: GrepArtifact): Array<ChatArtifactItem> {
+  const results: Array<ChatArtifactItem> = [];
 
   for (const [index, passage] of artifact.results.entries()) {
     if (artifact.blocks[index]?.newRun === true) {
@@ -361,11 +360,43 @@ function chatArtifactText(
     results.at(-1)?.passages.push(passage);
   }
 
+  return results;
+}
+
+function chatArtifactText(
+  artifact: GrepArtifact,
+  notice: string | undefined,
+): string {
   return renderSearchText({
     ...(notice !== undefined && { notice }),
     untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
-    results,
+    results: chatArtifactItems(artifact),
   });
+}
+
+function chatArtifactFindings(artifact: GrepArtifact): Array<ArtifactFinding> {
+  const notice = noticeOfPassages(artifact.results);
+
+  let line = renderSearchText({
+    ...(notice !== undefined && { notice }),
+    untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+  }).split('\n').length;
+
+  const findings: Array<ArtifactFinding> = [];
+
+  for (const item of chatArtifactItems(artifact)) {
+    const count = renderSearchText({ results: [item] }).split('\n').length;
+
+    findings.push({
+      locators: [item.locator],
+      rule: 'allow_only',
+      start: line + 1,
+      end: line + count,
+    });
+    line += count;
+  }
+
+  return findings;
 }
 
 /**
@@ -376,6 +407,10 @@ function chatArtifactText(
 export function grepArtifactFindings(
   artifact: GrepArtifact,
 ): Array<ArtifactFinding> {
+  if (artifact.results.some((passage) => passage.item?.kind === 'chat')) {
+    return chatArtifactFindings(artifact);
+  }
+
   const findings: Array<ArtifactFinding> = [];
   let line = grepArtifactHasNotice(artifact) ? 1 : 0;
   let current: ArtifactFinding | undefined;

@@ -179,6 +179,41 @@ describe('chat search adapter producers', () => {
       ],
     });
   });
+  it('keeps whitespace-only patterns as candidates for canonical verification', async () => {
+    const queries: Array<SQL> = [];
+
+    await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call(
+        [
+          [],
+          [{ ...candidate, title: null, best_document_id: DOCUMENT_ID }],
+          [{ id: DOCUMENT_ID }],
+          [hydratedMessage],
+          [],
+          [],
+        ],
+        { patterns: ['\t'], queries },
+      ),
+    );
+
+    const statements = queries.map((query) =>
+      new PgDialect().sqlToQuery(query),
+    );
+
+    const candidateQuery = statements.find(({ sql }) =>
+      sql.includes('FROM chats AS c'),
+    );
+
+    expect(candidateQuery?.sql.replaceAll(/\s+/gu, ' ')).toContain(
+      'AND (true OR true)',
+    );
+    expect(
+      statements.some(({ sql }) =>
+        sql.includes('FROM search_chat_documents AS d'),
+      ),
+    ).toBe(true);
+  });
 
   it('returns literal content passages hydrated from canonical chat messages', async () => {
     const result = await literalChats(
@@ -494,7 +529,7 @@ describe('chat search adapter producers', () => {
     expect(query?.params).toContain('%second%');
   });
 
-  it('uses false SQL predicates when normalized literal patterns are empty', async () => {
+  it('uses broad SQL predicates when normalized literal patterns are empty', async () => {
     const queries: Array<SQL> = [];
 
     await literalChats(
@@ -506,10 +541,7 @@ describe('chat search adapter producers', () => {
       .map((statement) => new PgDialect().sqlToQuery(statement))
       .find(({ sql }) => sql.includes('FROM chats AS c'));
 
-    expect(query?.sql.match(/ILIKE/gu) ?? []).toEqual([]);
-    expect(query?.sql.replaceAll(/\s+/gu, ' ')).toContain(
-      'AND (false OR false)',
-    );
+    expect(query?.sql.replaceAll(/\s+/gu, ' ')).toContain('AND (true OR true)');
   });
 
   it('does not duplicate a stored snippet when canonical preview has no match', async () => {
