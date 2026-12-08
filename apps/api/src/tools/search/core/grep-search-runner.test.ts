@@ -336,6 +336,52 @@ describe('executeSearch producer dispatch', () => {
     }
   });
 
+  it('orders aggregated query relevance scores using one-based ranks', async () => {
+    const makePassage = (locator: string): GrepPassage => ({
+      locator: `chat://${locator}/L1`,
+      content: locator,
+      matches: [1],
+      item: { locator: `chat://${locator}`, kind: 'chat' },
+    });
+
+    const first = Array.from({ length: 14 }, () => makePassage('filler'));
+    const second = Array.from({ length: 14 }, () => makePassage('filler'));
+    first[0] = makePassage('alpha');
+    first[3] = makePassage('beta');
+    second[9] = makePassage('beta');
+    second[13] = makePassage('alpha');
+
+    const produce = vi.fn(
+      (_mode: 'query', call: Parameters<SearchProducerAdapter['produce']>[1]) =>
+        Promise.resolve<SearchProducerResult>({
+          outcome: 'complete',
+          passages: call.scope.endsWith('first') ? first : second,
+        }),
+    );
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([producer(produce)]);
+
+    try {
+      const result = successful(
+        await executeSearch(context, {
+          patterns: [],
+          query: 'shared fact',
+          scopes: ['chat://first', 'chat://second'],
+        }),
+      );
+
+      const serialized = JSON.stringify(result.results);
+
+      expect(serialized.indexOf('chat://beta')).toBeLessThan(
+        serialized.indexOf('chat://alpha'),
+      );
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('settles a producer before its future deadline', async () => {
     vi.useFakeTimers();
 

@@ -1,4 +1,4 @@
-import type { SQL } from 'drizzle-orm';
+import { is, SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { describe, expect, it, vi } from 'vitest';
@@ -26,8 +26,8 @@ function call(
   } = {},
 ): SearchAdapterCall {
   const tx: Db = drizzle.mock();
-  vi.spyOn(tx, 'execute').mockImplementation((query: SQL) => {
-    options.queries?.push(query);
+  vi.spyOn(tx, 'execute').mockImplementation((query) => {
+    if (is(query, SQL)) options.queries?.push(query);
     const rows = responses.shift() ?? [];
 
     return Promise.resolve(rows);
@@ -384,6 +384,62 @@ describe('chat search adapter producers', () => {
     expect(searchQuery?.params).toContain(CHAT_ID);
     expect(searchQuery?.params).toContain(after.toISOString());
     expect(searchQuery?.params).toContain(before.toISOString());
+  });
+  it('builds scoped literal queries with eligibility and escaped-pattern clauses', async () => {
+    const queries: Array<SQL> = [];
+    const after = new Date('2026-09-01T00:00:00Z');
+    const before = new Date('2026-10-01T00:00:00Z');
+
+    await literalChats(
+      {
+        chatId: CHAT_ID,
+        timeRange: { after, before, constraint: 'required' },
+      },
+      call([[], []], { patterns: ['first', 'second'], queries }),
+    );
+
+    const statements = queries.map((query) =>
+      new PgDialect().sqlToQuery(query),
+    );
+
+    expect(statements[0]?.sql).toBe('SET LOCAL statement_timeout = 3000');
+
+    const query = statements.find(({ sql }) => sql.includes('FROM chats AS c'));
+    expect(query?.sql).toContain('"m".role');
+    expect(query?.sql.replaceAll(/\s+/gu, ' ')).toContain(
+      'WHERE m.chat_id = c.id AND (',
+    );
+    expect(query?.sql).toContain('m.created_at >=');
+    expect(query?.sql).toContain('m.created_at <');
+    expect(query?.sql).toContain('c.id =');
+    expect(query?.params).toContain(CHAT_ID);
+    expect(query?.sql.match(/ILIKE/gu)).toHaveLength(4);
+    expect(query?.sql.match(/ESCAPE E/gu)).toHaveLength(4);
+    expect(query?.sql.match(/ OR d\.normalized_content ILIKE/gu)).toHaveLength(
+      1,
+    );
+    expect(query?.sql.match(/ OR c\.title ILIKE/gu)).toHaveLength(1);
+    expect(query?.params).toContain(after.toISOString());
+    expect(query?.params).toContain(before.toISOString());
+    expect(query?.params).toContain('%first%');
+    expect(query?.params).toContain('%second%');
+  });
+  it('uses false SQL predicates when normalized literal patterns are empty', async () => {
+    const queries: Array<SQL> = [];
+
+    await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], []], { patterns: ['   '], queries }),
+    );
+
+    const query = queries
+      .map((statement) => new PgDialect().sqlToQuery(statement))
+      .find(({ sql }) => sql.includes('FROM chats AS c'));
+
+    expect(query?.sql.match(/ILIKE/gu) ?? []).toEqual([]);
+    expect(query?.sql.replaceAll(/\s+/gu, ' ')).toContain(
+      'AND (false OR false)',
+    );
   });
 
   it('does not duplicate a stored snippet when canonical preview has no match', async () => {
