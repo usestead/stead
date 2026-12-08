@@ -383,6 +383,28 @@ describe('grep page assembly', () => {
     ]);
   });
 
+  it('renders chat artifact items with corpus metadata fallbacks', () => {
+    const state = pageState();
+
+    addGrepPassages(state.artifact, [
+      {
+        ...passage('chat://chat-a/1:L1-1', 'chat passage', []),
+        item: { locator: 'chat://chat-a', kind: 'chat', title: 'Chat title' },
+      },
+      passage('kb://notes/topic', 'knowledge passage', []),
+      passage('skill://review/SKILL.md', 'skill passage', []),
+      passage('src/file.ts:1-1', 'file passage', []),
+    ]);
+
+    const text = grepArtifactText(state.artifact);
+
+    expect(text).toContain('## chat://chat-a');
+    expect(text).toContain('## kb://notes/topic');
+    expect(text).toContain('## skill://review/SKILL.md');
+    expect(text).toContain('## src/file.ts');
+    expect(text).toContain('Chat title');
+  });
+
   it('withholds a revoked Chat message but keeps the next Chat visible', () => {
     const state = pageState();
     const first = '00000000-0000-4000-8000-000000000001';
