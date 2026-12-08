@@ -181,7 +181,7 @@ continues.
 
 #### Scenario: A steer during a tool call waits for the result
 
-- **WHEN** the owner sends a steer while a `grep` call of the Run runs
+- **WHEN** the owner sends a steer while a `search` call of the Run runs
 - **THEN** the call finishes and its result is stored
 - **AND** the next model request of the same Run carries the steer after that result
 

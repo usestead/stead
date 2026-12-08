@@ -25,7 +25,7 @@ NOT store the content after the inline part.
 
 #### Scenario: A small result creates no artifact
 
-- **WHEN** a `grep` call finds 4 passages that fit inline
+- **WHEN** a `search` call finds 4 passages that fit inline
 - **THEN** the system creates no artifact
 - **AND** the result names no artifact locator
 
@@ -42,7 +42,7 @@ The existing authorized host-file materialization and notice rules still apply.
 
 #### Scenario: A grep-only Run gets no artifact
 
-- **WHEN** `grep` is offered, `read` and `bash` are not, and a `grep` result does not fit inline
+- **WHEN** `search` is offered, `read` and `bash` are not, and a `search` result does not fit inline
 - **THEN** the system stores no artifact
 - **AND** the result states how many files it left out
 
@@ -57,8 +57,8 @@ one part MUST have no part segment. A durable settled daemon-job copy MUST retai
 
 #### Scenario: Numbers increase across tools
 
-- **WHEN** the first artifact of a Chat comes from `grep` and the second comes from `bash`
-- **THEN** their locators are `artifact://grep-1` and `artifact://bash-2`
+- **WHEN** the first artifact of a Chat comes from `search` and the second comes from `bash`
+- **THEN** their locators are `artifact://search-1` and `artifact://bash-2`
 
 #### Scenario: Concurrent calls get different numbers
 
@@ -77,7 +77,7 @@ one part MUST have no part segment. A durable settled daemon-job copy MUST retai
 
 ### Requirement: An artifact part holds the full text of its source
 
-A `grep` or `web_search` artifact MUST begin with the lines that start its
+A `search` or `web_search` artifact MUST begin with the lines that start its
 inline text, such as a notice or the `[engine: …]` line. Each passage or
 result MUST follow in the text shape of the model, inline ones included. Each
 inline passage or result line has the same number in the artifact. A `bash`
@@ -86,12 +86,12 @@ JSON result with one member or item on each line.
 
 #### Scenario: Inline lines keep their numbers in the artifact
 
-- **WHEN** a `grep` result shows lines 1 to 200 of its text inline
-- **THEN** `read("artifact://grep-<n>:1-200")` returns the same 200 lines
+- **WHEN** a `search` result shows lines 1 to 200 of its text inline
+- **THEN** `read("artifact://search-<n>:1-200")` returns the same 200 lines
 
 #### Scenario: A grep artifact is Markdown
 
-- **WHEN** the model reads `artifact://grep-<n>:outline`
+- **WHEN** the model reads `artifact://search-<n>:outline`
 - **THEN** the result lists one `## <locator>` heading for each file of the artifact
 
 #### Scenario: A long JSON result is read by lines
@@ -123,7 +123,7 @@ MUST NOT store it. The tool MUST then return its bounded inline result with
 
 #### Scenario: A broad search stops at the bound
 
-- **WHEN** a `grep` walk gives more than 8 MiB of passages under the default bound
+- **WHEN** a pattern search walk gives more than 8 MiB of passages under the default bound
 - **THEN** the walk stops when the artifact reaches 8 MiB
 - **AND** the result carries `complete: false` and an `artifact_bound` warning
 
@@ -149,7 +149,7 @@ locator as `invalid_path`.
 #### Scenario: An artifact is read without a native executor
 
 - **WHEN** `read` is offered, the current Machine is unreachable, and the
-  model reads `artifact://grep-3`
+  model reads `artifact://search-3`
 - **THEN** the read returns the artifact and no `machine_unavailable`
 
 #### Scenario: An unknown part is not found
@@ -159,7 +159,7 @@ locator as `invalid_path`.
 
 #### Scenario: An artifact cannot be edited
 
-- **WHEN** the model calls `edit` with the path `artifact://grep-3`
+- **WHEN** the model calls `edit` with the path `artifact://search-3`
 - **THEN** the tool returns `invalid_path`
 
 ### Requirement: A bare artifact locator lists artifacts
@@ -172,13 +172,13 @@ made.
 
 #### Scenario: The Chat list names each artifact
 
-- **WHEN** a Chat has the artifacts `grep-1` and `bash-2` and the model reads `artifact://`
-- **THEN** the result has one line for `artifact://grep-1` and one line for `artifact://bash-2`
+- **WHEN** a Chat has the artifacts `search-1` and `bash-2` and the model reads `artifact://`
+- **THEN** the result has one line for `artifact://search-1` and one line for `artifact://bash-2`
 
 #### Scenario: An artifact of a replaced reply stays listed
 
-- **WHEN** a Regenerate replaces a reply whose `grep` call made `artifact://grep-4`
-- **THEN** `read("artifact://")` still lists `artifact://grep-4`
+- **WHEN** a Regenerate replaces a reply whose `search` call made `artifact://search-4`
+- **THEN** `read("artifact://")` still lists `artifact://search-4`
 
 #### Scenario: A bash artifact lists its streams
 
@@ -187,7 +187,7 @@ made.
 
 ### Requirement: An artifact read checks each finding again
 
-A `grep` or `web_search` part MUST record the source locators and the line
+A `search`, `web_search`, or stored `grep` part MUST record the source locators and the line
 range of each file, result, or answer that it holds. The range MUST include
 its heading line. An answer records each of its citation URLs. Each read MUST evaluate the current `read` group on each finding that
 the read serves. A refused finding MUST render each of its lines as
@@ -195,13 +195,13 @@ the read serves. A refused finding MUST render each of its lines as
 
 #### Scenario: A new reject withholds a grep finding
 
-- **WHEN** an operator adds a `read` reject for `/home/u/secrets/` after a `grep` artifact stored passages from that directory
+- **WHEN** an operator adds a `read` reject for `/home/u/secrets/` after a `search` artifact stored passages from that directory
 - **THEN** the heading and each line of those passages read as `[withheld]`
 - **AND** every other line keeps its number
 
 #### Scenario: A withheld file leaves the outline
 
-- **WHEN** a finding of a `grep` artifact is withheld and the model reads `artifact://grep-<n>:outline`
+- **WHEN** a finding of a `search` artifact is withheld and the model reads `artifact://search-<n>:outline`
 - **THEN** the outline does not name the withheld file
 
 #### Scenario: A bash part has no finding to check
@@ -211,7 +211,7 @@ the read serves. A refused finding MUST render each of its lines as
 
 ### Requirement: Each producer keeps its own admission rule
 
-A re-check MUST use the rule that admitted the finding. A `grep` finding is
+A re-check MUST use the rule that admitted the finding. A `search` or stored `grep` finding is
 refused unless the decision is an allow. A `web_search` finding is refused
 only when a reject clause matches its URL. A `bypass` attempt MUST evaluate no
 finding.
@@ -228,7 +228,7 @@ finding.
 
 #### Scenario: A bypassed Run sees every finding
 
-- **WHEN** a `bypass` attempt reads a `grep` artifact after a new `read` reject
+- **WHEN** a `bypass` attempt reads a `search` artifact after a new `read` reject
 - **THEN** no finding reads as `[withheld]`
 
 ### Requirement: Artifacts belong to their Chat and its owner
@@ -240,8 +240,8 @@ the owner is deleted, the system MUST delete its artifact rows.
 
 #### Scenario: Another Chat of the same owner cannot read it
 
-- **WHEN** Chat A made `artifact://grep-1` and Chat B of the same owner has no artifact
-- **THEN** a read of `artifact://grep-1` in Chat B returns `not_found`
+- **WHEN** Chat A made `artifact://search-1` and Chat B of the same owner has no artifact
+- **THEN** a read of `artifact://search-1` in Chat B returns `not_found`
 
 #### Scenario: Another owner cannot read it
 
@@ -281,12 +281,12 @@ content. The model MUST reach that content only through `read` or a host file.
 
 #### Scenario: An old artifact still reads
 
-- **WHEN** a checkpoint absorbed the turn that made `artifact://grep-1`
-- **THEN** `read("artifact://grep-1")` still returns the artifact
+- **WHEN** a checkpoint absorbed the turn that made `artifact://search-1`
+- **THEN** `read("artifact://search-1")` still returns the artifact
 
 #### Scenario: A checkpoint does not carry the artifact
 
-- **WHEN** compaction absorbs a turn with `artifact://grep-1`
+- **WHEN** compaction absorbs a turn with `artifact://search-1`
 - **THEN** the checkpoint request holds no line of that artifact
 
 ### Requirement: Each tool declares how its result spills
@@ -294,7 +294,7 @@ content. The model MUST reach that content only through `read` or a host file.
 Each tool MUST declare one spill shape, `head` or `tool`. A tool without a
 declaration MUST use `head`. A `head` result keeps the head of its rendering
 inline. A `tool` result builds its inline part and its artifact itself.
-`bash`, `grep`, and `web_search` MUST declare `tool`. The result cap MUST NOT
+`bash`, `search`, and `web_search` MUST declare `tool`. The result cap MUST NOT
 shorten a `tool` result. The system MUST NOT choose a shape by tool name.
 
 #### Scenario: An MCP result keeps its head
@@ -434,7 +434,7 @@ reads the file with its host authority.
 
 #### Scenario: A file keeps a later withheld finding
 
-- **WHEN** a new `read` reject makes a `grep` finding read as `[withheld]` through `artifact://`
+- **WHEN** a new `read` reject makes a `search` finding read as `[withheld]` through `artifact://`
 - **THEN** the host file of that artifact still holds the finding
 
 ### Requirement: Settled jobs preserve available output

@@ -235,13 +235,13 @@ The per-item evaluation of a `search` call is a sixth named exception. The `read
 - **THEN** exactly one decision is recorded, the decision of the audited `read`
 - **AND** the silent pre-evaluation records no decision of its own
 
-#### Scenario: A grep scope is evaluated as its projected prefix
+#### Scenario: A search scope is evaluated as its projected prefix
 
 - **WHEN** the `search` group allows `field: "scopes"` with `literal: "machine://devl/work/project/src/"`, the current Machine is `devl`, and a call submits the scope `/work/project/src/**/*.ts`
 - **THEN** the `search` group is evaluated with `scopes` set to `machine://devl/work/project/src/`
 - **AND** the call is allowed
 
-#### Scenario: Each grep candidate file is evaluated as a read locator
+#### Scenario: Each search candidate item is evaluated as a read locator
 
 - **WHEN** the `search` group allows the call and the `read` group rejects `path` with regex `(^|/)\.env$`
 - **AND** the walk meets the file `machine://devl/work/project/.env`
@@ -279,7 +279,7 @@ A regex clause on a path parameter MUST NOT start with `^/`. The path parameters
 - **WHEN** the `read` group rejects `path` with regex `^\/etc\/` and the model reads `file:///etc/passwd` or `machine://devl/etc/passwd`
 - **THEN** the reject matches the projected path `/etc/passwd` and each call is refused
 
-#### Scenario: A grep scope does not miss a bare reject
+#### Scenario: A search scope does not miss a bare reject
 
 - **WHEN** the `search` group rejects `scopes` with regex `^\/etc\/` and a scope is `machine://devl/etc/**`
 - **THEN** the reject matches the projected prefix `/etc/` and the call is refused

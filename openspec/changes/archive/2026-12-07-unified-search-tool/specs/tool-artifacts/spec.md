@@ -151,7 +151,7 @@ made.
 
 #### Scenario: The Chat list names each artifact
 
-- **WHEN** a Chat has the artifacts `grep-1` and `bash-2` and the model reads `artifact://`
+- **WHEN** a Chat has the artifacts `search-1` and `bash-2` and the model reads `artifact://`
 - **THEN** the result has one line for `artifact://search-1` and one line for `artifact://bash-2`
 
 #### Scenario: An artifact of a replaced reply stays listed

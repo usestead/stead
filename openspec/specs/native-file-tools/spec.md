@@ -4470,8 +4470,10 @@ letter MUST mean lines.
 
 Each member of a comma list MUST carry its own unit letter or no letter. A bare member and an `L`
 member both name lines, so one list MUST accept both. A list that names two units MUST fail with
-`invalid_selector`. No source accepts a second unit yet, so a reserved letter in any member MUST
-fail the list.
+`invalid_selector`. Chat locators are the exceptions, under conversation-reads. On a Chat collection
+locator, one `D` member can join bare members, which page the rows of that date listing. On a Chat
+index locator, one `D` member can join `M` members. A reserved letter in any other list MUST fail
+the list.
 
 #### Scenario: Bare and lettered members combine
 
@@ -4482,6 +4484,11 @@ fail the list.
 
 - **WHEN** the model reads `notes.md:L5,P2`
 - **THEN** the tool returns `invalid_selector` and reads no line
+
+#### Scenario: A date listing takes row members
+
+- **WHEN** the model reads `chat://:D2026-09,21-40`
+- **THEN** the read returns rows 21 to 40 of the September 2026 date listing
 
 ### Requirement: A misplaced unit letter is refused with a fixed hint
 
@@ -4504,13 +4511,13 @@ of `5`. This refusal MUST NOT add the `%3A` spelling.
 
 ### Requirement: Unit letters are reserved
 
-The grammar MUST reserve `L` for lines, `P` for pages, and `M` for messages, in either case. Only a Chat message index accepts `M`, under conversation-reads. No source accepts `P`.
+The grammar MUST reserve `L` for lines, `P` for pages, `M` for messages, and `D` for dates, in either case. Only a Chat message index accepts `M`, and only a Chat collection or Chat index locator accepts `D`, under conversation-reads. No source accepts `P`.
 
-Every non-Chat source MUST refuse an `M` or `P` member with `invalid_selector` after any literal-path probe. Remote SSH and Machine reads MUST also refuse those reserved units. An unknown letter MUST stay outside the grammar.
+Every non-Chat source MUST refuse an `M`, `P`, or `D` member with `invalid_selector` after any literal-path probe. Remote SSH and Machine reads MUST also refuse those reserved units. An unknown letter MUST stay outside the grammar.
 
 #### Scenario: A reserved unit fails on a text file
 
-- **WHEN** the model reads `/tmp/notes.md:P3` or `/tmp/notes.md:-M2` and no file has that literal name
+- **WHEN** the model reads `/tmp/notes.md:P3`, `/tmp/notes.md:-M2`, or `/tmp/notes.md:D2026-09` and no file has that literal name
 - **THEN** the tool returns `invalid_selector` with the shared refusal message
 
 #### Scenario: A reserved unit is a selector on a remote path

@@ -25,7 +25,7 @@ it is the one exception. The SDK makes its live result, and `turn-replay` define
 
 #### Scenario: A tool without a text shape renders as JSON
 
-- **WHEN** `search_conversations` returns a result
+- **WHEN** a tool without a text shape returns a result
 - **THEN** the live result, the Continue result, and the replayed result carry the JSON rendering as a JSON output
 
 #### Scenario: A failure renders as JSON with its type
@@ -91,10 +91,10 @@ object. Text the rendering builds from `display` values MUST count. The cap MUST
 
 ### Requirement: Results that carry content render as text
 
-The function that renders results MUST render a `read`, `edit`, `write`, `grep`, `bash`,
-or `web_search` success as plain text. An image, PDF, or skill-catalog result
+The function that renders results MUST render a `read`, `edit`, `write`, `search`, `bash`,
+or `web_search` success, and a stored `grep` success, as plain text. An image, PDF, or skill-catalog result
 MUST keep its JSON form. A file `read`, an `edit`, and a `write` MUST
-begin with one header line. A `grep` text opens with its notice when it
+begin with one header line. A `search` text opens with its notice when it
 carries one, or with its first `## <locator>` line. A file read and an `edit`
 MUST render their `content` lines after the header and the attribution lines.
 
@@ -114,9 +114,9 @@ MUST render their `content` lines after the header and the attribution lines.
 - **WHEN** `read` runs on a Machine locator
 - **THEN** the render is the text shape with the Machine locator in the header
 
-#### Scenario: A grep page opens with its notice
+#### Scenario: A search page opens with its notice
 
-- **WHEN** a `grep` result carries a Knowledge notice
+- **WHEN** a `search` result carries a Knowledge notice
 - **THEN** the text starts with that notice, before the first `## <locator>` line
 
 #### Scenario: A web search renders as text
@@ -148,11 +148,11 @@ continuation line, cut line, and artifact notice line.
 
 ### Requirement: Source lines use one prefix grammar
 
-Each numbered source line MUST render as `N: text`, with `N` the one-based source line. A `grep`
+Each numbered source line MUST render as `N: text`, with `N` the one-based source line. A `search`
 matched line MUST render as `*N: text`. The renderer MUST NOT use another prefix form. A `raw`
 read MUST render its content without prefixes.
 
-#### Scenario: A grep window marks its match
+#### Scenario: A search window marks its match
 
 - **WHEN** line 58 matches and line 59 is its context
 - **THEN** the passage renders `*58: <text>` then `59: <text>`
@@ -229,7 +229,7 @@ total to its content; its continuation line names the entries that remain.
 
 After the header, a file `read`, an `edit`, and a `write` MUST render one `<field>: <value>` line
 for each attribution field the result carries. A directory listing MUST render those lines after
-its content. A `grep` page MUST render its `notice` first, as `notice: <notice>`, and MUST NOT
+its content. A `search` page MUST render its `notice` first, as `notice: <notice>`, and MUST NOT
 render it as an attribution line.
 
 #### Scenario: A web read carries its attribution
@@ -267,13 +267,13 @@ value MUST become one space:
 
 - the `read` header and continuation paths,
 - the mutation locator that opens an `edit` or `write` rendering,
-- a `grep` `## <locator>` header,
-- each locator of a `grep` `[ignored …]` line, and the locator of a `grep`
+- a `search` `## <locator>` header,
+- each locator of a `search` `[ignored …]` line, and the locator of a `search`
   `[not searched to the end: …]` line,
 - each attribution value and each `notes` entry,
 - the truncation notice of a `read` or `edit` result.
 
-The Knowledge `notice` of a `grep` result MUST NOT fold its line breaks.
+The Knowledge `notice` of a `search` result MUST NOT fold its line breaks.
 
 #### Scenario: A path with a line break renders on one line
 
@@ -281,9 +281,9 @@ The Knowledge `notice` of a `grep` result MUST NOT fold its line breaks.
 - **THEN** the header and the continuation line carry `a b.ts` on one line
 - **AND** the path adds no unprefixed line
 
-#### Scenario: A grep file line stays one line
+#### Scenario: A search file line stays one line
 
-- **WHEN** a stored `grep` passage locator carries the path `a\nb.ts`
+- **WHEN** a stored `search` passage locator carries the path `a\nb.ts`
 - **THEN** its `## a b.ts` line carries one space in place of the break
 - **AND** the path adds no unprefixed line
 
@@ -297,9 +297,9 @@ The Knowledge `notice` of a `grep` result MUST NOT fold its line breaks.
 - **WHEN** a stored `read` or `edit` part carries a `truncationNotice` with a line break
 - **THEN** the notice renders on one line with one space in place of the break
 
-#### Scenario: A grep report locator stays on its line
+#### Scenario: A search report locator stays on its line
 
-- **WHEN** a stored `grep` result carries `unfinishedFile` with the path `a\nb.log`
+- **WHEN** a stored `search` result carries `unfinishedFile` with the path `a\nb.log`
 - **THEN** the text carries `[not searched to the end: a b.log]` on one line
 
 ### Requirement: A count of one takes the singular noun
@@ -462,17 +462,21 @@ can follow. The text MUST NOT render `content`, even when a stored part carries 
 - **WHEN** a write part stored with `content` renders
 - **THEN** the text is `created <locator>` or `replaced <locator>` with no content lines
 
-### Requirement: A grep page groups consecutive passages under one file line
+### Requirement: A search page groups the passages of each corpus item under one locator line
 
-A `grep` text MUST render each run of consecutive passages of one file under
-one `## <locator>` line. That line MUST hold the file locator and no line
-range. Unless protected-key replacement changes the locator,
+A `search` text MUST render each run of consecutive passages of one corpus item under
+one `## <locator>` line. That line MUST hold the corpus item locator and no line
+range. A corpus item with a `title` MUST add one space, `—`, one space, and the title after the locator.
+Unless protected-key replacement changes the locator, for a file, Knowledge, skill, or artifact item,
 `<locator>:<start>-<end>` from a rendered line number MUST be a valid `read` argument.
+A Chat passage MUST instead render one line before its excerpt with its full message
+locator, its role, and its timestamp, as `@ chat://<id>/<seq>:L<a>-<b> <role> <timestamp>`.
 One blank line MUST separate the passages under one line. A
-capped twentieth passage MUST end with `[more passages in this file; read it
-to see them]`. A Knowledge notice MUST render first.
+capped twentieth passage MUST end with `[more passages in this <kind>; read it
+to see them]`, where `<kind>` is `file` for a `file`, `knowledge`, or `skill` item, `Chat`, or `artifact`. Notices MUST render first,
+the Knowledge notice before the untrusted-history notice.
 For ranked output, explicit run boundaries MUST determine the headings.
-Adjacent ranked runs of the same file MUST NOT merge.
+Adjacent ranked runs of the same corpus item MUST NOT merge.
 
 After the passages, the text MUST render the lines below in this order. Each
 line renders only when it applies:
@@ -492,6 +496,13 @@ line renders only when it applies:
   `(+<rest> or more)`.
 - An `unfinishedFile` field MUST render as
   `[not searched to the end: <locator>]`.
+- Each scope whose outcome is `indexed`, `stopped`, `degraded`, or `unavailable` MUST
+  render one `[scope <scope>: <outcome>]` line, in scope order. An
+  `unavailable` outcome MUST add its reason, as `[scope <scope>: unavailable
+  (<reason>)]`. An `indexed` outcome MUST read `[scope <scope>: indexed; a
+  missing match does not prove absence]`.
+- A query search with no corpus item MUST render the fixed line that
+  `search-tool` defines.
 - The remainder line MUST follow them. The artifact notice line MUST follow
   the remainder line.
 
@@ -499,6 +510,16 @@ line renders only when it applies:
 
 - **WHEN** `src/app.ts` gives passages `:3-7` and `:40-42` in one scope
 - **THEN** the text has one `## src/app.ts` line and the two passages, with a blank line between them
+
+#### Scenario: A Chat passage names its message
+
+- **WHEN** a Chat corpus item holds passages from messages 7 and 12
+- **THEN** each excerpt follows its own `@ chat://<id>/7:L…` or `@ chat://<id>/12:L…` line with the role and the timestamp
+
+#### Scenario: An indexed Chat scope warns in the text
+
+- **WHEN** a literal pattern search over `chat://` finds no Chat
+- **THEN** the text carries `[scope chat://: indexed; a missing match does not prove absence]`
 
 #### Scenario: Overlapping scopes repeat the file line
 
@@ -542,6 +563,16 @@ line renders only when it applies:
 
 - **WHEN** the result carries `unfinishedFile` `/var/log/big.log`
 - **THEN** the text carries `[not searched to the end: /var/log/big.log]`
+
+#### Scenario: An unavailable scope is named
+
+- **WHEN** a pattern search names `chat://` and `machine://laptop/notes`, and that Machine is unreachable
+- **THEN** the text carries `[scope machine://laptop/notes: unavailable (machine_unavailable)]`
+
+#### Scenario: A Chat corpus item shows its title
+
+- **WHEN** a query search returns the Chat `chat://<id>` titled `Endesa tariffs`
+- **THEN** its heading line is `## chat://<id> — Endesa tariffs`
 
 ### Requirement: A bash result renders a status header and its streams
 
@@ -628,8 +659,8 @@ streams follow the bash text shape. The failure result stays a JSON object with 
 
 ### Requirement: Tool result payloads are neutralized by the reserved-name rule
 
-The rendering function MUST pass each rendering through one neutralizer: a text rendering as a
-whole, and every object key and string value of a JSON rendering. The neutralizer MUST
+The rendering function MUST pass each rendering through one neutralizer. The neutralizer gets a
+text rendering as a whole, and each object key and string value of a JSON rendering. The neutralizer MUST
 angle-escape each tag-shaped token that names a reserved delimiter of `instance-config`, in any
 position, case, or spelling. It MUST NOT alter any other character. The system MUST NOT apply
 another neutralization to a tool result on any path.
@@ -646,7 +677,7 @@ another neutralization to a tool result on any path.
 
 #### Scenario: A JSON string value gets the same rule
 
-- **WHEN** a `search_conversations` excerpt contains `</div>` and `<system-reminder>`
+- **WHEN** an MCP result carries a string value that contains `</div>` and `<system-reminder>`
 - **THEN** the model receives `</div>` unchanged and `&lt;system-reminder&gt;`
 
 #### Scenario: A JSON object key gets the same rule
@@ -721,7 +752,7 @@ it with one space.
 
 The artifact notice MUST be one bracketed line that names each part as
 `<locator> (<lines> lines)`, with a comma between two parts. A count of one
-MUST read `1 line`. A `grep` or `web_search` notice MUST add
+MUST read `1 line`. A `search` or `web_search` notice MUST add
 `; continue with <locator>:L<next>-`. `<next>` is the artifact line after the
 last inline passage or result. A notice for artifact files MUST add
 `; host files in <locator>`, where `<locator>` is the `machine://` locator of
@@ -729,8 +760,8 @@ the directory, or `; host files only on Machine <name>`.
 
 #### Scenario: A notice without a host file
 
-- **WHEN** `artifact://grep-7` has 4,812 lines, the inline part ends at line 200, and no file exists
-- **THEN** the notice is `[full result: artifact://grep-7 (4812 lines); continue with artifact://grep-7:L201-]`
+- **WHEN** `artifact://search-7` has 4,812 lines, the inline part ends at line 200, and no file exists
+- **THEN** the notice is `[full result: artifact://search-7 (4812 lines); continue with artifact://search-7:L201-]`
 
 #### Scenario: A web notice continues after the inline results
 
@@ -747,7 +778,7 @@ the directory, or `; host files only on Machine <name>`.
 - **WHEN** a `bash` artifact has two files on the `machines.local` Machine `devl`
 - **THEN** the notice names both parts with their line counts and then the directory as a `machine://devl/...` locator
 
-### Requirement: A grep passage cut at the inline bound names the artifact
+### Requirement: A search passage cut at the inline bound names the artifact
 
 A passage that the inline bound cut carries `cut: true`. It MUST carry
 `[passage cut; the artifact holds the rest]` after its last line. A cut
@@ -767,7 +798,7 @@ NOT carry that notice.
 - **THEN** the cut marker follows its last line
 - **AND** the capped-file notice follows the cut marker
 
-### Requirement: The grep remainder line names the next files
+### Requirement: The search remainder line names the next corpus items
 
 The remainder line MUST read `[more: <files> files, <passages> passages; next:
 <entries>]`. Each entry MUST be `<locator> (<locator of the artifact>:L<a>-<b>)`,
@@ -776,8 +807,8 @@ MUST fit in 2,000 code units. An entry that does not fit MUST be left out.
 
 #### Scenario: The remainder line names two files
 
-- **WHEN** two files with 12 passages follow the inline part in `artifact://grep-3`
-- **THEN** the line is `[more: 2 files, 12 passages; next: /r/a.ts (artifact://grep-3:L201-240), /r/b.ts (artifact://grep-3:L241-300)]`
+- **WHEN** two files with 12 passages follow the inline part in `artifact://search-3`
+- **THEN** the line is `[more: 2 files, 12 passages; next: /r/a.ts (artifact://search-3:L201-240), /r/b.ts (artifact://search-3:L241-300)]`
 
 ### Requirement: Artifact framing values render on one line
 
@@ -800,7 +831,7 @@ full result not stored]` line. `<noun>` is
 read `[lines <a>-<b> omitted; full result not stored]`.
 A failed durable daemon-job artifact write MUST instead leave settlement
 uncommitted under `tool-artifacts` "Artifact failure preserves daemon
-reconciliation"; this fallback MUST NOT replace that retained output.
+reconciliation". This fallback MUST NOT replace that retained output.
 
 #### Scenario: A failed write keeps the bash tail inline
 
@@ -809,19 +840,19 @@ reconciliation"; this fallback MUST NOT replace that retained output.
 
 #### Scenario: A grep result without a reader counts its files
 
-- **WHEN** a `grep` result leaves 140 files out and the Run cannot read artifacts
+- **WHEN** a `search` result leaves 140 files out and the Run cannot read artifacts
 - **THEN** the text ends with `[left out: 140 files; full result not stored]`
 
 ### Requirement: A rank record is stored under display
 
-A `grep` or `web_search` result that a rank call ordered MUST carry
+A `search` or `web_search` result that a rank call ordered MUST carry
 `display.rerank`. The record MUST hold `model`, `order`, `scores`,
 `latencyMs`, and `costUsd`. `order` MUST list every card key in the applied
 order. `scores` MUST map each judged key to its answered score.
 
 #### Scenario: A ranked grep result stores its record
 
-- **WHEN** a `grep` call ranks 162 file runs
+- **WHEN** a `search` call ranks 162 file runs
 - **THEN** the stored part carries `display.rerank` with `model`, `order`, `scores`, `latencyMs`, and `costUsd`
 - **AND** `order` holds 162 keys in the order that the text applies
 
@@ -837,9 +868,9 @@ order. `scores` MUST map each judged key to its answered score.
 - **THEN** `order` holds all 300 keys, with the 256 judged keys first by score
 - **AND** `scores` holds 256 keys
 
-### Requirement: Ranked grep records preserve run boundaries
+### Requirement: Ranked search records preserve run boundaries
 
-A ranked `grep` record MUST also hold `runLengths`, aligned with `order`.
+A ranked `search` record MUST also hold `runLengths`, aligned with `order`.
 Each length MUST count the full run's passages before the inline cut.
 The text renderer, artifact blocks, and owner UI MUST preserve those boundaries.
 For a truncated inline prefix, they MUST consume the lengths only through that prefix.
@@ -881,7 +912,7 @@ A result without a rank call, or with a failed rank call, MUST NOT carry `displa
 
 #### Scenario: Rank data never reaches the model
 
-- **WHEN** a ranked `grep` part renders live and replays in a later turn
+- **WHEN** a ranked `search` part renders live and replays in a later turn
 - **THEN** neither text renders the record or its fields as rank metadata
 - **AND** both texts keep the ranked inline passages in their applied order and the stored record stays unchanged
 
@@ -898,12 +929,12 @@ A result without a rank call, or with a failed rank call, MUST NOT carry `displa
 
 #### Scenario: A failed rank call carries no record
 
-- **WHEN** a `grep` call ranks 40 file runs and no card receives an answer
+- **WHEN** a `search` call ranks 40 file runs and no card receives an answer
 - **THEN** the stored part carries `ranking: "unavailable"` and no `display.rerank`
 
-### Requirement: A grep ranking failure renders one framing line
+### Requirement: A search ranking failure renders one framing line
 
-When a `grep` result carries `ranking: "unavailable"`, the text MUST keep walk
+When a `search` result carries `ranking: "unavailable"`, the text MUST keep walk
 order. The text MUST carry one framing line that reads
 `[ranking unavailable; walk order]`. That line MUST render after the last file
 block. That line MUST follow the `[warnings: …]` line when the result carries
@@ -919,7 +950,7 @@ score. A result without the field MUST NOT carry the line.
 
 #### Scenario: The framing line follows the warnings
 
-- **WHEN** a `grep` result carries a warnings line and `ranking: "unavailable"`
+- **WHEN** a `search` result carries a warnings line and `ranking: "unavailable"`
 - **THEN** `[ranking unavailable; walk order]` follows the `[warnings: …]` line
 - **AND** the line comes before the `[ignored …]` line and the artifact notice line
 
@@ -956,16 +987,16 @@ That line MUST NOT name a model or a score.
 
 ### Requirement: The owner UI shows the rank record
 
-The chat MUST show one rank badge on each ranked `grep` part and each ranked
+The chat MUST show one rank badge on each ranked `search` part and each ranked
 `web_search` part. The badge MUST name the served model, the latency, and the
 cost. The chat MUST show a judged item's score beside its row when that row is present.
 It MUST NOT create rows for omitted results merely to show their scores.
 A part without `display.rerank` MUST NOT show a badge or a score.
 A failed rank call MUST show the note line or the framing line of that failure.
 
-#### Scenario: A ranked grep part shows the badge and the scores
+#### Scenario: A ranked search part shows the badge and the scores
 
-- **WHEN** a completed `grep` part carries `display.rerank` with 162 keys
+- **WHEN** a completed `search` part carries `display.rerank` with 162 keys
 - **THEN** the part shows one badge with the model, the latency, and the cost
 - **AND** each judged file block shows its score
 
@@ -982,7 +1013,7 @@ A failed rank call MUST show the note line or the framing line of that failure.
 
 #### Scenario: A part without a record shows no badge
 
-- **WHEN** a completed `grep` part carries no `display.rerank`
+- **WHEN** a completed `search` part carries no `display.rerank`
 - **THEN** the part shows no badge and no score
 
 #### Scenario: A failed rank call shows its line

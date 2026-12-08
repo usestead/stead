@@ -194,14 +194,14 @@ rows. The fork MUST NOT copy an artifact that no copied part names.
 
 #### Scenario: A copied locator resolves in the fork
 
-- **WHEN** the owner forks a Chat after a turn whose `grep` part names `artifact://grep-7`
-- **THEN** `read("artifact://grep-7")` in the fork returns the same content
+- **WHEN** the owner forks a Chat after a turn whose `search` part names `artifact://search-7`
+- **THEN** `read("artifact://search-7")` in the fork returns the same content
 - **AND** the next artifact of the fork takes the number after the source counter
 
 #### Scenario: A deleted source keeps the fork artifacts
 
 - **WHEN** the owner deletes the source Chat after the fork
-- **THEN** `artifact://grep-7` still reads in the fork
+- **THEN** `artifact://search-7` still reads in the fork
 
 #### Scenario: An artifact after the prefix is not copied
 
@@ -215,7 +215,7 @@ rows. The fork MUST NOT copy an artifact that no copied part names.
 
 #### Scenario: A part cannot copy an artifact of another Chat
 
-- **WHEN** a copied tool part names `artifact://grep-9`, another Chat of the same owner has `artifact://grep-9`, and the source Chat has none
+- **WHEN** a copied tool part names `artifact://search-9`, another Chat of the same owner has `artifact://search-9`, and the source Chat has none
 - **THEN** the fork copies no artifact for that locator
 
 ### Requirement: Forked digest state follows the copied effective prefix

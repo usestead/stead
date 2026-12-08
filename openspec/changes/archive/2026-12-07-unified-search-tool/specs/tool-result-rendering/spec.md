@@ -74,7 +74,7 @@ MUST render their `content` lines after the header and the attribution lines.
 - **WHEN** `read` runs on a Machine locator
 - **THEN** the render is the text shape with the Machine locator in the header
 
-#### Scenario: A grep page opens with its notice
+#### Scenario: A search page opens with its notice
 
 - **WHEN** a `search` result carries a Knowledge notice
 - **THEN** the text starts with that notice, before the first `## <locator>` line
@@ -90,7 +90,7 @@ Each numbered source line MUST render as `N: text`, with `N` the one-based sourc
 matched line MUST render as `*N: text`. The renderer MUST NOT use another prefix form. A `raw`
 read MUST render its content without prefixes.
 
-#### Scenario: A grep window marks its match
+#### Scenario: A search window marks its match
 
 - **WHEN** line 58 matches and line 59 is its context
 - **THEN** the passage renders `*58: <text>` then `59: <text>`
@@ -138,7 +138,7 @@ The Knowledge `notice` of a `search` result MUST NOT fold its line breaks.
 - **THEN** the header and the continuation line carry `a b.ts` on one line
 - **AND** the path adds no unprefixed line
 
-#### Scenario: A grep file line stays one line
+#### Scenario: A search file line stays one line
 
 - **WHEN** a stored `search` passage locator carries the path `a\nb.ts`
 - **THEN** its `## a b.ts` line carries one space in place of the break
@@ -154,7 +154,7 @@ The Knowledge `notice` of a `search` result MUST NOT fold its line breaks.
 - **WHEN** a stored `read` or `edit` part carries a `truncationNotice` with a line break
 - **THEN** the notice renders on one line with one space in place of the break
 
-#### Scenario: A grep report locator stays on its line
+#### Scenario: A search report locator stays on its line
 
 - **WHEN** a stored `search` result carries `unfinishedFile` with the path `a\nb.log`
 - **THEN** the text carries `[not searched to the end: a b.log]` on one line
@@ -490,7 +490,7 @@ It MUST NOT create rows for omitted results merely to show their scores.
 A part without `display.rerank` MUST NOT show a badge or a score.
 A failed rank call MUST show the note line or the framing line of that failure.
 
-#### Scenario: A ranked grep part shows the badge and the scores
+#### Scenario: A ranked search part shows the badge and the scores
 
 - **WHEN** a completed `search` part carries `display.rerank` with 162 keys
 - **THEN** the part shows one badge with the model, the latency, and the cost

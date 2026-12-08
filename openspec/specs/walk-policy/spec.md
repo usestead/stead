@@ -3,7 +3,7 @@
 ## Purpose
 
 Defines the walk policy of the Machine daemon. The policy decides which entries a directory
-walk skips in a `grep` search and in a directory listing. It names a fixed set of infrastructure
+walk skips in a `search` pattern search and in a directory listing. It names a fixed set of infrastructure
 directories, the ignore files that apply, and the repository limit of those files. An explicitly
 addressed path overrides the policy.
 
@@ -12,7 +12,7 @@ addressed path overrides the policy.
 ### Requirement: Enumeration skips fixed infrastructure directories
 
 This capability governs every tree enumeration that the Machine daemon
-performs: a `grep` walk and a directory listing, on the host Machine and on a
+performs. These are a pattern search walk and a directory listing, on the host Machine and on a
 remote Machine. A tree enumeration MUST NOT enter a directory named `.git`,
 `.jj`, `.hg`, `.svn`, or `node_modules`. The rule applies by leaf name, at any depth, to a
 directory or a file. The enumeration MUST NOT open an entry that this rule
@@ -41,7 +41,7 @@ surface keeps its own rendering of a skipped entry.
 
 ### Requirement: An explicitly addressed path overrides the walk policy
 
-A read, a `grep` scope, or a directory listing that names one exact path MUST
+A read, a `search` scope, or a directory listing that names one exact path MUST
 reach that path. This holds when the walk policy excludes it. An enumeration
 MUST apply the walk policy only to entries that it reaches by traversal. It
 MUST NOT apply the policy to the path that a caller names.

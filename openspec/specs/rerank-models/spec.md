@@ -108,7 +108,7 @@ rubric.
 
 #### Scenario: The objective is the rerank query
 
-- **WHEN** a grep call supplies the patterns `retry` and the objective `find the retry budget`
+- **WHEN** a search call supplies the patterns `retry` and the objective `find the retry budget`
 - **THEN** the request `query` is `find the retry budget`
 - **AND** `documents` holds one text for each card, in card-key order
 
@@ -231,7 +231,7 @@ requirements. The rerank provider's key MUST be the protected key.
 - **THEN** that request is unavailable
 - **AND** neither the id nor the key reaches logs, results, or `display.rerank`
 
-#### Scenario: A grep excerpt contains the rerank key
+#### Scenario: A search excerpt contains the rerank key
 
-- **WHEN** a ranked grep result holds a source line that contains the rerank provider's resolved key
+- **WHEN** a ranked search result holds a source line that contains the rerank provider's resolved key
 - **THEN** the card, the inline text, the artifact, and the replay hold the protected replacement

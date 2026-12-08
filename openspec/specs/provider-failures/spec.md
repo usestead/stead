@@ -477,9 +477,9 @@ event names no kept part. The next request MUST carry the kept parts, and no par
 
 #### Scenario: Text between two kept calls stays
 
-- **WHEN** a send streams a `read` tool-call part, text, a `grep` tool-call part, more text, and then breaks
-- **THEN** the reply keeps the `read` part, the text after it, and the `grep` part
-- **AND** only the text after the `grep` part is superseded
+- **WHEN** a send streams a `read` tool-call part, text, a `search` tool-call part, more text, and then breaks
+- **THEN** the reply keeps the `read` part, the text after it, and the `search` part
+- **AND** only the text after the `search` part is superseded
 
 ### Requirement: The cut and the notice are stored together
 

@@ -73,7 +73,7 @@ An owner-prompt marker for a reachable native `read` scheme MUST get an imported
 
 #### Scenario: An artifact marker stays prose
 
-- **WHEN** a prompt contains `@artifact://grep-7` and the Chat has that artifact
+- **WHEN** a prompt contains `@artifact://search-7` and the Chat has that artifact
 - **THEN** the marker stays prose
 - **AND** the system records no read, audit event, or owner chip entry
 

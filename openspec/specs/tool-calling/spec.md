@@ -94,7 +94,7 @@ classification MUST NOT determine that eligibility. An MCP invocation MUST
 execute only when its tool is offered. The `tools.permissions` policy of
 the process that executes it MUST also allow that invocation.
 
-The initial native set is `read` and `grep` with `read_only`, plus `edit` and
+The initial native set is `read` with `read_only`, plus `edit` and
 `write` with `write_low_risk`. A later native capability, such as bash, MUST
 declare its own exact tools and its own retry policy. A classification alone
 MUST NOT admit any other write tool or execution tool.
@@ -106,9 +106,9 @@ authority resolves only the media of the Run owner. These tools are not a
 general permission engine. Their Machine authority MUST NOT grant authority to
 MCP tools.
 
-The candidate resolver MUST admit `read`, `grep`, `edit`, and `write` whenever they are offered. A native tool MUST NOT be offered when `machines.default` is absent, so a Machine can always serve a path. That absence MUST NOT fail startup. Skill, web, `media://`, and `kb://` locators need no Machine. When the current Machine is unreachable, a path on it MUST still fail closed with `machine_unavailable`.
+The candidate resolver MUST admit `read`, `edit`, and `write` whenever they are offered. A native tool MUST NOT be offered when `machines.default` is absent, so a Machine can always serve a path. That absence MUST NOT fail startup. Skill, web, `media://`, and `kb://` locators need no Machine. When the current Machine is unreachable, a path on it MUST still fail closed with `machine_unavailable`.
 
-The `grep-tool` capability owns the scope and the admission rules of `grep`. A configured Knowledge root alone admits no host-capability tool. `bash`, `enter_workspace`, `exit_workspace`, and every other host-capability tool MUST need `machines.default`.
+`search` is a code-owned `read_only` tool that MUST NOT need `machines.default`. The `search-tool` capability owns its scopes, its admission rules, and the outcome of a scope without a Machine. A configured Knowledge root alone admits no host-capability tool. `bash`, `enter_workspace`, `exit_workspace`, and every other host-capability tool MUST need `machines.default`.
 
 The exact host-capability set MUST include `enter_workspace` and
 `exit_workspace`. `enter_workspace` MUST have the `execute_code` classification,
@@ -238,13 +238,13 @@ across source kinds.
 - **THEN** the call returns the current unsupported-operation error
 - **AND** no media object changes and no stored variant changes
 
-#### Scenario: Grep is admitted by any serving backend
+#### Scenario: Search is admitted by any serving backend
 
-- **WHEN** `grep` is offered, the process has a configured skill
+- **WHEN** `search` is offered, the process has a configured skill
   source and no Knowledge root, and its current Machine is unreachable
-- **THEN** the system advertises `grep`
-- **AND** a host scope returns `machine_unavailable`
-- **AND** a `kb://` scope returns `knowledge_space_unavailable`
+- **THEN** the system advertises `search`
+- **AND** a host scope reports `unavailable` with reason `machine_unavailable`
+- **AND** a `kb://` scope reports `unavailable` with reason `knowledge_space_unavailable`
 
 #### Scenario: A worktree entry records one worktree attempt
 
@@ -396,34 +396,44 @@ Every datastore access a tool performs SHALL run inside the run owner's tenant t
 
 ### Requirement: Code-owned tools stay own-data, and web read and web search are the only code-owned web tools
 
-The first code-owned tool SHALL remain conversation search over the requesting user's own chats, implemented against the **same server-side search service the web chat search uses**. Code-owned tools SHALL take authorization identity only from trusted Run context and SHALL remain tenant-scoped by datastore enforcement.
+A query search over Chat scopes MUST search only the Chats of the requesting user. It MUST use the same server-side search service that the web chat search uses. Code-owned tools MUST take authorization identity only from trusted Run context. They MUST stay tenant-scoped by datastore enforcement.
 
-MCP tools MAY perform reads or other operations on external systems only through the `mcp-tools` capability, on either transport: a remote Streamable HTTP endpoint, or a local server Stead runs as a child process. The operator SHALL explicitly configure the source, or permit entry into a Workspace whose MCP configuration supplies it, and the loader offers that server's namespace. An exact entry or namespace wildcard of the offered-tool list SHALL determine eligibility for matching, safely admitted MCP declarations; neither SHALL attest that an operation is read-only. The executing process's `tools.permissions` policy SHALL authorize each invocation. MCP execution SHALL receive no Stead tenant authorization context, and an operator-configured server SHALL receive no credential beyond what the operator configured for that server — request headers for a remote server, declared environment values and arguments for a local one. A Workspace MCP server is an explicit exception to that source-bound credential statement: its configuration MAY interpolate values from the executing process's environment and filesystem, including Stead's own process environment; this is an accepted risk of permitting entry into an audited repository, and the resolved values remain subject to the protections of `mcp-tools`. A local server additionally executes with the host privileges of the Stead process itself, which the operator accepts by configuring it; Stead bounds the protocol it speaks, not what the program does. The operator MAY offer write, send, delete, execute, financial, or administrative MCP operations, but each such invocation still requires an applicable `tools.permissions` allow; Stead does not infer or verify semantic effects from MCP metadata.
+MCP tools can read or change external systems only through the `mcp-tools` capability. Either transport is possible: a remote Streamable HTTP endpoint, or a local server that Stead runs as a child process. The operator MUST configure the source, or permit entry into a Workspace whose MCP configuration supplies it. The loader then offers the namespace of that server.
 
-Code-owned tools MAY reach external networks only as their own capabilities define. Two of them are dedicated web tools, fetching or searching external content on the model's behalf: native `read` on an `http:` or `https:` locator, including its operator-declared adapter targets, under `native-file-tools`, and `web_search`, through operator-configured engines, under `web-search`. Each SHALL be authorized per call by `tools.permissions` before any request and SHALL receive no Stead tenant datastore context. Host `bash` executes with the Stead process's own network access under `bash-execution`, and a search tool that embeds its query sends it to the operator's embedding provider under `search-embeddings`. A `web-search` engine MAY call a vendor MCP tool as its internal transport under `web-search`; that tool is never declared to the model and is not an MCP tool of `mcp-tools`.
+An exact entry or a namespace wildcard of the offered-tool list MUST decide eligibility for matching, safely admitted MCP declarations. An offer MUST NOT attest that an operation is read-only. The `tools.permissions` policy of the executing process MUST authorize each invocation. MCP execution MUST receive no Stead tenant authorization context.
+
+An operator-configured server MUST receive no credential beyond what the operator configured for it. For a remote server, these are request headers. For a local server, these are declared environment values and arguments. A Workspace MCP server is an explicit exception. Its configuration can interpolate values from the environment and filesystem of the executing process, the Stead process environment included. This is an accepted risk of entry into an audited repository, and `mcp-tools` still protects the resolved values.
+
+A local server also executes with the host privileges of the Stead process, which the operator accepts by its configuration. Stead bounds the protocol that the server speaks, not what the program does. The operator can offer write, send, delete, execute, financial, or administrative MCP operations. Each such invocation MUST still need an applicable `tools.permissions` allow. Stead MUST NOT infer or verify semantic effects from MCP metadata.
+
+Code-owned tools can reach external networks only as their own capabilities define. Two of them are dedicated web tools that fetch or search external content for the model. These are native `read` on an `http:` or `https:` locator, with its operator-declared adapter targets, under `native-file-tools`, and `web_search` through operator-configured engines, under `web-search`.
+
+`tools.permissions` MUST authorize each call of these two tools before any request. They MUST receive no Stead tenant datastore context. Host `bash` executes with the network access of the Stead process under `bash-execution`. A query search that embeds its query sends it to the embedding provider of the operator under `search-embeddings`. A `web-search` engine can call a vendor MCP tool as its internal transport under `web-search`. That tool is never declared to the model and is not an MCP tool of `mcp-tools`.
 
 #### Scenario: Conversation search over own chats
 
-- **WHEN** the model invokes the conversation-search tool with a query
-- **THEN** it returns matches only from chats owned by the run's owner
+- **WHEN** the model runs a query search over `chat://`
+- **THEN** it returns matches only from Chats that the owner of the Run owns
 
 #### Scenario: Tool and UI search share one implementation
 
-- **WHEN** the conversation-search tool and the web chat search execute the same query for the same user
-- **THEN** both are served by the same underlying search service
+- **WHEN** a query search over `chat://` and the web chat search run the same query for the same user
+- **THEN** the same underlying search service serves both
 
 #### Scenario: No external network egress from tools
 
 - **WHEN** the shipped code-owned toolset is enumerated
-- **THEN** none is a dedicated web-fetch or web-search tool except native `read` on an `http:` or `https:` locator and `web_search`, while host `bash` keeps the process's network access under `bash-execution`
+- **THEN** none is a dedicated web-fetch or web-search tool except native `read` on an `http:` or `https:` locator and `web_search`
+- **AND** host `bash` keeps the network access of the process under `bash-execution`
 - **AND** each of those two sends a request only after its `tools.permissions` decision allows the call
-- **AND** beyond those two code-owned tools, the only external-tool exception is an operator-permitted MCP tool from either an explicitly configured operator server or a successfully entered Workspace MCP server, selected by an exact entry or matching namespace wildcard and authorized by `tools.permissions`
+- **AND** beyond those two code-owned tools, the only external-tool exception is an operator-permitted MCP tool, which `tools.permissions` authorizes
 
 #### Scenario: Explicit MCP tools are the only external-tool exception
 
 - **WHEN** the shipped toolset is enumerated
-- **THEN** external network tools are limited to explicitly configured operator MCP ids or MCP ids supplied by a successfully entered Workspace, matching the offered-tool list and authorized by `tools.permissions`, plus the code-owned native `read` and `web_search` tools when offered and authorized by `tools.permissions`
-- **AND** no remote tool receives Stead's trusted tenant datastore context
+- **THEN** external network tools are limited to explicitly configured operator MCP ids, or MCP ids from a successfully entered Workspace, that match the offered-tool list
+- **AND** the code-owned native `read` and `web_search` tools are the other external network tools, when offered and authorized by `tools.permissions`
+- **AND** no remote tool receives the trusted tenant datastore context of Stead
 
 ### Requirement: Durable, replayable tool activity
 
@@ -1468,149 +1478,41 @@ The web chat SHALL render tool activity inline in the message stream — the cal
 - **WHEN** a run hits the step cap
 - **THEN** the chat UI renders a visible inline notice alongside the final answer (live and when reloaded from history)
 
-### Requirement: Code-owned Knowledge tools use the attempt-local read-only loop
+### Requirement: Search results keep the global execution envelope
 
-The code-owned tool inventory MUST include `knowledge_search` and
-`search_conversations`. Knowledge file access is the `kb://` locator of the
-native file tools. `knowledge_search` MUST declare `read_only` and MUST be
-offered. It MUST follow the same contracts as each
-other code-owned tool. These contracts are declaration admission, the
-attempt-local tool catalog, trusted executor binding, timeout, abort, and
-settlement. They also include persistence, replay, compaction, result
-neutralization, truncation, and browser rendering. The runtime
-catalog MUST describe operation eligibility and declarations, not a Knowledge
-resource inventory. The system MUST NOT persist the catalog.
+A `search` result MUST keep the global execution envelope `status: "success" | "error"`. The system MUST NOT add a generic `partial` status. A successful pattern search can declare `complete: false` with bounded warnings. A later turn MUST replay that result as the live loop sent it, with `complete: false` in its payload, under `turn-replay`.
 
-The offer rules control only whether these fixed operations are eligible.
-It MUST NOT choose an owner, a configured root, a child directory, a path root, or
-an execution location. A permitted Knowledge tool can accept a stable Knowledge
-Space selector as its code-owned schema defines. The current authority for that
-selector MUST come from the trusted Run owner at execution time. Model input MUST
-NOT supply or expand ownership or local filesystem authority.
+#### Scenario: Incomplete search stays incomplete after payload clearing
 
-For each new execution attempt, the candidate resolver of the worker MUST find
-Knowledge tool availability from four inputs. These are the source declaration,
-the safety classification, the offer status, and the configured
-Knowledge root. It MUST NOT query
-or snapshot the Knowledge Space inventory of the owner. With a configured root, an
-owner with no current resources MUST still receive the callable tool
-declarations, and a call MUST return `knowledge_space_not_configured`. Without a
-configured root, each Knowledge tool that is otherwise eligible MUST keep the
-closed `knowledge_space_unavailable` manifest state. The API acceptance path MUST
-NOT resolve the catalog or probe the filesystem.
+- **WHEN** a pattern search returns `status: "success"` with `complete: false`, and a later turn replays it
+- **THEN** the replayed result carries `complete: false` as the live loop sent it
+- **AND** no replay clears its payload or shows the call as complete
 
-Worker execution MUST receive the private filesystem resolver through trusted
-dependency injection or tool context. It MUST receive the current owner identity
-through trusted Run context. It MUST resolve the current resources of the owner
-under RLS for each call. It MUST NOT serialize local binding data into
-declarations or accept it from model input.
+### Requirement: Retired content search tools keep their stored observations
 
-Knowledge results and `grep` results MUST keep the global execution envelope
-`status: "success" | "error"`. The system MUST NOT add a generic `partial`
-status. A successful `knowledge_search` or `grep` can also declare
-`complete: false` with bounded warnings. A later turn MUST replay that result as
-the live loop sent it, with `complete: false` in its payload, under
-`turn-replay`. No replay can clear that payload or show the call as complete.
-This requirement does not define partial-result semantics for other tools.
+The system MUST keep stored `grep`, `knowledge_search`, `search_conversations`, and `knowledge_read` inputs, results, and events without a live executor. It MUST NOT rehydrate, rename, or rewrite them. Their stored results MUST render and replay as they rendered live. A new attempt MUST NOT rebuild or execute such a tool from history, and no alias redirects it to `search`.
 
-New Knowledge results MUST persist and render the passage and range attribution
-that `knowledge-tools` defines, with no content hash. A historical persisted
-Knowledge result can keep its earlier shape with a hash. Execution, persistence,
-replay, compaction, and browser rendering MUST keep each observation as written.
-They MUST NOT change a historical result into the new shape or add a removed
-field. A persisted call without the new optional range or cursor arguments MUST
-stay a valid observation.
+#### Scenario: A stored grep result replays as recorded
 
-A change to execution semantics or to the meaning of stored Knowledge locators
-MUST stay a coordinated API, worker, and data boundary. An edit to a description
-template applies at restart. It adds no historical declaration-hash requirement
-for a scheduled Run. Before a deployment replaces binaries for the passage-search
-declaration, it MUST stop new Run acceptance. It MUST drain each accepted Run
-that the prior declaration binds. It MUST deploy matching API and worker binaries
-before it accepts Runs again. A rollback MUST stop acceptance and drain the Runs
-that the newer declaration binds before it restores older API or worker
-binaries. This requirement adds no executor fallback across revisions and no
-declaration normalization.
-
-The closed Knowledge reason vocabulary and its model-safe label map MUST keep
-`knowledge_space_not_configured` and `knowledge_space_unavailable`. Zero
-inventory does not change tool availability. Thus
-`knowledge_space_not_configured` MUST appear only as a tool-call result, not as a
-runtime availability state. When the process has no Knowledge configuration, the
-system MUST use the safe `knowledge_space_unavailable` label. A recovery notice
-MUST name the restored tool and MUST NOT state a prior cause. The previous
-committed record stores only the id and the state.
-
-#### Scenario: Knowledge tool is not offered
-
-- **WHEN** a Knowledge tool is registered but `tools.permissions` fully denies it
-- **THEN** a new execution attempt does not advertise or execute it
-
-#### Scenario: Offered Knowledge tool is admitted at runtime
-
-- **WHEN** an exact Knowledge tool id is offered for a new execution attempt with a configured Knowledge root
-- **THEN** the in-memory tool catalog of that Run includes its exact declaration, whatever the current owner inventory is
-- **AND** execution requires the matching code-owned read-only executor
-
-#### Scenario: Eligible Knowledge tool starts unavailable
-
-- **WHEN** a Knowledge tool is offered but the worker of the attempt has no configured Knowledge root
-- **THEN** the runtime availability of the attempt records `knowledge_space_unavailable`
-- **AND** the Run does not advertise the tool as callable
-
-#### Scenario: Knowledge availability recovery does not infer a prior cause
-
-- **WHEN** an attempt admits a Knowledge tool that the most recent prior dispatched Run in the disclosure epoch recorded as unavailable
-- **THEN** its `Now available` transition names that exact tool and states no stored failure reason
-- **AND** no root, host path, or free reason text appears
-
-#### Scenario: Knowledge observation persists through reload and replay
-
-- **WHEN** an offered Knowledge tool completes with passage and range attribution and no content hash
-- **THEN** its call and structured result persist and render after a browser reload
-- **AND** later model replay carries the complete matched pair as the live loop sent it
-
-#### Scenario: Historical Knowledge observation is not rewritten
-
-- **WHEN** a persisted Knowledge observation uses the earlier result shape with a hash
-- **THEN** reload and replay keep the observation as written
-- **AND** no migration or projection adds new range fields or removes its historical fields
-
-#### Scenario: Knowledge declaration cutover drains prior Runs
-
-- **WHEN** a deployment changes the code-owned `knowledge_search` declaration
-- **THEN** it stops new Run acceptance and drains the Runs that the prior declaration binds before it replaces API or worker binaries
-- **AND** acceptance starts again only after each process that executes Runs exposes the matching declaration and executor
-
-#### Scenario: Tool permission cannot alter filesystem authority
-
-- **WHEN** `knowledge_search` is offered
-- **THEN** the offer makes only that fixed operation eligible
-- **AND** a supplied space selector still resolves only through the current trusted owner authority
-
-#### Scenario: Zero inventory remains model-visible
-
-- **WHEN** a Run owner has no current Knowledge Spaces but `knowledge_search` is otherwise eligible
-- **THEN** the tool is advertised as callable
-- **AND** a call returns the closed `knowledge_space_not_configured` result
+- **WHEN** a Chat holds a `grep` result stored before `grep` was deleted, and a later turn replays it
+- **THEN** the replayed text equals the text that the live loop sent
+- **AND** no executor for `grep` exists
 
 #### Scenario: Removed reader is not recreated from history
 
-- **WHEN** historical tool activity names the removed `knowledge_read` id
+- **WHEN** historical tool activity names the removed `knowledge_read` or `knowledge_search` id
 - **THEN** a new attempt does not rebuild or execute it from that history
-- **AND** the system applies no shim, alias, or redirect to `read`
+- **AND** the system applies no shim, alias, or redirect to `read` or `search`
 
-#### Scenario: Incomplete Knowledge search stays incomplete after payload clearing
+### Requirement: Search declaration cutover drains prior Runs
 
-- **WHEN** `knowledge_search` returns `status: "success"` with `complete: false`, and a later turn replays it
-- **THEN** the replayed result carries `complete: false` as the live loop sent it
-- **AND** no replay clears its payload or shows the call as complete
+Before a deployment replaces the declarations of `grep`, `knowledge_search`, `search_conversations`, or `search`, it MUST stop new Run acceptance. It MUST drain each accepted Run that a prior declaration binds. It MUST deploy matching API and worker binaries before it accepts Runs again. A rollback MUST drain the Runs that the newer declarations bind before it restores older binaries.
 
-#### Scenario: Incomplete grep stays incomplete after payload clearing
+#### Scenario: Search declaration cutover drains prior Runs
 
-- **WHEN** `grep` returns `status: "success"` with `complete: false`, and a later turn replays it
-- **THEN** the replayed result carries `complete: false` as the live loop sent it
-- **AND** no replay clears its payload or shows the call as complete
+- **WHEN** a deployment deletes `knowledge_search` and offers `search`
+- **THEN** it stops new Run acceptance and drains the Runs that the prior declaration binds before it replaces API or worker binaries
+- **AND** acceptance starts again only after each process that executes Runs exposes the matching declarations and executors
 
 ### Requirement: Trusted in-Run tool additions are admitted and made unavailable with Workspace state
 
@@ -1855,7 +1757,7 @@ the field. Model replay, public shares, exports, and search MUST NOT carry it.
 
 ### Requirement: Model-authored tool intent is presentation metadata
 
-The declarations for `bash`, `read`, `edit`, `write`, `grep`, `wait`, `stop`, `enter_workspace`, `search_conversations`, `knowledge_search`, and `web_search` MUST require `i`. It MUST be a nonblank string of at most 120 characters in the canonical declaration. Executor schemas MUST remain unchanged. Before validation, admission, or execution, the host MUST remove `i` from executor arguments and retain it as display-only intent. It MUST alter no eligibility, permission, native-attempt identity, or MCP argument.
+The declarations for `bash`, `read`, `edit`, `write`, `search`, `wait`, `stop`, `enter_workspace`, and `web_search` MUST require `i`. It MUST be a nonblank string of at most 120 characters in the canonical declaration. Executor schemas MUST remain unchanged. Before validation, admission, or execution, the host MUST remove `i` from executor arguments and keep it as display-only intent. It MUST alter no eligibility, permission, native-attempt identity, or MCP argument.
 
 Owner history, events, kept-part replay, and live streams MUST preserve the separate intent field. Public shares, exports, and search MUST omit it. Stored inputs and model-history arguments MUST retain `i` as the model sent it, including refused calls. SDK refusal diagnostics MUST retain their original text. Trusted host calls MUST require no synthetic intent. MCP schemas and server-owned `i` arguments MUST remain unchanged.
 

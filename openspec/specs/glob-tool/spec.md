@@ -18,7 +18,7 @@ Find file and directory names on a Machine without a file content search. Return
 
 ### Requirement: A scope names one Machine directory
 
-The tool MUST accept absolute paths, Workspace-relative paths, and `machine://` locators as literal directory scopes. It MUST use the same path projection as `grep`. A scope MUST NOT include a selector or glob operator. Without `scopes`, the tool MUST use the primary Workspace root. Without either, the tool MUST return `invalid_input`.
+The tool MUST accept absolute paths, Workspace-relative paths, and `machine://` locators as literal directory scopes. It MUST use the same path projection as `search`. A scope MUST NOT include a selector or glob operator. Without `scopes`, the tool MUST use the primary Workspace root. Without either, the tool MUST return `invalid_input`.
 
 #### Scenario: A call defaults to the current Workspace
 
@@ -32,7 +32,7 @@ The tool MUST accept absolute paths, Workspace-relative paths, and `machine://` 
 
 ### Requirement: The pattern matches paths relative to each scope
 
-The tool MUST apply the same case-sensitive `pattern` to paths relative to each scope. It MUST use the `grep` operators `*`, `?`, and a full segment `**`. The tool MUST split on literal `/` before it decodes escapes. It MUST reject empty, `.` and `..` segments. It MUST reject unsupported operators and escapes as `invalid_input` before a filesystem probe.
+The tool MUST apply the same case-sensitive `pattern` to paths relative to each scope. It MUST use the `search` operators `*`, `?`, and a full segment `**`. The tool MUST split on literal `/` before it decodes escapes. It MUST reject empty, `.` and `..` segments. It MUST reject unsupported operators and escapes as `invalid_input` before a filesystem probe.
 
 #### Scenario: An escape cannot change path structure
 
@@ -69,7 +69,7 @@ The tool MUST apply the `walk-policy` capability to each scope. It MUST include 
 
 ### Requirement: The glob group admits every scope before the walk
 
-The tool MUST use the scope admission model of `grep` with the `glob` permission group. It MUST evaluate the normalized directory scope before any filesystem probe. A rejection of any scope MUST reject the call before it walks any scope. The Machine root guard MUST still apply to every scope. The walk MUST NOT follow a symbolic link in the scope or its ancestors.
+The tool MUST use the scope admission model of `search` with the `glob` permission group. It MUST evaluate the normalized directory scope before any filesystem probe. A rejection of any scope MUST reject the call before it walks any scope. The Machine root guard MUST still apply to every scope. The walk MUST NOT follow a symbolic link in the scope or its ancestors.
 
 #### Scenario: An admitted alias cannot redirect the walk
 

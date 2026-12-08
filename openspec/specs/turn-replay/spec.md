@@ -131,7 +131,7 @@ rendering of its stored outcome.
 
 #### Scenario: A spilled result names its artifact once
 
-- **WHEN** a later turn replays a `grep` result whose cap notice names `artifact://grep-7`
+- **WHEN** a later turn replays a `search` result whose cap notice names `artifact://search-7`
 - **THEN** the replayed text carries that cap notice as the live loop sent it
 - **AND** the result carries no separate `Artifact:` line
 
