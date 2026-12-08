@@ -541,41 +541,27 @@ function partitionWindow(
 ): Array<PassageRange> {
   const ranges: Array<PassageRange> = [];
   let start = window.start;
-
-  let firstMatch = window.start;
-
-  while (firstMatch <= window.end && !lines[firstMatch]?.matched)
-    firstMatch += 1;
-
-  const firstMatchLine =
-    lines[firstMatch]?.firstLine ?? Number.POSITIVE_INFINITY;
-
-  const firstMatchEndLine =
-    firstMatchLine + (lines[firstMatch]?.pieces.length ?? 1) - 1;
-
-  if (
-    firstMatch <= window.end &&
-    firstMatchEndLine >
-      (lines[start]?.firstLine ?? 1) + GREP_LIMITS.passageLines - 1
-  )
-    start = firstMatch;
-
   let lastMatch = -1;
+
+  const fits = (from: number, index: number): boolean => {
+    const startLine = lines[from]?.firstLine ?? 1;
+    const matchLine = lines[index]?.firstLine ?? Number.POSITIVE_INFINITY;
+    const matchEndLine = matchLine + (lines[index]?.pieces.length ?? 1) - 1;
+
+    return matchEndLine <= startLine + GREP_LIMITS.passageLines - 1;
+  };
 
   for (let index = start; index <= window.end; index += 1) {
     if (!lines[index]?.matched) continue;
 
-    const startLine = lines[start]?.firstLine ?? 1;
-    const matchLine = lines[index]?.firstLine ?? Number.POSITIVE_INFINITY;
-    const matchEndLine = matchLine + (lines[index]?.pieces.length ?? 1) - 1;
-
-    if (
-      lastMatch >= 0 &&
-      matchEndLine > startLine + GREP_LIMITS.passageLines - 1
-    ) {
+    if (lastMatch >= 0 && !fits(start, index)) {
       ranges.push({ start, end: lastMatch });
       start = lastMatch + 1;
     }
+
+    // Leading context that leaves no room for the match is dropped, in the
+    // first partition and in every later one.
+    if (!fits(start, index)) start = index;
 
     lastMatch = index;
   }

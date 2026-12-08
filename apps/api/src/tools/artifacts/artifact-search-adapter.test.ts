@@ -305,6 +305,25 @@ describe('artifact search adapter', () => {
     expect(result.passages[0]?.content).toBe('2001: needle');
   });
 
+  it('keeps a later match after a maximum-sized context line', async () => {
+    stubPart(`needle\n${'x'.repeat(16_000_000)}\nneedle`);
+
+    const request = call('artifact://bash-12/stdout', 'needle');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      budget: { ...request.budget, bytes: 20_000_000 },
+    });
+
+    expect(result.passages.map((passage) => passage.matches)).toEqual([
+      [1],
+      [2002],
+    ]);
+    expect(result.passages[1]?.locator).toBe(
+      'artifact://bash-12/stdout:L2002-2002',
+    );
+  });
+
   it('moves a whole matched multi-piece line into the next passage', async () => {
     const singlePieceLines = Array.from({ length: 1999 }, () => 'needle').join(
       '\n',
