@@ -1,4 +1,5 @@
 import { is, SQL } from 'drizzle-orm';
+import { compileGrepPatterns } from '@workspace/native-file-tools';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../db/tenant-db.service';
 import type { SearchAdapterCall } from '../../tools/search/core/search-adapter';
 import type { QueryEmbedderPort } from '../../search/chat-search-query-embedder';
+import { collectCandidatePassages } from './chat-search-adapter-documents';
 import { literalChats, queryChats } from './chat-search-adapter-producers';
 
 const CHAT_ID = '00000000-0000-4000-8000-000000000001';
@@ -371,7 +373,7 @@ describe('chat search adapter producers', () => {
     expect(hydrationQueries).toHaveLength(1);
   });
   it('caps passages across all matching documents in one Chat', async () => {
-    const documents = Array.from({ length: 21 }, (_, index) => {
+    const documents = Array.from({ length: 22 }, (_, index) => {
       const suffix = String(index + 10).padStart(12, '0');
       const messageId = `00000000-0000-4000-8000-${suffix}`;
 
@@ -389,6 +391,8 @@ describe('chat search adapter producers', () => {
       };
     });
 
+    const queries: Array<SQL> = [];
+
     const result = await literalChats(
       { chatId: undefined, timeRange: undefined },
       call(
@@ -398,12 +402,17 @@ describe('chat search adapter producers', () => {
           documents.map(({ document }) => document),
           ...documents.map(({ message }) => [message]),
         ],
-        { patterns: ['relevant'] },
+        { patterns: ['relevant'], queries },
       ),
     );
 
     expect(result.passages).toHaveLength(20);
     expect(result.passages.at(-1)).toMatchObject({ truncated: true });
+    expect(
+      queries.filter((query) =>
+        new PgDialect().sqlToQuery(query).sql.includes('WITH winning_document'),
+      ),
+    ).toHaveLength(21);
   });
 
   it('keeps an early matching message when the remaining budget is exhausted', async () => {
@@ -516,6 +525,13 @@ describe('chat search adapter producers', () => {
         .map((query) => new PgDialect().sqlToQuery(query).sql)
         .some((sql) => sql.includes('FROM search_chat_documents AS d')),
     ).toBe(true);
+    expect(
+      queries
+        .map((query) => new PgDialect().sqlToQuery(query).sql)
+        .some((sql) =>
+          sql.includes('SELECT d.id, d.first_message_id, d.last_message_id'),
+        ),
+    ).toBe(true);
   });
 
   it('reports an expired deadline before querying candidate pages', async () => {
@@ -532,6 +548,46 @@ describe('chat search adapter producers', () => {
         reason: 'deadline',
         passages: [],
       });
+    } finally {
+      now.mockRestore();
+    }
+  });
+  it('stops collecting document passages at the exact deadline', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100);
+
+    const compiled = compileGrepPatterns({
+      patterns: ['needle'],
+      literal: true,
+      ignoreCase: false,
+    });
+
+    if (!compiled.ok) throw new Error('test pattern must compile');
+
+    try {
+      const queries: Array<SQL> = [];
+      const searchCall = call([], { deadlineAt: 100, queries });
+
+      const tx = await searchCall.context.ownerDb.run((transaction) =>
+        Promise.resolve(transaction),
+      );
+
+      const result = await collectCandidatePassages({
+        tx,
+        scope: {},
+        call: searchCall,
+        candidate: { chat_id: CHAT_ID },
+        patterns: compiled.compiled,
+        maxBytes: 100,
+        item: { locator: `chat://${CHAT_ID}`, kind: 'chat' },
+        documentIds: [candidateDocument(DOCUMENT_ID)],
+      });
+
+      expect(result).toEqual({
+        passages: [],
+        bytesRead: 0,
+        reason: 'deadline',
+      });
+      expect(queries).toEqual([]);
     } finally {
       now.mockRestore();
     }
@@ -561,6 +617,213 @@ describe('chat search adapter producers', () => {
       now.mockRestore();
     }
   });
+  it('hydrates a repeated projection document only once', async () => {
+    const compiled = compileGrepPatterns({
+      patterns: ['relevant'],
+      literal: true,
+      ignoreCase: false,
+    });
+
+    if (!compiled.ok) throw new Error('test pattern must compile');
+
+    const secondMessageId = '00000000-0000-4000-8000-000000000008';
+
+    const overlappingMessage = {
+      ...hydratedMessage,
+      first_message_id: MESSAGE_ID,
+      last_message_id: secondMessageId,
+      first_seq: '1',
+      last_seq: '2',
+    };
+
+    const secondMessage = {
+      ...hydratedMessage,
+      message_id: secondMessageId,
+      message_seq: '2',
+      first_message_id: MESSAGE_ID,
+      last_message_id: secondMessageId,
+      first_seq: '1',
+      last_seq: '2',
+    };
+
+    const document = {
+      ...candidateDocument(DOCUMENT_ID),
+      last_message_id: secondMessageId,
+    };
+
+    const queries: Array<SQL> = [];
+    const searchCall = call([[overlappingMessage, secondMessage]], { queries });
+
+    const tx = await searchCall.context.ownerDb.run((transaction) =>
+      Promise.resolve(transaction),
+    );
+
+    const result = await collectCandidatePassages({
+      tx,
+      scope: {},
+      call: searchCall,
+      candidate: { chat_id: CHAT_ID },
+      patterns: compiled.compiled,
+      maxBytes: 100,
+      item: { locator: `chat://${CHAT_ID}`, kind: 'chat' },
+      documentIds: [document, document],
+    });
+
+    expect(queries).toHaveLength(1);
+    expect(result.passages.map(({ locator }) => locator)).toEqual([
+      `chat://${CHAT_ID}/1:L1-1`,
+      `chat://${CHAT_ID}/2:L1-1`,
+    ]);
+  });
+  it('hydrates a canonical single message once across distinct documents', async () => {
+    const compiled = compileGrepPatterns({
+      patterns: ['relevant'],
+      literal: true,
+      ignoreCase: false,
+    });
+
+    if (!compiled.ok) throw new Error('test pattern must compile');
+
+    const queries: Array<SQL> = [];
+    const searchCall = call([[hydratedMessage]], { queries });
+
+    const tx = await searchCall.context.ownerDb.run((transaction) =>
+      Promise.resolve(transaction),
+    );
+
+    const result = await collectCandidatePassages({
+      tx,
+      scope: {},
+      call: searchCall,
+      candidate: { chat_id: CHAT_ID },
+      patterns: compiled.compiled,
+      maxBytes: 100,
+      item: { locator: `chat://${CHAT_ID}`, kind: 'chat' },
+      documentIds: [
+        candidateDocument(DOCUMENT_ID),
+        candidateDocument('00000000-0000-4000-8000-000000000007'),
+      ],
+    });
+
+    expect(queries).toHaveLength(1);
+    expect(result.passages.map(({ locator }) => locator)).toEqual([
+      `chat://${CHAT_ID}/1:L1-1`,
+    ]);
+  });
+  it('hydrates multi-message documents and filters already-seen messages', async () => {
+    const compiled = compileGrepPatterns({
+      patterns: ['relevant'],
+      literal: true,
+      ignoreCase: false,
+    });
+
+    if (!compiled.ok) throw new Error('test pattern must compile');
+
+    const secondMessageId = '00000000-0000-4000-8000-000000000008';
+
+    const overlappingMessage = {
+      ...hydratedMessage,
+      first_message_id: MESSAGE_ID,
+      last_message_id: secondMessageId,
+      first_seq: '1',
+      last_seq: '2',
+    };
+
+    const secondMessage = {
+      ...hydratedMessage,
+      message_id: secondMessageId,
+      message_seq: '2',
+      first_message_id: MESSAGE_ID,
+      last_message_id: secondMessageId,
+      first_seq: '1',
+      last_seq: '2',
+    };
+
+    const queries: Array<SQL> = [];
+
+    const searchCall = call(
+      [[hydratedMessage], [overlappingMessage, secondMessage]],
+      {
+        queries,
+      },
+    );
+
+    const tx = await searchCall.context.ownerDb.run((transaction) =>
+      Promise.resolve(transaction),
+    );
+
+    const result = await collectCandidatePassages({
+      tx,
+      scope: {},
+      call: searchCall,
+      candidate: { chat_id: CHAT_ID },
+      patterns: compiled.compiled,
+      maxBytes: 100,
+      item: { locator: `chat://${CHAT_ID}`, kind: 'chat' },
+      documentIds: [
+        candidateDocument(DOCUMENT_ID),
+        {
+          ...candidateDocument('00000000-0000-4000-8000-000000000009'),
+          last_message_id: secondMessageId,
+        },
+      ],
+    });
+
+    expect(queries).toHaveLength(2);
+    expect(result.passages.map(({ locator }) => locator)).toEqual([
+      `chat://${CHAT_ID}/1:L1-1`,
+      `chat://${CHAT_ID}/2:L1-1`,
+    ]);
+  });
+  it('does not truncate a document that exactly fills the passage limit', async () => {
+    const compiled = compileGrepPatterns({
+      patterns: ['relevant'],
+      literal: true,
+      ignoreCase: false,
+    });
+
+    if (!compiled.ok) throw new Error('test pattern must compile');
+
+    const messages = Array.from({ length: 20 }, (_, index) => {
+      const messageId = `00000000-0000-4000-8000-${String(index + 10).padStart(12, '0')}`;
+
+      return {
+        ...hydratedMessage,
+        message_id: messageId,
+        message_seq: String(index + 1),
+        first_message_id: '00000000-0000-4000-8000-000000000010',
+        last_message_id: '00000000-0000-4000-8000-000000000029',
+        first_seq: '1',
+        last_seq: '20',
+      };
+    });
+
+    const document = {
+      ...candidateDocument(DOCUMENT_ID, messages[0].message_id),
+      last_message_id: messages.at(-1)?.message_id ?? MESSAGE_ID,
+    };
+
+    const searchCall = call([messages]);
+
+    const tx = await searchCall.context.ownerDb.run((transaction) =>
+      Promise.resolve(transaction),
+    );
+
+    const result = await collectCandidatePassages({
+      tx,
+      scope: {},
+      call: searchCall,
+      candidate: { chat_id: CHAT_ID },
+      patterns: compiled.compiled,
+      maxBytes: 10_000,
+      item: { locator: `chat://${CHAT_ID}`, kind: 'chat' },
+      documentIds: [document],
+    });
+
+    expect(result.passages).toHaveLength(20);
+    expect(result.passages.at(-1)).not.toHaveProperty('truncated');
+    expect(result.reason).toBeUndefined();
+  });
 
   it('reports a zero-byte budget before querying candidate pages', async () => {
     const result = await literalChats(
@@ -573,6 +836,52 @@ describe('chat search adapter producers', () => {
       reason: 'byte_bound',
       passages: [],
     });
+  });
+  it('stops document hydration after the byte budget is exhausted', async () => {
+    const compiled = compileGrepPatterns({
+      patterns: ['relevant'],
+      literal: true,
+      ignoreCase: false,
+    });
+
+    if (!compiled.ok) throw new Error('test pattern must compile');
+
+    const secondMessage = {
+      ...hydratedMessage,
+      message_id: '00000000-0000-4000-8000-000000000008',
+      message_seq: '2',
+      first_message_id: '00000000-0000-4000-8000-000000000008',
+      last_message_id: '00000000-0000-4000-8000-000000000008',
+      first_seq: '2',
+      last_seq: '2',
+    };
+
+    const queries: Array<SQL> = [];
+    const searchCall = call([[hydratedMessage], [secondMessage]], { queries });
+
+    const tx = await searchCall.context.ownerDb.run((transaction) =>
+      Promise.resolve(transaction),
+    );
+
+    const result = await collectCandidatePassages({
+      tx,
+      scope: {},
+      call: searchCall,
+      candidate: { chat_id: CHAT_ID },
+      patterns: compiled.compiled,
+      maxBytes: 0,
+      item: { locator: `chat://${CHAT_ID}`, kind: 'chat' },
+      documentIds: [
+        candidateDocument(DOCUMENT_ID),
+        candidateDocument(
+          '00000000-0000-4000-8000-000000000009',
+          secondMessage.message_id,
+        ),
+      ],
+    });
+
+    expect(result.reason).toBe('byte_bound');
+    expect(queries).toHaveLength(1);
   });
 
   it('returns a full empty query result when no query embedder is configured', async () => {
@@ -649,6 +958,23 @@ describe('chat search adapter producers', () => {
     expect(searchQuery?.params).toContain(after.toISOString());
     expect(searchQuery?.params).toContain(before.toISOString());
   });
+  it('omits empty optional SQL filters from unscoped literal searches', async () => {
+    const queries: Array<SQL> = [];
+
+    await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], []], { patterns: ['needle'], queries }),
+    );
+
+    const candidateQuery = queries
+      .map((query) => new PgDialect().sqlToQuery(query))
+      .find(({ sql }) => sql.includes('FROM chats AS c'));
+
+    expect(candidateQuery?.sql).not.toContain('Stryker was here!');
+    expect(candidateQuery?.sql).not.toContain('m.created_at >=');
+    expect(candidateQuery?.sql).not.toContain('m.created_at <');
+    expect(candidateQuery?.sql).not.toContain('c.id =');
+  });
   it('builds scoped literal queries with eligibility and escaped-pattern clauses', async () => {
     const queries: Array<SQL> = [];
     const after = new Date('2026-09-01T00:00:00Z');
@@ -659,7 +985,10 @@ describe('chat search adapter producers', () => {
         chatId: CHAT_ID,
         timeRange: { after, before, constraint: 'required' },
       },
-      call([[], []], { patterns: ['fi_rst', 'second'], queries }),
+      call([[], []], {
+        patterns: ['Fi_Rst', 'second', '100%_ready\\'],
+        queries,
+      }),
     );
 
     const statements = queries.map((query) =>
@@ -677,19 +1006,21 @@ describe('chat search adapter producers', () => {
     expect(query?.sql).toContain('m.created_at <');
     expect(query?.sql).toContain('c.id =');
     expect(query?.params).toContain(CHAT_ID);
-    expect(query?.sql.match(/ILIKE/gu)).toHaveLength(6);
-    expect(query?.sql.match(/ESCAPE E/gu)).toHaveLength(6);
+    expect(query?.sql.match(/ILIKE/gu)).toHaveLength(9);
+    expect(query?.sql.match(/ESCAPE E/gu)).toHaveLength(9);
     expect(query?.sql).toContain(
       '(d.normalized_content || d_next.normalized_content)',
     );
     expect(query?.sql).toContain(
       'd_next.first_message_text_offset = d.last_message_text_offset_exclusive',
     );
-    expect(query?.sql.match(/ OR c\.title ILIKE/gu)).toHaveLength(1);
+    expect(query?.sql.match(/ OR c\.title ILIKE/gu)).toHaveLength(2);
     expect(query?.params).toContain(after.toISOString());
     expect(query?.params).toContain(before.toISOString());
+    expect(query?.params).toContain(String.raw`%Fi\_Rst%`);
     expect(query?.params).toContain(String.raw`%fi\_rst%`);
     expect(query?.params).toContain('%second%');
+    expect(query?.params).toContain(String.raw`%100\%\_ready\\%`);
   });
 
   it('uses broad SQL predicates when normalized literal patterns are empty', async () => {
@@ -995,15 +1326,25 @@ describe('chat search adapter producers', () => {
       [],
     ];
 
+    const queries: Array<SQL> = [];
+
     const result = await literalChats(
       { chatId: undefined, timeRange: undefined },
-      call(responses, { patterns: ['needle'] }),
+      call(responses, { patterns: ['needle'], queries }),
     );
 
     expect(result.passages).toHaveLength(50);
     expect(result.passages.at(-1)?.locator).toBe(
       `chat://${candidates.at(-1)?.chat_id}`,
     );
+
+    const candidateQueries = queries.flatMap((query) => {
+      const compiled = new PgDialect().sqlToQuery(query);
+
+      return compiled.sql.includes('LIMIT') ? [compiled] : [];
+    });
+
+    expect(candidateQueries.map(({ params }) => params.at(-1))).toEqual([0]);
   });
 
   it('returns a canonical preview passage when its text matches the query', async () => {
