@@ -20,6 +20,13 @@ describe('parseChatDateWindow', () => {
       before: new Date('2027-01-01T00:00:00.000Z'),
     });
   });
+
+  it('accepts the final month of a calendar year', () => {
+    expect(parseChatDateWindow('D2026-12', 'UTC')).toEqual({
+      after: new Date('2026-12-01T00:00:00.000Z'),
+      before: new Date('2027-01-01T00:00:00.000Z'),
+    });
+  });
   it('accepts a closed single-day range and a leap-day selector', () => {
     expect(parseChatDateWindow('D2026-09-10..2026-09-10', 'UTC')).toEqual({
       after: new Date('2026-09-10T00:00:00.000Z'),
@@ -76,8 +83,8 @@ describe('parseChatDateWindow', () => {
     'D2026-09-01...2026-09-02',
     'D2026-09junk',
     'D2026-09-01..2026-09-01x',
-    'D2026-02-29',
-    'D2026-00',
+    'D2026-13..2026-09',
+    'D2026-09..2026-13',
     'D2026-09-00',
     'D..',
   ])('refuses invalid date selector %s with accepted forms', (selector) => {
@@ -90,6 +97,27 @@ describe('parseChatDateWindow', () => {
       if (!(error instanceof Error)) throw error;
 
       expect(error.message).toContain('D<date>..<date>');
+    }
+  });
+
+  it('rejects date members with trailing or embedded syntax', () => {
+    for (const selector of [
+      'D2026junk-09',
+      'D2026-09..2026-10tail',
+      'D2026-09....2026-10',
+      'D2026-09..2026-10..',
+    ]) {
+      expect(() => parseChatDateWindow(selector, 'UTC')).toThrow(
+        NativeFileError,
+      );
+    }
+  });
+
+  it('rejects invalid open bounds and an empty two-sided date range', () => {
+    for (const selector of ['D2026-13..', 'D..2026-02-30', 'D..']) {
+      expect(() => parseChatDateWindow(selector, 'UTC')).toThrow(
+        NativeFileError,
+      );
     }
   });
 });

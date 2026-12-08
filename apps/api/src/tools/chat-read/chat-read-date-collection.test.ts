@@ -81,7 +81,7 @@ describe('readChatDateCollection', () => {
     },
   );
 
-  it.each(['1-', '1-2', '21-25', '-1', '-12', '1+2'])(
+  it.each(['1', '1-', '1-2', '21-25', '-1', '-12', '1+2'])(
     'accepts row-selector syntax %s',
     async (rowSelector) => {
       const page = fixture([dateRow(1), dateRow(2), dateRow(3), dateRow(4)]);
@@ -127,6 +127,8 @@ describe('readChatDateCollection', () => {
     });
 
     if (result.status !== 'success') throw new Error('Expected date listing');
+
+    expect(result.content).toContain('\n');
 
     expect(result.content).toContain('Chat 1');
 
@@ -285,6 +287,35 @@ describe('readChatDateCollection', () => {
       status: 'error',
       type: 'representation_too_large',
       message: 'A Chat date-listing row exceeds the result limit.',
+    });
+  });
+
+  it.each(['1-2-3', '1+2+3', '--1', '1+-2'])(
+    'rejects malformed row-selector syntax %s',
+    async (rowSelector) => {
+      const page = fixture([dateRow(1)]);
+
+      await expect(
+        readChatDateCollection(
+          page.repository,
+          'owner',
+          `D2026-09,${rowSelector}`,
+        ),
+      ).resolves.toMatchObject({ status: 'error', type: 'invalid_selector' });
+
+      expect(page.listDateRows).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects row selector zero', async () => {
+    const page = fixture([dateRow(1)]);
+
+    await expect(
+      readChatDateCollection(page.repository, 'owner', 'D2026-09,0'),
+    ).resolves.toMatchObject({
+      status: 'error',
+      type: 'invalid_selector',
+      message: 'The Chat date listing selector is invalid.',
     });
   });
 });

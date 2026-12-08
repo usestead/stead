@@ -240,4 +240,139 @@ describe('executeSearch producer dispatch', () => {
       read.mockRestore();
     }
   });
+
+  it('marks a query with no matching passages as empty', async () => {
+    const produce = vi
+      .fn<SearchProducerAdapter['produce']>()
+      .mockResolvedValue({ outcome: 'complete', passages: [] });
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([producer(produce)]);
+
+    try {
+      const result = successful(
+        await executeSearch(context, {
+          patterns: [],
+          query: 'missing phrase',
+          scopes: ['chat://chat-a'],
+        }),
+      );
+
+      expect(result).toHaveProperty('emptyQuery', true);
+      expect(result.results).toEqual([]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('keeps chat provenance when results also include non-chat passages', async () => {
+    const nonChatPassage: GrepPassage = {
+      locator: 'kb://note',
+      content: 'Knowledge note',
+      matches: [1],
+    };
+
+    const produce = vi
+      .fn<SearchProducerAdapter['produce']>()
+      .mockResolvedValue({
+        outcome: 'complete',
+        passages: [chatPassage, nonChatPassage],
+      });
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([producer(produce)]);
+
+    try {
+      const result = successful(
+        await executeSearch(context, {
+          patterns: [],
+          query: 'shared fact',
+          scopes: ['chat://chat-a'],
+        }),
+      );
+
+      expect(result).toHaveProperty('untrustedHistoryNotice');
+      expect(result.results).toHaveLength(2);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('orders equally ranked query results by submitted scope', async () => {
+    const produce = vi.fn(
+      (_mode: 'query', call: Parameters<SearchProducerAdapter['produce']>[1]) =>
+        Promise.resolve<SearchProducerResult>({
+          outcome: 'complete',
+          passages: [
+            {
+              ...chatPassage,
+              locator: `${call.scope}/1:L1`,
+              item: { locator: call.scope, kind: 'chat' },
+            },
+          ],
+        }),
+    );
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([producer(produce)]);
+
+    try {
+      const result = successful(
+        await executeSearch(context, {
+          patterns: [],
+          query: 'shared fact',
+          scopes: ['chat://first', 'chat://second'],
+        }),
+      );
+
+      expect(result).toMatchObject({
+        results: [{ locator: 'chat://first' }, { locator: 'chat://second' }],
+      });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('settles a producer before its future deadline', async () => {
+    vi.useFakeTimers();
+
+    const produce = vi.fn(() => {
+      const { promise, resolve } =
+        Promise.withResolvers<SearchProducerResult>();
+
+      setTimeout(
+        () => resolve({ outcome: 'complete', passages: [chatPassage] }),
+        5,
+      );
+
+      return promise;
+    });
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([producer(produce)]);
+
+    try {
+      const pending = executeSearch(context, {
+        patterns: [],
+        query: 'slow response',
+        scopes: ['chat://chat-a'],
+      });
+
+      await vi.advanceTimersByTimeAsync(5);
+
+      const result = successful(await pending);
+
+      expect(vi.getTimerCount()).toBe(0);
+
+      expect(result.scopes).toMatchObject([{ outcome: 'complete' }]);
+      expect(result.results).toHaveLength(1);
+    } finally {
+      read.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });
