@@ -13,6 +13,14 @@ const USER_ID = '00000000-0000-4000-8000-000000000002';
 const DOCUMENT_ID = '00000000-0000-4000-8000-000000000003';
 const MESSAGE_ID = '00000000-0000-4000-8000-000000000004';
 
+function candidateDocument(id: string, messageId = MESSAGE_ID) {
+  return {
+    id,
+    first_message_id: messageId,
+    last_message_id: messageId,
+  };
+}
+
 function call(
   responses: Array<ReadonlyArray<object>>,
   options: {
@@ -236,7 +244,7 @@ describe('chat search adapter producers', () => {
         [
           [],
           [{ ...candidate, title: null, best_document_id: DOCUMENT_ID }],
-          [{ id: DOCUMENT_ID }],
+          [candidateDocument(DOCUMENT_ID)],
           [hydratedMessage],
           [],
           [],
@@ -276,7 +284,7 @@ describe('chat search adapter producers', () => {
               best_document_id: DOCUMENT_ID,
             },
           ],
-          [{ id: DOCUMENT_ID }],
+          [candidateDocument(DOCUMENT_ID)],
           [hydratedMessage],
           [],
           [],
@@ -340,7 +348,10 @@ describe('chat search adapter producers', () => {
       [
         [],
         [{ ...candidate, title: null, best_document_id: DOCUMENT_ID }],
-        [{ id: DOCUMENT_ID }],
+        [
+          candidateDocument(DOCUMENT_ID),
+          candidateDocument('00000000-0000-4000-8000-000000000007'),
+        ],
         [hydratedMessage],
         [],
       ],
@@ -358,9 +369,41 @@ describe('chat search adapter producers', () => {
     );
 
     expect(hydrationQueries).toHaveLength(1);
-    expect(
-      statements.some(({ sql }) => sql.includes('DISTINCT ON (message.seq)')),
-    ).toBe(true);
+  });
+  it('caps passages across all matching documents in one Chat', async () => {
+    const documents = Array.from({ length: 21 }, (_, index) => {
+      const suffix = String(index + 10).padStart(12, '0');
+      const messageId = `00000000-0000-4000-8000-${suffix}`;
+
+      return {
+        document: candidateDocument(messageId, messageId),
+        message: {
+          ...hydratedMessage,
+          message_id: messageId,
+          message_seq: String(index + 1),
+          first_message_id: messageId,
+          last_message_id: messageId,
+          first_seq: String(index + 1),
+          last_seq: String(index + 1),
+        },
+      };
+    });
+
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call(
+        [
+          [],
+          [{ ...candidate, title: null, best_document_id: DOCUMENT_ID }],
+          documents.map(({ document }) => document),
+          ...documents.map(({ message }) => [message]),
+        ],
+        { patterns: ['relevant'] },
+      ),
+    );
+
+    expect(result.passages).toHaveLength(20);
+    expect(result.passages.at(-1)).toMatchObject({ truncated: true });
   });
 
   it('keeps an early matching message when the remaining budget is exhausted', async () => {
@@ -384,7 +427,10 @@ describe('chat search adapter producers', () => {
         [
           [],
           [{ ...candidate, title: null, best_document_id: DOCUMENT_ID }],
-          [{ id: DOCUMENT_ID }, { id: secondDocumentId }],
+          [
+            candidateDocument(DOCUMENT_ID),
+            candidateDocument(secondDocumentId, secondMessageId),
+          ],
           [hydratedMessage],
           [secondMessage],
         ],
@@ -411,7 +457,7 @@ describe('chat search adapter producers', () => {
               best_document_id: DOCUMENT_ID,
             },
           ],
-          [{ id: DOCUMENT_ID }],
+          [candidateDocument(DOCUMENT_ID)],
           [hydratedMessage],
           [],
           [],
@@ -449,9 +495,9 @@ describe('chat search adapter producers', () => {
             { ...candidate, title: null, best_document_id: DOCUMENT_ID },
             second,
           ],
-          [{ id: DOCUMENT_ID }],
+          [candidateDocument(DOCUMENT_ID)],
           [hydratedMessage],
-          [{ id: DOCUMENT_ID }],
+          [candidateDocument(DOCUMENT_ID, secondMessage.message_id)],
           [secondMessage],
           [],
           [],

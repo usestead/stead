@@ -4,13 +4,15 @@ import {
   type GrepPassage,
 } from '@workspace/native-file-tools';
 import { sql, type SQL } from 'drizzle-orm';
-import { candidatePassages } from './chat-search-adapter-literal-passages';
+import {
+  collectCandidatePassages,
+  hydrateCandidateDocumentIds,
+} from './chat-search-adapter-documents';
 
 export { queryChats } from './chat-search-adapter-query';
 
 import type { Db } from '../../db/tenant-db.service';
 import type { SearchAdapterCall, SearchProducerResult } from '../../sdk';
-import { hydrateCanonicalSearchCandidate } from '../../search/chat';
 import {
   eligibleMessagePredicate,
   timestamptzParam,
@@ -59,29 +61,6 @@ type PassageBatch = {
   passages: Array<GrepPassage>;
   bytesRead: number;
   reason?: 'byte_bound' | 'deadline';
-};
-
-type LiteralDocumentHydrationRequest = {
-  tx: Db;
-  scope: ChatSearchScope;
-  call: SearchAdapterCall;
-  candidate: LiteralCandidate;
-  documentId: string;
-  patterns: CompiledGrepPatterns;
-  item: ChatCorpusItem;
-  maxBytes: number;
-  seenMessages: Set<number>;
-};
-
-type LiteralCandidateCollectionRequest = {
-  tx: Db;
-  scope: ChatSearchScope;
-  call: SearchAdapterCall;
-  candidate: LiteralCandidate;
-  patterns: CompiledGrepPatterns;
-  maxBytes: number;
-  item: ChatCorpusItem;
-  documentIds: ReadonlyArray<{ id: string }>;
 };
 
 export async function literalChats(
@@ -401,9 +380,8 @@ async function hydrateLiteralCandidate({
   if (!call.admission.admit(chatLocator)) return null;
 
   const item = chatCorpusItem(chatLocator, candidate);
-  const documentIds = await hydrateCandidateDocumentIds(tx, call, candidate);
 
-  const state = await collectCandidatePassages({
+  const state = await collectChatCandidatePassages({
     tx,
     scope,
     call,
@@ -411,7 +389,6 @@ async function hydrateLiteralCandidate({
     patterns,
     maxBytes,
     item,
-    documentIds,
   });
 
   addTitlePassage({
@@ -425,7 +402,7 @@ async function hydrateLiteralCandidate({
   return state;
 }
 
-async function collectCandidatePassages({
+async function collectChatCandidatePassages({
   tx,
   scope,
   call,
@@ -433,110 +410,32 @@ async function collectCandidatePassages({
   patterns,
   maxBytes,
   item,
-  documentIds,
-}: LiteralCandidateCollectionRequest): Promise<PassageBatch> {
-  const seenDocuments = new Set<string>();
-  const seenMessages = new Set<number>();
-  const state: PassageBatch = { passages: [], bytesRead: 0 };
-
-  for (const documentId of documentIds) {
-    if (Date.now() >= call.deadlineAt) {
-      state.reason = 'deadline';
-      break;
-    }
-
-    if (!rememberDocument(seenDocuments, documentId.id)) continue;
-
-    const result = await hydrateOneCandidateDocument({
-      tx,
-      scope,
-      call,
-      candidate,
-      documentId: documentId.id,
-      patterns,
-      item,
-      maxBytes: maxBytes - state.bytesRead,
-      seenMessages,
-    });
-
-    if (!result) continue;
-
-    state.bytesRead += result.bytesRead;
-    state.passages.push(...result.passages);
-
-    if (result.reason !== undefined) {
-      state.reason = result.reason;
-      break;
-    }
-  }
-
-  return state;
-}
-
-function rememberDocument(seen: Set<string>, id: string): boolean {
-  const isNew = !seen.has(id);
-  seen.add(id);
-
-  return isNew;
-}
-
-async function hydrateOneCandidateDocument({
-  tx,
-  scope,
-  call,
-  candidate,
-  documentId,
-  patterns,
-  item,
-  maxBytes,
-  seenMessages,
-}: LiteralDocumentHydrationRequest): Promise<PassageBatch | null> {
-  const document = await hydrateCanonicalSearchCandidate(
+}: {
+  tx: Db;
+  scope: ChatSearchScope;
+  call: SearchAdapterCall;
+  candidate: LiteralCandidate;
+  patterns: CompiledGrepPatterns;
+  maxBytes: number;
+  item: ChatCorpusItem;
+}): Promise<PassageBatch> {
+  const documentIds = await hydrateCandidateDocumentIds(
     tx,
-    call.context.userId,
-    { chatId: candidate.chat_id, bestDocumentId: documentId },
+    call,
+    candidate,
+    literalQueryPredicates(call.args.patterns).content,
   );
 
-  if (!document) return null;
-
-  const unseenMessages = document.messages.filter((message) => {
-    if (seenMessages.has(message.messageSeq)) return false;
-    seenMessages.add(message.messageSeq);
-
-    return true;
-  });
-
-  return candidatePassages({
-    messages: unseenMessages,
-    range: scope.timeRange,
+  return collectCandidatePassages({
+    tx,
+    scope,
+    call,
+    candidate,
     patterns,
-    item,
     maxBytes,
-    deadlineAt: call.deadlineAt,
+    item,
+    documentIds,
   });
-}
-
-async function hydrateCandidateDocumentIds(
-  tx: Db,
-  call: SearchAdapterCall,
-  candidate: LiteralCandidate,
-): Promise<Array<{ id: string }>> {
-  const content = literalQueryPredicates(call.args.patterns).content;
-
-  const rows = await tx.execute<{ id: string }>(sql`
-    SELECT DISTINCT ON (message.seq) d.id
-    FROM search_chat_documents AS d
-    INNER JOIN messages AS message
-      ON message.chat_id = d.chat_id
-     AND message.seq BETWEEN d.first_seq AND d.last_seq
-    WHERE d.chat_id = ${candidate.chat_id}
-      AND d.owner_user_id = ${call.context.userId}
-      AND current_setting('app.current_user_id', true) = ${call.context.userId}
-      AND ${content}
-    ORDER BY message.seq ASC, d.id ASC
-  `);
-
-  return [...rows];
 }
 
 function addTitlePassage({
