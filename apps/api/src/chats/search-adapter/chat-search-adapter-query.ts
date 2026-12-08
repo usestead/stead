@@ -1,6 +1,10 @@
 import type { GrepPassage } from '@workspace/native-file-tools';
 import { sql } from 'drizzle-orm';
 
+import {
+  scanConversationLogicalLines,
+  type ConversationLogicalLine,
+} from '../conversation-logical-lines';
 import type { Db } from '../../db/tenant-db.service';
 import type { SearchAdapterCall, SearchProducerResult } from '../../sdk';
 import type { QueryEmbedResult } from '../../search/chat-search-query-embedder';
@@ -181,13 +185,14 @@ async function queryCandidatePassage({
 
   if (matched !== null) return canonicalPassage(locator, item, matched);
 
-  if (!allowVectorFallback || candidate.lexicalMatch) return null;
-
-  const message = inRange.messages[0];
-
-  return message === undefined
-    ? null
-    : vectorFallbackPassage(locator, item, message);
+  return vectorFallbackForCandidate({
+    locator,
+    item,
+    anchor: document.messages[0],
+    inRange: inRange.messages,
+    scope,
+    allowed: allowVectorFallback && !candidate.lexicalMatch,
+  });
 }
 
 function chatItem(locator: string, title: string | null): ChatCorpusItem {
@@ -226,16 +231,59 @@ function canonicalPassage(
   };
 }
 
+function vectorFallbackForCandidate({
+  locator,
+  item,
+  anchor,
+  inRange,
+  scope,
+  allowed,
+}: {
+  readonly locator: string;
+  readonly item: ChatCorpusItem;
+  readonly anchor: CanonicalSearchMessage | undefined;
+  readonly inRange: ReadonlyArray<CanonicalSearchMessage>;
+  readonly scope: ChatSearchScope;
+  readonly allowed: boolean;
+}): GrepPassage | null {
+  if (
+    !allowed ||
+    anchor === undefined ||
+    !isInRange(anchor.timestamp, scope.timeRange)
+  )
+    return null;
+
+  const message = inRange[0];
+
+  return message === undefined
+    ? null
+    : vectorFallbackPassage(locator, item, message);
+}
+
 function vectorFallbackPassage(
   locator: string,
   item: ChatCorpusItem,
   message: CanonicalSearchMessage,
 ): GrepPassage {
-  const lineCount = Math.max(1, message.visibleText.split('\n').length);
+  const lines = scanConversationLogicalLines(message.visibleText);
+  const firstLine = lineIndexAtOffset(lines, message.sourceStart);
+
+  const lastLine = lineIndexAtOffset(
+    lines,
+    Math.max(message.sourceEndExclusive - 1, message.sourceStart),
+  );
+
+  const lineLimit = Math.max(1, Math.min(lastLine - firstLine + 1, 2000));
 
   return {
-    locator: `${locator}/${message.messageSeq}:L1-${lineCount}`,
-    content: clipCodePoints(message.visibleText, 500),
+    locator: `${locator}/${message.messageSeq}:L${firstLine + 1}-${firstLine + lineLimit}`,
+    content: clipCodePoints(
+      message.visibleText.slice(
+        message.sourceStart,
+        message.sourceEndExclusive,
+      ),
+      500,
+    ),
     matches: [],
     item,
     header: {
@@ -253,6 +301,18 @@ function isInRange(
     (range?.after === undefined || timestamp >= range.after) &&
     (range?.before === undefined || timestamp < range.before)
   );
+}
+
+function lineIndexAtOffset(
+  lines: ReadonlyArray<ConversationLogicalLine>,
+  charOffset: number,
+): number {
+  for (const line of lines) {
+    if (charOffset < line.endOffsetExclusive + line.delimiter.length)
+      return line.line;
+  }
+
+  return Math.max(lines.length - 1, 0);
 }
 
 function clipCodePoints(value: string, maximum: number): string {

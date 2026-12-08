@@ -622,6 +622,76 @@ describe('chat search adapter producers', () => {
 
     expect(result.passages[0]?.locator).toBe(`chat://${CHAT_ID}/1:L1-2`);
   });
+  it('uses the hydrated source window and matching line for vector fallback', async () => {
+    const text = 'prefix\nchunk 😀\nsuffix';
+
+    const start = 'prefix\n'.length;
+
+    const end = start + 'chunk 😀'.length;
+
+    const sourceWindowMessage = {
+      ...hydratedMessage,
+      message_parts: [{ type: 'text', text }],
+      first_message_text_offset: start,
+      last_message_text_offset_exclusive: end,
+    };
+
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [vectorOnlyCandidate], [sourceWindowMessage]], {
+        query: 'absent phrase',
+        queryEmbedder: vectorEmbedder,
+      }),
+    );
+
+    expect(result.passages).toMatchObject([
+      {
+        locator: `chat://${CHAT_ID}/1:L2-2`,
+        content: 'chunk 😀',
+      },
+    ]);
+  });
+
+  it('omits a vector winner when its original first-message anchor is outside the range', async () => {
+    const secondMessageId = '00000000-0000-4000-8000-000000000005';
+
+    const first = {
+      ...hydratedMessage,
+      message_created_at: new Date('2026-08-31T23:59:59Z'),
+      last_message_id: secondMessageId,
+      last_seq: '2',
+      last_message_text_offset_exclusive: 21,
+    };
+
+    const second = {
+      ...hydratedMessage,
+      message_id: secondMessageId,
+      message_seq: '2',
+      message_created_at: new Date('2026-09-15T12:00:00Z'),
+      first_message_id: MESSAGE_ID,
+      last_message_id: secondMessageId,
+      first_seq: '1',
+      last_seq: '2',
+      first_message_text_offset: 0,
+      last_message_text_offset_exclusive: 21,
+    };
+
+    const result = await queryChats(
+      {
+        chatId: undefined,
+        timeRange: {
+          after: new Date('2026-09-01T00:00:00Z'),
+          constraint: 'required',
+        },
+      },
+      call([[], [vectorOnlyCandidate], [first, second]], {
+        query: 'absent phrase',
+        queryEmbedder: vectorEmbedder,
+      }),
+    );
+
+    expect(result.passages).toEqual([]);
+  });
 
   it('clips vector-fallback content at a Unicode code-point boundary', async () => {
     const text = '😀'.repeat(501);

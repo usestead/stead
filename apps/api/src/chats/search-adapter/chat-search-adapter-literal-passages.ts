@@ -1,6 +1,7 @@
-import type {
-  CompiledGrepPatterns,
-  GrepPassage,
+import {
+  GREP_LIMITS,
+  type CompiledGrepPatterns,
+  type GrepPassage,
 } from '@workspace/native-file-tools';
 
 import type { CanonicalSearchMessage } from '../../search/chat';
@@ -101,7 +102,7 @@ function messagePassages(
 
   const selected = windows.slice(0, limit).map((window): GrepPassage => ({
     locator: `${item.locator}/${message.messageSeq}:L${window.start + 1}-${window.end}`,
-    content: lines.slice(window.start, window.end).join('\n'),
+    content: lines.slice(window.start, window.end).map(clipLongLine).join('\n'),
     matches: hits
       .filter((line) => line >= window.start && line < window.end)
       .map((line) => line + 1),
@@ -120,6 +121,12 @@ function messagePassages(
   }
 
   return { passages: selected, truncated };
+}
+
+function clipLongLine(line: string): string {
+  return line.length > GREP_LIMITS.lineCodeUnits
+    ? `${line.slice(0, GREP_LIMITS.lineCodeUnits)}…`
+    : line;
 }
 
 function isInRange(timestamp: Date, range: TimeRange | undefined): boolean {

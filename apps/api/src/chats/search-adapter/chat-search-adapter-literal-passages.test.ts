@@ -1,4 +1,4 @@
-import { compileGrepPatterns } from '@workspace/native-file-tools';
+import { GREP_LIMITS, compileGrepPatterns } from '@workspace/native-file-tools';
 import { describe, expect, it, vi } from 'vitest';
 import type { CanonicalSearchMessage } from '../../search/chat';
 import { candidatePassages } from './chat-search-adapter-literal-passages';
@@ -127,6 +127,27 @@ describe('Chat literal passage collection', () => {
       }),
     ]);
   });
+  it('bounds a long matching line while preserving its source line locator', () => {
+    const text = `needle${'x'.repeat(GREP_LIMITS.lineCodeUnits + 100)}`;
+
+    const result = candidatePassages({
+      messages: [message(7, text)],
+      range: undefined,
+      patterns: compiled.compiled,
+      item,
+      maxBytes: Number.POSITIVE_INFINITY,
+      deadlineAt: Date.now() + 10_000,
+    });
+
+    expect(result.passages).toEqual([
+      expect.objectContaining({
+        locator: `${item.locator}/7:L1-1`,
+        content: `${text.slice(0, GREP_LIMITS.lineCodeUnits)}…`,
+        matches: [1],
+      }),
+    ]);
+  });
+
   it('keeps separated hit windows separate and merges touching windows', () => {
     const result = candidatePassages({
       messages: [message(1, 'needle\nb\nc\nd\nneedle\nf\ng\nh\ni\nneedle')],
