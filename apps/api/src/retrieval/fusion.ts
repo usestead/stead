@@ -408,10 +408,10 @@ export function buildHybridSearchQuery(config: HybridSearchConfig): SQL {
       gc.best_doc_id AS "bestDocumentId",
       EXISTS (
         SELECT 1 FROM fts_c
-        WHERE group_id = r.group_id
+        WHERE group_id = r.group_id AND doc_id = gc.best_doc_id
         UNION ALL
         SELECT 1 FROM trgm_c
-        WHERE group_id = r.group_id
+        WHERE group_id = r.group_id AND doc_id = gc.best_doc_id
       ) AS "lexicalMatch"
     FROM ranked r
     CROSS JOIN q

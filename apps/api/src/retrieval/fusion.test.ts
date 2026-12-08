@@ -207,11 +207,11 @@ describe('buildHybridSearchQuery', () => {
     );
   });
 
-  it('correlates lexical provenance with any matching document in the group', () => {
+  it('correlates lexical provenance with the winning document', () => {
     const { sql: text } = compile();
 
-    expect(text.match(/WHERE group_id = r\.group_id/gu)).toHaveLength(2);
-    expect(text).not.toContain('doc_id = gc.best_doc_id');
+    expect(text).toContain('gc.best_doc_id AS "bestDocumentId"');
+    expect(text.match(/doc_id = gc\.best_doc_id/gu)).toHaveLength(2);
   });
 
   it('reflects a different column mapping without leaking the previous names', () => {
