@@ -185,7 +185,8 @@ items, not the scope walk. Global search bounds and deadlines can stop a walk;
 per-scope outcomes report the result. The call deadline is the outer tool
 deadline minus a margin: the larger of five seconds and one tenth of the
 timeout, but at most half of it. Without a timeout in the call context, search
-uses `tools.callTimeoutSeconds`. A pattern search stopped by a bound or deadline
+uses the operator-configured call timeout. See [Native files](../../operator/native-files.md).
+A pattern search stopped by a bound or deadline
 keeps passages found so far, reports `complete: false`, and names the stop in
 `warnings`.
 
