@@ -31,6 +31,11 @@
               # toolchain and its musl targets.
               pkgs.rustup
             ];
+            # Story tests launch this Chromium instead of Playwright's download,
+            # which needs system libraries a bare host lacks. CI runs outside this shell.
+            CHROMIUM_EXECUTABLE_PATH = pkgs.lib.optionalString pkgs.stdenv.isLinux (
+              pkgs.lib.getExe pkgs.chromium
+            );
           };
         }
       );
