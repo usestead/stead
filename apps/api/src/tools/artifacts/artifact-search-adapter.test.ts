@@ -324,6 +324,25 @@ describe('artifact search adapter', () => {
     );
   });
 
+  it('covers every piece of a matched line longer than the passage bound', async () => {
+    stubPart(`${'x'.repeat(16_000_000)}needle\ncontext`);
+
+    const request = call('artifact://bash-12/stdout', 'needle');
+
+    const result = await ARTIFACT_SEARCH_ADAPTER.produce('literal', {
+      ...request,
+      budget: { ...request.budget, bytes: 20_000_000 },
+    });
+
+    expect(result.passages).toHaveLength(1);
+    expect(result.passages[0]?.locator).toBe(
+      'artifact://bash-12/stdout:L1-2001',
+    );
+    expect(result.passages[0]?.matches).toEqual([1]);
+    expect(result.passages[0]?.content).toContain('needle');
+    expect(result.passages[0]?.content).not.toContain('context');
+  });
+
   it('moves a whole matched multi-piece line into the next passage', async () => {
     const singlePieceLines = Array.from({ length: 1999 }, () => 'needle').join(
       '\n',

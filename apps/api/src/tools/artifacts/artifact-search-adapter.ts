@@ -478,6 +478,10 @@ function boundedPassageLines(
   return lines.slice(range.start, range.end + 1).flatMap((line) => {
     if (line.firstLine > maxEndLine) return [];
 
+    // A matched source line keeps every piece, even past the passage bound:
+    // its locator must cover the whole line. Only context is cut.
+    if (line.matched) return [line];
+
     return [
       {
         ...line,
