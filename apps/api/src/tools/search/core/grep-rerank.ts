@@ -66,9 +66,15 @@ export function grepFileRuns(artifact: GrepArtifact): Array<GrepFileRun> {
   });
 }
 
-/** The card of one file run: its path, then up to three matching lines. */
+/**
+ * The card of one run: its path (and a Chat's title), then up to three
+ * matching lines, or a Chat passage's unnumbered excerpt lines.
+ */
 export function grepRunCard(artifact: GrepArtifact, run: GrepFileRun): string {
-  const card = [cutUnits(oneLine(run.path), GREP_RERANK_CARD_UNITS)];
+  const item = artifact.results[run.indices[0] ?? -1]?.item;
+  const path = item?.kind === 'chat' ? item.locator : run.path;
+  const heading = item?.title === undefined ? path : `${path} — ${item.title}`;
+  const card = [cutUnits(oneLine(heading), GREP_RERANK_CARD_UNITS)];
   let used = card[0].length;
 
   for (const line of matchingLines(artifact, run).slice(
@@ -249,6 +255,13 @@ function matchingLines(
 
   for (const index of run.indices) {
     const passage = artifact.results[index];
+
+    if (passage.item?.kind === 'chat') {
+      lines.push(...passage.content.split('\n').filter(Boolean));
+
+      continue;
+    }
+
     const matched = new Set(passage.matches);
 
     for (const content of passage.content.split('\n')) {

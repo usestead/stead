@@ -71,6 +71,21 @@ describe('grep file runs', () => {
     );
   });
 
+  it('gives a Chat run its title and unnumbered excerpt', () => {
+    const artifact = artifactOf([
+      {
+        locator: 'chat://c1/4:L1-2',
+        content: 'the Endesa tariff changed\nin March',
+        matches: [],
+        item: { locator: 'chat://c1', kind: 'chat', title: 'Electricity bill' },
+      },
+    ]);
+
+    expect(grepRunCard(artifact, grepFileRuns(artifact)[0])).toBe(
+      'chat://c1 — Electricity bill\nthe Endesa tariff changed\nin March',
+    );
+  });
+
   it('pads keys to the width of the last index', () => {
     const runs = grepFileRuns(artifactOf(files(11)));
 
