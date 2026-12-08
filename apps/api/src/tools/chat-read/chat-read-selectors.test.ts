@@ -119,6 +119,47 @@ describe('Chat locator normalization and refusal', () => {
     expect(formatChatLocator(ID, 12)).toBe(`chat://${LOWER_ID}/12`);
   });
 
+  it('parses a date member on a Chat index locator', () => {
+    expect(parseChatLocator(`chat://${ID}:D2026-09,M120-200`)).toEqual({
+      kind: 'index',
+      chatId: LOWER_ID,
+      locator: `chat://${LOWER_ID}`,
+      selector: 'D2026-09,M120-200',
+    });
+  });
+
+  it('refuses invalid dates before any Chat lookup', async () => {
+    const fixture = context();
+
+    const result = await readChatResource(
+      fixture.value,
+      'read',
+      'chat://:D2026-13',
+    );
+
+    expect(result.status).toBe('error');
+
+    if (result.status !== 'error')
+      throw new Error('Expected invalid selector.');
+
+    expect(result.type).toBe('invalid_selector');
+    expect(result.message).toContain('D<date>..<date>');
+    expect(fixture.runAs).not.toHaveBeenCalled();
+  });
+
+  it('refuses a date selector on a message locator before any lookup', async () => {
+    const fixture = context();
+
+    const result = await readChatResource(
+      fixture.value,
+      'read',
+      `chat://${ID}/7:D2026-09`,
+    );
+
+    expect(result).toMatchObject({ status: 'error', type: 'invalid_selector' });
+    expect(fixture.runAs).not.toHaveBeenCalled();
+  });
+
   it.each([
     `file://${ID}`,
     `chat://${ID}//1`,

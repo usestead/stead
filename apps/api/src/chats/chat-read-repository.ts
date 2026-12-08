@@ -6,7 +6,10 @@ import {
 } from './chat-row';
 import { type Db } from '../db/tenant-db.service';
 import { findConversationMessage } from './messages/conversation-message-lookup';
-import { eligibleMessagePredicate } from './message-eligibility';
+import {
+  eligibleMessagePredicate,
+  timestamptzParam as tstz,
+} from './message-eligibility';
 import { messageJsonb } from './messages/message-json';
 
 export type ChatReadMessage = {
@@ -22,6 +25,12 @@ export type ChatReadMessage = {
 };
 
 export type ChatReadRow = ChatRow & { runStatus: string };
+
+export type ChatDateReadRow = ChatReadRow & {
+  firstSeq: number;
+  lastSeq: number;
+  inRangeCount: number;
+};
 
 export type ChatIndexRow = Pick<
   ChatReadMessage,
@@ -40,6 +49,69 @@ export class ChatReadRepository {
     seq: number,
   ): Promise<ChatReadMessage | undefined> {
     return findConversationMessage(this.db, chatId, ownerUserId, seq);
+  }
+
+  async listEligibleIndexInDateWindow(
+    chatId: string,
+    ownerUserId: string,
+    window: {
+      start?: number;
+      end?: number;
+      after?: Date;
+      before?: Date;
+      limit: number;
+    },
+  ): Promise<Array<ChatIndexRow>> {
+    const { start, end, after, before, limit } = window;
+
+    const conditions: Array<SQL> = [
+      sql`c.id = ${chatId}::uuid`,
+      sql`c.owner_user_id = ${ownerUserId}`,
+      sql`current_setting('app.current_user_id', true) = ${ownerUserId}`,
+      eligible,
+    ];
+
+    if (start !== undefined) conditions.push(sql`m.seq >= ${start}`);
+
+    if (end !== undefined) conditions.push(sql`m.seq <= ${end}`);
+
+    if (after) conditions.push(sql`m.created_at >= ${tstz(after)}`);
+
+    if (before) conditions.push(sql`m.created_at < ${tstz(before)}`);
+
+    const rows = await this.db.execute<ChatIndexQueryRow>(sql`
+      SELECT m.seq, m.role, m.parts, m.created_at AS "createdAt"
+      FROM messages m JOIN chats c ON c.id = m.chat_id
+      WHERE ${sql.join(conditions, sql` AND `)}
+      ORDER BY m.seq ASC
+      LIMIT ${limit}
+    `);
+
+    return mapEligibleIndexRows(rows, true);
+  }
+
+  async listDateRows(
+    ownerUserId: string,
+    window: { after?: Date; before?: Date },
+    offset: number,
+    limit: number,
+  ): Promise<{ rows: Array<ChatDateReadRow>; total: number }> {
+    const conditions = dateMessageConditions(ownerUserId, window);
+
+    const totalRows = await this.db.execute<{ total: number | string }>(sql`
+      SELECT count(DISTINCT m.chat_id)::int AS total
+      FROM messages m JOIN chats c ON c.id = m.chat_id
+      WHERE ${sql.join(conditions, sql` AND `)}
+    `);
+
+    const rows = await this.db.execute<ChatDateReadQueryRow>(
+      dateListingQuery(ownerUserId, conditions, offset, limit),
+    );
+
+    return {
+      rows: mapDateReadRows(rows),
+      total: Number([...totalRows][0]?.total ?? 0),
+    };
   }
 
   async listEligibleIndex(
@@ -195,6 +267,94 @@ type ChatReadQueryRow = {
   runStatus: string | null;
   total: string | number;
 };
+
+type ChatDateReadQueryRow = ChatReadQueryRow & {
+  firstSeq: number | string;
+  lastSeq: number | string;
+  inRangeCount: number | string;
+};
+
+function dateMessageConditions(
+  ownerUserId: string,
+  window: { after?: Date; before?: Date },
+): Array<SQL> {
+  const conditions: Array<SQL> = [
+    sql`c.owner_user_id = ${ownerUserId}`,
+    sql`current_setting('app.current_user_id', true) = ${ownerUserId}`,
+    eligible,
+  ];
+
+  if (window.after) conditions.push(sql`m.created_at >= ${tstz(window.after)}`);
+
+  if (window.before)
+    conditions.push(sql`m.created_at < ${tstz(window.before)}`);
+
+  return conditions;
+}
+
+function dateActiveQuery(conditions: Array<SQL>): SQL {
+  return sql`SELECT m.chat_id, min(m.seq)::int AS first_seq,
+    max(m.seq)::int AS last_seq, count(*)::int AS in_range_count,
+    max(m.created_at) AS last_activity
+    FROM messages m JOIN chats c ON c.id = m.chat_id
+    WHERE ${sql.join(conditions, sql` AND `)}
+    GROUP BY m.chat_id`;
+}
+
+function dateListingQuery(
+  ownerUserId: string,
+  conditions: Array<SQL>,
+  offset: number,
+  limit: number,
+): SQL {
+  return sql`
+    WITH active AS (${dateActiveQuery(conditions)}), owned AS (
+      SELECT c.id, c.title, a.last_activity AS activity_at, c.workspace_root,
+        c.workspace_executor_id, a.first_seq, a.last_seq, a.in_range_count
+      FROM chats c JOIN active a ON a.chat_id = c.id
+      WHERE c.owner_user_id = ${ownerUserId}
+        AND current_setting('app.current_user_id', true) = ${ownerUserId}
+      ORDER BY a.last_activity DESC, c.id
+      LIMIT ${limit} OFFSET ${offset}
+    ), enriched AS (
+      SELECT o.*,
+        ${ownedMessageText(sql`m.seq = o.first_seq`)} AS opening_text,
+        ${ownedMessageText(sql`m.seq = o.last_seq`)} AS latest_text,
+        (SELECT r.status FROM runs r WHERE r.chat_id = o.id AND r.user_id = ${ownerUserId}
+          AND current_setting('app.current_user_id', true) = ${ownerUserId}
+          AND r.status IN ('queued', 'running_model', 'awaiting_jobs', 'awaiting_quota')
+         ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS run_status
+      FROM owned o
+    )
+    SELECT e.id AS "chatId", e.title, e.activity_at AS "activityAt",
+      e.in_range_count AS "messageCount", e.workspace_root AS "workspaceRoot",
+      e.workspace_executor_id AS "workspaceExecutorId", e.opening_text AS "openingText",
+      e.latest_text AS "latestText", e.run_status AS "runStatus", 0 AS total,
+      e.first_seq AS "firstSeq", e.last_seq AS "lastSeq",
+      e.in_range_count AS "inRangeCount"
+    FROM enriched e
+    ORDER BY e.activity_at DESC, e.id
+  `;
+}
+
+function mapDateReadRows(
+  rows: ReadonlyArray<ChatDateReadQueryRow>,
+): Array<ChatDateReadRow> {
+  const chats = mapChatRows(rows).rows;
+
+  return rows.map((row, index) => {
+    const chat = chats[index];
+
+    if (!chat) throw new Error('Date listing row mapping lost alignment.');
+
+    return {
+      ...chat,
+      firstSeq: Number(row.firstSeq),
+      lastSeq: Number(row.lastSeq),
+      inRangeCount: Number(row.inRangeCount),
+    };
+  });
+}
 
 /** Joins the text parts of the eligible message in owned chat `o` that matches `message`. */
 function ownedMessageText(message: SQL): SQL {

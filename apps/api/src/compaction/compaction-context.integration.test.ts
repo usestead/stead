@@ -114,7 +114,7 @@ const SECOND_REASONING_METADATA = {
 const FIRST_CALL_METADATA = { test: { itemId: 'call-first-search' } };
 
 /** Sized so a request carrying the two seeded rows cannot fit, a checkpoint can. */
-const SMALL_WINDOW = 1000;
+const SMALL_WINDOW = 1400;
 const OLD_REQUEST = `OLD REQUEST ${'x'.repeat(1200)}`;
 const OLD_ANSWER = `OLD ANSWER ${'y'.repeat(1200)}`;
 
@@ -659,7 +659,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
         // links the winning attempt.
         await runs.updateForAttempt(sourceRun.id, userId, attemptId, {
           turnToolAvailability: options?.sourceAvailability ?? [
-            { id: 'search_conversations', state: 'available' },
+            { id: 'search', state: 'available' },
           ],
         });
         await runs.markFinished(sourceRun.id, userId, 'completed', {
@@ -877,7 +877,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
           ...(machines !== undefined && { machines }),
           tools: {
             ...BUILT_IN_DEFAULTS.tools,
-            allowed: ['search_conversations'],
+            allowed: ['search'],
             ...toolConfig,
           },
           skills: { ...BUILT_IN_DEFAULTS.skills, ...skillConfig },
@@ -907,7 +907,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
       config: {
         tools: {
           allowed: [
-            'search_conversations',
+            'search',
             'enter_workspace',
             ...(degraded ? DEGRADED_SEARCH.allowed : []),
           ],
@@ -1091,7 +1091,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
         { role: 'assistant', text: OLD_ANSWER },
       ]);
       const declared = Object.keys(summaryRequest.tools ?? {}).sort();
-      expect(declared).toContain('search_conversations');
+      expect(declared).toContain('search');
       expect(declared).toEqual(Object.keys(targetRequest.tools ?? {}).sort());
 
       for (const tool of Object.values(summaryRequest.tools ?? {})) {
@@ -1217,8 +1217,8 @@ describeIfDb('snapshot-bound compaction continuity', () => {
                 {
                   type: 'tool-call',
                   toolCallId: 'first-search',
-                  toolName: 'search_conversations',
-                  input: { mode: 'content', query: 'FIRST REQUEST' },
+                  toolName: 'search',
+                  input: { query: 'FIRST REQUEST', scopes: ['chat://'] },
                   providerMetadata: FIRST_CALL_METADATA,
                 },
               ],
@@ -1719,9 +1719,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
       const seeded = await seedSwitch({
         switchMarker: false,
         sourceModel: TARGET_MODEL,
-        sourceAvailability: [
-          { id: 'search_conversations', state: 'unavailable' },
-        ],
+        sourceAvailability: [{ id: 'search', state: 'unavailable' }],
       });
 
       const turn = turnOf(seeded);
@@ -1910,7 +1908,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
         name: 'answers with a tool call despite toolChoice none',
         summary: {
           toolCalls: [
-            { toolName: 'search_conversations', input: { query: 'x' } },
+            { toolName: 'search', input: { query: 'x', scopes: ['chat://'] } },
           ],
         },
       },
@@ -2255,9 +2253,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
         lane: 'main',
       });
       expect(targetRequest.system).toBe('Test prompt: default');
-      expect(Object.keys(targetRequest.tools ?? {})).toEqual([
-        'search_conversations',
-      ]);
+      expect(Object.keys(targetRequest.tools ?? {})).toEqual(['search']);
       expect(targetRequest.messages[0]).toEqual({
         role: 'user',
         content: [
@@ -2579,7 +2575,12 @@ describeIfDb('snapshot-bound compaction continuity', () => {
             compactionClient({
               model: SOURCE_MODEL,
               calls: [],
-              toolCalls: [{ toolName: 'search_conversations', input: {} }],
+              toolCalls: [
+                {
+                  toolName: 'search',
+                  input: { query: 'x', scopes: ['chat://'] },
+                },
+              ],
             }),
           ),
         },

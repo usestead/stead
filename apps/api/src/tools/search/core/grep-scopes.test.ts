@@ -718,9 +718,10 @@ describe('refuseUnsearchableGrepScopes', () => {
   function refused(
     scopes: ReadonlyArray<string>,
     root?: string,
+    literal = false,
   ): ReturnType<typeof refuseUnsearchableGrepScopes> {
     return refuseUnsearchableGrepScopes(
-      { scopes },
+      { scopes, literal },
       root === undefined ? contextOf() : contextOf({ root }),
     );
   }
@@ -742,6 +743,14 @@ describe('refuseUnsearchableGrepScopes', () => {
       message: 'This path scheme cannot be searched.',
     });
     expect(refused(['chat://0190f5e2-7c1a-7b3e-9d4f-2a6b8c0d1e2f'])).toEqual({
+      status: 'error',
+      type: 'invalid_path',
+      message: 'This path scheme cannot be searched.',
+    });
+  });
+
+  it('refuses a Chat producer in literal grep before permission evaluation', () => {
+    expect(refused(['chat://'], undefined, true)).toEqual({
       status: 'error',
       type: 'invalid_path',
       message: 'This path scheme cannot be searched.',
@@ -843,6 +852,7 @@ describe('machineBackendUnavailable', () => {
 describe('resolveScopes failure shape', () => {
   it('omits scopeFailure when every adapter resolves cleanly', async () => {
     const adapter: SearchAdapter = {
+      source: 'walked',
       scheme: 'notes',
       modes: ['regex'],
       refuse: () => undefined,

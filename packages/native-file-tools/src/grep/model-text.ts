@@ -1,7 +1,6 @@
 import {
   isNumber,
   isRecord,
-  isString,
   neutralizeReservedDelimiters,
   type UnknownRecord,
 } from "@workspace/runtime-safety";
@@ -10,6 +9,8 @@ import { isNonEmptyString, oneLine } from "../model-text";
 import { GREP_LIMITS } from "./limits";
 import { formatPassageLocator, parsePassageLocator } from "./locator";
 import type { GrepPassage } from "./types";
+import { passageOf, passagesOf, type PassageView } from "./passage-view";
+import { appendChatSearchPassages } from "./search-chat-text";
 import {
   isSearchScopeOutcome,
   renderSearchScopeLines,
@@ -30,20 +31,6 @@ export {
  * `*N: text` prefix the stored passage already spells as `N: text`.
  */
 
-/** One stored passage, as the page's `results` list carries it. */
-interface PassageView {
-  /** The file's locator without its line range. */
-  readonly file: string;
-  /** The one-based start line of the passage. */
-  readonly startLine: number;
-  readonly content: string;
-  readonly matches: ReadonlyArray<number>;
-  /** The inline bound cut the passage, and the artifact holds the rest. */
-  readonly cut: boolean;
-  /** The passage is its file's twentieth: the file holds more after it. */
-  readonly truncated: boolean;
-}
-
 /** The line a capped twentieth passage ends with: the file holds more, and a
  *  `read` is the only way to see them. */
 const CAPPED_PASSAGE_MARKER =
@@ -63,42 +50,6 @@ const NUMBERED_LINE = /^(\d+): /u;
  */
 export function grepFileLocator(locator: string): string {
   return parsePassageLocator(locator)?.file ?? locator;
-}
-
-/** One stored passage, or none when the result entry is not a passage. */
-function passageOf(value: unknown): PassageView | undefined {
-  if (!isRecord(value)) return undefined;
-  const { locator, content, matches, cut, truncated } = value;
-
-  if (!isNonEmptyString(locator) || !isString(content)) return undefined;
-  const parsed = parsePassageLocator(locator);
-
-  return {
-    file: parsed?.file ?? locator,
-    // A locator with no readable start line opens its own run, as a malformed
-    // entry should.
-    startLine: parsed?.startLine ?? 0,
-    content,
-    matches: Array.isArray(matches)
-      ? matches.filter((line): line is number => isNumber(line))
-      : [],
-    cut: cut === true,
-    truncated: truncated === true,
-  };
-}
-
-/** The passages a stored page lists, in page order, skipping malformed ones. */
-function passagesOf(value: unknown): Array<PassageView> {
-  if (!Array.isArray(value)) return [];
-  const passages: Array<PassageView> = [];
-
-  for (const entry of value) {
-    const passage = passageOf(entry);
-
-    if (passage !== undefined) passages.push(passage);
-  }
-
-  return passages;
 }
 
 /**
@@ -127,18 +78,24 @@ function passageLines(passage: PassageView, markCut: boolean): Array<string> {
 }
 
 /**
- * Whether two passages of one file share a run: the later one starts after the
- * earlier one. A passage that starts at or before the previous one — an
- * overlapping later scope — opens a new run.
+ * Whether two passages share a corpus-item run. File passages retain the
+ * existing line-order rule; item passages use their canonical item identity.
  */
 function sharesRun(
   previous: PassageView | undefined,
   passage: PassageView,
 ): boolean {
+  if (previous === undefined) return false;
+
+  if (previous.item !== undefined || passage.item !== undefined) {
+    return (
+      previous.item?.locator === passage.item?.locator &&
+      previous.item?.kind === passage.item?.kind
+    );
+  }
+
   return (
-    previous !== undefined &&
-    previous.file === passage.file &&
-    passage.startLine > previous.startLine
+    previous.file === passage.file && passage.startLine > previous.startLine
   );
 }
 
@@ -581,7 +538,15 @@ export function renderGrepText(result: UnknownRecord): string {
 export function renderSearchText(result: UnknownRecord): string {
   const lines: Array<string> = [];
 
+  if (result.emptyQuery === true)
+    lines.push(
+      "No ranked match. A query search does not prove absence; use a pattern search to check exact text.",
+    );
+
   if (isNonEmptyString(result.notice)) lines.push(`notice: ${result.notice}`);
+
+  if (isNonEmptyString(result.untrustedHistoryNotice))
+    lines.push(`notice: ${result.untrustedHistoryNotice}`);
 
   appendSearchItems(lines, result.results);
   appendSearchBeforeScopes(lines, result);
@@ -617,25 +582,12 @@ function appendSearchPassages(
   passages: ReadonlyArray<PassageView>,
   kind: "file" | "chat" | "artifact",
 ): void {
+  if (kind === "chat") return appendChatSearchPassages(lines, passages);
+
   for (const [index, passage] of passages.entries()) {
     if (index > 0) lines.push("");
-
     lines.push(...passageLines(passage, true));
-
-    if (passage.truncated && lines.at(-1) === CAPPED_PASSAGE_MARKER) {
-      lines[lines.length - 1] = cappedPassageMarker(kind);
-    }
   }
-}
-
-function cappedPassageMarker(kind: "file" | "chat" | "artifact"): string {
-  if (kind === "chat")
-    return "[more passages in this Chat; read it to see them]";
-
-  if (kind === "artifact")
-    return "[more passages in this artifact; read it to see them]";
-
-  return CAPPED_PASSAGE_MARKER;
 }
 
 function appendSearchBeforeScopes(
@@ -718,6 +670,9 @@ function appendSearchAfterScopes(
 export function measureGrepRendering(result: UnknownRecord): number {
   return neutralizeReservedDelimiters(renderGrepText(result)).length;
 }
+
+export const measureSearchRendering = (result: UnknownRecord): number =>
+  neutralizeReservedDelimiters(renderSearchText(result)).length;
 
 /**
  * The rendered width one passage adds to a page's text after `previous`: its

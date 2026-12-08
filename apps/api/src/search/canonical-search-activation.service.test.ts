@@ -32,7 +32,7 @@ function config(searchAllowed: boolean) {
     ...BUILT_IN_DEFAULTS,
     tools: {
       ...BUILT_IN_DEFAULTS.tools,
-      allowed: searchAllowed ? ['search_conversations'] : [],
+      allowed: searchAllowed ? ['search'] : [],
     },
   };
 }
@@ -101,7 +101,7 @@ describe('CanonicalSearchActivationService', () => {
     vi.useRealTimers();
   });
 
-  it('skips readiness when the HTTP process cannot bind search_conversations', async () => {
+  it('skips readiness when the HTTP process cannot bind search', async () => {
     const { moduleRef, runAsPublic, service } = await buildService(
       false,
       false,

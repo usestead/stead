@@ -10,6 +10,11 @@
 | Product E2E | full user flow                  | `e2e/<surface>/*.spec.ts`                                      | `pnpm test:e2e`                                                     |
 | Eval        | model-output quality            | `apps/api/evals/*.test.ts`; `apps/api/evals/compaction/run.ts` | `pnpm --filter api test:evals`; `pnpm --filter api eval:compaction` |
 
+The prompt scenarios "Relative phrase becomes an absolute window" and
+"Uncertain recollection stays a ranking signal" are model-quality evals, not
+deterministic tests. Their wording and output depend on the model and temporal
+anchor; do not make deterministic tests assert model phrasing.
+
 Component tests are Vitest Browser Mode: `@storybook/addon-vitest` turns each
 story into a Chromium test. Stories run from the workspace that authors them:
 `packages/ui` and `apps/web` each have a `stories` project

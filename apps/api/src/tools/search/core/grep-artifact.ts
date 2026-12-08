@@ -85,7 +85,9 @@ export async function finishGrepCall(
   const protector = await grepProtector(context);
   protectPresentation(state, protector);
 
-  if (fitsInlinePage(state, limit, inlineReserve)) return pageResult(state);
+  if (fitsInlinePage(state, limit, inlineReserve, request.inlineMeasure)) {
+    return pageResult(state);
+  }
 
   await rankGrepRuns(context, state, request, protector);
 
@@ -102,12 +104,17 @@ function fitsInlinePage(
   state: PageState,
   limit: number,
   inlineReserve: number,
+  inlineMeasure: GrepRankRequest['inlineMeasure'],
 ): boolean {
+  const result = pageResult(state);
+
+  const renderedUnits =
+    inlineMeasure?.(result) ?? measureGrepRendering(result) + inlineReserve;
+
   return (
     filesOf(state.artifact) <= limit &&
     grepArtifactBytes(state.artifact) <= 3 * GREP_LIMITS.pageCodeUnits &&
-    measureGrepRendering(pageResult(state)) + inlineReserve <=
-      GREP_LIMITS.pageCodeUnits
+    renderedUnits <= GREP_LIMITS.pageCodeUnits
   );
 }
 
@@ -361,6 +368,10 @@ function cutToInline(
   if (lines.at(-1) === '') lines.pop();
 
   const cutAt = (last: number): GrepPassage => ({
+    // Keep adapter-owned corpus identity and presentation metadata. In
+    // particular, a cut Chat passage still needs its role/timestamp header for
+    // rendering the chat:// message locator to the model.
+    ...passage,
     locator: formatPassageLocator(file, startLine, last),
     content: lines.slice(0, last - startLine + 1).join('\n'),
     matches: passage.matches.filter((match) => match <= last),

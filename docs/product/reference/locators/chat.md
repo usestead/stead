@@ -31,6 +31,15 @@ the native single or multiple `L` line selectors, bare line selectors, and
 `:raw`. It does not accept `M`. No Chat address accepts `:outline`. Selectors
 do not grant access. See [selectors](../selectors.md).
 
+The collection and index also accept a `D` date-window member. For example,
+`chat://:D2026-09` lists Chats with eligible activity in September 2026, and
+`chat://<chat-id>:D2026-09-01..2026-10-01` reads that Chat's eligible messages
+from both endpoint dates. Open-ended and year/month windows are supported.
+Date windows use the installation's local timezone and are half-open in
+instants, including both named local dates. A date listing can combine `D`
+with row members; an index can combine it with `M` message members. Message
+locators do not accept `D`.
+
 ## Accepted by
 
 `read` accepts all three forms. `edit` and `write` refuse them with `unsupported_operation`. No other tool accepts a `chat://` locator.

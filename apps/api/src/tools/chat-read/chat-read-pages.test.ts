@@ -8,6 +8,7 @@ import {
 } from '../../db/tenant-db.service';
 import {
   ChatReadRepository,
+  type ChatDateReadRow,
   type ChatIndexRow,
   type ChatReadRow,
 } from '../../chats/chat-read-repository';
@@ -54,6 +55,13 @@ function installCollectionRows(rows: Array<ChatReadRow>, total = rows.length) {
   );
   vi.spyOn(ChatReadRepository.prototype, 'readChatRows').mockImplementation(
     (_owner, offset, limit) =>
+      Promise.resolve({ rows: rows.slice(offset, offset + limit), total }),
+  );
+}
+
+function installDateRows(rows: Array<ChatDateReadRow>, total = rows.length) {
+  vi.spyOn(ChatReadRepository.prototype, 'listDateRows').mockImplementation(
+    (_owner, _window, offset, limit) =>
       Promise.resolve({ rows: rows.slice(offset, offset + limit), total }),
   );
 }
@@ -240,6 +248,38 @@ describe('Chat collection pages', () => {
   });
 });
 
+describe('Chat date listing pages', () => {
+  it('limits a first date page to its requested row range', async () => {
+    const rows = chatRows(2).map((row) => ({
+      ...row,
+      firstSeq: 1,
+      lastSeq: 1,
+      inRangeCount: 1,
+    }));
+
+    installDateRows(rows);
+
+    const result = await readChatResource(
+      context(),
+      'read',
+      'chat://:d2026-01,1-1',
+    );
+
+    expect(result).toMatchObject({
+      status: 'success',
+      kind: 'directory',
+      shownRange: { startLine: 1, endLine: 1 },
+      requestedRange: { startLine: 1, endLine: 1 },
+    });
+
+    if (result.status !== 'success')
+      throw new Error('Expected a date listing.');
+
+    expect(result.content).toContain('Chat 1');
+    expect(result.content).not.toContain('Chat 2');
+  });
+});
+
 describe('Chat index pages', () => {
   it('reports a missing foreign Chat when no rows are visible, but preserves an owned empty Chat', async () => {
     installIndexRows([], 0);
@@ -306,6 +346,28 @@ describe('Chat index pages', () => {
       shownSeqRange: { startSeq: 6, endSeq: 55 },
       earlierLocator: undefined,
       truncated: true,
+    });
+  });
+
+  it('retains a lower-case date member in an index continuation', async () => {
+    const rows = indexRows(51);
+    installIndexRows(rows, 80);
+    vi.spyOn(
+      ChatReadRepository.prototype,
+      'listEligibleIndexInDateWindow',
+    ).mockResolvedValue(rows);
+
+    const result = await readChatResource(
+      context(),
+      'read',
+      `chat://${CHAT_ID}:d2026-01,M1-80`,
+    );
+
+    expect(result).toMatchObject({
+      status: 'success',
+      kind: 'chat-index',
+      dateSelector: 'd2026-01',
+      continuationLocator: `chat://${CHAT_ID}:d2026-01,M51-80`,
     });
   });
 

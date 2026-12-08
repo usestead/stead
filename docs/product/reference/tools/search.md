@@ -1,6 +1,8 @@
 ---
-spec: grep-tool
-summary: "Search content across host paths, Machines, Knowledge Spaces, and skills"
+spec:
+  - grep-tool
+  - chat-search
+summary: "Search content across host paths, Machines, Knowledge Spaces, skills, and Chats"
 read_when:
   - you need to search one or more content scopes
   - you need to interpret corpus items, passages, or scope outcomes
@@ -8,6 +10,7 @@ configured_by:
   - ../../operator/native-files.md
   - ../../operator/knowledge.md
   - ../../operator/skills.md
+  - ../../operator/conversation-recall.md
 ---
 
 # search
@@ -32,7 +35,8 @@ outcome for each scope. Search changes nothing and records no native attempt.
 
 A call must contain exactly one of `patterns` and `query`. Query search does
 not accept `literal`, `ignoreCase`, or `objective`; the query is its ranking
-key. In this release, local scopes do not support query search.
+key. Chat scopes support query search; host, Machine, Knowledge, and skill
+scopes do not.
 
 RE2 patterns use a linear-time engine. A refused pattern fails the call as
 `invalid_pattern` and names its index. The tool does not rewrite a refused
@@ -52,6 +56,16 @@ A path or Machine scope can use `*`, `?`, or a whole-segment `**` glob. A
 scope without a glob names one directory or file. Search walks directories
 recursively. A Knowledge or skill scope may use its scheme's canonical locator
 rules. Search does not parse read selectors in scopes.
+
+## Chat scopes
+
+`chat://` searches the owner's Chats. Use `chat://<id>` to limit a search to one
+Chat. A `:D` selector narrows the search to a local-date window:
+`chat://:D2026-09`, `chat://<id>:D2026-09-01..2026-10-01`, or
+`chat://:D2026-09-01..`. Both named endpoint dates are included. Query search
+uses the window as a required time range; literal pattern search checks only
+eligible messages within it. Chat passages identify their source message with
+a `chat://<id>/<seq>:L<start>-<end>` locator.
 
 ## Result
 

@@ -6,6 +6,10 @@ import {
   type UnknownRecord,
 } from "@workspace/runtime-safety";
 import { formatLineRange } from "./path";
+import {
+  dateChatIndexHeader,
+  dateListingContinuationLine,
+} from "./date-listing-text";
 
 /*
  * The model-facing text of a `read`, `edit`, or `write` success
@@ -161,26 +165,6 @@ function noun(count: number, singular: "line" | "entry"): string {
 /** A count and its noun, as in `1 line` or `12 lines`. */
 function counted(count: number, singular: "line" | "entry"): string {
   return `${count} ${noun(count, singular)}`;
-}
-
-/** The header of a Chat message index. Sequence values are immutable Chat
- *  coordinates, not line numbers or an inferred total. */
-function chatIndexHeader(result: UnknownRecord): string {
-  const path = isNonEmptyString(result.path) ? oneLine(result.path) : "";
-  const range = result.shownSeqRange;
-
-  if (
-    isRecord(range) &&
-    isNumber(range.startSeq) &&
-    Number.isSafeInteger(range.startSeq) &&
-    range.startSeq > 0 &&
-    isNumber(range.endSeq) &&
-    Number.isSafeInteger(range.endSeq) &&
-    range.endSeq >= range.startSeq
-  )
-    return `${path}:M${range.startSeq}-${range.endSeq}`;
-
-  return `${path}: empty`;
 }
 
 /** Chat-index navigation is locator-based; never reinterpret sequence values
@@ -343,6 +327,10 @@ function continuationLine(result: UnknownRecord): string | undefined {
     label = `${left} more ${noun(left, "line")}. `;
   }
 
+  const dateContinuation = dateListingContinuationLine(result, nextOffset);
+
+  if (dateContinuation) return dateContinuation;
+
   const path = isNonEmptyString(result.path) ? oneLine(result.path) : "";
 
   // Every colon a web locator's query or fragment opened is URL text, so a
@@ -380,7 +368,7 @@ export function renderReadText(result: UnknownRecord): string {
       ? [...bodyLines, ...renderAttributionLines(result)]
       : result.kind === "chat-index"
         ? [
-            chatIndexHeader(result),
+            dateChatIndexHeader(result),
             ...renderAttributionLines(result),
             ...bodyLines,
             ...chatIndexNotices(result),

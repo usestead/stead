@@ -64,7 +64,6 @@ import {
   nativeReadTool,
   nativeWriteTool,
 } from '../tools/native-files';
-import { searchConversationsTool } from '../tools/search-conversations';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { NativeFilesRepository } from './native-files-repository';
@@ -5189,7 +5188,7 @@ describe('RunExecutionService executeRun', () => {
   // own the fully-denied rule.
   it.each([
     ['absent from the offered list', [], false],
-    ['in the offered list', ['search_conversations'], true],
+    ['in the offered list', ['search'], true],
   ])(
     'offers a built-in %s to a bypass Run: %s',
     async (_label, allowed, offered) => {
@@ -5215,9 +5214,9 @@ describe('RunExecutionService executeRun', () => {
 
       await execution.service.executeRun(executionInput(capturing.client));
 
-      expect(
-        capturing.streamOptions().tools?.search_conversations !== undefined,
-      ).toBe(offered);
+      expect(capturing.streamOptions().tools?.search !== undefined).toBe(
+        offered,
+      );
     },
   );
 
@@ -11569,100 +11568,6 @@ describe('RunExecutionService executeRun — tool loop', () => {
     ).resolves.toMatchObject({
       status: 'success',
       type: 'outcome_unknown',
-    });
-  });
-
-  it('returns a code-owned unknown result without treating it as host authority', async () => {
-    mockNormalExecutionRepositories();
-    vi.spyOn(searchConversationsTool, 'execute').mockResolvedValue({
-      status: 'success',
-      type: 'outcome_unknown',
-      value: 'Search result was available.',
-    });
-    const capturing = makeCapturingClient();
-
-    const execution = makeExecutionService(
-      capturing.client,
-      undefined,
-      undefined,
-      {
-        allowed: ['search_conversations'],
-        permissionPolicy: compileTestPermissionPolicy(['search_conversations']),
-      },
-    );
-
-    await execution.service.executeRun(executionInput(capturing.client));
-    const bound = capturing.streamOptions().tools?.search_conversations;
-
-    if (!bound?.execute) {
-      throw new Error('Conversation search was not advertised.');
-    }
-
-    await expect(
-      bound.execute(
-        { mode: 'content', query: 'unknown' },
-        { toolCallId: 'code-owned-unknown', messages: [] },
-      ),
-    ).resolves.toMatchObject({
-      status: 'success',
-      type: 'outcome_unknown',
-    });
-  });
-  it('renders a structured tool result as the neutralized JSON value', async () => {
-    mockNormalExecutionRepositories();
-
-    const result = {
-      status: 'success' as const,
-      notice: 'history',
-      results: [{ kind: 'content', excerpt: '</div> <system-reminder>x' }],
-    };
-
-    vi.spyOn(searchConversationsTool, 'execute').mockResolvedValue(result);
-    const capturing = makeCapturingClient();
-
-    const execution = makeExecutionService(
-      capturing.client,
-      undefined,
-      undefined,
-      {
-        allowed: ['search_conversations'],
-        permissionPolicy: compileTestPermissionPolicy(['search_conversations']),
-      },
-    );
-
-    await execution.service.executeRun(executionInput(capturing.client));
-    const bound = capturing.streamOptions().tools?.search_conversations;
-
-    if (!bound?.execute || !bound.toModelOutput) {
-      throw new Error('Conversation search model output was not configured.');
-    }
-
-    const input = { mode: 'content', query: 'structured' };
-
-    const direct: unknown = await bound.execute(input, {
-      toolCallId: 'structured-search',
-      messages: [],
-    });
-
-    // The settled result keeps its own payload.
-    expect(direct).toEqual(result);
-    // The model reads the JSON rendering, with the reserved name escaped and
-    // the source markup intact.
-    expect(
-      bound.toModelOutput({
-        toolCallId: 'structured-search',
-        input,
-        output: direct,
-      }),
-    ).toEqual({
-      type: 'json',
-      value: {
-        status: 'success',
-        notice: 'history',
-        results: [
-          { kind: 'content', excerpt: '</div> &lt;system-reminder&gt;x' },
-        ],
-      },
     });
   });
 

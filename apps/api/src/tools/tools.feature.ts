@@ -21,15 +21,14 @@ import {
   nativeWriteTool,
 } from './native-files';
 
-import { searchConversationsTool } from './search-conversations';
 import { stopTool } from './stop';
 import { waitTool } from './wait';
 import { enterWorkspaceTool, exitWorkspaceTool } from './workspace';
 
 /**
- * The native tools, with chat recall and the locator grammars `read` accepts
- * on a Machine or an artifact; web search, Knowledge, and web reads are
- * theirs, and each adds its own scheme.
+ * The native tools, with locator grammars `read` accepts on a Machine or an
+ * artifact; web search, Knowledge, Chats, and web reads are registered by
+ * their owning features.
  */
 export const toolsFeature = defineFeature({
   id: 'tools',
@@ -45,7 +44,6 @@ export const toolsFeature = defineFeature({
       waitTool,
       enterWorkspaceTool,
       exitWorkspaceTool,
-      searchConversationsTool,
     ].map((tool) => contribute(TOOL_POINT, tool)),
     ...[MACHINE_LOCATOR_IDENTITY, ARTIFACT_LOCATOR_IDENTITY].map((identity) =>
       contribute(LOCATOR_IDENTITY_POINT, identity),

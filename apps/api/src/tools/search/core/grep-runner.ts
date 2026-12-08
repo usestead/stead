@@ -21,9 +21,8 @@ import {
   type GrepScope,
   type GrepWarningKind,
 } from '@workspace/native-file-tools';
+import { artifactMaxBytes } from '../../artifacts/spill';
 import { z } from 'zod';
-
-import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
 
 import { searchPassageNotice } from './search-adapter';
 import {
@@ -36,7 +35,6 @@ import {
   type MachineGrepScope,
 } from './grep-machine';
 import { namedUnfinished } from './grep-machine-wire';
-import { artifactMaxBytes } from '../../artifacts/spill';
 import { finishGrepCall } from './grep-artifact';
 import {
   addGrepPassages,
@@ -45,11 +43,11 @@ import {
   budgetAfter,
   createPageState,
   grepArtifactBytes,
-  pageFixedReserve,
   type PageState,
   type SegmentPage,
 } from './grep-page';
 import { grepScopeStrings, resolveScopes } from './grep-scopes';
+import type { SearchScopeReport } from './grep-producer-segment';
 import { type ResolvedScopes } from './grep-scope-shape';
 import {
   GrepScopeFailure,
@@ -60,6 +58,7 @@ import {
 import { type ToolContext, type ToolResult } from '../../types';
 import {
   compileSubmittedPatterns,
+  grepBudget,
   grepWalkMs,
   scopesRequiredResult,
   searchArgumentsOf,
@@ -74,7 +73,9 @@ export const grepInputSchema = z.strictObject({
   objective: z.string().min(1).max(2000).optional(),
 });
 
-export type GrepArguments = z.infer<typeof grepInputSchema>;
+export type GrepArguments = z.infer<typeof grepInputSchema> & {
+  query?: string;
+};
 
 export async function executeGrep(
   context: ToolContext,
@@ -122,11 +123,23 @@ export async function executeGrep(
   }
 }
 
-type SearchScopeReport = {
-  readonly scope: string;
-  outcome: 'complete' | 'stopped' | 'unavailable';
-  reason?: string;
-};
+/**
+ * Search mode uses the same walked-segment runner and page state as grep.
+ */
+export async function walkSearchSegments(
+  request: ScanRequest,
+  state: PageState,
+): Promise<ToolResult | undefined> {
+  return walkSegments(
+    { ...request, toolName: 'search' },
+    state,
+    request.patterns,
+  );
+}
+
+export function grepSearchBudget(context: ToolContext): GrepBudget {
+  return grepBudget(context);
+}
 
 type ScanRequest = {
   readonly context: ToolContext;
@@ -140,17 +153,6 @@ type ScanRequest = {
   readonly scopeForSegment?: ReadonlyMap<number, number>;
   readonly toolName?: 'search';
 };
-
-export async function walkSearchSegments(
-  request: ScanRequest,
-  state: PageState,
-): Promise<ToolResult | undefined> {
-  return walkSegments(
-    { ...request, toolName: 'search' },
-    state,
-    request.patterns,
-  );
-}
 
 /**
  * One ordered unit of work, in scope order: an installation scope the engine
@@ -543,21 +545,3 @@ function enginePage(scan: GrepScanResult): SegmentPage {
  * bound stays `null`) and one internal page of the engine or the daemon. Every
  * segment derives its own remaining time from the call deadline.
  */
-function grepBudget(context: ToolContext): GrepBudget {
-  const bounds = context.searchBounds ?? BUILT_IN_DEFAULTS.tools.search;
-
-  return {
-    files: bounds.maxFilesExamined,
-    entries: bounds.maxEntriesListed,
-    bytes: bounds.maxBytesRead,
-    maxFileBytes: bounds.maxFileBytes,
-    deadlineMs: 0,
-    limit: GREP_LIMITS.filesPerPage,
-    pageUnits: GREP_LIMITS.pageCodeUnits,
-    fixedReserve: pageFixedReserve(),
-  };
-}
-
-export function grepSearchBudget(context: ToolContext): GrepBudget {
-  return grepBudget(context);
-}

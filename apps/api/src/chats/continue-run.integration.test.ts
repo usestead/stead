@@ -119,7 +119,7 @@ describeIfDb('a Continue Run', () => {
         ...BUILT_IN_DEFAULTS.tools,
         // One always-available tool, so this turn's catalog has a state the
         // earlier Run's record can differ from (turn-actions D8).
-        allowed: ['search_conversations'],
+        allowed: ['search'],
       },
     },
   };

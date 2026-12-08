@@ -71,6 +71,58 @@ describe('grep file runs', () => {
     );
   });
 
+  it('gives a Chat run its title and unnumbered excerpt', () => {
+    const artifact = artifactOf([
+      {
+        locator: 'chat://c1/4:L1-2',
+        content: 'the Endesa tariff changed\nin March',
+        matches: [],
+        item: { locator: 'chat://c1', kind: 'chat', title: 'Electricity bill' },
+      },
+    ]);
+
+    expect(grepRunCard(artifact, grepFileRuns(artifact)[0])).toBe(
+      'chat://c1 — Electricity bill\nthe Endesa tariff changed\nin March',
+    );
+  });
+  it('omits empty Chat excerpt lines', () => {
+    const artifact = artifactOf([
+      {
+        locator: 'chat://c1/4:L1-3',
+        content: 'first\n\nthird\n',
+        matches: [],
+        item: { locator: 'chat://c1', kind: 'chat' },
+      },
+    ]);
+
+    expect(grepRunCard(artifact, grepFileRuns(artifact)[0])).toBe(
+      'chat://c1\nfirst\nthird',
+    );
+  });
+
+  it('renders an empty run without looking up an artifact result', () => {
+    const artifact = artifactOf([]);
+
+    expect(
+      grepRunCard(artifact, { key: 'p0', path: '/empty', indices: [] }),
+    ).toBe('/empty');
+  });
+  it('uses the first stored passage index for a noninitial run', () => {
+    const artifact = artifactOf([
+      { locator: '/first.ts:1-1', content: '1: first', matches: [1] },
+      {
+        locator: 'chat://c2/4:L1-1',
+        content: 'second',
+        matches: [],
+        item: { locator: 'chat://c2', kind: 'chat', title: 'Second chat' },
+      },
+    ]);
+
+    expect(
+      grepRunCard(artifact, { key: 'p1', path: 'chat://c2', indices: [1] }),
+    ).toBe('chat://c2 — Second chat\nsecond');
+  });
+
   it('pads keys to the width of the last index', () => {
     const runs = grepFileRuns(artifactOf(files(11)));
 

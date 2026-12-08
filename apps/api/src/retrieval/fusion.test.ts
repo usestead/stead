@@ -207,12 +207,11 @@ describe('buildHybridSearchQuery', () => {
     );
   });
 
-  it('projects the public result columns under their camelCase aliases', () => {
+  it('correlates lexical provenance with the winning document', () => {
     const { sql: text } = compile();
 
-    expect(text).toContain('SELECT r.group_id AS id, r.title, r.score,');
-    expect(text).toContain('r.recency AS "updatedAt"');
     expect(text).toContain('gc.best_doc_id AS "bestDocumentId"');
+    expect(text.match(/doc_id = gc\.best_doc_id/gu)).toHaveLength(2);
   });
 
   it('reflects a different column mapping without leaking the previous names', () => {

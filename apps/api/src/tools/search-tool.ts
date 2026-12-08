@@ -40,8 +40,7 @@ export const searchInputSchema = z
       if (input.scopes === undefined) {
         ctx.addIssue({
           code: 'custom',
-          message:
-            'Query search requires scopes that support it; chat:// query search will be available in a later layer.',
+          message: 'Query search requires scopes that support it.',
         });
       }
 
@@ -135,20 +134,13 @@ function refuseSearch(args: SearchArguments, context: ToolContext) {
     };
   }
 
-  return refuseUnsearchableGrepScopes(args, context);
+  return refuseUnsearchableGrepScopes(args, context, mode);
 }
 
 async function executeSearch(context: ToolContext, input: SearchArguments) {
-  if (input.query !== undefined) {
-    return {
-      status: 'error' as const,
-      type: 'unsupported_mode' as const,
-      message:
-        'Query search is not supported by any currently registered search scope.',
-    };
-  }
+  const coreInput: GrepArguments = { patterns: input.patterns ?? [] };
 
-  const coreInput: GrepArguments = { patterns: input.patterns! };
+  if (input.query !== undefined) coreInput.query = input.query;
 
   if (input.scopes !== undefined) coreInput.scopes = input.scopes;
 

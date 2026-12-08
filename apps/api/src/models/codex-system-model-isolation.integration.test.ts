@@ -3,23 +3,18 @@
  *
  * The configured Codex model is visible to every authenticated owner through the
  * instance catalog. Its subscription must never widen the owner scope carried
- * into Chats, Runs, or a conversation-reading tool.
+ * into Chats or Runs.
  */
 
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { type Sql } from 'postgres';
 
-import {
-  TenantDbService,
-  type Db,
-  bindOwnerRunner,
-} from '../db/tenant-db.service';
+import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { type InstanceConfigReader } from '../instance-config/instance-config.service';
 import { type ProductIdentityReader } from '../instance-config/product-identity';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { RunsRepository } from '../runs/runs-repository';
-import { searchConversationsTool } from '../tools/search-conversations';
 import { ModelsService } from './models.service';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
@@ -99,7 +94,7 @@ describeIfDb('Codex system-model owner isolation', () => {
     }
   });
 
-  it('shares the system catalog without sharing Chats, Runs, or conversation search data', async () => {
+  it('shares the system catalog without sharing Chats or Runs', async () => {
     const models = configuredCodexModels();
     const catalog = models.getAvailableModels();
     expect(catalog.defaultSelector).toBe(CODEX_MODEL_ID);
@@ -152,18 +147,6 @@ describeIfDb('Codex system-model owner isolation', () => {
         await runs.requestCancel(seeded.run.id, secondOwnerId),
       ).toBeUndefined();
     });
-
-    const search = await searchConversationsTool.execute(
-      {
-        configuredCredentials: [],
-        userId: secondOwnerId,
-        chatId: crypto.randomUUID(),
-        ownerDb: bindOwnerRunner(tenantDb, secondOwnerId),
-      },
-      { mode: 'content', query: 'Codex isolation secret' },
-    );
-
-    expect(search).toMatchObject({ status: 'success', results: [] });
 
     await tenantDb.runAs(firstOwnerId, async (tx) => {
       expect(

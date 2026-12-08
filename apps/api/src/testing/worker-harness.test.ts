@@ -186,7 +186,7 @@ describe('bootWorkerHarness', () => {
     const { configs } = installHarnessModule();
 
     await bootWorkerHarness({
-      allowedTools: ['search_conversations'],
+      allowedTools: ['search'],
       // An explicit budget: this harness boots a real config object, and an
       // opt-in setting is what the run timing assertions below exercise.
       timeoutSeconds: 9,
@@ -195,7 +195,7 @@ describe('bootWorkerHarness', () => {
     });
 
     expect(configs[0]).toMatchObject({
-      tools: { allowed: ['search_conversations'] },
+      tools: { allowed: ['search'] },
       runs: { timeoutSeconds: 9, heartbeatSeconds: 3 },
       workers: { all: { runs: 4 } },
     });
@@ -205,8 +205,8 @@ describe('bootWorkerHarness', () => {
     const { configs } = installHarnessModule();
 
     await bootWorkerHarness({
-      allowedTools: ['search_conversations', 'read'],
-      toolPermissions: { search_conversations: { reject: true } },
+      allowedTools: ['search', 'read'],
+      toolPermissions: { search: { reject: true } },
     });
 
     // The override decides its own tool; every other seeded and registered
@@ -214,7 +214,7 @@ describe('bootWorkerHarness', () => {
     // supplies one group is exercising a permission decision for that tool,
     // not opting out of execution for the rest.
     expect(configs[0]?.tools.permissions).toMatchObject({
-      search_conversations: { reject: true },
+      search: { reject: true },
       read: { allow: true },
     });
   });

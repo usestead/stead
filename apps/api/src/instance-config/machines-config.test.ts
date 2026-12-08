@@ -422,7 +422,7 @@ describe('machines.local and machines.default (host-as-machine D3)', () => {
       expect(allowed).not.toContain(id);
     }
 
-    expect(allowed).toContain('search_conversations');
+    expect(allowed).toContain('search');
   });
 
   it('offers the native tools once machines.default names a Machine', () => {

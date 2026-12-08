@@ -11,7 +11,7 @@ import { type Sql } from 'postgres';
 import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { SearchIndexService } from '../search/search-index.service';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
-import { timelineByOwner } from './chats-timeline-repository';
+import { timelineByOwner } from './timeline/chats-timeline-repository';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 const describeIfDb = TEST_DB_URL ? describe : describe.skip;

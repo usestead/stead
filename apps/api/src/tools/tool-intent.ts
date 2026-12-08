@@ -14,7 +14,6 @@ const INTENT_TOOLS = new Set([
   'wait',
   'stop',
   'enter_workspace',
-  'search_conversations',
   'web_search',
 ]);
 

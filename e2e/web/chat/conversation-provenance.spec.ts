@@ -3,9 +3,9 @@
  *
  * The source Chat is intentionally created through the browser, while its
  * stable sequence is obtained through the owner API. The model fixture's
- * unique prompt then performs search_conversations → read using the returned
- * coordinates. A bounded multi-line source forces the native continuation
- * path while this browser test covers tool chips, replay, and owner links.
+ * unique prompt then performs search → read using the returned passage locator.
+ * A bounded multi-line source forces the native continuation path while this
+ * browser test covers tool chips, replay, and owner links.
  */
 
 import { readyComposer } from "../../support/composer";
@@ -148,10 +148,7 @@ test.describe("conversation provenance (browser, full stack)", () => {
     await send(page, recallPrompt);
     const log = page.getByRole("log");
 
-    const searchTool = log
-      .getByRole("button")
-      .filter({ hasText: "search_conversations" });
-
+    const searchTool = log.getByRole("button").filter({ hasText: "search" });
     const readToolFilter = /\bread, /u;
 
     const readTools = log.getByRole("button").filter({
@@ -192,7 +189,7 @@ test.describe("conversation provenance (browser, full stack)", () => {
 
     await readTools.nth(0).click();
     await expect(readTools.nth(0).locator("..")).toContainText(
-      `chat://${sourceChatId}/1:L1-3`,
+      `chat://${sourceChatId}/1:L1-`,
     );
     await expect(readTools.nth(0).locator("..")).toContainText(
       sourceLineMarkers[0],

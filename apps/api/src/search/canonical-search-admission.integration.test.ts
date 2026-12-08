@@ -24,7 +24,7 @@ describeIfDb('canonical search process admission', () => {
     ...BUILT_IN_DEFAULTS,
     tools: {
       ...BUILT_IN_DEFAULTS.tools,
-      allowed: ['search_conversations'],
+      allowed: ['search'],
     },
   };
 

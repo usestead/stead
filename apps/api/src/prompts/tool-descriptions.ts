@@ -10,7 +10,6 @@ export const TOOL_PROMPT_IDS = [
   'stop',
   'enter_workspace',
   'exit_workspace',
-  'search_conversations',
   'search',
   'web_search',
   'wait',

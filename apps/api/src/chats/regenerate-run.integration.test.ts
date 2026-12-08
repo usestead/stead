@@ -74,7 +74,7 @@ describeIfDb('a Regenerate Run', () => {
       runs: { ...BUILT_IN_DEFAULTS.runs, timeoutSeconds: 300 },
       tools: {
         ...BUILT_IN_DEFAULTS.tools,
-        allowed: ['search_conversations'],
+        allowed: ['search'],
       },
     },
   };

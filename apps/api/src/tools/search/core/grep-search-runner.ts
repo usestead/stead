@@ -1,7 +1,7 @@
 import {
-  grepSearchScopeUnits,
-  grepSearchScopeUpperBound,
   GREP_LIMITS,
+  measureGrepRendering,
+  measureSearchRendering,
   type CompiledGrepPatterns,
   type GrepBudget,
   type GrepScope,
@@ -17,9 +17,11 @@ import {
 import { type MachineGrepScope, isMachineGrepScope } from './grep-machine';
 import { finishGrepCall } from './grep-artifact';
 import {
+  addGrepPassages,
   addWarning,
   budgetAfter,
   createPageState,
+  pageResult,
   type PageState,
 } from './grep-page';
 import {
@@ -40,11 +42,21 @@ import {
   scopesRequiredResult,
   searchArgumentsOf,
 } from './grep-runner-input';
-
+import { runQuerySearch } from './grep-query-runner';
 import {
+  producerAdapterForScope,
+  runProducerSegment,
+  type SearchScopeReport,
+} from './grep-producer-segment';
+import {
+  type SearchProducerAdapter,
+  type SearchProducerResult,
+} from './search-adapter';
+import { UNTRUSTED_HISTORY_NOTICE } from '../untrusted-history-notice';
+import {
+  type GrepArguments,
   grepSearchBudget,
   walkSearchSegments,
-  type GrepArguments,
 } from './grep-runner';
 import { grepProtector } from './grep-rerank';
 
@@ -61,6 +73,9 @@ export async function executeSearch(
 
   if (submitted === undefined) return scopesRequiredResult(context, 'search');
 
+  if (input.query !== undefined)
+    return runQuerySearch({ context, input, submitted, deadlineAt });
+
   const patterns = compileSubmittedPatterns(input);
 
   if ('status' in patterns) return patterns;
@@ -74,12 +89,6 @@ type SearchExecutionRequest = {
   submitted: ReadonlyArray<string>;
   patterns: CompiledGrepPatterns;
   deadlineAt: number;
-};
-
-type SearchScopeReport = {
-  readonly scope: string;
-  outcome: 'complete' | 'stopped' | 'unavailable';
-  reason?: string;
 };
 
 type SearchScopeState = {
@@ -136,18 +145,16 @@ async function finishSearchCall(
   reports: ReadonlyArray<SearchScopeReport>,
   input: GrepArguments,
 ): Promise<ToolResult> {
-  const protector = await grepProtector(context);
+  const protectedReports = await protectReports(context, reports);
 
-  const protectedReports =
-    protector === undefined
-      ? reports
-      : reports.map((report) => ({
-          ...report,
-          scope: protector(report.scope),
-          ...(report.reason !== undefined && {
-            reason: protector(report.reason),
-          }),
-        }));
+  const inlineMeasure = searchInlineMeasure(protectedReports);
+
+  const page = pageResult(state);
+
+  const inlineReserve = Math.max(
+    0,
+    inlineMeasure(page) - measureGrepRendering(page),
+  );
 
   const result = await finishGrepCall(
     state,
@@ -157,7 +164,8 @@ async function finishSearchCall(
       patterns: input.patterns,
       objective: input.objective,
       toolName: 'search',
-      inlineReserve: searchFramingReserve(protectedReports),
+      inlineReserve,
+      inlineMeasure,
     },
   );
 
@@ -166,6 +174,41 @@ async function finishSearchCall(
     protectedReports,
     state.artifact.blocks.map(({ newRun }) => newRun),
   );
+}
+
+/** Measure a page as the rendered search text, with its final scope notices. */
+function searchInlineMeasure(
+  reports: ReadonlyArray<SearchScopeReport>,
+): (page: ToolResult) => number {
+  return (page) => {
+    const grouped = groupGrepResults(page);
+
+    if (grouped.status !== 'success') return GREP_LIMITS.pageCodeUnits + 1;
+
+    return measureSearchRendering({
+      ...grouped,
+      scopes: reports,
+      ...(grouped.results.some((item) => item.kind === 'chat') && {
+        untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+      }),
+    });
+  };
+}
+
+/** Apply the presentation protector to each report's spelling and reason. */
+async function protectReports(
+  context: ToolContext,
+  reports: ReadonlyArray<SearchScopeReport>,
+): Promise<ReadonlyArray<SearchScopeReport>> {
+  const protector = await grepProtector(context);
+
+  if (protector === undefined) return reports;
+
+  return reports.map((report) => ({
+    ...report,
+    scope: protector(report.scope),
+    ...(report.reason !== undefined && { reason: protector(report.reason) }),
+  }));
 }
 
 type ScopeWalkRequest = SearchExecutionRequest & {
@@ -193,6 +236,28 @@ async function walkSearchScope(
 ): Promise<ToolResult | undefined> {
   if (!prepareSearchScope(request, index)) return undefined;
 
+  const adapter = producerAdapterForScope(scope);
+
+  if (adapter === undefined) {
+    const failure = await walkResolvedSubmittedScope(request, index, scope);
+
+    if (failure !== undefined) return failure;
+  } else {
+    await walkProducerScope(request, index, scope, adapter);
+  }
+
+  if (!request.searchState.state.complete) {
+    reportStoppedSearchScope(request, index, scope);
+  }
+
+  return undefined;
+}
+
+async function walkResolvedSubmittedScope(
+  request: ScopeWalkRequest,
+  index: number,
+  scope: string,
+): Promise<ToolResult | undefined> {
   const outcome = await resolveScopes(
     request.context,
     [scope],
@@ -218,17 +283,47 @@ async function walkSearchScope(
     if (failure !== undefined) return failure;
   }
 
-  const failure = await walkResolvedScope(request, index, outcome);
+  return walkResolvedScope(request, index, outcome);
+}
 
-  if (failure !== undefined) return failure;
+async function walkProducerScope(
+  request: ScopeWalkRequest,
+  index: number,
+  scope: string,
+  adapter: SearchProducerAdapter,
+): Promise<void> {
+  const { state, budget, admission } = request.searchState;
+  const remaining = budgetAfter(budget, state.consumed, request.deadlineAt);
 
-  if (!request.searchState.state.complete) {
-    reportStoppedSearchScope(request, index, scope);
-  } else if (request.searchState.reports[index]?.outcome !== 'unavailable') {
-    request.searchState.reports[index] = { scope, outcome: 'complete' };
-  }
+  await runProducerSegment({
+    segment: {
+      adapter,
+      scope,
+      index: request.searchState.nextSegmentIndex++,
+      reportIndex: index,
+    },
+    context: request.context,
+    input: request.input,
+    budget: remaining,
+    deadlineAt: request.deadlineAt,
+    admission,
+    report: request.searchState.reports[index],
+    onResult: (result: SearchProducerResult) => {
+      state.consumed.bytes += result.bytesRead ?? 0;
 
-  return undefined;
+      if (result.passages.length > 0) state.progressed = true;
+
+      if (!addGrepPassages(state.artifact, result.passages)) {
+        state.complete = false;
+        addWarning(state, 'artifact_bound');
+      }
+
+      if (result.reason === 'deadline' || result.reason === 'byte_bound') {
+        state.complete = false;
+        addWarning(state, result.reason);
+      }
+    },
+  });
 }
 
 function reportStoppedSearchScope(
@@ -381,22 +476,6 @@ function exhaustedBudgetReason(
   return undefined;
 }
 
-function searchFramingReserve(
-  reports: ReadonlyArray<SearchScopeReport>,
-): number {
-  const notices = reports.map((report) => ({
-    scope: report.scope,
-    outcome:
-      report.outcome === 'complete' ? ('indexed' as const) : report.outcome,
-    ...(report.reason !== undefined && { reason: report.reason }),
-  }));
-
-  return Math.max(
-    grepSearchScopeUnits(notices),
-    grepSearchScopeUpperBound(reports.length),
-  );
-}
-
 function createSearchPageState(
   context: ToolContext,
   submitted: ReadonlyArray<string>,
@@ -420,7 +499,12 @@ function finishSearch(
     ...grouped,
     complete:
       grouped.complete &&
-      !reports.some((scope) => scope.outcome === 'unavailable'),
+      !reports.some((scope) =>
+        ['indexed', 'stopped', 'unavailable'].includes(scope.outcome),
+      ),
     scopes: reports,
+    ...(grouped.results.some((item) => item.kind === 'chat') && {
+      untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+    }),
   };
 }

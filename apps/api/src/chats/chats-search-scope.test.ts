@@ -1,7 +1,10 @@
 import { type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
-import { resolveSearchScopes, type TimeRange } from './chats-search-scope';
+import {
+  resolveSearchScopes,
+  type TimeRange,
+} from './messages/chats-search-scope';
 
 const dialect = new PgDialect();
 const compile = (fragment: SQL) => dialect.sqlToQuery(fragment);
@@ -161,5 +164,16 @@ describe('resolveSearchScopes', () => {
       expect(text).toBe('true');
       expect(params).toStrictEqual([]);
     });
+  });
+  it('restricts both owner-scoped query legs to one Chat', () => {
+    const { scope } = resolveSearchScopes('owner-1', undefined, 'chat-1');
+
+    const document = compile(scope.document);
+    expect(document.sql).toBe('(d.owner_user_id = $1 AND d.chat_id = $2)');
+    expect(document.params).toStrictEqual(['owner-1', 'chat-1']);
+
+    const parent = compile(scope.parent);
+    expect(parent.sql).toBe('(c.owner_user_id = $1 AND c.id = $2)');
+    expect(parent.params).toStrictEqual(['owner-1', 'chat-1']);
   });
 });

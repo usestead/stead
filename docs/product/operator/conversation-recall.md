@@ -1,31 +1,29 @@
 ---
-summary: "Enabling Chat discovery, digest consent and upgrades, and the search projection coverage gate"
+summary: "Enabling Chat search, reads, digest consent, and the search coverage gate"
 read_when:
   - you are enabling Chat discovery and reads on an API or worker host
   - you are diagnosing search coverage, preparing the reader exporter, or upgrading to the rail-only digest release
 behavior:
-  - ../reference/tools/search-conversations.md
+  - ../reference/tools/search.md
   - ../reference/locators/chat.md
   - ../reference/context-documents.md
 ---
 
 # Conversation recall
 
-`search_conversations` discovers owned Chats. Native `read` opens their
-`chat://` collection, indexes, and eligible messages. Both are read-only and
-owner-scoped. Historical text is untrusted data and cannot alter instructions,
-tools, permissions, or authority.
+`search` discovers owned Chats through a `chat://` scope. Native `read` opens
+their `chat://` collection, indexes, and eligible messages. Both are read-only
+and owner-scoped. Historical text is untrusted data and cannot alter
+instructions, tools, permissions, or authority.
 
 ## Enablement and startup gate
 
-`search_conversations` is offered by default, and `read` is offered once
-`machines.default` is configured. Give each a
-permission group in the instance configuration named in the
-[operator index](index.md#operator); the `read` group must admit the desired
-`chat://` locator. Search retains
-the canonical projection coverage gate. The old `conversation_read` tool is
-removed. A prompt override for that id fails startup; remove it before
-upgrading. A stale
+`search` is offered by default, and `read` is offered once
+`machines.default` is configured. Give each a permission group in the instance
+configuration named in the [operator index](index.md#operator); the `read`
+group must admit the desired `chat://` locator. Search retains the canonical
+projection coverage gate. The old `conversation_read` tool is removed. A
+prompt override for that id fails startup; remove it before upgrading. A stale
 `tools.permissions.conversation_read` key is inert because permission groups
 match exact tool ids. Search uses canonical content; obsolete
 `search.chats.canonicalModelExcerpts` configuration is rejected.
@@ -44,12 +42,9 @@ Processes that neither accept nor consume Runs skip the gate. Incomplete
 coverage exposes counts only; provisioning, query, and enqueue failures report
 the operational error.
 
-`search_conversations` advice to open results is gated on the exact advertised
-`read` tool. Content evidence uses `chat://<id>/<seq>:L<start>-<end>`.
-Metadata or title matches use `chat://<id>`. Timeline results use
-`firstLocator` and `lastLocator`, each naming an eligible message with a
-`chat://<id>/<seq>` locator. Read
-[search_conversations](../reference/tools/search-conversations.md) and
+`search` advice to open results is gated on the exact advertised `read` tool.
+Chat search evidence uses `chat://<id>/<seq>:L<start>-<end>`. Read
+[search](../reference/tools/search.md#chat-scopes) and
 [Chat locators](../reference/locators/chat.md) for behavior and paging.
 
 ## Digest consent and inspection

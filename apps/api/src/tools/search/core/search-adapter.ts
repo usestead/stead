@@ -1,4 +1,4 @@
-import { type GrepBudget } from '@workspace/native-file-tools';
+import type { GrepBudget, GrepPassage } from '@workspace/native-file-tools';
 import type { ToolContext } from '../../types';
 import { defineExtensionPoint } from '../../../features/extension-point';
 import type { LocatorContext } from '../../../machines/workspace-path';
@@ -14,13 +14,13 @@ export type SearchAdapterCall = {
   readonly context: ToolContext;
   readonly scope: string;
   readonly index: number;
-  readonly args: GrepSearchArguments;
+  readonly args: GrepSearchArguments & { readonly query?: string };
   readonly budget: GrepBudget;
   readonly deadlineAt: number;
   readonly admission: GrepReadAdmission;
 };
 
-export type SearchAdapter = {
+type SearchAdapterBase = {
   /** Empty string identifies a scheme-less host path, never a parsed scheme. */
   readonly scheme: string;
   readonly modes: ReadonlyArray<SearchAdapterMode>;
@@ -28,10 +28,6 @@ export type SearchAdapter = {
   readonly contentNotice?: string;
   refuse(scope: string, rest: string): GrepToolError | undefined;
   project(scope: string, context: LocatorContext): ProjectedGrepScope;
-  execute(
-    mode: SearchAdapterMode,
-    call: SearchAdapterCall,
-  ): Promise<ScopeOutcome>;
 };
 
 export function searchPassageNotice(locator: string): string | undefined {
@@ -59,6 +55,40 @@ export function searchAdapterNoticeForReservation(): string | undefined {
 
   return undefined;
 }
+
+export type SearchProducerResult = {
+  readonly outcome:
+    | 'complete'
+    | 'indexed'
+    | 'stopped'
+    | 'full'
+    | 'degraded'
+    | 'unavailable';
+  readonly reason?: string;
+  readonly passages: ReadonlyArray<GrepPassage>;
+  readonly bytesRead?: number;
+};
+
+export type SearchAdapter =
+  | (SearchAdapterBase & {
+      readonly source: 'walked';
+      execute(
+        mode: SearchAdapterMode,
+        call: SearchAdapterCall,
+      ): Promise<ScopeOutcome>;
+    })
+  | (SearchAdapterBase & {
+      readonly source: 'producer';
+      produce(
+        mode: SearchAdapterMode,
+        call: SearchAdapterCall,
+      ): Promise<SearchProducerResult>;
+    });
+
+export type SearchProducerAdapter = Extract<
+  SearchAdapter,
+  { readonly source: 'producer' }
+>;
 
 function assertUniqueSchemes(adapters: ReadonlyArray<SearchAdapter>): void {
   const schemes = new Set<string>();

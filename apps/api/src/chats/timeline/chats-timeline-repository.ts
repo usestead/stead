@@ -1,10 +1,10 @@
 import { sql, type SQL } from 'drizzle-orm';
 
-import { type Db } from '../db/tenant-db.service';
+import { type Db } from '../../db/tenant-db.service';
 import {
   eligibleMessagePredicate,
   timestamptzParam as tstz,
-} from './message-eligibility';
+} from '../message-eligibility';
 
 export type TimelineByOwnerOptions = {
   after?: Date;

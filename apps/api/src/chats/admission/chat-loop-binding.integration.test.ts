@@ -1271,11 +1271,9 @@ describe('ChatLoopService accept/worker context binding', () => {
           selector: model.id,
           status,
           completedAttemptId,
-          turnToolAvailability: [
-            { id: 'search_conversations', state: 'unavailable' },
-          ],
+          turnToolAvailability: [{ id: 'search', state: 'unavailable' }],
         }),
-        toolsAllowed: ['search_conversations'],
+        toolsAllowed: ['search'],
       });
 
       await service.createMessageStream(input);
@@ -1298,9 +1296,7 @@ describe('ChatLoopService accept/worker context binding', () => {
             removed: [],
             unavailable: [],
             becameUnavailable: [],
-            nowAvailable: [
-              { id: 'search_conversations', reason: 'tool_restored' },
-            ],
+            nowAvailable: [{ id: 'search', reason: 'tool_restored' }],
           },
         },
       });
@@ -1315,7 +1311,7 @@ describe('ChatLoopService accept/worker context binding', () => {
         status: 'failed',
         turnToolAvailability: null,
       }),
-      toolsAllowed: ['search_conversations'],
+      toolsAllowed: ['search'],
     });
 
     await service.createMessageStream(input);

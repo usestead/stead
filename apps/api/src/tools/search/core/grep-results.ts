@@ -15,7 +15,8 @@ import { type ToolResult } from '../../types';
 
 export type GrepCorpusItem = {
   readonly locator: string;
-  readonly kind: 'file' | 'knowledge' | 'skill';
+  readonly kind: 'file' | 'knowledge' | 'skill' | 'chat' | 'artifact';
+  readonly title?: string;
   readonly passages: ReadonlyArray<GrepPassage>;
 };
 
@@ -32,7 +33,7 @@ type GroupedSuccess = {
   readonly ranking?: unknown;
   readonly display?: unknown;
   readonly ignored?: unknown;
-  readonly notice?: string;
+  readonly untrustedHistoryNotice?: string;
 };
 
 export type SearchCoreResult = GrepToolError | GroupedSuccess;
@@ -79,32 +80,24 @@ export function groupGrepResults(
   if (!isGrepPassages(result.results))
     throw new TypeError('The grep scan returned an invalid passages list.');
 
-  const grouped: Array<{
-    readonly locator: string;
-    readonly kind: GrepCorpusItem['kind'];
-    readonly passages: Array<GrepPassage>;
-  }> = [];
+  const grouped: Array<MutableCorpusItem> = [];
 
   for (const [index, passage] of result.results.entries()) {
     const locator =
-      parsePassageLocator(passage.locator)?.file ?? passage.locator;
+      passage.item?.locator ??
+      parsePassageLocator(passage.locator)?.file ??
+      passage.locator;
 
-    let item = grouped.at(-1);
+    const previous = grouped.at(-1);
 
-    if (
-      item === undefined ||
-      item.locator !== locator ||
-      (index > 0 && runStarts?.[index] === true)
-    ) {
-      item = {
-        locator,
-        kind: locator.startsWith('kb://')
-          ? 'knowledge'
-          : locator.startsWith('skill://')
-            ? 'skill'
-            : 'file',
-        passages: [],
-      };
+    let item =
+      previous?.locator === locator &&
+      previous.kind === (passage.item?.kind ?? previous.kind)
+        ? previous
+        : undefined;
+
+    if (item === undefined || (index > 0 && runStarts?.[index] === true)) {
+      item = newCorpusItem(locator, passage);
       grouped.push(item);
     }
 
@@ -112,6 +105,28 @@ export function groupGrepResults(
   }
 
   return { ...result, results: grouped };
+}
+
+type MutableCorpusItem = Omit<GrepCorpusItem, 'passages'> & {
+  readonly passages: Array<GrepPassage>;
+};
+
+function newCorpusItem(
+  locator: string,
+  passage: GrepPassage,
+): MutableCorpusItem {
+  return {
+    locator,
+    kind:
+      passage.item?.kind ??
+      (locator.startsWith('kb://')
+        ? 'knowledge'
+        : locator.startsWith('skill://')
+          ? 'skill'
+          : 'file'),
+    ...(passage.item?.title !== undefined && { title: passage.item.title }),
+    passages: [],
+  };
 }
 
 function isGrepPassages(value: unknown): value is ReadonlyArray<GrepPassage> {

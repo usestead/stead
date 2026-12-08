@@ -16,7 +16,7 @@ import * as schema from '../db/schema';
 import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import { findConversationMessage } from './messages/conversation-message-lookup';
-import { timelineByOwner } from './chats-timeline-repository';
+import { timelineByOwner } from './timeline/chats-timeline-repository';
 import { SearchIndexService } from '../search/search-index.service';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];

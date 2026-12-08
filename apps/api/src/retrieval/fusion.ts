@@ -85,6 +85,11 @@ export type HybridSearchResult = {
   bestDocumentId: string | null;
 };
 
+/** Search-adapter query result with lexical provenance for vector fallback. */
+export type HybridSearchCandidate = HybridSearchResult & {
+  lexicalMatch: boolean;
+};
+
 export interface HybridSearchConfig {
   /** Raw user query (for `websearch_to_tsquery` + `word_similarity`, wildcard-safe). */
   query: string;
@@ -400,7 +405,14 @@ export function buildHybridSearchQuery(config: HybridSearchConfig): SQL {
         THEN ts_headline('simple', ${dContent}, q.tsq, 'StartSel=, StopSel=, MaxFragments=2, MinWords=8, MaxWords=28')
         ELSE NULL END AS snippet,
       r.recency AS "updatedAt",
-      gc.best_doc_id AS "bestDocumentId"
+      gc.best_doc_id AS "bestDocumentId",
+      EXISTS (
+        SELECT 1 FROM fts_c
+        WHERE group_id = r.group_id AND doc_id = gc.best_doc_id
+        UNION ALL
+        SELECT 1 FROM trgm_c
+        WHERE group_id = r.group_id AND doc_id = gc.best_doc_id
+      ) AS "lexicalMatch"
     FROM ranked r
     CROSS JOIN q
     LEFT JOIN group_content gc ON gc.group_id = r.group_id

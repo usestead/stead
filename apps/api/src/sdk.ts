@@ -67,6 +67,7 @@ export {
   type SearchAdapter,
   type SearchAdapterCall,
   type SearchAdapterMode,
+  type SearchProducerResult,
 } from './tools/search';
 
 export type { Tool, ToolContext, ToolResult } from './tools/types';

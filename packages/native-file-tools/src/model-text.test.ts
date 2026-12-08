@@ -338,6 +338,22 @@ describe("read text total and continuation", () => {
       "/repo\n  a\n  b\n[70 more entries. Use /repo:L51- to continue]",
     );
   });
+  it("uses a directory's explicit Chat date continuation when supplied", () => {
+    const result = {
+      status: "success",
+      kind: "directory",
+      path: "chat://",
+      content: "chat rows",
+      truncated: true,
+      nextOffset: 20,
+      entryCount: 45,
+      continuationLocator: "chat://:D2026-09,21-40",
+    };
+
+    expect(renderReadText(result)).toBe(
+      "chat rows\n[25 more entries. Use chat://:D2026-09,21-40 to continue]",
+    );
+  });
 
   it("drops the advice on a locator that carries a query", () => {
     const result = {
@@ -501,6 +517,22 @@ describe("Chat index rendering", () => {
       "Use chat://7a0b6df0-bdc5-4c49-aa70-7e089d1bb0db:M101-120 to continue",
     );
     expect(text).not.toContain(":L101");
+  });
+  it("renders a Chat date index with its date and sequence selectors together", () => {
+    const text = renderReadText(
+      index({
+        dateSelector: "D2026-09",
+        continuationLocator:
+          "chat://7a0b6df0-bdc5-4c49-aa70-7e089d1bb0db:D2026-09,M101-120",
+      }),
+    );
+
+    expect(text.split("\n")[0]).toBe(
+      "chat://7a0b6df0-bdc5-4c49-aa70-7e089d1bb0db:D2026-09,M20-100",
+    );
+    expect(text).toContain(
+      "Use chat://7a0b6df0-bdc5-4c49-aa70-7e089d1bb0db:D2026-09,M101-120 to continue",
+    );
   });
 
   it("always shows earlier history on a fitting default page", () => {

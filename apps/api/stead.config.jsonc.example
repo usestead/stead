@@ -461,9 +461,6 @@
       "search": {
         "allow": true,
       },
-      "search_conversations": {
-        "allow": true,
-      },
       "wait": {
         "allow": true,
       },

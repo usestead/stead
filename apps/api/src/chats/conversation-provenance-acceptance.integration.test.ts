@@ -38,21 +38,24 @@ vi.setConfig({ testTimeout: 120_000 });
 const SEARCH_QUERY = 'episodic acceptance marker';
 const FOREIGN_QUERY = 'foreign owner episodic marker';
 const RETRYABLE_MARKER = 'retryable assistant must never become evidence';
-const CONVERSATION_TOOLS = ['search_conversations', 'read'];
+const SEARCH_TOOLS = ['search', 'read'];
 
-const canonicalContentResultSchema = z.object({
-  kind: z.literal('content'),
-  chatId: z.guid(),
-  messageSeq: z.number().int().positive().safe(),
+const canonicalChatResultSchema = z.object({
   locator: z.string(),
-  excerpt: z.string(),
+  kind: z.literal('chat'),
+  passages: z.array(
+    z.object({
+      locator: z.string(),
+      content: z.string(),
+    }),
+  ),
 });
 
 const searchToolPartSchema = z.object({
-  type: z.literal('tool-search_conversations'),
+  type: z.literal('tool-search'),
   output: z.object({
     status: z.literal('success'),
-    results: z.array(canonicalContentResultSchema),
+    results: z.array(canonicalChatResultSchema),
   }),
 });
 
@@ -111,7 +114,7 @@ describe('conversation provenance acceptance — queued lexical search and canon
 
   beforeAll(async () => {
     harness = await bootWorkerHarness({
-      allowedTools: CONVERSATION_TOOLS,
+      allowedTools: SEARCH_TOOLS,
       runsConcurrency: 2,
     });
     ownerA = await createUser(harness.db, 'conversation-acceptance-a');
@@ -248,28 +251,31 @@ describe('conversation provenance acceptance — queued lexical search and canon
     const search = searchToolPart(assistant.parts);
 
     if (!search) throw new Error('Expected persisted search tool output');
-    const contentResult = search.output.results[0];
+    const chatResult = search.output.results[0];
 
-    if (!contentResult) {
-      throw new Error('Expected a canonical content search result');
+    if (!chatResult) {
+      throw new Error('Expected a Chat search result');
     }
 
-    expect(contentResult).toMatchObject({
-      chatId: source.chatId,
-      messageSeq: source.message.seq,
-      kind: 'content',
+    expect(chatResult).toMatchObject({
+      locator: `chat://${source.chatId}`,
+      kind: 'chat',
     });
-    expect(contentResult.locator).toMatch(
+    const passage = chatResult.passages[0];
+
+    if (!passage) {
+      throw new Error('Expected a canonical Chat passage');
+    }
+
+    expect(passage.locator).toMatch(
       new RegExp(
         `^chat://${source.chatId}/${source.message.seq}:L\\d+-\\d+$`,
         'u',
       ),
     );
-    expect(contentResult.excerpt).toEqual(
-      expect.stringContaining(SEARCH_QUERY),
-    );
-    expect(JSON.stringify(contentResult)).not.toContain('reasoning must never');
-    expect(JSON.stringify(contentResult)).not.toContain('hidden_tool');
+    expect(passage.content).toEqual(expect.stringContaining(SEARCH_QUERY));
+    expect(JSON.stringify(chatResult)).not.toContain('reasoning must never');
+    expect(JSON.stringify(chatResult)).not.toContain('hidden_tool');
 
     const readParts = readToolParts(assistant.parts);
 
@@ -289,7 +295,7 @@ describe('conversation provenance acceptance — queued lexical search and canon
 
     if (!firstRead) throw new Error('Expected one persisted read output');
     const firstReadOutput = firstRead.output;
-    expect(firstRead.input.path).toBe(contentResult.locator);
+    expect(firstRead.input.path).toBe(passage.locator);
     expect(firstReadOutput).toMatchObject({
       status: 'success',
       kind: 'file',
@@ -308,7 +314,7 @@ describe('conversation provenance acceptance — queued lexical search and canon
       events
         .filter((event) => event.eventType === 'tool.completed')
         .map((event) => toolEventPayloadSchema.parse(event.payload).toolName),
-    ).toEqual(['search_conversations', 'read']);
+    ).toEqual(['search', 'read']);
     expect(
       events.filter((event) => event.eventType === 'tool.requested'),
     ).toHaveLength(2);
@@ -320,7 +326,7 @@ describe('conversation provenance acceptance — queued lexical search and canon
     await removeChat(ownerA, source.chatId);
 
     await expect(
-      readAs(ownerA, target.chatId, contentResult.locator),
+      readAs(ownerA, target.chatId, passage.locator),
     ).resolves.toMatchObject({
       status: 'error',
       type: 'not_found',

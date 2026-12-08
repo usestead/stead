@@ -139,7 +139,32 @@ describeIfDb('chat search — relevance eval', () => {
     expect(summary.recallAtK).toBe(1);
     expect(summary.zeroResultRate).toBe(0);
   });
+  it('requires an in-window match despite a stronger out-of-window match', async () => {
+    const febId = chatIdByKey.get('range-feb-meeting')!;
+    const janId = chatIdByKey.get('range-jan-planning')!;
 
+    const unrestrictedRows = await tenantDb.runAs(u, (tx) =>
+      new ChatsRepository(tx).searchByOwner(u, 'crystal-lantern', {
+        limit: K,
+      }),
+    );
+
+    expect(unrestrictedRows[0]?.id).toBe(janId);
+
+    const inWindowRows = await tenantDb.runAs(u, (tx) =>
+      new ChatsRepository(tx).searchByOwner(u, 'crystal-lantern', {
+        limit: K,
+        timeRange: {
+          after: new Date('2026-02-01T00:00:00Z'),
+          before: new Date('2026-03-01T00:00:00Z'),
+          constraint: 'required',
+        },
+      }),
+    );
+
+    expect(inWindowRows.map((row) => row.id)).toContain(febId);
+    expect(inWindowRows.map((row) => row.id)).not.toContain(janId);
+  });
   it('runs the hybrid eval when an embedding provider is configured', async () => {
     if (!process.env['RUN_SEARCH_EVAL']) return;
 

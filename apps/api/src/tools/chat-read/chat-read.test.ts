@@ -255,6 +255,51 @@ describe('Chat message windows', () => {
       16_000,
     );
   });
+
+  it('renders the whole-message continuation for oversized episodic reads', async () => {
+    const sourceLines = [
+      'E2E_EPISODIC_FIRST_LINE'.padEnd(6000, 'x'),
+      'E2E_EPISODIC_SECOND_LINE'.padEnd(6000, 'x'),
+      'E2E_EPISODIC_CONTINUATION_LINE_3'.padEnd(6000, 'x'),
+    ];
+
+    mockMessage([{ type: 'text', text: sourceLines.join('\n') }]);
+
+    const outputs = await Promise.all(
+      [
+        `chat://${CHAT_ID}/1`,
+        `chat://${CHAT_ID}/1:L1-3`,
+        `chat://${CHAT_ID}/1:L1-2`,
+      ].map(async (locator) =>
+        renderToolResultText(
+          'read',
+          await readChatResource(context().value, 'read', locator),
+        ).split('\n'),
+      ),
+    );
+
+    expect(outputs[0]?.[0]).toBe(`chat://${CHAT_ID}/1:L1-2 of 3 lines`);
+    expect(outputs[0]?.at(-1)).toBe(
+      `[1 more line. Use chat://${CHAT_ID}/1:L3- to continue]`,
+    );
+    expect(
+      outputs[0]?.some((line) => line.startsWith('1: E2E_EPISODIC_FIRST_LINE')),
+    ).toBe(true);
+    expect(
+      outputs[0]?.some((line) =>
+        line.startsWith('3: E2E_EPISODIC_CONTINUATION_LINE_3'),
+      ),
+    ).toBe(false);
+
+    expect(outputs[1]?.[0]).toBe(`chat://${CHAT_ID}/1:L1-2 of 3 lines`);
+    expect(outputs[1]?.at(-1)).toBe(
+      `[1 more line. Use chat://${CHAT_ID}/1:L3- to continue]`,
+    );
+    expect(outputs[2]?.[0]).toBe(`chat://${CHAT_ID}/1:L1-2 of 3 lines`);
+    expect(outputs[2]?.at(-1)?.startsWith('2: E2E_EPISODIC_SECOND_LINE')).toBe(
+      true,
+    );
+  });
 });
 
 describe('Chat indexes and collection', () => {

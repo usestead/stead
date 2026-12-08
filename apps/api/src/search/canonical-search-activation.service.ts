@@ -167,9 +167,7 @@ export class CanonicalSearchActivationService implements OnApplicationBootstrap 
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    if (
-      !this.instanceConfig.config.tools.allowed.includes('search_conversations')
-    ) {
+    if (!this.instanceConfig.config.tools.allowed.includes('search')) {
       return;
     }
 

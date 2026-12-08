@@ -1,18 +1,14 @@
-export {
-  buildCanonicalSearchExcerpt,
-  type CanonicalSearchPreviewPassage,
-} from './chat/canonical-search-excerpt';
+export { CHUNKER_VERSION } from './chat/conversation-chunker';
 
 export {
   hydrateCanonicalSearchCandidate,
-  type CanonicalHydrationRow,
+  type CanonicalSearchMessage,
 } from './chat/canonical-search-hydrator';
 
 export {
   evaluateCanonicalLinePredicates,
   matchCanonicalSearchPreview,
-  scanCanonicalLogicalLines,
-  type CanonicalSearchMessage,
+  type CanonicalSearchPreviewPassage,
 } from './chat/canonical-search-matcher';
 
-export { CHUNKER_VERSION } from './chat/conversation-chunker';
+export { buildCanonicalSearchExcerpt } from './chat/canonical-search-excerpt';

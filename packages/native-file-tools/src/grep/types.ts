@@ -125,6 +125,12 @@ export interface GrepPassage {
    * rather than emit it whole: the rest of its lines are not in memory.
    */
   incomplete?: true;
+  item?: {
+    readonly locator: string;
+    readonly kind: "chat" | "artifact";
+    readonly title?: string;
+  };
+  header?: { readonly role: string; readonly timestamp: string };
 }
 
 /** Every kind of skip or bound a walk can report, so a caller may size them. */

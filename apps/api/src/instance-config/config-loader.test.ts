@@ -308,7 +308,7 @@ describe('loadInstanceConfig — file presence', () => {
       ...BUILT_IN_DEFAULTS,
       tools: {
         ...BUILT_IN_DEFAULTS.tools,
-        allowed: ['search', 'wait', 'search_conversations'],
+        allowed: ['search', 'wait'],
         // The built-in defaults hold no adapters: the loader resolves them
         // from the installed point.
         webAdapters: resolveBuiltInWebAdapters(),
@@ -361,7 +361,7 @@ describe('loadInstanceConfig — file presence', () => {
     process.env.STEAD_CONFIG_PATH = copy;
     const config = loadInstanceConfig();
     expect(config.defaults.selector).toBe('system:openai:gpt-5.4-mini');
-    expect(config.tools.allowed).toContain('search_conversations');
+    expect(config.tools.allowed).toContain('search');
     // Run limits are opt-in: the shipped example configures none, so a fresh
     // `cp`-and-boot instance runs with no budget and no step cap.
     expect(config.runs.timeoutSeconds).toBeNull();
@@ -976,9 +976,7 @@ describe('loadInstanceConfig — tools.* (openspec/changes/tool-calling-loop)', 
   it('offers every registered tool whose prerequisite is configured', () => {
     writeConfig('{ "tools": {} }');
     const allowed = loadInstanceConfig().tools.allowed;
-    expect(allowed).toEqual(
-      expect.arrayContaining(['search', 'search_conversations', 'wait']),
-    );
+    expect(allowed).toEqual(expect.arrayContaining(['search', 'wait']));
     // Search needs no default Machine; unavailable Machine scopes fail per-scope.
     expect(allowed).toContain('search');
     // Prerequisites missing: omitted, not a startup failure.
@@ -987,32 +985,32 @@ describe('loadInstanceConfig — tools.* (openspec/changes/tool-calling-loop)', 
     expect(allowed).not.toContain('bash');
   });
 
-  it('hides a tool whose permission value is false and keeps no group for it', () => {
+  it('ignores a stale retired permission value without hiding search', () => {
     writeConfig(
       '{ "tools": { "permissions": { "search_conversations": false } } }',
     );
     const config = loadInstanceConfig();
-    expect(config.tools.allowed).toContain('wait');
+    expect(config.tools.allowed).toContain('search');
     expect(config.tools.allowed).not.toContain('search_conversations');
     expect(config.tools.permissions).not.toHaveProperty('search_conversations');
   });
 
-  it('hides a tool whose permission group has a whole-tool reject', () => {
+  it('keeps search offered when a stale retired permission group rejects', () => {
     writeConfig(
       '{ "tools": { "permissions": { "search_conversations": { "allow": true, "reject": true } } } }',
     );
     const config = loadInstanceConfig();
-    expect(config.tools.allowed).not.toContain('search_conversations');
+    expect(config.tools.allowed).toContain('search');
     expect(config.tools.permissions).toHaveProperty('search_conversations');
   });
 
-  it('keeps a tool offered when its group only has a clause reject', () => {
+  it('keeps search offered when a stale permission group only has a clause reject', () => {
     writeConfig(
       '{ "tools": { "permissions": { "search_conversations": { "allow": true, "reject": [{ "field": "query", "literal": "x" }] } } } }',
     );
-    expect(loadInstanceConfig().tools.allowed).toContain(
-      'search_conversations',
-    );
+    const config = loadInstanceConfig();
+    expect(config.tools.allowed).toContain('search');
+    expect(config.tools.allowed).not.toContain('search_conversations');
   });
 
   it('A stale permission group stays inert', () => {

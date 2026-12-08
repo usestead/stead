@@ -380,7 +380,7 @@ describe('RunsWorkerService — runs.dead retry-exhaustion consumer (design D7)'
 describe('RunsWorkerService — canonical search coverage admission', () => {
   const localToolCases: Array<[string, Array<string>]> = [
     ['without a local search tool', []],
-    ['with a local search tool', ['search_conversations']],
+    ['with the unified search tool', ['search']],
   ];
 
   afterEach(() => {
@@ -426,7 +426,7 @@ describe('RunsWorkerService — canonical search coverage admission', () => {
     const assertReady = vi.fn().mockResolvedValue(undefined);
 
     const { service, consumeSpy } = makeService(makeFakeTx(), {
-      allowedTools: ['search_conversations'],
+      allowedTools: ['search'],
       runsConcurrency: null,
       canonicalSearchCoverage: { assertReady },
     });
