@@ -332,6 +332,72 @@ describe('chat search adapter producers', () => {
     expect(result.passages).toEqual([]);
     expect(result.bytesRead).toBe(0);
   });
+
+  it('hydrates a canonical message split across projection documents once', async () => {
+    const queries: Array<SQL> = [];
+
+    const searchCall = call(
+      [
+        [],
+        [{ ...candidate, title: null, best_document_id: DOCUMENT_ID }],
+        [{ id: DOCUMENT_ID }],
+        [hydratedMessage],
+        [],
+      ],
+      { patterns: ['relevant'], queries },
+    );
+
+    await literalChats({ chatId: undefined, timeRange: undefined }, searchCall);
+
+    const statements = queries.map((query) =>
+      new PgDialect().sqlToQuery(query),
+    );
+
+    const hydrationQueries = statements.filter(({ sql }) =>
+      sql.includes('WITH winning_document'),
+    );
+
+    expect(hydrationQueries).toHaveLength(1);
+    expect(
+      statements.some(({ sql }) => sql.includes('DISTINCT ON (message.seq)')),
+    ).toBe(true);
+  });
+
+  it('keeps an early matching message when the remaining budget is exhausted', async () => {
+    const secondMessageId = '00000000-0000-4000-8000-000000000005';
+    const secondDocumentId = '00000000-0000-4000-8000-000000000006';
+
+    const secondMessage = {
+      ...hydratedMessage,
+      message_id: secondMessageId,
+      message_seq: '2',
+      message_parts: [{ type: 'text', text: 'a relevant later message' }],
+      first_message_id: secondMessageId,
+      last_message_id: secondMessageId,
+      first_seq: '2',
+      last_seq: '2',
+    };
+
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call(
+        [
+          [],
+          [{ ...candidate, title: null, best_document_id: DOCUMENT_ID }],
+          [{ id: DOCUMENT_ID }, { id: secondDocumentId }],
+          [hydratedMessage],
+          [secondMessage],
+        ],
+        { patterns: ['relevant'], bytes: 30 },
+      ),
+    );
+
+    expect(result.passages.map(({ locator }) => locator)).toEqual([
+      `chat://${CHAT_ID}/1:L1-1`,
+    ]);
+    expect(result.reason).toBe('byte_bound');
+  });
+
   it('stops canonical passage collection at the remaining byte budget', async () => {
     const result = await literalChats(
       { chatId: undefined, timeRange: undefined },

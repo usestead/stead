@@ -10,10 +10,7 @@ export { queryChats } from './chat-search-adapter-query';
 
 import type { Db } from '../../db/tenant-db.service';
 import type { SearchAdapterCall, SearchProducerResult } from '../../sdk';
-import {
-  hydrateCanonicalSearchCandidate,
-  type CanonicalSearchMessage,
-} from '../../search/chat';
+import { hydrateCanonicalSearchCandidate } from '../../search/chat';
 import {
   eligibleMessagePredicate,
   timestamptzParam,
@@ -62,6 +59,29 @@ type PassageBatch = {
   passages: Array<GrepPassage>;
   bytesRead: number;
   reason?: 'byte_bound' | 'deadline';
+};
+
+type LiteralDocumentHydrationRequest = {
+  tx: Db;
+  scope: ChatSearchScope;
+  call: SearchAdapterCall;
+  candidate: LiteralCandidate;
+  documentId: string;
+  patterns: CompiledGrepPatterns;
+  item: ChatCorpusItem;
+  maxBytes: number;
+  seenMessages: Set<number>;
+};
+
+type LiteralCandidateCollectionRequest = {
+  tx: Db;
+  scope: ChatSearchScope;
+  call: SearchAdapterCall;
+  candidate: LiteralCandidate;
+  patterns: CompiledGrepPatterns;
+  maxBytes: number;
+  item: ChatCorpusItem;
+  documentIds: ReadonlyArray<{ id: string }>;
 };
 
 export async function literalChats(
@@ -381,63 +401,142 @@ async function hydrateLiteralCandidate({
   if (!call.admission.admit(chatLocator)) return null;
 
   const item = chatCorpusItem(chatLocator, candidate);
+  const documentIds = await hydrateCandidateDocumentIds(tx, call, candidate);
 
-  const allMessages = await hydrateCandidateMessages(tx, call, candidate);
-
-  const result = candidatePassages({
-    messages: allMessages,
-    range: scope.timeRange,
+  const state = await collectCandidatePassages({
+    tx,
+    scope,
+    call,
+    candidate,
     patterns,
-    item,
     maxBytes,
-    deadlineAt: call.deadlineAt,
+    item,
+    documentIds,
   });
 
   addTitlePassage({
-    passages: result.passages,
+    passages: state.passages,
     candidate,
     chatLocator,
     item,
     patterns,
   });
 
-  return result;
+  return state;
 }
 
-async function hydrateCandidateMessages(
-  tx: Db,
-  call: SearchAdapterCall,
-  candidate: LiteralCandidate,
-): Promise<Array<CanonicalSearchMessage>> {
-  const documentIds = await tx.execute<{ id: string }>(sql`
-    SELECT d.id
-    FROM search_chat_documents AS d
-    WHERE d.chat_id = ${candidate.chat_id}
-      AND d.owner_user_id = ${call.context.userId}
-      AND current_setting('app.current_user_id', true) = ${call.context.userId}
-    ORDER BY d.first_message_at ASC, d.id ASC
-  `);
+async function collectCandidatePassages({
+  tx,
+  scope,
+  call,
+  candidate,
+  patterns,
+  maxBytes,
+  item,
+  documentIds,
+}: LiteralCandidateCollectionRequest): Promise<PassageBatch> {
+  const seenDocuments = new Set<string>();
+  const seenMessages = new Set<number>();
+  const state: PassageBatch = { passages: [], bytesRead: 0 };
 
-  const messages = new Map<number, CanonicalSearchMessage>();
+  for (const documentId of documentIds) {
+    if (Date.now() >= call.deadlineAt) {
+      state.reason = 'deadline';
+      break;
+    }
 
-  for (const row of documentIds) {
-    if (Date.now() >= call.deadlineAt) break;
+    if (!rememberDocument(seenDocuments, documentId.id)) continue;
 
-    const document = await hydrateCanonicalSearchCandidate(
+    const result = await hydrateOneCandidateDocument({
       tx,
-      call.context.userId,
-      { chatId: candidate.chat_id, bestDocumentId: row.id },
-    );
+      scope,
+      call,
+      candidate,
+      documentId: documentId.id,
+      patterns,
+      item,
+      maxBytes: maxBytes - state.bytesRead,
+      seenMessages,
+    });
 
-    for (const message of document?.messages ?? []) {
-      if (!messages.has(message.messageSeq))
-        messages.set(message.messageSeq, message);
+    if (!result) continue;
+
+    state.bytesRead += result.bytesRead;
+    state.passages.push(...result.passages);
+
+    if (result.reason !== undefined) {
+      state.reason = result.reason;
+      break;
     }
   }
 
-  return [...messages.values()].sort(
-    (left, right) => left.messageSeq - right.messageSeq,
+  return state;
+}
+
+function rememberDocument(seen: Set<string>, id: string): boolean {
+  const isNew = !seen.has(id);
+  seen.add(id);
+
+  return isNew;
+}
+
+async function hydrateOneCandidateDocument({
+  tx,
+  scope,
+  call,
+  candidate,
+  documentId,
+  patterns,
+  item,
+  maxBytes,
+  seenMessages,
+}: LiteralDocumentHydrationRequest): Promise<PassageBatch | null> {
+  const document = await hydrateCanonicalSearchCandidate(
+    tx,
+    call.context.userId,
+    { chatId: candidate.chat_id, bestDocumentId: documentId },
   );
+
+  if (!document) return null;
+
+  const unseenMessages = document.messages.filter((message) => {
+    if (seenMessages.has(message.messageSeq)) return false;
+    seenMessages.add(message.messageSeq);
+
+    return true;
+  });
+
+  return candidatePassages({
+    messages: unseenMessages,
+    range: scope.timeRange,
+    patterns,
+    item,
+    maxBytes,
+    deadlineAt: call.deadlineAt,
+  });
+}
+
+async function hydrateCandidateDocumentIds(
+  tx: Db,
+  call: SearchAdapterCall,
+  candidate: LiteralCandidate,
+): Promise<Array<{ id: string }>> {
+  const content = literalQueryPredicates(call.args.patterns).content;
+
+  const rows = await tx.execute<{ id: string }>(sql`
+    SELECT DISTINCT ON (message.seq) d.id
+    FROM search_chat_documents AS d
+    INNER JOIN messages AS message
+      ON message.chat_id = d.chat_id
+     AND message.seq BETWEEN d.first_seq AND d.last_seq
+    WHERE d.chat_id = ${candidate.chat_id}
+      AND d.owner_user_id = ${call.context.userId}
+      AND current_setting('app.current_user_id', true) = ${call.context.userId}
+      AND ${content}
+    ORDER BY message.seq ASC, d.id ASC
+  `);
+
+  return [...rows];
 }
 
 function addTitlePassage({

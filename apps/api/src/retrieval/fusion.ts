@@ -405,12 +405,13 @@ export function buildHybridSearchQuery(config: HybridSearchConfig): SQL {
         THEN ts_headline('simple', ${dContent}, q.tsq, 'StartSel=, StopSel=, MaxFragments=2, MinWords=8, MaxWords=28')
         ELSE NULL END AS snippet,
       r.recency AS "updatedAt",
+      gc.best_doc_id AS "bestDocumentId",
       EXISTS (
         SELECT 1 FROM fts_c
-        WHERE group_id = r.group_id AND doc_id = gc.best_doc_id
+        WHERE group_id = r.group_id
         UNION ALL
         SELECT 1 FROM trgm_c
-        WHERE group_id = r.group_id AND doc_id = gc.best_doc_id
+        WHERE group_id = r.group_id
       ) AS "lexicalMatch"
     FROM ranked r
     CROSS JOIN q
