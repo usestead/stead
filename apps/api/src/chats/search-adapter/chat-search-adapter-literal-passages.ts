@@ -7,7 +7,7 @@ import {
 import type { CanonicalSearchMessage } from '../../search/chat';
 import type { TimeRange } from '../messages/chats-search-scope';
 
-const MAX_PASSAGES_PER_CHAT = 20;
+export const MAX_PASSAGES_PER_CHAT = 20;
 
 type ChatCorpusItem = {
   readonly locator: string;
