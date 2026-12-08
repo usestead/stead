@@ -48,7 +48,7 @@ against its parent before publication.
       and the two ADRs, `node scripts/check-markdown-links.mjs`, and `git diff --check`.
 - [x] 1.2 Run `$iterative-review-refinement` with at least two independent reviewers per round, and
       commit each round separately. Record each round in design.md "Revision history".
-- [x] 1.3 SR: self-review the draft PR diff against [REVIEW_GUIDE.md](../../../../REVIEW_GUIDE.md)
+- [x] 1.3 SR: self-review the draft PR diff against [REVIEW_GUIDE.md](../../../../REVIEW.md)
       before ready. GR: run [Ready-PR monitoring](../../../../CONTRIBUTING.md#ready-pr-monitoring) after
       ready, and obtain Leo's approval of the published revision.
 
@@ -101,7 +101,7 @@ focused test files only; CI owns the full suites.
 - [x] 2.9 Run `pnpm --filter api lint`, `pnpm --filter api typecheck`, the focused test files above,
       `pnpm format:check`, and `git diff --check`.
 - [x] 2.10 SR: self-review the parent-relative draft diff against
-      [REVIEW_GUIDE.md](../../../../REVIEW_GUIDE.md) before ready. GR: run Ready-PR monitoring after
+      [REVIEW_GUIDE.md](../../../../REVIEW.md) before ready. GR: run Ready-PR monitoring after
       ready. This PR references #1828 and does not close it.
 
 ## 3. quota-wait

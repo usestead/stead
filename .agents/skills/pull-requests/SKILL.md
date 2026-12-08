@@ -26,7 +26,7 @@ criterion; a step is done only when that criterion holds on the current head.
    section is filled from the diff or deleted, and every ticked item was
    verified.
 3. **Self-review and green CI.** Review the parent-relative diff against
-   [REVIEW_GUIDE.md](../../../REVIEW_GUIDE.md), fix findings with new commits,
+   [REVIEW.md](../../../REVIEW.md), fix findings with new commits,
    and wait for CI with the watcher in
    [references/waiting.md](references/waiting.md). Done
    when the self-review found nothing left to fix and CI on the current head is

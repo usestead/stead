@@ -38,7 +38,7 @@ operator documentation and dated `CHANGELOG.md` entry.
 - [ ] 1.10 Negative tests: cut, unavailable, and unadmitted ids never appear under `loaded`; a queue retry after a failed attempt that loaded a tool and recorded no MCP dispatch refuses that tool until it searches again; a tool loaded in an earlier Run and no longer admitted is not declared or callable; a newly admitted tool landing in the discoverable tier is listed under `Added tools` and refused until loaded
 - [ ] 1.11 Document the budget, its usable-context basis, the override, the `search_tools` opt-in and its permission group in `docs/product/operator/mcp-tools.md`, add `search_tools` to the code-owned tool lists in `README.md` and `SPEC.md` §13, and add the dated `CHANGELOG.md` entry; verify `pnpm lint:markdown` and `pnpm format:check`
 - [ ] 1.12 Verify `pnpm --filter api lint`, `typecheck`, and focused tests for the touched modules, and that a fixture without `search_tools` admitted produces provider requests whose tools are byte-identical to `master`
-- [ ] 1.13 SR: self-review the parent-relative diff against `REVIEW_GUIDE.md` and this layer's tasks, fix accepted findings, then mark ready
+- [ ] 1.13 SR: self-review the parent-relative diff against `REVIEW.md` and this layer's tasks, fix accepted findings, then mark ready
 - [ ] 1.14 GR: complete the ready-PR monitoring loop with terminal passing CI and no actionable unresolved feedback
 
 ## 2. `tool-search/usage-rank` — frozen owner usage rank (design D3, D4, D5)

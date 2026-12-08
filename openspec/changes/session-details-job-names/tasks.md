@@ -31,7 +31,7 @@
 ## 4. Gates (#1944)
 
 - [x] 4.1 Run the API and web lint, typecheck, the focused tests above, `pnpm format:check`, `git diff --check`, and `pnpm exec openspec validate session-details-job-names --strict`.
-- [x] 4.2 Self-review the diff against `REVIEW_GUIDE.md` before ready; then the GitHub review and CI gate.
+- [x] 4.2 Self-review the diff against `REVIEW.md` before ready; then the GitHub review and CI gate.
 
 ## 5. Finalize (separate PR)
 

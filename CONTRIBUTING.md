@@ -144,7 +144,7 @@ stacks. The policy it implements:
   run, merge danger, issues served, and stack position. No
   `Test plan` section, and no mention of agent tooling unless asked.
 - **Self-review (SR)** while draft: review the parent-relative diff against
-  [REVIEW_GUIDE.md](REVIEW_GUIDE.md), fix with new commits, and mark ready only
+  [REVIEW.md](REVIEW.md), fix with new commits, and mark ready only
   once CI on the head is green, or red only on checks that are also red on
   `master` and named in a PR comment.
 - **GitHub review (GR)** after ready: the expected review bots and current-head
