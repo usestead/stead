@@ -16,7 +16,7 @@ file, instance-wide or for a single model. The same template subset that renders
 `systemPromptFile` renders these, against the same variable projection.
 
 The Stead-owned tool ids are `bash`, `edit`, `enter_workspace`,
-`exit_workspace`, `grep`, `read`, `search`, `stop`, `wait`, `web_search`, and
+`exit_workspace`, `read`, `search`, `stop`, `wait`, `web_search`, and
 `write`. MCP tool descriptions come from their server and are never templated.
 `chat://` uses `search` and native `read`; it is not a separate tool id.
 
@@ -201,8 +201,8 @@ renders descriptions.
 Rendering is per attempt. Before the target model request, each description is
 rendered with that attempt's admitted tool set; if the rendered result is empty,
 the attempt fails there. The Run is marked failed with `description rendered
-empty`, the user message and the Run survive, and no tool is silently dropped or
-backfilled with its packaged text. Rendered descriptions stay in the worker's
+empty`, the user message and the Run survive, and no tool is silently dropped
+or backfilled with its packaged text. Rendered descriptions stay in the worker's
 memory for that attempt.
 
 ## Receipts
@@ -220,11 +220,11 @@ Every attempt that reaches prompt preparation writes one immutable receipt.
 system prompt selection only.
 
 A receipt is system-only. It carries no tool catalog, declaration, schema,
-rendered description, or availability manifest, and no filesystem path; a `promptHash`
-covers the rendered system prompt alone. Because descriptions are rendered per
-attempt and never stored, a receipt is not a historical record of what the model
-was shown: editing a template changes nothing already stored, and no surface can
-answer which description text a past attempt sent.
+rendered description, or availability manifest, and no filesystem path; a
+`promptHash` covers the rendered system prompt alone. Because descriptions are
+rendered per attempt and never stored, a receipt is not a historical record of
+what the model was shown: editing a template changes nothing already stored,
+and no surface can answer which description text a past attempt sent.
 
 The only committed tool state is the minimal per-successful-turn record: exact
 tool ids with `available` or `unavailable`, written only when a turn commits
@@ -238,7 +238,6 @@ Prompt files and configuration are restart-applied: editing a file changes
 nothing until the processes that execute Runs restart. Restart the API and every
 worker on the matching revision; the `dist/main.js` and `dist/worker.js`
 entrypoints both validate the files they will use.
-
 This release also replaces the combined `model_context_snapshots` storage with
 system-only attempt receipts and the minimal availability record. Historical
 tool catalogs are removed rather than migrated, so the cutover is coordinated:
@@ -263,6 +262,22 @@ Run `pnpm db:migrate` only once every API and worker is stopped, then start
 them together on the matching revision. A previously compacted Chat pays one
 summary call on its next over-threshold turn; no tool records cross a
 checkpoint.
+
+Search tool declarations are versioned Run inputs. For a `grep` to `search`
+cutover, stop accepting new Runs and drain Runs bound to the `grep`
+declaration. Before starting the new binaries, record and then remove the
+`grep` entries in `tools.promptFiles` and `models[].toolPromptFiles`. Keep a
+copy of every other override template that tests `tools.grep`, and change it
+to test `tools.search`: after the cutover `tools.grep` is always false, and a
+description that renders empty fails the Run. Add a
+`tools.permissions.search` group; a `tools.permissions.grep` group does not
+apply to `search`. Keep the `grep` group until the rollback window closes: the
+loader accepts it and the new release ignores it, and the prior release rejects
+every `grep` call without it. Deploy matching API and worker binaries, then
+resume admission. Do not mix workers that recognize different declarations. To
+roll back, stop admission again and drain Runs bound to the newer `search`
+declaration, restore the recorded `grep` prompt entries and the copied
+templates, then deploy the prior API and worker binaries and resume.
 
 ## Troubleshooting
 

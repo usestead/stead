@@ -7,7 +7,7 @@ read_when:
 # Reference
 
 - [Tools](tools/index.md): one page per tool id, with its arguments, result,
-  bounds, and errors. [grep](tools/grep.md) is content search: globs and
+  bounds, and errors. [search](tools/search.md) searches across scopes,
   line-ranged hits, walked to the end in one call.
 - [Locators](locators/index.md): one page per scheme a `path` argument can
   name, with the tools that accept it and the authority it reaches.

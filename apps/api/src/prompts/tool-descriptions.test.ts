@@ -45,6 +45,7 @@ describe('isToolPromptId', () => {
     expect(isToolPromptId('conversation_read')).toBe(false);
     expect(isToolPromptId('knowledge_search')).toBe(false);
     expect(isToolPromptId('search_conversations')).toBe(false);
+    expect(isToolPromptId('grep')).toBe(false);
     expect(isToolPromptId('never_registered')).toBe(false);
     expect(isToolPromptId('')).toBe(false);
     expect(isToolPromptId('mcp__demo__lookup')).toBe(false);

@@ -238,7 +238,7 @@ async function rankSafely(
       model: input.model,
       runId: context.runId ?? '',
       chatId: context.chatId,
-      tool: 'grep',
+      tool: 'search',
       ...(input.request.objective !== undefined && {
         objective: input.request.objective,
       }),

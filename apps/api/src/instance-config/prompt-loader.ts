@@ -524,6 +524,7 @@ export function createModelPromptLoader(
 const RETIRED_TOOL_PROMPT_IDS = new Map([
   ['conversation_read', 'use read with a chat:// locator'],
   ['knowledge_search', 'use search with a kb:// scope'],
+  ['grep', 'use search with patterns and scopes'],
   [
     'search_conversations',
     'use search with a chat:// scope, or read chat://:D… for a date listing',

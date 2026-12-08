@@ -12,7 +12,6 @@ import { WALKED_SEARCH_ADAPTERS } from './walked-search-adapters';
 import { ARTIFACT_LOCATOR_IDENTITY } from './artifact-locator';
 import { ARTIFACT_SEARCH_ADAPTER } from './artifacts/artifact-search-adapter';
 import { bashTool } from './bash';
-import { nativeGrepTool } from './grep';
 import { searchTool } from './search-tool';
 
 import {
@@ -38,7 +37,6 @@ export const toolsFeature = defineFeature({
       nativeReadTool,
       nativeEditTool,
       nativeWriteTool,
-      nativeGrepTool,
       searchTool,
       bashTool,
       stopTool,

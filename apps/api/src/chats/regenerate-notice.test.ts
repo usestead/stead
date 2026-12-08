@@ -79,6 +79,10 @@ describe('discardsNonReadOnlyCall', () => {
     );
   });
 
+  it('treats a retired read-only tool part without classification as read-only', () => {
+    expect(discardsNonReadOnlyCall(toolPart('grep', 'absent'))).toBe(false);
+  });
+
   it('ignores parts that are not settled tool calls', () => {
     expect(discardsNonReadOnlyCall({ type: 'text', text: 'hi' })).toBe(false);
     expect(

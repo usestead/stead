@@ -9,7 +9,6 @@ describe('BUILT_IN_FEATURES', () => {
       'read',
       'edit',
       'write',
-      'grep',
       'search',
       'bash',
       'stop',

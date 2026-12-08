@@ -35,7 +35,7 @@ import {
 } from '../../../testing/local-daemon';
 import { readArtifact } from '../../artifacts/artifact-reader';
 import { ArtifactsRepository } from '../../artifacts/artifacts-repository';
-import { grepInputSchema, nativeGrepTool } from '../../grep';
+import { searchInputSchema, searchTool } from '../../search-tool';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
 import { type ToolPermissionMap } from '../../permissions/types';
 import { type ToolContext, type ToolResult } from '../../types';
@@ -125,7 +125,7 @@ d('grep artifact producer', () => {
   async function storedPart() {
     return await tenantDb.runAs(owner, async (tx) => {
       const repository = new ArtifactsRepository(tx);
-      const part = await repository.readPart(chatId, 'grep', SEQ, '');
+      const part = await repository.readPart(chatId, 'search', SEQ, '');
 
       if (part === undefined) throw new Error('the call stored no part');
 
@@ -182,16 +182,16 @@ d('grep artifact producer', () => {
     return result['content'];
   }
 
-  it('withholds a grep finding a new reject names and keeps its host file', async () => {
-    const parsed = grepInputSchema.safeParse({
+  it('withholds a search finding a new reject names and keeps its host file', async () => {
+    const parsed = searchInputSchema.safeParse({
       patterns: ['needle'],
       scopes: [`${root}/**`],
     });
 
     if (!parsed.success) throw new Error('the fixture arguments must parse');
 
-    const result: ToolResult = await nativeGrepTool.execute(
-      contextWith({ grep: { allow: true }, read: { allow: true } }),
+    const result: ToolResult = await searchTool.execute(
+      contextWith({ search: { allow: true }, read: { allow: true } }),
       parsed.data,
     );
 
@@ -291,7 +291,7 @@ d('grep artifact producer', () => {
       'chats',
       chatId,
       'artifacts',
-      `grep-${String(SEQ)}.md`,
+      `search-${String(SEQ)}.md`,
     );
 
     const stored = await readFile(hostFile, 'utf8');

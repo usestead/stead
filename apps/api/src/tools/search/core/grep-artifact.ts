@@ -1,6 +1,6 @@
 /**
- * The model-facing part of a `grep` call (tool-result-artifacts D3, D7): the
- * whole result is rendered into `artifact://grep-<n>` and the inline part is
+ * The model-facing part of a `search` call (tool-result-artifacts D3, D7): the
+ * whole result is rendered into `artifact://search-<n>` and the inline part is
  * the head of that text under the tool's own bound.
  *
  * The inline part is a prefix of the artifact text, so every inline line keeps
@@ -67,11 +67,11 @@ import { type ToolContext, type ToolResult } from '../../types';
  * the artifact plus its inline head. A Run that cannot read an artifact keeps
  * the head and states what it left out.
  *
- * With `tools.grep.rerank.model`, the decision key is first replaced in every
- * passage, and a result that does not fit inline has its file runs ranked. That
- * happens here and only here, after the walk settled its stop, counts, and
- * warnings, so the inline head, the stored artifact text, its findings, and
- * the remainder map all read one order.
+ * With `tools.search.rerank.model`, the decision key is first replaced in every
+ * passage, and a result that does not fit inline has its corpus items ranked.
+ * That happens here and only here, after the walk settled its stop, counts, and
+ * warnings, so the inline head, stored artifact text, findings, and remainder
+ * map all read one order.
  */
 export async function finishGrepCall(
   state: PageState,
@@ -133,7 +133,7 @@ async function finishStoredArtifact(input: {
     state,
     context,
     findings,
-    request.toolName ?? 'grep',
+    request.toolName ?? 'search',
   );
 
   if (written === undefined) return leftOutResult(state, limit, trailing);
@@ -455,7 +455,7 @@ async function storeGrepArtifact(
   state: PageState,
   context: ToolContext,
   findings: ReadonlyArray<ArtifactFinding>,
-  toolName: 'grep' | 'search',
+  toolName: 'search',
 ): Promise<WrittenArtifact | undefined> {
   return await storeSinglePartArtifact(context, toolName, {
     contentType: 'text/markdown',

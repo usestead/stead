@@ -19,7 +19,7 @@ Chat's counter value. `artifact://<toolName>-<n>/<part>` names one part of it.
 A `bash` artifact always names each stream as its part (`stdout`, `stderr`);
 every other artifact has one part, addressed without a part segment. A read of
 a part takes the ordinary line selector forms, such as
-`artifact://grep-1:L5-7` or `artifact://bash-7/stdout:-L50`.
+`artifact://search-1:L5-7` or `artifact://bash-7/stdout:-L50`.
 
 The scheme is read case-insensitively, as every locator scheme is. `<n>` is a
 Postgres `integer`, so a larger number is `invalid_path` rather than a store
@@ -62,7 +62,7 @@ Chat's counter; a shared fork copies none.
 
 ### Finding re-check
 
-A `grep` or `web_search` artifact records what each entry came from: the source
+A `search` or `web_search` artifact records what each entry came from: the source
 locators the producer admitted, the rule that admitted them, and the artifact
 lines of the whole entry. Every read evaluates the current `read` group on the
 entries the served lines touch, so a rule added after the artifact was stored
@@ -70,7 +70,7 @@ still applies. A refused entry renders each of its lines as `[withheld]`, and
 every line that is not withheld keeps its number. A withheld heading is not
 named by `:outline`.
 
-Each check follows the rule that admitted the entry. A `grep` file stays
+Each check follows the rule that admitted the entry. A `search` file stays
 visible only on an allow; a `web_search` result or answer is withheld when a
 reject clause matches one of its URLs, because a result was stored unless a
 reject clause removed it at fetch time. The check also fails closed when no

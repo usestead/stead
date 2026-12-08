@@ -13,7 +13,6 @@ export const TOOL_PROMPT_IDS = [
   'search',
   'web_search',
   'wait',
-  'grep',
   'glob',
 ] as const;
 

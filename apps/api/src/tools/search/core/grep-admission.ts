@@ -1,10 +1,10 @@
 /**
- * Permission admission for the native `grep` tool (grep-tool spec, "Each
- * scope is admitted against the grep group on its literal prefix", and the
- * tool-call-permissions requirement "Grep scopes are admitted per scope and
- * files per hit").
+ * Permission admission for native `search` scopes. Each submitted scope is
+ * admitted against the `search` group on its literal prefix; any refusal
+ * rejects the whole call before a scope is searched. An omitted pattern-search
+ * scope resolves to the Workspace root and is admitted like a submitted scope.
  *
- * The call is evaluated once per scope with `scopes` replaced by that scope's
+ * A call is evaluated once per scope with `scopes` replaced by that scope's
  * canonical prefix, so a field clause on `scopes` sees one string. A reject
  * may also match the submitted spelling or the decoded path on its Machine,
  * and an all-fields reject traverses every submitted scope, prefix, and
@@ -36,14 +36,14 @@ import type { PermissionDecision } from '../../../db/schema';
 export { type GrepReadAdmission } from './grep-read-admission';
 
 /**
- * The `grep` group decision for one call: the first rejection in scope order,
+ * The `search` group decision for one call: the first rejection in scope order,
  * or the allow of the last scope. `undefined` means no trusted policy was
  * supplied, which the runner converts to a fail-closed rejection.
  */
 export function evaluateGrepPermission(
   args: UnknownRecord,
   context: ToolContext,
-  toolId: 'grep' | 'search' = 'grep',
+  toolId: 'search' = 'search',
 ): PermissionDecision | undefined {
   const root = context.workspaceRoot?.current();
   const scopes = grepScopeStrings(args, root);
@@ -104,7 +104,7 @@ function scopeDecisionTexts(
   args: UnknownRecord,
   scope: ProjectedGrepScope,
   texts: GrepCallTexts,
-  toolId: 'grep' | 'search',
+  toolId: 'search',
 ): CanonicalEvaluation {
   const rejectTexts: Array<EvaluatePermissionOptions> = [
     {

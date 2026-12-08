@@ -51,18 +51,18 @@ describe('buildToolPermissionPolicy', () => {
     expect(policy.groups.has('read')).toBe(true);
   });
 
-  it('accepts the array-valued scopes field on search and grep only', async () => {
+  it('accepts search scopes and keeps a stale grep group separate', async () => {
     const policy = await buildToolPermissionPolicy({
       search: { allow: [{ field: 'scopes', literal: 'kb://' }] },
     });
 
     expect(policy.groups.has('search')).toBe(true);
 
-    const grepPolicy = await buildToolPermissionPolicy({
+    const staleGrepPolicy = await buildToolPermissionPolicy({
       grep: { allow: [{ field: 'scopes', literal: '/home/u/' }] },
     });
 
-    expect(grepPolicy.groups.has('grep')).toBe(true);
+    expect(staleGrepPolicy.groups.has('search')).toBe(false);
     await expect(
       buildToolPermissionPolicy({
         search: { allow: [{ field: 'patterns', literal: 'x' }] },
@@ -92,7 +92,6 @@ describe('buildToolPermissionPolicy', () => {
       ['edit', 'path'],
       ['write', 'path'],
       ['enter_workspace', 'path'],
-      ['grep', 'scopes'],
       ['search', 'scopes'],
       ['bash', 'cwd'],
     ] as const;

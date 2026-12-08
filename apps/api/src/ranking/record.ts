@@ -12,7 +12,7 @@ import {
 
 const RUBRICS = {
   glob: GLOB_RERANK_RUBRIC,
-  grep: GREP_RERANK_RUBRIC,
+  search: GREP_RERANK_RUBRIC,
   web_search: WEB_SEARCH_RERANK_RUBRIC,
 } as const;
 

@@ -10,7 +10,6 @@ const INTENT_TOOLS = new Set([
   'edit',
   'write',
   'search',
-  'grep',
   'wait',
   'stop',
   'enter_workspace',

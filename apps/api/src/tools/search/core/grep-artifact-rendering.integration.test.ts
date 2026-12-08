@@ -58,7 +58,8 @@ import { ArtifactsRepository } from '../../artifacts/artifacts-repository';
 import { finishGrepCall } from './grep-artifact';
 import { rankGrepRuns } from './grep-rerank';
 import { addGrepPassages, createPageState, pageResult } from './grep-page';
-import { grepInputSchema, nativeGrepTool } from '../../grep';
+import { searchInputSchema, searchTool } from '../../search-tool';
+import { groupGrepResults } from './grep-results';
 import { renderToolResultText } from '../../model-text';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
 import {
@@ -105,7 +106,7 @@ function contextOf(overrides: Partial<ToolContext> = {}): ToolContext {
     defaultMachine: 'host-a',
     machines: daemon.connector,
     permissionPolicy: compileToolPermissionMap(
-      { grep: { allow: true }, read: { allow: true } },
+      { search: { allow: true }, read: { allow: true } },
       'test',
     ),
     ownerDb: bindOwnerRunner(
@@ -147,11 +148,11 @@ async function writePassageFiles(count: number): Promise<void> {
 }
 
 async function run(context: ToolContext, args: unknown): Promise<ToolResult> {
-  const parsed = grepInputSchema.safeParse(args);
+  const parsed = searchInputSchema.safeParse(args);
 
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
-  return nativeGrepTool.execute(context, parsed.data);
+  return searchTool.execute(context, parsed.data);
 }
 
 function success(result: ToolResult): ToolResult & { status: 'success' } {
@@ -189,15 +190,23 @@ function resultsOf(result: ToolResult): ReadonlyArray<InlinePassage> {
 
   if (!Array.isArray(results)) return [];
 
-  return results.filter(isRecord).map((entry) => ({
-    cut: entry['cut'] === true,
-    truncated: entry['truncated'] === true,
-    locator: isString(entry['locator']) ? entry['locator'] : '',
-    content: isString(entry['content']) ? entry['content'] : '',
-    matches: Array.isArray(entry['matches'])
-      ? entry['matches'].filter((match): match is number => isNumber(match))
-      : [],
-  }));
+  return results.flatMap((entry) => {
+    if (!isRecord(entry)) return [];
+
+    const passages = Array.isArray(entry['passages'])
+      ? entry['passages'].filter(isRecord)
+      : [entry];
+
+    return passages.map((passage) => ({
+      cut: passage['cut'] === true,
+      truncated: passage['truncated'] === true,
+      locator: isString(passage['locator']) ? passage['locator'] : '',
+      content: isString(passage['content']) ? passage['content'] : '',
+      matches: Array.isArray(passage['matches'])
+        ? passage['matches'].filter((match): match is number => isNumber(match))
+        : [],
+    }));
+  });
 }
 
 /** The stored left-out count, when the result carries one. */
@@ -306,7 +315,7 @@ describe('grep artifacts', () => {
     });
 
     const body = success(result);
-    expect(body.artifact).toBe('artifact://grep-1');
+    expect(body.artifact).toBe('artifact://search-1');
     expect(body.complete).toBe(true);
     expect(warningsOf(result)).toEqual([]);
     // The walk examined every file even though the inline part filled.
@@ -315,7 +324,7 @@ describe('grep artifacts', () => {
     const inline = resultsOf(result);
     expect(inline.length).toBeGreaterThan(0);
     expect(inline.length).toBeLessThan(25);
-    expect(renderToolResultText('grep', result).length).toBeLessThanOrEqual(
+    expect(renderToolResultText('search', result).length).toBeLessThanOrEqual(
       15_000,
     );
     const remainder = remainderOf(result);
@@ -344,7 +353,7 @@ describe('grep artifacts', () => {
     const shown = (remainder?.next[0]?.start ?? 1) - 1;
     const artifactLines = artifactText().split('\n').slice(0, shown);
 
-    const inlineLines = renderToolResultText('grep', result)
+    const inlineLines = renderToolResultText('search', result)
       .split('\n')
       .slice(0, shown);
 
@@ -364,7 +373,7 @@ describe('grep artifacts', () => {
     const next = remainder?.next[0]?.start;
     const lines = artifactText().split('\n').length;
     expect(body.truncationNotice).toBe(
-      `full result: artifact://grep-1 (${String(lines)} lines); continue with artifact://grep-1:L${String(next)}-`,
+      `full result: artifact://search-1 (${String(lines)} lines); continue with artifact://search-1:L${String(next)}-`,
     );
   });
 
@@ -411,7 +420,7 @@ describe('grep artifacts', () => {
     expect(leftOut?.of).toBe('files');
     const count = 25 - resultsOf(result).length;
     expect(leftOut?.count).toBe(count);
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     expect(text.split('\n').at(-1)).toBe(
       `[left out: ${String(count)} files; full result not stored]`,
     );
@@ -449,7 +458,7 @@ describe('grep artifacts', () => {
     const inline = resultsOf(result);
     expect(inline).toHaveLength(1);
     expect(inline[0]?.cut).toBe(true);
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     expect(text).toContain('[passage cut; the artifact holds the rest]');
     expect(text.length).toBeLessThanOrEqual(15_000);
     const cut = resultsOf(result)[0];
@@ -474,7 +483,7 @@ describe('grep artifacts', () => {
     expect(remainder).toMatchObject({ files: 1, passages: 1 });
     expect(remainder?.next[0]?.start).toBe(contentLines.length + 2);
     expect(bodyText(result)).toContain(
-      `; continue with artifact://grep-1:L${String(remainder?.next[0]?.start)}-`,
+      `; continue with artifact://search-1:L${String(remainder?.next[0]?.start)}-`,
     );
     const artifact = artifactText().split('\n');
     expect(artifact).toHaveLength(401);
@@ -506,7 +515,7 @@ describe('grep artifacts', () => {
       scopes: [`${root}/d/big.ts`],
     });
 
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     // Nothing holds the rest, so no marker may claim an artifact does.
     expect(text).not.toContain('[passage cut; the artifact holds the rest]');
     expect(text.length).toBeLessThanOrEqual(15_000);
@@ -554,7 +563,7 @@ describe('grep artifacts', () => {
     const leftOut = leftOutOf(result);
     expect(leftOut?.of).toBe('results');
     expect(leftOut?.count).toBe(20 - inline.length);
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     expect(text.split('\n').at(-1)).toBe(
       `[left out: ${String(20 - inline.length)} results; full result not stored]`,
     );
@@ -614,7 +623,7 @@ describe('grep artifacts', () => {
       scopes: [`${root}/**`],
     });
 
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     expect(text.length).toBeLessThanOrEqual(15_000);
     const lines = text.split('\n');
     const ignoredAt = lines.findIndex((line) => line.startsWith('[ignored '));
@@ -737,7 +746,7 @@ describe('grep inline boundaries', () => {
     const plain = resultsOf(result)[0];
     expect(plain?.cut).toBe(false);
     expect(plain?.truncated).toBe(false);
-    expect(renderToolResultText('grep', result)).not.toContain(
+    expect(renderToolResultText('search', result)).not.toContain(
       'more passages in this file',
     );
 
@@ -753,9 +762,9 @@ describe('grep inline boundaries', () => {
 
     const cappedResult = await finishGrepCall(capped, unreadable(), 20, ASK);
     expect(resultsOf(cappedResult)[0]?.truncated).toBe(true);
-    expect(renderToolResultText('grep', cappedResult)).toContain(
-      '[more passages in this file; read it to see them]',
-    );
+    expect(
+      renderToolResultText('search', groupGrepResults(cappedResult)),
+    ).toContain('[more passages in this file; read it to see them]');
   });
 });
 
@@ -875,11 +884,11 @@ describe('grep rerank', () => {
   it('accepts 2,000 units of objective and refuses 2,001', () => {
     const patterns = ['x'];
     expect(
-      grepInputSchema.safeParse({ patterns, objective: 'o'.repeat(2000) })
+      searchInputSchema.safeParse({ patterns, objective: 'o'.repeat(2000) })
         .success,
     ).toBe(true);
     expect(
-      grepInputSchema.safeParse({ patterns, objective: 'o'.repeat(2001) })
+      searchInputSchema.safeParse({ patterns, objective: 'o'.repeat(2001) })
         .success,
     ).toBe(false);
   });
@@ -907,7 +916,7 @@ describe('grep rerank', () => {
     );
 
     expect(answers.calls[0]).toMatchObject({
-      tool: 'grep',
+      tool: 'search',
       model: MODEL,
       objective: 'the retry loop',
       query: 'set_config | current_setting',
@@ -957,7 +966,9 @@ describe('grep rerank', () => {
 
     expect(answers.calls).toHaveLength(1);
     expect(answers.calls[0]?.cards).toHaveLength(2);
-    expect(headings(renderToolResultText('grep', result))[0]).toBe('## /b.ts');
+    expect(headings(renderToolResultText('search', result))[0]).toBe(
+      '## /b.ts:L1-1',
+    );
   });
 
   it('ranks by whole runs and states the order in the record only', async () => {
@@ -988,7 +999,7 @@ describe('grep rerank', () => {
       '## /a.ts',
       '## /b.ts',
     ]);
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     expect(text).not.toContain('jev-test');
     expect(text).not.toContain('runLengths');
   });
@@ -1016,12 +1027,12 @@ describe('grep rerank', () => {
       '## /x.ts',
       '## /y.ts',
     ]);
-    const live = renderToolResultText('grep', result);
+    const live = renderToolResultText('search', result);
     // The inline part holds the two x runs, each under its own heading.
-    expect(headings(live)).toEqual(['## /x.ts', '## /x.ts']);
+    expect(headings(live)).toEqual(['## /x.ts:L10-10', '## /x.ts:L20-20']);
     // A replayed part renders the same text from the stored record.
     const replayed: ToolResult = structuredClone(result);
-    expect(renderToolResultText('grep', replayed)).toBe(live);
+    expect(renderToolResultText('search', replayed)).toBe(live);
     // Every finding starts on its heading line.
     const lines = artifactText().split('\n');
     const stored = writtenParts()[0]?.findings;
@@ -1065,10 +1076,10 @@ describe('grep rerank', () => {
       '/x.ts:L10-10',
       '/x.ts:L20-20',
     ]);
-    const live = renderToolResultText('grep', result);
-    expect(headings(live)).toEqual(['## /x.ts', '## /x.ts']);
+    const live = renderToolResultText('search', result);
+    expect(headings(live)).toEqual(['## /x.ts:L10-10', '## /x.ts:L20-20']);
     expect(remainderOf(result)?.files).toBe(1);
-    expect(renderToolResultText('grep', structuredClone(result))).toBe(live);
+    expect(renderToolResultText('search', structuredClone(result))).toBe(live);
   });
 
   it('keeps walk order and says so after a failed rank call', async () => {
@@ -1098,7 +1109,7 @@ describe('grep rerank', () => {
       '## /b.ts',
       '## /c.ts',
     ]);
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     const warnings = text.indexOf('[warnings:');
     const ranking = text.indexOf('[ranking unavailable; walk order]');
     const ignored = text.indexOf('[ignored');
@@ -1146,7 +1157,7 @@ describe('grep rerank', () => {
       // only when its fill leaves that room.
       expect(resultsOf(result)).toHaveLength(filled <= edge ? 2 : 1);
       expect(measureGrepRendering(success(result))).toBeLessThanOrEqual(15_000);
-      expect(renderToolResultText('grep', result)).toContain(
+      expect(renderToolResultText('search', result)).toContain(
         '[ranking unavailable; walk order]',
       );
 
@@ -1546,7 +1557,7 @@ describe('grep rerank', () => {
         '## /b.ts',
         '## /c.ts',
       ]);
-      expect(renderToolResultText('grep', result)).toContain(
+      expect(renderToolResultText('search', result)).toContain(
         '[ranking unavailable; walk order]',
       );
     });
@@ -1699,7 +1710,7 @@ describe('grep rerank', () => {
         knowledgeResolver,
         permissionPolicy: compileToolPermissionMap(
           {
-            grep: { allow: true },
+            search: { allow: true },
             read: { allow: true, reject: [{ field: 'path', regex: 'secret' }] },
           },
           'test',
@@ -1720,7 +1731,7 @@ describe('grep rerank', () => {
       `kb://${space}/notes/a.md`,
     ]);
     expect(JSON.stringify(cards)).not.toContain('secret');
-    expect(renderToolResultText('grep', result)).not.toContain('secret');
+    expect(renderToolResultText('search', result)).not.toContain('secret');
     expect(artifactText()).not.toContain('secret');
     // The rank put the second admitted run first.
     expect(headings(artifactText())[0]).toBe(`## kb://${space}/notes/a.md`);
@@ -1748,7 +1759,7 @@ describe('grep rerank', () => {
       ASK,
     );
 
-    const text = renderToolResultText('grep', result);
+    const text = renderToolResultText('search', result);
     expect(text).toContain('[protected]');
     expect(text).not.toContain(KEY);
     expect(artifactText()).not.toContain(KEY);

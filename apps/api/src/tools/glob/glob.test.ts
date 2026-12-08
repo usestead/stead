@@ -150,8 +150,8 @@ describe('glob', () => {
     expect(stream).not.toHaveBeenCalled();
   });
 
-  it('does not inherit scope authority from read or grep', async () => {
-    const ctx = fixture({ read: { allow: true }, grep: { allow: true } });
+  it('does not inherit scope authority from read or search', async () => {
+    const ctx = fixture({ read: { allow: true }, search: { allow: true } });
     const stream = wire(ctx);
     expect(await runTool(globTool, { pattern: '**' }, ctx, 10)).toMatchObject({
       status: 'error',

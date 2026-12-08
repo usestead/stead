@@ -5,7 +5,7 @@ import { loadRankingCases, type RankingCase } from './fixtures';
 
 const rankingCase: RankingCase = {
   name: 'demo',
-  tool: 'grep',
+  tool: 'search',
   query: 'q',
   cards: [
     { key: 'a', text: 'a', relevant: false },

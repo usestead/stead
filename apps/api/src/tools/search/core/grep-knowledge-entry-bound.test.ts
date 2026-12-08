@@ -4,7 +4,7 @@
  * warning, never a refused call (grep-tool spec, "Walks are bounded").
  *
  * The fixture is 20,001 links because the test sets the operator's
- * `tools.grep.maxEntriesListed` to 20,000, and a link is counted without being
+ * `tools.search.maxEntriesListed` to 20,000, and a link is counted without being
  * opened. It lives in its own file so the tree is built once, in a module
  * graph that holds nothing else.
  */
@@ -26,7 +26,7 @@ import {
   KnowledgeFilesystemAdapter,
   type KnowledgeFilesystemBinding,
 } from '../../../knowledge/knowledge-filesystem';
-import { grepInputSchema, nativeGrepTool } from '../../grep';
+import { searchInputSchema, searchTool } from '../../search-tool';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
 import {
   type KnowledgeToolResolver,
@@ -53,13 +53,13 @@ function contextOf(binding: KnowledgeFilesystemBinding): ToolContext {
     userId: 'owner-a',
     chatId: 'chat-a',
     permissionPolicy: compileToolPermissionMap(
-      { grep: { allow: true }, read: { allow: true } },
+      { search: { allow: true }, read: { allow: true } },
       'test',
     ),
     ownerDb: bindOwnerRunner(
       {
         runAs: () =>
-          Promise.reject(new Error('grep never opens a tenant transaction')),
+          Promise.reject(new Error('search never opens a tenant transaction')),
       },
       'owner-a',
     ),
@@ -75,11 +75,11 @@ function contextOf(binding: KnowledgeFilesystemBinding): ToolContext {
 }
 
 async function run(context: ToolContext, args: unknown): Promise<ToolResult> {
-  const parsed = grepInputSchema.safeParse(args);
+  const parsed = searchInputSchema.safeParse(args);
 
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
-  return nativeGrepTool.execute(context, parsed.data);
+  return searchTool.execute(context, parsed.data);
 }
 
 describe('Knowledge entry bound', () => {

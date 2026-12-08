@@ -35,7 +35,7 @@ export type ToolRowProps = Pick<
   ToolPartProps,
   "input" | "errorText" | "state"
 > & {
-  /** The tool's registered name, e.g. `"grep"`. */
+  /** The tool's registered name, e.g. `"search"`. */
   name: string;
   /** Header title; defaults to `name`. */
   title?: string;

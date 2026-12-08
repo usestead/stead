@@ -1,16 +1,10 @@
 /**
- * Content search over the locators this process can walk (grep-tool spec).
- *
- * The runner admits every scope once against the `grep` group; this module
- * compiles the patterns, resolves each scope into an engine `GrepScope` with
- * per-file `read` admission, and walks every scope to its end, a bound, or the
- * deadline. The engine's pages and the daemon's pages continue inside the call.
+ * Content search over the locators this process can walk.
  */
 
 import { type FsGrepConsumed } from '@workspace/machine-protocol';
 import {
   decodeGrepCursor,
-  GREP_LIMITS,
   runGrepScan,
   type CompiledGrepPatterns,
   type DecodedGrepCursor,
@@ -21,107 +15,38 @@ import {
   type GrepScope,
   type GrepWarningKind,
 } from '@workspace/native-file-tools';
-import { artifactMaxBytes } from '../../artifacts/spill';
-import { z } from 'zod';
 
-import { searchPassageNotice } from './search-adapter';
-import {
-  createGrepReadAdmission,
-  type GrepReadAdmission,
-} from './grep-admission';
+import { type GrepReadAdmission } from './grep-admission';
 import {
   executeMachineScope,
   isMachineGrepScope,
   type MachineGrepScope,
 } from './grep-machine';
 import { namedUnfinished } from './grep-machine-wire';
-import { finishGrepCall } from './grep-artifact';
 import {
   addGrepPassages,
   addWarning,
   appendSegment,
   budgetAfter,
-  createPageState,
   grepArtifactBytes,
   type PageState,
   type SegmentPage,
 } from './grep-page';
-import { grepScopeStrings, resolveScopes } from './grep-scopes';
+import type { ResolvedScopes } from './grep-scope-shape';
 import type { SearchScopeReport } from './grep-producer-segment';
-import { type ResolvedScopes } from './grep-scope-shape';
-import {
-  GrepScopeFailure,
-  groupGrepResults,
-  unavailableSearchReason,
-  type SearchCoreResult,
-} from './grep-results';
+import { GrepScopeFailure, unavailableSearchReason } from './grep-results';
 import { type ToolContext, type ToolResult } from '../../types';
-import {
-  compileSubmittedPatterns,
-  grepBudget,
-  grepWalkMs,
-  scopesRequiredResult,
-  searchArgumentsOf,
-} from './grep-runner-input';
+import { grepBudget, searchArgumentsOf } from './grep-runner-input';
 
-export const grepInputSchema = z.strictObject({
-  patterns: z.array(z.string().min(1).max(512)).min(1).max(8),
-  scopes: z.array(z.string().min(1)).min(1).max(16).optional(),
-  literal: z.boolean().optional(),
-  ignoreCase: z.boolean().optional(),
-  limit: z.number().int().min(1).max(20).optional(),
-  objective: z.string().min(1).max(2000).optional(),
-});
-
-export type GrepArguments = z.infer<typeof grepInputSchema> & {
-  query?: string;
+export type GrepArguments = {
+  readonly patterns: ReadonlyArray<string>;
+  readonly query?: string;
+  readonly scopes?: ReadonlyArray<string>;
+  readonly literal?: boolean;
+  readonly ignoreCase?: boolean;
+  readonly limit?: number;
+  readonly objective?: string;
 };
-
-export async function executeGrep(
-  context: ToolContext,
-  input: GrepArguments,
-): Promise<SearchCoreResult> {
-  // The walk's deadline starts here, before scope resolution, so Knowledge
-  // lookups, skill resolution, and Machine probes spend the walk's own time.
-  const deadlineAt = Date.now() + grepWalkMs(context);
-  context.abortSignal?.throwIfAborted();
-  const root = context.workspaceRoot?.current();
-  const submitted = grepScopeStrings(input, root);
-
-  if (submitted === undefined) return scopesRequiredResult(context);
-  const patterns = compileSubmittedPatterns(input);
-
-  if ('status' in patterns) return patterns;
-
-  const admission = createGrepReadAdmission(context);
-
-  try {
-    const resolved = await resolveScopes(context, submitted, admission, {
-      deadlineAt,
-      args: searchArgumentsOf(input),
-      budget: grepBudget(context),
-    });
-
-    if ('result' in resolved) return resolved.result;
-
-    if (resolved.scopeFailure !== undefined) return resolved.scopeFailure;
-
-    return groupGrepResults(
-      await scanPassages({
-        context,
-        input,
-        patterns,
-        admission,
-        resolved,
-        deadlineAt,
-      }),
-    );
-  } finally {
-    // A scope refusal can have counted files too, so the audit sees them on
-    // every exit after resolution began, not only on a completed page.
-    admission.recordRefusals();
-  }
-}
 
 /**
  * Search mode uses the same walked-segment runner and page state as grep.
@@ -147,7 +72,7 @@ type ScanRequest = {
   readonly patterns: CompiledGrepPatterns;
   readonly admission: GrepReadAdmission;
   readonly resolved: ResolvedScopes;
-  /** The instant the walk stops, computed at `executeGrep` entry. */
+  /** The instant the walk stops, computed at search entry. */
   readonly deadlineAt: number;
   readonly scopeReports?: Array<SearchScopeReport>;
   readonly scopeForSegment?: ReadonlyMap<number, number>;
@@ -160,38 +85,6 @@ type ScanRequest = {
  * `fs.grep` pages run on its box.
  */
 type GrepSegment = GrepScope | MachineGrepScope;
-
-/** Walk the call's scopes in submitted order; the caller records what policy hid. */
-async function scanPassages(request: ScanRequest): Promise<ToolResult> {
-  const { patterns, resolved } = request;
-
-  const state = createPageState({
-    maxBytes: artifactMaxBytes(request.context),
-    // A scope's registered adapter supplies the notice its passages need.
-    mayCarryKnowledge: segmentsOf(resolved).some(
-      (segment) =>
-        !isMachineGrepScope(segment) &&
-        searchPassageNotice(segment.locatorPrefix) !== undefined,
-    ),
-  });
-
-  const failure = await walkSegments(request, state, patterns);
-
-  if (failure !== undefined) return failure;
-
-  const finishInput = {
-    patterns: request.input.patterns,
-    objective: request.input.objective,
-    toolName: request.toolName,
-  };
-
-  return finishGrepCall(
-    state,
-    request.context,
-    request.input.limit ?? GREP_LIMITS.filesPerPage,
-    finishInput,
-  );
-}
 
 async function walkSegments(
   request: ScanRequest,
@@ -541,7 +434,7 @@ function enginePage(scan: GrepScanResult): SegmentPage {
 }
 
 /**
- * What one call may walk with: the operator's `tools.grep` bounds (an unset
+ * What one call may walk with: the operator's `tools.search` bounds (an unset
  * bound stays `null`) and one internal page of the engine or the daemon. Every
  * segment derives its own remaining time from the call deadline.
  */

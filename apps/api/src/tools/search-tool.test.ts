@@ -188,6 +188,20 @@ describe('search refusal before scope work', () => {
     expect(decision?.decision).toBe('reject');
   });
 
+  it.each(['https://example.com/page', 'http://example.com/page'])(
+    'points a web scope %s at read instead of calling it unsupported',
+    (scope) => {
+      const result = requireRefusal(
+        runSearch({ patterns: ['needle'], scopes: [scope] }),
+      );
+
+      expect(result.type).toBe('invalid_path');
+      expect(result.message).toBe(
+        'A web locator is fetched, not searched; read one page instead.',
+      );
+    },
+  );
+
   it('refuses a regular expression on the literal-only Chat adapter', () => {
     const result = requireRefusal(
       withChatAdapter(() =>

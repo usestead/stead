@@ -1,4 +1,4 @@
-Find regular files and directories by name. Use `grep` for file contents.
+Find regular files and directories by name. Use `search` for file contents.
 
 - `pattern` matches paths relative to each scope. `*` and `?` match within one segment. A whole `**` segment matches zero or more segments. For example, `*.ts` looks at one level and `**/*.ts` looks at any depth. Encode literal `*`, `?`, `[`, `]`, `{`, `}`, and `%` with their percent escapes. Do not use absolute patterns, `.` or `..` segments, braces, or character classes.
 - `scopes` names literal directories on the current Machine or with `machine://`. Relative directories resolve from the Workspace. If omitted, the Workspace root is the scope. Without a Workspace, name at least one scope. Do not put selectors or wildcards in scopes.

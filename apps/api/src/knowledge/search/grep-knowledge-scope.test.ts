@@ -266,7 +266,7 @@ describe('resolveKnowledgeScope', () => {
         status: 'error',
         type: 'invalid_path',
         message:
-          'Write a literal colon in a kb:// scope as %3A; grep parses no selector.',
+          'Write a literal colon in a kb:// scope as %3A; search parses no selector.',
       },
     });
   });

@@ -7,7 +7,7 @@ import {
 
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { type InstanceConfigReader } from '../instance-config/instance-config.service';
-import { nativeGrepTool } from '../tools/grep';
+import { searchTool } from '../tools/search-tool';
 import {
   KnowledgeToolCandidateResolver,
   type KnowledgeToolCandidateResolverInput,
@@ -273,26 +273,26 @@ describe('KnowledgeToolCandidateResolver', () => {
     ).not.toContain('knowledge_search');
   });
 
-  it('admits grep on a Knowledge root alone', async () => {
+  it('admits search on a Knowledge root alone', async () => {
     const resolver = new KnowledgeToolCandidateResolver(
       makeConfig('/srv/knowledge'),
     );
 
     expect(
       await makeInput(resolver, {
-        allowedToolRules: ['grep'],
-        codeOwnedTools: [nativeGrepTool],
+        allowedToolRules: ['search'],
+        codeOwnedTools: [searchTool],
       }),
     ).toEqual([
       {
         source: { type: 'code_owned' },
         state: 'available',
-        tool: nativeGrepTool,
+        tool: searchTool,
       },
     ]);
   });
 
-  it('admits grep on a configured Machine alone', async () => {
+  it('admits search on a configured Machine alone', async () => {
     const resolver = new KnowledgeToolCandidateResolver({
       config: {
         ...BUILT_IN_DEFAULTS,
@@ -306,19 +306,19 @@ describe('KnowledgeToolCandidateResolver', () => {
 
     expect(
       await makeInput(resolver, {
-        allowedToolRules: ['grep'],
-        codeOwnedTools: [nativeGrepTool],
+        allowedToolRules: ['search'],
+        codeOwnedTools: [searchTool],
       }),
     ).toEqual([
       {
         source: { type: 'code_owned' },
         state: 'available',
-        tool: nativeGrepTool,
+        tool: searchTool,
       },
     ]);
   });
 
-  it('admits grep on an operator skill source alone', async () => {
+  it('admits search on an operator skill source alone', async () => {
     const resolver = new KnowledgeToolCandidateResolver({
       config: {
         ...BUILT_IN_DEFAULTS,
@@ -328,19 +328,19 @@ describe('KnowledgeToolCandidateResolver', () => {
 
     expect(
       await makeInput(resolver, {
-        allowedToolRules: ['grep'],
-        codeOwnedTools: [nativeGrepTool],
+        allowedToolRules: ['search'],
+        codeOwnedTools: [searchTool],
       }),
     ).toEqual([
       {
         source: { type: 'code_owned' },
         state: 'available',
-        tool: nativeGrepTool,
+        tool: searchTool,
       },
     ]);
   });
 
-  it('admits grep on a configured local Machine with no other backend', async () => {
+  it('admits search on a configured local Machine with no other backend', async () => {
     const resolver = new KnowledgeToolCandidateResolver({
       config: {
         ...BUILT_IN_DEFAULTS,
@@ -355,19 +355,19 @@ describe('KnowledgeToolCandidateResolver', () => {
 
     expect(
       await makeInput(resolver, {
-        allowedToolRules: ['grep'],
-        codeOwnedTools: [nativeGrepTool],
+        allowedToolRules: ['search'],
+        codeOwnedTools: [searchTool],
       }),
     ).toEqual([
       {
         source: { type: 'code_owned' },
         state: 'available',
-        tool: nativeGrepTool,
+        tool: searchTool,
       },
     ]);
   });
 
-  it('admits grep on a configured Machine alone', async () => {
+  it('admits search on a configured Machine alone', async () => {
     const resolver = new KnowledgeToolCandidateResolver({
       config: {
         ...BUILT_IN_DEFAULTS,
@@ -380,33 +380,33 @@ describe('KnowledgeToolCandidateResolver', () => {
 
     expect(
       await makeInput(resolver, {
-        allowedToolRules: ['grep'],
-        codeOwnedTools: [nativeGrepTool],
+        allowedToolRules: ['search'],
+        codeOwnedTools: [searchTool],
       }),
     ).toEqual([
       {
         source: { type: 'code_owned' },
         state: 'available',
-        tool: nativeGrepTool,
+        tool: searchTool,
       },
     ]);
   });
 
-  it('advertises grep with no other capability configured', async () => {
+  it('advertises search with no other capability configured', async () => {
     const resolver = new KnowledgeToolCandidateResolver({
       config: { ...BUILT_IN_DEFAULTS, skills: { directories: [] } },
     });
 
     expect(
       await makeInput(resolver, {
-        allowedToolRules: ['grep'],
-        codeOwnedTools: [nativeGrepTool],
+        allowedToolRules: ['search'],
+        codeOwnedTools: [searchTool],
       }),
     ).toEqual([
       {
         source: { type: 'code_owned' },
         state: 'available',
-        tool: nativeGrepTool,
+        tool: searchTool,
       },
     ]);
   });

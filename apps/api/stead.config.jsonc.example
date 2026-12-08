@@ -508,7 +508,7 @@
     },
   },
 
-  // read, edit, write, grep, bash, Workspace entry, and stop need this Machine.
+  // read, edit, write, bash, Workspace entry, and stop need this Machine.
   // docs/product/operator/machines.md
   // "machines": { "local": "host", "default": "host", "hosts": { "host": {} } },
 }

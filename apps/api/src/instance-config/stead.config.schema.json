@@ -1059,7 +1059,7 @@
         },
         "default": {
           "$ref": "#/$defs/machineNameOrToken",
-          "description": "The Machine that serves an unbound Chat: a key of `hosts`. Startup fails naming this field when it names no entry, when it is neither this process's `local` nor an entry with a `destination`, or when a native tool (read, edit, write, grep, bash, enter_workspace, exit_workspace, stop) is allowlisted and it is absent. Configure the same value on every worker. A whole-value {env:...} token is resolved once at startup."
+          "description": "The Machine that serves an unbound Chat: a key of `hosts`. Startup fails naming this field when it names no entry, when it is neither this process's `local` nor an entry with a `destination`, or when a Machine-bound native tool (read, edit, write, bash, enter_workspace, exit_workspace, stop) is allowlisted and it is absent. Configure the same value on every worker. A whole-value {env:...} token is resolved once at startup."
         },
         "ssh": {
           "type": "object",

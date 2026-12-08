@@ -6,7 +6,6 @@ import {
   evaluateGrepPermission,
   executeSearch as executeSearchCore,
   refuseUnsearchableGrepScopes,
-  type GrepArguments,
 } from './search';
 import { type Tool, type ToolContext } from './types';
 import { SEARCH_ADAPTER_POINT } from './search';
@@ -69,8 +68,7 @@ export const searchTool: Tool<SearchArguments> = {
   renderText: renderSearchText,
   admission: {
     refuse: refuseSearch,
-    evaluate: (args, context) =>
-      evaluateGrepPermission(args, context, 'search'),
+    evaluate: (args, context) => evaluateGrepPermission(args, context),
   },
   execute: executeSearch,
 };
@@ -114,6 +112,10 @@ function refuseSearch(args: SearchArguments, context: ToolContext) {
     if (adapter === undefined) {
       if (!scope.includes('://')) continue;
 
+      if (scopeScheme(scope) === 'http' || scopeScheme(scope) === 'https') {
+        continue;
+      }
+
       return {
         status: 'error' as const,
         type: 'invalid_path' as const,
@@ -138,19 +140,8 @@ function refuseSearch(args: SearchArguments, context: ToolContext) {
 }
 
 async function executeSearch(context: ToolContext, input: SearchArguments) {
-  const coreInput: GrepArguments = { patterns: input.patterns ?? [] };
-
-  if (input.query !== undefined) coreInput.query = input.query;
-
-  if (input.scopes !== undefined) coreInput.scopes = input.scopes;
-
-  if (input.literal !== undefined) coreInput.literal = input.literal;
-
-  if (input.ignoreCase !== undefined) coreInput.ignoreCase = input.ignoreCase;
-
-  if (input.limit !== undefined) coreInput.limit = input.limit;
-
-  if (input.objective !== undefined) coreInput.objective = input.objective;
-
-  return executeSearchCore(context, coreInput);
+  return executeSearchCore(context, {
+    ...input,
+    patterns: input.patterns ?? [],
+  });
 }

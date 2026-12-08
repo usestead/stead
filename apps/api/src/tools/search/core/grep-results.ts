@@ -1,5 +1,5 @@
 /**
- * The closed results and the internal failure type every `grep` scope
+ * The closed results and internal failure type every `search` scope
  * resolution shares. Kept apart from the tool so the Knowledge and skill
  * backends can refuse without importing the tool that registered them.
  */
@@ -177,12 +177,12 @@ export function invalidPathResult(message: string): GrepToolError {
 
 /**
  * The one refusal for a selector-shaped colon in a `kb://` or `skill://`
- * scope: grep parses no selector, so the message names the escape that keeps
+ * scope: search parses no selector, so the message names the escape that keeps
  * the colon literal text.
  */
 export function selectorColonResult(scheme: 'kb' | 'skill'): GrepToolError {
   return invalidPathResult(
-    `Write a literal colon in a ${scheme}:// scope as %3A; grep parses no selector.`,
+    `Write a literal colon in a ${scheme}:// scope as %3A; search parses no selector.`,
   );
 }
 

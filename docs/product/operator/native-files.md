@@ -32,7 +32,7 @@ without binding a Machine. `bash` shares the absolute-path Machine gate. The
 current Machine is the entered Workspace's Machine, or `machines.default` when
 no Workspace is entered.
 
-The current Machine's daemon serves a host `read`, `edit`, `write`, or `grep`.
+The current Machine's daemon serves host `read`, `edit`, `write`, and `search`.
 It answers only inside the roots registered on that Machine, so a host path
 outside them fails with `path_not_registered`. Host Workspace entry,
 instruction files, Workspace skills, Workspace MCP declarations, prompt
@@ -67,11 +67,12 @@ Absolute-path access and `bash` need a configured Machine, named in the
 `machines.local` names the Machine this process hosts, and its entry needs no
 `destination`. `machines.default` is the Machine an unbound Chat uses. Startup
 fails when either names no entry, when `default` is not this process's `local`
-and has no `destination`, and when `tools.nativeExecutorId` is present. Without
-`default`, the native tools are not offered and startup still succeeds. See [Machines](machines.md) for
-the full field list and the child daemon.
+and has no `destination`, and when `tools.nativeExecutorId` is present.
+Without `machines.default`, Machine-bound native tools are not offered, but
+`search` remains available for non-Machine scopes. See [Machines](machines.md)
+for the full field list and the child daemon.
 
-A host `read`, `edit`, `write`, or `grep` runs through the host Machine's daemon
+A host `read`, `edit`, `write`, or `search` runs through the host Machine's daemon
 child, so register the host directories you work in before you rely on a host
 path. Run `stead-machine paths add <dir> --recursive` as the daemon's user on
 the host. Directory roots admit file and tree operations within their paths.
@@ -137,34 +138,31 @@ Host daemon saturation returns `limit_reached` before a new job starts.
 Standalone `ssh://` bash remains foreground-only and is not governed by the
 daemon's job limit.
 
-## `grep`
+## Search
 
-`grep` searches file contents. It is read-only and records no native attempt.
-It is offered only when `machines.default` is configured, so a Machine backend
-can always serve. A `kb://`
-or `skill://` scope needs no Machine.
+`search` searches file contents across host paths, `machine://`, `kb://`,
+`skill://`, `chat://`, and `artifact://` scopes. It is read-only and records no
+native attempt. It is offered without `machines.default`; host paths and
+Machine scopes need a Machine, while Knowledge, skills, Chats, and artifacts
+do not.
 
 A path scope runs on the current Machine's daemon, inside that Machine's
 registered roots. A scope outside every root returns `path_not_registered`, and
 an unreachable Machine returns `machine_unavailable`. The worker process never
 walks a host scope.
 
-`grep` adds one permission group, `tools.permissions.grep`. The shipped
-example config does not include this group. An absent group rejects every
-call.
-
-The group runs once per scope, before any file is opened. A clause on `scopes`
-sees the literal prefix of that scope. The prefix stops at the first segment
-that holds a glob operator, so a clause never sees `*` or `?`. A relative
-scope is first resolved from the Workspace root. An all-fields reject also
-sees the submitted scope text, so it can reject a glob. One refused scope
-rejects the whole call.
+`search` uses the `tools.permissions.search` group. An absent group rejects
+every call. The group runs once per scope before any file is opened. A clause
+on `scopes` sees the literal prefix of that scope. If any submitted scope is
+refused, the whole call fails with `permission_denied`; no scope is searched. If
+`scopes` is omitted from a pattern search, the Workspace root is the admitted
+scope.
 
 ```json
 {
   "tools": {
     "permissions": {
-      "grep": {
+      "search": {
         "allow": true,
         "reject": [{ "field": "scopes", "literal": "/srv/secrets/" }]
       }
@@ -173,24 +171,17 @@ rejects the whole call.
 }
 ```
 
-A host `bash` command that runs longer than `tools.bash.backgroundAfterSeconds`
-(default 120 seconds, an integer of at least 1 or a whole-value interpolation
-token) moves to the background as a job and keeps running. The lesser of that
-value and `tools.callTimeoutSeconds` applies, so a lower call timeout moves the
-command earlier and never stops it. `ssh://` and `machine://` commands keep the
-call timeout as a deadline. See [background jobs](background-jobs.md).
-
-`grep` walks without a file, entry, byte, or file-size bound unless the
-operator sets one. The call deadline is its only default stop: the tool call
-timeout (120 seconds unless `tools.callTimeoutSeconds` says otherwise), less
-the larger of 5 seconds and a tenth of it, but at most half. A bound that
-stops a walk returns `complete: false` with the warning that names it, never a
-refused call, and each bound applies across every scope of the call.
+`search` walks without a file, entry, byte, or file-size bound unless the
+operator sets one. Its call deadline is the outer tool timeout minus a margin:
+the larger of five seconds and one tenth of the timeout, but at most half of
+it. Without a timeout in the call context, it uses `tools.callTimeoutSeconds`.
+A bound or deadline that stops a walk reports the scope outcome and warning;
+each bound applies across the call's scopes.
 
 ```jsonc
 {
   "tools": {
-    "grep": {
+    "search": {
       "maxFilesExamined": 5000,
       "maxEntriesListed": 20000,
       "maxBytesRead": 33554432,
@@ -204,10 +195,11 @@ Each field takes a positive integer, `null`, or a whole-value
 `{env:...}`/`{path:...}` token that resolves to one; `null` (or an absent
 object) leaves that bound off. `maxBytesRead` counts the bytes of files the
 walk takes plus what it read so far of the file it waits on. Zero, a negative
-number, a fraction, and an unknown field fail startup naming the field. Every Machine `grep` call reaches a daemon through the `fs.grep`
-`bounds` field, so the API and every Machine daemon must be the same build.
+number, a fraction, and an unknown field fail startup naming the field. Every
+Machine scope reaches a daemon through the `fs.grep` method, so the API and
+every Machine daemon must be the same build.
 
-`grep` then runs the `read` group on every candidate file. It sets `path` to
+`search` then runs the `read` group on every candidate file. It sets `path` to
 the canonical locator of that file. A file that `read` refuses contributes no
 hit. The result does not count the refused files. The completion audit does.
 
@@ -219,53 +211,34 @@ A path walk follows these rules:
 - It reads `.ignore` beside `.gitignore` in every directory of the walk, and
   `.ignore` outranks `.gitignore` in one directory.
 - Above the scope prefix it reads `.ignore` files up to the registered root
-  that holds the prefix, because a host scope runs on the same daemon walk as a
-  `machine://` scope. It reads `.gitignore` above the prefix only from the
-  nearest repository directory down, where the repository directory is the
-  nearest directory at or above the prefix that holds a `.git` entry or file.
-- A rule decides an entry only when its own pattern matches that entry's
-  path. In one file the last matching rule decides, a negation included, and
-  a deeper file outranks a shallower one. The walk never applies a rule to the
-  scope directory or a directory above it, so an explicit scope searches an
-  ignored directory and a re-included directory keeps its other rules.
+  that holds the prefix. It reads `.gitignore` above the prefix only from the
+  nearest repository directory down.
+- A rule decides an entry only when its own pattern matches that entry's path.
+  The last matching rule decides, and a deeper file outranks a shallower one.
 - It never searches `.ignore` or `.gitignore` as a candidate of a directory
-  scope.
-- It searches an exact file scope even when an ignore rule matches it.
+  scope. An exact file scope is searched even when an ignore rule matches it.
 - It reports excluded directories in `ignored`, up to 1,000 recorded per call,
-  with the admitted count and first five locators. The `read` group decides
-  each directory both as written and with a final `/`; a refused directory
-  still takes a recorded slot but is neither counted nor named, and the
-  decisions are not recorded one by one. The
-  [grep reference](../reference/tools/grep.md) owns the report format.
+  with the admitted count and first five locators.
 
 ### On a Machine
 
 A `machine://` scope runs on the Machine. The `stead-machine` daemon performs
-the walk, the match, and the bounds, through the `fs.grep` method. It resolves
-the scope prefix through its registered roots first. Any other prefix returns
-`path_not_registered`, and the daemon opens no file. A host path scope is the
-same walk on the current Machine through the same method.
+the walk, match, and bounds through `fs.grep`. It resolves the scope prefix
+through its registered roots first; any other prefix returns
+`path_not_registered` without opening a file. A host path scope uses the same
+method on the current Machine.
 
-The daemon answers passages relative to the scope prefix. Every result is
-therefore a `machine://` locator, and no bare path reaches the model. Read one
-locator, or submit it as a later scope.
+Every result locator is a `machine://` locator. One call shares its file,
+entry, byte, time, and page budgets across all scopes. The daemon opens each
+candidate under its own authority; the API applies the `read` group to every
+returned file and withholds refused files.
 
-One call shares its file, entry, byte, time, and page budget across every
-scope. A second Machine scope receives what the first one left.
-
-The daemon applies `.ignore` up to its registered root and reads `.gitignore`
-above the prefix only inside the repository, as on the host. It answers its
-excluded directories in `ignored`, relative to the prefix. The API merges the
-lists in scope order, applies the same 1,000-directory cap, and spells each
-admitted locator as a `machine://` scope.
-
-The daemon opens each candidate under its own authority. The API then applies
-the `read` group to every returned file. It drops the passages of a refused
-file and counts them for the completion audit. A refused file never reaches
-the result, and the walk keeps its own position past it.
-
-A daemon without the `fs.grep` method fails the call as Machine unusable. An
-unknown Machine returns `machine_not_found` and no other scope is searched.
+A host `bash` command that runs longer than `tools.bash.backgroundAfterSeconds`
+(default 120 seconds, an integer of at least 1 or a whole-value interpolation
+token) moves to the background as a job and keeps running. The lesser of that
+value and `tools.callTimeoutSeconds` applies, so a lower call timeout moves the
+command earlier and never stops it. `ssh://` and `machine://` commands keep the
+call timeout as a deadline. See [background jobs](background-jobs.md).
 
 ## `glob`
 
@@ -273,7 +246,7 @@ Configure `machines.default` to offer [`glob`](../reference/tools/glob.md).
 Add `tools.permissions.glob` to admit calls in the default permission mode.
 Without that group, the default mode rejects the call. For a scoped policy, use
 `scopes` as the match field. The policy checks each normalized directory before
-the daemon starts a walk. A `grep` or `read` grant does not admit a `glob` scope.
+the daemon starts a walk. A `search` or `read` grant does not admit a `glob` scope.
 Grant `read` on the paths that `glob` can disclose and, if needed, on
 `artifact://` locators for result continuation.
 
@@ -301,7 +274,7 @@ after changing it so the enabled list is consistent. A Run accepted as
 because a downgrade would widen authority; the accepted mode never does.
 
 `read-only` needs no further settings. It admits only the tools classified
-`read_only` (reads, `grep`, the Knowledge and conversation tools, and
+`read_only` (reads, `search`, the Knowledge and conversation tools, and
 `web_search`), `exit_workspace`, and `enter_workspace` without a `worktree`
 argument; every other call is refused before the operator policy is evaluated.
 It starts no Workspace MCP server. It is not an egress or exfiltration control:
@@ -353,10 +326,10 @@ describes. No Machine is bound.
 A listing returns Project metadata. A detail returns the Project's literal
 instructions, linked repositories, and registered checkout locators, and the
 result labels each location registered and unverified. Admitting the Project
-locator grants no access to a returned location, so a later read, `grep` scope,
-or entry follows its own group. The detail discloses no SSH, daemon, Knowledge,
-or prompt configuration, and it returns a registered locator even when its text
-equals one. See [Project locators](../reference/locators/projects.md).
+locator grants no access to a returned location, so a later `read`, `search`
+scope, or entry follows its own group. The detail discloses no SSH, daemon,
+Knowledge, or prompt configuration, and it returns a registered locator even
+when its text equals one. See [Project locators](../reference/locators/projects.md).
 
 ## `file://` permission clauses
 

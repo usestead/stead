@@ -10,7 +10,7 @@ export const GLOB_RERANK_RUBRIC = loadPackagedTemplate<Record<string, never>>(
 )(NO_VALUES);
 
 /**
- * The one question a grep file card answers, packaged as
+ * The one question a search corpus-item card answers, packaged as
  * `prompts/grep-rubric.md`. Fixed text, never taken from a file: a file may
  * carry its own instructions. Rendered at import so a missing template fails at
  * startup.
