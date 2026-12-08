@@ -44,6 +44,17 @@ function call(
 }
 
 describe('Chat search adapter scopes', () => {
+  it('declares Chat scope metadata and gives invalid scopes guidance', () => {
+    expect(CHAT_SEARCH_ADAPTER).toMatchObject({
+      scheme: 'chat',
+      modes: ['literal', 'query'],
+    });
+    expect(CHAT_SEARCH_ADAPTER.refuse('chat://not-a-chat')).toMatchObject({
+      message:
+        'A Chat search scope must be chat://, chat://<id>, or use a :D date window.',
+    });
+  });
+
   it('accepts a bare Chat scheme and a valid UUID locator', () => {
     expect(CHAT_SEARCH_ADAPTER.refuse('chat://')).toBeUndefined();
     expect(CHAT_SEARCH_ADAPTER.refuse(`chat://${CHAT_ID}`)).toBeUndefined();
@@ -56,6 +67,7 @@ describe('Chat search adapter scopes', () => {
       'chat://not-a-uuid',
       `chat://${CHAT_ID}/messages`,
       `chat://${CHAT_ID}:D2026-09,15`,
+      `chat://${CHAT_ID}:XD2026-09-15`,
       `chat://${CHAT_ID}:M2026-09`,
       `chat://${CHAT_ID}:D`,
       'Chat://',
@@ -95,6 +107,10 @@ describe('Chat search adapter scopes', () => {
     ).toEqual({
       submitted: `chat://${CHAT_ID}:D2026-09-15`,
       prefix: `chat://${CHAT_ID}`,
+    });
+    expect(CHAT_SEARCH_ADAPTER.project('chat://not-a-chat')).toEqual({
+      submitted: 'chat://not-a-chat',
+      prefix: 'chat://',
     });
   });
 

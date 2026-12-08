@@ -1,3 +1,5 @@
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -20,10 +22,12 @@ function call(
     bytes?: number | null;
     admit?: (locator: string) => boolean;
     queryEmbedder?: QueryEmbedderPort;
+    queries?: Array<SQL>;
   } = {},
 ): SearchAdapterCall {
   const tx: Db = drizzle.mock();
-  vi.spyOn(tx, 'execute').mockImplementation(() => {
+  vi.spyOn(tx, 'execute').mockImplementation((query: SQL) => {
+    options.queries?.push(query);
     const rows = responses.shift() ?? [];
 
     return Promise.resolve(rows);
@@ -182,7 +186,7 @@ describe('chat search adapter producers', () => {
           [
             {
               ...candidate,
-              title: null,
+              title: 'relevant title',
               best_document_id: DOCUMENT_ID,
             },
           ],
@@ -208,6 +212,8 @@ describe('chat search adapter producers', () => {
         },
       ],
     });
+    expect(result.passages).toHaveLength(1);
+    expect(result.bytesRead).toBeGreaterThan(0);
   });
 
   it('does not emit title-only matches for untitled candidates', async () => {
@@ -224,7 +230,7 @@ describe('chat search adapter producers', () => {
 
     const searchCall = call([[], [candidate], []], {
       patterns: ['needle'],
-      admit: (locator) => {
+      admit: (locator: string) => {
         admitted.push(locator);
 
         return false;
@@ -287,6 +293,31 @@ describe('chat search adapter producers', () => {
       now.mockRestore();
     }
   });
+  it('checks the deadline between candidate lookup and hydration', async () => {
+    const now = vi
+      .spyOn(Date, 'now')
+      .mockReturnValueOnce(100)
+      .mockReturnValueOnce(101)
+      .mockReturnValue(100);
+
+    try {
+      const result = await literalChats(
+        { chatId: undefined, timeRange: undefined },
+        call([[], [candidate], []], {
+          patterns: ['needle'],
+          deadlineAt: 101,
+        }),
+      );
+
+      expect(result).toMatchObject({
+        outcome: 'indexed',
+        reason: 'deadline',
+        passages: [],
+      });
+    } finally {
+      now.mockRestore();
+    }
+  });
 
   it('reports a zero-byte budget before querying candidate pages', async () => {
     const result = await literalChats(
@@ -311,10 +342,19 @@ describe('chat search adapter producers', () => {
   });
 
   it('does not hydrate or return a candidate refused by admission', async () => {
-    const searchCall = call([[], [queryCandidate]], {
-      query: 'needle',
-      admit: () => false,
-    });
+    const admitted: Array<string> = [];
+
+    const searchCall = call(
+      [[], [queryCandidate], [hydratedMessage], [{ line_id: 0 }]],
+      {
+        query: 'relevant',
+        admit: (locator: string) => {
+          admitted.push(locator);
+
+          return false;
+        },
+      },
+    );
 
     const result = await queryChats(
       { chatId: undefined, timeRange: undefined },
@@ -322,7 +362,30 @@ describe('chat search adapter producers', () => {
     );
 
     expect(result).toEqual({ outcome: 'full', passages: [] });
+    expect(admitted).toEqual([`chat://${CHAT_ID}`]);
   });
+  it('passes Chat and time-window filters to the query index', async () => {
+    const queries: Array<SQL> = [];
+    const after = new Date('2026-09-01T00:00:00Z');
+    const before = new Date('2026-10-01T00:00:00Z');
+
+    await queryChats(
+      {
+        chatId: CHAT_ID,
+        timeRange: { after, before, constraint: 'required' },
+      },
+      call([[], []], { query: 'needle', queries }),
+    );
+
+    const searchQuery = queries
+      .map((query) => new PgDialect().sqlToQuery(query))
+      .find(({ sql }) => sql.includes('SELECT'));
+
+    expect(searchQuery?.params).toContain(CHAT_ID);
+    expect(searchQuery?.params).toContain(after.toISOString());
+    expect(searchQuery?.params).toContain(before.toISOString());
+  });
+
   it('does not duplicate a stored snippet when canonical preview has no match', async () => {
     const result = await queryChats(
       { chatId: undefined, timeRange: undefined },
@@ -482,6 +545,41 @@ describe('chat search adapter producers', () => {
 
     expect(result.passages).toHaveLength(1);
     expect(result.passages[0]?.locator).toBe(`chat://${CHAT_ID}`);
+  });
+  it('continues to later candidate pages when a page has fewer than the limit', async () => {
+    const queries: Array<SQL> = [];
+
+    const first = { ...candidate, title: 'needle' };
+
+    const second = {
+      ...candidate,
+      chat_id: '00000000-0000-4000-8000-000000000099',
+      title: 'needle',
+    };
+
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [first], [], [], [second], [], [], []], {
+        patterns: ['needle'],
+        queries,
+      }),
+    );
+
+    expect(result.passages.map(({ locator }) => locator)).toEqual([
+      `chat://${CHAT_ID}`,
+      `chat://${second.chat_id}`,
+    ]);
+    const dialect = new PgDialect();
+
+    const candidateQueries = queries.flatMap((query) => {
+      const compiled = dialect.sqlToQuery(query);
+
+      return compiled.sql.includes('LIMIT') ? [compiled] : [];
+    });
+
+    expect(candidateQueries.map(({ params }) => params.at(-1))).toEqual([
+      0, 50, 100,
+    ]);
   });
 
   it('stops candidate paging after the per-call Chat limit', async () => {
