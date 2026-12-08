@@ -1,9 +1,12 @@
 export {
   executeGrep,
   grepInputSchema,
-  pageFixedReserve,
   type GrepArguments,
 } from './search/core/grep-runner';
+
+export { executeSearch } from './search/core/grep-search-runner';
+
+export { pageFixedReserve } from './search/core/grep-page';
 
 export { evaluateGrepPermission } from './search/core/grep-admission';
 

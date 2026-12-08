@@ -270,7 +270,7 @@ describe('createOpenAIModelClient — step-cap enforcement (prepareStep)', () =>
     const client = buildClient(model);
 
     const optionalTools = {
-      knowledge_search: tool({
+      search: tool({
         inputSchema: z.object({
           query: z.string(),
           cursor: z.string().optional(),
@@ -290,7 +290,7 @@ describe('createOpenAIModelClient — step-cap enforcement (prepareStep)', () =>
 
     expect(model.doStreamCalls[0]?.tools).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: 'knowledge_search', strict: false }),
+        expect.objectContaining({ name: 'search', strict: false }),
         expect.objectContaining({ name: 'mcp__web__search', strict: false }),
       ]),
     );

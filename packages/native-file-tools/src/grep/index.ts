@@ -71,9 +71,13 @@ export {
   grepPassageUnits,
   GREP_RANKING_UNITS,
   grepUnfinishedUnits,
+  grepSearchNoticeUnits,
+  grepSearchScopeUnits,
+  grepSearchScopeUpperBound,
   grepWarningsUnits,
   measureGrepRendering,
   renderGrepText,
+  renderSearchText,
 } from "./model-text";
 
 export type { GrepRemainder } from "./model-text";

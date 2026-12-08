@@ -771,8 +771,8 @@ describe('toolActivityPart', () => {
   it('stores no refused target for another tool that reports a permission denial', () => {
     const part = toolActivityPart({
       toolCallId: 'call-1',
-      toolName: 'knowledge_search',
-      input: { query: 'q' },
+      toolName: 'search',
+      input: { patterns: ['q'], scopes: ['kb://space/'] },
       result: {
         status: 'error',
         type: 'permission_denied',
@@ -2023,7 +2023,7 @@ describe('reconstructDurableAssistant', () => {
   );
 
   it.each([
-    ['another tool', 'knowledge_search', 'permission_denied'],
+    ['another tool', 'search', 'permission_denied'],
     ['another error type', 'read', 'network_error'],
   ] as const)(
     're-reads no refused target from a completion recorded for %s',

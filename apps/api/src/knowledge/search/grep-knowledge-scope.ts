@@ -113,6 +113,7 @@ async function resolveEverySpace(
   }
 
   const scopes: Array<GrepScope> = [];
+  let scopeFailure: GrepToolError | undefined;
 
   for (const spaceId of spaces.ids) {
     const outcome = await resolveKnowledgeSpace({
@@ -123,11 +124,16 @@ async function resolveEverySpace(
       admission,
     });
 
-    if ('result' in outcome || 'machine' in outcome) return outcome;
+    if ('result' in outcome) {
+      scopeFailure ??= outcome.result;
+      continue;
+    }
+
+    if ('machine' in outcome) return outcome;
     scopes.push(...outcome.scopes);
   }
 
-  return { scopes };
+  return scopeFailure === undefined ? { scopes } : { scopes, scopeFailure };
 }
 
 /** Every current Space of the owner, in byte order of the identifier. */

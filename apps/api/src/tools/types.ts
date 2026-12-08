@@ -20,7 +20,7 @@ import {
   type WorkspaceMcpListingCell,
 } from '../mcp/workspace-mcp-clients';
 import {
-  type GrepBoundsConfig,
+  type SearchBoundsConfig,
   type SteadConfig,
   type WebAdapterConfig,
 } from '../instance-config/stead-config';
@@ -201,11 +201,11 @@ export interface ToolContext {
   /** Ordered, boot-validated web search engines enabled by instance configuration. */
   readonly webSearch?: WebSearchConfig;
   /**
-   * Operator `tools.grep` walk bounds. Absent (a context built outside the run
+   * Operator `tools.search` walk bounds. Absent (a context built outside the run
    * loop) means no file, entry, byte, or file-size bound, exactly as an absent
    * configuration object does.
    */
-  readonly grepBounds?: GrepBoundsConfig;
+  readonly searchBounds?: SearchBoundsConfig;
   /** Operator opt-in for ranking an overflowing glob result. */
   readonly globRerank?: NonNullable<SteadConfig['tools']['glob']>['rerank'];
   /**

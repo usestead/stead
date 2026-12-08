@@ -14,7 +14,7 @@ export type RawToolsConfig = {
   } | null;
   glob?: { readonly rerank?: RawToolRerankConfig } | null;
   /** An absent or null object bounds nothing; the resolver narrows each leaf. */
-  grep?: {
+  search?: {
     readonly maxFilesExamined?: unknown;
     readonly maxEntriesListed?: unknown;
     readonly maxBytesRead?: unknown;

@@ -114,17 +114,17 @@ describe('effective context resolver', () => {
     );
   });
 
-  it('keeps unavailable owner-bound candidates in the attempt catalog', async () => {
+  it('keeps unavailable search candidates in the attempt catalog', async () => {
     const catalog = await composeAttemptToolCatalog({
       callTimeoutSeconds: 15,
-      allowedToolRules: ['knowledge_search'],
+      allowedToolRules: ['search'],
       codeOwnedCandidates: [
         {
           source: { type: 'code_owned' },
           state: 'unavailable',
-          id: 'knowledge_search',
+          id: 'search',
           classification: 'read_only',
-          reason: 'knowledge_space_unavailable',
+          reason: 'tool_missing',
         },
       ],
     });
@@ -134,9 +134,9 @@ describe('effective context resolver', () => {
       version: 1,
       entries: [
         {
-          id: 'knowledge_search',
+          id: 'search',
           state: 'unavailable',
-          reason: 'knowledge_space_unavailable',
+          reason: 'tool_missing',
         },
       ],
     });

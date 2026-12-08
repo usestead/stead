@@ -458,7 +458,7 @@
           },
         ],
       },
-      "knowledge_search": {
+      "search": {
         "allow": true,
       },
       "search_conversations": {

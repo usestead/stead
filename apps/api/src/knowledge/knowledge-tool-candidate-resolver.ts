@@ -9,15 +9,8 @@ import {
 } from '../instance-config/instance-config.service';
 import { toolRegistry } from '../tools/registry';
 import { matchesCodeOwnedToolId } from '../tools/tool-id';
-import {
-  type TurnToolCandidate,
-  type ToolUnavailableReason,
-} from '../tools/turn-tool-catalog';
+import { type TurnToolCandidate } from '../tools/turn-tool-catalog';
 import { type Tool } from '../tools/types';
-
-const KNOWLEDGE_TOOL_IDS = ['knowledge_search'] as const;
-
-type KnowledgeToolId = (typeof KNOWLEDGE_TOOL_IDS)[number];
 
 export type KnowledgeToolCandidateResolverInput = {
   /** The already-open accepted-turn transaction; never opened here. */
@@ -35,15 +28,14 @@ export type KnowledgeToolCandidateResolverPort = Pick<
 >;
 
 /**
- * Binds static Knowledge declarations to owner-aware availability at Run
- * acceptance. This capability intentionally sees only config presence: local
- * root and child validation belongs to the worker execution boundary.
+ * Resolves the static code-owned tool catalog at Run acceptance. `stop` is
+ * offered only when the operator also allowlists `bash`.
  */
 @Injectable()
 export class KnowledgeToolCandidateResolver {
   constructor(
     @Inject(InstanceConfigService)
-    private readonly instanceConfig: InstanceConfigReader,
+    _instanceConfig: InstanceConfigReader,
   ) {}
 
   resolve(
@@ -53,35 +45,12 @@ export class KnowledgeToolCandidateResolver {
       (tool) => this.admitsHostCapability(tool, input.allowedToolRules),
     );
 
-    const shouldResolveOwner = tools.some(
-      (tool) =>
-        isKnowledgeToolId(tool.id) &&
-        tool.classification === 'read_only' &&
-        matchesCodeOwnedToolId(tool.id, input.allowedToolRules),
-    );
-
-    const unavailableReason = shouldResolveOwner
-      ? this.resolveUnavailableReason()
-      : undefined;
-
     return Promise.resolve(
-      tools.map((tool) => {
-        if (unavailableReason !== undefined && isKnowledgeToolId(tool.id)) {
-          return {
-            source: { type: 'code_owned' as const },
-            state: 'unavailable' as const,
-            id: tool.id,
-            classification: tool.classification,
-            reason: unavailableReason,
-          };
-        }
-
-        return {
-          source: { type: 'code_owned' as const },
-          state: 'available' as const,
-          tool,
-        };
-      }),
+      tools.map((tool) => ({
+        source: { type: 'code_owned' as const },
+        state: 'available' as const,
+        tool,
+      })),
     );
   }
 
@@ -105,14 +74,4 @@ export class KnowledgeToolCandidateResolver {
 
     return true;
   }
-
-  private resolveUnavailableReason(): ToolUnavailableReason | undefined {
-    return this.instanceConfig.config.knowledge.root === undefined
-      ? 'knowledge_space_unavailable'
-      : undefined;
-  }
-}
-
-function isKnowledgeToolId(id: string): id is KnowledgeToolId {
-  return id === 'knowledge_search';
 }

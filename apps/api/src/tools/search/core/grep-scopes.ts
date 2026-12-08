@@ -57,8 +57,9 @@ import {
   type ProjectedGrepScope,
 } from './grep-scope-projection';
 import {
-  literalTargetPath,
+  currentMachine,
   type LocatorContext,
+  literalTargetPath,
   locatorContext,
   resolveMachinePath,
   type MachineTarget,
@@ -212,6 +213,7 @@ export async function resolveScopes(
   const scopes: Array<GrepScope> = [];
   const machines: Array<MachineGrepScope> = [];
   let ordinal = 0;
+  let scopeFailure: GrepToolError | undefined;
 
   for (const [index, scope] of submitted.entries()) {
     const outcome = await resolveScope({
@@ -226,10 +228,14 @@ export async function resolveScopes(
 
     if ('result' in outcome) return outcome;
 
+    scopeFailure ??=
+      'scopeFailure' in outcome ? outcome.scopeFailure : undefined;
     ordinal = appendResolvedScope(outcome, scopes, machines, ordinal);
   }
 
-  return { scopes, machines };
+  return scopeFailure === undefined
+    ? { scopes, machines }
+    : { scopes, machines, scopeFailure };
 }
 
 function appendResolvedScope(
@@ -316,6 +322,22 @@ async function resolveHostScope(request: ScopeRequest): Promise<ScopeOutcome> {
     };
 
   return resolvePlacedScope({ ...request, target });
+}
+
+export function machineBackendUnavailable(
+  context: ToolContext,
+  scope: string,
+): boolean {
+  const scheme = scope.includes('://')
+    ? scope.slice(0, scope.indexOf('://')).toLowerCase()
+    : '';
+
+  if (scheme === 'machine') return context.machines === undefined;
+
+  return (
+    currentMachine(locatorContext(context)) === undefined &&
+    (scheme === '' || scope.startsWith('file:'))
+  );
 }
 
 /**

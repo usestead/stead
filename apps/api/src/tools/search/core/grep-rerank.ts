@@ -94,7 +94,7 @@ export function grepRunCard(artifact: GrepArtifact, run: GrepFileRun): string {
 export async function grepProtector(
   context: ToolContext,
 ): Promise<PresentationProtector | undefined> {
-  const model = context.grepBounds?.rerank?.model;
+  const model = context.searchBounds?.rerank?.model;
 
   if (model === undefined) return undefined;
 
@@ -134,7 +134,7 @@ export async function rankGrepRuns(
   request: GrepRankRequest,
   protector?: PresentationProtector,
 ): Promise<void> {
-  const model = context.grepBounds?.rerank?.model;
+  const model = context.searchBounds?.rerank?.model;
   const judge = context.decisions;
 
   if (model === undefined || judge === undefined) return;
@@ -192,7 +192,9 @@ function applyRank(
 /** What the rank is asked with: the call's patterns and optional objective. */
 export type GrepRankRequest = {
   readonly patterns: ReadonlyArray<string>;
-  readonly objective?: string;
+  readonly objective?: string | undefined;
+  readonly toolName?: 'search' | undefined;
+  readonly inlineReserve?: number | undefined;
 };
 
 async function rankSafely(

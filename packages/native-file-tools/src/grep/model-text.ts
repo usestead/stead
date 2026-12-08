@@ -10,6 +10,17 @@ import { isNonEmptyString, oneLine } from "../model-text";
 import { GREP_LIMITS } from "./limits";
 import { formatPassageLocator, parsePassageLocator } from "./locator";
 import type { GrepPassage } from "./types";
+import {
+  isSearchScopeOutcome,
+  renderSearchScopeLines,
+  type SearchScopeNotice,
+} from "./search-layout";
+
+export {
+  grepSearchNoticeUnits,
+  grepSearchScopeUnits,
+  grepSearchScopeUpperBound,
+} from "./search-layout";
 
 /*
  * The model-facing text of a `grep` result (tool-result-rendering "A grep page
@@ -564,6 +575,139 @@ export function renderGrepText(result: UnknownRecord): string {
     );
 
   return lines.join("\n");
+}
+
+/** Render the grouped corpus-item result used by the unified `search` tool. */
+export function renderSearchText(result: UnknownRecord): string {
+  const lines: Array<string> = [];
+
+  if (isNonEmptyString(result.notice)) lines.push(`notice: ${result.notice}`);
+
+  appendSearchItems(lines, result.results);
+  appendSearchBeforeScopes(lines, result);
+  appendSearchScopes(lines, result);
+  appendSearchAfterScopes(lines, result);
+
+  return lines.join("\n");
+}
+
+function appendSearchItems(lines: Array<string>, value: unknown): void {
+  if (!Array.isArray(value)) return;
+
+  for (const item of value) {
+    if (isRecord(item)) appendSearchItem(lines, item);
+  }
+}
+
+function appendSearchItem(lines: Array<string>, item: UnknownRecord): void {
+  if (!isNonEmptyString(item.locator)) return;
+
+  const title = isNonEmptyString(item.title) ? ` — ${oneLine(item.title)}` : "";
+
+  const kind: "file" | "chat" | "artifact" =
+    item.kind === "chat" || item.kind === "artifact" ? item.kind : "file";
+
+  lines.push(`## ${oneLine(item.locator)}${title}`);
+
+  appendSearchPassages(lines, passagesOf(item.passages), kind);
+}
+
+function appendSearchPassages(
+  lines: Array<string>,
+  passages: ReadonlyArray<PassageView>,
+  kind: "file" | "chat" | "artifact",
+): void {
+  for (const [index, passage] of passages.entries()) {
+    if (index > 0) lines.push("");
+
+    lines.push(...passageLines(passage, true));
+
+    if (passage.truncated && lines.at(-1) === CAPPED_PASSAGE_MARKER) {
+      lines[lines.length - 1] = cappedPassageMarker(kind);
+    }
+  }
+}
+
+function cappedPassageMarker(kind: "file" | "chat" | "artifact"): string {
+  if (kind === "chat")
+    return "[more passages in this Chat; read it to see them]";
+
+  if (kind === "artifact")
+    return "[more passages in this artifact; read it to see them]";
+
+  return CAPPED_PASSAGE_MARKER;
+}
+
+function appendSearchBeforeScopes(
+  lines: Array<string>,
+  result: UnknownRecord,
+): void {
+  const warnings = warningsLine(result.warnings);
+
+  if (warnings !== undefined) lines.push(warnings);
+
+  if (result.ranking === "unavailable")
+    lines.push(GREP_RANKING_UNAVAILABLE_LINE);
+
+  const ignored = ignoredOf(result.ignored);
+
+  if (ignored !== undefined) lines.push(grepIgnoredLine(ignored));
+
+  if (isNonEmptyString(result.unfinishedFile))
+    lines.push(grepUnfinishedLine(result.unfinishedFile));
+}
+
+function searchScopesOf(result: UnknownRecord): Array<SearchScopeNotice> {
+  if (!Array.isArray(result.scopes)) return [];
+
+  const scopes: Array<SearchScopeNotice> = [];
+
+  for (const scope of result.scopes) {
+    if (
+      !isRecord(scope) ||
+      !isNonEmptyString(scope.scope) ||
+      !isSearchScopeOutcome(scope.outcome)
+    ) {
+      continue;
+    }
+
+    scopes.push({
+      scope: scope.scope,
+      outcome: scope.outcome,
+      ...(isNonEmptyString(scope.reason) && { reason: scope.reason }),
+    });
+  }
+
+  return scopes;
+}
+
+function appendSearchScopes(lines: Array<string>, result: UnknownRecord): void {
+  lines.push(...renderSearchScopeLines(searchScopesOf(result)));
+}
+
+function appendSearchAfterScopes(
+  lines: Array<string>,
+  result: UnknownRecord,
+): void {
+  const remainder = remainderOf(result.remainder);
+
+  if (remainder !== undefined)
+    lines.push(
+      grepRemainderLine(
+        remainder,
+        isNonEmptyString(result.artifact) ? result.artifact : undefined,
+      ),
+    );
+
+  if (isNonEmptyString(result.truncationNotice))
+    lines.push(`[${result.truncationNotice}]`);
+
+  const leftOut = leftOutOf(result.leftOut);
+
+  if (leftOut !== undefined)
+    lines.push(
+      `[left out: ${String(leftOut.count)} ${leftOut.of}; full result not stored]`,
+    );
 }
 
 /**

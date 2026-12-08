@@ -922,23 +922,13 @@ describe('ChatLoopService accept/worker context binding', () => {
 
         expect(currentUser?.current_user_id).toBe('user-id');
         expect(ownerUserId).toBe('user-id');
-        expect(allowedToolRules).toEqual(['knowledge_search']);
+        expect(allowedToolRules).toEqual(['search']);
 
-        return [...toolRegistry().values()].map((tool) =>
-          tool.id === 'knowledge_search'
-            ? {
-                source: { type: 'code_owned' as const },
-                state: 'unavailable' as const,
-                id: tool.id,
-                classification: tool.classification,
-                reason: 'knowledge_space_unavailable' as const,
-              }
-            : {
-                source: { type: 'code_owned' as const },
-                state: 'available' as const,
-                tool,
-              },
-        );
+        return [...toolRegistry().values()].map((tool) => ({
+          source: { type: 'code_owned' as const },
+          state: 'available' as const,
+          tool,
+        }));
       },
     );
 
@@ -950,7 +940,7 @@ describe('ChatLoopService accept/worker context binding', () => {
       storeAtDispatch,
       persistedMessage,
     } = setup({
-      toolsAllowed: ['knowledge_search'],
+      toolsAllowed: ['search'],
       knowledgeCandidates: { resolve },
     });
 
@@ -962,7 +952,7 @@ describe('ChatLoopService accept/worker context binding', () => {
     expect(resolve).toHaveBeenCalledOnce();
     const resolveInput = resolve.mock.calls[0]?.[0];
     expect(resolveInput?.ownerUserId).toBe('user-id');
-    expect(resolveInput?.allowedToolRules).toEqual(['knowledge_search']);
+    expect(resolveInput?.allowedToolRules).toEqual(['search']);
     expect(resolveInput?.tx).toBeDefined();
     expect(createReceipt).toHaveBeenCalledOnce();
     expect(createReceipt.mock.invocationCallOrder[0]).toBeGreaterThan(
@@ -985,7 +975,7 @@ describe('ChatLoopService accept/worker context binding', () => {
     // availability record, then stores its accepted-turn items, all after the
     // receipt binds and before the request is sent.
     const dispatchedAvailability: unknown = expect.arrayContaining([
-      { id: 'knowledge_search', state: 'unavailable' },
+      { id: 'search', state: 'available' },
     ]);
 
     expect(updateForAttempt).toHaveBeenCalledWith(
@@ -1030,7 +1020,7 @@ describe('ChatLoopService accept/worker context binding', () => {
       appendEvent,
       executeAttempt,
     } = setup({
-      toolsAllowed: ['knowledge_search'],
+      toolsAllowed: ['search'],
       knowledgeCandidates: { resolve },
     });
 

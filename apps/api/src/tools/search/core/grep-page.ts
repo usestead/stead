@@ -15,6 +15,7 @@
 import {
   formatPassageLocator,
   GREP_LIMITS,
+  measureGrepRendering,
   grepArtifactLines,
   grepFileLocator,
   grepPassageBlockLines,
@@ -37,6 +38,19 @@ import { type ArtifactFinding } from '../../artifacts/findings';
 import { artifactLinePieceCount } from '../../artifacts/lines';
 import { type GrepReadAdmission } from './grep-admission';
 import { type ToolResult } from '../../types';
+
+/**
+ * Width of the Knowledge notice line plus its separators, reserved from pages.
+ */
+export function pageFixedReserve(): number {
+  return (
+    measureGrepRendering({
+      results: [],
+      complete: true,
+      notice: searchAdapterNoticeForReservation(),
+    }) + 2
+  );
+}
 
 /** A reported exclusion in the spelling its scheme's scope uses. */
 function spellIgnoredLocator(locator: string): string {
@@ -135,27 +149,43 @@ export function grepArtifactBytes(artifact: GrepArtifact): number {
 export function addGrepPassages(
   artifact: GrepArtifact,
   passages: ReadonlyArray<GrepPassage>,
+  forceNewRun: boolean = false,
 ): boolean {
+  let first = true;
+
   for (const passage of passages) {
     const previous = artifact.results.at(-1);
+    const opens = first && forceNewRun;
 
     const merged =
-      previous === undefined ? undefined : mergeCutPassage(previous, passage);
+      opens || previous === undefined
+        ? undefined
+        : mergeCutPassage(previous, passage);
 
     if (
       merged !== undefined
         ? !replaceCutPassage(artifact, merged, passage)
-        : !appendBlock(artifact, passage)
+        : !appendBlock(artifact, passage, opens)
     )
       return false;
+
+    first = false;
   }
 
   return true;
 }
 
 /** Append one passage's block, or end the artifact when it does not fit. */
-function appendBlock(artifact: GrepArtifact, passage: GrepPassage): boolean {
-  const block = artifactBlock(artifact.results.at(-1), passage);
+function appendBlock(
+  artifact: GrepArtifact,
+  passage: GrepPassage,
+  forceNewRun: boolean = false,
+): boolean {
+  const block = artifactBlock(
+    artifact.results.at(-1),
+    passage,
+    forceNewRun || undefined,
+  );
 
   if (grepArtifactBytes(artifact) + block.bytes > artifact.maxBytes) {
     artifact.full = true;

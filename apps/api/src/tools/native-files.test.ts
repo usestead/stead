@@ -2830,15 +2830,18 @@ describe('skill locator resolution', () => {
 
 describe('native tool descriptions', () => {
   it('describes kb:// exactly as each tool supports it', () => {
-    // Search hands out locators with a `:range`; only `read` accepts one, so a
-    // description that omitted the restriction would send the model after a
-    // call `edit` and `write` refuse.
+    // Search now directs the model to read the locator and range it returns;
+    // only `read` accepts ranged Knowledge locators.
+    expect(nativeReadTool.description).toContain(
+      'To find content, use `search` with the appropriate scope; use `read` once you know the locator and range.',
+    );
+
     expect(nativeReadTool.description).toMatch(/kb:\/\//u);
     expect(nativeReadTool.description).toContain(
-      'write a literal :, ?, #, or % as %3A, %3F, %23, or %25',
+      'In a `kb://` path, write a literal `:`, `?`, `#`, or `%` as `%3A`, `%3F`, `%23`, or `%25`; spaces and other characters may be literal or encoded, and `/` is the separator and is never encoded.',
     );
-    expect(nativeReadTool.description).toContain(
-      '/ is the separator and is never encoded.',
+    expect(nativeReadTool.description).toMatch(
+      /separator and is never encoded/u,
     );
     expect(nativeReadTool.description).not.toMatch(/without its :range/u);
 

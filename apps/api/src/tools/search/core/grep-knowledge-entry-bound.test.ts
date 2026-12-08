@@ -64,7 +64,7 @@ function contextOf(binding: KnowledgeFilesystemBinding): ToolContext {
       'owner-a',
     ),
     knowledgeResolver: resolver,
-    grepBounds: {
+    searchBounds: {
       // The bound this fixture proves; every other bound stays unset.
       maxFilesExamined: null,
       maxEntriesListed: 20_000,

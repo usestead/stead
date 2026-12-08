@@ -173,20 +173,20 @@ const knowledgeCandidates: KnowledgeToolCandidateResolverPort = {
     ),
 };
 
-/** The same catalog with `knowledge_search` unavailable, so an epoch is degraded. */
-const DEGRADED_KNOWLEDGE = {
-  allowed: ['knowledge_search'],
+/** The same catalog with `search` unavailable, so an epoch is degraded. */
+const DEGRADED_SEARCH = {
+  allowed: ['search'],
   knowledgeCandidates: {
     resolve: () =>
       Promise.resolve(
         [...toolRegistry().values()].map((tool) =>
-          tool.id === 'knowledge_search'
+          tool.id === 'search'
             ? {
                 source: { type: 'code_owned' as const },
                 state: 'unavailable' as const,
                 id: tool.id,
                 classification: tool.classification,
-                reason: 'knowledge_space_unavailable' as const,
+                reason: 'tool_missing' as const,
               }
             : {
                 source: { type: 'code_owned' as const },
@@ -909,7 +909,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
           allowed: [
             'search_conversations',
             'enter_workspace',
-            ...(degraded ? DEGRADED_KNOWLEDGE.allowed : []),
+            ...(degraded ? DEGRADED_SEARCH.allowed : []),
           ],
         },
         machines: {
@@ -924,7 +924,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
       },
       models: epochModels,
       ...(degraded && {
-        knowledgeCandidates: DEGRADED_KNOWLEDGE.knowledgeCandidates,
+        knowledgeCandidates: DEGRADED_SEARCH.knowledgeCandidates,
       }),
     });
   }
@@ -1664,9 +1664,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
             producer: 'tool-availability',
             payload: expect.objectContaining({
               kind: 'initial',
-              unavailable: [
-                expect.objectContaining({ id: 'knowledge_search' }),
-              ],
+              unavailable: [expect.objectContaining({ id: 'search' })],
             }),
           }),
         ]),

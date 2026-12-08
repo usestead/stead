@@ -68,10 +68,10 @@ const ENV_KEYS = [
   'EMPTY_TIMEOUT',
   'EMPTY_TOKEN',
   'IC_LOADER_REQUIRED_VAR',
-  'IC_GREP_ENTRIES',
-  'IC_GREP_FILE_BYTES',
-  'IC_GREP_FILES',
-  'IC_GREP_UNSET',
+  'IC_SEARCH_ENTRIES',
+  'IC_SEARCH_FILE_BYTES',
+  'IC_SEARCH_FILES',
+  'IC_SEARCH_UNSET',
   'MISSING_STDIO_SECRET',
   'PM_BASE_URL',
   'PM_KEY',
@@ -302,13 +302,13 @@ describe('Administration user IDs', () => {
 
 describe('loadInstanceConfig — file presence', () => {
   it('boots on documented built-in defaults with no error when the file is absent', () => {
-    // `tools.allowed` is derived, so the empty fixture default differs: with no
-    // webSearch, no machines.default, and no knowledge.root only these tools are offered.
+    // `tools.allowed` is derived: `search` is offered even without a Machine,
+    // while host-dependent tools are absent without machines.default.
     expect(loadInstanceConfig()).toEqual({
       ...BUILT_IN_DEFAULTS,
       tools: {
         ...BUILT_IN_DEFAULTS.tools,
-        allowed: ['wait', 'search_conversations'],
+        allowed: ['search', 'wait', 'search_conversations'],
         // The built-in defaults hold no adapters: the loader resolves them
         // from the installed point.
         webAdapters: resolveBuiltInWebAdapters(),
@@ -977,11 +977,12 @@ describe('loadInstanceConfig — tools.* (openspec/changes/tool-calling-loop)', 
     writeConfig('{ "tools": {} }');
     const allowed = loadInstanceConfig().tools.allowed;
     expect(allowed).toEqual(
-      expect.arrayContaining(['search_conversations', 'wait']),
+      expect.arrayContaining(['search', 'search_conversations', 'wait']),
     );
+    // Search needs no default Machine; unavailable Machine scopes fail per-scope.
+    expect(allowed).toContain('search');
     // Prerequisites missing: omitted, not a startup failure.
     expect(allowed).not.toContain('web_search');
-    expect(allowed).not.toContain('knowledge_search');
     expect(allowed).not.toContain('read');
     expect(allowed).not.toContain('bash');
   });
@@ -1014,13 +1015,14 @@ describe('loadInstanceConfig — tools.* (openspec/changes/tool-calling-loop)', 
     );
   });
 
-  it('keeps a stale conversation_read permission group inert', () => {
+  it('A stale permission group stays inert', () => {
     writeConfig(
-      '{ "tools": { "permissions": { "conversation_read": { "allow": true } } } }',
+      '{ "tools": { "permissions": { "knowledge_search": { "allow": true } } } }',
     );
     const config = loadInstanceConfig();
-    expect(config.tools.allowed).not.toContain('conversation_read');
-    expect(config.tools.permissions).toHaveProperty('conversation_read');
+    expect(config.tools.allowed).not.toContain('knowledge_search');
+    expect(config.tools.allowed).toContain('search');
+    expect(config.tools.permissions).toHaveProperty('knowledge_search');
   });
 
   it('resolves maxStepsPerRun / callTimeoutSeconds overrides from the file', () => {
@@ -1041,9 +1043,16 @@ describe('loadInstanceConfig — tools.* (openspec/changes/tool-calling-loop)', 
     writeConfig('{ "tools": { "allowedd": [] } }');
     expect(() => loadInstanceConfig()).toThrow(/allowedd/);
   });
+
+  it('fails startup when a leftover grep block names tools.search', () => {
+    writeConfig('{ "tools": { "grep": { "maxBytesRead": 1024 } } }');
+    expect(() => loadInstanceConfig()).toThrow(
+      'tools.grep has been removed; move its settings to tools.search',
+    );
+  });
 });
 
-describe('loadInstanceConfig — tools.grep bounds (grep-scan-throughput D1)', () => {
+describe('loadInstanceConfig — tools.search bounds', () => {
   const UNSET = {
     maxFilesExamined: null,
     maxEntriesListed: null,
@@ -1053,14 +1062,14 @@ describe('loadInstanceConfig — tools.grep bounds (grep-scan-throughput D1)', (
 
   it('sets no bound when the object or every field is absent or null', () => {
     writeConfig('{ "tools": {} }');
-    expect(loadInstanceConfig().tools.grep).toEqual(UNSET);
+    expect(loadInstanceConfig().tools.search).toEqual(UNSET);
 
-    writeConfig('{ "tools": { "grep": null } }');
-    expect(loadInstanceConfig().tools.grep).toEqual(UNSET);
+    writeConfig('{ "tools": { "search": null } }');
+    expect(loadInstanceConfig().tools.search).toEqual(UNSET);
 
     writeConfig(`{
       "tools": {
-        "grep": {
+        "search": {
           "maxFilesExamined": null,
           "maxEntriesListed": null,
           "maxBytesRead": null,
@@ -1068,61 +1077,67 @@ describe('loadInstanceConfig — tools.grep bounds (grep-scan-throughput D1)', (
         }
       }
     }`);
-    expect(loadInstanceConfig().tools.grep).toEqual(UNSET);
+    expect(loadInstanceConfig().tools.search).toEqual(UNSET);
   });
 
   it('leaves an absent field unset while its siblings are set', () => {
-    writeConfig('{ "tools": { "grep": { "maxBytesRead": 33554432 } } }');
-    expect(loadInstanceConfig().tools.grep).toEqual({
+    writeConfig('{ "tools": { "search": { "maxBytesRead": 33554432 } } }');
+    expect(loadInstanceConfig().tools.search).toEqual({
       ...UNSET,
       maxBytesRead: 33_554_432,
     });
     writeConfig(
-      '{ "tools": { "grep": { "maxFileBytes": "{env:IC_GREP_UNSET:-}" } } }',
+      '{ "tools": { "search": { "maxFileBytes": "{env:IC_SEARCH_UNSET:-}" } } }',
     );
-    expect(loadInstanceConfig().tools.grep).toEqual(UNSET);
+    expect(loadInstanceConfig().tools.search).toEqual(UNSET);
   });
 
   it('takes each bound from the file and from interpolation tokens', () => {
     writeConfig(`{
       "tools": {
-        "grep": {
+        "search": {
           "maxFilesExamined": 5000,
-          "maxEntriesListed": "{env:IC_GREP_ENTRIES}",
+          "maxEntriesListed": "{env:IC_SEARCH_ENTRIES}",
           "maxBytesRead": 33554432,
-          "maxFileBytes": "{env:IC_GREP_FILE_BYTES:-1048576}"
+          "maxFileBytes": "{env:IC_SEARCH_FILE_BYTES:-1048576}"
         }
       }
     }`);
-    expect(loadInstanceConfig({ IC_GREP_ENTRIES: '20000' }).tools.grep).toEqual(
-      {
-        maxFilesExamined: 5000,
-        maxEntriesListed: 20_000,
-        maxBytesRead: 33_554_432,
-        maxFileBytes: 1_048_576,
-      },
-    );
+    expect(
+      loadInstanceConfig({ IC_SEARCH_ENTRIES: '20000' }).tools.search,
+    ).toEqual({
+      maxFilesExamined: 5000,
+      maxEntriesListed: 20_000,
+      maxBytesRead: 33_554_432,
+      maxFileBytes: 1_048_576,
+    });
   });
 
   it('refuses a bound that resolves to zero, naming the field', () => {
     writeConfig(
-      '{ "tools": { "grep": { "maxFilesExamined": "{env:IC_GREP_FILES}" } } }',
+      '{ "tools": { "search": { "maxFilesExamined": "{env:IC_SEARCH_FILES}" } } }',
     );
-    expect(() => loadInstanceConfig({ IC_GREP_FILES: '0' })).toThrow(
-      'tools.grep.maxFilesExamined: must be a positive integer',
+    expect(() => loadInstanceConfig({ IC_SEARCH_FILES: '0' })).toThrow(
+      'tools.search.maxFilesExamined: must be a positive integer',
     );
   });
 
   it('refuses a negative or fractional literal, naming the field', () => {
-    writeConfig('{ "tools": { "grep": { "maxEntriesListed": -1 } } }');
-    expect(() => loadInstanceConfig()).toThrow(/tools\/grep\/maxEntriesListed/);
-    writeConfig('{ "tools": { "grep": { "maxEntriesListed": 1.5 } } }');
-    expect(() => loadInstanceConfig()).toThrow(/tools\/grep\/maxEntriesListed/);
+    writeConfig('{ "tools": { "search": { "maxEntriesListed": -1 } } }');
+    expect(() => loadInstanceConfig()).toThrow(
+      /tools\/search\/maxEntriesListed/,
+    );
+    writeConfig('{ "tools": { "search": { "maxEntriesListed": 1.5 } } }');
+    expect(() => loadInstanceConfig()).toThrow(
+      /tools\/search\/maxEntriesListed/,
+    );
   });
 
-  it('refuses an unknown grep field, naming the path', () => {
-    writeConfig('{ "tools": { "grep": { "deadlineSeconds": 5 } } }');
-    expect(() => loadInstanceConfig()).toThrow(/tools\/grep\/deadlineSeconds/);
+  it('refuses an unknown search field, naming the path', () => {
+    writeConfig('{ "tools": { "search": { "deadlineSeconds": 5 } } }');
+    expect(() => loadInstanceConfig()).toThrow(
+      /tools\/search\/deadlineSeconds/,
+    );
   });
 });
 
@@ -5430,15 +5445,9 @@ describe('loadInstanceConfig — knowledge.root', () => {
     expect(loadInstanceConfig().knowledge.root).toBe('/srv/knowledge');
   });
 
-  it('offers knowledge_search only when the root is configured', () => {
-    writeConfig('{ "knowledge": { "root": "/srv/knowledge" } }');
-    expect(loadInstanceConfig().tools.allowed).toContain('knowledge_search');
-
+  it('offers search without a configured Knowledge root', () => {
     writeConfig('{}');
-
-    expect(loadInstanceConfig().tools.allowed).not.toContain(
-      'knowledge_search',
-    );
+    expect(loadInstanceConfig().tools.allowed).toContain('search');
   });
 
   it('scopes an interpolation failure to knowledge.root', () => {

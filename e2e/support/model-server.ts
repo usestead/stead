@@ -23,8 +23,8 @@
  * then answer. Ordinary prompts never enter that branch. Knowledge reads go
  * through the code-owned native `read` tool with a `kb://` locator argument
  * (there is no dedicated Knowledge-only read tool); a separate unique prompt
- * performs the locator-passthrough acceptance chain: `knowledge_search`,
- * then `read` with the search result's `locator` field passed through
+ * performs the locator-passthrough acceptance chain: `search` with a `kb://`
+ * scope, then `read` with the search result's `locator` field passed through
  * unchanged, then answer.
  *
  * HOLD: a user prompt containing `HOLD:<token>` (token = `[A-Za-z0-9_-]+`)
@@ -161,7 +161,7 @@ const CONVERSATION_ANSWER_TOKENS = [
 const MCP_TOOL_ID = "mcp__fixture_search__search";
 const STDIO_TOOL_ID = "mcp__fixture_local__lookup";
 const BASH_TOOL_ID = "bash";
-const KNOWLEDGE_SEARCH_TOOL_ID = "knowledge_search";
+const SEARCH_TOOL_ID = "search";
 
 // The code-owned native file tool; Knowledge reads select it via a `kb://`
 // locator in its `path` argument -- there is no separate Knowledge-only tool.
@@ -308,7 +308,7 @@ const INTENT_TOOLS = new Set([
   "stop",
   "enter_workspace",
   "search_conversations",
-  "knowledge_search",
+  "search",
   "web_search",
 ]);
 
@@ -415,6 +415,33 @@ function findSearchResult(value: JsonValue): JsonObject | undefined {
 
   for (const item of Object.values(parsed).toReversed()) {
     const found = findSearchResult(item);
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
+/** The model-facing Search result renders each corpus item as a locator heading. */
+function findKnowledgeSearchHeading(value: JsonValue): string | undefined {
+  if (isJsonString(value)) {
+    return /^## (kb:\/\/\S+)$/mu.exec(value)?.[1];
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value.toReversed()) {
+      const found = findKnowledgeSearchHeading(item);
+
+      if (found !== undefined) return found;
+    }
+
+    return undefined;
+  }
+
+  if (!isJsonObject(value)) return undefined;
+
+  for (const item of Object.values(value).toReversed()) {
+    const found = findKnowledgeSearchHeading(item);
 
     if (found !== undefined) return found;
   }
@@ -652,12 +679,16 @@ function classify(raw: string) {
     const readTextLocator = findReadTextLocator(readResults);
     const readContinuation = findReadContinuation(readResults);
 
+    const knowledgeResultLocator =
+      findStringProperty(latestToolContent, "locator") ??
+      findKnowledgeSearchHeading(latestToolContent);
+
     const knowledgeResultPath =
-      findStringProperty(
-        messages.slice(lastUserIndex + 1).findLast((m) => m.role === "tool")
-          ?.content,
-        "path",
-      ) ?? readTextLocator;
+      findStringProperty(latestToolContent, "path") ??
+      knowledgeResultLocator
+        ?.replace(/^kb:\/\/[^/]+\//u, "")
+        .replace(/:L\d+-\d+$/u, "") ??
+      readTextLocator;
 
     const knowledge = classifyKnowledgeRequest(content);
     const conversationSearchResult = findSearchResult(currentTurnMessages);
@@ -679,10 +710,7 @@ function classify(raw: string) {
       hasPermissionDeniedBashResult: raw.includes("permission_denied"),
       hasPermissionReadResult: readTextLocator !== undefined,
       asksKnowledge: knowledge.asksKnowledge,
-      hasKnowledgeSearchTool: toolIsOffered(
-        body.tools,
-        KNOWLEDGE_SEARCH_TOOL_ID,
-      ),
+      hasSearchTool: toolIsOffered(body.tools, SEARCH_TOOL_ID),
       hasNativeReadTool: toolIsOffered(body.tools, NATIVE_READ_TOOL_ID),
       asksConversationRecall: content.includes(CONVERSATION_PROMPT_MARKER),
       hasConversationTools:
@@ -698,12 +726,8 @@ function classify(raw: string) {
       knowledgeSpaceId: knowledge.spaceId,
       knowledgeReadPath: knowledge.readPath,
       knowledgeContinuation: readContinuation,
-      knowledgeCursor: findStringProperty(latestToolContent, "nextCursor"),
       knowledgeResultPath,
-      knowledgeLocatorFromSearch:
-        conversationSearchResult !== undefined
-          ? findStringProperty(conversationSearchResult.results, "locator")
-          : undefined,
+      knowledgeLocatorFromSearch: knowledgeResultLocator,
       hasKnowledgeLocatorReadResult: readTextLocator !== undefined,
       // The provider model id the api routed this request to: the role
       // failover fixture fails one model, not every request.
@@ -735,7 +759,7 @@ function classify(raw: string) {
       hasPermissionDeniedBashResult: false,
       hasPermissionReadResult: false,
       asksKnowledge: false,
-      hasKnowledgeSearchTool: false,
+      hasSearchTool: false,
       hasNativeReadTool: false,
       asksConversationRecall: false,
       hasConversationTools: false,
@@ -745,7 +769,6 @@ function classify(raw: string) {
       knowledgeSpaceId: undefined,
       knowledgeReadPath: "notes/worker-note.md",
       knowledgeContinuation: undefined,
-      knowledgeCursor: undefined,
       knowledgeResultPath: undefined,
       knowledgeLocatorFromSearch: undefined,
       hasKnowledgeLocatorReadResult: false,
@@ -872,7 +895,7 @@ function tryConversationReadContinuationOrAnswer(ctx: ChunkContext): boolean {
 function tryKnowledgeLocatorSearchTurn(ctx: ChunkContext): boolean {
   if (
     !ctx.lastUserContent.includes(KNOWLEDGE_LOCATOR_PROMPT_MARKER) ||
-    !ctx.hasKnowledgeSearchTool ||
+    !ctx.hasSearchTool ||
     ctx.hasCurrentTurnToolResult
   ) {
     return false;
@@ -880,8 +903,13 @@ function tryKnowledgeLocatorSearchTurn(ctx: ChunkContext): boolean {
 
   writeToolCall(ctx.res, {
     id: "call_knowledge_locator_search_e2e",
-    name: KNOWLEDGE_SEARCH_TOOL_ID,
-    arguments: { query: KNOWLEDGE_LOCATOR_QUERY, limit: 1 },
+    name: SEARCH_TOOL_ID,
+    arguments: {
+      patterns: [KNOWLEDGE_LOCATOR_QUERY],
+      literal: true,
+      scopes: ["kb://"],
+      limit: 1,
+    },
   });
 
   return true;
@@ -938,19 +966,25 @@ function knowledgeSearchArguments(ctx: ChunkContext) {
       ctx.lastUserContent.includes(KNOWLEDGE_PAGED_MARKER)) &&
     ctx.knowledgeSpaceId !== undefined;
 
-  const includeCursor =
-    ctx.lastUserContent.includes("next page") &&
-    ctx.knowledgeCursor !== undefined;
+  const pattern = ctx.lastUserContent.includes(KNOWLEDGE_PAGED_MARKER)
+    ? KNOWLEDGE_PAGED_QUERY
+    : ctx.lastUserContent.includes(KNOWLEDGE_CHANGED_MARKER)
+      ? "KNOWLEDGE_E2E_CHANGED"
+      : "KNOWLEDGE_E2E_MARKER";
+
+  const knowledgePath = ctx.lastUserContent.includes(KNOWLEDGE_PAGED_MARKER)
+    ? KNOWLEDGE_LONG_PATH
+    : "";
+
+  const scope = includeSpaceId
+    ? `kb://${ctx.knowledgeSpaceId}/${knowledgePath}`
+    : "kb://";
 
   return {
-    query: ctx.lastUserContent.includes(KNOWLEDGE_PAGED_MARKER)
-      ? KNOWLEDGE_PAGED_QUERY
-      : ctx.lastUserContent.includes(KNOWLEDGE_CHANGED_MARKER)
-        ? "KNOWLEDGE_E2E_CHANGED"
-        : "KNOWLEDGE_E2E_MARKER",
+    patterns: [pattern],
+    literal: true,
+    scopes: [scope],
     limit: ctx.lastUserContent.includes(KNOWLEDGE_PAGED_MARKER) ? 1 : 5,
-    knowledgeSpaceId: includeSpaceId ? ctx.knowledgeSpaceId : undefined,
-    cursor: includeCursor ? ctx.knowledgeCursor : undefined,
   };
 }
 
@@ -967,9 +1001,9 @@ function tryKnowledgeFirstTurn(ctx: ChunkContext): boolean {
     id: ctx.readKnowledge
       ? `call_knowledge_note_read_${ctx.knowledgeReadPath.replaceAll(/[^a-z]/g, "_")}_e2e`
       : ctx.lastUserContent.includes(KNOWLEDGE_CHANGED_MARKER)
-        ? "call_knowledge_search_changed_e2e"
-        : "call_knowledge_search_e2e",
-    name: ctx.readKnowledge ? NATIVE_READ_TOOL_ID : KNOWLEDGE_SEARCH_TOOL_ID,
+        ? "call_search_knowledge_changed_e2e"
+        : "call_search_knowledge_e2e",
+    name: ctx.readKnowledge ? NATIVE_READ_TOOL_ID : SEARCH_TOOL_ID,
     arguments: ctx.readKnowledge
       ? knowledgeReadArguments(ctx)
       : knowledgeSearchArguments(ctx),
@@ -983,39 +1017,24 @@ function tryKnowledgeContinuationTurn(ctx: ChunkContext): boolean {
     ctx.asksKnowledge &&
     ctx.hasRequestedKnowledgeTool &&
     ctx.currentTurnToolResultCount === 1 &&
-    ((ctx.readKnowledge &&
-      ctx.lastUserContent.includes("long knowledge fixture") &&
-      !ctx.lastUserContent.includes("explicit range") &&
-      ctx.knowledgeContinuation !== undefined) ||
-      (!ctx.readKnowledge &&
-        ctx.lastUserContent.includes(KNOWLEDGE_PAGED_MARKER) &&
-        ctx.knowledgeCursor !== undefined));
+    ctx.readKnowledge &&
+    ctx.lastUserContent.includes("long knowledge fixture") &&
+    !ctx.lastUserContent.includes("explicit range") &&
+    ctx.knowledgeContinuation !== undefined;
 
   if (!matches) return false;
 
-  // A continuation carries no separate offset/limit arguments; it re-derives
-  // a `kb://` selector from the PREVIOUS read result's own continuation line:
-  // its locator and the one-based line the result names.
   const continuation = ctx.knowledgeContinuation;
   const continuationStart = continuation?.start;
   writeToolCall(ctx.res, {
-    id: ctx.readKnowledge
-      ? "call_knowledge_note_read_continued_e2e"
-      : "call_knowledge_search_continued_e2e",
-    name: ctx.readKnowledge ? NATIVE_READ_TOOL_ID : KNOWLEDGE_SEARCH_TOOL_ID,
-    arguments: ctx.readKnowledge
-      ? {
-          path:
-            continuation === undefined || continuationStart === undefined
-              ? undefined
-              : `${continuation.locator}:L${continuationStart}-${continuationStart + 1999}`,
-        }
-      : {
-          query: KNOWLEDGE_PAGED_QUERY,
-          limit: 1,
-          knowledgeSpaceId: ctx.knowledgeSpaceId,
-          cursor: ctx.knowledgeCursor,
-        },
+    id: "call_knowledge_note_read_continued_e2e",
+    name: NATIVE_READ_TOOL_ID,
+    arguments: {
+      path:
+        continuation === undefined || continuationStart === undefined
+          ? undefined
+          : `${continuation.locator}:L${continuationStart}-${continuationStart + 1999}`,
+    },
   });
 
   return true;
@@ -1345,7 +1364,7 @@ function buildChunkContext(
     readKnowledge,
     hasRequestedKnowledgeTool: readKnowledge
       ? classification.hasNativeReadTool
-      : classification.hasKnowledgeSearchTool,
+      : classification.hasSearchTool,
   };
 }
 

@@ -472,13 +472,12 @@ export type RawBuiltInWebAdapterSettings = {
 };
 
 /**
- * The operator's `grep` settings: the walk bounds (grep-scan-throughput D1) and
- * the tool's own rerank block. Every bound field takes the nullable numeric
- * path `tools.maxStepsPerRun` uses: `null` leaves that bound off, and only a
- * positive integer (or a token resolving to one) sets it. An absent `rerank`
- * means the tool never asks a decision model.
+ * The operator's `search` settings: walk bounds and the tool's own rerank block.
+ * Every bound field takes the nullable numeric path `tools.maxStepsPerRun`
+ * uses: `null` leaves that bound off, and only a positive integer (or a token
+ * resolving to one) sets it. An absent `rerank` means no ranking call.
  */
-export type GrepBoundsConfig = {
+export type SearchBoundsConfig = {
   /** Files one call may take for a match, across every scope. */
   readonly maxFilesExamined: number | null;
   /** Directory entries one call may list, across every scope. */
@@ -714,8 +713,8 @@ export type SteadConfig = {
     maxStepsPerRun: number | null;
     /** Global per-tool-call timeout, in seconds (a tool may override at registration). */
     callTimeoutSeconds: number;
-    /** Opt-in bounds on one `grep` call's walk; every field defaults to `null` (no bound). */
-    grep: GrepBoundsConfig;
+    /** Opt-in bounds on one `search` call's walk; every field defaults to `null` (no bound). */
+    search: SearchBoundsConfig;
     /** Opt-in ranking for glob results that exceed the inline bound. */
     glob?: { readonly rerank: ToolRerankConfig };
     /** The one byte bound on every stored tool-result artifact part. */
@@ -811,7 +810,7 @@ export type SteadConfig = {
    * Optional System One decision-model catalogue (experimental). Absent means
    * no decision model exists: no client is built, no tool consults one, and
    * every tool keeps its canonical order. A tool reranks only through its own
-   * `rerank` block (`webSearch.rerank`, `tools.grep.rerank`), which names one
+   * `rerank` block (`webSearch.rerank`, `tools.search.rerank`), which names one
    * catalogue id. Decision calls are side calls — they are logged with their
    * own usage and never folded into a Run's message usage aggregate.
    */

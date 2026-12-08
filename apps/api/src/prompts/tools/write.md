@@ -1,7 +1,7 @@
 Create a new UTF-8 file on the current Machine, or replace an existing file's contents with replace: true.
 
 <instruction>
-- path is an absolute path on the current Machine, a `machine://<name><absolute path>` locator naming a configured Machine, or a kb:// Knowledge locator{{#if tools.knowledge_search}} as returned by knowledge_search{{/if}}, or a `file:///absolute/path`, `file://localhost/absolute/path`, or `file:/absolute/path` alias for the absolute path on the current Machine with identical write behavior, without its :range suffix.
+- path is an absolute path on the current Machine, a `machine://<name><absolute path>` locator naming a configured Machine, or a kb:// Knowledge locator as returned by `search` with a `kb://` scope, or a `file:///absolute/path`, `file://localhost/absolute/path`, or `file:/absolute/path` alias for the absolute path on the current Machine with identical write behavior, without its :range suffix.
 - a relative path resolves from the entered Workspace root, on the Workspace's Machine, and is refused when no Workspace is entered.
 - An absolute path has the current Machine's OS user file authority; kb:// needs none. A Machine locator runs as that Machine's OS user with no sandbox; its registered roots bound addressing only, that user can change them, and a Machine shared between users gives no isolation between them.
 </instruction>

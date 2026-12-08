@@ -16,7 +16,7 @@ import {
   type KnowledgeFilesystemBinding,
 } from '../../../knowledge/knowledge-filesystem';
 import { KNOWLEDGE_CONTENT_NOTICE } from '../../../knowledge/knowledge-content-notice';
-import { type GrepBoundsConfig } from '../../../instance-config/stead-config';
+import { type SearchBoundsConfig } from '../../../instance-config/stead-config';
 import { MachineConnector } from '../../../machines/machine-connector.service';
 import {
   TOOL_PROMPT_IDS,
@@ -38,6 +38,7 @@ import {
 } from '@workspace/native-file-tools';
 import { type ToolResult } from '../../types';
 import { type KnowledgeToolResolver, type ToolContext } from '../../types';
+import { searchInputSchema, searchTool } from '../../search-tool';
 import { grepInputSchema, nativeGrepTool, pageFixedReserve } from '../../grep';
 import { nativeReadTool } from '../../native-files';
 import { compileToolPermissionMap } from '../../permissions/compile-permissions';
@@ -140,7 +141,7 @@ type ContextOptions = {
   readonly selection?: ReadonlySet<string>;
   readonly onDerivedDecision?: (decision: DerivedDecision) => void;
   /** Operator `tools.grep` bounds; absent means every bound is unset. */
-  readonly grepBounds?: GrepBoundsConfig;
+  readonly searchBounds?: SearchBoundsConfig;
 };
 
 function contextOf(options: ContextOptions = {}): ToolContext {
@@ -163,7 +164,7 @@ function contextOf(options: ContextOptions = {}): ToolContext {
     skillCatalog: options.catalog,
     skillSelection: options.selection,
     onDerivedDecision: options.onDerivedDecision,
-    grepBounds: options.grepBounds,
+    searchBounds: options.searchBounds,
   };
 }
 
@@ -230,6 +231,14 @@ function run(context: ToolContext, args: unknown) {
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
   return nativeGrepTool.execute(context, parsed.data);
+}
+
+function runSearch(context: ToolContext, args: unknown) {
+  const parsed = searchInputSchema.safeParse(args);
+
+  if (!parsed.success) throw new Error('the fixture arguments must parse');
+
+  return searchTool.execute(context, parsed.data);
 }
 
 async function withRoot<T>(callback: (root: string) => Promise<T>): Promise<T> {
@@ -394,6 +403,94 @@ describe('Knowledge scopes', () => {
     });
   });
 
+  it('keeps healthy bare Knowledge scopes when one Space is removed', async () => {
+    await withRoot(async (root) => {
+      const broken = await spaceFixture(root, SPACE_A, {});
+
+      const healthy = await spaceFixture(root, SPACE_B, {
+        'notes/b.md': lineNumbered('needle in healthy Space'),
+      });
+
+      await rm(broken.directory, { recursive: true, force: true });
+
+      const resolver = knowledgeResolver(
+        new Map([
+          [SPACE_A, broken.binding],
+          [SPACE_B, healthy.binding],
+        ]),
+      );
+
+      const context = contextOf({ resolver });
+
+      const args = { patterns: ['needle'], scopes: ['kb://'] };
+
+      const search = await runSearch(context, args);
+      const grep = await run(context, args);
+
+      expect(search).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: 'kb://',
+            outcome: 'unavailable',
+            reason: 'knowledge_space_unavailable',
+          },
+        ],
+      });
+      expect(locatorsOf(search)).toEqual([`kb://${SPACE_B}/notes/b.md`]);
+      expect(grep).toMatchObject({
+        status: 'error',
+        type: 'knowledge_space_unavailable',
+      });
+    });
+  });
+
+  it('keeps unavailable bare Knowledge outcome when its walk stops', async () => {
+    await withRoot(async (root) => {
+      const broken = await spaceFixture(root, SPACE_A, {});
+
+      const healthy = await spaceFixture(root, SPACE_B, {
+        'notes/a.md': lineNumbered('needle in healthy Space'),
+        'notes/b.md': lineNumbered('another file'),
+      });
+
+      await rm(broken.directory, { recursive: true, force: true });
+
+      const search = await runSearch(
+        contextOf({
+          resolver: knowledgeResolver(
+            new Map([
+              [SPACE_A, broken.binding],
+              [SPACE_B, healthy.binding],
+            ]),
+          ),
+          searchBounds: {
+            maxFilesExamined: 1,
+            maxEntriesListed: null,
+            maxBytesRead: null,
+            maxFileBytes: null,
+          },
+        }),
+        { patterns: ['needle'], scopes: ['kb://'] },
+      );
+
+      expect(search).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: 'kb://',
+            outcome: 'unavailable',
+            reason: 'knowledge_space_unavailable',
+          },
+        ],
+      });
+      expect(warningsOf(search)).toEqual([{ kind: 'file_bound', count: 1 }]);
+      expect(locatorsOf(search)).toEqual([`kb://${SPACE_B}/notes/a.md`]);
+    });
+  });
+
   it('reports knowledge_space_not_configured for a bare scope with no Space', async () => {
     const result = await run(
       contextOf({ resolver: knowledgeResolver(new Map()) }),
@@ -533,6 +630,91 @@ describe('Knowledge scopes', () => {
       expect(walk).toMatchObject({ status: 'success', complete: true });
       expect(locatorsOf(walk)).toEqual([`kb://${SPACE_A}/notes/a.md:L1-1`]);
       expect(walk).not.toHaveProperty('readRefused');
+    });
+  });
+
+  it('hides an existing exact Search path when read admission refuses it', async () => {
+    await withRoot(async (root) => {
+      const a = await spaceFixture(root, SPACE_A, {
+        'secret.md': lineNumbered('needle'),
+      });
+
+      const resolver = knowledgeResolver(new Map([[SPACE_A, a.binding]]));
+
+      const scope = `kb://${SPACE_A}/secret.md`;
+
+      const refusedMap: ToolPermissionMap = {
+        grep: { allow: true },
+        read: {
+          allow: true,
+          reject: [{ field: 'path', regex: 'secret\\.md$' }],
+        },
+      };
+
+      const refused = await runSearch(
+        contextOf({ resolver, map: refusedMap }),
+        { patterns: ['needle'], scopes: [scope] },
+      );
+
+      expect(refused).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [{ scope, outcome: 'unavailable', reason: 'not_found' }],
+      });
+
+      const allowed = await runSearch(contextOf({ resolver }), {
+        patterns: ['needle'],
+        scopes: [scope],
+      });
+
+      expect(allowed).toMatchObject({
+        status: 'success',
+        complete: true,
+        scopes: [{ scope, outcome: 'complete' }],
+      });
+      expect(allowed).not.toEqual(refused);
+    });
+  });
+
+  it('keeps Knowledge passages when Machine scopes are unavailable', async () => {
+    await withRoot(async (root) => {
+      const a = await spaceFixture(root, SPACE_A, {
+        'notes/a.md': lineNumbered('needle in knowledge'),
+      });
+
+      const resolver = knowledgeResolver(new Map([[SPACE_A, a.binding]]));
+
+      const args = {
+        patterns: ['needle'],
+        scopes: [
+          'machine://sleeping/srv/repo',
+          '/srv/repo',
+          `kb://${SPACE_A}/notes`,
+        ],
+      };
+
+      const result = await runSearch(contextOf({ resolver }), args);
+      const grepResult = await run(contextOf({ resolver }), args);
+
+      expect(result).toMatchObject({
+        status: 'success',
+        complete: false,
+        scopes: [
+          {
+            scope: 'machine://sleeping/srv/repo',
+            outcome: 'unavailable',
+            reason: 'machine_unavailable',
+          },
+          {
+            scope: '/srv/repo',
+            outcome: 'unavailable',
+            reason: 'machine_unavailable',
+          },
+          { scope: `kb://${SPACE_A}/notes`, outcome: 'complete' },
+        ],
+      });
+      expect(locatorsOf(result)).toEqual([`kb://${SPACE_A}/notes/a.md`]);
+      expect(grepResult.status).toBe('error');
     });
   });
 
@@ -810,7 +992,7 @@ describe('one walk per call', () => {
                 ],
               ]),
             ),
-            grepBounds: {
+            searchBounds: {
               maxFilesExamined: 5000,
               maxEntriesListed: null,
               maxBytesRead: null,
@@ -1136,7 +1318,7 @@ describe('no model cursor', () => {
       const result = await run(
         contextOf({
           catalog: catalogOf([packageEntry('pdf', pkg)]),
-          grepBounds: {
+          searchBounds: {
             maxFilesExamined: 1,
             maxEntriesListed: null,
             maxBytesRead: null,
@@ -1168,7 +1350,7 @@ describe('no model cursor', () => {
       const result = await run(
         contextOf({
           catalog: catalogOf([packageEntry('pdf', pkg)]),
-          grepBounds: {
+          searchBounds: {
             maxFilesExamined: null,
             maxEntriesListed: 1,
             maxBytesRead: null,

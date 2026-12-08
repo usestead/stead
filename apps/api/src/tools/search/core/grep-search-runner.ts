@@ -1,0 +1,426 @@
+import {
+  grepSearchScopeUnits,
+  grepSearchScopeUpperBound,
+  GREP_LIMITS,
+  type CompiledGrepPatterns,
+  type GrepBudget,
+  type GrepScope,
+  type GrepWarningKind,
+} from '@workspace/native-file-tools';
+
+import { NO_CURRENT_MACHINE_MESSAGE } from '../../../machines/workspace-path';
+import { artifactMaxBytes } from '../../artifacts/spill';
+import {
+  createGrepReadAdmission,
+  type GrepReadAdmission,
+} from './grep-admission';
+import { type MachineGrepScope, isMachineGrepScope } from './grep-machine';
+import { finishGrepCall } from './grep-artifact';
+import {
+  addWarning,
+  budgetAfter,
+  createPageState,
+  type PageState,
+} from './grep-page';
+import {
+  grepScopeStrings,
+  machineBackendUnavailable,
+  resolveScopes,
+} from './grep-scopes';
+import { type ResolvedScopes } from './grep-scope-shape';
+import {
+  groupGrepResults,
+  type GrepToolError,
+  unavailableSearchReason,
+} from './grep-results';
+import { type ToolContext, type ToolResult } from '../../types';
+import {
+  compileSubmittedPatterns,
+  grepWalkMs,
+  scopesRequiredResult,
+  searchArgumentsOf,
+} from './grep-runner-input';
+
+import {
+  grepSearchBudget,
+  walkSearchSegments,
+  type GrepArguments,
+} from './grep-runner';
+import { grepProtector } from './grep-rerank';
+
+type SearchResolvedScopes = ResolvedScopes;
+
+export async function executeSearch(
+  context: ToolContext,
+  input: GrepArguments,
+): Promise<ToolResult> {
+  const deadlineAt = Date.now() + grepWalkMs(context);
+
+  context.abortSignal?.throwIfAborted();
+  const submitted = grepScopeStrings(input, context.workspaceRoot?.current());
+
+  if (submitted === undefined) return scopesRequiredResult(context, 'search');
+
+  const patterns = compileSubmittedPatterns(input);
+
+  if ('status' in patterns) return patterns;
+
+  return runSearch({ context, input, submitted, patterns, deadlineAt });
+}
+
+type SearchExecutionRequest = {
+  context: ToolContext;
+  input: GrepArguments;
+  submitted: ReadonlyArray<string>;
+  patterns: CompiledGrepPatterns;
+  deadlineAt: number;
+};
+
+type SearchScopeReport = {
+  readonly scope: string;
+  outcome: 'complete' | 'stopped' | 'unavailable';
+  reason?: string;
+};
+
+type SearchScopeState = {
+  readonly reports: Array<SearchScopeReport>;
+  readonly state: PageState;
+  readonly admission: GrepReadAdmission;
+  readonly budget: GrepBudget;
+  nextSegmentIndex: number;
+};
+
+async function runSearch({
+  context,
+  input,
+  submitted,
+  patterns,
+  deadlineAt,
+}: SearchExecutionRequest): Promise<ToolResult> {
+  const admission = createGrepReadAdmission(context);
+
+  const reports = submitted.map((scope): SearchScopeReport => ({
+    scope,
+    outcome: 'complete',
+  }));
+
+  const state = createSearchPageState(context, submitted);
+
+  const searchState: SearchScopeState = {
+    reports,
+    state,
+    admission,
+    budget: grepSearchBudget(context),
+    nextSegmentIndex: 0,
+  };
+
+  try {
+    const failure = await walkSearchScopes({
+      context,
+      input,
+      submitted,
+      patterns,
+      deadlineAt,
+      searchState,
+    });
+
+    return failure ?? (await finishSearchCall(context, state, reports, input));
+  } finally {
+    admission.recordRefusals();
+  }
+}
+
+async function finishSearchCall(
+  context: ToolContext,
+  state: PageState,
+  reports: ReadonlyArray<SearchScopeReport>,
+  input: GrepArguments,
+): Promise<ToolResult> {
+  const protector = await grepProtector(context);
+
+  const protectedReports =
+    protector === undefined
+      ? reports
+      : reports.map((report) => ({
+          ...report,
+          scope: protector(report.scope),
+          ...(report.reason !== undefined && {
+            reason: protector(report.reason),
+          }),
+        }));
+
+  const result = await finishGrepCall(
+    state,
+    context,
+    input.limit ?? GREP_LIMITS.filesPerPage,
+    {
+      patterns: input.patterns,
+      objective: input.objective,
+      toolName: 'search',
+      inlineReserve: searchFramingReserve(protectedReports),
+    },
+  );
+
+  return finishSearch(
+    result,
+    protectedReports,
+    state.artifact.blocks.map(({ newRun }) => newRun),
+  );
+}
+
+type ScopeWalkRequest = SearchExecutionRequest & {
+  readonly searchState: SearchScopeState;
+};
+
+async function walkSearchScopes(
+  request: ScopeWalkRequest,
+): Promise<ToolResult | undefined> {
+  for (const [index, scope] of request.submitted.entries()) {
+    const failure = await walkSearchScope(request, index, scope);
+
+    if (failure !== undefined) return failure;
+
+    if (!request.searchState.state.complete) break;
+  }
+
+  return undefined;
+}
+
+async function walkSearchScope(
+  request: ScopeWalkRequest,
+  index: number,
+  scope: string,
+): Promise<ToolResult | undefined> {
+  if (!prepareSearchScope(request, index)) return undefined;
+
+  const outcome = await resolveScopes(
+    request.context,
+    [scope],
+    request.searchState.admission,
+    {
+      deadlineAt: request.deadlineAt,
+      args: searchArgumentsOf(request.input),
+      budget: request.searchState.budget,
+    },
+  );
+
+  if ('result' in outcome)
+    return reportResolutionFailure(request, index, scope, outcome.result);
+
+  if (outcome.scopeFailure !== undefined) {
+    const failure = reportResolutionFailure(
+      request,
+      index,
+      scope,
+      outcome.scopeFailure,
+    );
+
+    if (failure !== undefined) return failure;
+  }
+
+  const failure = await walkResolvedScope(request, index, outcome);
+
+  if (failure !== undefined) return failure;
+
+  if (!request.searchState.state.complete) {
+    reportStoppedSearchScope(request, index, scope);
+  } else if (request.searchState.reports[index]?.outcome !== 'unavailable') {
+    request.searchState.reports[index] = { scope, outcome: 'complete' };
+  }
+
+  return undefined;
+}
+
+function reportStoppedSearchScope(
+  request: ScopeWalkRequest,
+  index: number,
+  scope: string,
+): void {
+  const { reports, state } = request.searchState;
+  const reason = searchStopReason(state);
+  const report = reports[index];
+
+  if (report?.outcome !== 'unavailable')
+    reports[index] = { scope, outcome: 'stopped', reason };
+
+  markUnreachedScopes(reports, index + 1, reason);
+}
+
+function prepareSearchScope(request: ScopeWalkRequest, index: number): boolean {
+  const { state, budget } = request.searchState;
+  const { reports } = request.searchState;
+
+  if (!state.complete) {
+    markUnreachedScopes(reports, index, searchStopReason(state));
+
+    return false;
+  }
+
+  const remaining = budgetAfter(budget, state.consumed, request.deadlineAt);
+
+  if (remaining.deadlineMs <= 0) {
+    state.complete = false;
+    addWarning(state, 'deadline');
+    markUnreachedScopes(reports, index, 'deadline');
+
+    return false;
+  }
+
+  const exhausted = exhaustedBudgetReason(remaining);
+
+  if (exhausted === undefined) return true;
+
+  state.complete = false;
+  addWarning(state, exhausted);
+  markUnreachedScopes(reports, index, exhausted);
+
+  return false;
+}
+
+async function walkResolvedScope(
+  request: ScopeWalkRequest,
+  index: number,
+  outcome: SearchResolvedScopes,
+): Promise<ToolResult | undefined> {
+  const scopes: Array<GrepScope> = [];
+  const machines: Array<MachineGrepScope> = [];
+  const resolved = { scopes, machines };
+
+  const scopeForSegment = new Map<number, number>();
+
+  const expansion = [...outcome.scopes, ...(outcome.machines ?? [])].sort(
+    (left, right) => left.index - right.index,
+  );
+
+  for (const item of expansion) {
+    const segmentIndex = request.searchState.nextSegmentIndex++;
+    scopeForSegment.set(segmentIndex, index);
+
+    if (isMachineGrepScope(item))
+      resolved.machines.push({ ...item, index: segmentIndex });
+    else resolved.scopes.push({ ...item, index: segmentIndex });
+  }
+
+  return walkSearchSegments(
+    {
+      context: request.context,
+      input: request.input,
+      patterns: request.patterns,
+      admission: request.searchState.admission,
+      resolved,
+      deadlineAt: request.deadlineAt,
+      scopeReports: request.searchState.reports,
+      scopeForSegment,
+    },
+    request.searchState.state,
+  );
+}
+
+function reportResolutionFailure(
+  request: ScopeWalkRequest,
+  index: number,
+  scope: string,
+  result: GrepToolError,
+): ToolResult | undefined {
+  const missingBackend =
+    result.type === 'invalid_path' &&
+    (result.message === 'Machine locators are not available on this process.' ||
+      result.message === NO_CURRENT_MACHINE_MESSAGE) &&
+    machineBackendUnavailable(request.context, scope);
+
+  const reason = missingBackend
+    ? 'machine_unavailable'
+    : unavailableSearchReason(result);
+
+  if (reason === undefined) return result;
+
+  request.searchState.reports[index] = {
+    scope,
+    outcome: 'unavailable',
+    reason,
+  };
+
+  return undefined;
+}
+
+function markUnreachedScopes(
+  reports: Array<SearchScopeReport>,
+  start: number,
+  reason: string,
+): void {
+  for (let index = start; index < reports.length; index += 1) {
+    reports[index] = { ...reports[index], outcome: 'stopped', reason };
+  }
+}
+
+function searchStopReason(state: PageState): string {
+  const reason = [...state.warnings.keys()]
+    .reverse()
+    .find((kind) => SEARCH_STOP_KINDS.has(kind));
+
+  return reason ?? 'stopped';
+}
+
+const SEARCH_STOP_KINDS: ReadonlySet<GrepWarningKind> = new Set([
+  'file_bound',
+  'entry_bound',
+  'byte_bound',
+  'deadline',
+  'artifact_bound',
+]);
+
+function exhaustedBudgetReason(
+  budget: GrepBudget,
+): GrepWarningKind | undefined {
+  if (budget.files === 0) return 'file_bound';
+
+  if (budget.entries === 0) return 'entry_bound';
+
+  if (budget.bytes === 0) return 'byte_bound';
+
+  return undefined;
+}
+
+function searchFramingReserve(
+  reports: ReadonlyArray<SearchScopeReport>,
+): number {
+  const notices = reports.map((report) => ({
+    scope: report.scope,
+    outcome:
+      report.outcome === 'complete' ? ('indexed' as const) : report.outcome,
+    ...(report.reason !== undefined && { reason: report.reason }),
+  }));
+
+  return Math.max(
+    grepSearchScopeUnits(notices),
+    grepSearchScopeUpperBound(reports.length),
+  );
+}
+
+function createSearchPageState(
+  context: ToolContext,
+  submitted: ReadonlyArray<string>,
+): PageState {
+  return createPageState({
+    maxBytes: artifactMaxBytes(context),
+    mayCarryKnowledge: submitted.some((scope) => scope.startsWith('kb://')),
+  });
+}
+
+function finishSearch(
+  result: ToolResult,
+  reports: ReadonlyArray<SearchScopeReport>,
+  runStarts: ReadonlyArray<boolean>,
+): ToolResult {
+  const grouped = groupGrepResults(result, runStarts);
+
+  if (grouped.status !== 'success') return grouped;
+
+  return {
+    ...grouped,
+    complete:
+      grouped.complete &&
+      !reports.some((scope) => scope.outcome === 'unavailable'),
+    scopes: reports,
+  };
+}

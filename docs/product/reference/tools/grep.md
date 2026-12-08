@@ -16,7 +16,8 @@ configured_by:
 
 `grep` searches file contents and returns line-ranged hits. Each hit is a
 locator that `read` accepts, so you can open the exact window it names.
-`grep` changes nothing. It records no native attempt.
+For searches across multiple scopes and corpus types, prefer
+[`search`](search.md). `grep` changes nothing and records no native attempt.
 
 ## Arguments
 
@@ -237,9 +238,9 @@ locator is written as a scope, so a literal `%`, `*`,
 named, and these directory decisions are never recorded one by one.
 
 A result with at least one `kb://` passage carries the closed
-untrusted-content `notice`, the same text a `kb://` read and
-`knowledge_search` return. A result whose passages are all path or
-`skill://` passages carries no `notice`.
+untrusted-content `notice`, the same text a `kb://` read and `search` return.
+A result whose passages are all path or `skill://` passages carries no
+`notice`.
 
 A hit holds one matched line with one line of context on each side. Windows
 that touch merge into one passage. `content` carries the ordinary one-based

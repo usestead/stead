@@ -40,12 +40,40 @@ export type SearchCoreResult = GrepToolError | GroupedSuccess;
 /** The error half of a tool result, which a scope refusal always is. */
 export type GrepToolError = Extract<ToolResult, { status: 'error' }>;
 
+export function unavailableSearchReason(
+  result: GrepToolError,
+): string | undefined {
+  switch (result.type) {
+    case 'machine_unavailable':
+    case 'machine_not_found':
+    case 'machine_identity_mismatch':
+    case 'machine_update_required':
+    case 'machine_protocol_error':
+    case 'machine_unusable':
+    case 'path_not_registered':
+    case 'timed_out':
+    case 'limit_reached':
+    case 'knowledge_space_unavailable':
+    case 'knowledge_space_not_configured':
+    case 'knowledge_space_not_found':
+    case 'skill_catalog_unavailable':
+    case 'skill_unavailable':
+    case 'not_found':
+      return result.type;
+    default:
+      return undefined;
+  }
+}
+
 /** Narrow a result to the error half, so a refusal keeps its message. */
 export function isGrepToolError(result: ToolResult): result is GrepToolError {
   return result.status === 'error';
 }
 
-export function groupGrepResults(result: ToolResult): SearchCoreResult {
+export function groupGrepResults(
+  result: ToolResult,
+  runStarts?: ReadonlyArray<boolean>,
+): SearchCoreResult {
   if (result.status !== 'success') return result;
 
   if (!isGrepPassages(result.results))
@@ -57,13 +85,17 @@ export function groupGrepResults(result: ToolResult): SearchCoreResult {
     readonly passages: Array<GrepPassage>;
   }> = [];
 
-  for (const passage of result.results) {
+  for (const [index, passage] of result.results.entries()) {
     const locator =
       parsePassageLocator(passage.locator)?.file ?? passage.locator;
 
     let item = grouped.at(-1);
 
-    if (item === undefined || item.locator !== locator) {
+    if (
+      item === undefined ||
+      item.locator !== locator ||
+      (index > 0 && runStarts?.[index] === true)
+    ) {
       item = {
         locator,
         kind: locator.startsWith('kb://')

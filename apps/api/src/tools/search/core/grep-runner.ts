@@ -7,11 +7,10 @@
  * deadline. The engine's pages and the daemon's pages continue inside the call.
  */
 
+import { type FsGrepConsumed } from '@workspace/machine-protocol';
 import {
-  compileGrepPatterns,
   decodeGrepCursor,
   GREP_LIMITS,
-  measureGrepRendering,
   runGrepScan,
   type CompiledGrepPatterns,
   type DecodedGrepCursor,
@@ -25,10 +24,8 @@ import {
 import { z } from 'zod';
 
 import { BUILT_IN_DEFAULTS } from '../../../instance-config/stead-config-defaults';
-import {
-  searchAdapterNoticeForReservation,
-  searchPassageNotice,
-} from './search-adapter';
+
+import { searchPassageNotice } from './search-adapter';
 import {
   createGrepReadAdmission,
   type GrepReadAdmission,
@@ -36,7 +33,6 @@ import {
 import {
   executeMachineScope,
   isMachineGrepScope,
-  type GrepSearchArguments,
   type MachineGrepScope,
 } from './grep-machine';
 import { namedUnfinished } from './grep-machine-wire';
@@ -49,6 +45,7 @@ import {
   budgetAfter,
   createPageState,
   grepArtifactBytes,
+  pageFixedReserve,
   type PageState,
   type SegmentPage,
 } from './grep-page';
@@ -57,12 +54,16 @@ import { type ResolvedScopes } from './grep-scope-shape';
 import {
   GrepScopeFailure,
   groupGrepResults,
-  invalidInputResult,
-  invalidPatternResult,
-  type GrepToolError,
+  unavailableSearchReason,
   type SearchCoreResult,
 } from './grep-results';
 import { type ToolContext, type ToolResult } from '../../types';
+import {
+  compileSubmittedPatterns,
+  grepWalkMs,
+  scopesRequiredResult,
+  searchArgumentsOf,
+} from './grep-runner-input';
 
 export const grepInputSchema = z.strictObject({
   patterns: z.array(z.string().min(1).max(512)).min(1).max(8),
@@ -102,6 +103,8 @@ export async function executeGrep(
 
     if ('result' in resolved) return resolved.result;
 
+    if (resolved.scopeFailure !== undefined) return resolved.scopeFailure;
+
     return groupGrepResults(
       await scanPassages({
         context,
@@ -119,20 +122,11 @@ export async function executeGrep(
   }
 }
 
-/**
- * How long one call's walk may run: the call timeout minus the margin a
- * listing in progress or one over-long line test can add past the check. The
- * margin is the larger of 5 s and a tenth of the timeout, but at most half of
- * it, so a short call keeps half its time for the walk.
- */
-function grepWalkMs(context: ToolContext): number {
-  const timeoutMs =
-    context.timeoutMs ??
-    (context.callTimeoutSeconds ?? BUILT_IN_DEFAULTS.tools.callTimeoutSeconds) *
-      1000;
-
-  return timeoutMs - Math.min(timeoutMs / 2, Math.max(5000, timeoutMs / 10));
-}
+type SearchScopeReport = {
+  readonly scope: string;
+  outcome: 'complete' | 'stopped' | 'unavailable';
+  reason?: string;
+};
 
 type ScanRequest = {
   readonly context: ToolContext;
@@ -142,7 +136,21 @@ type ScanRequest = {
   readonly resolved: ResolvedScopes;
   /** The instant the walk stops, computed at `executeGrep` entry. */
   readonly deadlineAt: number;
+  readonly scopeReports?: Array<SearchScopeReport>;
+  readonly scopeForSegment?: ReadonlyMap<number, number>;
+  readonly toolName?: 'search';
 };
+
+export async function walkSearchSegments(
+  request: ScanRequest,
+  state: PageState,
+): Promise<ToolResult | undefined> {
+  return walkSegments(
+    { ...request, toolName: 'search' },
+    state,
+    request.patterns,
+  );
+}
 
 /**
  * One ordered unit of work, in scope order: an installation scope the engine
@@ -153,8 +161,7 @@ type GrepSegment = GrepScope | MachineGrepScope;
 
 /** Walk the call's scopes in submitted order; the caller records what policy hid. */
 async function scanPassages(request: ScanRequest): Promise<ToolResult> {
-  const { patterns, resolved, deadlineAt } = request;
-  const budget = grepBudget(request.context);
+  const { patterns, resolved } = request;
 
   const state = createPageState({
     maxBytes: artifactMaxBytes(request.context),
@@ -166,11 +173,37 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
     ),
   });
 
-  for (const segment of segmentsOf(resolved)) {
+  const failure = await walkSegments(request, state, patterns);
+
+  if (failure !== undefined) return failure;
+
+  const finishInput = {
+    patterns: request.input.patterns,
+    objective: request.input.objective,
+    toolName: request.toolName,
+  };
+
+  return finishGrepCall(
+    state,
+    request.context,
+    request.input.limit ?? GREP_LIMITS.filesPerPage,
+    finishInput,
+  );
+}
+
+async function walkSegments(
+  request: ScanRequest,
+  state: PageState,
+  patterns: CompiledGrepPatterns,
+): Promise<ToolResult | undefined> {
+  const budget = grepBudget(request.context);
+  const { deadlineAt } = request;
+
+  for (const segment of segmentsOf(request.resolved)) {
     if (!state.complete) break;
+
     const remaining = budgetAfter(budget, state.consumed, deadlineAt);
 
-    // An expired deadline ends the walk before another scope is opened.
     if (remaining.deadlineMs <= 0) {
       endAtDeadline(state);
       break;
@@ -183,17 +216,38 @@ async function scanPassages(request: ScanRequest): Promise<ToolResult> {
       segment,
       budget: remaining,
       progressed: state.progressed,
+      startNewRun: request.toolName === 'search',
     });
 
-    if (failure !== undefined) return failure;
+    const reported = reportSegmentFailure(request, segment, failure);
+
+    if (reported !== undefined) return reported;
   }
 
-  return finishGrepCall(
-    state,
-    request.context,
-    request.input.limit ?? GREP_LIMITS.filesPerPage,
-    request.input,
-  );
+  return undefined;
+}
+
+function reportSegmentFailure(
+  request: ScanRequest,
+  segment: GrepSegment,
+  failure: ToolResult | undefined,
+): ToolResult | undefined {
+  if (failure === undefined) return undefined;
+
+  if (failure.status !== 'error') return failure;
+
+  const reportIndex =
+    request.scopeForSegment?.get(segment.index) ?? segment.index;
+
+  const report = request.scopeReports?.[reportIndex];
+  const reason = unavailableSearchReason(failure);
+
+  if (report === undefined || reason === undefined) return failure;
+
+  report.outcome = 'unavailable';
+  report.reason = reason;
+
+  return undefined;
 }
 
 /** End the walk at the call deadline with the warning the spec requires. */
@@ -232,6 +286,8 @@ type SegmentRun = {
 
   /** Whether the call already progressed in an earlier segment. */
   readonly progressed: boolean;
+  /** Search scopes start distinct runs even when their file locator repeats. */
+  startNewRun: boolean;
 };
 
 /** Run one segment: the engine walks an installation scope, a Machine its own. */
@@ -249,7 +305,12 @@ function keepPassages(
   run: SegmentRun,
   passages: ReadonlyArray<GrepPassage>,
 ): boolean {
-  if (addGrepPassages(run.state.artifact, passages)) return true;
+  if (addGrepPassages(run.state.artifact, passages, run.startNewRun)) {
+    if (passages.length > 0) run.startNewRun = false;
+
+    return true;
+  }
+
   endAtArtifactBound(run.state);
 
   return false;
@@ -270,7 +331,12 @@ async function runMachineSegment(
     keepPassages: (passages) => keepPassages(run, passages),
   });
 
-  if (machine.status === 'error') return machine.result;
+  if (machine.status === 'error') {
+    chargeFailedSegment(run.state, machine.consumed);
+
+    return machine.result;
+  }
+
   const { page } = machine;
 
   const unfinished =
@@ -294,6 +360,18 @@ async function runMachineSegment(
   if (page.complete !== true) run.state.complete = false;
 
   return undefined;
+}
+
+/** A scope that failed after successful pages still spent the call's bounds. */
+function chargeFailedSegment(
+  state: PageState,
+  consumed: FsGrepConsumed | undefined,
+): void {
+  if (consumed === undefined) return;
+
+  state.consumed.files += consumed.files;
+  state.consumed.entries += consumed.entries;
+  state.consumed.bytes += consumed.bytes;
 }
 
 /**
@@ -364,7 +442,12 @@ async function runEngineSegment(
       walk = next;
     }
   } catch (error) {
-    if (error instanceof GrepScopeFailure) return error.result;
+    if (error instanceof GrepScopeFailure) {
+      chargeFailedSegment(run.state, error.consumed);
+
+      return error.result;
+    }
+
     throw error;
   }
 }
@@ -455,49 +538,13 @@ function enginePage(scan: GrepScanResult): SegmentPage {
   };
 }
 
-function searchArgumentsOf(input: GrepArguments): GrepSearchArguments {
-  return {
-    patterns: input.patterns,
-    literal: input.literal === true,
-    ignoreCase: input.ignoreCase === true,
-  };
-}
-
-/** Compile the disjunction, or the refusal that names the offending index. */
-function compileSubmittedPatterns(
-  input: GrepArguments,
-): CompiledGrepPatterns | GrepToolError {
-  // Zod bounds the code units; the engine bound is UTF-8 bytes.
-  const oversized = input.patterns.findIndex(
-    (pattern) =>
-      Buffer.byteLength(pattern, 'utf8') > GREP_LIMITS.maxPatternBytes,
-  );
-
-  if (oversized !== -1) {
-    return invalidPatternResult(
-      oversized,
-      `pattern exceeds ${GREP_LIMITS.maxPatternBytes} UTF-8 bytes`,
-    );
-  }
-
-  const compiled = compileGrepPatterns({
-    patterns: input.patterns,
-    literal: input.literal === true,
-    ignoreCase: input.ignoreCase === true,
-  });
-
-  return compiled.ok
-    ? compiled.compiled
-    : invalidPatternResult(compiled.index, compiled.message);
-}
-
 /**
  * What one call may walk with: the operator's `tools.grep` bounds (an unset
  * bound stays `null`) and one internal page of the engine or the daemon. Every
  * segment derives its own remaining time from the call deadline.
  */
 function grepBudget(context: ToolContext): GrepBudget {
-  const bounds = context.grepBounds ?? BUILT_IN_DEFAULTS.tools.grep;
+  const bounds = context.searchBounds ?? BUILT_IN_DEFAULTS.tools.search;
 
   return {
     files: bounds.maxFilesExamined,
@@ -511,48 +558,6 @@ function grepBudget(context: ToolContext): GrepBudget {
   };
 }
 
-/**
- * The rendered width of a page's own lines beside `results`: the Knowledge
- * notice line, its separating newline, and one spare newline. The engine keeps
- * exactly this much back from the page's bound and adds its own continuation
- * line; the `[warnings: …]` line and its newline are reserved separately as
- * counts arrive (design D7).
- */
-export function pageFixedReserve(): number {
-  return (
-    measureGrepRendering({
-      results: [],
-      complete: true,
-      notice: searchAdapterNoticeForReservation(),
-    }) + 2
-  );
-}
-
-/**
- * The kinds this process can serve, and only those: no Space identifier, no
- * Machine name, and no absolute path may reach this message.
- */
-function scopesRequiredResult(context: ToolContext): GrepToolError {
-  const kinds: Array<string> = [];
-
-  if (context.localMachine !== undefined)
-    kinds.push('paths on the current Machine');
-
-  if (context.machines !== undefined) kinds.push('machine:// locators');
-
-  if (context.knowledgeResolver !== undefined) kinds.push('kb:// locators');
-
-  if (context.skillCatalog !== undefined) kinds.push('skill:// locators');
-
-  return invalidInputResult(
-    kinds.length === 0
-      ? 'grep requires scopes, and this process has no searchable backend.'
-      : `grep requires scopes: this process can search ${joinKinds(kinds)}.`,
-  );
-}
-
-function joinKinds(kinds: ReadonlyArray<string>): string {
-  if (kinds.length === 1) return kinds[0];
-
-  return `${kinds.slice(0, -1).join(', ')}, and ${kinds.at(-1)}`;
+export function grepSearchBudget(context: ToolContext): GrepBudget {
+  return grepBudget(context);
 }

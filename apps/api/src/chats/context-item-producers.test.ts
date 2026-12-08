@@ -23,7 +23,7 @@ const unavailable = (
   version: 1,
   entries: [
     {
-      id: 'knowledge_search',
+      id: 'search',
       state: 'unavailable',
       reason,
     },
@@ -34,7 +34,7 @@ const available: ToolAvailabilityManifestV1 = {
   version: 1,
   entries: [
     {
-      id: 'knowledge_search',
+      id: 'search',
       state: 'available',
       declarationHash: 'a'.repeat(64),
     },
@@ -53,9 +53,7 @@ describe('Knowledge tool availability metadata', () => {
 
       expect(payload).not.toBeNull();
       expect(isToolAvailabilityPayload(payload)).toBe(true);
-      expect(payload?.unavailable).toEqual([
-        { id: 'knowledge_search', reason },
-      ]);
+      expect(payload?.unavailable).toEqual([{ id: 'search', reason }]);
     }
   });
 
@@ -80,15 +78,13 @@ describe('Knowledge tool availability metadata', () => {
         previous: unavailable('knowledge_space_not_configured'),
         current: available,
       })?.nowAvailable,
-    ).toEqual([
-      { id: 'knowledge_search', reason: 'knowledge_space_configured' },
-    ]);
+    ).toEqual([{ id: 'search', reason: 'knowledge_space_configured' }]);
     expect(
       deriveToolAvailabilityPayload({
         previous: unavailable('knowledge_space_unavailable'),
         current: available,
       })?.nowAvailable,
-    ).toEqual([{ id: 'knowledge_search', reason: 'knowledge_space_restored' }]);
+    ).toEqual([{ id: 'search', reason: 'knowledge_space_restored' }]);
   });
 });
 
@@ -123,9 +119,7 @@ describe('author-time context rendering', () => {
           kind: 'initial',
           added: [],
           removed: [],
-          unavailable: [
-            { id: 'knowledge_search', reason: 'source_disconnected' },
-          ],
+          unavailable: [{ id: 'search', reason: 'source_disconnected' }],
           becameUnavailable: [],
           nowAvailable: [],
         },

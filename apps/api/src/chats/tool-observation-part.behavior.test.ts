@@ -313,7 +313,7 @@ describe('projectStoredToolPart', () => {
   });
 
   it.each([
-    ['another tool', 'tool-knowledge_search', 'permission_denied'],
+    ['another tool', 'tool-search', 'permission_denied'],
     ['another error type', 'tool-read', 'timeout'],
   ] as const)(
     'ignores a refused target stored on %s',

@@ -78,7 +78,7 @@ function configWith(
   options: {
     readonly providers?: ReadonlyArray<unknown>;
     readonly webSearch?: UnknownRecord;
-    readonly grep?: UnknownRecord;
+    readonly search?: UnknownRecord;
     readonly glob?: UnknownRecord | null;
   } = {},
 ): void {
@@ -86,8 +86,8 @@ function configWith(
     providers: options.providers ?? [SYSTEM_ONE_PROVIDER, OPENROUTER_PROVIDER],
     ...(decisionModels !== undefined && { decisionModels }),
     ...(options.webSearch !== undefined && { webSearch: options.webSearch }),
-    ...((options.grep !== undefined || options.glob !== undefined) && {
-      tools: { grep: options.grep, glob: options.glob },
+    ...((options.search !== undefined || options.glob !== undefined) && {
+      tools: { search: options.search, glob: options.glob },
     }),
   });
 }
@@ -354,33 +354,34 @@ describe('per-tool rerank config', () => {
       'tools.glob.rerank.model: does not reference any configured decisionModels[].id or rerankModels[].id',
     );
   });
-  it('resolves webSearch.rerank and tools.grep.rerank against the catalogue', () => {
+  it('resolves webSearch.rerank and tools.search.rerank against the catalogue', () => {
     configWith(CATALOGUE, {
       webSearch: { ...WEB_SEARCH, rerank: { model: 'openrouter' } },
-      grep: { rerank: { model: 'opencode' } },
+      search: { rerank: { model: 'opencode' } },
     });
 
     const config = loadInstanceConfig();
     expect(config.webSearch?.rerank).toEqual({ model: 'openrouter' });
-    expect(config.tools.grep.rerank).toEqual({ model: 'opencode' });
+    expect(config.tools.search.rerank).toEqual({ model: 'opencode' });
   });
 
   it('resolves an interpolated rerank model', () => {
     configWith(CATALOGUE, {
-      grep: { rerank: { model: '{env:GREP_RERANK_MODEL}' } },
+      search: { rerank: { model: '{env:SEARCH_RERANK_MODEL}' } },
     });
 
     expect(
-      loadInstanceConfig({ GREP_RERANK_MODEL: 'opencode' }).tools.grep.rerank,
+      loadInstanceConfig({ SEARCH_RERANK_MODEL: 'opencode' }).tools.search
+        .rerank,
     ).toEqual({ model: 'opencode' });
   });
 
   it('keeps both tools without ranking when no rerank block is configured', () => {
-    configWith(CATALOGUE, { webSearch: WEB_SEARCH, grep: {} });
+    configWith(CATALOGUE, { webSearch: WEB_SEARCH, search: {} });
 
     const config = loadInstanceConfig();
     expect(config.webSearch).not.toHaveProperty('rerank');
-    expect(config.tools.grep).not.toHaveProperty('rerank');
+    expect(config.tools.search).not.toHaveProperty('rerank');
   });
 
   it('rejects webSearch.rerank naming an id outside the catalogue', () => {
@@ -395,21 +396,21 @@ describe('per-tool rerank config', () => {
     );
   });
 
-  it('rejects tools.grep.rerank naming an id outside the catalogue', () => {
-    configWith(CATALOGUE, { grep: { rerank: { model: 'missing' } } });
+  it('rejects tools.search.rerank naming an id outside the catalogue', () => {
+    configWith(CATALOGUE, { search: { rerank: { model: 'missing' } } });
 
     expect(() => loadInstanceConfig()).toThrow(
       new InstanceConfigError(
-        'tools.grep.rerank.model: does not reference any configured decisionModels[].id or rerankModels[].id',
+        'tools.search.rerank.model: does not reference any configured decisionModels[].id or rerankModels[].id',
       ),
     );
   });
 
   it('rejects a rerank block while no catalogue exists', () => {
-    configWith(undefined, { grep: { rerank: { model: 'opencode' } } });
+    configWith(undefined, { search: { rerank: { model: 'opencode' } } });
 
     expect(() => loadInstanceConfig()).toThrow(
-      'tools.grep.rerank.model: does not reference any configured decisionModels[].id or rerankModels[].id',
+      'tools.search.rerank.model: does not reference any configured decisionModels[].id or rerankModels[].id',
     );
   });
 
@@ -431,11 +432,11 @@ describe('per-tool rerank config', () => {
     ['literal blank', ''],
     ['whitespace', '  '],
     ['empty interpolation', '{env:NOT_SET_RERANK_MODEL:-}'],
-  ])('rejects a tools.grep.rerank.model that is a %s', (_, model) => {
-    configWith(CATALOGUE, { grep: { rerank: { model } } });
+  ])('rejects a tools.search.rerank.model that is a %s', (_, model) => {
+    configWith(CATALOGUE, { search: { rerank: { model } } });
 
     expect(() => loadInstanceConfig()).toThrow(
-      'tools.grep.rerank.model: must resolve to a nonblank string',
+      'tools.search.rerank.model: must resolve to a nonblank string',
     );
   });
 
@@ -449,16 +450,16 @@ describe('per-tool rerank config', () => {
     expect(() => loadInstanceConfig()).toThrow(/mode/u);
 
     configWith(CATALOGUE, {
-      grep: { rerank: { mode: 'shadow', model: 'opencode' } },
+      search: { rerank: { mode: 'shadow', model: 'opencode' } },
     });
     expect(() => loadInstanceConfig()).toThrow(/mode/u);
   });
 
   it('rejects a rerank block without a model', () => {
-    configWith(CATALOGUE, { grep: { rerank: {} } });
+    configWith(CATALOGUE, { search: { rerank: {} } });
 
     expect(() => loadInstanceConfig()).toThrow(
-      /\/tools\/grep\/rerank: must have required property 'model'/u,
+      /\/tools\/search\/rerank: must have required property 'model'/u,
     );
   });
 });

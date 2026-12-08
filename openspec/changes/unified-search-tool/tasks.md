@@ -33,16 +33,16 @@ Review budget exception: the proposal layer carries about 4,500 authored delta l
 
 ## 2. Search over local scopes (`unified-search-tool/local`)
 
-- [ ] 2.1 Register `search` (offered without `machines.default`) with the strict input and its bounds; verify scenarios "Unknown property is refused", "Both modes are refused", "An objective in a query search is refused", "A query search without scopes is refused", "Search without a default Machine still searches Chats and Knowledge".
-- [ ] 2.2 Check modes against adapters before admission; verify "A query over a Machine path fails before the walk" and "An unregistered scheme is refused".
-- [ ] 2.3 Report scope outcomes per submitted scope and keep other scopes on an adapter failure; verify "A sleeping laptop does not hide the Chats", "An unknown Machine fails only its scope", and "A refused exact path looks missing".
-- [ ] 2.4 Render corpus items, scope-outcome lines, and each notice once; verify "A file-only result carries no notice", "A mixed result carries both notices", and the `tool-result-rendering` scenario "An unavailable scope is named".
-- [ ] 2.5 Add `tools.search` to the schema, defaults, and loader; make the `grep` front end read `tools.search` bounds and keep its own `grep` permission group; refuse `tools.grep` and the `knowledge_search` prompt id; verify "A leftover grep block fails startup" and "A retired prompt override fails startup".
-- [ ] 2.6 Declare `scopes` for `tools.permissions.search` with the fifth and sixth exceptions, and replace the `knowledge_search` example group with `search`; verify `portable-tool-policy.test.ts`, "Prefix of a glob scope is the matched identity", and "A grep scope does not miss a bare reject".
-- [ ] 2.7 Add `apps/api/src/prompts/tools/search.md`, make `grep.md` prefer `search`, and update `read.md`; verify `tool-descriptions.test.ts`.
-- [ ] 2.8 Add the retired-renderer map to the rendering function and delete `knowledge_search` (declaration, executor, cursor, prompt, offer rule); verify a replay fixture of a stored `knowledge_search` part renders as recorded, "Removed reader is not recreated from history", and "A stale permission group stays inert".
-- [ ] 2.9 Add the `search` tool part to `packages/ui` and `apps/web` with its story; verify the story tests and the preview.
-- [ ] 2.10 Add the glossary terms of [Grill the search tool name and glossary terms](https://github.com/usestead/stead/issues/2239#issuecomment-7468564507), with Scope outcome listing `complete`, `indexed`, `stopped`, and `unavailable` for a pattern search; update the tool reference and permission docs; create `.changeset/unified-search-tool.md`; verify `pnpm lint:markdown`.
+- [x] 2.1 Register `search` (offered without `machines.default`) with the strict input and its bounds; verify scenarios "Unknown property is refused", "Both modes are refused", "An objective in a query search is refused", "A query search without scopes is refused", "Search without a default Machine still searches Chats and Knowledge".
+- [x] 2.2 Check modes against adapters before admission; verify "A query over a Machine path fails before the walk" and "An unregistered scheme is refused".
+- [x] 2.3 Report scope outcomes per submitted scope and keep other scopes on an adapter failure; verify "A sleeping laptop does not hide the Chats", "An unknown Machine fails only its scope", and "A refused exact path looks missing".
+- [x] 2.4 Render corpus items, scope-outcome lines, and each notice once; verify "A file-only result carries no notice", "A mixed result carries both notices", and the `tool-result-rendering` scenario "An unavailable scope is named".
+- [x] 2.5 Add `tools.search` to the schema, defaults, and loader; make the `grep` front end read `tools.search` bounds and keep its own `grep` permission group; refuse `tools.grep` and the `knowledge_search` prompt id; verify "A leftover grep block fails startup" and "A retired prompt override fails startup".
+- [x] 2.6 Declare `scopes` for `tools.permissions.search` with the fifth and sixth exceptions, and replace the `knowledge_search` example group with `search`; verify `portable-tool-policy.test.ts`, "Prefix of a glob scope is the matched identity", and "A grep scope does not miss a bare reject".
+- [x] 2.7 Add `apps/api/src/prompts/tools/search.md`, make `grep.md` prefer `search`, and update `read.md`; verify `tool-descriptions.test.ts`.
+- [x] 2.8 Delete `knowledge_search` (declaration, executor, cursor, prompt, offer rule); note: it had no text renderer, so historical parts replay as JSON. Verify a stored-part replay fixture, "Removed reader is not recreated from history", and "A stale permission group stays inert".
+- [x] 2.9 Add the `search` tool part to `packages/ui` and `apps/web` with its story; verify the story tests and the preview.
+- [x] 2.10 Add the glossary terms of [Grill the search tool name and glossary terms](https://github.com/usestead/stead/issues/2239#issuecomment-7468564507), with Scope outcome listing `complete`, `indexed`, `stopped`, and `unavailable` for a pattern search; update the tool reference and permission docs; create `.changeset/unified-search-tool.md`; verify `pnpm lint:markdown`.
 
 ## 3. Chats (`unified-search-tool/chats`)
 

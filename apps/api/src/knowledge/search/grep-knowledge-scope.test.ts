@@ -168,9 +168,38 @@ describe('resolveKnowledgeScope', () => {
       // The expansion keeps the submitted index here; `resolveScopes` gives
       // each expansion its own ordinal before the engine ever sees them.
       expect(outcome.scopes.map((scope) => scope.index)).toEqual([0, 0]);
+      expect(outcome).not.toHaveProperty('scopeFailure');
     });
   });
 
+  it('retains the first unavailable Space alongside resolved Spaces', async () => {
+    await withSpace({ 'a.md': 'needle\n' }, async (_binding, both) => {
+      const resolver = resolverFor(
+        new Map([[SPACE_B, both.get(SPACE_B)!]]),
+        () => ({
+          spaces: [
+            { id: SPACE_A, name: 'A', createdAt: new Date(0) },
+            { id: SPACE_B, name: 'B', createdAt: new Date(1) },
+          ],
+        }),
+      );
+
+      const outcome = await resolveKnowledgeScope(
+        contextOf(resolver),
+        '',
+        0,
+        admission,
+      );
+
+      expect(outcome).toMatchObject({
+        scopes: [{ locatorPrefix: `kb://${SPACE_B}/` }],
+        scopeFailure: {
+          status: 'error',
+          type: 'knowledge_space_not_found',
+        },
+      });
+    });
+  });
   it('refuses a glob in the Space identifier', async () => {
     const outcome = await resolveKnowledgeScope(
       contextOf(resolverFor(new Map())),

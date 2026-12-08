@@ -99,7 +99,12 @@ export type MachineGrepSegment =
       /** The segment's counts; its passages went to the call as each page arrived. */
       readonly page: MachineSegmentPageView;
     }
-  | { readonly status: 'error'; readonly result: ToolResult };
+  | {
+      readonly status: 'error';
+      readonly result: ToolResult;
+      /** What earlier successful pages of this scope already spent. */
+      readonly consumed?: FsGrepConsumed;
+    };
 
 /** What one Machine scope's walk adds to the call besides its passages. */
 export type MachineSegmentPageView = {
@@ -296,16 +301,29 @@ async function runDaemonPages(
     keepMachinePassages(search, passageBuffer, passages);
 
   while (canAskPage(run.budget, search.scope.singleFile === true)) {
-    const asked = await requestPage(search, connector, {
-      budget: run.budget,
-      cursor: run.cursor,
-      progressed: run.progressed,
-    });
+    let asked: DaemonPage;
 
-    if ('result' in asked) return { status: 'error', result: asked.result };
+    try {
+      asked = await requestPage(search, connector, {
+        budget: run.budget,
+        cursor: run.cursor,
+        progressed: run.progressed,
+      });
+    } catch (error) {
+      // Earlier pages of this scope already spent the call's bounds.
+      return {
+        status: 'error',
+        result: machineGrepFailure(search.scope.name, error),
+        consumed: run.consumed,
+      };
+    }
+
+    if ('result' in asked)
+      return { status: 'error', result: asked.result, consumed: run.consumed };
     const step = takePage(search, run, asked.page, keepPagePassages);
 
-    if ('result' in step) return { status: 'error', result: step.result };
+    if ('result' in step)
+      return { status: 'error', result: step.result, consumed: run.consumed };
 
     if (step.ended) break;
   }

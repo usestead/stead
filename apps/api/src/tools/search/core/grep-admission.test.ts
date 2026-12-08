@@ -437,6 +437,38 @@ describe('evaluateGrepPermission', () => {
       ),
     ).toMatchObject({ decision: 'reject', reason: 'no_allow' });
   });
+  it('matches a search glob scope by its literal prefix identity', () => {
+    const context = contextWith({
+      search: {
+        allow: [{ field: 'scopes', literal: '/home/u/repo/src/' }],
+      },
+    });
+
+    expect(
+      evaluateGrepPermission(
+        { patterns: ['x'], scopes: ['/home/u/repo/src/**/*.ts'] },
+        context,
+        'search',
+      )?.decision,
+    ).toBe('allow');
+  });
+
+  it('does not miss a bare reject for a search scope', () => {
+    const context = contextWith({
+      search: {
+        allow: true,
+        reject: [{ field: 'scopes', literal: '/etc/' }],
+      },
+    });
+
+    expect(
+      evaluateGrepPermission(
+        { patterns: ['x'], scopes: ['/home/u/repo/**', '/etc/**'] },
+        context,
+        'search',
+      ),
+    ).toMatchObject({ decision: 'reject', reason: 'explicit_reject' });
+  });
 });
 
 describe('createGrepReadAdmission', () => {

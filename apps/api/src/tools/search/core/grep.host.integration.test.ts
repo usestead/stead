@@ -23,7 +23,7 @@ import { isNumber, isRecord, isString } from '@workspace/runtime-safety';
 import { describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { type Db, bindOwnerRunner } from '../../../db/tenant-db.service';
-import { type GrepBoundsConfig } from '../../../instance-config/stead-config';
+import { type SearchBoundsConfig } from '../../../instance-config/stead-config';
 import { type SkillCatalogPort } from '../../../skills/skill-catalog';
 import {
   startLocalDaemon,
@@ -101,7 +101,7 @@ type ContextOptions = {
   readonly run?: boolean;
   readonly map?: ToolPermissionMap;
   /** Operator `tools.grep` bounds; absent means every bound is unset. */
-  readonly grepBounds?: GrepBoundsConfig;
+  readonly searchBounds?: SearchBoundsConfig;
   /** The call's own timeout, so a spinning walk fails fast in the test. */
   readonly timeoutMs?: number;
   /** The stored-result bound, when a test needs a small one. */
@@ -170,7 +170,7 @@ function contextOf(options: ContextOptions = {}): ToolContext {
     ),
     ...(options.artifacts === true && { artifactReadable: true }),
     skillCatalog: NO_CATALOG,
-    grepBounds: options.grepBounds,
+    searchBounds: options.searchBounds,
     ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
     ...(options.artifactMaxBytes !== undefined && {
       artifactMaxBytes: options.artifactMaxBytes,
@@ -217,7 +217,9 @@ async function writeAt(
 }
 
 /** Operator grep bounds, every field unset unless named. */
-function bounds(overrides: Partial<GrepBoundsConfig> = {}): GrepBoundsConfig {
+function bounds(
+  overrides: Partial<SearchBoundsConfig> = {},
+): SearchBoundsConfig {
   return {
     maxFilesExamined: null,
     maxEntriesListed: null,
@@ -1129,7 +1131,7 @@ describe('operator bounds', () => {
       await writeAt(root, 'd.md', 'needle\n');
 
       const context = contextOf({
-        grepBounds: bounds({ maxFilesExamined: 3 }),
+        searchBounds: bounds({ maxFilesExamined: 3 }),
       });
 
       const result = await run(context, {
@@ -1156,7 +1158,7 @@ describe('operator bounds', () => {
       await writeAt(root, 'c.md', 'needle\n');
 
       const context = contextOf({
-        grepBounds: bounds({ maxBytesRead: 8192 }),
+        searchBounds: bounds({ maxBytesRead: 8192 }),
       });
 
       const result = await run(context, {
@@ -1179,7 +1181,7 @@ describe('operator bounds', () => {
       await writeAt(root, 'data/z.md', 'needle\n');
 
       const context = contextOf({
-        grepBounds: bounds({ maxBytesRead: 8192 }),
+        searchBounds: bounds({ maxBytesRead: 8192 }),
       });
 
       const result = await run(context, {
@@ -1204,7 +1206,7 @@ describe('operator bounds', () => {
 
       const result = await run(
         contextOf({
-          grepBounds: bounds({ maxFileBytes: 1024 }),
+          searchBounds: bounds({ maxFileBytes: 1024 }),
         }),
         { patterns: ['needle'], scopes: [`${root}/**`] },
       );
@@ -1224,7 +1226,7 @@ describe('operator bounds', () => {
       await writeAt(root, 'd.md', 'needle\n');
 
       const result = await run(
-        contextOf({ grepBounds: bounds({ maxFilesExamined: 3 }) }),
+        contextOf({ searchBounds: bounds({ maxFilesExamined: 3 }) }),
         { patterns: ['needle'], scopes: [`${root}/**`] },
       );
 
@@ -1285,7 +1287,7 @@ describe('host pages inside one call', () => {
       const result = await run(
         contextOf({
           artifacts: true,
-          grepBounds: bounds({ maxFilesExamined: 250 }),
+          searchBounds: bounds({ maxFilesExamined: 250 }),
         }),
         { patterns: ['needle'], scopes: [`${root}/**`] },
       );
@@ -1309,7 +1311,7 @@ describe('host pages inside one call', () => {
       const result = await run(
         contextOf({
           artifacts: true,
-          grepBounds: bounds({ maxBytesRead: 200 * 7 + 7 }),
+          searchBounds: bounds({ maxBytesRead: 200 * 7 + 7 }),
         }),
         { patterns: ['needle'], scopes: [`${root}/**`] },
       );
@@ -1333,7 +1335,7 @@ describe('host pages inside one call', () => {
       const result = await run(
         contextOf({
           artifacts: true,
-          grepBounds: bounds({ maxBytesRead: 200 * 7 + 600 }),
+          searchBounds: bounds({ maxBytesRead: 200 * 7 + 600 }),
         }),
         { patterns: ['needle'], scopes: [`${root}/**`] },
       );

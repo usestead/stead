@@ -292,19 +292,49 @@ The complete result of a tool call that exceeded its result bound, read
 through `artifact://`.
 _Avoid_: spill file
 
+**Search**:
+The assistant's content search over one or more scopes, by pattern search or
+query search.
+
+**Corpus**:
+The collection of items a scope names, such as a directory tree, a Knowledge
+Space, the owner's Chats, or an artifact.
+
+**Corpus item**:
+One member of a corpus that a search returns passages from: a file, a Chat, a
+Knowledge document, an artifact, or a web page.
+
 **Scope**:
-One target of a content search: a path, a glob, a Knowledge Space, or a
-skill.
+One target of a search: a locator naming a corpus that a search adapter
+accepts.
+
+**Search adapter**:
+The part of a feature that searches one family of scopes and declares which
+modes it supports.
+_Avoid_: provider, backend, plugin
+
+**Pattern search**:
+A search for literal text or regular expressions. A pattern search with no
+matches proves absence only from the content it examined; skipped-file
+warnings mean it cannot prove absence from the full scope.
+
+**Query search**:
+A search ranked by relevance to a natural-language query. It never proves
+absence.
 
 **Objective**:
-The optional statement in a search call of what the search is for, forwarded
-to an engine that accepts one and used to order its results.
+The optional statement of what a pattern search or a web search is for. It
+orders results and never changes which results match.
 _Avoid_: intent
 
 **Passage**:
-One result of a Knowledge or conversation search: an excerpt with its source
-and a locator that `read` accepts.
+One excerpt of a corpus item, with a locator that `read` accepts.
 _Avoid_: snippet, hit
+
+**Scope outcome**:
+What a search reports for each scope: `complete`, `indexed`, `stopped`, or
+`unavailable` for a pattern search, and `full`, `degraded`, or `unavailable`
+for a query search.
 
 **Recall**:
 The assistant's search and reading of the owner's own earlier Chats.

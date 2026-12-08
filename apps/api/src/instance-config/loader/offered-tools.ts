@@ -19,8 +19,7 @@ export function withOfferedTools(
     mcpServers,
     webSearch,
     machines,
-    knowledge,
-  }: Pick<SteadConfig, 'mcpServers' | 'webSearch' | 'machines' | 'knowledge'>,
+  }: Pick<SteadConfig, 'mcpServers' | 'webSearch' | 'machines'>,
 ): SteadConfig['tools'] {
   return {
     ...tools,
@@ -29,7 +28,6 @@ export function withOfferedTools(
       permissions: tools.permissions,
       mcpServerNames: Object.keys(mcpServers),
       webSearchConfigured: webSearch !== undefined,
-      knowledgeRootConfigured: knowledge.root !== undefined,
       defaultMachineConfigured: machines?.default !== undefined,
     }),
   };
@@ -41,7 +39,6 @@ type OfferedToolsInput = {
   readonly permissions: ToolPermissionMap;
   readonly mcpServerNames: ReadonlyArray<string>;
   readonly webSearchConfigured: boolean;
-  readonly knowledgeRootConfigured: boolean;
   readonly defaultMachineConfigured: boolean;
 };
 
@@ -63,7 +60,6 @@ export function deriveOfferedTools(
     (id) =>
       !denied.has(id) &&
       (input.webSearchConfigured || id !== 'web_search') &&
-      (input.knowledgeRootConfigured || id !== 'knowledge_search') &&
       (input.defaultMachineConfigured || !Object.hasOwn(NATIVE_TOOL_IDS, id)),
   );
 

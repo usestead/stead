@@ -193,6 +193,15 @@ const TOOL_PHRASES = new Map<string, ToolPhrase>([
     },
   ],
   [
+    "search",
+    {
+      icon: <SearchIcon />,
+      running: "Searching for",
+      done: "Searched for",
+      failed: "Failed to search for",
+    },
+  ],
+  [
     "grep",
     {
       icon: <SearchIcon />,

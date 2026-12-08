@@ -10,7 +10,7 @@ const PERMISSIVE_TOOL_IDS = [
   'read',
   'edit',
   'write',
-  'knowledge_search',
+  'search',
   'search_conversations',
   'web_search',
   'enter_workspace',

@@ -42,6 +42,7 @@ import {
 } from '../../../testing/machine-protocol-peer';
 import { compileTestPermissionPolicy } from '../../../testing/tool-permission-policy';
 import { grepInputSchema, nativeGrepTool, pageFixedReserve } from '../../grep';
+import { searchInputSchema, searchTool } from '../../search-tool';
 import { renderToolResultText } from '../../model-text';
 import { createGrepReadAdmission } from './grep-admission';
 import {
@@ -139,7 +140,7 @@ function context(
     machineAttemptKey: 'attempt-1',
     // The operator bounds these tests' budget mirrors; an override replaces
     // the whole object, so a test can unset every bound.
-    grepBounds: {
+    searchBounds: {
       maxFilesExamined: 5000,
       maxEntriesListed: 20_000,
       maxBytesRead: 32 * 1024 * 1024,
@@ -156,6 +157,14 @@ function run(contextOf: ToolContext, args: unknown) {
   if (!parsed.success) throw new Error('the fixture arguments must parse');
 
   return nativeGrepTool.execute(contextOf, parsed.data);
+}
+
+function runSearch(contextOf: ToolContext, args: unknown) {
+  const parsed = searchInputSchema.safeParse(args);
+
+  if (!parsed.success) throw new Error('the fixture arguments must parse');
+
+  return searchTool.execute(contextOf, parsed.data);
 }
 
 function passage(
@@ -349,6 +358,31 @@ describe('Machine grep', () => {
     expect(peer.sessions).toHaveLength(0);
   });
 
+  it('reports an unknown Machine as unavailable only for that Search scope', async () => {
+    const { peer, connector } = fixture({
+      answers: { 'fs.grep': { value: page([passage('srv/app.go', 1, 1)]) } },
+    });
+
+    const result = await runSearch(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://nope/srv/missing', 'machine://devl/srv/app'],
+    });
+
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://nope/srv/missing',
+          outcome: 'unavailable',
+        },
+        { scope: 'machine://devl/srv/app', outcome: 'complete' },
+      ],
+    });
+    expect(locatorsOf(result)).toEqual(['machine://devl/srv/app/srv/app.go']);
+    expect(peer.sessions).toHaveLength(1);
+  });
+
   it('fails as Machine unusable when the daemon has no such method', async () => {
     const { connector } = fixture();
     expect(
@@ -357,6 +391,58 @@ describe('Machine grep', () => {
         scopes: ['machine://devl/srv/app/**'],
       }),
     ).toMatchObject({ status: 'error', type: 'machine_protocol_error' });
+  });
+  it('reports an unusable Machine daemon as unavailable for Search only', async () => {
+    const { connector } = fixture();
+
+    expect(
+      await runSearch(context(connector), {
+        patterns: ['needle'],
+        scopes: ['machine://devl/srv/app/**'],
+      }),
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app/**',
+          outcome: 'unavailable',
+          reason: 'machine_protocol_error',
+        },
+      ],
+    });
+  });
+  it('reports an outdated Machine daemon as unavailable for Search', async () => {
+    const update = fixture({
+      answers: { 'fs.grep': { error: 'machine_update_required' } },
+    });
+
+    expect(
+      await runSearch(context(update.connector), {
+        patterns: ['needle'],
+        scopes: ['machine://devl/srv/app/**'],
+      }),
+    ).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        {
+          scope: 'machine://devl/srv/app/**',
+          outcome: 'unavailable',
+          reason: 'machine_update_required',
+        },
+      ],
+    });
+  });
+  it('keeps an invalid Machine scope as a call error', async () => {
+    const { connector } = fixture();
+
+    expect(
+      await runSearch(context(connector), {
+        patterns: ['needle'],
+        scopes: ['machine://devl/srv/[ab]'],
+      }),
+    ).toMatchObject({ status: 'error', type: 'invalid_path' });
   });
 
   it('refuses an answer that names a path outside the prefix', async () => {
@@ -387,7 +473,7 @@ describe('Machine grep', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: null,
           maxBytesRead: 32 * 1024 * 1024,
@@ -413,13 +499,111 @@ describe('Machine grep', () => {
       },
     });
   });
+  it('does not probe later scopes after an earlier walk exhausts the shared bound', async () => {
+    const { peer, connector } = fixture({
+      answers: {
+        'fs.grep': {
+          value: page([], {
+            consumed: { files: 1, entries: 0, bytes: 0 },
+          }),
+        },
+      },
+    });
+
+    const result = await runSearch(
+      context(connector, {
+        searchBounds: {
+          maxFilesExamined: 1,
+          maxEntriesListed: null,
+          maxBytesRead: null,
+          maxFileBytes: null,
+        },
+      }),
+      {
+        patterns: ['needle'],
+        scopes: ['machine://devl/srv/a/**', 'machine://devl/srv/b/exact.txt'],
+      },
+    );
+
+    expect(result).toMatchObject({
+      status: 'success',
+      complete: false,
+      scopes: [
+        { scope: 'machine://devl/srv/a/**', outcome: 'complete' },
+        {
+          scope: 'machine://devl/srv/b/exact.txt',
+          outcome: 'stopped',
+          reason: 'file_bound',
+        },
+      ],
+    });
+    expect((await peer.session(0)).calls.map((call) => call.method)).toEqual([
+      'fs.grep',
+    ]);
+  });
+  it('walks an earlier scope before probing a later exact Machine path', async () => {
+    const { peer, connector } = fixture({
+      answers: {
+        'fs.grep': { value: page([]) },
+        'fs.stat': { value: { kind: 'file', isLink: false } },
+      },
+    });
+
+    await runSearch(context(connector), {
+      patterns: ['needle'],
+      scopes: ['machine://devl/srv/a/**', 'machine://devl/srv/b/exact.txt'],
+    });
+
+    expect((await peer.session(0)).calls.map((call) => call.method)).toEqual([
+      'fs.grep',
+      'fs.stat',
+      'fs.grep',
+    ]);
+  });
+
+  it('reserves bounded Search scope framing before keeping near-page passages', async () => {
+    const longMissingScope = `machine://devl/${'a'.repeat(3000)}`;
+
+    const passages = Array.from({ length: 20 }, (_, index) => ({
+      ...passage(`srv/app-${String(index).padStart(2, '0')}.md`, 1, 2),
+      content: `1: ${'x'.repeat(480)}needle\n2: ${'x'.repeat(480)}context`,
+    }));
+
+    const { connector } = fixture({
+      answers: {
+        'fs.stat': { error: 'machine_update_required' },
+        'fs.grep': { value: page(passages) },
+      },
+    });
+
+    const result = await runSearch(context(connector), {
+      patterns: ['needle'],
+      scopes: [longMissingScope, 'machine://devl/srv/app/**'],
+    });
+
+    const text = renderToolResultText('search', result);
+
+    expect(text.length).toBeLessThanOrEqual(15_000);
+    expect(result).toMatchObject({
+      status: 'success',
+      scopes: [
+        {
+          scope: longMissingScope,
+          outcome: 'unavailable',
+          reason: 'machine_update_required',
+        },
+        { scope: 'machine://devl/srv/app/**', outcome: 'complete' },
+      ],
+    });
+    expect(text).toContain('machine_update_required');
+  });
 
   it('travels an unset bound as null', async () => {
     const { peer, connector } = fixture({
       answers: { 'fs.grep': { value: page([passage('a.go', 1, 1)]) } },
     });
 
-    await run(context(connector, { grepBounds: undefined }), {
+    await run(context(connector, { searchBounds: undefined }), {
       patterns: ['needle'],
       scopes: ['machine://devl/srv/**'],
     });
@@ -457,7 +641,7 @@ describe('Machine grep', () => {
 
     await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: null,
           maxBytesRead: null,
@@ -2366,7 +2550,7 @@ describe('Machine pages within one call', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: 20,
           maxEntriesListed: null,
           maxBytesRead: null,
@@ -2610,7 +2794,7 @@ describe('Machine pages within one call', () => {
 
     await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: null,
           maxBytesRead: 100,
@@ -3126,7 +3310,7 @@ describe('daemon page stop conditions', () => {
     });
 
     const result = await run(
-      context(connector, { ...REJECTED, grepBounds: policy }),
+      context(connector, { ...REJECTED, searchBounds: policy }),
       { patterns: ['needle'], scopes: ['machine://devl/srv/app/**'] },
     );
 
@@ -3148,7 +3332,7 @@ describe('daemon page stop conditions', () => {
       },
     });
 
-    await run(context(connector, { ...REJECTED, grepBounds: policy }), {
+    await run(context(connector, { ...REJECTED, searchBounds: policy }), {
       patterns: ['needle'],
       scopes: ['machine://devl/srv/app/**'],
     });
@@ -3169,7 +3353,7 @@ describe('daemon page stop conditions', () => {
       },
     });
 
-    await run(context(connector, { ...REJECTED, grepBounds: policy }), {
+    await run(context(connector, { ...REJECTED, searchBounds: policy }), {
       patterns: ['needle'],
       scopes: ['machine://devl/srv/app/**'],
     });
@@ -3215,7 +3399,7 @@ describe('daemon page stop conditions', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: 1,
           maxEntriesListed: null,
           maxBytesRead: null,
@@ -3280,7 +3464,7 @@ describe('daemon page stop conditions', () => {
         },
       });
 
-      const result = await run(context(connector, { grepBounds: policy }), {
+      const result = await run(context(connector, { searchBounds: policy }), {
         patterns: ['needle'],
         scopes: ['machine://devl/srv/a/**', 'machine://devl/srv/b/**'],
       });
@@ -3314,7 +3498,7 @@ describe('daemon page stop conditions', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: null,
           maxEntriesListed: 1,
           maxBytesRead: null,
@@ -3354,7 +3538,7 @@ describe('daemon page stop conditions', () => {
 
     const result = await run(
       context(connector, {
-        grepBounds: {
+        searchBounds: {
           maxFilesExamined: 1,
           maxEntriesListed: 1,
           maxBytesRead: null,
