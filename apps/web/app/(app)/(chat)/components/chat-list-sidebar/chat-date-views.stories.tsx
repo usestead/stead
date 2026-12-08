@@ -137,10 +137,9 @@ export const Week: Story = {
 };
 
 /**
- * The month grid opens on today with today's Chats listed; picking another
- * day lists that day's instead.
+ * The month grid opens on today, with today's Chats listed below it.
  *
- * @summary month grid with the picked day's Chats below
+ * @summary month grid with today's Chats below
  */
 export const Month: Story = {
   tags: ["ai-generated"],
@@ -152,6 +151,20 @@ export const Month: Story = {
       canvas.getByText(format(new Date(), "MMMM yyyy")),
     ).toBeVisible();
     await expect(canvas.getByText(todayHeading())).toBeVisible();
+  },
+};
+
+/**
+ * Picking another day of the month lists that day's Chats instead of
+ * today's.
+ *
+ * @summary picking a day lists its Chats
+ */
+export const MonthPicksDay: Story = {
+  tags: ["ai-generated"],
+  args: { view: "month" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
 
     await userEvent.click(
       canvas.getByRole("button", {
@@ -171,12 +184,30 @@ export const Month: Story = {
 };
 
 /**
- * Twelve month heatmaps with their totals; picking a month opens it in the
- * Month layout.
+ * Twelve month heatmaps with their totals, the year as it first appears.
  *
- * @summary year of month heatmaps that open a month
+ * @summary year of month heatmaps with per-month totals
  */
 export const Year: Story = {
+  tags: ["ai-generated"],
+  args: { view: "year" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const month = format(new Date(), "MMMM yyyy");
+
+    await expect(canvas.getByText(format(new Date(), "yyyy"))).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: new RegExp(`^${month}, `) }),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * Picking a month in the Year layout opens it in the Month layout.
+ *
+ * @summary a month of the year opens in Month
+ */
+export const YearOpensMonth: Story = {
   tags: ["ai-generated"],
   args: { view: "year" },
   play: async ({ canvasElement, args }) => {
