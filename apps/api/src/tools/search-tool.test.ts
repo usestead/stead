@@ -162,6 +162,31 @@ describe('search refusal before scope work', () => {
     expect(result.type).toBe('invalid_path');
     expect(result.message).toContain('ftp://host/path');
   });
+  it('applies artifact-scheme rejects to uppercase submitted scopes', () => {
+    const policy = compileToolPermissionMap(
+      {
+        search: {
+          allow: true,
+          reject: [{ field: 'scopes', regex: '^artifact://' }],
+        },
+      },
+      'test',
+    );
+
+    const evaluate = searchTool.admission?.evaluate;
+
+    if (!evaluate) throw new Error('search has a permission evaluator');
+
+    const decision = evaluate(
+      {
+        patterns: ['needle'],
+        scopes: ['ARTIFACT://bash-12/stdout'],
+      },
+      { ...refusalContext, permissionPolicy: policy },
+    );
+
+    expect(decision?.decision).toBe('reject');
+  });
 
   it('refuses a regular expression on the literal-only Chat adapter', () => {
     const result = requireRefusal(

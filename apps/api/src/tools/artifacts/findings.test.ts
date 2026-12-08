@@ -397,6 +397,25 @@ describe('withholdFindings', () => {
     ).toBe('[withheld]\nhttps://docs.example.test/guide\n');
   });
 
+  it('rechecks Markdown headings above the selected window', () => {
+    const text = '# private heading\npublic context\nselected body\n';
+
+    const finding = artifactFindings([
+      {
+        locators: ['/home/u/secrets/file.md'],
+        rule: 'allow_only',
+        start: 1,
+        end: 1,
+      },
+    ]);
+
+    expect(
+      withheld(contextOf(allowNothing), text, finding, {
+        selector: '3',
+      }),
+    ).toBe('[withheld]\npublic context\nselected body\n');
+  });
+
   it('sees every finding on a bypassed attempt and reads no policy', () => {
     const tracked = trackedContext(
       policy({ read: { reject: [{ field: 'path', regex: '^/home/' }] } }),

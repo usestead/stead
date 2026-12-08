@@ -10,6 +10,7 @@ import {
 import { WALKED_SEARCH_ADAPTERS } from './walked-search-adapters';
 
 import { ARTIFACT_LOCATOR_IDENTITY } from './artifact-locator';
+import { ARTIFACT_SEARCH_ADAPTER } from './artifacts/artifact-search-adapter';
 import { bashTool } from './bash';
 import { nativeGrepTool } from './grep';
 import { searchTool } from './search-tool';
@@ -51,6 +52,7 @@ export const toolsFeature = defineFeature({
     ...WALKED_SEARCH_ADAPTERS.map((adapter) =>
       contribute(SEARCH_ADAPTER_POINT, adapter),
     ),
+    contribute(SEARCH_ADAPTER_POINT, ARTIFACT_SEARCH_ADAPTER),
     ...LOCATOR_READERS.map((reader) =>
       contribute(LOCATOR_READER_POINT, reader),
     ),

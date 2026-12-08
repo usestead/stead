@@ -173,6 +173,46 @@ function withheldLines(
   resolved: ReadTarget,
   lineCount: number,
 ): Set<number> {
+  const window = servedWindow(resolved, lineCount);
+
+  // A Markdown read pulls in the headings above its window. Which of them are
+  // ancestors needs the Markdown parse, so every finding above the window is
+  // judged; the window itself is clamped to one read, so paging stays linear.
+  const reachStart =
+    part.contentType === 'text/markdown' && !resolved.raw && window.start > 1
+      ? 1
+      : window.start;
+
+  return findingLines(context, part, lineCount, {
+    start: reachStart,
+    end: window.end,
+  });
+}
+
+/** The part's withheld line numbers when a caller serves its whole content. */
+export function withheldFindingLines(
+  context: ToolContext,
+  part: FindingPart,
+  lineCount: number,
+): Set<number> {
+  if (part.findings === null || part.findings === undefined) return new Set();
+
+  if (!evaluatesPermission(context)) return new Set();
+
+  return findingLines(context, part, lineCount, { start: 1, end: lineCount });
+}
+
+type FindingLineWindow = {
+  readonly start: number;
+  readonly end: number;
+};
+
+function findingLines(
+  context: ToolContext,
+  part: FindingPart,
+  lineCount: number,
+  window: FindingLineWindow,
+): Set<number> {
   const withheld = new Set<number>();
   const document = parseArtifactFindings(part.findings);
 
@@ -190,20 +230,10 @@ function withheldLines(
     return withheld;
   }
 
-  const window = servedWindow(resolved, lineCount);
-
-  // A Markdown read pulls in the headings above its window. Which of them are
-  // ancestors needs the Markdown parse, so every finding above the window is
-  // judged; the window itself is clamped to one read, so paging stays linear.
-  const reachStart =
-    part.contentType === 'text/markdown' && !resolved.raw && window.start > 1
-      ? 1
-      : window.start;
-
   const verdicts = new Map<string, boolean>();
 
   for (const finding of document.findings) {
-    const served = finding.start <= window.end && finding.end >= reachStart;
+    const served = finding.start <= window.end && finding.end >= window.start;
 
     if (!served || !withheldFinding(context, finding, verdicts)) continue;
 

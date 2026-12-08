@@ -39,15 +39,15 @@ export function readAdmitsArtifact(
   context: ToolContext,
   toolName: string,
   seq = 1,
+  part?: string,
 ): boolean {
   if (context.artifactReadable !== true) return false;
 
-  // An `artifact://` path is already its own canonical projection, so the
-  // `read` group matches the locator exactly as the reader submits it.
+  // `read` judges the exact locator submitted by its caller.
   const decision = admitPermission(context, (evaluate) =>
     evaluate({
       toolId: 'read',
-      args: { path: formatArtifactLocator(toolName, seq) },
+      args: { path: formatArtifactLocator(toolName, seq, part || undefined) },
     }),
   );
 

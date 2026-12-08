@@ -2,7 +2,7 @@
 spec:
   - grep-tool
   - chat-search
-summary: "Search content across host paths, Machines, Knowledge Spaces, skills, and Chats"
+summary: "Search content across host paths, Machines, Knowledge Spaces, skills, Chats, and artifacts"
 read_when:
   - you need to search one or more content scopes
   - you need to interpret corpus items, passages, or scope outcomes
@@ -51,11 +51,31 @@ A scope names one corpus through a locator:
 - `machine://<name><absolute path>` on a configured Machine.
 - `kb://<space-id>/<path>` or bare `kb://` for the owner's Knowledge Spaces.
 - `skill://<name>/<path>` or bare `skill://` for the effective skill catalog.
+- `artifact://` searches every artifact in the current Chat, oldest first;
+  `artifact://<tool>-<n>` searches one artifact, and `/<part>` selects a
+  named part, for example `artifact://bash-12/stdout`.
 
 A path or Machine scope can use `*`, `?`, or a whole-segment `**` glob. A
 scope without a glob names one directory or file. Search walks directories
 recursively. A Knowledge or skill scope may use its scheme's canonical locator
 rules. Search does not parse read selectors in scopes.
+
+### Artifact scopes
+
+Pattern search accepts `artifact://`, `artifact://<tool>-<n>`, and
+`artifact://<tool>-<n>/<part>`. A bare scope visits the current Chat's
+artifacts oldest first. A named artifact searches all of its parts; a part
+suffix limits the search to that part. Selectors are not supported.
+
+Matching is against each complete source line, even when `read` numbers a long
+line as multiple pieces. Passage locators cover every piece of each included
+line. The search applies the current `read` finding checks before matching:
+withheld lines neither match nor appear as context. Read-refused artifacts or
+parts are skipped. A named artifact with at least one readable part searches
+those parts and can report `complete`; a bare scope skips refused parts and
+continues with readable artifacts. A named artifact or part with no readable
+parts is `unavailable` with reason `not_found`. Unknown artifacts have the
+same unavailable outcome.
 
 ## Chat scopes
 
