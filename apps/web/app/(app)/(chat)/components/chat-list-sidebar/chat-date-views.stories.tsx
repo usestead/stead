@@ -219,8 +219,8 @@ export const YearOpensMonth: Story = {
       canvas.getByRole("button", { name: new RegExp(`^${month}, `) }),
     );
     await expect(canvas.getByText(month)).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Month" })).toHaveAttribute(
-      "aria-pressed",
+    await expect(canvas.getByRole("tab", { name: "Month" })).toHaveAttribute(
+      "aria-selected",
       "true",
     );
     await expect(args.onViewChange).toHaveBeenCalledWith("month");

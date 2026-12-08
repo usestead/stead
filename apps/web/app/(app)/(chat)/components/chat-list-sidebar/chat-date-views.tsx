@@ -7,10 +7,7 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
 } from "@workspace/ui/components/sidebar";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@workspace/ui/components/toggle-group";
+import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   addMonths,
@@ -53,31 +50,26 @@ const VIEW_LABELS: Record<DateView, string> = {
   year: "Year",
 };
 
-/** The segmented List / Week / Month / Year control above the chat list. */
+/** The List / Week / Month / Year tabs above the chat list. */
 export function DateViewSwitcher({ view, onViewChange }: DateViewControlProps) {
   return (
-    <div className="px-2 pt-1">
-      <ToggleGroup
-        aria-label="Chat list layout"
-        value={[view]}
-        onValueChange={(next) => {
-          // Pressing the pressed item empties the group; the view stays.
-          const picked = DATE_VIEWS.find((candidate) => candidate === next[0]);
+    <Tabs
+      value={view}
+      onValueChange={(next) => {
+        const picked = DATE_VIEWS.find((candidate) => candidate === next);
 
-          if (picked) onViewChange(picked);
-        }}
-        variant="outline"
-        size="sm"
-        spacing={0}
-        className="w-full"
-      >
+        if (picked) onViewChange(picked);
+      }}
+      className="mx-2 mt-1"
+    >
+      <TabsList aria-label="Chat list layout" className="w-full">
         {DATE_VIEWS.map((value) => (
-          <ToggleGroupItem key={value} value={value} className="flex-1">
+          <TabsTrigger key={value} value={value}>
             {VIEW_LABELS[value]}
-          </ToggleGroupItem>
+          </TabsTrigger>
         ))}
-      </ToggleGroup>
-    </div>
+      </TabsList>
+    </Tabs>
   );
 }
 
