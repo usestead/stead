@@ -195,6 +195,40 @@ describe('readChatIndex selection boundaries', () => {
     expect(content(result)).toContain('eligible-4');
   });
 
+  it.each([
+    ['D2026-09,M2-', 2, 4],
+    ['D2026-09,-M2', 3, 4],
+  ])(
+    'maps date-window forward and tail selectors %s',
+    async (selector, start, end) => {
+      const after = new Date('2026-09-01T00:00:00.000Z');
+      const before = new Date('2026-10-01T00:00:00.000Z');
+
+      const repo = repository([row(1), row(2), row(3), row(4)]);
+
+      const listDateRows = vi
+        .spyOn(repo, 'listEligibleIndexInDateWindow')
+        .mockResolvedValue([row(2)]);
+
+      await readChatIndex({
+        repository: repo,
+        owner: 'owner',
+        chatId: CHAT_ID,
+        path: `chat://${CHAT_ID}`,
+        selector,
+        dateWindow: { after, before },
+      });
+
+      expect(listDateRows).toHaveBeenCalledWith(CHAT_ID, 'owner', {
+        start,
+        end,
+        after,
+        before,
+        limit: 51,
+      });
+    },
+  );
+
   it('distinguishes an empty owned chat from a chat not owned by the caller', async () => {
     const owned = await read(repository([]));
     const notOwned = await read(repository([], false));

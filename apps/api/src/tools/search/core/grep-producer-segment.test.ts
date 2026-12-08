@@ -160,6 +160,100 @@ describe('producer segment execution', () => {
     expect(onResult).not.toHaveBeenCalled();
   });
 
+  it('respects past and future deadlines around delayed producer results', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const onResult = vi.fn();
+
+      const produce = vi.fn(() => {
+        const deferred = Promise.withResolvers<typeof result>();
+
+        setTimeout(() => deferred.resolve(result), 10);
+
+        return deferred.promise;
+      });
+
+      const report = { scope: 'chat://a', outcome: 'complete' as const };
+
+      const execution = runProducerSegment({
+        segment: {
+          adapter: adapter(produce),
+          scope: 'chat://a',
+          index: 0,
+          reportIndex: 0,
+        },
+        context,
+        input: { patterns: ['needle'] },
+        budget,
+        deadlineAt: Date.now() + 1000,
+        admission: {
+          admit: () => true,
+          allows: () => true,
+          refused: 0,
+          recordRefusals() {},
+        },
+        report,
+        onResult,
+      });
+
+      await vi.advanceTimersByTimeAsync(10);
+      await execution;
+
+      expect(report).toMatchObject({ outcome: 'complete' });
+      expect(onResult).toHaveBeenCalledWith(result);
+      expect(vi.getTimerCount()).toBe(0);
+
+      const expiredResult = Promise.withResolvers<typeof result>();
+
+      const expiredReport = {
+        scope: 'chat://a',
+        outcome: 'complete' as const,
+      };
+
+      const expiredConsumer = vi.fn();
+
+      const expiredExecution = runProducerSegment({
+        segment: {
+          adapter: adapter(() => {
+            setTimeout(() => expiredResult.resolve(result), 10);
+
+            return expiredResult.promise;
+          }),
+          scope: 'chat://a',
+          index: 0,
+          reportIndex: 0,
+        },
+        context,
+        input: { patterns: ['needle'] },
+        budget,
+        deadlineAt: Date.now() - 1,
+        admission: {
+          admit: () => true,
+          allows: () => true,
+          refused: 0,
+          recordRefusals() {},
+        },
+        report: expiredReport,
+        onResult: expiredConsumer,
+      });
+
+      await vi.advanceTimersByTimeAsync(10);
+      await expiredExecution;
+
+      expect(expiredReport).toMatchObject({
+        outcome: 'stopped',
+        reason: 'deadline',
+      });
+      expect(expiredConsumer).toHaveBeenCalledWith({
+        outcome: 'stopped',
+        reason: 'deadline',
+        passages: [],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('reports a deadline as a stopped result and classifies non-Error failures safely', async () => {
     const produce = vi.fn(() => new Promise<typeof result>(() => undefined));
     const report = { scope: 'chat://a', outcome: 'complete' as const };

@@ -274,6 +274,51 @@ describe('chat search adapter producers', () => {
     expect(result.reason).toBe('byte_bound');
     expect(result.passages).toEqual([]);
   });
+  it('shares the byte budget across canonical Chat candidates', async () => {
+    const second = {
+      ...candidate,
+      chat_id: '00000000-0000-4000-8000-000000000099',
+      title: null,
+    };
+
+    const secondMessage = {
+      ...hydratedMessage,
+      message_chat_id: second.chat_id,
+    };
+
+    const queries: Array<SQL> = [];
+
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call(
+        [
+          [],
+          [
+            { ...candidate, title: null, best_document_id: DOCUMENT_ID },
+            second,
+          ],
+          [{ id: DOCUMENT_ID }],
+          [hydratedMessage],
+          [{ id: DOCUMENT_ID }],
+          [secondMessage],
+          [],
+          [],
+        ],
+        { patterns: ['relevant'], bytes: 30, queries },
+      ),
+    );
+
+    expect(result.passages.map(({ locator }) => locator)).toEqual([
+      `chat://${CHAT_ID}/1:L1-1`,
+    ]);
+    expect(result.bytesRead).toBeLessThanOrEqual(30);
+    expect(result.reason).toBe('byte_bound');
+    expect(
+      queries
+        .map((query) => new PgDialect().sqlToQuery(query).sql)
+        .some((sql) => sql.includes('FROM search_chat_documents AS d')),
+    ).toBe(true);
+  });
 
   it('reports an expired deadline before querying candidate pages', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(100);

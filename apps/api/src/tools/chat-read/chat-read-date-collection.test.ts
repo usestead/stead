@@ -97,6 +97,22 @@ describe('readChatDateCollection', () => {
     },
   );
 
+  it('returns a selector error when disjoint date-listing rows are refused', async () => {
+    const page = fixture([dateRow(1)]);
+
+    const result = await readChatDateCollection(
+      page.repository,
+      'owner',
+      'D2026-09,1,2',
+    );
+
+    expect(result).toMatchObject({
+      status: 'error',
+      type: 'invalid_selector',
+    });
+    expect(page.listDateRows).toHaveBeenCalledTimes(1);
+  });
+
   it('lists the first page with date bounds and renders row metadata', async () => {
     const page = fixture(
       Array.from({ length: 25 }, (_, i) => dateRow(i + 1)),
