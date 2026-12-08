@@ -86,7 +86,7 @@ Before opening this PR (CONTRIBUTING.md, "PR contract"):
 
 ### General
 
-- [ ] Self-reviewed the parent-relative diff against `REVIEW_GUIDE.md`
+- [ ] Self-reviewed the parent-relative diff against `REVIEW.md`
 - [ ] CI green on the current head (or only `master`-red checks, named in a comment) before marking ready
 - [ ] Ready-PR monitoring exit met on the current head (`CONTRIBUTING.md`, "Ready-PR monitoring"); tick after ready
 - [ ] No debug, scratch, or unrelated code in the diff

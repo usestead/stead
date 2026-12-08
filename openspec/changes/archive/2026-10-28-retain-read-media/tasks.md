@@ -42,7 +42,7 @@ Budget:
       `pnpm format:check`, and `git diff --check`.
 - [x] 1.3 Run two rounds of `$iterative-review-refinement` with two independent reviewers each;
       commit each round separately and record the finding counts in the PR body.
-- [x] 1.4 SR: self-review the proposal PR diff against [REVIEW_GUIDE.md](../../../../REVIEW_GUIDE.md)
+- [x] 1.4 SR: self-review the proposal PR diff against [REVIEW_GUIDE.md](../../../../REVIEW.md)
       before ready.
 - [x] 1.5 GR: run the Ready-PR monitoring loop until CI is green and the bot feedback is processed.
 

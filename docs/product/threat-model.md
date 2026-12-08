@@ -17,7 +17,7 @@ disagree, the owning source wins and this page is stale.
 which reports are in scope.
 
 A change that adds a trust boundary or an actor, or that weakens an invariant
-here, updates this page in the same PR. [REVIEW_GUIDE.md](../../REVIEW_GUIDE.md#security)
+here, updates this page in the same PR. [REVIEW.md](../../REVIEW.md#security)
 makes that a blocking check.
 
 ## Deployment assumptions

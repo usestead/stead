@@ -29,7 +29,7 @@ knowledge_base:
   # which live outside the tree they govern; nothing is restated here.
   code_guidelines:
     filePatterns:
-      - files: "REVIEW_GUIDE.md"
+      - files: "REVIEW.md"
         applyTo: "**"
       - files: "CODING_STANDARDS.md"
         applyTo: "**"

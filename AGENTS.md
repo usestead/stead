@@ -40,7 +40,7 @@ contracts; Stead's specs stay authoritative.
 
 ## Documentation authority
 
-- [REVIEW_GUIDE.md](REVIEW_GUIDE.md): reviewer judgment.
+- [REVIEW.md](REVIEW.md): reviewer judgment.
 - [VISION.md](VISION.md), [ROADMAP.md](ROADMAP.md): direction and unshipped work.
 - [docs/product/threat-model.md](docs/product/threat-model.md):
   trust boundaries, security invariants, and accepted risks.

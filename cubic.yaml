@@ -63,7 +63,7 @@ reviews:
     - name: Review guide
       description: Apply the review priorities and blocking checks in the linked file.
       file_paths:
-        - REVIEW_GUIDE.md
+        - REVIEW.md
     - name: Coding standards
       description: Apply the diff-shape rules in the linked file.
       file_paths:
