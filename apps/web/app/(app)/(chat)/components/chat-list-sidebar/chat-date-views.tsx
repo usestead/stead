@@ -140,9 +140,9 @@ function ActivityDots({ count }: { count: number }) {
 const DAY_FILL: Record<Intensity, string> = {
   0: "",
   1: "bg-sidebar-accent",
-  2: "bg-sidebar-primary/10",
-  3: "bg-sidebar-primary/20",
-  4: "bg-sidebar-primary/30",
+  2: "bg-sidebar-foreground/10",
+  3: "bg-sidebar-foreground/20",
+  4: "bg-sidebar-foreground/30",
 };
 
 /** Today is filled solid; every other day is filled by its count. */
@@ -156,7 +156,7 @@ function dayCellClass(
     "flex h-9 w-full flex-col items-center justify-center gap-0.5 rounded-md text-xs tabular-nums outline-none",
     count > 0 && "font-medium",
     isSameDay(day, new Date())
-      ? "bg-sidebar-primary text-sidebar-primary-foreground"
+      ? "bg-primary text-primary-foreground"
       : DAY_FILL[intensity(count)],
     selected && "ring-2 ring-sidebar-ring",
     interactive &&
@@ -353,10 +353,10 @@ function MonthView({ calendar, byDay, rowProps, loading }: ViewProps) {
 /** The fill of a heatmap square, which carries no number. */
 const HEAT_FILL: Record<Intensity, string> = {
   0: "bg-sidebar-accent",
-  1: "bg-sidebar-primary/25",
-  2: "bg-sidebar-primary/50",
-  3: "bg-sidebar-primary/75",
-  4: "bg-sidebar-primary",
+  1: "bg-sidebar-foreground/25",
+  2: "bg-sidebar-foreground/50",
+  3: "bg-sidebar-foreground/75",
+  4: "bg-sidebar-foreground",
 };
 
 function HeatCell({
@@ -491,7 +491,8 @@ const VIEWS = { week: WeekView, month: MonthView, year: YearView } as const;
 /**
  * The Week, Month, and Year layouts of the chat list: the Chats the List
  * view would show, placed on the local date of their last update. It stays
- * mounted while the list reloads, so a filter change keeps the period.
+ * mounted while the list reloads, so a filter change that leaves Chats to
+ * show keeps the period.
  */
 export function ChatDateViews({
   view,

@@ -1,14 +1,12 @@
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { SidebarProvider } from "@workspace/ui/components/sidebar";
-import { format, subDays, subHours } from "date-fns";
+import { addHours, format, startOfMonth, subDays, subHours } from "date-fns";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import type { ChatListItemResponse } from "@/lib/api/generated/models";
 import type { DateView } from "../chat-list-view";
 import { ChatDateViews, DateViewSwitcher } from "./chat-date-views";
-
-type CalendarView = Exclude<DateView, "list">;
 
 function chat(
   id: string,
@@ -47,10 +45,18 @@ const TITLES = [
   "Trip plan: Lisbon in March",
 ];
 
-// Two today, then a scatter over the past year that thins out with age.
+// The first of this month, at noon.
+const firstOfMonth = addHours(startOfMonth(new Date()), 12);
+
+// Two now, one on the first of the month, then a scatter over the past year
+// that thins out with age.
 const CHATS = [
   chat("today-1", "Explain transformers simply", 0),
-  chat("today-2", "Cover letter for design role", 0, 0.5),
+  chat("today-2", "Cover letter for design role", 0),
+  {
+    ...chat("month-start", "Monthly planning review", 0),
+    updatedAt: firstOfMonth.toISOString(),
+  },
   ...Array.from({ length: 90 }, (_, index) =>
     chat(
       `past-${index}`,
@@ -64,21 +70,24 @@ const CHATS = [
 const ROW_PROPS = { projects: [] };
 
 /** The switcher over the calendar layouts, as the rail composes them. */
-function DateViewsInRail({ initialView }: { initialView: CalendarView }) {
+function DateViewsInRail({
+  view: initialView,
+  onViewChange,
+  ...props
+}: ComponentProps<typeof ChatDateViews>) {
   const [view, setView] = useState<DateView>(initialView);
+
+  const changeView = (next: DateView) => {
+    setView(next);
+    onViewChange(next);
+  };
 
   return (
     <SidebarProvider className="min-h-0">
       <div className="w-64 bg-sidebar p-2">
-        <DateViewSwitcher view={view} onViewChange={setView} />
+        <DateViewSwitcher view={view} onViewChange={changeView} />
         {view !== "list" && (
-          <ChatDateViews
-            view={view}
-            onViewChange={setView}
-            chats={CHATS}
-            loading={false}
-            rowProps={ROW_PROPS}
-          />
+          <ChatDateViews {...props} view={view} onViewChange={changeView} />
         )}
       </div>
     </SidebarProvider>
@@ -99,7 +108,7 @@ const meta = {
     loading: false,
     rowProps: ROW_PROPS,
   },
-  render: (args) => <DateViewsInRail initialView={args.view} />,
+  render: (args) => <DateViewsInRail {...args} />,
 } satisfies Meta<typeof ChatDateViews>;
 
 export default meta;
@@ -146,12 +155,18 @@ export const Month: Story = {
 
     await userEvent.click(
       canvas.getByRole("button", {
-        name: new RegExp(`^${format(new Date(), "EEEE d MMMM")}`),
+        name: new RegExp(`^${format(firstOfMonth, "EEEE d MMMM")}, `),
       }),
     );
     await expect(
-      canvas.getByRole("link", { name: /Cover letter for design role/ }),
+      canvas.getByRole("link", { name: /Monthly planning review/ }),
     ).toBeVisible();
+
+    if (firstOfMonth.getDate() !== new Date().getDate()) {
+      await expect(
+        canvas.queryByRole("link", { name: /Cover letter for design role/ }),
+      ).not.toBeInTheDocument();
+    }
   },
 };
 
@@ -164,7 +179,7 @@ export const Month: Story = {
 export const Year: Story = {
   tags: ["ai-generated"],
   args: { view: "year" },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const month = format(new Date(), "MMMM yyyy");
 
@@ -177,5 +192,6 @@ export const Year: Story = {
       "aria-pressed",
       "true",
     );
+    await expect(args.onViewChange).toHaveBeenCalledWith("month");
   },
 };
