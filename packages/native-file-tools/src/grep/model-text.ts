@@ -78,18 +78,24 @@ function passageLines(passage: PassageView, markCut: boolean): Array<string> {
 }
 
 /**
- * Whether two passages of one file share a run: the later one starts after the
- * earlier one. A passage that starts at or before the previous one — an
- * overlapping later scope — opens a new run.
+ * Whether two passages share a corpus-item run. File passages retain the
+ * existing line-order rule; item passages use their canonical item identity.
  */
 function sharesRun(
   previous: PassageView | undefined,
   passage: PassageView,
 ): boolean {
+  if (previous === undefined) return false;
+
+  if (previous.item !== undefined || passage.item !== undefined) {
+    return (
+      previous.item?.locator === passage.item?.locator &&
+      previous.item?.kind === passage.item?.kind
+    );
+  }
+
   return (
-    previous !== undefined &&
-    previous.file === passage.file &&
-    passage.startLine > previous.startLine
+    previous.file === passage.file && passage.startLine > previous.startLine
   );
 }
 

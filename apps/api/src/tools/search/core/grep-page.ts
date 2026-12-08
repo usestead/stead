@@ -21,6 +21,7 @@ import {
   grepPassageBlockLines,
   grepPassageContinues,
   parsePassageLocator,
+  renderSearchText,
   spellGrepHostScopeLocator,
   spellGrepMachineScopeLocator,
   type GrepBudget,
@@ -29,6 +30,8 @@ import {
   type GrepWarning,
   type GrepWarningKind,
 } from '@workspace/native-file-tools';
+
+import { UNTRUSTED_HISTORY_NOTICE } from '../untrusted-history-notice';
 
 import {
   searchAdapterNoticeForReservation,
@@ -310,13 +313,59 @@ export function grepArtifactHasNotice(artifact: GrepArtifact): boolean {
 export function grepArtifactText(artifact: GrepArtifact): string {
   const notice = noticeOfPassages(artifact.results);
 
-  return grepArtifactLines({
+  if (!artifact.results.some((passage) => passage.item?.kind === 'chat')) {
+    return grepArtifactLines({
+      ...(notice !== undefined && { notice }),
+      results: artifact.results,
+      // The artifact's own run boundaries, so a ranked order never merges two
+      // runs of one file that now sit side by side.
+      display: { rerank: { runLengths: artifactRunLengths(artifact) } },
+    }).join('\n');
+  }
+
+  return chatArtifactText(artifact, notice);
+}
+
+function chatArtifactText(
+  artifact: GrepArtifact,
+  notice: string | undefined,
+): string {
+  const results: Array<{
+    locator: string;
+    kind: string;
+    title?: string;
+    passages: Array<GrepPassage>;
+  }> = [];
+
+  for (const [index, passage] of artifact.results.entries()) {
+    if (artifact.blocks[index]?.newRun === true) {
+      results.push({
+        locator:
+          passage.item?.locator ??
+          parsePassageLocator(passage.locator)?.file ??
+          passage.locator,
+        kind:
+          passage.item?.kind ??
+          (passage.locator.startsWith('kb://')
+            ? 'knowledge'
+            : passage.locator.startsWith('skill://')
+              ? 'skill'
+              : 'file'),
+        ...(passage.item?.title !== undefined && {
+          title: passage.item.title,
+        }),
+        passages: [],
+      });
+    }
+
+    results.at(-1)?.passages.push(passage);
+  }
+
+  return renderSearchText({
     ...(notice !== undefined && { notice }),
-    results: artifact.results,
-    // The artifact's own run boundaries, so a ranked order never merges two
-    // runs of one file that now sit side by side.
-    display: { rerank: { runLengths: artifactRunLengths(artifact) } },
-  }).join('\n');
+    untrustedHistoryNotice: UNTRUSTED_HISTORY_NOTICE,
+    results,
+  });
 }
 
 /**

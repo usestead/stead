@@ -105,6 +105,41 @@ describe('executeSearch producer dispatch', () => {
       read.mockRestore();
     }
   });
+  it('counts multiple messages from one Chat as one inline item', async () => {
+    const produce = vi
+      .fn<SearchProducerAdapter['produce']>()
+      .mockResolvedValue({
+        outcome: 'complete',
+        passages: [
+          chatPassage,
+          {
+            ...chatPassage,
+            locator: 'chat://chat-a/2:L1',
+            content: 'Another message',
+          },
+        ],
+      });
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([producer(produce)]);
+
+    try {
+      const result = successful(
+        await executeSearch(context, {
+          patterns: [],
+          query: 'message',
+          scopes: ['chat://chat-a'],
+          limit: 1,
+        }),
+      );
+
+      expect(result).toHaveProperty('results.length', 1);
+      expect(result).toHaveProperty('results.0.passages.length', 2);
+    } finally {
+      read.mockRestore();
+    }
+  });
 
   it('merges duplicate query hits across scopes and retains a failed scope report', async () => {
     const second: GrepPassage = {

@@ -122,6 +122,21 @@ export function protectArtifact(
     ...passage,
     locator: protect(passage.locator),
     content: protect(passage.content),
+    ...(passage.item !== undefined && {
+      item: {
+        ...passage.item,
+        locator: protect(passage.item.locator),
+        ...(passage.item.title !== undefined && {
+          title: protect(passage.item.title),
+        }),
+      },
+    }),
+    ...(passage.header !== undefined && {
+      header: {
+        role: protect(passage.header.role),
+        timestamp: protect(passage.header.timestamp),
+      },
+    }),
   }));
 
   replaceArtifactPassages(artifact, results, opens);

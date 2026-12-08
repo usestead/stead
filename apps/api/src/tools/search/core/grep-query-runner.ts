@@ -38,7 +38,8 @@ type QueryScopeReport = {
 };
 
 type RankedPassage = {
-  passage: GrepPassage;
+  passages: Array<GrepPassage>;
+  passageLocators: Set<string>;
   score: number;
   scope: number;
   rank: number;
@@ -364,7 +365,7 @@ function mergeQueryPassages(
         left.scope - right.scope ||
         left.rank - right.rank,
     )
-    .map(({ passage }) => passage);
+    .flatMap(({ passages }) => passages);
 }
 
 function isAdmitted(
@@ -401,8 +402,19 @@ function addRankedPassage({
   if (found !== undefined) {
     found.score += score;
 
+    if (!found.passageLocators.has(passage.locator)) {
+      found.passageLocators.add(passage.locator);
+      found.passages.push(passage);
+    }
+
     return;
   }
 
-  ranked.set(key, { passage, score, scope, rank });
+  ranked.set(key, {
+    passages: [passage],
+    passageLocators: new Set([passage.locator]),
+    score,
+    scope,
+    rank,
+  });
 }

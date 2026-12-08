@@ -338,4 +338,96 @@ describe('grep artifact result bounds', () => {
       '@ chat://chat-a/1:L1-2 user 2026-12-07T12:00:00.000Z',
     );
   });
+  it('protects Chat item metadata before returning the inline result', async () => {
+    const secret = 'decision-key-fixture';
+    const protect = (text: string) => text.replaceAll(secret, '[protected]');
+
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      {
+        locator: `chat://${secret}/1:L1`,
+        content: 'message',
+        matches: [1],
+        item: {
+          locator: `chat://${secret}`,
+          kind: 'chat',
+          title: `Title ${secret}`,
+        },
+        header: {
+          role: `role-${secret}`,
+          timestamp: `time-${secret}`,
+        },
+      },
+    ]);
+
+    const result = await rawFinishGrepCall(
+      state,
+      context({
+        searchBounds: {
+          maxFilesExamined: null,
+          maxEntriesListed: null,
+          maxBytesRead: null,
+          maxFileBytes: null,
+          rerank: { model: 'rank-model' },
+        },
+        decisions: {
+          judgeCandidates: () =>
+            Promise.reject(new Error('ranking is not requested')),
+          presentationProtector: () => Promise.resolve(protect),
+        },
+      }),
+      10,
+      { patterns: [] },
+    );
+
+    const text = JSON.stringify(successResult(result));
+
+    expect(text).not.toContain(secret);
+    expect(text).toContain('[protected]');
+  });
+
+  it('stores Chat-aware search text with title, message header, and notice', async () => {
+    const insertParts = vi.spyOn(ArtifactsRepository.prototype, 'insertParts');
+
+    const state = createPageState({
+      maxBytes: 10_000,
+      mayCarryKnowledge: false,
+    });
+
+    addGrepPassages(state.artifact, [
+      {
+        locator: 'chat://chat-a/1:L1',
+        content: 'Owner message',
+        matches: [1],
+        item: {
+          locator: 'chat://chat-a',
+          kind: 'chat',
+          title: 'Endesa tariffs',
+        },
+        header: {
+          role: 'user',
+          timestamp: '2026-12-07T12:00:00.000Z',
+        },
+      },
+    ]);
+
+    await rawFinishGrepCall(state, context(), 0, {
+      patterns: [],
+      toolName: 'search',
+    });
+
+    const part = insertParts.mock.calls[0]?.[1][0];
+    const text = part?.content.toString('utf8');
+
+    expect(text).toContain('## chat://chat-a — Endesa tariffs');
+    expect(text).toContain(
+      '@ chat://chat-a/1:L1 user 2026-12-07T12:00:00.000Z',
+    );
+    expect(text).toContain('notice:');
+    expect(text).toContain('Owner message');
+  });
 });
