@@ -543,12 +543,11 @@ function partitionWindow(
   let start = window.start;
   let lastMatch = -1;
 
-  for (let index = window.start; index <= window.end; index += 1) {
+  for (let index = start; index <= window.end; index += 1) {
     if (!lines[index]?.matched) continue;
 
     const startLine = lines[start]?.firstLine ?? 1;
     const matchLine = lines[index]?.firstLine ?? Number.POSITIVE_INFINITY;
-
     const matchEndLine = matchLine + (lines[index]?.pieces.length ?? 1) - 1;
 
     if (

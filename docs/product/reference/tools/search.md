@@ -60,17 +60,7 @@ scope without a glob names one directory or file. Search walks directories
 recursively. A Knowledge or skill scope may use its scheme's canonical locator
 rules. Search does not parse read selectors in scopes.
 
-## Chat scopes
-
-`chat://` searches the owner's Chats. Use `chat://<id>` to limit a search to one
-Chat. A `:D` selector narrows the search to a local-date window:
-`chat://:D2026-09`, `chat://<id>:D2026-09-01..2026-10-01`, or
-`chat://:D2026-09-01..`. Both named endpoint dates are included. Query search
-uses the window as a required time range; literal pattern search checks only
-eligible messages within it. Chat passages identify their source message with
-a `chat://<id>/<seq>:L<start>-<end>` locator.
-
-## Artifact scopes
+### Artifact scopes
 
 Pattern search accepts `artifact://`, `artifact://<tool>-<n>`, and
 `artifact://<tool>-<n>/<part>`. A bare scope visits the current Chat's
@@ -86,6 +76,16 @@ those parts and can report `complete`; a bare scope skips refused parts and
 continues with readable artifacts. A named artifact or part with no readable
 parts is `unavailable` with reason `not_found`. Unknown artifacts have the
 same unavailable outcome.
+
+## Chat scopes
+
+`chat://` searches the owner's Chats. Use `chat://<id>` to limit a search to one
+Chat. A `:D` selector narrows the search to a local-date window:
+`chat://:D2026-09`, `chat://<id>:D2026-09-01..2026-10-01`, or
+`chat://:D2026-09-01..`. Both named endpoint dates are included. Query search
+uses the window as a required time range; literal pattern search checks only
+eligible messages within it. Chat passages identify their source message with
+a `chat://<id>/<seq>:L<start>-<end>` locator.
 
 ## Result
 
