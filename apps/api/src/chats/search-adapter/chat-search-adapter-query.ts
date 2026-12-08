@@ -4,7 +4,10 @@ import { sql } from 'drizzle-orm';
 import type { Db } from '../../db/tenant-db.service';
 import type { SearchAdapterCall, SearchProducerResult } from '../../sdk';
 import type { QueryEmbedResult } from '../../search/chat-search-query-embedder';
-import type { HybridSearchResult } from '../../retrieval/fusion';
+import type {
+  HybridSearchCandidate,
+  HybridSearchResult,
+} from '../../retrieval/fusion';
 import {
   buildCanonicalSearchExcerpt,
   evaluateCanonicalLinePredicates,
@@ -31,7 +34,7 @@ type ChatCorpusItem = {
 type QueryCandidateRequest = {
   readonly tx: Db;
   readonly scope: ChatSearchScope;
-  readonly candidate: HybridSearchResult;
+  readonly candidate: HybridSearchCandidate;
   readonly call: SearchAdapterCall;
   readonly query: string;
   readonly allowVectorFallback: boolean;
@@ -74,7 +77,7 @@ async function findQueryCandidates(
   call: SearchAdapterCall,
   query: string,
   embedding: QueryEmbedResult,
-): Promise<Array<HybridSearchResult>> {
+): Promise<Array<HybridSearchCandidate>> {
   const options = {
     limit: MAX_QUERY_CHATS,
     ...(scope.timeRange !== undefined && { timeRange: scope.timeRange }),
@@ -97,15 +100,20 @@ async function findQueryCandidates(
       options,
     );
 
-    const rows = await tx.execute<HybridSearchResult>(querySql);
+    const rows = await tx.execute<
+      HybridSearchResult & Pick<HybridSearchCandidate, 'lexicalMatch'>
+    >(querySql);
 
-    return [...rows].map(toHybridSearchResult);
+    return [...rows].map((row) => ({
+      ...toHybridSearchResult(row),
+      lexicalMatch: row.lexicalMatch,
+    }));
   });
 }
 
 async function queryPassages(
   scope: ChatSearchScope,
-  candidates: ReadonlyArray<HybridSearchResult>,
+  candidates: ReadonlyArray<HybridSearchCandidate>,
   call: SearchAdapterCall,
   allowVectorFallback: boolean,
 ): Promise<Array<GrepPassage>> {
@@ -144,6 +152,9 @@ async function queryCandidatePassage({
 }: QueryCandidateRequest): Promise<GrepPassage | null> {
   const locator = `chat://${candidate.id}`;
 
+  if (candidate.bestDocumentId === null)
+    return titleOnlyPassage(locator, candidate.title);
+
   const document = await hydrateCanonicalSearchCandidate(
     tx,
     call.context.userId,
@@ -170,7 +181,7 @@ async function queryCandidatePassage({
 
   if (matched !== null) return canonicalPassage(locator, item, matched);
 
-  if (!allowVectorFallback || candidate.snippet !== null) return null;
+  if (!allowVectorFallback || candidate.lexicalMatch) return null;
 
   const message = inRange.messages[0];
 
@@ -184,6 +195,17 @@ function chatItem(locator: string, title: string | null): ChatCorpusItem {
     locator,
     kind: 'chat',
     ...(title !== null && { title }),
+  };
+}
+
+function titleOnlyPassage(locator: string, title: string | null): GrepPassage {
+  const item = chatItem(locator, title);
+
+  return {
+    locator,
+    content: '',
+    matches: [],
+    item,
   };
 }
 

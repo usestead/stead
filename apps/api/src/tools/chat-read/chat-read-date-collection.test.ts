@@ -264,6 +264,35 @@ describe('readChatDateCollection', () => {
     });
   });
 
+  it('keeps the original requested end across date-listing continuations', async () => {
+    const page = fixture(
+      Array.from({ length: 60 }, (_, i) => dateRow(i + 1)),
+      60,
+    );
+
+    const first = await readChatDateCollection(
+      page.repository,
+      'owner',
+      'D2026-09,1-60',
+    );
+
+    expect(first).toMatchObject({
+      shownRange: { startLine: 1, endLine: 20 },
+      continuationLocator: 'chat://:D2026-09,21-60',
+    });
+
+    const second = await readChatDateCollection(
+      page.repository,
+      'owner',
+      'D2026-09,21-60',
+    );
+
+    expect(second).toMatchObject({
+      shownRange: { startLine: 21, endLine: 40 },
+      continuationLocator: 'chat://:D2026-09,41-60',
+    });
+  });
+
   it('trims trailing rows to fit the result limit and reports the visible continuation', async () => {
     const page = fixture(
       Array.from({ length: 20 }, (_, i) =>

@@ -82,10 +82,13 @@ const candidate = {
 const queryCandidate = {
   id: CHAT_ID,
   title: 'title',
-  snippet: null,
+  snippet: 'stored preview',
   updatedAt: new Date('2026-09-15T12:00:00Z'),
   bestDocumentId: DOCUMENT_ID,
+  lexicalMatch: true,
 };
+
+const vectorOnlyCandidate = { ...queryCandidate, lexicalMatch: false };
 
 const hydratedMessage = {
   message_id: MESSAGE_ID,
@@ -409,6 +412,27 @@ describe('chat search adapter producers', () => {
     expect(result).toEqual({ outcome: 'full', passages: [] });
     expect(admitted).toEqual([`chat://${CHAT_ID}`]);
   });
+
+  it('returns title-only query matches without a fabricated message passage', async () => {
+    const result = await queryChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [{ ...queryCandidate, bestDocumentId: null }]], {
+        query: 'title',
+      }),
+    );
+
+    expect(result).toEqual({
+      outcome: 'full',
+      passages: [
+        {
+          locator: `chat://${CHAT_ID}`,
+          content: '',
+          matches: [],
+          item: { locator: `chat://${CHAT_ID}`, kind: 'chat', title: 'title' },
+        },
+      ],
+    });
+  });
   it('passes Chat and time-window filters to the query index', async () => {
     const queries: Array<SQL> = [];
     const after = new Date('2026-09-01T00:00:00Z');
@@ -510,7 +534,7 @@ describe('chat search adapter producers', () => {
   it('returns a canonical vector-fallback passage when no lexical preview matches', async () => {
     const result = await queryChats(
       { chatId: undefined, timeRange: undefined },
-      call([[], [queryCandidate], [hydratedMessage], []], {
+      call([[], [vectorOnlyCandidate], [hydratedMessage], []], {
         query: 'absent phrase',
         queryEmbedder: vectorEmbedder,
       }),
@@ -538,7 +562,7 @@ describe('chat search adapter producers', () => {
           constraint: 'required',
         },
       },
-      call([[], [queryCandidate], [hydratedMessage]], {
+      call([[], [vectorOnlyCandidate], [hydratedMessage]], {
         query: 'absent phrase',
         queryEmbedder: vectorEmbedder,
       }),
@@ -555,7 +579,7 @@ describe('chat search adapter producers', () => {
           constraint: 'required',
         },
       },
-      call([[], [queryCandidate], [hydratedMessage], []], {
+      call([[], [vectorOnlyCandidate], [hydratedMessage], []], {
         query: 'absent phrase',
         queryEmbedder: vectorEmbedder,
       }),
@@ -573,7 +597,7 @@ describe('chat search adapter producers', () => {
           constraint: 'required',
         },
       },
-      call([[], [queryCandidate], [hydratedMessage]], {
+      call([[], [vectorOnlyCandidate], [hydratedMessage]], {
         query: 'absent phrase',
         queryEmbedder: vectorEmbedder,
       }),
@@ -590,7 +614,7 @@ describe('chat search adapter producers', () => {
 
     const result = await queryChats(
       { chatId: undefined, timeRange: undefined },
-      call([[], [queryCandidate], [multilineMessage]], {
+      call([[], [vectorOnlyCandidate], [multilineMessage]], {
         query: 'absent phrase',
         queryEmbedder: vectorEmbedder,
       }),
@@ -610,7 +634,7 @@ describe('chat search adapter producers', () => {
 
     const result = await queryChats(
       { chatId: undefined, timeRange: undefined },
-      call([[], [queryCandidate], [longMessage]], {
+      call([[], [vectorOnlyCandidate], [longMessage]], {
         query: 'absent phrase',
         queryEmbedder: vectorEmbedder,
       }),

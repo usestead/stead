@@ -155,7 +155,7 @@ function createDateListingResult(
 
   const moreRequested = shownEnd < Math.min(page.page.total, page.requestedEnd);
 
-  const continuationEnd = Math.min(page.requestedEnd, shownEnd + PAGE_SIZE);
+  const continuationEnd = page.requestedEnd;
 
   return {
     status: 'success',

@@ -213,6 +213,7 @@ describe('buildHybridSearchQuery', () => {
     expect(text).toContain('SELECT r.group_id AS id, r.title, r.score,');
     expect(text).toContain('r.recency AS "updatedAt"');
     expect(text).toContain('gc.best_doc_id AS "bestDocumentId"');
+    expect(text).toContain(') AS "lexicalMatch"');
   });
 
   it('reflects a different column mapping without leaking the previous names', () => {
