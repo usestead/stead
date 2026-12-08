@@ -565,10 +565,13 @@ describe('chat search adapter producers', () => {
     expect(query?.sql).toContain('m.created_at <');
     expect(query?.sql).toContain('c.id =');
     expect(query?.params).toContain(CHAT_ID);
-    expect(query?.sql.match(/ILIKE/gu)).toHaveLength(4);
-    expect(query?.sql.match(/ESCAPE E/gu)).toHaveLength(4);
-    expect(query?.sql.match(/ OR d\.normalized_content ILIKE/gu)).toHaveLength(
-      1,
+    expect(query?.sql.match(/ILIKE/gu)).toHaveLength(6);
+    expect(query?.sql.match(/ESCAPE E/gu)).toHaveLength(6);
+    expect(query?.sql).toContain(
+      '(d.normalized_content || d_next.normalized_content)',
+    );
+    expect(query?.sql).toContain(
+      'd_next.first_message_text_offset = d.last_message_text_offset_exclusive',
     );
     expect(query?.sql.match(/ OR c\.title ILIKE/gu)).toHaveLength(1);
     expect(query?.params).toContain(after.toISOString());

@@ -271,10 +271,7 @@ function literalQueryPredicates(
       : [`%${pattern.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`],
   );
 
-  const content = likePredicates(
-    contentPatterns,
-    (pattern) => sql`d.normalized_content ILIKE ${pattern} ESCAPE E'\\\\'`,
-  );
+  const content = likePredicates(contentPatterns, literalContentPredicate);
 
   const title = likePredicates(
     titlePatterns,
@@ -282,6 +279,25 @@ function literalQueryPredicates(
   );
 
   return { content, title };
+}
+
+function literalContentPredicate(pattern: string): SQL {
+  return sql`
+    (
+      d.normalized_content ILIKE ${pattern} ESCAPE E'\\\\'
+      OR EXISTS (
+        SELECT 1
+        FROM search_chat_documents AS d_next
+        WHERE d_next.chat_id = d.chat_id
+          AND d_next.owner_user_id = d.owner_user_id
+          AND d_next.first_message_id = d.first_message_id
+          AND d_next.last_message_id = d.last_message_id
+          AND d_next.first_message_text_offset = d.last_message_text_offset_exclusive
+          AND (d.normalized_content || d_next.normalized_content)
+            ILIKE ${pattern} ESCAPE E'\\\\'
+      )
+    )
+  `;
 }
 
 function likePredicates(
