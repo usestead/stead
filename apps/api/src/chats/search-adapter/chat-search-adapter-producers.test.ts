@@ -395,7 +395,7 @@ describe('chat search adapter producers', () => {
         chatId: CHAT_ID,
         timeRange: { after, before, constraint: 'required' },
       },
-      call([[], []], { patterns: ['first', 'second'], queries }),
+      call([[], []], { patterns: ['fi_rst', 'second'], queries }),
     );
 
     const statements = queries.map((query) =>
@@ -421,9 +421,10 @@ describe('chat search adapter producers', () => {
     expect(query?.sql.match(/ OR c\.title ILIKE/gu)).toHaveLength(1);
     expect(query?.params).toContain(after.toISOString());
     expect(query?.params).toContain(before.toISOString());
-    expect(query?.params).toContain('%first%');
+    expect(query?.params).toContain(String.raw`%fi\_rst%`);
     expect(query?.params).toContain('%second%');
   });
+
   it('uses false SQL predicates when normalized literal patterns are empty', async () => {
     const queries: Array<SQL> = [];
 
