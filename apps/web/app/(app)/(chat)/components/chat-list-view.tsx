@@ -171,10 +171,24 @@ export function ListViewChip({ show, onShowChange }: ShowControlProps) {
   );
 }
 
+export const DATE_VIEWS = ["list", "week", "month", "year"] as const;
+
+/** How the chat list lays its Chats out: by recency, or on a calendar. */
+export type DateView = (typeof DATE_VIEWS)[number];
+
+export type DateViewControlProps = {
+  view: DateView;
+  onViewChange: (view: DateView) => void;
+};
+
 const ChatListShowContext = React.createContext<ShowControlProps | null>(null);
 
+const ChatListDateViewContext =
+  React.createContext<DateViewControlProps | null>(null);
+
 /** One view state for the chats rail and the mobile sheet, which render the
- *  same list in two places. In memory only: a reload returns to Active. */
+ *  same list in two places. In memory only: a reload returns to Active and
+ *  the List layout. */
 export function ChatListShowProvider({
   children,
 }: {
@@ -182,10 +196,18 @@ export function ChatListShowProvider({
 }) {
   const [show, setShow] = React.useState<ListShow>("active");
   const value = React.useMemo(() => ({ show, onShowChange: setShow }), [show]);
+  const [view, setView] = React.useState<DateView>("list");
+
+  const dateView = React.useMemo(
+    () => ({ view, onViewChange: setView }),
+    [view],
+  );
 
   return (
     <ChatListShowContext.Provider value={value}>
-      {children}
+      <ChatListDateViewContext.Provider value={dateView}>
+        {children}
+      </ChatListDateViewContext.Provider>
     </ChatListShowContext.Provider>
   );
 }
@@ -195,6 +217,16 @@ export function useChatListShow(): ShowControlProps {
 
   if (value === null) {
     throw new Error("useChatListShow requires ChatListShowProvider");
+  }
+
+  return value;
+}
+
+export function useChatListDateView(): DateViewControlProps {
+  const value = React.useContext(ChatListDateViewContext);
+
+  if (value === null) {
+    throw new Error("useChatListDateView requires ChatListShowProvider");
   }
 
   return value;

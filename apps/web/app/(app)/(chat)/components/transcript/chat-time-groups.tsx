@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { format } from "date-fns";
+
 import {
   type ChatResponse,
   ChatGroupPeriod,
@@ -29,7 +31,7 @@ const chatGroupTitles = {
 };
 
 /** Row-render props shared by every chat in every time-period group. */
-type ChatRowProps = {
+export type ChatRowProps = {
   selectedChatId?: string | null;
   /** For the rows' "Add to project" submenu. */
   projects: Array<ProjectResponse>;
@@ -48,15 +50,18 @@ type ChatRowProps = {
 };
 
 /** A group's chat rows. */
-function ChatGroupRows({
+export function ChatGroupRows({
   chats,
   rowProps,
   pinned,
+  showTime = false,
 }: {
   chats: Array<ChatResponse>;
   rowProps: ChatRowProps;
   /** Every row is pinned, whether or not the pins map has loaded yet. */
   pinned: boolean;
+  /** Each row shows its local time of day, for a group under a day heading. */
+  showTime?: boolean;
 }) {
   const { onRequestNewProject, pinnedAtByChatId } = rowProps;
 
@@ -71,6 +76,9 @@ function ChatGroupRows({
             projects={rowProps.projects}
             onNewProject={
               onRequestNewProject && (() => onRequestNewProject(chat.id))
+            }
+            timeLabel={
+              showTime ? format(new Date(chat.updatedAt), "HH:mm") : undefined
             }
             isPinned={pinned || (pinnedAtByChatId?.has(chat.id) ?? false)}
           />

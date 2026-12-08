@@ -266,6 +266,7 @@ function useChatItemRow(
   chat: ChatResponse,
   isPinned: boolean,
   isActive: boolean,
+  timeLabel: string | undefined,
 ) {
   const { activityStatus, runPhase } = useChatActivity(chat);
   const dialogs = useChatItemDialogs();
@@ -295,7 +296,7 @@ function useChatItemRow(
     isPinned,
     togglePin,
     isArchived: chat.archivedAt !== null,
-    excerpt: chat.lastMessage,
+    excerpt: [timeLabel, chat.lastMessage].filter(Boolean).join(" · "),
     activityStatus,
     runPhase,
     onRename: dialogs.openRename,
@@ -313,6 +314,7 @@ export function ChatItem({
   projects = [],
   onNewProject,
   isPinned = false,
+  timeLabel,
 }: {
   chat: ChatResponse;
   isActive?: boolean;
@@ -329,8 +331,11 @@ export function ChatItem({
    * design D5) — this chat carries no pin field of its own.
    */
   isPinned?: boolean;
+  /** The time of day the row shows ahead of its excerpt, where a heading
+   *  already names the day. */
+  timeLabel?: string;
 }) {
-  const row = useChatItemRow(chat, isPinned, isActive);
+  const row = useChatItemRow(chat, isPinned, isActive, timeLabel);
 
   return (
     <ChatItemRow isActive={isActive}>

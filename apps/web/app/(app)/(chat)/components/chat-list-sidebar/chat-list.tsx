@@ -17,14 +17,17 @@ import {
   type ListShow,
   ListViewChip,
   pinnedChatsFilters,
+  useChatListDateView,
   useChatListShow,
   withOpenItem,
 } from "../chat-list-view";
 import {
+  type ChatRowProps,
   ChatTimeGroups,
   PinnedChatGroup,
 } from "../transcript/chat-time-groups";
 import { SidebarRowSkeletons } from "../sidebar-row-skeletons";
+import { ChatDateViews, DateViewSwitcher } from "./chat-date-views";
 import { CreateProjectForChatDialog } from "./project-dialogs";
 
 function useChatListData() {
@@ -106,6 +109,50 @@ function ChatListEmptyState({ show }: { show: ListShow }) {
   );
 }
 
+type ChatListData = ReturnType<typeof useChatListData>;
+
+/** The list's rows in the chosen layout. The calendar layouts have no Pinned
+ *  section: pinned Chats sit on their day. Active and All exclude pins from
+ *  the list query and Archived shows none, so the two never overlap. */
+function ChatListRows({
+  list,
+  rowProps,
+}: {
+  list: ChatListData;
+  rowProps: ChatRowProps & { surfaceClassName: string };
+}) {
+  const { view, onViewChange } = useChatListDateView();
+  const { pinnedChats, allChats } = list;
+
+  const datedChats = React.useMemo(
+    () => [...pinnedChats, ...allChats],
+    [pinnedChats, allChats],
+  );
+
+  if (view !== "list") {
+    return (
+      <ChatDateViews
+        view={view}
+        onViewChange={onViewChange}
+        chats={datedChats}
+        loading={list.listLoading}
+        rowProps={rowProps}
+      />
+    );
+  }
+
+  return (
+    <>
+      <PinnedChatGroup chats={pinnedChats} {...rowProps} />
+      {list.listLoading ? (
+        <ChatListLoadingState />
+      ) : (
+        <ChatTimeGroups chats={allChats} {...rowProps} />
+      )}
+    </>
+  );
+}
+
 function ChatListBody() {
   const list = useChatListData();
 
@@ -133,12 +180,7 @@ function ChatListBody() {
 
   return (
     <>
-      <PinnedChatGroup chats={list.pinnedChats} {...rowProps} />
-      {list.listLoading ? (
-        <ChatListLoadingState />
-      ) : (
-        <ChatTimeGroups chats={list.allChats} {...rowProps} />
-      )}
+      <ChatListRows list={list} rowProps={rowProps} />
       <CreateProjectForChatDialog
         chatId={newProjectChatId}
         onClose={() => setNewProjectChatId(null)}
@@ -153,11 +195,13 @@ function ChatListBody() {
 // This retires bug #204 by construction: Pinned is a discrete rendered
 // section above the time-grouped list, never interleaved.
 export function ChatList() {
-  const view = useChatListShow();
+  const show = useChatListShow();
+  const dateView = useChatListDateView();
 
   return (
     <>
-      <ListViewChip {...view} />
+      <DateViewSwitcher {...dateView} />
+      <ListViewChip {...show} />
       <ChatListBody />
     </>
   );
