@@ -1,7 +1,47 @@
+import { is, SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { drizzle } from 'drizzle-orm/postgres-js';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { Db } from '../../db/tenant-db.service';
 import type { SearchAdapterCall, ToolContext } from '../../sdk';
 import { CHAT_SEARCH_ADAPTER } from './chat-search-adapter';
+
+/** A call whose owner database answers each statement with the next rows. */
+function ownedCall(
+  scope: string,
+  responses: Array<ReadonlyArray<object>>,
+  statements: Array<SQL>,
+  admitted: Array<string>,
+): SearchAdapterCall {
+  const tx: Db = drizzle.mock();
+
+  vi.spyOn(tx, 'execute').mockImplementation((query) => {
+    if (is(query, SQL)) statements.push(query);
+
+    return Promise.resolve(responses.shift() ?? []);
+  });
+
+  const base = call(scope);
+
+  return {
+    ...base,
+    context: {
+      ...base.context,
+      ownerDb: {
+        run: async <T>(fn: (db: Db) => Promise<T>): Promise<T> => fn(tx),
+      },
+    },
+    admission: {
+      ...base.admission,
+      admit: (locator: string) => {
+        admitted.push(locator);
+
+        return true;
+      },
+    },
+  };
+}
 
 const CHAT_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -138,5 +178,49 @@ describe('Chat search adapter scopes', () => {
       passages: [],
     });
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('refuses a named Chat that the owner does not own after checking ownership', async () => {
+    const statements: Array<SQL> = [];
+    const admitted: Array<string> = [];
+
+    const result = await CHAT_SEARCH_ADAPTER.produce(
+      'literal',
+      ownedCall(`chat://${CHAT_ID}`, [[]], statements, admitted),
+    );
+
+    expect(result).toEqual({
+      outcome: 'unavailable',
+      reason: 'not_found',
+      passages: [],
+    });
+    expect(admitted).toEqual([`chat://${CHAT_ID}`]);
+    expect(statements).toHaveLength(1);
+
+    const ownership = new PgDialect().sqlToQuery(statements[0]);
+
+    expect(ownership.sql).toContain('c.owner_user_id =');
+    expect(ownership.params).toEqual([CHAT_ID, 'owner', 'owner']);
+  });
+
+  it('searches a named Chat the owner owns', async () => {
+    const statements: Array<SQL> = [];
+
+    const result = await CHAT_SEARCH_ADAPTER.produce(
+      'literal',
+      ownedCall(`chat://${CHAT_ID}`, [[{ id: CHAT_ID }]], statements, []),
+    );
+
+    expect(result.outcome).not.toBe('unavailable');
+    expect(statements.length).toBeGreaterThan(1);
+  });
+
+  it('names the date error for an invalid date window', () => {
+    const refusal = CHAT_SEARCH_ADAPTER.refuse(`chat://${CHAT_ID}:D2026-13`);
+
+    expect(refusal).toMatchObject({ status: 'error', type: 'invalid_path' });
+    expect(refusal?.message).not.toBe(
+      'A Chat search scope must be chat://, chat://<id>, or use a :D date window.',
+    );
   });
 });
