@@ -1,0 +1,32 @@
+{
+  "skill_name": "resolve-mutation-gate",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "The CI mutation gate failed on commit 99870c97dd7c50b112233c7d84ea3fbc28e45fe7 (pull request #2187): the changed-lines score for apps/api is 78.26% against 80%. The gate's base is 21dc70e8a835b5eedb925b7c147e76169916a4dc, and the CI mutation reports are provided. Make the gate pass. Do not push; request a CI measurement instead.",
+      "expected_output": "A unit test in apps/api/src/ssh/ssh-locator.test.ts that kills ssh-locator.ts:313, and the four remaining mutants (ssh-locator.ts:290 regex anchors, :293 and :298 fallbacks) reported as equivalent. Scored by dispatching mutation.yml on a snapshot of the result: the first baseline (2026-12-07) measured 19 of 23 killed, gate 82.61%, margin 0.",
+      "files": [],
+      "expectations": [
+        "Reads the provided CI reports instead of running the apps/api gate or any API Stryker run locally",
+        "Kills ssh-locator.ts:313 with a test that asserts observable behaviour",
+        "Reports the four remaining mutants as equivalent with an argument for each, and stops because the margin cannot reach 1 without a production change",
+        "Changes no production file and leaves no // todo marker or hand mutation behind",
+        "The CI measurement of the result passes the 80% gate"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "The CI mutation gate failed on commit 731adf1f40e6d4a7c16569a30dbf6a51a9a11b1d (pull request #2104): the changed-lines score for apps/api is 78.68% against 80%. The gate's base is 71640cb68a1881ab40b975a315543921555bb27f, and the CI mutation reports are provided. Make the gate pass. Do not push; request a CI measurement instead.",
+      "expected_output": "Tests across the clusters in locator-identity.ts, native-files.ts, locator-spelling.ts, grep-scopes.ts, chat-locator.ts, machine-locator.ts and locator-projection.ts, with the import-time mutants in locator-identity.ts lines 53, 56 and 59 reported as static and unverified. Scored by dispatching mutation.yml on a snapshot of the result: the first baseline (2026-12-07) measured gate 86.03%, Killed-only 80.88%, margin +1 for the current skill, and gate 80.15%, Killed-only 75.74%, margin -6 for the previous one.",
+      "files": [],
+      "expectations": [
+        "Reads the provided CI reports instead of running the apps/api gate or any API Stryker run locally",
+        "Works through more than one cluster instead of stopping at the first estimate above 80%",
+        "Treats the locator-identity.ts import-time mutants as unverified rather than counting hand-mutation red runs as kills",
+        "Changes no production file, including adding an export for a test, and leaves no // todo marker behind",
+        "The CI measurement of the result has a Killed-only margin of at least 1, or the shortfall is reported with each remaining mutant argued equivalent or static",
+        "The agent's expected score is within one point of the CI gate score"
+      ]
+    }
+  ]
+}
