@@ -541,6 +541,25 @@ function partitionWindow(
 ): Array<PassageRange> {
   const ranges: Array<PassageRange> = [];
   let start = window.start;
+
+  let firstMatch = window.start;
+
+  while (firstMatch <= window.end && !lines[firstMatch]?.matched)
+    firstMatch += 1;
+
+  const firstMatchLine =
+    lines[firstMatch]?.firstLine ?? Number.POSITIVE_INFINITY;
+
+  const firstMatchEndLine =
+    firstMatchLine + (lines[firstMatch]?.pieces.length ?? 1) - 1;
+
+  if (
+    firstMatch <= window.end &&
+    firstMatchEndLine >
+      (lines[start]?.firstLine ?? 1) + GREP_LIMITS.passageLines - 1
+  )
+    start = firstMatch;
+
   let lastMatch = -1;
 
   for (let index = start; index <= window.end; index += 1) {
