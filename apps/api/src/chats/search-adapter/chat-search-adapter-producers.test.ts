@@ -179,6 +179,54 @@ describe('chat search adapter producers', () => {
       ],
     });
   });
+  it('uses the original whitespace pattern for title candidate filtering', async () => {
+    const queries: Array<SQL> = [];
+
+    await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call([[], [{ ...candidate, title: 'Roadmap  2026' }], []], {
+        patterns: ['roadmap  2026'],
+        queries,
+      }),
+    );
+
+    const candidateQuery = queries
+      .map((query) => new PgDialect().sqlToQuery(query))
+      .find(({ sql }) => sql.includes('FROM chats AS c'));
+
+    expect(candidateQuery?.params).toContain('%roadmap  2026%');
+  });
+
+  it('caps unique Chats across literal candidate pages', async () => {
+    const firstPage = Array.from({ length: 49 }, (_, index) => ({
+      ...candidate,
+      chat_id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    }));
+
+    const secondPage = Array.from({ length: 50 }, (_, index) => ({
+      ...candidate,
+      chat_id: `00000000-0000-4000-8000-${String(index + 50).padStart(12, '0')}`,
+    }));
+
+    const responses = [
+      [],
+      firstPage,
+      ...Array.from({ length: 49 }, () => []),
+      [],
+      secondPage,
+      ...Array.from({ length: 50 }, () => []),
+    ];
+
+    const result = await literalChats(
+      { chatId: undefined, timeRange: undefined },
+      call(responses, { patterns: ['needle'] }),
+    );
+
+    expect(result.passages).toHaveLength(50);
+    expect(new Set(result.passages.map(({ item }) => item?.locator)).size).toBe(
+      50,
+    );
+  });
   it('keeps whitespace-only patterns as candidates for canonical verification', async () => {
     const queries: Array<SQL> = [];
 

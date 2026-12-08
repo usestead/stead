@@ -151,7 +151,12 @@ function collectPagePassages(
   state.reason = page.reason;
 
   for (const passage of page.passages) {
-    state.verified.add(passage.item?.locator ?? passage.locator);
+    const chatLocator = passage.item?.locator ?? passage.locator;
+    const isKnownChat = state.verified.has(chatLocator);
+
+    if (!isKnownChat && state.verified.size >= MAX_CHATS) continue;
+
+    state.verified.add(chatLocator);
 
     if (state.seenPassages.has(passage.locator)) continue;
     state.seenPassages.add(passage.locator);
@@ -248,7 +253,7 @@ function literalCandidateFilters(
 function literalQueryPredicates(
   patterns: ReadonlyArray<string>,
 ): LiteralQueryPredicates {
-  const likePatterns = patterns.flatMap((pattern) => {
+  const contentPatterns = patterns.flatMap((pattern) => {
     const normalized = normalizeForSearch(pattern);
 
     return normalized.length === 0
@@ -256,17 +261,23 @@ function literalQueryPredicates(
       : [`%${normalized.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`];
   });
 
-  if (likePatterns.length !== patterns.length) {
+  if (contentPatterns.length !== patterns.length) {
     return { content: sql`true`, title: sql`true` };
   }
 
+  const titlePatterns = patterns.flatMap((pattern) =>
+    pattern.length === 0
+      ? []
+      : [`%${pattern.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`],
+  );
+
   const content = likePredicates(
-    likePatterns,
+    contentPatterns,
     (pattern) => sql`d.normalized_content ILIKE ${pattern} ESCAPE E'\\\\'`,
   );
 
   const title = likePredicates(
-    likePatterns,
+    titlePatterns,
     (pattern) => sql`c.title ILIKE ${pattern} ESCAPE E'\\\\'`,
   );
 
