@@ -13,7 +13,7 @@ import {
   BashMonitorStore,
   DEFAULT_MONITOR_SECONDS,
   MAX_MONITOR_SECONDS,
-} from '../bash-monitor-store';
+} from './bash-monitor-store';
 
 /** A watch cannot inherit a one-Run bypass for observations or disclosure. */
 export function allowsBashMonitorSource(

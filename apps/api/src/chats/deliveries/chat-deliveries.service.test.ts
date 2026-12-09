@@ -72,6 +72,7 @@ function makeService() {
       {
         wakeForChatInTransaction: vi.fn().mockResolvedValue(false),
       } satisfies Pick<RunWaitService, 'wakeForChatInTransaction'>,
+      { withdraw: vi.fn() },
     ),
     dispatcher,
     execute,

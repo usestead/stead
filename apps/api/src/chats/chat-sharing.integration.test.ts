@@ -146,6 +146,7 @@ describeIfDb('chat sharing — RLS relaxation is safe', () => {
       noopReindexDispatch(),
       noopEmbedDispatch(),
       noopQueryEmbedder(),
+      { archive: vi.fn() },
     );
     owner = crypto.randomUUID();
     other = crypto.randomUUID();

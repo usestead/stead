@@ -1,22 +1,15 @@
 import { and, eq } from 'drizzle-orm';
 
-import {
-  bashMonitors,
-  chatDeliveries,
-  type BashMonitor,
-} from '../../db/schema';
+import { chatDeliveries } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 
-export type MonitorBatchScope = {
-  readonly chatId: string;
-  readonly ownerUserId: string;
-};
+import type { MonitorScope } from '../monitor-source';
 
 type Delivery = { readonly runId: string; readonly messageId: string };
 
 export async function assignedBatches(
   tx: Db,
-  scope: MonitorBatchScope,
+  scope: MonitorScope,
   pointer: Delivery,
 ): Promise<Array<string>> {
   const rows = await tx
@@ -35,7 +28,7 @@ export async function assignedBatches(
 
 export async function assignBatch(
   tx: Db,
-  scope: MonitorBatchScope,
+  scope: MonitorScope,
   pointer: Delivery & { id: string },
 ): Promise<void> {
   await tx
@@ -52,12 +45,9 @@ export async function assignBatch(
 
 export async function completeBatch(
   tx: Db,
-  row: BashMonitor,
-  reported: { stdout: number; stderr: number },
-  delivery: Delivery,
+  scope: MonitorScope,
+  delivery: Delivery & { id: string; monitorId: string },
 ): Promise<boolean> {
-  if (row.batchId === null) return false;
-
   const [delivered] = await tx
     .update(chatDeliveries)
     .set({
@@ -68,32 +58,18 @@ export async function completeBatch(
     })
     .where(
       and(
-        inChat(row),
-        eq(chatDeliveries.id, row.batchId),
-        eq(chatDeliveries.senderRef, row.id),
+        inChat(scope),
+        eq(chatDeliveries.id, delivery.id),
+        eq(chatDeliveries.senderRef, delivery.monitorId),
         eq(chatDeliveries.state, 'pending'),
       ),
     )
     .returning({ id: chatDeliveries.id });
 
-  if (!delivered) return false;
-
-  await tx
-    .update(bashMonitors)
-    .set({
-      batchId: null,
-      eligibleAt: null,
-      stdoutReported: reported.stdout,
-      stderrReported: reported.stderr,
-    })
-    .where(
-      and(eq(bashMonitors.id, row.id), eq(bashMonitors.batchId, row.batchId)),
-    );
-
-  return true;
+  return delivered !== undefined;
 }
 
-function inChat(scope: MonitorBatchScope) {
+function inChat(scope: MonitorScope) {
   return and(
     eq(chatDeliveries.producer, 'monitor'),
     eq(chatDeliveries.chatId, scope.chatId),

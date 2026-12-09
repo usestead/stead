@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { z } from 'zod';
 
-import { BashMonitorRunService } from '../runs/bash-monitor-run.service';
+import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { ChatJobsController } from './chat-jobs.controller';
 import { ChatJobsService } from './inspection/chat-jobs.service';
 
@@ -27,7 +27,7 @@ async function documentOf() {
     controllers: [ChatJobsController],
     providers: [
       { provide: ChatJobsService, useValue: {} },
-      { provide: BashMonitorRunService, useValue: {} },
+      { provide: BashMonitorService, useValue: {} },
     ],
   }).compile();
 

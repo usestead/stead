@@ -7676,6 +7676,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
           noopReindexDispatch(),
           noopEmbedDispatch(),
           noopQueryEmbedder(),
+          { archive: vi.fn() },
         );
 
         const forked = await chats.forkChat(seeded.chatId, userId);

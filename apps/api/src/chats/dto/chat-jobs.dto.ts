@@ -13,10 +13,8 @@ import {
   type ChatJobState,
   type ChatJobStopper,
 } from '../../db/schema';
-import {
-  monitorDelayReasons,
-  type MonitorInspection,
-} from '../../runs/bash-monitor-run.service';
+import { type MonitorInspection } from '../../jobs/bash-monitor.service';
+import { monitorDelayReasons } from '../../runs/monitor-run.service';
 import { formatJobLocator, jobArtifactLocatorOf } from '../../jobs/job-locator';
 
 /** The one state a `PATCH` may set: a stop request. */

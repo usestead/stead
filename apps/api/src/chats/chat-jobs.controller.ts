@@ -24,7 +24,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 
-import { BashMonitorRunService } from '../runs/bash-monitor-run.service';
+import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { CurrentUser } from '../auth/auth-context';
 import { ChatJobsService } from './inspection/chat-jobs.service';
 import {
@@ -46,8 +46,8 @@ export class ChatJobsController {
   constructor(
     @Inject(ChatJobsService)
     private readonly jobs: Pick<ChatJobsService, 'list' | 'stop' | 'output'>,
-    @Inject(BashMonitorRunService)
-    private readonly monitors: Pick<BashMonitorRunService, 'inspect' | 'stop'>,
+    @Inject(BashMonitorService)
+    private readonly monitors: Pick<BashMonitorService, 'inspect' | 'stop'>,
   ) {}
 
   @Get()

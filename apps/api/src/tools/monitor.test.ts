@@ -3,13 +3,26 @@ import { monitorTool } from './monitor';
 import { runTool } from './runner';
 import { compileToolPermissionMap } from './permissions';
 import { bindOwnerRunner } from '../db/tenant-db.service';
+import { BashMonitorSource } from '../jobs/bash-monitor-source';
+import * as bashAdmission from '../jobs/bash-registry/bash-monitor-admission';
+
+afterEach(() => vi.restoreAllMocks());
 
 const input = { path: 'job://bash-1', durationSeconds: 30 };
 
 function context(allowed: boolean) {
-  const monitor = vi
-    .fn<NonNullable<ToolContext['bashJobs']>['monitor']>()
+  const admission = vi
+    .spyOn(bashAdmission, 'attachBashMonitor')
     .mockResolvedValue({ state: 'job_settled' });
+
+  const source = new BashMonitorSource({
+    arrange: vi.fn(),
+    allowedBatches: vi.fn(),
+    readExcerpt: vi.fn(),
+    schedule: vi.fn(),
+  });
+
+  const monitor = vi.fn(source.attach);
 
   const value: ToolContext = {
     ownerDb: bindOwnerRunner(
@@ -28,10 +41,10 @@ function context(allowed: boolean) {
       allowed ? { monitor: { allow: true } } : {},
       'monitor-test',
     ),
-    bashJobs: { run: vi.fn(), monitor, recheckJob: vi.fn() },
+    attachMonitor: monitor,
   };
 
-  return { value, monitor };
+  return { value, monitor, admission };
 }
 
 describe('monitor tool admission', () => {
@@ -77,9 +90,9 @@ describe('monitor tool admission', () => {
     ['permission_denied', 'The monitor or its source is not permitted.'],
     ['source_changed', 'The source changed while Stead took a baseline.'],
   ] as const)('reports %s without watch metadata', async (state, message) => {
-    const { value, monitor } = context(true);
+    const { value, admission } = context(true);
 
-    monitor.mockResolvedValue({ state });
+    admission.mockResolvedValue({ state });
     await expect(monitorTool.execute(value, input)).resolves.toEqual({
       status: 'error',
       type: state,
@@ -97,10 +110,10 @@ describe('monitor tool admission', () => {
   });
 
   it('returns only the admitted watch identity and baseline', async () => {
-    const { value, monitor } = context(true);
+    const { value, admission } = context(true);
     const at = new Date('2026-01-01T00:00:00Z');
 
-    monitor.mockResolvedValue({
+    admission.mockResolvedValue({
       state: 'armed',
       source: 'job://bash-1',
       monitor: {
@@ -135,11 +148,11 @@ describe('monitor tool admission', () => {
     });
   });
 
-  it('does not imply a watch exists when the registry is unavailable', async () => {
+  it('does not imply a watch exists when no source is available', async () => {
     const { value } = context(true);
 
     await expect(
-      monitorTool.execute({ ...value, bashJobs: undefined }, input),
+      monitorTool.execute({ ...value, attachMonitor: undefined }, input),
     ).resolves.toEqual({
       status: 'error',
       type: 'unavailable',

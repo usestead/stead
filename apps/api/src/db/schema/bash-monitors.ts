@@ -89,8 +89,8 @@ export const bashMonitors = pgTable(
 
 export type BashMonitor = InferSelectModel<typeof bashMonitors>;
 
-/** Monitor-only continuations and idle Runs use the same rolling allowance. */
-export const bashMonitorWakes = pgTable(
+/** All monitors in a Chat share this allowance. Keep the existing SQL name. */
+export const monitorWakes = pgTable(
   'bash_monitor_wakes',
   {
     id: uuid('id').primaryKey().defaultRandom(),

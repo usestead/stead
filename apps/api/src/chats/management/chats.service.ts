@@ -1,4 +1,4 @@
-import { BashMonitorStore } from '../../jobs/bash-monitor-store';
+import { MONITOR_SOURCE, type MonitorSource } from '../../runs/monitor-source';
 import {
   ConflictException,
   HttpException,
@@ -80,6 +80,8 @@ export class ChatsService {
     private readonly embedDispatch: ChatEmbedDispatcher,
     @Inject(ChatSearchQueryEmbedder)
     private readonly queryEmbedder: QueryEmbedderPort,
+    @Inject(MONITOR_SOURCE)
+    private readonly monitors: Pick<MonitorSource, 'archive'>,
     @Optional()
     @Inject(MachineConnector)
     private readonly machines?: MachineConnector,
@@ -297,7 +299,7 @@ export class ChatsService {
         );
 
         if (patch.archived === true && updated?.archivedAt) {
-          await new BashMonitorStore(tx).archive({ chatId, ownerUserId });
+          await this.monitors.archive(tx, { chatId, ownerUserId });
         }
 
         return updated;

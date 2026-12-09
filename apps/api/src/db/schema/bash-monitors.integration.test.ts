@@ -18,7 +18,7 @@ import { bindOwnerRunner } from '../tenant-db.service';
 import {
   BashMonitorStore,
   eligibleMonitorBatches,
-} from '../../jobs/bash-monitor-store';
+} from '../../jobs/bash-registry/bash-monitor-store';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { newChatJob } from '../../testing/chat-job-rows';
 import { TenantDbService } from '../tenant-db.service';

@@ -5,8 +5,7 @@ import {
   type DeliveredBoundary,
   type DeliveryInput,
 } from '../control/segment-delivery';
-import { BashMonitorRunService } from '../bash-monitor-run.service';
-import { JobNoticeRunService } from '../job-notice-run.service';
+import { MonitorRunService } from '../monitor-run.service';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { loggableError } from '../../db/loggable-error';
@@ -137,13 +136,10 @@ export class RunSettlement {
     @Inject(RunDispatchService)
     private readonly runDispatch?: Pick<RunDispatcher, 'dispatch'>,
     @Optional()
-    @Inject(BashMonitorRunService)
-    private readonly monitorRuns?: BashMonitorRunService,
-    @Optional()
-    @Inject(JobNoticeRunService)
-    private readonly jobNoticeRuns?: Pick<
-      JobNoticeRunService,
-      'startAfterRunCompletion'
+    @Inject(MonitorRunService)
+    private readonly monitorRuns?: Pick<
+      MonitorRunService,
+      'boundaryItems' | 'recheckOrdinarySettlement'
     >,
   ) {}
 
@@ -460,7 +456,7 @@ export class RunSettlement {
         : undefined;
 
     if (completed && !promoted && input.emptyMonitorTrigger)
-      await this.jobNoticeRuns?.startAfterRunCompletion(tx, {
+      await this.monitorRuns?.recheckOrdinarySettlement(tx, {
         chatId: finished.chatId,
         ownerUserId: finished.userId,
       });

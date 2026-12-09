@@ -6,7 +6,6 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { BashMonitorObserver } from './bash-monitor-observer.service';
-import { attachBashMonitor } from './bash-registry/bash-monitor-admission';
 import { type CallOptions, type Client } from '@connectrpc/connect';
 import { JobService, JobState, type Job } from '@workspace/machine-protocol';
 import { type ChatJob } from '../db/schema';
@@ -122,19 +121,6 @@ export class BashJobRegistry implements OnModuleInit {
     if (started.kind === 'failed') return started.result;
 
     return this.runStarted(context, machine, input, started);
-  }
-
-  async monitor(
-    context: ToolContext,
-    input: { path: string; durationSeconds?: number },
-  ) {
-    if (!this.monitors) return { state: 'unavailable' } as const;
-
-    const observer = this.monitors;
-
-    return attachBashMonitor(context, input, (tx, row) =>
-      observer.arrange(tx, row),
-    );
   }
 
   private async runStarted(

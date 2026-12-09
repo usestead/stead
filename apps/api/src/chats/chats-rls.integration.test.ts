@@ -1090,6 +1090,7 @@ describeIfDb(
         noopReindexDispatch(),
         noopEmbedDispatch(),
         noopQueryEmbedder(),
+        { archive: vi.fn() },
       );
 
       userAId = crypto.randomUUID();

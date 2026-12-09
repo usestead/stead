@@ -11,15 +11,15 @@ import {
   type SQL,
 } from 'drizzle-orm';
 
-import { ChatsRepository } from '../chats/chats-repository';
+import { ChatsRepository } from '../../chats/chats-repository';
 import {
   bashMonitors,
   chatDeliveries,
   type BashMonitor,
   type ChatJob,
-} from '../db/schema';
-import { type Db } from '../db/tenant-db.service';
-import { ChatJobsRepository } from './chat-jobs.repository';
+} from '../../db/schema';
+import { type Db } from '../../db/tenant-db.service';
+import { ChatJobsRepository } from '../chat-jobs.repository';
 
 export const DEFAULT_MONITOR_SECONDS = 1800;
 export const MAX_MONITOR_SECONDS = 7200;
@@ -239,6 +239,25 @@ export class BashMonitorStore {
         desc(bashMonitors.createdAt),
         desc(bashMonitors.id),
       );
+  }
+
+  /** Called after first-disclosure revalidation and acknowledgement under the Chat lock. */
+  async advanceBatch(
+    row: BashMonitor,
+    reported: { stdout: number; stderr: number },
+  ): Promise<void> {
+    if (row.batchId === null)
+      throw new Error('Cannot advance a Bash monitor without a pending batch');
+
+    await this.tx
+      .update(bashMonitors)
+      .set({
+        batchId: null,
+        eligibleAt: null,
+        stdoutReported: reported.stdout,
+        stderrReported: reported.stderr,
+      })
+      .where(and(monitored(row), eq(bashMonitors.batchId, row.batchId)));
   }
 
   /** The old batch cannot be withdrawn twice or affect a later batch. */

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Db } from '../db/tenant-db.service';
-import { BashMonitorRunService } from '../runs/bash-monitor-run.service';
+import { MonitorRunService } from '../runs/monitor-run.service';
 import {
   ChatDeliveriesRepository,
   type ChatDeliveryView,
@@ -9,8 +9,8 @@ import {
 @Injectable()
 export class PendingChatDeliveries {
   constructor(
-    @Inject(BashMonitorRunService)
-    private readonly monitors: Pick<BashMonitorRunService, 'pendingSources'>,
+    @Inject(MonitorRunService)
+    private readonly monitors: Pick<MonitorRunService, 'pendingSources'>,
   ) {}
 
   async list(

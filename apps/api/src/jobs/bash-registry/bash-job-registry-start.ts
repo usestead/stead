@@ -19,7 +19,7 @@ import { ChatsRepository } from '../../chats/chats-repository';
 import { type BashMonitor, type ChatJob } from '../../db/schema';
 import { type BashMonitorObserver } from '../bash-monitor-observer.service';
 import { allowsBashMonitorSource } from './bash-monitor-admission';
-import { BashMonitorStore } from '../bash-monitor-store';
+import { BashMonitorStore } from './bash-monitor-store';
 import { type Db, type TenantRunner } from '../../db/tenant-db.service';
 import { type InstanceConfigReader } from '../../instance-config/instance-config.service';
 import { mapMachineRefusal } from '../../machines/machine-session-errors';

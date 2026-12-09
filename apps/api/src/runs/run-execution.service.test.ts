@@ -1,3 +1,4 @@
+import type { MonitorRunService } from './monitor-run.service';
 import { CredentialStoreError } from '../credential-store/credential-refresh-options';
 import { type DecisionJudge } from '../decisions/decisions.service';
 import * as jobNoticeRecovery from './job-notices/job-notice-recovery';
@@ -611,6 +612,7 @@ type ExecutionServiceOptions = {
   /** Durable wait suspension dependency for the host-controlled wait tool. */
   runWait?: RunWaitService;
   jobNoticeRuns?: Pick<JobNoticeRunService, 'startAfterRunCompletion'>;
+  recheckOrdinarySettlement?: MonitorRunService['recheckOrdinarySettlement'];
   modelSwitchDecision?: ModelSwitchDecision;
 };
 
@@ -870,6 +872,13 @@ function makeExecutionService(
     ),
     runWait: options.runWait,
     jobNoticeRuns: options.jobNoticeRuns,
+    monitorRuns:
+      options.recheckOrdinarySettlement === undefined
+        ? undefined
+        : {
+            boundaryItems: vi.fn().mockResolvedValue([]),
+            recheckOrdinarySettlement: options.recheckOrdinarySettlement,
+          },
     decideModelSwitch: options.modelSwitchDecision,
   });
 
@@ -16693,7 +16702,7 @@ describe('RunExecutionService settleTerminalRun', () => {
     });
 
     const execution = makeExecutionService(undefined, undefined, undefined, {
-      jobNoticeRuns: { startAfterRunCompletion: recheck },
+      recheckOrdinarySettlement: recheck,
     });
 
     await expect(

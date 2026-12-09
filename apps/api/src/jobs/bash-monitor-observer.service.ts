@@ -33,7 +33,10 @@ import {
   readBashExcerpt,
   type BashExcerptRange,
 } from './bash-registry/bash-monitor-capture';
-import { BashMonitorStore, eligibleMonitorBatches } from './bash-monitor-store';
+import {
+  BashMonitorStore,
+  eligibleMonitorBatches,
+} from './bash-registry/bash-monitor-store';
 import { ChatJobsRepository } from './chat-jobs.repository';
 
 export const BASH_MONITOR_QUEUE = defineQueue<BashMonitorJob>({

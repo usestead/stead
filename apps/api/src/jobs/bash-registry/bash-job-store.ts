@@ -3,7 +3,7 @@ import { type ManagedOutput } from '../bash-contract';
 
 import { chatJobs, type ChatJob } from '../../db/schema';
 import { ChatsRepository } from '../../chats/chats-repository';
-import { BashMonitorStore } from '../bash-monitor-store';
+import { BashMonitorStore } from './bash-monitor-store';
 import { type Db, type TenantRunner } from '../../db/tenant-db.service';
 import { commitArtifactInTransaction } from '../../tools/artifacts';
 import { ArtifactsRepository } from '../../tools/artifacts';

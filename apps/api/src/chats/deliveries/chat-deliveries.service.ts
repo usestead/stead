@@ -1,5 +1,5 @@
 import { PendingChatDeliveries } from '../pending-chat-deliveries';
-import { BashMonitorStore } from '../../jobs/bash-monitor-store';
+import { MONITOR_SOURCE, type MonitorSource } from '../../runs/monitor-source';
 import {
   BadRequestException,
   ConflictException,
@@ -77,6 +77,8 @@ export class ChatDeliveriesService {
     private readonly dispatch: RunDispatcher,
     @Inject(RunWaitService)
     private readonly runWait: Pick<RunWaitService, 'wakeForChatInTransaction'>,
+    @Inject(MONITOR_SOURCE)
+    private readonly monitors: Pick<MonitorSource, 'withdraw'>,
   ) {}
 
   /** The pending items of the Chat, first to deliver first. */
@@ -122,9 +124,10 @@ export class ChatDeliveriesService {
         current.producer === 'monitor' &&
         current.senderRef !== null
       ) {
-        const changed = await new BashMonitorStore(tx).withdraw(
-          { chatId, ownerUserId: userId, id: current.senderRef },
-          deliveryId,
+        const changed = await this.monitors.withdraw(
+          tx,
+          { chatId, ownerUserId: userId },
+          { monitorId: current.senderRef, deliveryId },
         );
 
         if (!changed)

@@ -136,6 +136,7 @@ describeIfDb('chat deletion — RLS + cascade + run cancel', () => {
         noopReindexDispatch(),
         noopEmbedDispatch(),
         noopQueryEmbedder(),
+        { archive: vi.fn() },
       );
 
       let deleted: boolean;

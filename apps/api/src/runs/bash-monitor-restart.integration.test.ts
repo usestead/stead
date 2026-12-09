@@ -14,7 +14,7 @@ import {
   seedRun,
   type WorkerHarness,
 } from '../testing/worker-harness';
-import { BashMonitorRunService } from './bash-monitor-run.service';
+import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
 
 if (!process.env.TEST_DATABASE_URL) {
@@ -177,7 +177,7 @@ it.each([false, true])(
       );
 
       if (rollback) {
-        await before.moduleRef.get(BashMonitorRunService).handle({
+        await before.moduleRef.get(BashMonitorService).handle({
           ...scope,
           id: row.id,
           kind: 'deliver',
@@ -220,7 +220,7 @@ it.each([false, true])(
         'the restarted worker to finish the queued notice',
       );
 
-      await worker.moduleRef.get(BashMonitorRunService).handle({
+      await worker.moduleRef.get(BashMonitorService).handle({
         ...scope,
         id: row.id,
         kind: 'deliver',

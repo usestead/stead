@@ -44,6 +44,7 @@ d('fork artifact copy', () => {
       noopReindexDispatch(),
       noopEmbedDispatch(),
       noopQueryEmbedder(),
+      { archive: vi.fn() },
     );
     owner = crypto.randomUUID();
     stranger = crypto.randomUUID();

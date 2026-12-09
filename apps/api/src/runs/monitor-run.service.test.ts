@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { ChatsRepository } from '../chats/chats-repository';
+import type { AuthoredContextItemPart } from '../chats/context-item';
 import {
   type BashMonitor,
   type Chat,
@@ -9,9 +10,11 @@ import {
 } from '../db/schema';
 import { type Db, type TenantRunner } from '../db/tenant-db.service';
 import { type BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
-import { type QueueConsumer } from '../queue/queue';
+import { BashMonitorSource } from '../jobs/bash-monitor-source';
+import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { asDouble } from '../testing/support';
-import { BashMonitorRunService } from './bash-monitor-run.service';
+import { MonitorRunService } from './monitor-run.service';
+import type { MonitorBatch, MonitorSource } from './monitor-source';
 import * as batches from './job-notices/monitor-batch-store';
 import * as allowance from './job-notices/monitor-wake-allowance';
 
@@ -29,6 +32,7 @@ const row = asDouble<BashMonitor>({
   id: 'monitor',
   batchId: 'batch',
   state: 'active',
+  eligibleAt: new Date(0),
   expiresAt: new Date('2100-01-01T00:00:00Z'),
   stdoutReported: 4,
   stdoutObserved: 12,
@@ -56,9 +60,6 @@ const item = asDouble<ChatDelivery>({
 });
 
 function fixture() {
-  const tx: Db = drizzle.mock();
-  const tenantDb: TenantRunner = { runAs: (_owner, work) => work(tx) };
-
   const allowedBatches = vi
     .fn<BashMonitorObserver['allowedBatches']>()
     .mockResolvedValue([{ row, job, item }]);
@@ -76,37 +77,100 @@ function fixture() {
 
   const schedule = vi.fn<BashMonitorObserver['schedule']>().mockResolvedValue();
 
-  const observer = asDouble<BashMonitorObserver>({
+  const source = new BashMonitorSource({
+    arrange: vi.fn(),
     allowedBatches,
     readExcerpt,
     schedule,
   });
+
+  const advance = vi
+    .spyOn(BashMonitorStore.prototype, 'advanceBatch')
+    .mockResolvedValue();
+
+  return {
+    ...runFixture(source),
+    allowedBatches,
+    readExcerpt,
+    schedule,
+    advance,
+  };
+}
+
+function runFixture(source: Pick<MonitorSource, 'attach' | 'batches'>) {
+  const tx: Db = drizzle.mock();
+  const tenantDb: TenantRunner = { runAs: (_owner, work) => work(tx) };
 
   const lock = vi
     .spyOn(ChatsRepository.prototype, 'lock')
     .mockResolvedValue(asDouble<Chat>({ archivedAt: null }));
 
   const complete = vi.spyOn(batches, 'completeBatch').mockResolvedValue(true);
+
   vi.spyOn(allowance, 'nextMonitorWakeAt').mockResolvedValue(new Date(0));
 
-  const service = new BashMonitorRunService(
-    asDouble<QueueConsumer>({}),
-    tenantDb,
-    observer,
-    {
-      createHostRun: vi.fn(),
-      resolveMonitorRunSettings: vi.fn(),
-      dispatchHostRun: vi.fn(),
-    },
-  );
+  const service = new MonitorRunService(tenantDb, source, {
+    createHostRun: vi.fn(),
+    resolveMonitorRunSettings: vi.fn(),
+    dispatchHostRun: vi.fn(),
+    startAfterRunCompletion: vi.fn(),
+  });
 
-  return { service, tx, allowedBatches, readExcerpt, schedule, complete, lock };
+  return { service, tx, complete, lock };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
+it('commits opaque notice content and a cursor from a non-Bash source', async () => {
+  const notice: AuthoredContextItemPart = {
+    type: 'data-context',
+    data: {
+      v: 1,
+      producer: 'monitor',
+      form: 'notice',
+      runId: trigger.runId,
+      payload: { count: 3 },
+      text: '3 items changed',
+    },
+  };
+
+  const advance = vi
+    .fn<Awaited<ReturnType<MonitorBatch['prepare']>>['advance']>()
+    .mockResolvedValue();
+
+  const batch: MonitorBatch = {
+    monitorId: 'monitor',
+    source: 'fixture://source',
+    delivery: item,
+    eligibleAt: new Date(0),
+    revision: 'revision-3',
+    retry: vi.fn(),
+    prepare: () => Promise.resolve({ item: notice, advance }),
+  };
+
+  const { service, tx, complete } = runFixture({
+    attach: vi.fn(),
+    batches: () => Promise.resolve([batch]),
+  });
+
+  await expect(service.pendingSources(tx, scope)).resolves.toEqual(
+    new Map([['batch', { id: 'monitor', source: 'fixture://source' }]]),
+  );
+  await expect(service.boundaryItems(tx, scope, false)).resolves.toEqual([
+    item,
+  ]);
+
+  const prepared = await service.prepare(trigger);
+  expect(advance).not.toHaveBeenCalled();
+  await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([
+    notice,
+  ]);
+  expect(advance).toHaveBeenCalledWith(tx);
+  expect(complete).toHaveBeenCalledBefore(advance);
+});
+
 it('prepares exact stream ranges and publishes only the successfully committed batch', async () => {
-  const { service, tx, readExcerpt, complete } = fixture();
+  const { service, tx, readExcerpt, complete, advance } = fixture();
   const prepared = await service.prepare(trigger);
   const published = await service.commit(tx, trigger, prepared);
 
@@ -114,12 +178,14 @@ it('prepares exact stream ranges and publishes only the successfully committed b
     [job, { stream: 'stdout', start: 4, end: 12 }],
     [job, { stream: 'stderr', start: 20, end: 31 }],
   ]);
-  expect(complete).toHaveBeenCalledWith(
-    tx,
-    row,
-    { stdout: 11, stderr: 31 },
-    { runId: trigger.runId, messageId: 'message' },
-  );
+  expect(complete).toHaveBeenCalledWith(tx, scope, {
+    id: 'batch',
+    monitorId: 'monitor',
+    runId: trigger.runId,
+    messageId: 'message',
+  });
+  expect(advance).toHaveBeenCalledWith(row, { stdout: 11, stderr: 31 });
+  expect(complete).toHaveBeenCalledBefore(advance);
   expect(published).toHaveLength(1);
   expect(published[0]?.data.text).toContain(
     'job://bash-4/stdout captured bytes [4, 11): some output omitted.\nstdout',
@@ -129,6 +195,7 @@ it('prepares exact stream ranges and publishes only the successfully committed b
   );
   complete.mockResolvedValueOnce(false);
   await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([]);
+  expect(advance).toHaveBeenCalledTimes(1);
 });
 
 it.each([
@@ -146,7 +213,9 @@ it.each([
     const prepared = await service.prepare(trigger);
     const current = { ...row, ...change };
 
-    allowedBatches.mockResolvedValueOnce([{ row: current, job, item }]);
+    allowedBatches.mockResolvedValueOnce([
+      { row: current, job, item: { ...item, id: current.batchId ?? item.id } },
+    ]);
     await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([]);
     expect(complete).not.toHaveBeenCalled();
     expect(schedule).toHaveBeenCalledOnce();

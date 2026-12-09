@@ -90,6 +90,7 @@ describe('Project context stays inside its owner boundary', () => {
       noopReindexDispatch(),
       noopEmbedDispatch(),
       noopQueryEmbedder(),
+      { archive: vi.fn() },
     );
 
   it('authored delimiters cannot forge a second context item', async () => {

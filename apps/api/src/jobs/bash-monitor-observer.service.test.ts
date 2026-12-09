@@ -21,7 +21,7 @@ import {
   BashMonitorObserver,
   BASH_MONITOR_QUEUE,
 } from './bash-monitor-observer.service';
-import { BashMonitorStore } from './bash-monitor-store';
+import { BashMonitorStore } from './bash-registry/bash-monitor-store';
 import { ChatJobsRepository } from './chat-jobs.repository';
 
 const at = new Date('2026-01-01T12:00:00Z');

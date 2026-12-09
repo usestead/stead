@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 import { MachineConnector } from '../machines/machine-connector.service';
 import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
-import { BashMonitorRunService } from './bash-monitor-run.service';
+import { BashMonitorService } from '../jobs/bash-monitor.service';
+import { MONITOR_SOURCE } from './monitor-source';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { RunsRepository } from './runs-repository';
@@ -13,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { newChatJob } from '../testing/chat-job-rows';
 import { debitMonitorWake } from './job-notices/monitor-wake-allowance';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
-import { BashMonitorStore } from '../jobs/bash-monitor-store';
+import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { observeBashJob } from '../jobs/bash-registry/bash-monitor-capture';
 import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
 import { ModelsService } from '../models/models.service';
@@ -370,6 +371,7 @@ describe('Bash monitor on a real Machine', () => {
         moduleRef.get(InstanceConfigService),
         dispatch,
         moduleRef.get(RunWaitService),
+        moduleRef.get(MONITOR_SOURCE),
       );
 
       await expect(
@@ -509,7 +511,7 @@ describe('Bash monitor on a real Machine', () => {
         const scope = { chatId: started.chatId, ownerUserId: fx.userId };
 
         const watchers = await fx.harness.moduleRef
-          .get<BashMonitorRunService>(BashMonitorRunService)
+          .get<BashMonitorService>(BashMonitorService)
           .inspect(scope);
 
         expect(watchers).toHaveLength(1);
@@ -561,7 +563,7 @@ describe('Bash monitor on a real Machine', () => {
       });
 
       const { moduleRef } = fx.harness;
-      const admission = moduleRef.get(BashMonitorRunService);
+      const admission = moduleRef.get(BashMonitorService);
       const observer = moduleRef.get(BashMonitorObserver);
       const excerpt = mockExcerpt();
       const allows = observer.allowsSource;
@@ -665,7 +667,7 @@ describe('Bash monitor on a real Machine', () => {
 
       expect(suspended).toEqual({ kind: 'suspended' });
       const before = await fx.run(runId);
-      const monitor = moduleRef.get(BashMonitorRunService);
+      const monitor = moduleRef.get(BashMonitorService);
 
       await monitor.handle({
         id: row.id,
@@ -798,7 +800,7 @@ describe('Bash monitor on a real Machine', () => {
 
       try {
         await fx.harness.moduleRef
-          .get<BashMonitorRunService>(BashMonitorRunService)
+          .get<BashMonitorService>(BashMonitorService)
           .handle({
             ...scope,
             id: row.id,

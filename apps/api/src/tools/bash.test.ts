@@ -121,7 +121,7 @@ describe('bash input validation', () => {
 
       const context: ToolContext = {
         ...testContext(),
-        bashJobs: { run, monitor: vi.fn(), recheckJob: vi.fn() },
+        bashJobs: { run, recheckJob: vi.fn() },
       };
 
       await expect(runTool(bashTool, input, context, 5)).resolves.toMatchObject(

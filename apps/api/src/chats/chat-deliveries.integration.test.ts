@@ -924,46 +924,85 @@ describe('chat deliveries — the queue mode', () => {
       expect(await itemsOf(chatId)).toMatchObject([{ state: 'pending' }]);
     });
 
+    function seedMonitorBatch(chatId: string, runId: string) {
+      return tenantDb.runAs(userAId, async (tx) => {
+        const job = await new ChatJobsRepository(tx).insert(
+          newChatJob({ chatId, ownerUserId: userAId, runId, seq: 1 }),
+        );
+
+        const batchId = crypto.randomUUID();
+
+        const [watch] = await tx
+          .insert(bashMonitors)
+          .values({
+            chatId,
+            ownerUserId: userAId,
+            jobId: job.id,
+            state: 'active',
+            expiresAt: new Date(Date.now() + 60_000),
+            stdoutObserved: 10,
+            batchId,
+            eligibleAt: new Date(),
+          })
+          .returning();
+
+        await tx.insert(chatDeliveries).values({
+          id: batchId,
+          chatId,
+          ownerUserId: userAId,
+          producer: 'monitor',
+          senderRef: watch.id,
+          mode: 'notice',
+          settings: null,
+          parts: [],
+        });
+
+        return { job, watch, batchId };
+      });
+    }
+
+    it('retires all pending monitor work when the Owner archives the Chat', async () => {
+      const { chatId, runId } = await chatWithLiveRun();
+      const { job, watch, batchId } = await seedMonitorBatch(chatId, runId);
+      await settle(runId, 'completed');
+
+      const url = `/api/v1/chats/${chatId}`;
+      await request(http)
+        .patch(url)
+        .set('Cookie', cookieA)
+        .send({ archived: true })
+        .expect(200);
+      await request(http)
+        .patch(url)
+        .set('Cookie', cookieA)
+        .send({ archived: false })
+        .expect(200);
+
+      expect(await itemsOf(chatId)).toMatchObject([
+        { id: batchId, producer: 'monitor', state: 'withdrawn' },
+      ]);
+
+      const state = await tenantDb.runAs(userAId, async (tx) => ({
+        watches: await tx
+          .select()
+          .from(bashMonitors)
+          .where(eq(bashMonitors.id, watch.id)),
+        job: await new ChatJobsRepository(tx).findById(chatId, userAId, job.id),
+      }));
+
+      expect(state.watches).toMatchObject([
+        { state: 'stopped', batchId: null, observeAt: null },
+      ]);
+      expect(state.job).toMatchObject({
+        state: 'running',
+        stopRequestedAt: null,
+      });
+    });
+
     it('withdraws just the current monitor batch and stops only the named watch', async () => {
       const { chatId, runId } = await chatWithLiveRun();
 
-      const { job, watch, batchId } = await tenantDb.runAs(
-        userAId,
-        async (tx) => {
-          const job = await new ChatJobsRepository(tx).insert(
-            newChatJob({ chatId, ownerUserId: userAId, runId, seq: 1 }),
-          );
-
-          const batchId = crypto.randomUUID();
-
-          const [watch] = await tx
-            .insert(bashMonitors)
-            .values({
-              chatId,
-              ownerUserId: userAId,
-              jobId: job.id,
-              state: 'active',
-              expiresAt: new Date(Date.now() + 60_000),
-              stdoutObserved: 10,
-              batchId,
-              eligibleAt: new Date(),
-            })
-            .returning();
-
-          await tx.insert(chatDeliveries).values({
-            id: batchId,
-            chatId,
-            ownerUserId: userAId,
-            producer: 'monitor',
-            senderRef: watch.id,
-            mode: 'notice',
-            settings: null,
-            parts: [],
-          });
-
-          return { job, watch, batchId };
-        },
-      );
+      const { job, watch, batchId } = await seedMonitorBatch(chatId, runId);
 
       const base = `/api/v1/chats/${chatId}`;
       const pending = `${base}/deliveries/${batchId}`;

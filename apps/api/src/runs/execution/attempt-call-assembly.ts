@@ -1,5 +1,5 @@
 import type { Logger } from '@nestjs/common';
-import { type BashMonitorRunService } from '../bash-monitor-run.service';
+import { type MonitorRunService } from '../monitor-run.service';
 import type { ToolSet } from 'ai';
 import { retainedPartsBase64 } from '../../media/retained-media';
 import type { ToolContext } from '../../tools/types';
@@ -50,7 +50,7 @@ import { ToolTermination } from './tool-termination';
  * settlement and failover collaborators reach.
  */
 export type AttemptCallServices = ToolContextServices & {
-  monitorRuns?: BashMonitorRunService;
+  monitorRuns?: MonitorRunService;
 } & InRunProducerServices & {
     readonly logger: Logger;
     readonly models: RunModelCapability;

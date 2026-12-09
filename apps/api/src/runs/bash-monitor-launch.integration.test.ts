@@ -12,7 +12,7 @@ import { eq } from 'drizzle-orm';
 
 import { bashMonitors, chats, runs } from '../db/schema';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
-import { BashMonitorStore } from '../jobs/bash-monitor-store';
+import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { MachineConnector } from '../machines/machine-connector.service';
 import { newChatJob } from '../testing/chat-job-rows';

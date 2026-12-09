@@ -4,7 +4,7 @@ import {
   type RunSegmentRegistrar,
 } from './control/run-abort-registry';
 
-import { BashMonitorRunService } from './bash-monitor-run.service';
+import { MonitorRunService } from './monitor-run.service';
 import { requestMessages } from './execution/request-messages';
 import { type DeliveredBoundary } from './control/segment-delivery';
 
@@ -851,8 +851,8 @@ export class RunExecutionService {
     private readonly decideModelSwitch: ModelSwitchDecision = () =>
       Promise.resolve(undefined),
     @Optional()
-    @Inject(BashMonitorRunService)
-    private readonly monitorRuns?: BashMonitorRunService,
+    @Inject(MonitorRunService)
+    private readonly monitorRuns?: MonitorRunService,
   ) {
     this.sshClient = sshTransport.client;
   }
@@ -1539,6 +1539,7 @@ export class RunExecutionService {
       queryEmbedder: this.queryEmbedder,
       permissionPolicy: this.permissionPolicy,
       bashJobs: this.bashJobs,
+      attachMonitor: this.monitorRuns?.attach,
       decisions: this.decisions,
       machines: this.machineConnector,
       machineStatus: this.machinesStatus,

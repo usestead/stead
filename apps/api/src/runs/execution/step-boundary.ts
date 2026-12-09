@@ -1,6 +1,6 @@
 import type { LanguageModelUsage } from 'ai';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
-import type { BashMonitorRunService } from '../bash-monitor-run.service';
+import type { MonitorRunService } from '../monitor-run.service';
 import type { Db, TenantRunner } from '../../db/tenant-db.service';
 import type {
   ExecuteRunInput,
@@ -19,7 +19,7 @@ import type { ToolLifecycle } from './tool-lifecycle';
 
 export interface StepBoundaryDeps {
   readonly state: AttemptState;
-  readonly monitorRuns?: Pick<BashMonitorRunService, 'hasEligible'>;
+  readonly monitorRuns?: Pick<MonitorRunService, 'hasEligible'>;
   readonly progress: ProgressLog;
   readonly tools: Pick<
     ToolLifecycle,
