@@ -362,8 +362,18 @@ of its web page.
 A locator a web read reaches without the model naming it, such as a redirect
 or an announced alternate. Each one is admitted on its own.
 
+**Search engine**:
+One configured search backend. It answers open-web queries for `web_search`,
+searches the corpora whose URLs it claims for `search`, or both, and declares
+the search modes it supports.
+_Avoid_: provider, backend
+
+**Claim**:
+A URL pattern a search engine declares to say which web corpora it searches,
+such as every repository under one code host.
+
 **Web search engine**:
-One configured search backend that `web_search` can query.
+A search engine that `web_search` can query.
 _Avoid_: provider
 
 **Engine chain**:
