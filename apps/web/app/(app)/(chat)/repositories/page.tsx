@@ -13,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card";
+import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import type {
   CheckoutResponse,
@@ -85,8 +86,8 @@ function RepositoryHeading({
       </CardTitle>
       <CardDescription className="min-w-0">
         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <code className="min-w-0 truncate">
-            {repository.canonicalRemote ?? "No remote"}
+          <code className="min-w-0">
+            <MiddleEllipsis text={repository.canonicalRemote ?? "No remote"} />
           </code>
           <ProjectAssociations projects={repository.projects} />
         </span>

@@ -131,7 +131,9 @@ export const Overview: Story = {
     await expect(view.getByText("/home/leo/src/stead")).toBeInTheDocument();
     await expect(view.getByTitle("/home/leo/src/stead")).toBeVisible();
     await expect(view.getByText("/home/box/work/stead")).toBeInTheDocument();
-    await expect(await view.findByText("stead/clear-field-0192")).toBeVisible();
+    await expect(
+      await view.findByTitle("stead/clear-field-0192"),
+    ).toBeVisible();
     await userEvent.click(
       view.getByRole("button", {
         name: `Actions for ${clearFieldWorktree.path}`,
@@ -343,7 +345,7 @@ export const RemoveRefused: Story = {
         ).toBeVisible(),
       { timeout: 3000 },
     );
-    await expect(view.getByText("stead/clear-field-0192")).toBeInTheDocument();
+    await expect(view.getByTitle("stead/clear-field-0192")).toBeInTheDocument();
     await expect(sentRoutes()).toContain(REMOVE_ROUTE);
   },
 };

@@ -17,6 +17,7 @@ import {
 import Link from "next/link";
 
 import { Button } from "@workspace/ui/components/button";
+import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -257,8 +258,8 @@ function WorkspaceRow({
           {path === null ? (
             <span className="truncate text-muted-foreground">No Workspace</span>
           ) : (
-            <span className="truncate font-mono text-xs" title={path}>
-              {path}
+            <span className="min-w-0 font-mono text-xs" title={path}>
+              <MiddleEllipsis text={path} />
             </span>
           )}
         </span>
@@ -327,7 +328,8 @@ function branchLabel(state: GitStateOkResponse) {
 }
 
 /** The branch the Workspace repository has checked out right now, marked when
- *  the Workspace is a worktree rather than the clone itself. */
+ *  the Workspace is a worktree rather than the clone itself. A muted label is
+ *  a sentence about why there is no branch, so it truncates at its end. */
 function BranchRow({
   label,
   muted = false,
@@ -346,8 +348,11 @@ function BranchRow({
         )}
       >
         <GitBranchIcon />
-        <span className="min-w-0 flex-1 truncate font-mono text-xs">
-          {label}
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-xs"
+          title={label}
+        >
+          {muted ? label : <MiddleEllipsis text={label} />}
         </span>
         {worktree ? (
           <span className="shrink-0 text-xs text-muted-foreground">

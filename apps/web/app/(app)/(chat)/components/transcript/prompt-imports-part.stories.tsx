@@ -301,7 +301,7 @@ export const WithUnstoredPdfEntry: Story = {
   },
   play: async ({ canvas }) => {
     const tiles = canvas.getByRole("list", { name: "Imported media" });
-    await expect(within(tiles).getByText("paper.pdf")).toBeVisible();
+    await expect(within(tiles).getByTitle("paper.pdf")).toBeVisible();
     await expect(within(tiles).queryByRole("link")).toBeNull();
     await expect(within(tiles).queryByRole("button")).toBeNull();
     await expect(within(tiles).queryByRole("img")).toBeNull();

@@ -19,6 +19,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@workspace/ui/components/dropdown-menu";
+import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
 import { toast } from "@workspace/ui/components/sonner";
 import type {
   CheckoutWorktreeOwnerMetadataResponse,
@@ -73,10 +74,10 @@ export function CheckoutRowLayout(props: RowLayoutProps) {
         />
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <span
-            className="max-w-1/2 shrink-0 truncate text-sm font-medium"
+            className="max-w-1/2 shrink-0 text-sm font-medium"
             title={props.hint}
           >
-            {props.title}
+            <MiddleEllipsis text={props.title} />
           </span>
           {props.wide}
           <span className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
@@ -98,11 +99,8 @@ export function CheckoutRowLayout(props: RowLayoutProps) {
 function WidePath({ location, path }: { location: string; path: string }) {
   return (
     <span className="sr-only min-w-0 @lg:not-sr-only">
-      <code
-        className="block truncate text-xs text-muted-foreground"
-        title={location}
-      >
-        {path}
+      <code className="block text-xs text-muted-foreground" title={location}>
+        <MiddleEllipsis text={path} />
       </code>
     </span>
   );

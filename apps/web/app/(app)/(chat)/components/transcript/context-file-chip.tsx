@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { BanIcon, FileTextIcon } from "lucide-react";
 
 import { Badge } from "@workspace/ui/components/badge";
+import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
 import {
   Tooltip,
   TooltipContent,
@@ -64,7 +65,7 @@ export function ContextFileChip({
         }
       >
         {negative ? <BanIcon /> : <FileTextIcon />}
-        <span className="truncate">{path}</span>
+        <MiddleEllipsis text={path} />
         {state !== "imported" && state !== "loaded" && (
           <span className="shrink-0">{state}</span>
         )}

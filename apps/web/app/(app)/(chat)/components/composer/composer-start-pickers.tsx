@@ -10,6 +10,7 @@ import {
 
 import { Button } from "@workspace/ui/components/button";
 import { CommandGroup, CommandItem } from "@workspace/ui/components/command";
+import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
 import {
   Popover,
   PopoverContent,
@@ -164,9 +165,9 @@ function FolderItem({
       onSelect={onSelect}
     >
       <span className="flex min-w-0 flex-col">
-        <span className="truncate">{folderName(option.path)}</span>
-        <span className="truncate text-xs text-muted-foreground">
-          {option.machine} · {path}
+        <MiddleEllipsis text={folderName(option.path)} />
+        <span className="text-xs text-muted-foreground">
+          <MiddleEllipsis text={`${option.machine} · ${path}`} />
         </span>
       </span>
       <SearchListCheck on={selected} />

@@ -2725,9 +2725,9 @@ const HEADED_CHAT = {
 async function panelShows(canvasElement: HTMLElement, root: string) {
   await waitFor(() =>
     expect(
-      within(within(canvasElement).getByLabelText("Session details")).getByText(
-        root,
-      ),
+      within(
+        within(canvasElement).getByLabelText("Session details"),
+      ).getByTitle(root),
     ).toBeVisible(),
   );
 }

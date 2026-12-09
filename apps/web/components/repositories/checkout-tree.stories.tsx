@@ -828,9 +828,16 @@ export const CompactLongBranch: Story = {
   },
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    const branch = await view.findByText(longBranch);
-    // One line: the branch truncates instead of wrapping the row.
-    await expect(branch.scrollWidth).toBeGreaterThan(branch.clientWidth);
+    const branch = await view.findByTitle(longBranch);
+    // One line: the branch gives way in its middle instead of wrapping the row.
+    await expect(branch).toHaveTextContent(longBranch);
+    await waitFor(async () => {
+      const [head] = branch.querySelectorAll(
+        "[data-slot=middle-ellipsis] > span",
+      );
+
+      await expect(head!.scrollWidth).toBeGreaterThan(head!.clientWidth);
+    });
     const status = view.getByText("Some worktrees unavailable");
     const lineHeight = Number.parseFloat(getComputedStyle(status).lineHeight);
     await expect(status.getBoundingClientRect().height).toBeLessThan(
@@ -844,7 +851,7 @@ const longMain: CheckoutResponse = {
   path: "machine://host/home/leo/src/a-main-checkout-with-a-deliberately-long-folder-name-0192",
 };
 
-/** @summary a wide row shows the main checkout's path and truncates it on one line */
+/** @summary a wide row shows the main checkout's path, cut in its middle on one line */
 export const WideLongPath: Story = {
   tags: ["ai-generated"],
   args: { main: longMain, checkouts: [longMain, child] },
@@ -866,7 +873,16 @@ export const WideLongPath: Story = {
     const view = await loaded(canvasElement);
     const path = view.getByTitle(longMain.path);
     await expect(path).toBeVisible();
-    await expect(path.scrollWidth).toBeGreaterThan(path.clientWidth);
+    // The head gives way once the row measures; the folder name's end stays
+    // whole.
+    await waitFor(async () => {
+      const [head, tail] = path.querySelectorAll(
+        "[data-slot=middle-ellipsis] > span",
+      );
+
+      await expect(head!.scrollWidth).toBeGreaterThan(head!.clientWidth);
+      await expect(tail!.scrollWidth).toBeLessThanOrEqual(tail!.clientWidth);
+    });
     const lineHeight = Number.parseFloat(getComputedStyle(path).lineHeight);
     await expect(path.getBoundingClientRect().height).toBeLessThan(
       lineHeight * 1.5,

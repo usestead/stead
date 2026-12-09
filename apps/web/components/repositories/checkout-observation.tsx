@@ -9,6 +9,7 @@ import {
   ShieldOffIcon,
   type LucideIcon,
 } from "lucide-react";
+import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
 import type { CheckoutWorktreeTreeResponse } from "@/lib/api/generated/models";
 
 export type CheckoutObservation =
@@ -61,8 +62,8 @@ export function CheckoutRef({
       {branch === null ? (
         <span className="shrink-0">Detached</span>
       ) : (
-        <code className="min-w-0 truncate text-foreground" title={branch}>
-          {branch}
+        <code className="min-w-0 text-foreground" title={branch}>
+          <MiddleEllipsis text={branch} />
         </code>
       )}
       {head === null ? (

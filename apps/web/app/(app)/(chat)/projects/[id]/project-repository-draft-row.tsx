@@ -15,6 +15,7 @@ import {
   CommandItem,
   CommandList,
 } from "@workspace/ui/components/command";
+import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
 import { cn } from "@workspace/ui/lib/utils";
 import { BookMarkedIcon, FolderPlusIcon } from "lucide-react";
 
@@ -139,8 +140,8 @@ function RepositoryOption({
       <BookMarkedIcon />
       <span className="flex min-w-0 flex-col">
         <span className="truncate">{repository.displayName}</span>
-        <span className="truncate text-xs text-muted-foreground">
-          {repository.canonicalRemote ?? "No remote"}
+        <span className="text-xs text-muted-foreground">
+          <MiddleEllipsis text={repository.canonicalRemote ?? "No remote"} />
         </span>
       </span>
     </CommandItem>
@@ -183,7 +184,9 @@ function PathGroup({
         onSelect={onSelect}
       >
         <FolderPlusIcon />
-        <span className="truncate font-mono text-xs">{path}</span>
+        <span className="min-w-0 font-mono text-xs">
+          <MiddleEllipsis text={path} />
+        </span>
       </CommandItem>
     </CommandGroup>
   );

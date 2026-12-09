@@ -9,6 +9,7 @@ import {
 import type { ReactNode } from "react";
 
 import { Button } from "@workspace/ui/components/button";
+import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { cn } from "@workspace/ui/lib/utils";
 
@@ -154,9 +155,9 @@ function CardContent({
       <span
         aria-hidden={named || undefined}
         title={name}
-        className="block truncate border-t px-2 py-1.5 text-left text-xs text-foreground"
+        className="block border-t px-2 py-1.5 text-left text-xs text-foreground"
       >
-        {name}
+        <MiddleEllipsis text={name} />
       </span>
     </>
   );
@@ -179,8 +180,8 @@ function PdfSurface({
     variant === "compact" ? (
       <div className="flex size-full flex-col items-center justify-center gap-1 p-1 text-foreground">
         <FileTextIcon aria-hidden="true" className="size-6" />
-        <span className="w-full truncate text-center text-xs" title={name}>
-          {name}
+        <span className="w-full text-center text-xs" title={name}>
+          <MiddleEllipsis text={name} className="justify-center" />
         </span>
       </div>
     ) : (
