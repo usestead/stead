@@ -1,0 +1,20 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "31fd423c756139279e6ea458c34d0c07bc721d41",
+  "prompts": {
+    "8b72a65c2e5f6f97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3327f419-acab-48ba-8c81-9c7edd74c8e6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "total_additions": 45,
+      "total_deletions": 1,
+      "accepted_lines": 41,
+      "overriden_lines": 5
+    }
+  }
+}
