@@ -95,9 +95,9 @@ The system MUST NOT put the window, or the fact that quiet hours are on, in a sy
 - **THEN** the model input contains no bound of the window
 - **AND** the prompt receipt contains no bound of the window
 
-### Requirement: The notice shows on load inside the window
+### Requirement: The notice shows on load and on return inside the window
 
-When a signed-in page loads and the device clock is inside the window, the web client MUST show a full-page quiet-hours notice. The notice covers every signed-in page, including a Chat deep link. It MUST NOT cover a public share.
+When a signed-in page loads, or becomes visible again after it was hidden, and the device clock is inside the window, the web client MUST show a full-page quiet-hours notice. The notice covers every signed-in page, including a Chat deep link. It MUST NOT cover a public share.
 
 #### Scenario: Load inside the window
 
@@ -108,6 +108,11 @@ When a signed-in page loads and the device clock is inside the window, the web c
 #### Scenario: Load after midnight in a crossing window
 
 - **WHEN** an Owner loads a signed-in page at 02:00 with a window of 23:00 to 07:00
+- **THEN** the notice covers the page
+
+#### Scenario: Window begins while the page is hidden
+
+- **WHEN** an Owner hides the page at 22:50 and returns at 23:10 with a window of 23:00 to 07:00
 - **THEN** the notice covers the page
 
 #### Scenario: Chat deep link
@@ -150,7 +155,6 @@ The notice MUST show a heading and a subline. It MUST offer "Open Stead anyway" 
 
 - **WHEN** an Owner chooses "Adjust quiet hours"
 - **THEN** the Wellbeing settings page opens without the notice
-- **AND** no dismissal is stored
 
 #### Scenario: Run in progress
 
@@ -160,7 +164,7 @@ The notice MUST show a heading and a subline. It MUST offer "Open Stead anyway" 
 
 ### Requirement: The notice copy comes from the greeting engine
 
-The heading and the subline MUST come from a quiet-hours pool in the greeting engine. The line is drawn once for each load. The engine MUST fill the Owner's name as it does for the new-chat greeting.
+The heading and the subline MUST come from a quiet-hours pool in the greeting engine. The line is drawn each time the notice shows. The engine MUST fill the Owner's name as it does for the new-chat greeting.
 
 #### Scenario: Owner has a name
 
@@ -173,30 +177,24 @@ The heading and the subline MUST come from a quiet-hours pool in the greeting en
 - **THEN** the notice shows the line without the name
 - **AND** no marker text is visible
 
-### Requirement: Open anyway lasts until the occurrence ends
+### Requirement: Open anyway lasts while the page stays visible
 
-"Open Stead anyway" MUST store the end instant of the current window occurrence in the browser. The notice MUST NOT show in that browser before that instant. The next occurrence MUST show the notice again.
+"Open Stead anyway" MUST close the notice only for the current page view. The web client MUST NOT store the dismissal. When the page becomes hidden, by a tab switch or by switching away from an installed app, the dismissal MUST end. A reload MUST also end it.
 
-#### Scenario: Reload in the same occurrence
+#### Scenario: Stay on the page
 
-- **WHEN** an Owner opens anyway at 23:30 and reloads at 01:00
-- **THEN** no notice shows
+- **WHEN** an Owner opens anyway at 23:30 and keeps using the visible page
+- **THEN** no notice shows again while the page stays visible
 
-#### Scenario: Next occurrence
+#### Scenario: Return after hiding the page
 
-- **WHEN** an Owner opens anyway on one night and loads a page in the window on the next night
+- **WHEN** an Owner opens anyway at 23:30, switches to another tab or app, and returns at 23:40
 - **THEN** the notice shows again
 
-#### Scenario: Another browser
+#### Scenario: Reload
 
-- **WHEN** an Owner opens anyway in one browser and loads a page in the window in another browser
-- **THEN** the notice shows in the other browser
-
-#### Scenario: Storage is unavailable
-
-- **WHEN** the browser blocks storage and the Owner opens anyway
-- **THEN** the notice closes for the current page
-- **AND** no error shows
+- **WHEN** an Owner opens anyway at 23:30 and reloads at 23:35
+- **THEN** the notice shows again
 
 ### Requirement: Wellbeing settings edit the window
 

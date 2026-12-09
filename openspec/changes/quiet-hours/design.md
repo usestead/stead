@@ -43,24 +43,22 @@
 ### D4. The gate lives in the signed-in layout, as a client wrapper
 
 - The server layout stays a server component and wraps `children` in a client `QuietHoursGate`. The gate runs `useQuietHoursQuery`.
-- Evaluation: the gate computes "inside the window" from the device clock when the data resolves or changes, and on mount. It sets no timer. A window that begins while the app is open does not interrupt. This matches "shows on load".
+- Evaluation: the gate computes "inside the window" from the device clock when the data resolves or changes, on mount, and on every `visibilitychange` to `visible`. The Page Visibility API fires that event for a tab switch, a minimized window, and switching away from an installed PWA, on desktop and mobile. It sets no timer: a window that begins while the page stays visible does not interrupt, but the next return catches it.
 - The notice is an opaque, fixed, full-viewport layer above the shell. The shell is already rendered underneath.
 - While the query is pending, no notice shows. If the request fails, the gate fails open and shows no notice. A failed read of a wellbeing preference must not lock the owner out. Cost: a short flash of the page before the notice on a slow connection. Accepted. Alternative rejected: hold a blank page until the read resolves, which taxes every load for a rare window. Alternative rejected: cache the window in `localStorage` to avoid the flash. That adds a second source of truth that can disagree across devices.
 - Public shares live outside the signed-in layout, so they stay ungated by construction.
 - Window arithmetic, with `m` the minutes since local midnight and `s`, `e` the bounds:
-  - `s < e`: inside when `s <= m < e`. The occurrence ends today at `e`.
-  - `s > e` (crosses midnight): inside when `m >= s`, ending tomorrow at `e`, or when `m < e`, ending today at `e`.
-  - The end instant is built from local date fields, not by adding 24 h, so a clock change gives the wall-clock end.
-- The pure function lives in `apps/web/lib` beside `calendar-day.ts`, with table tests for both shapes, the boundaries, and a clock-change day.
+  - `s < e`: inside when `s <= m < e`.
+  - `s > e` (crosses midnight): inside when `m >= s` or `m < e`.
+  - `m` comes from the local clock fields, so a clock change keeps wall-clock bounds.
+- The pure function lives in `apps/web/lib` beside `calendar-day.ts`, with table tests for both shapes and the boundaries.
 
-### D5. Dismissal: one `localStorage` key holding an end instant
+### D5. Dismissal lasts while the page stays visible
 
-- "Open Stead anyway" writes the current occurrence's end instant (epoch ms) under one key, for example `stead.quiet-hours.dismissed-until`.
-- The notice is skipped while `now < stored`. The next occurrence has a later end, so it shows again. No cleanup job: a stale value is harmless and the next dismissal overwrites it.
-- Every storage read and write is wrapped, because storage can throw or be empty. If storage is unavailable, dismissal lasts until reload, kept in component state.
-- Per browser, not per tab: `localStorage` is shared by tabs of one browser. That matches the settled decision.
-- Dismissal is not synced and is not stored on the account.
-- If the owner edits the window, a stored end instant is still honored for that occurrence. Accepted: the owner just chose to open anyway.
+- "Open Stead anyway" sets component state only. Nothing is written to storage.
+- A `visibilitychange` to `hidden` clears the dismissal, so the next return inside the window shows the notice again. A reload clears it too, since the state is not persisted.
+- Alternative rejected: a `localStorage` end instant that holds until the window ends. Leo chose a notice on every return, which is a stronger nudge and removes storage, its error handling, and the cross-tab case.
+- The gate re-reads the window on return through TanStack Query's existing refetch-on-focus, so a window edited on another device applies at the next return.
 
 ### D6. "Adjust quiet hours" and the settings page itself
 
@@ -104,9 +102,9 @@ Claude's page is a row of seven weekday chips, then one start and end row per se
 ## Risks / Trade-offs
 
 - Flash of page before the notice on a slow read → accepted (D4); the gate fails open.
-- Per-browser dismissal means a second browser shows the notice again → matches the settled decision.
+- The notice shows on every return inside the window, which can feel repetitive to an owner who keeps switching tabs → chosen by Leo as the intended nudge.
 - Clock skew or a wrong device clock moves the window → each device uses its own clock by decision.
-- A clock change inside a window shifts the end by an hour → end instants use local wall-clock fields.
+- A clock change inside a window → bounds are wall-clock minutes, so the notice follows the local clock.
 
 ## Migration Plan
 
