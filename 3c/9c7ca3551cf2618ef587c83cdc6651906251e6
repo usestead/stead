@@ -1,0 +1,22 @@
+apps/storybook/.storybook/main.ts
+  8b72a65c2e5f6f97 175-182,184-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "3c9c7ca3551cf2618ef587c83cdc6651906251e6",
+  "prompts": {
+    "8b72a65c2e5f6f97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3327f419-acab-48ba-8c81-9c7edd74c8e6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "total_additions": 9,
+      "total_deletions": 0,
+      "accepted_lines": 11,
+      "overriden_lines": 1
+    }
+  }
+}

@@ -1,0 +1,24 @@
+apps/api/src/machines/wire/git.test.ts
+  8b72a65c2e5f6f97 510,518-590,591,599-671
+apps/api/src/machines/wire/files.test.ts
+  8b72a65c2e5f6f97 797-830,875-935,1068,1068-1133,1069-1133,1192-1193,1194-1213,1215-1223,1225-1230,1233,1237,1240-1244,1246-1248,1250-1253,1255-1283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "11056f62889cca4d01be681bd5ae851843a174c0",
+  "prompts": {
+    "8b72a65c2e5f6f97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3327f419-acab-48ba-8c81-9c7edd74c8e6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "total_additions": 29,
+      "total_deletions": 0,
+      "accepted_lines": 111,
+      "overriden_lines": 0
+    }
+  }
+}
