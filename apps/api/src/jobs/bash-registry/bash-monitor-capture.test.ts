@@ -22,6 +22,13 @@ function machine({
   owner = 'owner-a',
   state = JobState.RUNNING,
   gap = false,
+  capture,
+}: {
+  instance?: string;
+  owner?: string;
+  state?: JobState;
+  gap?: boolean;
+  capture?: Buffer;
 } = {}) {
   const requests: Array<{
     owner: string;
@@ -57,6 +64,19 @@ function machine({
           limit: request.limit,
           offset: request.offset,
         });
+
+        if (capture) {
+          yield create(ReadOutputResponseSchema, {
+            offset: request.offset,
+            data: capture.subarray(
+              Number(request.offset),
+              Number(request.offset + request.limit),
+            ),
+          });
+
+          return;
+        }
+
         yield create(ReadOutputResponseSchema, {
           offset: 0n,
           data: Buffer.from('old '),
@@ -138,6 +158,45 @@ it('limits stderr reads to the accepted raw end and emits no text from before th
   ]);
 });
 
+it('reads bounded late output with context for a split credential and UTF-8 character', async () => {
+  const before = '😀'.repeat(50_000) + 'PRIVATE-';
+  const capture = Buffer.from(`${before}VALUE fresh`);
+  const pinned = machine({ capture });
+  const start = Buffer.byteLength(before);
+
+  await expect(
+    readBashExcerpt(
+      pinned.connector,
+      binding,
+      { stream: 'stdout', start, end: capture.length },
+      ['PRIVATE-VALUE'],
+    ),
+  ).resolves.toEqual({
+    text: '[REDACTED] fresh',
+    reportedThrough: capture.length,
+    omitted: false,
+    unavailable: false,
+  });
+  expect(pinned.requests[0]?.offset).toBeGreaterThan(0n);
+  expect(pinned.requests[0]?.limit).toBeLessThan(64n);
+
+  const tail = await readBashExcerpt(
+    pinned.connector,
+    binding,
+    { stream: 'stdout', start: 0, end: capture.length },
+    ['PRIVATE-VALUE'],
+  );
+
+  expect(tail).toMatchObject({
+    reportedThrough: capture.length,
+    omitted: true,
+    unavailable: false,
+  });
+  expect(tail.text).toMatch(/^😀+\[REDACTED\] fresh$/u);
+  expect(tail.text.length).toBeLessThanOrEqual(2000);
+  expect(pinned.requests[1]?.limit).toBeLessThanOrEqual(128_000n);
+});
+
 it('does not infer output across a capture gap or read an unbounded range', async () => {
   const gapped = machine({ gap: true });
 
@@ -162,5 +221,6 @@ it('does not infer output across a capture gap or read an unbounded range', asyn
       [],
     ),
   ).resolves.toMatchObject({ unavailable: true });
-  expect(gapped.requests).toHaveLength(1);
+  expect(gapped.requests).toHaveLength(2);
+  expect(gapped.requests[1]).toMatchObject({ offset: 1n, limit: 128_000n });
 });

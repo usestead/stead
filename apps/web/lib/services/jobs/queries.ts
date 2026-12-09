@@ -18,6 +18,7 @@ import {
 import { ChangeChatJobDtoState } from "../../api/generated/models";
 import type { ChatJobResponse } from "../../api/generated/models";
 import { createAuthenticatedBrowserFetch } from "../../api/fetch";
+import { chatQueryKeys } from "../chat/queries";
 
 export const chatJobsQueryKeys = {
   all: ["chat-jobs"] as const,
@@ -86,8 +87,14 @@ export function useStopChatJobMonitor(chatId: string) {
         undefined,
         createAuthenticatedBrowserFetch(globalThis.fetch),
       ),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: monitorQueryKey(chatId) }),
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: monitorQueryKey(chatId) }),
+        queryClient.invalidateQueries({
+          queryKey: chatQueryKeys.deliveries(chatId),
+        }),
+      ]);
+    },
   });
 }
 

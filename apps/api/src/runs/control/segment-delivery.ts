@@ -219,7 +219,11 @@ export async function deliverPendingSteering(
   )
     return { kind: 'nothing-pending' };
 
-  const only = items.length === 0 && input.finalAnswer === true;
+  // A deferred command has not yet established its final-answer outcome.
+  if (needsDeferredFinalCompaction(input, items))
+    return deliverDeferredFinalCompaction(tx, input, locked);
+
+  const only = input.finalAnswer === true && items.every(isCompactCommand);
 
   const monitors =
     (await input.monitorBoundary?.(
@@ -409,20 +413,22 @@ async function finishBoundaryCompaction(input: {
     { trailing: continuation },
   );
 
-  const attemptId = await moveRunToDelivery(
-    input.tx,
-    input.locked,
-    input.delivery.attemptId,
-    {
-      items: input.messageItems,
-      commandItems: input.commandItems,
-      message,
-      cause,
-      stoppedCalls: input.delivery.stoppedCalls ?? [],
-      checkpointId,
-      stepBudgetUsed: input.compaction.stepBudgetUsed,
-    },
-  );
+  const { tx, locked, delivery, compaction, messageItems, commandItems } =
+    input;
+
+  const attemptId = await moveRunToDelivery(tx, locked, delivery.attemptId, {
+    items: messageItems,
+    commandItems,
+    message,
+    cause,
+    stoppedCalls: delivery.stoppedCalls ?? [],
+    checkpointId,
+    stepBudgetUsed: compaction.stepBudgetUsed,
+    ...(compaction.finalAnswer &&
+      monitorItemsOnly(messageItems) && {
+        monitorOnly: true,
+      }),
+  });
 
   return { kind: 'delivered', closedReply, message, attemptId, cause };
 }
@@ -501,10 +507,6 @@ async function finishDelivery(
   locked: Run,
   items: ReadonlyArray<ChatDelivery>,
 ): Promise<BoundaryDelivery> {
-  if (needsDeferredFinalCompaction(input, items)) {
-    return deliverDeferredFinalCompaction(tx, input, locked);
-  }
-
   const compactDelivery = await attemptCompactionDelivery(
     tx,
     input,
@@ -553,6 +555,10 @@ async function deliverDeferredFinalCompaction(
   return { kind: 'delivered', closedReply, message, attemptId, cause };
 }
 
+function monitorItemsOnly(items: ReadonlyArray<ChatDelivery>): boolean {
+  return items.every(({ producer }) => producer === 'monitor');
+}
+
 async function finishOrdinaryDelivery(input: {
   tx: Db;
   delivery: DeliveryInput;
@@ -579,16 +585,16 @@ async function finishOrdinaryDelivery(input: {
     await persistFirstEpochBaselines(tx, locked, delivery.baselines);
   }
 
+  const monitorBoundary =
+    cause === 'notice' && monitorItemsOnly(deliverableItems);
+
   const attemptId = await moveRunToDelivery(tx, locked, delivery.attemptId, {
     items: deliverableItems,
     message,
     cause,
     stoppedCalls: delivery.stoppedCalls ?? [],
-    ...(delivery.finalAnswer &&
-      cause === 'notice' &&
-      deliverableItems.every(({ producer }) => producer === 'monitor') && {
-        monitorOnly: true,
-      }),
+    ...(monitorBoundary && { stepBudgetUsed: delivery.stepBudgetUsed }),
+    ...(monitorBoundary && delivery.finalAnswer && { monitorOnly: true }),
   });
 
   return {

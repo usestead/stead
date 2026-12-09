@@ -11,8 +11,8 @@ import { JobNoticeRunService } from './job-notice-run.service';
 import { MonitorRunService } from './monitor-run.service';
 import { RunSettlement } from './execution/run-settlement.service';
 import { RunsRepository } from './runs-repository';
-import { bashMonitors, chatDeliveries, runs } from '../db/schema';
-import { eq } from 'drizzle-orm';
+import { bashMonitors, chatDeliveries, monitorWakes, runs } from '../db/schema';
+import { and, eq, ne } from 'drizzle-orm';
 import { newChatJob } from '../testing/chat-job-rows';
 import { debitMonitorWake } from './job-notices/monitor-wake-allowance';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
@@ -21,7 +21,9 @@ import { observeBashJob } from '../jobs/bash-registry/bash-monitor-capture';
 import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
 import { ChatCommandsService } from '../chats/commands/chat-commands.service';
 import { ModelsService } from '../models/models.service';
+import { ProviderFailure } from '../models/provider-failure';
 import { estimateModelRequestTokens } from '../compaction/compaction';
+import { CompactionService } from '../compaction/compaction.service';
 import { CompactionTrigger } from './execution/compaction-trigger.service';
 import { RunWaitService } from './run-wait.service';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
@@ -906,17 +908,22 @@ describe('Bash monitor on a real Machine', () => {
       await fx.terminal(runId);
       expect(started.prompts()[0]?.join(' ')).toContain('[0, 7):');
       expect(await fx.itemState(batchId)).toMatchObject({ state: 'delivered' });
-      const pending = await fx.db((tx) => new BashMonitorStore(tx).find(row));
-      expect(pending).toMatchObject({ stdoutReported: 7, stdoutObserved: 13 });
-      const successor = pending?.batchId;
-      expect(successor).toBeTruthy();
-      expect(successor).not.toBe(batchId);
-
-      if (!successor) throw new Error('Missing successor batch');
 
       const delivered = await waitFor(
         async () => {
-          const item = await fx.itemState(successor);
+          const [item] = await fx.db((tx) =>
+            tx
+              .select()
+              .from(chatDeliveries)
+              .where(
+                and(
+                  eq(chatDeliveries.chatId, chatId),
+                  eq(chatDeliveries.producer, 'monitor'),
+                  eq(chatDeliveries.senderRef, row.id),
+                  ne(chatDeliveries.id, batchId),
+                ),
+              ),
+          );
 
           return item?.state === 'delivered' ? item : undefined;
         },
@@ -1103,38 +1110,154 @@ describe('Bash monitor on a real Machine', () => {
     }
   });
 
-  it.each([false, true])(
-    'uses the rolling wake allowance at the final answer (already debited: %s)',
-    async (debit) => {
-      const ownerRun = await seedSelected();
+  it.each([2, null])(
+    'keeps the tool step budget across a monitor boundary (cap: %s)',
+    async (maxSteps) => {
+      const owner = await seedSelected();
+      const { chatId, runId } = owner;
+
+      const config = fx.harness.moduleRef.get(InstanceConfigService).config
+        .tools;
+
+      const original = config.maxStepsPerRun;
+      config.maxStepsPerRun = maxSteps;
       const excerpt = mockExcerpt();
+
+      try {
+        const started = await fx.launch(
+          owner,
+          [
+            call('before-progress', 'read', { path: fx.directory }),
+            call('after-progress', 'read', { path: fx.directory }),
+            answer('Finished both tool steps.'),
+          ],
+          async (index) => {
+            if (index === 0) await seedProgress(chatId, runId);
+          },
+          { compactionThresholdTokens: 128_000 },
+        );
+
+        expect((await fx.terminal(runId)).status).toBe('completed');
+        const events = await fx.events(runId);
+        expect(
+          events.find(({ eventType }) => eventType === 'run.delivered')
+            ?.payload,
+        ).toMatchObject({
+          cause: 'notice',
+          stepBudgetUsed: 1,
+        });
+        expect(started.prompts()[1]?.join(' ')).toContain('sample!');
+        expect(
+          events.filter(({ eventType }) => eventType === 'tool.completed'),
+        ).toHaveLength(2);
+        expect(
+          events.filter(
+            ({ eventType }) => eventType === 'run.step_cap_reached',
+          ),
+        ).toHaveLength(maxSteps === null ? 0 : 1);
+      } finally {
+        config.maxStepsPerRun = original;
+        excerpt.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    { debit: false, compact: false, stop: false },
+    { debit: true, compact: false, stop: false },
+    { debit: true, compact: true, stop: false },
+    { debit: false, compact: true, stop: false },
+    { debit: false, compact: true, stop: true },
+  ])(
+    'uses the final-answer wake allowance (debited: $debit, compact: $compact, stopped: $stop)',
+    async ({ debit, compact, stop }) => {
+      const ownerRun = await seedSelected();
+      const { chatId, runId } = ownerRun;
+      const { moduleRef } = fx.harness;
+      const excerpt = mockExcerpt();
+
+      const summary = vi
+        .spyOn(moduleRef.get(CompactionService), 'computeBoundarySummary')
+        .mockImplementation(({ plan }) =>
+          Promise.resolve({
+            uptoSeq: plan.uptoSeq,
+            summary: 'Compacted the final answer.',
+            usage: {},
+          }),
+        );
+
+      const wakes = () =>
+        fx.db((tx) =>
+          tx.select().from(monitorWakes).where(eq(monitorWakes.chatId, chatId)),
+        );
+
+      let before: Awaited<ReturnType<typeof wakes>> = [];
 
       try {
         const started = await fx.launch(
           ownerRun,
           [answer('Initial answer.'), answer('Saw progress.')],
           async (index) => {
-            if (index === 0)
-              await seedProgress(ownerRun.chatId, ownerRun.runId, { debit });
+            if (index !== 0) return;
+
+            const { row } = await seedProgress(chatId, runId, { debit });
+            before = await wakes();
+
+            if (compact)
+              await fx.storeItems(chatId, ['/compact'], 'steer', runId);
+
+            if (stop) {
+              excerpt.mockImplementationOnce(async () => {
+                await moduleRef.get(BashMonitorService).stop(row, row.id);
+
+                return {
+                  text: 'withdrawn',
+                  reportedThrough: 7,
+                  omitted: false,
+                  unavailable: false,
+                };
+              });
+            }
           },
         );
 
-        await fx.terminal(ownerRun.runId);
+        expect((await fx.terminal(runId)).status).toBe('completed');
+        expect(started.prompts()).toHaveLength(debit || stop ? 1 : 2);
         expect(
           started
             .prompts()
             .flat()
-            .some((text) =>
-              text.includes('job://bash-1/stdout captured bytes [0, 7):'),
-            ),
-        ).toBe(!debit);
+            .join(' ')
+            .includes('job://bash-1/stdout captured bytes [0, 7):'),
+        ).toBe(!debit && !stop);
         expect(
-          (await fx.items(ownerRun.chatId)).some(
+          (await fx.items(chatId)).some(
             ({ producer }) => producer === 'monitor',
           ),
         ).toBe(debit);
+        const after = await wakes();
+        expect(after).toHaveLength(before.length + Number(!debit));
+        expect(after).toEqual(expect.arrayContaining(before));
+        expect(summary).toHaveBeenCalledTimes(Number(compact));
+
+        if (compact) {
+          expect(await fx.messages(chatId)).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ role: 'checkpoint' }),
+            ]),
+          );
+        }
+
+        if (stop) {
+          const delivery = (await fx.events(runId)).find(
+            ({ eventType }) => eventType === 'run.delivered',
+          );
+
+          expect(delivery?.payload).toMatchObject({ monitorOnly: true });
+        }
       } finally {
         excerpt.mockRestore();
+        summary.mockRestore();
       }
     },
   );
@@ -1196,6 +1319,89 @@ describe('Bash monitor on a real Machine', () => {
       }
     },
   );
+
+  it('delivers pending progress after pre-dispatch compaction quota recovery', async () => {
+    const owner = await seedSelected(
+      `Older history ${'history '.repeat(2100)}`,
+    );
+
+    await fx.launch(owner, [answer('Finished the original Turn.')]);
+    expect((await fx.terminal(owner.runId)).status).toBe('completed');
+    const { row, batchId } = await seedProgress(owner.chatId, owner.runId);
+    const { moduleRef, models } = fx.harness;
+    const preflight = setPreflightWindow(owner.noticeModel, -1000);
+    const excerpt = mockExcerpt();
+
+    const summarize = vi
+      .spyOn(moduleRef.get(CompactionService), 'summarizeCheckpoint')
+      .mockRejectedValueOnce(
+        new ProviderFailure('Summary quota exhausted.', {
+          code: 'quota_exhausted',
+          resetsAt: Date.now() + 120_000,
+          statusCode: 429,
+        }),
+      );
+
+    const promptCount = models.prompts.length;
+
+    try {
+      const monitor = await startIdleMonitor(row, owner.runId);
+
+      const sleeping = await waitFor(
+        async () => {
+          const run = await fx.run(monitor.id);
+
+          return run?.status === 'awaiting_quota' &&
+            run.awaiting?.kind === 'quota'
+            ? { generation: run.wakeGeneration, awaiting: run.awaiting }
+            : undefined;
+        },
+        10_000,
+        'monitor to park before dispatch',
+      );
+
+      expect(sleeping.awaiting.resumeAt).toBe('preDispatch');
+      expect(await fx.types(monitor.id)).not.toContain('model.requested');
+      expect(await fx.itemState(batchId)).toMatchObject({
+        state: 'pending',
+        parts: [],
+      });
+      expect(excerpt).not.toHaveBeenCalled();
+
+      await fx.db(async (tx) => {
+        await tx
+          .update(runs)
+          .set({
+            awaiting: {
+              ...sleeping.awaiting,
+              wakeAt: new Date(0).toISOString(),
+            },
+          })
+          .where(eq(runs.id, monitor.id));
+        await moduleRef.get(RunWaitService).wakeInTransaction(tx, {
+          runId: monitor.id,
+          userId: fx.userId,
+          generation: sleeping.generation,
+          cause: 'timeout',
+        });
+      });
+
+      expect((await fx.terminal(monitor.id)).status).toBe('completed');
+      expect(summarize).toHaveBeenCalledTimes(2);
+      expect(await fx.types(monitor.id)).toContain('run.quota_recovered');
+      expect(
+        JSON.stringify(models.prompts.slice(promptCount).at(-1)),
+      ).toContain('sample!');
+      expect(await fx.itemState(batchId)).toMatchObject({
+        state: 'delivered',
+        runId: monitor.id,
+      });
+    } finally {
+      preflight.mockRestore();
+      excerpt.mockRestore();
+      summarize.mockRestore();
+    }
+  });
 
   it('uses the mode selected by the Owner’s latest /compact', async () => {
     const owner = await seedSelected();

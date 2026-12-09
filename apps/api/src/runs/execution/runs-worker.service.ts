@@ -447,7 +447,7 @@ export class RunsWorkerService implements OnApplicationBootstrap {
         error instanceof ModelNotAvailableError ||
         error instanceof ModelConfigurationError
       ) {
-        await retryRunTransaction(() =>
+        const settled = await retryRunTransaction(() =>
           this.runExecution.settleTerminalRun({
             runId: job.runId,
             userId: job.userId,
@@ -457,6 +457,9 @@ export class RunsWorkerService implements OnApplicationBootstrap {
             error: { message: error.message },
           }),
         );
+
+        // A rolled-back terminal write did not release the Chat or its notices.
+        if (settled.outcome === 'errored') throw error;
 
         return;
       }

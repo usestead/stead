@@ -1,11 +1,21 @@
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 
-import { chatDeliveries, messages, runEvents } from '../../db/schema';
+import { chatDeliveries, messages, runEvents, type Run } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 
 import type { MonitorScope } from '../monitor-source';
 
 type Delivery = { readonly runId: string; readonly messageId: string };
+
+/** A cheap prefilter; the idle starter still checks durable dispatch evidence. */
+export function couldBeFailedMonitorWake(run: Run): boolean {
+  return (
+    run.kind === 'turn' &&
+    run.status === 'failed' &&
+    run.cancelRequestedAt === null &&
+    run.turnToolAvailability === null
+  );
+}
 
 /** An idle wake, or a segment explicitly started only for post-answer progress. */
 export async function isMonitorOnlyTrigger(

@@ -467,11 +467,11 @@ export class RunSettlement {
           })
         : undefined;
 
-    if (completed && !promoted && input.emptyMonitorTrigger)
-      await this.monitorRuns?.recheckOrdinarySettlement(tx, {
-        chatId: finished.chatId,
-        ownerUserId: finished.userId,
-      });
+    await this.monitorRuns?.recheckOrdinarySettlement(
+      tx,
+      finished,
+      !promoted && input.emptyMonitorTrigger,
+    );
 
     return {
       outcome: 'won',

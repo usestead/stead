@@ -192,19 +192,26 @@ export type BashOutputExcerpt = {
 const MONITOR_EXCERPT_UNITS = 2000;
 
 /**
- * Project an observed byte range from a contiguous capture prefix. The bytes
- * before `start` only supply decoding and redaction context. An absent prefix
- * means the caller could not prove contiguity (including any capture gap).
+ * Project an observed byte range from contiguous capture. For a late window,
+ * `start` leaves enough left context for decoding and protected-value matching.
  */
 export function bashOutputExcerpt(
-  prefix: Buffer | undefined,
+  bytes: Buffer | undefined,
   range: { readonly start: number; readonly end: number },
   credentials: ReadonlyArray<string>,
+  window = { offset: 0, start: range.start },
 ): BashOutputExcerpt {
-  if (prefix === undefined || prefix.length < range.end)
+  const size = range.end - window.offset;
+
+  if (bytes === undefined || bytes.length < size)
     return unavailableExcerpt(range.end);
 
-  const capture = prefix.subarray(0, range.end);
+  const first = window.offset === 0 ? 0 : nextUtf8Boundary(bytes, 0, size);
+
+  if (first > 3) return unavailableExcerpt(range.end);
+
+  const base = window.offset + first;
+  const capture = bytes.subarray(first, size);
   const decoded = completeUtf8Prefix(capture);
 
   if (decoded === undefined) return unavailableExcerpt(range.end);
@@ -220,7 +227,7 @@ export function bashOutputExcerpt(
   const safeUnits = codePointSafeCutIndex(decoded, kept.text.length);
   const safe = { ...kept, text: kept.text.slice(0, safeUnits) };
   const through = Buffer.byteLength(safe.text);
-  const aligned = nextUtf8Boundary(capture, range.start, through);
+  const aligned = nextUtf8Boundary(capture, window.start - base, through);
   const firstUnit = capture.subarray(0, aligned).toString('utf8').length;
   const clean = neutralizeReservedDelimiters(renderExcerpt(safe, firstUnit));
   const clip = Math.max(0, clean.length - MONITOR_EXCERPT_UNITS);
@@ -228,8 +235,9 @@ export function bashOutputExcerpt(
 
   return {
     text: clean.slice(cut === clip ? cut : cut + 2),
-    reportedThrough: Math.max(range.start, through),
-    omitted: clip > 0 || aligned > range.start || through < range.end,
+    reportedThrough: Math.max(range.start, base + through),
+    omitted:
+      clip > 0 || base + aligned > range.start || base + through < range.end,
     unavailable: false,
   };
 }

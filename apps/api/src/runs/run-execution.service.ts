@@ -1100,7 +1100,11 @@ export class RunExecutionService {
       const monitors = this.monitorRuns;
       const hasMonitorTrigger = await monitors?.isMonitorOnlyTrigger(run);
 
-      const candidates = input.attempt.quotaWake
+      const resumesDispatchedRequest =
+        input.attempt.quotaWake &&
+        input.attempt.quotaRequest?.resumeAt !== 'preDispatch';
+
+      const candidates = resumesDispatchedRequest
         ? []
         : ((await monitors?.prepare(run)) ?? []);
 

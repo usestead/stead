@@ -27,10 +27,13 @@ import {
 import { tryResolveItemRunSettings } from './queue-promotion';
 import { type RunJob } from './run-queues';
 import { RunDispatchService } from './run-dispatch.service';
-import { RunsRepository } from './runs-repository';
+import { RunEventsRepository, RunsRepository } from './runs-repository';
 import { RunWaitService } from './run-wait.service';
 import { type RunUserMessage } from './run-execution.service';
-import { isMonitorOnlyTrigger } from './job-notices/monitor-batch-store';
+import {
+  couldBeFailedMonitorWake,
+  isMonitorOnlyTrigger,
+} from './job-notices/monitor-batch-store';
 
 type ChatOwner = Pick<ChatJob, 'chatId' | 'ownerUserId'>;
 
@@ -114,7 +117,7 @@ export class JobNoticeRunService {
     });
   }
 
-  /** Start the first pending notice only after the latest Run completed. */
+  /** An undispatched monitor wake must not block independent settlement. */
   private async startNoticeRunForIdleChat(
     tx: Db,
     context: {
@@ -132,7 +135,11 @@ export class JobNoticeRunService {
       owner.ownerUserId,
     );
 
-    if (latestRun?.status !== 'completed') return;
+    if (
+      latestRun?.status !== 'completed' &&
+      !(await failedBeforeMonitorDispatch(tx, owner, latestRun))
+    )
+      return;
 
     const first = await deliveries.lockFirstPendingJobNotice(
       owner.chatId,
@@ -291,6 +298,27 @@ export class JobNoticeRunService {
       userMessage: toRunUserMessage(message),
     };
   }
+}
+
+async function failedBeforeMonitorDispatch(
+  tx: Db,
+  scope: ChatOwner,
+  run: Run | undefined,
+): Promise<boolean> {
+  return (
+    run !== undefined &&
+    couldBeFailedMonitorWake(run) &&
+    run.messageId !== null &&
+    (await isMonitorOnlyTrigger(tx, scope, {
+      runId: run.id,
+      messageId: run.messageId,
+    })) &&
+    !(await new RunEventsRepository(tx).findFirstByType(
+      run.id,
+      run.userId,
+      'model.requested',
+    ))
+  );
 }
 
 /** A settled job whose notice may start a host Run on an idle Chat

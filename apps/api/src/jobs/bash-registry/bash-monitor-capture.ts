@@ -97,29 +97,45 @@ export async function readBashExcerpt(
   range: BashExcerptRange,
   credentials: ReadonlyArray<string>,
 ): Promise<BashOutputExcerpt> {
-  const prefix = await readCapturePrefix(connector, binding, range).catch(
-    () => undefined,
-  );
+  const bound = BASH_BOUNDS.outputBound * 4;
 
-  return bashOutputExcerpt(prefix, range, credentials);
+  const context =
+    credentials.reduce(
+      (longest, value) => Math.max(longest, Buffer.byteLength(value)),
+      0,
+    ) + 3; // A window can start inside a four-byte character.
+
+  const offset =
+    range.end <= bound ? 0 : Math.max(range.start - context, range.end - bound);
+
+  const start =
+    offset === 0 ? range.start : Math.max(range.start, offset + context);
+
+  if (start >= range.end)
+    return bashOutputExcerpt(undefined, range, credentials);
+
+  const capture = await readCaptureWindow(
+    connector,
+    binding,
+    range,
+    offset,
+  ).catch(() => undefined);
+
+  return bashOutputExcerpt(capture, range, credentials, { offset, start });
 }
 
-async function readCapturePrefix(
+async function readCaptureWindow(
   connector: JobConnector,
   binding: JobBinding,
   range: BashExcerptRange,
+  start: number,
 ): Promise<Buffer | undefined> {
-  // Match the existing live job-reader byte bound. A zero limit would ask
-  // the daemon for the entire output, so never send it over the wire.
-  if (range.end <= 0 || range.end > BASH_BOUNDS.outputBound * 4)
-    return undefined;
-
   const session = await pinnedSession(connector, binding);
 
   if (session === undefined) return undefined;
 
   const chunks: Array<Uint8Array> = [];
-  let offset = 0;
+  let offset = start;
 
   for await (const chunk of session.client.readOutput(
     {
@@ -127,8 +143,8 @@ async function readCapturePrefix(
       owner: binding.ownerUserId,
       stream:
         range.stream === 'stdout' ? OutputStream.STDOUT : OutputStream.STDERR,
-      offset: 0n,
-      limit: BigInt(range.end),
+      offset: BigInt(start),
+      limit: BigInt(range.end - start),
     },
     session.callOptions(),
   )) {
@@ -141,7 +157,9 @@ async function readCapturePrefix(
     offset = end;
   }
 
-  return offset === range.end ? Buffer.concat(chunks, offset) : undefined;
+  return offset === range.end
+    ? Buffer.concat(chunks, offset - start)
+    : undefined;
 }
 
 async function pinnedSession(

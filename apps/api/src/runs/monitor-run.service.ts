@@ -21,6 +21,7 @@ import {
   assignBatch,
   isMonitorOnlyTrigger,
   completeBatch,
+  couldBeFailedMonitorWake,
 } from './job-notices/monitor-batch-store';
 import {
   debitMonitorWake,
@@ -81,8 +82,23 @@ export class MonitorRunService {
   readonly attach: AttachMonitor = (context, input) =>
     this.source.attach(context, input);
 
-  recheckOrdinarySettlement(tx: Db, scope: MonitorScope): Promise<void> {
-    return this.hostRuns.startAfterRunCompletion(tx, scope);
+  async recheckOrdinarySettlement(
+    tx: Db,
+    run: Run,
+    emptyMonitorTrigger: boolean | undefined,
+  ): Promise<void> {
+    if (run.cancelRequestedAt !== null) return;
+
+    if (
+      !couldBeFailedMonitorWake(run) &&
+      !(emptyMonitorTrigger && run.status === 'completed')
+    )
+      return;
+
+    await this.hostRuns.startAfterRunCompletion(tx, {
+      chatId: run.chatId,
+      ownerUserId: run.userId,
+    });
   }
 
   async pendingSources(tx: Db, scope: MonitorScope) {

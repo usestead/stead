@@ -16,7 +16,10 @@ import {
 } from '../testing/worker-harness';
 import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
-import { resolveSelectionFromCatalog } from '../models/models.service';
+import {
+  ModelNotAvailableError,
+  resolveSelectionFromCatalog,
+} from '../models/models.service';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { RunWaitService } from './run-wait.service';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
@@ -194,9 +197,10 @@ async function putSettlementBehindQueuedRun(
   });
 }
 
-it.each([false, true])(
-  'recovers the stored batch across worker restart (rollback: %s)',
-  async (rollback) => {
+it.each(['admitted', 'revoked', 'model-unavailable'] as const)(
+  'recovers the stored batch or ordinary settlement across restart (%s)',
+  async (scenario) => {
+    const rollback = scenario !== 'admitted';
     const queueSchema = `${process.env.STEAD_TEST_SCHEMA_PREFIX ?? 'stead_t'}_mon_restart_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
     const options = { queueSchema, localMachine: machine };
 
@@ -242,7 +246,16 @@ it.each([false, true])(
         allowedTools: rollback ? ['read'] : ['monitor', 'read'],
         toolPermissions: rollback ? { monitor: { reject: true } } : {},
         runsConcurrency: 1,
-        beforeInit: configureModels,
+        beforeInit(models) {
+          configureModels(models);
+
+          if (scenario !== 'model-unavailable') return;
+
+          vi.spyOn(models, 'createClient').mockImplementationOnce((id) => {
+            expect(id).toBe(modelId);
+            throw new ModelNotAvailableError(id);
+          });
+        },
       });
       const worker = after;
       const { scope, batchId, row, eligibleAt, runId } = saved;
@@ -257,7 +270,15 @@ it.each([false, true])(
           );
 
           return current.length === (rollback ? 3 : 2) &&
-            current.every((run) => run.status === 'completed')
+            current.every(
+              ({ id, modelId: served, status }) =>
+                status ===
+                (scenario === 'model-unavailable' &&
+                id !== runId &&
+                served === modelId
+                  ? 'failed'
+                  : 'completed'),
+            )
             ? current
             : undefined;
         },
