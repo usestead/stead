@@ -14,10 +14,10 @@ import {
 import { type AuthoredContextItemPart } from '../chats/context-item';
 import {
   type BashMonitor,
+  type Chat,
   type ChatJob,
   type ChatModelSelection,
   type ChatDelivery,
-  type Run,
   messages,
   runEvents,
   runs,
@@ -52,7 +52,16 @@ import {
 } from './job-notices/monitor-wake-allowance';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { RunsRepository } from './runs-repository';
-import { isTerminalRunStatus } from './run-status';
+import {
+  inspectMonitor,
+  monitorDelay,
+  type MonitorInspection,
+} from './job-notices/monitor-inspection';
+
+export {
+  monitorDelayReasons,
+  type MonitorInspection,
+} from './job-notices/monitor-inspection';
 
 type Trigger = {
   readonly chatId: string;
@@ -67,33 +76,6 @@ type MonitorCandidate = {
   readonly reported: { stdout: number; stderr: number };
   readonly item: AuthoredContextItemPart;
 };
-
-const monitorDelayReasons = [
-  'batch_window',
-  'run_active',
-  'awaiting_jobs',
-  'awaiting_quota',
-  'wake_limit',
-  'run_unavailable',
-] as const;
-
-export { monitorDelayReasons };
-
-type DelayReason = (typeof monitorDelayReasons)[number];
-
-export type MonitorInspection =
-  | { id: string; state: 'denied' }
-  | {
-      id: string;
-      state: Exclude<BashMonitor['state'], 'denied'>;
-      jobId: string;
-      source: string;
-      expiresAt: Date;
-      observedAt: Date | null;
-      delayReason: DelayReason | null;
-      stdoutTruncated: boolean;
-      stderrTruncated: boolean;
-    };
 
 @Injectable()
 export class BashMonitorRunService implements OnApplicationBootstrap {
@@ -148,13 +130,7 @@ export class BashMonitorRunService implements OnApplicationBootstrap {
 
       const now = new Date();
 
-      const latest = await new RunsRepository(tx).findLatestByChatId(
-        scope.chatId,
-        scope.ownerUserId,
-      );
-
-      const blocked = await nextMonitorWakeAt(tx, scope, now);
-      const delay = monitorDelay(latest?.status, blocked > now);
+      const delay = await this.inspectionDelay(tx, chat, rows, now);
       const jobs = new ChatJobsRepository(tx);
       const views: Array<MonitorInspection> = [];
 
@@ -177,6 +153,36 @@ export class BashMonitorRunService implements OnApplicationBootstrap {
     });
   }
 
+  private async inspectionDelay(
+    tx: Db,
+    chat: Chat,
+    rows: ReadonlyArray<BashMonitor>,
+    now: Date,
+  ) {
+    if (
+      !rows.some(({ eligibleAt }) => eligibleAt !== null && eligibleAt <= now)
+    )
+      return null;
+
+    const scope = { chatId: chat.id, ownerUserId: chat.ownerUserId };
+
+    const latest = await new RunsRepository(tx).findLatestByChatId(
+      scope.chatId,
+      scope.ownerUserId,
+    );
+
+    const blocked = (await nextMonitorWakeAt(tx, scope, now)) > now;
+
+    if (
+      latest?.status === 'completed' &&
+      !blocked &&
+      !(await this.resolveRunSettings(tx, scope, chat.modelSelection, now))
+    )
+      return 'run_unavailable';
+
+    return monitorDelay(latest?.status, blocked);
+  }
+
   async stop(scope: MonitorBatchScope, id: string): Promise<void> {
     const stopped = await this.tenantDb.runAs(scope.ownerUserId, (tx) =>
       new BashMonitorStore(tx).stop({ ...scope, id }, 'stopped'),
@@ -186,7 +192,9 @@ export class BashMonitorRunService implements OnApplicationBootstrap {
   }
 
   async onApplicationBootstrap(): Promise<void> {
-    if (this.profile.concurrencyFor('runs') === null) return;
+    const concurrency = this.profile.concurrencyFor('runs');
+
+    if (concurrency === null) return;
 
     await this.queue.ensureQueue(BASH_MONITOR_QUEUE);
     await this.queue.consume(
@@ -194,7 +202,7 @@ export class BashMonitorRunService implements OnApplicationBootstrap {
       (pointer) => this.handle(pointer),
       {
         pollingIntervalSeconds: 0.5,
-        concurrency: 16,
+        concurrency: Math.min(concurrency, 16),
       },
     );
   }
@@ -219,7 +227,12 @@ export class BashMonitorRunService implements OnApplicationBootstrap {
 
       const now = new Date();
       const monitored = await this.observer.allowedBatches(tx, scope, now);
-      const source = monitored[0];
+
+      const source = monitored.find(
+        ({ row }) =>
+          row.id === scope.id &&
+          (row.eligibleAt?.getTime() ?? Infinity) <= scope.due,
+      );
 
       if (!source) return;
 
@@ -263,12 +276,7 @@ export class BashMonitorRunService implements OnApplicationBootstrap {
   ): Promise<void> {
     if (monitor.batchId === null) return;
 
-    const mode = await latestOwnerMode(tx, monitor);
-
-    const resolved =
-      mode === undefined
-        ? undefined
-        : this.hostRuns.resolveMonitorRunSettings(mode, stored, now);
+    const resolved = await this.resolveRunSettings(tx, monitor, stored, now);
 
     if (!resolved) {
       await this.retryIdle(tx, monitor, new Date(now.getTime() + 60_000));
@@ -290,6 +298,19 @@ export class BashMonitorRunService implements OnApplicationBootstrap {
     });
     await debitMonitorWake(tx, monitor, now);
     await this.hostRuns.dispatchHostRun(tx, run);
+  }
+
+  private async resolveRunSettings(
+    tx: Db,
+    scope: MonitorBatchScope,
+    stored: ChatModelSelection | null,
+    now: Date,
+  ) {
+    const mode = await latestOwnerMode(tx, scope);
+
+    return mode === undefined
+      ? undefined
+      : this.hostRuns.resolveMonitorRunSettings(mode, stored, now);
   }
 
   async hasEligible(tx: Db, scope: MonitorBatchScope): Promise<boolean> {
@@ -483,48 +504,6 @@ export class BashMonitorRunService implements OnApplicationBootstrap {
   }
 }
 
-function inspectMonitor(
-  row: BashMonitor & { state: Exclude<BashMonitor['state'], 'denied'> },
-  job: ChatJob,
-  now: Date,
-  delay: DelayReason | null,
-): MonitorInspection {
-  return {
-    id: row.id,
-    state: row.state,
-    jobId: job.id,
-    source: formatJobLocator(job.kind, job.seq),
-    expiresAt: row.expiresAt,
-    observedAt: row.observedAt,
-    delayReason:
-      row.eligibleAt === null
-        ? null
-        : row.eligibleAt > now
-          ? 'batch_window'
-          : delay,
-    stdoutTruncated: row.stdoutTruncated,
-    stderrTruncated: row.stderrTruncated,
-  };
-}
-
-function monitorDelay(
-  status: Run['status'] | undefined,
-  blocked: boolean,
-): DelayReason | null {
-  switch (status) {
-    case 'awaiting_jobs':
-      return 'awaiting_jobs';
-    case 'awaiting_quota':
-      return 'awaiting_quota';
-    case 'completed':
-      return blocked ? 'wake_limit' : null;
-    default:
-      return status === undefined || isTerminalRunStatus(status)
-        ? 'run_unavailable'
-        : 'run_active';
-  }
-}
-
 function sameBatch(
   candidate: MonitorCandidate,
   row: BashMonitor,
@@ -538,6 +517,8 @@ function sameBatch(
     before.stderrReported === row.stderrReported &&
     before.stdoutObserved === row.stdoutObserved &&
     before.stderrObserved === row.stderrObserved &&
+    before.stdoutTruncated === row.stdoutTruncated &&
+    before.stderrTruncated === row.stderrTruncated &&
     candidate.job.daemonInstanceId === job.daemonInstanceId &&
     candidate.job.daemonJobId === job.daemonJobId
   );

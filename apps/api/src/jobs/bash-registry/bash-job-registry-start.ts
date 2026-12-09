@@ -207,14 +207,9 @@ async function confirmWatchedStart(
 ): Promise<BashMonitor | undefined> {
   const { deps, binding, monitor } = input;
 
-  if (monitor === undefined || !deps.observer) return undefined;
+  if (monitor === undefined || job.state !== JobState.RUNNING) return undefined;
 
-  if (job.state === JobState.RUNNING)
-    return deps.observer.confirm(binding, monitor.id);
-
-  await deps.observer.settleSource(binding);
-
-  return undefined;
+  return deps.observer?.confirm(binding, monitor.id);
 }
 
 async function settleUnknownCreate(

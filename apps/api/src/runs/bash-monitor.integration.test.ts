@@ -1,12 +1,23 @@
+import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { MachineConnector } from '../machines/machine-connector.service';
 import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
 import { BashMonitorRunService } from './bash-monitor-run.service';
+import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
+import { JobNoticeRunService } from './job-notice-run.service';
 import { RunsRepository } from './runs-repository';
-import { ChatsRepository } from '../chats/chats-repository';
+import { bashMonitors, chatDeliveries, runs } from '../db/schema';
+import { eq } from 'drizzle-orm';
+import { newChatJob } from '../testing/chat-job-rows';
+import { debitMonitorWake } from './job-notices/monitor-wake-allowance';
+import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { BashMonitorStore } from '../jobs/bash-monitor-store';
+import { observeBashJob } from '../jobs/bash-registry/bash-monitor-capture';
+import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
+import { ModelsService } from '../models/models.service';
+import { RunWaitService } from './run-wait.service';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import {
   answer,
@@ -26,6 +37,14 @@ describe('Bash monitor on a real Machine', () => {
   const fx = useSegmentsFixture('bash-monitor', {
     localMachine: 'bash-monitor-host',
     allowedTools: ['bash', 'monitor', 'read'],
+  });
+
+  beforeAll(() => {
+    const config = fx.harness.moduleRef.get<InstanceConfigService>(
+      InstanceConfigService,
+    );
+
+    config.config.tools.permissionModes = ['default', 'read-only', 'bypass'];
   });
 
   async function seedSelected() {
@@ -51,6 +70,96 @@ describe('Bash monitor on a real Machine', () => {
     );
 
     return { ...ownerRun, noticeModel };
+  }
+
+  async function seedProgress(
+    chatId: string,
+    runId: string,
+    options: { future?: boolean; debit?: boolean; selector?: string } = {},
+  ) {
+    const ownerUserId = fx.userId;
+
+    return fx.db(async (tx) => {
+      const job = await new ChatJobsRepository(tx).insert(
+        newChatJob({
+          chatId,
+          ownerUserId,
+          seq: 1,
+          runId,
+          ...(options.selector !== undefined && {
+            settings: { selector: options.selector, permissionMode: 'default' },
+          }),
+        }),
+      );
+
+      const batchId = crypto.randomUUID();
+      const now = new Date();
+
+      const [row] = await tx
+        .insert(bashMonitors)
+        .values({
+          chatId,
+          ownerUserId,
+          jobId: job.id,
+          state: 'active',
+          expiresAt: new Date(now.getTime() + 120_000),
+          stdoutObserved: 7,
+          batchId,
+          eligibleAt: new Date(
+            now.getTime() + (options.future ? 60_000 : -1000),
+          ),
+        })
+        .returning();
+
+      await tx.insert(chatDeliveries).values({
+        id: batchId,
+        chatId,
+        ownerUserId,
+        producer: 'monitor',
+        senderRef: row.id,
+        mode: 'notice',
+        settings: null,
+        parts: [],
+      });
+
+      if (options.debit)
+        await debitMonitorWake(tx, { chatId, ownerUserId }, now);
+
+      return { row, job, batchId };
+    });
+  }
+
+  async function settleSource(
+    job: Awaited<ReturnType<typeof seedProgress>>['job'],
+  ) {
+    const { tenantDb, moduleRef } = fx.harness;
+
+    await settleBashJob(
+      tenantDb,
+      job,
+      {
+        output: null,
+        settlement: { state: 'succeeded', result: { exitCode: 0 } },
+      },
+      {
+        maxBytes: 65_536,
+        hostFiles: false,
+        noticeRuns: moduleRef.get(JobNoticeRunService),
+        wake: moduleRef.get(RunWaitService),
+      },
+    );
+  }
+
+  function mockExcerpt() {
+    const observer =
+      fx.harness.moduleRef.get<BashMonitorObserver>(BashMonitorObserver);
+
+    return vi.spyOn(observer, 'readExcerpt').mockResolvedValue({
+      text: 'sample!',
+      reportedThrough: 7,
+      unavailable: false,
+      omitted: false,
+    });
   }
 
   it('sends an early stderr excerpt from byte zero before ordinary settlement', async () => {
@@ -182,93 +291,441 @@ describe('Bash monitor on a real Machine', () => {
     );
   });
 
-  it('drops the first disclosure if access changes while an excerpt is being read', async () => {
+  it('starts from live stdout and reports later output without replaying a withdrawn batch', async () => {
     const ownerRun = await seedSelected();
+    const scope = { chatId: ownerRun.chatId, ownerUserId: fx.userId };
+    const connector = fx.harness.moduleRef.get(MachineConnector);
 
-    const observer =
-      fx.harness.moduleRef.get<BashMonitorObserver>(BashMonitorObserver);
-
-    const reads = observer.readExcerpt;
-    const allows = observer.allowsSource;
-    let denied = false;
-
-    const gate = vi
-      .spyOn(observer, 'allowsSource')
-      .mockImplementation(
-        (job) => (job.chatId !== ownerRun.chatId || !denied) && allows(job),
+    const jobs = () =>
+      fx.db((tx) =>
+        new ChatJobsRepository(tx).listByChat(scope.chatId, scope.ownerUserId),
       );
 
-    const sample = vi
-      .spyOn(observer, 'readExcerpt')
-      .mockImplementation(async (job, range) => {
-        const output = await reads(job, range);
+    const watches = () => fx.db((tx) => new BashMonitorStore(tx).list(scope));
+    const release = (name: string) => writeFile(join(fx.directory, name), '');
+    const answerGate = Promise.withResolvers<void>();
 
-        if (job.chatId === ownerRun.chatId) denied = true;
-
-        return output;
-      });
-
-    const release = join(fx.directory, 'release-revoked');
-
-    try {
-      const started = await fx.launch(ownerRun, [
-        call('watched-revocation', 'bash', {
+    const started = await fx.launch(
+      ownerRun,
+      [
+        call('unwatched-launch', 'bash', {
           cwd: fx.directory,
           command:
-            "printf 'opaque progress marker\\n'; until test -f release-revoked; do sleep 0.1; done",
+            "printf 'earlier\\n'; until test -f withdrawn-stdout; do sleep 0.1; done; printf 'discard\\n'; until test -f later-stdout; do sleep 0.1; done; printf 'retained\\n'; until test -f finish-stdout; do sleep 0.1; done",
           async: true,
-          monitor: true,
         }),
-        answer('The job is running.'),
-      ]);
+        call('standalone-watch', 'monitor', { path: 'job://bash-1' }),
+        answer('The watch is armed.'),
+      ],
+      async (index) => {
+        if (index === 1) {
+          await waitFor(
+            async () => {
+              const [job] = await jobs();
 
-      await fx.terminal(started.runId);
+              if (!job) return undefined;
+              const sample = await observeBashJob(connector, job);
 
-      const host = await waitFor(
-        async () => {
-          const rows = await fx.db((tx) =>
-            new RunsRepository(tx).findByChatId(started.chatId, fx.userId),
+              return sample.state === 'running' && sample.position.stdout === 8
+                ? sample
+                : undefined;
+            },
+            10_000,
+            'the Machine to capture the baseline',
           );
+        }
 
-          return rows.find(
-            (run) => run.id !== started.runId && run.status === 'completed',
-          );
-        },
-        30_000,
-        'monitor Run to release the Chat after revocation',
+        if (index === 2) await answerGate.promise;
+      },
+    );
+
+    const noticeRequests = () => started.prompts().flat();
+
+    try {
+      const watch = await waitFor(
+        async () => (await watches())[0],
+        15_000,
+        'standalone monitor to arm',
       );
 
-      expect(denied).toBe(true);
-      const scope = { chatId: started.chatId, ownerUserId: fx.userId };
+      expect(watch).toMatchObject({
+        stdoutBaseline: 8,
+        stdoutReported: 8,
+        batchId: null,
+      });
+      await release('withdrawn-stdout');
 
-      const watchers = await fx.harness.moduleRef
-        .get<BashMonitorRunService>(BashMonitorRunService)
-        .inspect(scope);
+      const withdrawn = await waitFor(
+        async () => (await watches())[0]?.batchId ?? undefined,
+        15_000,
+        'withdrawable progress',
+      );
 
-      expect(watchers).toHaveLength(1);
-      expect(watchers[0]?.state).toBe('denied');
-      expect(Object.keys(watchers[0] ?? {}).sort()).toEqual(['id', 'state']);
-      expect(await fx.types(host.id)).not.toContain('model.requested');
-      expect(
-        (await fx.messages(started.chatId)).some(
-          ({ inReplyTo }) => inReplyTo === host.messageId,
-        ),
-      ).toBe(false);
-      expect(
-        started
-          .prompts()
-          .filter(
-            (prompt) =>
-              prompt[0] === `system:Harness prompt for ${ownerRun.noticeModel}`,
-          )
-          .flat()
-          .join('\n'),
-      ).not.toContain('Bash job progress for');
-      expect(await fx.items(started.chatId)).toEqual([]);
+      const { moduleRef, tenantDb, dispatch } = fx.harness;
+
+      const deliveries = new ChatDeliveriesService(
+        tenantDb,
+        moduleRef.get(ModelsService),
+        moduleRef.get(InstanceConfigService),
+        dispatch,
+        moduleRef.get(RunWaitService),
+      );
+
+      await expect(
+        deliveries.withdraw(scope.chatId, withdrawn, scope.ownerUserId),
+      ).resolves.toMatchObject({ item: { state: 'withdrawn', parts: [] } });
+      await release('later-stdout');
+      await waitFor(
+        async () => {
+          const [current] = await watches();
+
+          return current?.batchId && current.batchId !== withdrawn
+            ? current
+            : undefined;
+        },
+        15_000,
+        'distinct later progress',
+      );
+      answerGate.resolve();
+      await fx.terminal(ownerRun.runId);
+      fx.harness.models.register(ownerRun.modelId, {
+        kind: 'step-script',
+        steps: [answer('Settled.')],
+      });
+
+      const notice = await waitFor(
+        () =>
+          Promise.resolve(
+            noticeRequests().find((text) =>
+              text.includes('job://bash-1/stdout captured bytes [16, 25):'),
+            ),
+          ),
+        30_000,
+        'later stdout in the model request',
+      );
+
+      expect(notice).toContain('\nretained');
+      expect(notice).not.toContain('earlier');
+      expect(notice).not.toContain('discard');
+      expect(await fx.itemState(withdrawn)).toMatchObject({
+        state: 'withdrawn',
+        parts: [],
+      });
+      expect(await jobs()).toMatchObject([{ state: 'running' }]);
     } finally {
-      sample.mockRestore();
-      gate.mockRestore();
-      await writeFile(release, '');
+      answerGate.resolve();
+      await Promise.all(
+        ['withdrawn-stdout', 'later-stdout', 'finish-stdout'].map(release),
+      );
     }
+
+    await waitFor(
+      () =>
+        Promise.resolve(
+          noticeRequests().find(
+            (text) =>
+              text.includes('producer="job"') && text.includes('job://bash-1'),
+          ),
+        ),
+      20_000,
+      'ordinary settlement after withdrawal',
+    );
   });
+
+  it.each(['denied', 'expired'] as const)(
+    'drops first disclosure after the watch is %s during an excerpt read',
+    async (reason) => {
+      const ownerRun = await seedSelected();
+
+      const observer =
+        fx.harness.moduleRef.get<BashMonitorObserver>(BashMonitorObserver);
+
+      const reads = observer.readExcerpt;
+      const allows = observer.allowsSource;
+      let revoked = false;
+
+      const gate = vi
+        .spyOn(observer, 'allowsSource')
+        .mockImplementation(
+          (job) =>
+            (job.chatId !== ownerRun.chatId ||
+              !revoked ||
+              reason !== 'denied') &&
+            allows(job),
+        );
+
+      const sample = vi
+        .spyOn(observer, 'readExcerpt')
+        .mockImplementation(async (job, range) => {
+          const output = await reads(job, range);
+
+          if (job.chatId === ownerRun.chatId) {
+            revoked = true;
+
+            if (reason === 'expired') {
+              await fx.db((tx) =>
+                tx
+                  .update(bashMonitors)
+                  .set({ expiresAt: new Date(0) })
+                  .where(eq(bashMonitors.jobId, job.id)),
+              );
+            }
+          }
+
+          return output;
+        });
+
+      const release = join(fx.directory, `release-${reason}`);
+
+      try {
+        const started = await fx.launch(ownerRun, [
+          call('watched-revocation', 'bash', {
+            cwd: fx.directory,
+            command: `printf 'opaque progress marker\\n'; until test -f release-${reason}; do sleep 0.1; done`,
+            async: true,
+            monitor: true,
+          }),
+          answer('The job is running.'),
+        ]);
+
+        await fx.terminal(started.runId);
+
+        const host = await waitFor(
+          async () => {
+            const rows = await fx.db((tx) =>
+              new RunsRepository(tx).findByChatId(started.chatId, fx.userId),
+            );
+
+            return rows.find(
+              (run) => run.id !== started.runId && run.status === 'completed',
+            );
+          },
+          30_000,
+          'monitor Run to release the Chat after revocation',
+        );
+
+        expect(revoked).toBe(true);
+        const scope = { chatId: started.chatId, ownerUserId: fx.userId };
+
+        const watchers = await fx.harness.moduleRef
+          .get<BashMonitorRunService>(BashMonitorRunService)
+          .inspect(scope);
+
+        expect(watchers).toHaveLength(1);
+        expect(watchers[0]?.state).toBe(reason);
+
+        if (reason === 'denied')
+          expect(Object.keys(watchers[0] ?? {}).sort()).toEqual([
+            'id',
+            'state',
+          ]);
+        expect(await fx.types(host.id)).not.toContain('model.requested');
+        expect(
+          (await fx.messages(started.chatId)).some(
+            ({ inReplyTo }) => inReplyTo === host.messageId,
+          ),
+        ).toBe(false);
+        expect(
+          started
+            .prompts()
+            .filter(
+              (prompt) =>
+                prompt[0] ===
+                `system:Harness prompt for ${ownerRun.noticeModel}`,
+            )
+            .flat()
+            .join('\n'),
+        ).not.toContain('Bash job progress for');
+        expect(await fx.items(started.chatId)).toEqual([]);
+      } finally {
+        sample.mockRestore();
+        gate.mockRestore();
+        await writeFile(release, '');
+      }
+    },
+  );
+
+  it.each(['not eligible', 'denied'] as const)(
+    'leaves normal settlement independent of a monitor batch that is %s',
+    async (reason) => {
+      const ownerRun = await seedSelected();
+      const { chatId, runId, noticeModel } = ownerRun;
+      await fx.db((tx) =>
+        new RunsRepository(tx).markFinished(runId, fx.userId, 'completed'),
+      );
+
+      const { row, job, batchId } = await seedProgress(chatId, runId, {
+        future: reason === 'not eligible',
+        selector: noticeModel,
+      });
+
+      const { moduleRef } = fx.harness;
+      const admission = moduleRef.get(BashMonitorRunService);
+      const observer = moduleRef.get(BashMonitorObserver);
+      const excerpt = mockExcerpt();
+      const allows = observer.allowsSource;
+
+      const gate = vi
+        .spyOn(observer, 'allowsSource')
+        .mockImplementation(
+          (source) =>
+            (reason !== 'denied' || source.id !== job.id) && allows(source),
+        );
+
+      const getRuns = () =>
+        fx.db((tx) => new RunsRepository(tx).findByChatId(chatId, fx.userId));
+
+      try {
+        if (reason === 'denied') {
+          await admission.handle({
+            id: row.id,
+            chatId,
+            ownerUserId: fx.userId,
+            kind: 'deliver',
+            due: row.eligibleAt?.getTime() ?? 0,
+          });
+          expect(await getRuns()).toHaveLength(1);
+          expect(await fx.itemState(batchId)).toMatchObject({
+            state: 'withdrawn',
+          });
+        }
+
+        await settleSource(job);
+        const host = (await getRuns()).find(({ id }) => id !== runId);
+
+        if (!host) throw new Error('ordinary settlement did not create a Run');
+        await fx.terminal(host.id);
+        expect(await fx.types(host.id)).toContain('model.requested');
+        expect(excerpt).not.toHaveBeenCalled();
+        expect(await fx.itemState(batchId)).toMatchObject({
+          state: reason === 'denied' ? 'withdrawn' : 'pending',
+        });
+        await expect(
+          fx.db((tx) => new BashMonitorStore(tx).find(row)),
+        ).resolves.toMatchObject({
+          state: reason === 'denied' ? 'denied' : 'settled',
+          observeAt: null,
+        });
+        expect(
+          (await fx.items(chatId)).some(({ producer }) => producer === 'job'),
+        ).toBe(false);
+      } finally {
+        gate.mockRestore();
+        excerpt.mockRestore();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'uses the rolling wake allowance at the final answer (already debited: %s)',
+    async (debit) => {
+      const ownerRun = await seedSelected();
+      const excerpt = mockExcerpt();
+
+      try {
+        const started = await fx.launch(
+          ownerRun,
+          [answer('Initial answer.'), answer('Saw progress.')],
+          async (index) => {
+            if (index === 0)
+              await seedProgress(ownerRun.chatId, ownerRun.runId, { debit });
+          },
+        );
+
+        await fx.terminal(ownerRun.runId);
+        expect(
+          started
+            .prompts()
+            .flat()
+            .some((text) =>
+              text.includes('job://bash-1/stdout captured bytes [0, 7):'),
+            ),
+        ).toBe(!debit);
+        expect(
+          (await fx.items(ownerRun.chatId)).some(
+            ({ producer }) => producer === 'monitor',
+          ),
+        ).toBe(debit);
+      } finally {
+        excerpt.mockRestore();
+      }
+    },
+  );
+
+  it.each(['read-only', 'bypass'] as const)(
+    'uses the last Owner mode (%s), not the last host Run mode',
+    async (mode) => {
+      const ownerRun = await seedSelected();
+      const scope = { chatId: ownerRun.chatId, ownerUserId: fx.userId };
+
+      const prior = await fx.db(async (tx) => {
+        const repository = new RunsRepository(tx);
+        await tx
+          .update(runs)
+          .set({ permissionMode: mode })
+          .where(eq(runs.id, ownerRun.runId));
+        await repository.markFinished(ownerRun.runId, fx.userId, 'completed');
+
+        const host = await new MessagesRepository(tx).create({
+          chatId: scope.chatId,
+          role: 'user',
+          senderUserId: null,
+          parts: [],
+        });
+
+        const run = await repository.create({
+          chatId: scope.chatId,
+          userId: fx.userId,
+          messageId: host.id,
+          modelId: ownerRun.noticeModel,
+          permissionMode: 'default',
+        });
+
+        await new RunEventsRepository(tx).append(run.id, 'run.created', {
+          chatId: scope.chatId,
+          messageId: host.id,
+        });
+        await repository.markFinished(run.id, fx.userId, 'completed');
+
+        return run;
+      });
+
+      const { row } = await seedProgress(scope.chatId, prior.id);
+      const excerpt = mockExcerpt();
+
+      try {
+        await fx.harness.moduleRef
+          .get<BashMonitorRunService>(BashMonitorRunService)
+          .handle({
+            ...scope,
+            id: row.id,
+            kind: 'deliver',
+            due: row.eligibleAt?.getTime() ?? 0,
+          });
+
+        const triggered = await waitFor(
+          async () => {
+            const latest = await fx.db((tx) =>
+              new RunsRepository(tx).findLatestByChatId(
+                scope.chatId,
+                fx.userId,
+              ),
+            );
+
+            return latest?.id !== prior.id ? latest : undefined;
+          },
+          5000,
+          'the monitor Run to be admitted',
+        );
+
+        expect(triggered).toMatchObject({
+          modelId: ownerRun.noticeModel,
+          permissionMode: mode === 'bypass' ? 'default' : mode,
+        });
+        await fx.terminal(triggered.id);
+      } finally {
+        excerpt.mockRestore();
+      }
+    },
+  );
 });

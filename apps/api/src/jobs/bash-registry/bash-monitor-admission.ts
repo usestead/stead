@@ -48,7 +48,7 @@ export function allowsBashMonitorSource(
   });
 }
 
-/** Internal arm operation, not registered as a tool until delivery is wired. */
+/** Arm against the currently bound Bash job after source admission. */
 export async function attachBashMonitor(
   context: ToolContext,
   input: { readonly path: string; readonly durationSeconds?: number },
@@ -83,7 +83,11 @@ export async function attachBashMonitor(
 
   if (job.state !== 'running') return { state: 'job_settled' } as const;
 
-  return attachAfterAdmission(context, job, seconds, schedule);
+  const attached = await attachAfterAdmission(context, job, seconds, schedule);
+
+  return attached.state === 'armed'
+    ? { ...attached, source: formatJobLocator('bash', job.seq) }
+    : attached;
 }
 
 async function attachAfterAdmission(

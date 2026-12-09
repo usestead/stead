@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { formatJobLocator, parseJobLocatorText } from '../jobs/job-locator';
 import { loadPackagedToolDescription } from '../prompts/tool-descriptions';
 import { type Tool } from './types';
 
@@ -37,20 +36,12 @@ export const monitorTool: Tool<MonitorInput> = {
         message: failureMessages[result.state],
       };
 
-    const { monitor } = result;
-    const locator = parseJobLocatorText(input.path);
-
-    if (!locator)
-      return {
-        status: 'error',
-        type: 'invalid_path',
-        message: failureMessages.invalid_path,
-      };
+    const { monitor, source } = result;
 
     return {
       status: 'success',
       id: monitor.id,
-      source: formatJobLocator('bash', locator.seq),
+      source,
       state: monitor.state,
       expiresAt: monitor.expiresAt.toISOString(),
       baseline: {

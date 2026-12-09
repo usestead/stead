@@ -63,7 +63,7 @@ function machine({
         });
         yield create(ReadOutputResponseSchema, {
           offset: gap ? 5n : 4n,
-          data: Buffer.from('new err'),
+          data: Buffer.from(gap ? 'TE-TEST' : 'new err'),
         });
       },
     });
@@ -145,12 +145,12 @@ it('does not infer output across a capture gap or read an unbounded range', asyn
     readBashExcerpt(
       gapped.connector,
       binding,
-      { stream: 'stdout', start: 4, end: 11 },
-      [],
+      { stream: 'stdout', start: 5, end: 12 },
+      ['PRIVA-TE-TEST'],
     ),
   ).resolves.toEqual({
     text: '',
-    reportedThrough: 11,
+    reportedThrough: 12,
     omitted: true,
     unavailable: true,
   });

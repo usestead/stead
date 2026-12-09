@@ -230,7 +230,7 @@ export interface ToolContext {
    * file is written.
    */
   readonly artifactHostFiles?: boolean;
-  readonly bashJobs?: BashJobRegistry;
+  readonly bashJobs?: Pick<BashJobRegistry, 'run' | 'monitor' | 'recheckJob'>;
   /**
    * The settings a job this Run starts inherits: the Run's selector and
    * selection effort, frozen on the claim (design D8), never the served

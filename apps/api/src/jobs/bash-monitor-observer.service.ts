@@ -95,12 +95,6 @@ export class BashMonitorObserver {
     });
   }
 
-  async settleSource(job: ChatJob): Promise<void> {
-    await this.tenantDb.runAs(job.ownerUserId, (tx) =>
-      new BashMonitorStore(tx).settleSource(job),
-    );
-  }
-
   async expire(key: Key): Promise<void> {
     await this.tenantDb.runAs(key.ownerUserId, (tx) =>
       new BashMonitorStore(tx).expireDue(key),
