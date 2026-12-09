@@ -10,6 +10,7 @@ import {
 import { createModelPromptLoader } from './prompt-loader';
 import { assertValidRaw, readRawConfig } from './loader/parse';
 import { assertWebAdapterNames } from './loader/web-adapters';
+import { assertWebSearchEngineTypes } from './loader/web-search';
 import {
   assertMachineConfiguration,
   resolveRemoteSections,
@@ -105,6 +106,7 @@ function readValidatedConfig(env: NodeJS.ProcessEnv) {
 
   if (raw !== undefined) {
     assertWebAdapterNames(raw);
+    assertWebSearchEngineTypes(raw);
     assertValidRaw(raw, configPath);
   }
 

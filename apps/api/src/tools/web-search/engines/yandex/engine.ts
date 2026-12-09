@@ -1,6 +1,5 @@
 import { DOMParser } from 'linkedom';
 import { z } from 'zod';
-import { type YandexSearchType } from '../../../../instance-config/web-search-config';
 import {
   EngineFailure,
   type Engine,
@@ -10,7 +9,8 @@ import {
   type RawResult,
 } from '../../engine';
 import { fetchVendorJson, type VendorFetch } from '../../http';
-import { vendorCount } from '../../limits';
+import { defineWebSearchEngine } from '../../engine-point';
+import { type EngineLimits, vendorCount } from '../../limits';
 
 export const YANDEX_SEARCH_URL =
   'https://searchapi.api.cloud.yandex.net/v2/web/search';
@@ -59,6 +59,17 @@ const YandexPayloadSchema = z.object({ rawData: z.string() });
 const MODTIME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/u;
 const PARSER = new DOMParser();
 
+/** The Yandex search index a `yandex` engine queries. */
+const YANDEX_SEARCH_TYPES = ['ru', 'tr', 'com', 'kk', 'be', 'uz'] as const;
+
+type YandexSearchType = (typeof YANDEX_SEARCH_TYPES)[number];
+
+/** The vendor's bounds, from its API reference. */
+const YANDEX_LIMITS = {
+  query: { codePoints: 400, words: 40 },
+  results: 100,
+} as const satisfies EngineLimits;
+
 type YandexEngineConfig = {
   readonly key: string;
   readonly searchType: YandexSearchType;
@@ -86,7 +97,7 @@ function requestBody(
     // the vendor's default deep grouping keeps one document per host.
     groupSpec: {
       groupMode: 'GROUP_MODE_FLAT',
-      groupsOnPage: vendorCount('yandex', request.limit),
+      groupsOnPage: vendorCount(YANDEX_LIMITS, request.limit),
       docsInGroup: 1,
     },
     maxPassages: MAX_PASSAGES,
@@ -220,3 +231,20 @@ export function createYandexEngine(
       : { kind: 'empty', ...extra };
   };
 }
+
+export const YANDEX_ENGINE = defineWebSearchEngine({
+  type: 'yandex',
+  limits: YANDEX_LIMITS,
+  recency:
+    'recency mapped, with a week sent as two weeks and a year not applied',
+  answers: false,
+  mapsSiteToDomainFilter: false,
+  resolve: (settings) => ({
+    key: settings.secret('key'),
+    searchType:
+      settings.literal('searchType', YANDEX_SEARCH_TYPES) ??
+      settings.fail('searchType', 'is required'),
+    folderId: settings.optionalString('folderId'),
+  }),
+  create: createYandexEngine,
+});

@@ -1,4 +1,6 @@
 import { EngineFailure, canonicalizeResults, type Engine } from '../../engine';
+import { defineWebSearchEngine } from '../../engine-point';
+import { type EngineLimits } from '../../limits';
 import { type VendorFetch } from '../../http';
 import { createHostedMcp, type McpCallResult } from '../../hosted-mcp';
 import {
@@ -30,6 +32,11 @@ function payloadOf(value: McpCallResult): ParallelPayload {
 
   return parsed.data;
 }
+
+/** The vendor's bounds, from its API reference. */
+const PARALLEL_MCP_LIMITS = {
+  query: { codePoints: 200 },
+} as const satisfies EngineLimits;
 
 /** Create a keyless hosted Parallel MCP adapter for the web-search tool. */
 export function createParallelMcpEngine(deps: {
@@ -67,3 +74,14 @@ export function createParallelMcpEngine(deps: {
       : { kind: 'empty', ...extra };
   };
 }
+
+export const PARALLEL_MCP_ENGINE = defineWebSearchEngine({
+  type: 'parallel-mcp',
+  limits: PARALLEL_MCP_LIMITS,
+  recency: 'recency ignored with a note',
+  objective: 'objective used for ranking',
+  answers: false,
+  mapsSiteToDomainFilter: false,
+  resolve: () => ({}),
+  create: (_config, deps) => createParallelMcpEngine(deps),
+});

@@ -8,9 +8,8 @@ import {
 } from './engine';
 import { removalFor } from './removal-fixture';
 import { createAggregateEngine, type AggregateChild } from './aggregate';
-import { createDeepseekEngine } from './engines/deepseek';
-import { createParallelEngine } from './engines/parallel/rest';
-import { ENGINE_LIMITS } from './limits';
+import { DEEPSEEK_ENGINE, createDeepseekEngine } from './engines/deepseek';
+import { PARALLEL_ENGINE, createParallelEngine } from './engines/parallel/rest';
 import { type VendorFetch } from './http';
 import { jsonResponse, requestUrl } from '../../testing/web-search-fetch';
 
@@ -287,13 +286,13 @@ it('skips a real deepseek child that a real parallel child accepts', async () =>
     {
       id: 'deepseek',
       timeoutSeconds: 60,
-      limits: ENGINE_LIMITS.deepseek,
+      limits: DEEPSEEK_ENGINE.limits,
       engine: createDeepseekEngine({ key: 'secret' }, { fetch }),
     },
     {
       id: 'parallel',
       timeoutSeconds: 60,
-      limits: ENGINE_LIMITS.parallel,
+      limits: PARALLEL_ENGINE.limits,
       engine: createParallelEngine({ key: 'secret', mode: 'fast' }, { fetch }),
     },
   ]);
@@ -327,13 +326,13 @@ it('skips two real children and fails unsupported without a request', async () =
     {
       id: 'deepseek',
       timeoutSeconds: 60,
-      limits: ENGINE_LIMITS.deepseek,
+      limits: DEEPSEEK_ENGINE.limits,
       engine: createDeepseekEngine({ key: 'secret' }, { fetch }),
     },
     {
       id: 'parallel',
       timeoutSeconds: 60,
-      limits: ENGINE_LIMITS.parallel,
+      limits: PARALLEL_ENGINE.limits,
       engine: createParallelEngine({ key: 'secret', mode: 'fast' }, { fetch }),
     },
   ]);

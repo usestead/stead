@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { type Engine, type EngineRequest, type RawResult } from '../engine';
+import { defineWebSearchEngine } from '../engine-point';
 import { fetchVendorJson, type VendorFetch } from '../http';
-import { vendorCount } from '../limits';
+import { type EngineLimits, vendorCount } from '../limits';
 import { splitSiteFilters } from '../query';
 
 export const PERPLEXITY_SEARCH_URL = 'https://api.perplexity.ai/search';
@@ -68,13 +69,16 @@ function domainPlan(query: string): DomainFilters {
 function requestBody(plan: DomainFilters, request: EngineRequest) {
   return {
     query: plan.query,
-    max_results: vendorCount('perplexity', request.limit),
+    max_results: vendorCount(PERPLEXITY_LIMITS, request.limit),
     ...(request.recency !== undefined && {
       search_recency_filter: request.recency,
     }),
     ...(plan.domains.length > 0 && { search_domain_filter: plan.domains }),
   };
 }
+
+/** The vendor's bounds, from its API reference. */
+const PERPLEXITY_LIMITS = { results: 20 } as const satisfies EngineLimits;
 
 /** Create a Perplexity Search API adapter for one resolved operator engine. */
 export function createPerplexityEngine(
@@ -111,3 +115,13 @@ export function createPerplexityEngine(
       : { kind: 'empty', ...extra };
   };
 }
+
+export const PERPLEXITY_ENGINE = defineWebSearchEngine({
+  type: 'perplexity',
+  limits: PERPLEXITY_LIMITS,
+  recency: 'recency applied as a date filter',
+  answers: false,
+  mapsSiteToDomainFilter: true,
+  resolve: (settings) => ({ key: settings.secret('key') }),
+  create: createPerplexityEngine,
+});

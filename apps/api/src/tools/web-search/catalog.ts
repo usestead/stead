@@ -1,17 +1,12 @@
 import { sanitizeAuthoredText } from '@workspace/runtime-safety';
 import {
+  isAggregateEngine,
   type WebSearchConfig,
   type WebSearchEngineConfig,
 } from '../../instance-config/web-search-config';
-import {
-  DEEPSEEK_ORIGINAL_QUESTION_MAX_CODE_POINTS,
-  ENGINE_LIMITS,
-  TOOL_QUERY_MAX,
-  type EngineLimits,
-} from './limits';
+import { webSearchEngine } from './engine-point';
+import { TOOL_QUERY_MAX } from './limits';
 import type { PromptSection } from '../../prompts/prompt-section';
-
-type EngineType = WebSearchEngineConfig['type'];
 
 /**
  * One configured engine as a template sees it (extend-web-search D5): a short
@@ -22,7 +17,7 @@ type EngineType = WebSearchEngineConfig['type'];
  */
 export type PromptWebSearchEngineItem = {
   readonly id: string;
-  readonly type: EngineType;
+  readonly type: string;
   /** What the engine returns: results, a cited answer, or results and answers. */
   readonly kind: 'results' | 'answer' | 'results with answers';
   readonly position: string;
@@ -39,39 +34,11 @@ type PromptWebSearchInput = {
   readonly engines: ReadonlyArray<PromptWebSearchEngineItem>;
 };
 
-/** The per-type vendor bounds, typed so a child of any type is read the same way. */
-const LIMITS: Readonly<Record<EngineType, EngineLimits>> = ENGINE_LIMITS;
-
 /** The configured engines by id, so one catalog build looks each child up once. */
 type EngineIndex = ReadonlyMap<string, WebSearchEngineConfig>;
 
-/** How one engine type uses the call's `recency`. */
-const RECENCY_USE: Record<EngineType, string> = {
-  brave: 'recency applied as a freshness filter',
-  deepseek:
-    'recency applied by adding a date filter to the query, dropped with a note when the query is near its limit',
-  exa: 'recency applied as a start date',
-  'exa-mcp': 'recency ignored with a note',
-  parallel: 'recency applied as a start date',
-  'parallel-mcp': 'recency ignored with a note',
-  perplexity: 'recency applied as a date filter',
-  searxng: 'recency applied, with a week sent as a month',
-  duckduckgo: 'recency applied as a date filter',
-  'model-hosted': 'recency stated in the hosted request',
-  yandex:
-    'recency mapped, with a week sent as two weeks and a year not applied',
-  aggregate: 'recency passed to each child',
-};
-
-/** How one engine type uses the call's `objective`; absent when it ignores it. */
-const OBJECTIVE_USE: Partial<Record<EngineType, string>> = {
-  exa: 'objective used for ranking',
-  'exa-mcp': 'objective used for ranking',
-  parallel: 'objective used for ranking',
-  'parallel-mcp': 'objective used for ranking',
-  deepseek: `objective used for ranking, first ${DEEPSEEK_ORIGINAL_QUESTION_MAX_CODE_POINTS} characters`,
-  'model-hosted': 'objective stated in the hosted request as a goal',
-};
+/** How an aggregate uses the call's `recency`. */
+const AGGREGATE_RECENCY_USE = 'recency passed to each child';
 
 /** The code-point and word bounds one query must fit; either can be absent. */
 type QueryBound = { readonly codePoints?: number; readonly words?: number };
@@ -123,7 +90,7 @@ function chainPosition(
   const parent = config.chain.find((candidate) => {
     const engine = byId.get(candidate)!;
 
-    return engine.type === 'aggregate' && engine.engines.includes(id);
+    return isAggregateEngine(engine) && engine.engines.includes(id);
   });
 
   return parent === undefined
@@ -141,7 +108,7 @@ function aggregateQueryLimit(
   children: ReadonlyArray<string>,
 ): string {
   const bounds = children.flatMap((id) => {
-    const query = LIMITS[byId.get(id)!.type].query;
+    const query = webSearchEngine(byId.get(id)!.type).limits.query;
 
     return query === undefined ? [] : [query];
   });
@@ -165,15 +132,14 @@ function engineKind(
   byId: EngineIndex,
   engine: WebSearchEngineConfig,
 ): PromptWebSearchEngineItem['kind'] {
-  if (engine.type === 'model-hosted') return 'answer';
+  if (!isAggregateEngine(engine))
+    return webSearchEngine(engine.type).answers ? 'answer' : 'results';
 
-  if (
-    engine.type === 'aggregate' &&
-    engine.engines.some((id) => byId.get(id)!.type === 'model-hosted')
+  return engine.engines.some(
+    (id) => webSearchEngine(byId.get(id)!.type).answers,
   )
-    return 'results with answers';
-
-  return 'results';
+    ? 'results with answers'
+    : 'results';
 }
 
 /** How one engine uses the call's `objective`; absent when it ignores it. */
@@ -181,12 +147,12 @@ function objectiveUse(
   byId: EngineIndex,
   engine: WebSearchEngineConfig,
 ): string | undefined {
-  if (engine.type !== 'aggregate') {
-    return OBJECTIVE_USE[engine.type];
+  if (!isAggregateEngine(engine)) {
+    return webSearchEngine(engine.type).objective;
   }
 
   const childUsesOne = engine.engines.some(
-    (id) => OBJECTIVE_USE[byId.get(id)!.type] !== undefined,
+    (id) => webSearchEngine(byId.get(id)!.type).objective !== undefined,
   );
 
   return childUsesOne
@@ -207,11 +173,15 @@ function engineItem(
     type: engine.type,
     kind: engineKind(byId, engine),
     position: catalogValue(chainPosition(config, byId, engine.id)),
-    recency: catalogValue(RECENCY_USE[engine.type]),
+    recency: catalogValue(
+      isAggregateEngine(engine)
+        ? AGGREGATE_RECENCY_USE
+        : webSearchEngine(engine.type).recency,
+    ),
     queryLimit: catalogValue(
-      engine.type === 'aggregate'
+      isAggregateEngine(engine)
         ? aggregateQueryLimit(byId, engine.engines)
-        : boundText(LIMITS[engine.type].query ?? {}),
+        : boundText(webSearchEngine(engine.type).limits.query ?? {}),
     ),
     ...(objective !== undefined && {
       objective: catalogValue(objective).trim(),

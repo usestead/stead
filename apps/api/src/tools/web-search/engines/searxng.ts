@@ -6,6 +6,10 @@ import {
   type EngineRequest,
   type RawResult,
 } from '../engine';
+import {
+  defineWebSearchEngine,
+  type EngineSettingReader,
+} from '../engine-point';
 import { fetchVendorJson, type VendorFetch } from '../http';
 
 const SearxngPayloadSchema = z.object({ results: z.array(z.unknown()) });
@@ -96,3 +100,36 @@ export function createSearxngEngine(
       : { kind: 'empty', ...extra };
   };
 }
+
+/** The operator's SearXNG base URL: an absolute http(s) URL with nothing a
+ *  request path could not extend. */
+function searxngBaseUrl(settings: EngineSettingReader): string {
+  const resolved = settings.string('baseUrl');
+  const parsedUrl = URL.parse(resolved);
+
+  if (
+    parsedUrl === null ||
+    (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
+    parsedUrl.username !== '' ||
+    parsedUrl.password !== '' ||
+    parsedUrl.search !== '' ||
+    parsedUrl.hash !== ''
+  ) {
+    return settings.fail(
+      'baseUrl',
+      'must be an absolute http or https URL without userinfo, query, or fragment',
+    );
+  }
+
+  return resolved;
+}
+
+export const SEARXNG_ENGINE = defineWebSearchEngine({
+  type: 'searxng',
+  limits: {},
+  recency: 'recency applied, with a week sent as a month',
+  answers: false,
+  mapsSiteToDomainFilter: false,
+  resolve: (settings) => ({ baseUrl: searxngBaseUrl(settings) }),
+  create: createSearxngEngine,
+});

@@ -1,13 +1,18 @@
 import { z } from 'zod';
 import { type Engine, type EngineRequest, type RawResult } from '../engine';
 import { fetchVendorJson, type VendorFetch } from '../http';
-import {
-  DEEPSEEK_ORIGINAL_QUESTION_MAX_CODE_POINTS,
-  ENGINE_LIMITS,
-  acceptsQuery,
-  vendorCount,
-} from '../limits';
+import { defineWebSearchEngine } from '../engine-point';
+import { type EngineLimits, acceptsQuery, vendorCount } from '../limits';
 import { recencyDate } from '../query';
+
+/** The vendor's bound on `ori_question`, in code points; the catalog states it. */
+const ORIGINAL_QUESTION_MAX_CODE_POINTS = 128;
+
+/** The vendor's bounds, from its API reference. */
+const DEEPSEEK_LIMITS = {
+  query: { codePoints: 128 },
+  results: 50,
+} as const satisfies EngineLimits;
 
 export const DEEPSEEK_SEARCH_URL = 'https://api.deepseek.com/v1/tools/search';
 
@@ -51,7 +56,7 @@ function datedQuery(query: string, recency: EngineRequest['recency']) {
   if (recency === undefined) return { query, applied: true };
   const dated = `${query} after:${recencyDate(recency)}`;
 
-  return acceptsQuery(ENGINE_LIMITS.deepseek, dated)
+  return acceptsQuery(DEEPSEEK_LIMITS, dated)
     ? { query: dated, applied: true }
     : { query, applied: false };
 }
@@ -59,10 +64,10 @@ function datedQuery(query: string, recency: EngineRequest['recency']) {
 function requestBody(request: EngineRequest, query: string) {
   return {
     query,
-    count: vendorCount('deepseek', request.limit),
+    count: vendorCount(DEEPSEEK_LIMITS, request.limit),
     ...(request.objective !== undefined && {
       ori_question: Array.from(request.objective)
-        .slice(0, DEEPSEEK_ORIGINAL_QUESTION_MAX_CODE_POINTS)
+        .slice(0, ORIGINAL_QUESTION_MAX_CODE_POINTS)
         .join(''),
     }),
   };
@@ -103,3 +108,15 @@ export function createDeepseekEngine(
       : { kind: 'empty', ...extra };
   };
 }
+
+export const DEEPSEEK_ENGINE = defineWebSearchEngine({
+  type: 'deepseek',
+  limits: DEEPSEEK_LIMITS,
+  recency:
+    'recency applied by adding a date filter to the query, dropped with a note when the query is near its limit',
+  objective: `objective used for ranking, first ${ORIGINAL_QUESTION_MAX_CODE_POINTS} characters`,
+  answers: false,
+  mapsSiteToDomainFilter: false,
+  resolve: (settings) => ({ key: settings.secret('key') }),
+  create: createDeepseekEngine,
+});

@@ -16,6 +16,8 @@ import {
 import { isRecord } from '@workspace/runtime-safety';
 import { z } from 'zod';
 import { webAdapterDefinitions } from '../../web/web-adapters';
+import { contributionsTo } from '../../features/registry';
+import { WEB_SEARCH_ENGINE_POINT } from '../../tools/web-search';
 
 function assertIsString(
   value: unknown,
@@ -206,5 +208,39 @@ describe('published schema — built-in web adapters', () => {
     );
 
     expect(published).toEqual(declared);
+  });
+});
+
+describe('published schema — web search engine types', () => {
+  const publishedSchema = z.object({
+    $defs: z.object({
+      webSearchEngine: z.object({
+        oneOf: z.array(
+          z.object({
+            properties: z.object({
+              type: z.union([
+                z.object({ const: z.string() }),
+                z.object({ enum: z.array(z.string()) }),
+              ]),
+            }),
+          }),
+        ),
+      }),
+    }),
+  });
+
+  it('names exactly the registered engine types and aggregate', () => {
+    const published = publishedSchema
+      .parse(loadSchemaDocument())
+      .$defs.webSearchEngine.oneOf.flatMap(({ properties: { type } }) =>
+        'const' in type ? [type.const] : type.enum,
+      );
+
+    expect(published.sort()).toEqual(
+      [
+        'aggregate',
+        ...contributionsTo(WEB_SEARCH_ENGINE_POINT).map(({ type }) => type),
+      ].sort(),
+    );
   });
 });

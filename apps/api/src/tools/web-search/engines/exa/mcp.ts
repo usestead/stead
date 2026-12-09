@@ -4,6 +4,7 @@ import {
   type EngineOutcome,
   type RawResult,
 } from '../../engine';
+import { defineWebSearchEngine } from '../../engine-point';
 import { type VendorFetch } from '../../http';
 import {
   createHostedMcp,
@@ -127,3 +128,14 @@ export function createExaMcpEngine(
     return { ...outcome, notes: ['recency not applied by exa-mcp'] };
   };
 }
+
+export const EXA_MCP_ENGINE = defineWebSearchEngine({
+  type: 'exa-mcp',
+  limits: {},
+  recency: 'recency ignored with a note',
+  objective: 'objective used for ranking',
+  answers: false,
+  mapsSiteToDomainFilter: false,
+  resolve: (settings) => ({ key: settings.optionalSecret('key') }),
+  create: createExaMcpEngine,
+});

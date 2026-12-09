@@ -78,6 +78,21 @@ describe('loadInstanceConfig — webSearch', () => {
     expect(Object.hasOwn(config, 'webSearch')).toBe(false);
   });
 
+  it('fails startup on an engine type no feature registered', () => {
+    writeConfig(
+      JSON.stringify({
+        webSearch: {
+          engines: [brave(), { id: 'bing', type: 'bing', key: 'bing-key' }],
+          chain: ['bing'],
+        },
+      }),
+    );
+
+    expect(() => loadInstanceConfig()).toThrow(
+      'webSearch.engines[1].type: unknown engine type "bing"',
+    );
+  });
+
   it('defaults the web search fetch size to 20', () => {
     writeConfig(
       JSON.stringify({

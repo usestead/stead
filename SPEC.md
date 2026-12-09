@@ -563,6 +563,10 @@ no tool and no capability module; `read` owns only the reader point. Web reads
 (`src/web/`: adapters, admission, address pinning, execution) are a capability
 module that contributes the `http(s)://` identity and reader and owns
 `WEB_ADAPTER_POINT`; without its feature `read` refuses those schemes as unknown.
+`web_search` owns `WEB_SEARCH_ENGINE_POINT`: each engine type contributes its
+settings resolver, factory, vendor bounds, and catalog facts, and the
+configuration loader resolves `webSearch.engines` through it, so an
+unregistered `type` fails startup. `aggregate` stays the tool's own construct.
 
 The prompt renderer (`src/prompts/`) owns `PROMPT_SECTION_POINT`. A feature
 contributes a prompt section: a root key, the item fields of each collection, an

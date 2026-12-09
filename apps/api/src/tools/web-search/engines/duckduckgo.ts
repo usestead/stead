@@ -6,6 +6,7 @@ import {
   type EngineRequest,
   type RawResult,
 } from '../engine';
+import { defineWebSearchEngine } from '../engine-point';
 import { fetchVendorHtml, type VendorFetch } from '../http';
 
 export const DUCKDUCKGO_SEARCH_URL = 'https://html.duckduckgo.com/html/';
@@ -93,3 +94,13 @@ export function createDuckDuckGoEngine(deps: {
       : { kind: 'empty' };
   };
 }
+
+export const DUCKDUCKGO_ENGINE = defineWebSearchEngine({
+  type: 'duckduckgo',
+  limits: {},
+  recency: 'recency applied as a date filter',
+  answers: false,
+  mapsSiteToDomainFilter: false,
+  resolve: () => ({}),
+  create: (_config, deps) => createDuckDuckGoEngine(deps),
+});

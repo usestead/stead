@@ -1,23 +1,14 @@
 import { parseHTML } from 'linkedom';
 import {
+  isAggregateEngine,
   type WebSearchConfig,
   type WebSearchEngineConfig,
+  type WebSearchEngineEntry,
 } from '../../instance-config/web-search-config';
-import { createDuckDuckGoEngine } from './engines/duckduckgo';
-import { createExaMcpEngine } from './engines/exa/mcp';
-import { createBraveEngine } from './engines/brave';
-import { createDeepseekEngine } from './engines/deepseek';
-import { createExaEngine } from './engines/exa/rest';
-import { createParallelMcpEngine } from './engines/parallel/mcp';
-import { createParallelEngine } from './engines/parallel/rest';
-import { createPerplexityEngine } from './engines/perplexity';
-import { createSearxngEngine } from './engines/searxng';
-import { createYandexEngine } from './engines/yandex/engine';
-import { createModelHostedEngine } from './engines/model-hosted/engine';
+import { type EngineDeps, webSearchEngine } from './engine-point';
 import { canonicalUrl } from './output';
-import { ENGINE_LIMITS, acceptsQuery } from './limits';
+import { acceptsQuery } from './limits';
 import { type ResultRemoval } from './removal';
-import { type VendorFetch } from './http';
 import { BARE_URL, MARKDOWN_LINK } from './answer-links';
 import {
   WEB_SEARCH_FAILURE_CLASSES,
@@ -299,35 +290,10 @@ export async function runOne(
 
 /** Build an engine adapter from one resolved entry. */
 export function createEngine(
-  config: Exclude<WebSearchEngineConfig, { type: 'aggregate' }>,
-  deps: {
-    readonly fetch: VendorFetch;
-  },
+  config: WebSearchEngineEntry,
+  deps: EngineDeps,
 ): Engine {
-  switch (config.type) {
-    case 'brave':
-      return createBraveEngine(config, deps);
-    case 'deepseek':
-      return createDeepseekEngine(config, deps);
-    case 'exa':
-      return createExaEngine(config, deps);
-    case 'exa-mcp':
-      return createExaMcpEngine(config, deps);
-    case 'parallel':
-      return createParallelEngine(config, deps);
-    case 'parallel-mcp':
-      return createParallelMcpEngine(deps);
-    case 'perplexity':
-      return createPerplexityEngine(config, deps);
-    case 'searxng':
-      return createSearxngEngine(config, deps);
-    case 'duckduckgo':
-      return createDuckDuckGoEngine(deps);
-    case 'yandex':
-      return createYandexEngine(config, deps);
-    case 'model-hosted':
-      return createModelHostedEngine(config);
-  }
+  return webSearchEngine(config.type).create(config, deps);
 }
 
 function emptyResult(
@@ -404,7 +370,7 @@ async function runEntry(
   request: EngineRequest,
   notes: Notes,
 ): Promise<OutcomeDecision> {
-  const aggregate = entry.type === 'aggregate';
+  const aggregate = isAggregateEngine(entry);
 
   const outcome = await runOne(
     engine,
@@ -459,7 +425,10 @@ export async function executeSearchChain(
     const entry = config.engines.find((candidate) => candidate.id === id)!;
 
     // A local decision, not a vendor failure: the request is never sent.
-    if (!acceptsQuery(ENGINE_LIMITS[entry.type], request.query)) {
+    if (
+      !isAggregateEngine(entry) &&
+      !acceptsQuery(webSearchEngine(entry.type).limits, request.query)
+    ) {
       notes.push(`${id}: unsupported`);
       continue;
     }
