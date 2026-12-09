@@ -52,8 +52,15 @@ Before opening this PR (CONTRIBUTING.md, "PR contract"):
 
 ## Review budget
 
-<!-- Authored added+deleted lines against the immediate parent (preferred
-     target ≈2,000, not a limit). Report generated churn separately. -->
+<!-- Count added plus deleted lines against the immediate parent with rename
+     detection. Production covers all non-test authored changes, including
+     docs, specs, and hand-authored SQL. Tests include fixtures and stories.
+     Production plus Tests count toward the ~2,000-line authored target.
+     Report reproducible generated output separately. Use 0 for an empty row. -->
+
+- Production:
+- Tests:
+- Generated:
 
 ## Decisions to review
 
