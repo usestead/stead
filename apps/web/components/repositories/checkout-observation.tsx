@@ -63,7 +63,7 @@ export function CheckoutRef({
         <span className="shrink-0">Detached</span>
       ) : (
         <code className="min-w-0 text-foreground" title={branch}>
-          <MiddleEllipsis text={branch} />
+          <MiddleEllipsis text={branch} kind="branch" />
         </code>
       )}
       {head === null ? (

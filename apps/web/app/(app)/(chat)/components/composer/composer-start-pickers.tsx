@@ -165,9 +165,9 @@ function FolderItem({
       onSelect={onSelect}
     >
       <span className="flex min-w-0 flex-col">
-        <MiddleEllipsis text={folderName(option.path)} />
+        <MiddleEllipsis text={folderName(option.path)} kind="file" />
         <span className="text-xs text-muted-foreground">
-          <MiddleEllipsis text={`${option.machine} · ${path}`} />
+          <MiddleEllipsis text={`${option.machine} · ${path}`} kind="path" />
         </span>
       </span>
       <SearchListCheck on={selected} />

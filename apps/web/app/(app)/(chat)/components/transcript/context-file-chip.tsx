@@ -65,7 +65,7 @@ export function ContextFileChip({
         }
       >
         {negative ? <BanIcon /> : <FileTextIcon />}
-        <MiddleEllipsis text={path} />
+        <MiddleEllipsis text={path} kind="path" />
         {state !== "imported" && state !== "loaded" && (
           <span className="shrink-0">{state}</span>
         )}

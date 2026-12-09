@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect } from "storybook/test";
+import { expect, waitFor } from "storybook/test";
 
 import { MiddleEllipsis } from "./middle-ellipsis.js";
 
@@ -9,7 +9,7 @@ const meta = {
   component: MiddleEllipsis,
   tags: ["autodocs"],
   parameters: { layout: "centered" },
-  args: { text: PATH },
+  args: { text: PATH, kind: "path" },
   decorators: [
     (Story) => (
       <div className="w-56 font-mono text-xs">
@@ -23,46 +23,79 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** The visible pieces of the line: head and tail, or the whole short text. */
-function visibleParts(canvasElement: HTMLElement) {
-  return Array.from(
-    canvasElement.querySelectorAll<HTMLElement>(
-      "[data-slot=middle-ellipsis] > span",
-    ),
-  );
+/** The line's visible text, once it has been fitted to its box. */
+async function fittedLine(canvasElement: HTMLElement) {
+  const line = canvasElement.querySelector<HTMLElement>(
+    "[data-slot=middle-ellipsis]",
+  )!;
+
+  const shown = line.querySelector<HTMLElement>(":scope > span")!;
+
+  await waitFor(() => expect(shown).toHaveTextContent("…"));
+  // One string that fits: no CSS ellipsis, so no gap beside the cut.
+  await expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth);
+
+  return shown;
 }
 
 /**
- * A path wider than its box gives way in the middle; its file name stays
- * whole at the end, and the DOM still holds the whole path once.
+ * A path wider than its box drops whole folders after its root and keeps its
+ * file name. Assistive technology and text queries still read the whole path.
  *
- * @summary a long path cut in the middle, file name kept
+ * @summary a long path with its middle folders dropped
  */
 export const Path: Story = {
   tags: ["ai-generated"],
-  play: async ({ canvasElement }) => {
-    const [head, tail] = visibleParts(canvasElement);
+  play: async ({ canvas, canvasElement }) => {
+    const shown = await fittedLine(canvasElement);
 
-    await expect(head!.parentElement!.textContent).toBe(PATH);
-    await expect(tail).toHaveTextContent("/checkout-row.tsx");
-    await expect(tail!.scrollWidth).toBeLessThanOrEqual(tail!.clientWidth);
-    await expect(head!.scrollWidth).toBeGreaterThan(head!.clientWidth);
+    await expect(shown.textContent).toMatch(
+      /^\/home\/…\/.*checkout-row\.tsx$/u,
+    );
+    await expect(canvas.getByText(PATH)).toBeInTheDocument();
   },
 };
 
 /**
- * A branch whose last segment is long keeps its last characters instead.
+ * A branch keeps its prefix and drops whole words, so the cut lands on a
+ * separator.
  *
- * @summary a long branch name cut in the middle
+ * @summary a long branch name cut between words
  */
 export const Branch: Story = {
   tags: ["ai-generated"],
-  args: { text: "feat/retire-the-grep-tool-after-unified-search-ships" },
+  args: {
+    text: "feat/retire-the-grep-tool-after-unified-search-ships",
+    kind: "branch",
+  },
+  play: async ({ canvasElement }) => {
+    const shown = await fittedLine(canvasElement);
+
+    await expect(shown.textContent).toMatch(/^feat\/…-[a-z-]+ships$/u);
+  },
 };
 
 /**
- * A box narrower than the tail keeps room for the head's ellipsis and cuts
- * the tail at its end, so the line never spills out of its box.
+ * A file name keeps its extension; the cut falls inside its stem.
+ *
+ * @summary a long file name cut inside its stem
+ */
+export const FileName: Story = {
+  tags: ["ai-generated"],
+  args: {
+    text: "Screenshot 2026-12-09 at 10.42.13 of the checkout tree.png",
+    kind: "file",
+  },
+  play: async ({ canvasElement }) => {
+    const shown = await fittedLine(canvasElement);
+
+    await expect(shown.textContent).toMatch(/^Screenshot.*….*\.png$/u);
+  },
+};
+
+/**
+ * A box narrower than the file name keeps its extension and as much of the
+ * name as fits.
  *
  * @summary a box narrower than the file name
  */
@@ -70,36 +103,30 @@ export const Narrow: Story = {
   tags: ["ai-generated"],
   decorators: [
     (Story) => (
-      <div className="w-16">
+      <div className="w-24">
         <Story />
       </div>
     ),
   ],
   play: async ({ canvasElement }) => {
-    const [head, tail] = visibleParts(canvasElement);
-    const line = head!.parentElement!;
+    const shown = await fittedLine(canvasElement);
 
-    await expect(head!.clientWidth).toBeGreaterThan(0);
-    await expect(tail!.scrollWidth).toBeGreaterThan(tail!.clientWidth);
-    await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
+    await expect(shown.textContent).toMatch(/….*\.tsx$/u);
   },
 };
 
 /**
- * Text that fits shows whole, with no ellipsis.
+ * Text that fits shows whole, as one plain string.
  *
  * @summary short text left untouched
  */
 export const Fits: Story = {
   tags: ["ai-generated"],
-  args: { text: "main" },
-  play: async ({ canvasElement }) => {
-    const parts = visibleParts(canvasElement);
+  args: { text: "main", kind: "branch" },
+  play: async ({ canvas }) => {
+    const shown = canvas.getByText("main");
 
-    await expect(parts).toHaveLength(1);
-    await expect(parts[0]).toHaveTextContent(/^main$/u);
-    await expect(parts[0]!.scrollWidth).toBeLessThanOrEqual(
-      parts[0]!.clientWidth,
-    );
+    await expect(shown).toBeVisible();
+    await expect(shown).not.toHaveAttribute("aria-hidden");
   },
 };

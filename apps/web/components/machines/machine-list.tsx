@@ -115,7 +115,10 @@ function DirectoryRoots({ machine }: { machine: MachineResponse }) {
           >
             <HardDriveIcon aria-hidden="true" />
             <code className="min-w-0 font-mono" title={root}>
-              <MiddleEllipsis text={machinePathFromRoot(root) ?? root} />
+              <MiddleEllipsis
+                text={machinePathFromRoot(root) ?? root}
+                kind="path"
+              />
             </code>
             {total === undefined ? null : (
               <span className="ml-auto shrink-0 text-muted-foreground">

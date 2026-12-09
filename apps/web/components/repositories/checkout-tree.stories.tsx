@@ -829,15 +829,12 @@ export const CompactLongBranch: Story = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
     const branch = await view.findByTitle(longBranch);
-    // One line: the branch gives way in its middle instead of wrapping the row.
-    await expect(branch).toHaveTextContent(longBranch);
-    await waitFor(async () => {
-      const [head] = branch.querySelectorAll(
-        "[data-slot=middle-ellipsis] > span",
-      );
-
-      await expect(head!.scrollWidth).toBeGreaterThan(head!.clientWidth);
-    });
+    // One line: the branch drops its middle instead of wrapping the row, and
+    // the whole name stays readable to assistive technology.
+    await waitFor(() =>
+      expect(branch.querySelector("[aria-hidden=true]")).toHaveTextContent("…"),
+    );
+    await expect(within(branch).getByText(longBranch)).toBeInTheDocument();
     const status = view.getByText("Some worktrees unavailable");
     const lineHeight = Number.parseFloat(getComputedStyle(status).lineHeight);
     await expect(status.getBoundingClientRect().height).toBeLessThan(
@@ -851,7 +848,7 @@ const longMain: CheckoutResponse = {
   path: "machine://host/home/leo/src/a-main-checkout-with-a-deliberately-long-folder-name-0192",
 };
 
-/** @summary a wide row shows the main checkout's path, cut in its middle on one line */
+/** @summary a wide row shows the main checkout's path, its middle dropped on one line */
 export const WideLongPath: Story = {
   tags: ["ai-generated"],
   args: { main: longMain, checkouts: [longMain, child] },
@@ -873,16 +870,12 @@ export const WideLongPath: Story = {
     const view = await loaded(canvasElement);
     const path = view.getByTitle(longMain.path);
     await expect(path).toBeVisible();
-    // The head gives way once the row measures; the folder name's end stays
-    // whole.
-    await waitFor(async () => {
-      const [head, tail] = path.querySelectorAll(
-        "[data-slot=middle-ellipsis] > span",
-      );
-
-      await expect(head!.scrollWidth).toBeGreaterThan(head!.clientWidth);
-      await expect(tail!.scrollWidth).toBeLessThanOrEqual(tail!.clientWidth);
-    });
+    // The middle gives way once the row measures; the folder name's end stays.
+    await waitFor(() =>
+      expect(path.querySelector("[aria-hidden=true]")?.textContent).toMatch(
+        /….*-0192$/u,
+      ),
+    );
     const lineHeight = Number.parseFloat(getComputedStyle(path).lineHeight);
     await expect(path.getBoundingClientRect().height).toBeLessThan(
       lineHeight * 1.5,

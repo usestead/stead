@@ -141,7 +141,10 @@ function RepositoryOption({
       <span className="flex min-w-0 flex-col">
         <span className="truncate">{repository.displayName}</span>
         <span className="text-xs text-muted-foreground">
-          <MiddleEllipsis text={repository.canonicalRemote ?? "No remote"} />
+          <MiddleEllipsis
+            text={repository.canonicalRemote ?? "No remote"}
+            kind="path"
+          />
         </span>
       </span>
     </CommandItem>
@@ -185,7 +188,7 @@ function PathGroup({
       >
         <FolderPlusIcon />
         <span className="min-w-0 font-mono text-xs">
-          <MiddleEllipsis text={path} />
+          <MiddleEllipsis text={path} kind="path" />
         </span>
       </CommandItem>
     </CommandGroup>

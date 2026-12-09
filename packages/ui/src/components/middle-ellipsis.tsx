@@ -4,133 +4,229 @@ import * as React from "react";
 
 import { cn } from "@workspace/ui/lib/utils";
 
-/** A last path segment up to this many characters stays whole. */
-const SEGMENT_LIMIT = 24;
+const ELLIPSIS = "…";
 
-/** Otherwise this many trailing characters stay, such as an extension. */
-const TAIL_LENGTH = 12;
+/** What the text names, which decides where it may be cut. */
+export type MiddleEllipsisKind = "path" | "file" | "branch";
 
-/** A shorter head is not worth an ellipsis: the text truncates at its end. */
-const HEAD_MINIMUM = 3;
+/** `count - 1` down to 0: how many characters each shorter cut keeps. */
+function shorterCounts(count: number) {
+  return Array.from({ length: count }, (_, index) => count - 1 - index);
+}
+
+/** Front-heavy cuts of `text` between fixed ends, longest first. */
+function characterCuts(text: string, before = "", after = "") {
+  const chars = Array.from(text);
+
+  return shorterCounts(chars.length).map((kept) => {
+    const front = chars.slice(0, Math.ceil(kept / 2)).join("");
+    const back = chars.slice(chars.length - Math.floor(kept / 2)).join("");
+
+    return `${before}${front}${ELLIPSIS}${back}${after}`;
+  });
+}
+
+/** A file name keeps its extension; the cut falls inside its stem. */
+function fileCandidates(name: string) {
+  const extension = /\.[^./\s]{1,10}$/u.exec(name)?.[0] ?? "";
+  const stem = name.slice(0, name.length - extension.length);
+
+  return stem === "" ? characterCuts(name) : characterCuts(stem, "", extension);
+}
 
 /**
- * Splits text into the head that gives way and the tail that stays visible:
- * the last path segment with its `/` when that segment is short, otherwise
- * the last few characters. Splits by code point, so a surrogate pair stays
- * whole. Text too short to split returns an empty head.
+ * A path keeps its root (`/home`, `~`, `github.com`, `machine://host`) and
+ * drops whole folders after it, then keeps only its last segment.
  */
-export function splitMiddleEllipsis(text: string) {
-  const chars = Array.from(text);
-  // A trailing `/` belongs to the last segment, not its start.
-  const slash = chars.lastIndexOf("/", chars.length - 2);
-  const segment = chars.length - slash;
+function pathCandidates(text: string) {
+  const trailing = text.length > 1 && text.endsWith("/") ? "/" : "";
 
-  const tailLength =
-    slash > 0 && segment <= SEGMENT_LIMIT
-      ? segment
-      : Math.min(TAIL_LENGTH, Math.floor(chars.length / 2));
+  const body = text.slice(0, text.length - trailing.length);
 
-  const cut = chars.length - tailLength;
+  const root =
+    /^[a-z][\w+.-]*:\/\/[^/]*/iu.exec(body)?.[0] ?? /^\/?[^/]*/u.exec(body)![0];
 
-  if (cut < HEAD_MINIMUM) return { head: "", tail: text };
+  const segments = body.slice(root.length).split("/").slice(1);
 
-  return {
-    head: chars.slice(0, cut).join(""),
-    tail: chars.slice(cut).join(""),
+  if (segments.length === 0) return fileCandidates(text);
+
+  const last = `${segments.at(-1)}${trailing}`;
+
+  const dropped = segments
+    .slice(1)
+    .map(
+      (_, index) =>
+        `${root}/${ELLIPSIS}/${segments.slice(index + 1).join("/")}${trailing}`,
+    );
+
+  return [...dropped, `${ELLIPSIS}/${last}`, ...fileCandidates(last)];
+}
+
+/**
+ * A branch keeps its prefix up to the first `/` (or its first word) and
+ * drops whole words after it, so a cut always lands on `/`, `-`, or `_`.
+ * Past that, the prefix shortens, then the last word.
+ */
+function branchCandidates(text: string) {
+  const slash = text.indexOf("/");
+
+  const prefix =
+    slash === -1 ? /^[^_-]*/u.exec(text)![0] : text.slice(0, slash + 1);
+
+  const words = text.slice(prefix.length).split(/(?=[/_-])/u);
+  const last = words.at(-1) ?? "";
+  const prefixChars = Array.from(prefix);
+  const lastChars = Array.from(last);
+
+  return [
+    ...words
+      .slice(1)
+      .map(
+        (_, index) => `${prefix}${ELLIPSIS}${words.slice(index + 1).join("")}`,
+      ),
+    ...shorterCounts(prefixChars.length).map(
+      (kept) => `${prefixChars.slice(0, kept).join("")}${ELLIPSIS}${last}`,
+    ),
+    ...shorterCounts(lastChars.length).map(
+      (kept) =>
+        `${ELLIPSIS}${lastChars.slice(lastChars.length - kept).join("")}`,
+    ),
+  ];
+}
+
+/**
+ * The shortened forms of `text`, most complete first. Each cut lands where
+ * the kind's own structure breaks: between folders, inside a file name's
+ * stem, between a branch's words.
+ */
+export function middleEllipsisCandidates(
+  text: string,
+  kind: MiddleEllipsisKind,
+) {
+  if (kind === "path") return pathCandidates(text);
+
+  if (kind === "file") return fileCandidates(text);
+
+  return branchCandidates(text);
+}
+
+let measuringContext: CanvasRenderingContext2D | null | undefined;
+
+function textMeasurer(element: HTMLElement) {
+  measuringContext ??= document.createElement("canvas").getContext("2d");
+
+  if (measuringContext === null) return null;
+
+  const context = measuringContext;
+  const style = getComputedStyle(element);
+
+  return (value: string) => {
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    context.letterSpacing = style.letterSpacing;
+
+    return context.measureText(value).width;
   };
 }
 
 /**
- * Whether the text is wider than its line, re-measured when the line
- * resizes. Children's scroll widths sum to the whole text's width whether
- * it renders as one span or as head and tail. A line narrower than the
- * head's 1em minimum (such as a `sr-only` one) cannot show a head, so its
- * text stays one string.
+ * The longest form of `text` that fits its line, re-chosen when the line
+ * resizes or the page's fonts finish loading. Without layout (server render,
+ * no `ResizeObserver`) it is the whole text, which CSS truncates at its end.
  */
-function useOverflow(text: string, splittable: boolean) {
-  const ref = React.useRef<HTMLSpanElement>(null);
-  const [overflow, setOverflow] = React.useState(false);
+function useFittedText(text: string, kind: MiddleEllipsisKind) {
+  const lineRef = React.useRef<HTMLSpanElement>(null);
+  const shownRef = React.useRef<HTMLSpanElement>(null);
+  const [fitted, setFitted] = React.useState({ text, shown: text });
 
   React.useLayoutEffect(() => {
-    const line = ref.current;
+    const line = lineRef.current;
+    const shown = shownRef.current;
 
-    if (line === null || !splittable) return;
+    if (line === null || shown === null || !("ResizeObserver" in globalThis))
+      return;
 
-    const measure = () => {
-      const room = line.clientWidth;
-      let width = 0;
+    const fit = () => {
+      const measure = textMeasurer(shown);
+      const room = line.getBoundingClientRect().width;
 
-      for (const child of line.children) width += child.scrollWidth;
+      if (measure === null || measure(text) <= room) {
+        setFitted({ text, shown: text });
 
-      const fontSize = Number.parseFloat(getComputedStyle(line).fontSize);
+        return;
+      }
 
-      setOverflow(width > room && room >= fontSize);
+      const candidates = middleEllipsisCandidates(text, kind);
+
+      const best =
+        candidates.find((candidate) => measure(candidate) <= room) ??
+        candidates.at(-1) ??
+        text;
+
+      setFitted({ text, shown: best });
     };
 
-    measure();
+    fit();
 
-    // Checked via `in` rather than `typeof ResizeObserver` so this stays a
-    // property lookup, not a narrowing typeof on an unparsed value.
-    const observer =
-      "ResizeObserver" in globalThis ? new ResizeObserver(measure) : null;
+    const observer = new ResizeObserver(fit);
 
-    observer?.observe(line);
+    observer.observe(line);
+    void document.fonts.ready.then(fit);
 
-    return () => observer?.disconnect();
-  }, [text, splittable]);
+    return () => observer.disconnect();
+  }, [text, kind]);
 
-  return { ref, overflow: splittable && overflow };
+  return {
+    lineRef,
+    shownRef,
+    shown: fitted.text === text ? fitted.shown : text,
+  };
 }
 
-const lineClassName = "overflow-hidden text-ellipsis whitespace-pre";
-
 /**
- * MiddleEllipsis shows one line of text that, when it does not fit, gives
- * way in the middle instead of at its end: `/home/leo/pro…/page.tsx`, so the
- * part that tells similar names apart (a file name, a branch's last segment,
- * an extension) stays readable. The head keeps room for its ellipsis; only
- * in a box narrower than the tail does the tail itself truncate at its end.
+ * MiddleEllipsis shows a path, file name, or branch on one line. When it does
+ * not fit, it drops the middle where the kind allows a cut and keeps the part
+ * that tells similar names apart: `/home/leo/…/components/checkout-row.tsx`,
+ * `Screenshot 2026-1…13.png`, `stead/…-layout-0192`.
  *
- * Text that fits renders as one plain span. Only overflowing text splits
- * into head and tail spans, so a text query for the whole string matches
- * only while it fits; `textContent` and selection always read all of it.
- * Before the first measurement (server render, no layout) the text
- * truncates at its end.
+ * The shortened form is one string measured against the line, so there is no
+ * gap beside the ellipsis. The line keeps the whole text's width as its
+ * natural size, so a parent that fits its content does not shrink with the
+ * shortened form. A shortened line keeps the whole text for assistive
+ * technology, text queries, and copying.
  *
  * It inherits font and color from its parent; the parent needs `min-w-0` (or
- * a fixed width) inside a flex row. Set `title` or a tooltip on the parent
- * when the hidden part matters.
+ * a fixed width) inside a flex row.
  *
  * @summary for a path, file name, or branch that truncates in the middle
  */
 function MiddleEllipsis({
   text,
-  className,
+  kind,
 }: {
   text: string;
-  className?: string;
+  kind: MiddleEllipsisKind;
 }) {
-  const { head, tail } = splitMiddleEllipsis(text);
-  const { ref, overflow } = useOverflow(text, head !== "");
+  const { lineRef, shownRef, shown } = useFittedText(text, kind);
+  const shortened = shown !== text;
 
   return (
     <span
-      ref={ref}
+      ref={lineRef}
       data-slot="middle-ellipsis"
-      className={cn("flex min-w-0", className)}
+      data-text={text}
+      className="grid min-w-0 after:invisible after:col-start-1 after:row-start-1 after:h-0 after:min-w-0 after:overflow-hidden after:whitespace-pre after:content-[attr(data-text)]"
     >
-      {overflow ? (
-        <>
-          <span className={cn("min-w-[1em]", lineClassName)}>{head}</span>
-          <span
-            className={cn("max-w-[calc(100%-1em)] shrink-0", lineClassName)}
-          >
-            {tail}
-          </span>
-        </>
-      ) : (
-        <span className={cn("min-w-0", lineClassName)}>{text}</span>
-      )}
+      <span
+        ref={shownRef}
+        aria-hidden={shortened || undefined}
+        className={cn(
+          "col-start-1 row-start-1 min-w-0 overflow-hidden text-ellipsis whitespace-pre",
+          shortened && "select-none",
+        )}
+      >
+        {shown}
+      </span>
+      {shortened ? <span className="sr-only">{text}</span> : null}
     </span>
   );
 }

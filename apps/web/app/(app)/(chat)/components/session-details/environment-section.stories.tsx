@@ -182,7 +182,7 @@ export const RegisteredWorktree: Story = {
         name: "acme/shop on GitHub, opens in a new tab",
       }),
     ).toHaveAttribute("href", "https://github.com/acme/shop");
-    await expect(canvas.getByTitle("stead/clear-field-0192")).toBeVisible();
+    await expect(canvas.getByText("stead/clear-field-0192")).toBeVisible();
     await expect(canvas.getByText("Worktree")).toBeVisible();
   },
 };

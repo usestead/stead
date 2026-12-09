@@ -157,7 +157,7 @@ function CardContent({
         title={name}
         className="block border-t px-2 py-1.5 text-left text-xs text-foreground"
       >
-        <MiddleEllipsis text={name} />
+        <MiddleEllipsis text={name} kind="file" />
       </span>
     </>
   );
@@ -181,7 +181,7 @@ function PdfSurface({
       <div className="flex size-full flex-col items-center justify-center gap-1 p-1 text-foreground">
         <FileTextIcon aria-hidden="true" className="size-6" />
         <span className="w-full text-center text-xs" title={name}>
-          <MiddleEllipsis text={name} className="justify-center" />
+          <MiddleEllipsis text={name} kind="file" />
         </span>
       </div>
     ) : (

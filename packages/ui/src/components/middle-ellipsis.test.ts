@@ -1,38 +1,82 @@
 import { describe, expect, it } from "vitest";
 
-import { splitMiddleEllipsis } from "./middle-ellipsis.js";
+import { middleEllipsisCandidates } from "./middle-ellipsis.js";
 
-describe("splitMiddleEllipsis", () => {
+describe("middleEllipsisCandidates", () => {
+  it("drops whole folders after a path's root, then keeps the last segment", () => {
+    const candidates = middleEllipsisCandidates(
+      "/home/leo/stead/apps/page.tsx",
+      "path",
+    );
+
+    expect(candidates.slice(0, 5)).toEqual([
+      "/home/…/stead/apps/page.tsx",
+      "/home/…/apps/page.tsx",
+      "/home/…/page.tsx",
+      "…/page.tsx",
+      "pa…e.tsx",
+    ]);
+  });
+
   it.each([
-    ["a path keeps its file name", "/home/leo/stead/page.tsx", "/page.tsx"],
+    ["a home-relative path", "~/notes/drafts/long.md", "~/…/drafts/long.md"],
+    ["a remote", "github.com/usestead/stead", "github.com/…/stead"],
     [
-      "a branch keeps its last segment",
-      "feat/unified-search",
-      "/unified-search",
+      "a locator",
+      "machine://host/srv/repos/stead",
+      "machine://host/…/repos/stead",
     ],
-    ["a trailing slash stays with its segment", "/srv/repos/", "/repos/"],
-    [
-      "a long last segment keeps its last characters",
-      "feat/retire-the-grep-tool-after-search-ships",
-      "search-ships",
-    ],
-    [
-      "a file name keeps its extension",
-      "Screenshot 2026-12-09 at 10.42.13.png",
-      "10.42.13.png",
-    ],
-    ["a short name stays whole", "main", "main"],
-    ["a root-level name splits by length", "/home", "me"],
-  ])("%s", (_label, text, tail) => {
-    const split = splitMiddleEllipsis(text);
+    ["a trailing slash", "/srv/repos/stead/", "/srv/…/stead/"],
+    ["a prefixed path", "host · /home/leo/stead", "host · /…/leo/stead"],
+  ])("keeps the root of %s", (_label, text, first) => {
+    expect(middleEllipsisCandidates(text, "path")[0]).toBe(first);
+  });
 
-    expect(split.tail).toBe(tail);
-    expect(split.head + split.tail).toBe(text);
+  it("keeps a file name's extension", () => {
+    const candidates = middleEllipsisCandidates(
+      "Screenshot 2026-12-09.png",
+      "file",
+    );
+
+    expect(candidates[0]).toBe("Screenshot…2026-12-09.png");
+    expect(candidates.every((candidate) => candidate.endsWith(".png"))).toBe(
+      true,
+    );
+    expect(candidates.at(-1)).toBe("….png");
+  });
+
+  it("cuts a name without an extension in its middle", () => {
+    expect(middleEllipsisCandidates(".env", "file").at(-1)).toBe("…");
+    expect(middleEllipsisCandidates("projects", "file")[0]).toBe("proj…cts");
+  });
+
+  it("drops whole words after a branch's prefix", () => {
+    const candidates = middleEllipsisCandidates(
+      "stead/clear-field-layout-0192",
+      "branch",
+    );
+
+    expect(candidates.slice(0, 3)).toEqual([
+      "stead/…-field-layout-0192",
+      "stead/…-layout-0192",
+      "stead/…-0192",
+    ]);
+  });
+
+  it("keeps the separator of a branch without a slash", () => {
+    const candidates = middleEllipsisCandidates("main-live", "branch");
+
+    expect(candidates).toContain("m…-live");
+    expect(candidates).not.toContain("m…live");
+    expect(candidates.at(-1)).toBe("…");
   });
 
   it("never splits a surrogate pair", () => {
-    const split = splitMiddleEllipsis(`notes-${"😀".repeat(20)}`);
+    const candidates = middleEllipsisCandidates(
+      `notes-${"😀".repeat(4)}.md`,
+      "file",
+    );
 
-    expect(split.tail).toBe("😀".repeat(12));
+    expect(candidates[0]).toBe("notes…😀😀😀😀.md");
   });
 });

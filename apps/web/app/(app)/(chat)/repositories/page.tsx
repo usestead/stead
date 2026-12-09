@@ -87,7 +87,10 @@ function RepositoryHeading({
       <CardDescription className="min-w-0">
         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <code className="min-w-0">
-            <MiddleEllipsis text={repository.canonicalRemote ?? "No remote"} />
+            <MiddleEllipsis
+              text={repository.canonicalRemote ?? "No remote"}
+              kind="path"
+            />
           </code>
           <ProjectAssociations projects={repository.projects} />
         </span>

@@ -259,7 +259,7 @@ function WorkspaceRow({
             <span className="truncate text-muted-foreground">No Workspace</span>
           ) : (
             <span className="min-w-0 font-mono text-xs" title={path}>
-              <MiddleEllipsis text={path} />
+              <MiddleEllipsis text={path} kind="path" />
             </span>
           )}
         </span>
@@ -352,7 +352,7 @@ function BranchRow({
           className="min-w-0 flex-1 truncate font-mono text-xs"
           title={label}
         >
-          {muted ? label : <MiddleEllipsis text={label} />}
+          {muted ? label : <MiddleEllipsis text={label} kind="branch" />}
         </span>
         {worktree ? (
           <span className="shrink-0 text-xs text-muted-foreground">

@@ -77,7 +77,7 @@ export function CheckoutRowLayout(props: RowLayoutProps) {
             className="max-w-1/2 shrink-0 text-sm font-medium"
             title={props.hint}
           >
-            <MiddleEllipsis text={props.title} />
+            <MiddleEllipsis text={props.title} kind="file" />
           </span>
           {props.wide}
           <span className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
@@ -100,7 +100,7 @@ function WidePath({ location, path }: { location: string; path: string }) {
   return (
     <span className="sr-only min-w-0 @lg:not-sr-only">
       <code className="block text-xs text-muted-foreground" title={location}>
-        <MiddleEllipsis text={path} />
+        <MiddleEllipsis text={path} kind="path" />
       </code>
     </span>
   );
