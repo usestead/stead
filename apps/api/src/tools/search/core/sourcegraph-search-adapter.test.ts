@@ -60,6 +60,7 @@ describe('Sourcegraph streaming adapter', () => {
       passages: [
         {
           locator: `https://github.com/acme/widget/blob/${COMMIT}/src/answer.ts#L4-L5`,
+          content: '4: export const answer = 42;\n5: export const done = true;',
           matches: [4, 5],
         },
       ],
