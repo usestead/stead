@@ -18,6 +18,7 @@ import { AuthModule } from './auth/auth.module';
 import { MediaModule } from './media/media.module';
 import { MemoryModule } from './memory/memory.module';
 import { PersonalizationModule } from './personalization/personalization.module';
+import { QuietHoursModule } from './quiet-hours/quiet-hours.module';
 import { SessionAuthGuard } from './auth/session-auth.guard';
 import { KnowledgeModule } from './knowledge/knowledge.module';
 import { MachinesModule } from './machines/machines.module';
@@ -65,6 +66,7 @@ const API_RATE_LIMIT_PER_MINUTE = (() => {
     PinsModule,
     MemoryModule,
     PersonalizationModule,
+    QuietHoursModule,
     RunsModule,
     SearchModule,
     IdentityModule,

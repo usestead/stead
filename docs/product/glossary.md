@@ -42,6 +42,17 @@ The bundled Bloom filter of the most frequent Pwned Passwords entries. Stead
 checks every new local password against it and sends nothing outside the
 installation.
 
+**Quiet hours**:
+The one daily window, stored on an owner's account, in which the web client
+offers a pause when the owner opens Stead. It is friction, not a lock, and it
+never reaches model context.
+_Avoid_: curfew, schedule, do-not-disturb
+
+**Quiet-hours notice**:
+The full-page notice the web client shows on load inside quiet hours. It offers
+"Open Stead anyway" and "Adjust quiet hours".
+_Avoid_: lockout, block page
+
 ## Conversation
 
 **Chat**:

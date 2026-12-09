@@ -27,6 +27,7 @@ import { RunsRepository } from '../runs/runs-repository';
 import { SystemPromptReceiptsRepository } from '../runs/system-prompt-receipts.repository';
 import type { RunWaitService } from '../runs/run-wait.service';
 import { PersonalizationService } from './personalization.service';
+import { QuietHoursService } from '../quiet-hours/quiet-hours.service';
 import { SystemPromptsService } from '../system-prompts/system-prompts.service';
 import { createFakeModelClient } from '../testing/fake-model-client';
 import type { InstanceConfigReader } from '../instance-config/instance-config.service';
@@ -333,5 +334,31 @@ describeIfDb('personalization binds per run', () => {
     expect(bound).not.toContain('Email:');
 
     await personalization.updateForOwner(userAId, { enabled: true });
+  });
+
+  it('keeps quiet hours out of the prompt and the prompt receipt', async () => {
+    // Bounds with no overlap with any prompt text: 21:45 to 06:45.
+    await new QuietHoursService(tenantDb).setForOwner(userAId, {
+      startMinute: 1305,
+      endMinute: 405,
+    });
+    await personalization.updateForOwner(userAId, {
+      preferredName: 'Ana',
+      enabled: true,
+    });
+
+    const chatId = crypto.randomUUID();
+    const messageId = crypto.randomUUID();
+    await send(userAId, chatId, messageId);
+    await execute(userAId, chatId, messageId);
+    // The receipt's only owner-visible content is the system prompt it recorded.
+    const { systemPrompt } = await boundReceipt(userAId, chatId);
+
+    // The prompt did render for this owner, so the absence below is not vacuous.
+    expect(systemPrompt).toContain('Name: Ana');
+
+    for (const leaked of ['1305', '405', '21:45', '06:45', 'quiet']) {
+      expect(systemPrompt.toLowerCase()).not.toContain(leaked);
+    }
   });
 });

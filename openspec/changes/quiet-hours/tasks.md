@@ -15,12 +15,12 @@ Use `$gh-stack` to create each layer branch and `$openspec-apply-change` for its
 
 ## 1. API layer (`quiet-hours/api`)
 
-- [ ] 1.1 Add the `quiet_hours` schema and the generated migration with `FORCE ROW LEVEL SECURITY` appended and its header rationale. Verify `pnpm db:generate` then `pnpm --filter api db:check` report no drift, and the migration applies on a fresh database.
-- [ ] 1.2 Add the `quiet-hours` module with `GET`, `PUT`, `DELETE` on `/api/v1/me/quiet-hours`, DTO validation for the bound rules, and an owner filter in the service. Verify DTO unit tests for grid, range, equal bounds, and a missing field, and an integration test of set, replace, clear, and clear twice.
-- [ ] 1.3 Add the negative isolation tests next to the personalization ones: another identity and the empty identity read nothing, a cross-tenant write and clear change nothing, and the check constraints reject bad rows written directly. Verify with `pnpm --filter api test:integration` on the quiet-hours files.
-- [ ] 1.4 Prove quiet hours stay out of model context: a test that renders the prompt and receipt for an Owner with a window and finds no bound, and a test that the template context has no quiet-hours key. Verify the output test fails when a template renders a bound, and the context test fails when a quiet-hours key is added to the template context.
-- [ ] 1.5 Regenerate the OpenAPI document and web client. Verify a second generation gives no diff and OpenAPI lint passes.
-- [ ] 1.6 Add the glossary terms "Quiet hours" and "Quiet-hours notice", create `.changeset/quiet-hours.md`, and run `pnpm lint:markdown`, `pnpm format:check`, and `git diff --check`.
+- [x] 1.1 Add the `quiet_hours` schema and the generated migration with `FORCE ROW LEVEL SECURITY` appended and its header rationale. Verify `pnpm db:generate` then `pnpm --filter api db:check` report no drift, and the migration applies on a fresh database.
+- [x] 1.2 Add the `quiet-hours` module with `GET`, `PUT`, `DELETE` on `/api/v1/me/quiet-hours`, DTO validation for the bound rules, and an owner filter in the service. Verify DTO unit tests for grid, range, equal bounds, and a missing field, and an integration test of set, replace, clear, and clear twice.
+- [x] 1.3 Add the negative isolation tests next to the personalization ones: another identity and the empty identity read nothing, a cross-tenant write and clear change nothing, and the check constraints reject bad rows written directly. Verify with `pnpm --filter api test:integration` on the quiet-hours files.
+- [x] 1.4 Prove quiet hours stay out of model context: a test that renders the prompt and receipt for an Owner with a window and finds no bound, and a test that the template context has no quiet-hours key. Verify the output test fails when a template renders a bound, and the context test fails when a quiet-hours key is added to the template context.
+- [x] 1.5 Regenerate the OpenAPI document and web client. Verify a second generation gives no diff and OpenAPI lint passes.
+- [x] 1.6 Add the glossary terms "Quiet hours" and "Quiet-hours notice", create `.changeset/quiet-hours.md`, and run `pnpm lint:markdown`, `pnpm format:check`, and `git diff --check`.
 
 ## 2. Web layer (`quiet-hours/web`)
 
