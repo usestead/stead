@@ -78,6 +78,40 @@ describe('loadInstanceConfig — webSearch', () => {
     expect(Object.hasOwn(config, 'webSearch')).toBe(false);
   });
 
+  it('names the key path when an optional engine credential cannot resolve', () => {
+    writeConfig(
+      JSON.stringify({
+        webSearch: {
+          engines: [
+            {
+              id: 'exa',
+              type: 'exa-mcp',
+              key: '{env:STEAD_TEST_UNSET_EXA_KEY}',
+            },
+          ],
+          chain: ['exa'],
+        },
+      }),
+    );
+
+    expect(() => loadInstanceConfig()).toThrow('webSearch.engines[exa].key');
+  });
+
+  it('names the baseUrl path when a SearXNG base URL resolves blank', () => {
+    writeConfig(
+      JSON.stringify({
+        webSearch: {
+          engines: [searxng('searxng', '{env:SEARXNG_URL}')],
+          chain: ['searxng'],
+        },
+      }),
+    );
+
+    expect(() => loadInstanceConfig({ SEARXNG_URL: ' ' })).toThrow(
+      'webSearch.engines[searxng].baseUrl: must resolve to a nonblank string',
+    );
+  });
+
   it('fails startup on an engine type no feature registered', () => {
     writeConfig(
       JSON.stringify({

@@ -45,6 +45,12 @@ describe('web search engine extension point', () => {
     vi.resetModules();
   });
 
+  it('is the web-search-engines point', async () => {
+    const { engines } = await fresh();
+
+    expect(engines.WEB_SEARCH_ENGINE_POINT.id).toBe('web-search-engines');
+  });
+
   it('finds a registered type and nothing for another', async () => {
     const { definition, engines, install } = await fresh();
     const brave = definition('brave');

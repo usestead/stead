@@ -356,6 +356,13 @@ describe('web search engine template items', () => {
       const search = config([engine], []);
       expect(itemOf(search, engine.id).recency).toBe(recency);
     }
+
+    const mixed = config(
+      [brave('brave'), { id: 'mix', type: 'aggregate', engines: ['brave'] }],
+      [],
+    );
+
+    expect(itemOf(mixed, 'mix').recency).toBe('recency passed to each child');
   });
 
   it('carries the operator description without its trailing period', () => {

@@ -20,7 +20,6 @@ import {
 import {
   type WebSearchEngineSettingReader,
   findWebSearchEngine,
-  type WebSearchEngineDefinition,
 } from '../../tools/web-search';
 import { type SystemModelCatalogEntry } from '../../models/model-catalog';
 import {
@@ -235,24 +234,11 @@ function assertAggregateChildren(
 }
 
 /**
- * The registered definition of one entry's `type`. Runs before schema
- * validation too, whose closed `type` list could only say "must match one of";
- * neither tells the operator that the type is the problem.
+ * Fails startup on an engine entry whose `type` no feature registered. Runs
+ * before schema validation, whose closed `type` list could only say "must
+ * match one of", which does not tell the operator that the type is the
+ * problem.
  */
-function engineDefinition(
-  type: string,
-  typePath: string,
-): WebSearchEngineDefinition {
-  const definition = findWebSearchEngine(type);
-
-  if (definition === undefined) {
-    throw new InstanceConfigError(`${typePath}: unknown engine type "${type}"`);
-  }
-
-  return definition;
-}
-
-/** Fails startup on an engine entry whose `type` no feature registered. */
 export function assertWebSearchEngineTypes(raw: UnknownRecord): void {
   const section = raw.webSearch;
   const engines = isRecord(section) ? section.engines : undefined;
@@ -262,8 +248,14 @@ export function assertWebSearchEngineTypes(raw: UnknownRecord): void {
   for (const [index, entry] of engines.entries()) {
     const type: unknown = isRecord(entry) ? entry.type : undefined;
 
-    if (isString(type) && type !== 'aggregate') {
-      engineDefinition(type, `webSearch.engines[${index}].type`);
+    if (
+      isString(type) &&
+      type !== 'aggregate' &&
+      findWebSearchEngine(type) === undefined
+    ) {
+      throw new InstanceConfigError(
+        `webSearch.engines[${index}].type: unknown engine type "${type}"`,
+      );
     }
   }
 }
@@ -319,7 +311,8 @@ function resolveWebSearchEngine(
   context: LoaderContext,
   modelsById: ReadonlyMap<string, SystemModelCatalogEntry>,
 ): WebSearchEngineEntry {
-  const definition = engineDefinition(entry.type, `${entryPath}.type`);
+  // assertWebSearchEngineTypes admitted the type before schema validation.
+  const definition = findWebSearchEngine(entry.type)!;
 
   return {
     id: entry.id,
