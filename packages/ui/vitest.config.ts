@@ -54,7 +54,13 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(),
+            provider: playwright({
+              // Set by the Nix dev shell (flake.nix); unset, Playwright uses its own.
+              launchOptions: {
+                executablePath:
+                  process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+              },
+            }),
             instances: [{ browser: "chromium" }],
           },
           setupFiles: path.join(storybookConfigDir, "vitest.setup.ts"),

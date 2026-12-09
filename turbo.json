@@ -49,9 +49,10 @@
     "test:coverage": {
       "cache": false,
       // apps/web's and packages/ui's gates render stories in Chromium. turbo runs in strict
-      // env mode, so without this the browser path the CI container provides
-      // is stripped and Playwright looks in $HOME/.cache instead.
-      "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"]
+      // env mode, so without these the browser path the CI container provides
+      // and the Nix dev shell's Chromium are stripped, and Playwright looks in
+      // $HOME/.cache instead.
+      "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH", "CHROMIUM_EXECUTABLE_PATH"]
     },
     "//#test:scripts:coverage": {
       "cache": false
