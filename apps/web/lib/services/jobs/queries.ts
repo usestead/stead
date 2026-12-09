@@ -76,18 +76,18 @@ export function useChatJobMonitors(chatId: string, enabled: boolean) {
   });
 }
 
-export function useStopChatJobMonitor(chatId: string) {
+export function useStopChatJobMonitor() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (id: string) =>
+    mutationFn: ({ chatId, id }: { chatId: string; id: string }) =>
       stopChatJobMonitor(
         chatId,
         id,
         undefined,
         createAuthenticatedBrowserFetch(globalThis.fetch),
       ),
-    onSettled: async () => {
+    onSettled: async (_data, _error, { chatId }) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: monitorQueryKey(chatId) }),
         queryClient.invalidateQueries({

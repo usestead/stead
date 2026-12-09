@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 
+import { toRunUserMessage } from '../chats/chat-message-parts';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { createMonitorNoticeItem } from '../chats/monitor-context-item';
-import { bashMonitors, chatDeliveries } from '../db/schema';
+import { bashMonitors, chatDeliveries, runs } from '../db/schema';
+import { RunsWorkerService } from './execution/runs-worker.service';
 import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { newChatJob } from '../testing/chat-job-rows';
@@ -131,12 +134,7 @@ async function persistPendingBatch(harness: WorkerHarness) {
 
 type Pending = Awaited<ReturnType<typeof persistPendingBatch>>;
 
-async function putSettlementBehindQueuedRun(
-  harness: WorkerHarness,
-  saved: Pending,
-) {
-  const { scope, job, runId } = saved;
-
+async function settleSource(harness: WorkerHarness, job: Pending['job']) {
   await settleBashJob(
     harness.tenantDb,
     job,
@@ -152,6 +150,14 @@ async function putSettlementBehindQueuedRun(
       wake: harness.moduleRef.get<RunWaitService>(RunWaitService),
     },
   );
+}
+
+async function putSettlementBehindQueuedRun(
+  harness: WorkerHarness,
+  saved: Pending,
+) {
+  const { scope, job, runId } = saved;
+  await settleSource(harness, job);
 
   return harness.tenantDb.runAs(scope.ownerUserId, async (tx) => {
     const queued = await new RunsRepository(tx).findLatestByChatId(
@@ -196,6 +202,95 @@ async function putSettlementBehindQueuedRun(
     return prior;
   });
 }
+
+it.each(['before', 'after', 'cancelled', 'dispatched'] as const)(
+  'handles ordinary settlement around monitor retry exhaustion (%s)',
+  async (scenario) => {
+    const harness = await bootWorkerHarness({
+      localMachine: machine,
+      allowedTools: ['monitor', 'read'],
+      runsConcurrency: null,
+      beforeInit: configureModels,
+    });
+
+    try {
+      const { scope, job, row, eligibleAt } =
+        await persistPendingBatch(harness);
+
+      const { chatId, ownerUserId: userId } = scope;
+      await harness.moduleRef.get(BashMonitorService).handle({
+        ...scope,
+        id: row.id,
+        kind: 'deliver',
+        due: eligibleAt.getTime(),
+      });
+
+      const queued = await harness.tenantDb.runAs(userId, async (tx) => {
+        const repo = new RunsRepository(tx);
+        const monitor = await repo.findActiveByChatId(chatId, userId);
+
+        if (!monitor?.messageId) throw new Error('No queued monitor Run');
+
+        const userMessage = await new MessagesRepository(tx).findById(
+          chatId,
+          userId,
+          monitor.messageId,
+        );
+
+        if (!userMessage) throw new Error('No monitor trigger');
+
+        if (scenario === 'cancelled')
+          await repo.requestCancel(monitor.id, userId);
+
+        if (scenario === 'dispatched')
+          await tx
+            .update(runs)
+            .set({ turnToolAvailability: [] })
+            .where(eq(runs.id, monitor.id));
+
+        return {
+          chatId,
+          userId,
+          runId: monitor.id,
+          modelId,
+          userMessage: toRunUserMessage(userMessage),
+        };
+      });
+
+      if (scenario === 'before') await settleSource(harness, job);
+      await harness.moduleRef
+        .get(RunsWorkerService)
+        ['expireDeadLetteredRun'](queued);
+
+      if (scenario !== 'before') await settleSource(harness, job);
+
+      const { expired, active } = await harness.tenantDb.runAs(
+        userId,
+        async (tx) => {
+          const repo = new RunsRepository(tx);
+
+          return {
+            expired: await repo.findById(queued.runId, userId),
+            active: await repo.findActiveByChatId(chatId, userId),
+          };
+        },
+      );
+
+      expect(expired?.status).toBe('expired');
+
+      if (scenario === 'cancelled' || scenario === 'dispatched') {
+        expect(active).toBeUndefined();
+      } else {
+        expect(active).toMatchObject({
+          status: 'queued',
+          modelId: settlementModel,
+        });
+      }
+    } finally {
+      await harness.close();
+    }
+  },
+);
 
 it.each(['admitted', 'revoked', 'model-unavailable'] as const)(
   'recovers the stored batch or ordinary settlement across restart (%s)',

@@ -1245,9 +1245,20 @@ export class RunExecutionService {
       startsAfterFailoverDelivery,
       compactionDisabledAtStart,
       startsAfterCompaction,
+      undispatchedOwnerDelivery,
       stepBudgetOffset,
       wakeStepOffset,
     } = await loadAttemptStartFacts(this.tenantDb, attempt);
+
+    // Retirement can move the Run to an Owner message before its first target
+    // request. Only window preflight still treats that as the first segment.
+    const needsFirstPreflight =
+      firstSegment ||
+      (undispatchedOwnerDelivery &&
+        (await this.monitorRuns?.isMonitorOnlyTrigger({
+          ...input,
+          userMessage: createdMessage,
+        })) === true);
 
     const continued =
       attempt.wakeState ??
@@ -1336,7 +1347,7 @@ export class RunExecutionService {
         media,
         continued,
         gitObservation: environment.gitObservation,
-        firstSegment,
+        firstSegment: needsFirstPreflight,
         wakeCompaction,
         quotaRequest,
         switchSegment:

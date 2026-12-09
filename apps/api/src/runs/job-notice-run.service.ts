@@ -31,7 +31,7 @@ import { RunEventsRepository, RunsRepository } from './runs-repository';
 import { RunWaitService } from './run-wait.service';
 import { type RunUserMessage } from './run-execution.service';
 import {
-  couldBeFailedMonitorWake,
+  couldBeUndispatchedMonitorWake,
   isMonitorOnlyTrigger,
 } from './job-notices/monitor-batch-store';
 
@@ -137,7 +137,7 @@ export class JobNoticeRunService {
 
     if (
       latestRun?.status !== 'completed' &&
-      !(await failedBeforeMonitorDispatch(tx, owner, latestRun))
+      !(await endedBeforeMonitorDispatch(tx, owner, latestRun))
     )
       return;
 
@@ -300,14 +300,14 @@ export class JobNoticeRunService {
   }
 }
 
-async function failedBeforeMonitorDispatch(
+async function endedBeforeMonitorDispatch(
   tx: Db,
   scope: ChatOwner,
   run: Run | undefined,
 ): Promise<boolean> {
   return (
     run !== undefined &&
-    couldBeFailedMonitorWake(run) &&
+    couldBeUndispatchedMonitorWake(run) &&
     run.messageId !== null &&
     (await isMonitorOnlyTrigger(tx, scope, {
       runId: run.id,

@@ -21,7 +21,7 @@ import {
   assignBatch,
   isMonitorOnlyTrigger,
   completeBatch,
-  couldBeFailedMonitorWake,
+  couldBeUndispatchedMonitorWake,
 } from './job-notices/monitor-batch-store';
 import {
   debitMonitorWake,
@@ -90,7 +90,7 @@ export class MonitorRunService {
     if (run.cancelRequestedAt !== null) return;
 
     if (
-      !couldBeFailedMonitorWake(run) &&
+      !couldBeUndispatchedMonitorWake(run) &&
       !(emptyMonitorTrigger && run.status === 'completed')
     )
       return;

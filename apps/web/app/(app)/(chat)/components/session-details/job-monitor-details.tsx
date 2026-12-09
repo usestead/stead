@@ -149,14 +149,19 @@ export function useMonitorControls(
   enabled: boolean,
 ): MonitorControls {
   const monitors = useChatJobMonitors(chatId, enabled);
-  const stopMonitor = useStopChatJobMonitor(chatId);
+  const stopMonitor = useStopChatJobMonitor();
+
+  const stopId =
+    stopMonitor.variables?.chatId === chatId
+      ? stopMonitor.variables.id
+      : undefined;
 
   return {
     items: monitors.data?.items ?? [],
     inspectionError: monitors.error?.message,
     retryInspection: () => void monitors.refetch(),
-    stop: (id) => stopMonitor.mutate(id),
-    stopping: stopMonitor.isPending ? stopMonitor.variables : undefined,
-    failed: stopMonitor.isError ? stopMonitor.variables : undefined,
+    stop: (id) => stopMonitor.mutate({ chatId, id }),
+    stopping: stopMonitor.isPending ? stopId : undefined,
+    failed: stopMonitor.isError ? stopId : undefined,
   };
 }

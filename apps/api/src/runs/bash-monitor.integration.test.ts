@@ -1442,6 +1442,47 @@ describe('Bash monitor on a real Machine', () => {
     },
   );
 
+  it('compacts before the first target request when an empty monitor hands off to an Owner steer', async () => {
+    const marker = 'older history to compact';
+    const owner = await seedSelected(`${marker} ${'history '.repeat(2100)}`);
+    await fx.launch(owner, [answer('Finished the original Turn.')]);
+    expect((await fx.terminal(owner.runId)).status).toBe('completed');
+    const { row, batchId } = await seedProgress(owner.chatId, owner.runId);
+    const { moduleRef, models } = fx.harness;
+    const text = 'Answer this steer after compaction.';
+    const before = models.prompts.length;
+    let itemId: string | undefined;
+
+    const preflight = setPreflightWindow(owner.noticeModel, -1000, async () => {
+      if (itemId) return;
+
+      await moduleRef.get(BashMonitorService).stop(row, row.id);
+      [itemId] = await fx.storeItems(owner.chatId, [text]);
+    });
+
+    try {
+      const monitor = await startIdleMonitor(row, owner.runId);
+      expect((await fx.terminal(monitor.id)).status).toBe('completed');
+      expect(await fx.itemState(itemId ?? '')).toMatchObject({
+        state: 'delivered',
+        runId: monitor.id,
+      });
+      expect(await fx.itemState(batchId)).toMatchObject({ state: 'withdrawn' });
+
+      const prompts = models.prompts
+        .slice(before)
+        .map((prompt) => JSON.stringify(prompt));
+
+      expect(prompts).toHaveLength(2);
+      expect(prompts[0]).toContain(marker);
+      expect(prompts[1]).not.toContain(marker);
+      expect(prompts[1]).toContain(text);
+      expect(await fx.lines(owner.chatId)).toContain('assistant:Noted.');
+    } finally {
+      preflight.mockRestore();
+    }
+  });
+
   it('delivers pending progress after pre-dispatch compaction quota recovery', async () => {
     const owner = await seedSelected(
       `Older history ${'history '.repeat(2100)}`,

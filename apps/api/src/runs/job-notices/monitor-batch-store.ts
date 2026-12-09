@@ -8,10 +8,10 @@ import type { MonitorScope } from '../monitor-source';
 type Delivery = { readonly runId: string; readonly messageId: string };
 
 /** A cheap prefilter; the idle starter still checks durable dispatch evidence. */
-export function couldBeFailedMonitorWake(run: Run): boolean {
+export function couldBeUndispatchedMonitorWake(run: Run): boolean {
   return (
     run.kind === 'turn' &&
-    run.status === 'failed' &&
+    (run.status === 'failed' || run.status === 'expired') &&
     run.cancelRequestedAt === null &&
     run.turnToolAvailability === null
   );
