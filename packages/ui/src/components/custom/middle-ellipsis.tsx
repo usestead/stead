@@ -57,9 +57,14 @@ function keptTails(parts: Array<string>, separator: string) {
   return tails.reverse();
 }
 
-/** A file name keeps its extension; the cut falls inside its stem. */
+/**
+ * A file name keeps its extension; the cut falls inside its stem. An
+ * extension is a last dotted tail of up to 16 characters, which covers long
+ * real ones such as `.code-workspace` and `.sublime-project` while a longer
+ * dotted tail (`archive.some-long-token-name`) stays part of the stem.
+ */
 function fileCandidates(name: string) {
-  const extension = /\.[^./\s]{1,10}$/u.exec(name)?.[0] ?? "";
+  const extension = /\.[^./\s]{1,16}$/u.exec(name)?.[0] ?? "";
   const stem = name.slice(0, name.length - extension.length);
 
   return stem === "" ? characterCuts(name) : characterCuts(stem, "", extension);
@@ -108,7 +113,7 @@ function branchCandidates(text: string) {
 
   // A name with no separator after its prefix has no words to drop: cut it
   // like any other text, keeping both ends.
-  if (words.length === 1 && words[0] === "") return characterCuts(text);
+  if (!/[/_-]/u.test(text.slice(prefix.length))) return characterCuts(text);
 
   const last = words.at(-1) ?? "";
   const prefixChars = Array.from(prefix);
@@ -171,6 +176,72 @@ function textMeasurer(element: HTMLElement) {
 }
 
 /**
+ * A copy whose selection covers the whole shortened form of a line copies
+ * that line's whole text in its place. The shortened text node is swapped
+ * for the whole text while the selection is read, then restored, so the
+ * whole text lands at its own position in the copied string. A selection of
+ * part of a shortened form copies that part as shown.
+ */
+function copyWholeNames(event: ClipboardEvent) {
+  const selection = document.getSelection();
+
+  if (
+    selection === null ||
+    selection.isCollapsed ||
+    event.clipboardData === null
+  )
+    return;
+
+  const ranges = Array.from({ length: selection.rangeCount }, (_, index) =>
+    selection.getRangeAt(index),
+  );
+
+  const swapped: Array<{ node: Text; shown: string }> = [];
+
+  for (const line of document.querySelectorAll<HTMLElement>(
+    "[data-slot=middle-ellipsis][data-shortened]",
+  )) {
+    const node = line.firstElementChild?.firstChild;
+
+    if (!(node instanceof Text) || line.dataset.text === undefined) continue;
+
+    const range = ranges.find(
+      (candidate) =>
+        candidate.comparePoint(node, 0) === 0 &&
+        candidate.comparePoint(node, node.length) === 0,
+    );
+
+    if (range === undefined) continue;
+
+    // A boundary inside the node would collapse when its text is replaced;
+    // the point just outside it selects the same characters.
+    if (range.startContainer === node) range.setStartBefore(node);
+
+    if (range.endContainer === node) range.setEndAfter(node);
+    swapped.push({ node, shown: node.data });
+    node.data = line.dataset.text;
+  }
+
+  if (swapped.length === 0) return;
+
+  const copied = selection.toString();
+
+  for (const { node, shown } of swapped) node.data = shown;
+  event.clipboardData.setData("text/plain", copied);
+  event.preventDefault();
+}
+
+let copyListening = false;
+
+/** Installs `copyWholeNames` once for the document's lifetime. */
+function listenForCopies() {
+  if (copyListening) return;
+
+  document.addEventListener("copy", copyWholeNames);
+  copyListening = true;
+}
+
+/**
  * The longest form of `text` that fits its line, re-chosen when the line
  * resizes or the page's fonts finish loading. Without layout (server render,
  * no `ResizeObserver`) it is the whole text, which CSS truncates at its end.
@@ -183,6 +254,8 @@ function useFittedText(text: string, kind: MiddleEllipsisKind) {
     const line = lineRef.current;
 
     if (line === null || !("ResizeObserver" in globalThis)) return;
+
+    listenForCopies();
 
     const fit = () => {
       const measure = textMeasurer(line);
@@ -217,8 +290,10 @@ function useFittedText(text: string, kind: MiddleEllipsisKind) {
   return { lineRef, shown: fitted.text === text ? fitted.shown : text };
 }
 
+// Spaces are kept as typed, as canvas measures them; a line break becomes a
+// space, as canvas also measures it, so a name never wraps onto two lines.
 const lineClassName =
-  "col-start-1 row-start-1 min-w-0 overflow-hidden text-ellipsis whitespace-pre";
+  "min-w-0 overflow-hidden text-ellipsis text-nowrap [white-space-collapse:preserve-spaces]";
 
 /**
  * MiddleEllipsis shows a path, file name, or branch on one line. When it does
@@ -227,12 +302,11 @@ const lineClassName =
  * `Screenshot 20…checkout tree.png`, `stead/…-layout-0192`.
  *
  * The shortened form is one string measured against the line, so there is no
- * gap beside the ellipsis. A shortened line paints it over a transparent copy
- * of the whole text in the same place. That copy keeps the line's natural
- * width, so a parent that fits its content does not shrink with the shortened
- * form, and it is what selection, copying, find-in-page, assistive
- * technology, and text queries reach. The shortened form ignores the pointer
- * and selection.
+ * gap beside the ellipsis. Selecting part of it copies what it shows; a copy
+ * that selects all of it copies the whole text. An invisible `::after` copy
+ * of the whole text keeps the line's natural width, so a parent that fits its
+ * content does not shrink with the shortened form. A shortened line keeps the
+ * whole text for assistive technology and text queries.
  *
  * It inherits font and color from its parent; the parent needs `min-w-0` (or
  * a fixed width) inside a flex row.
@@ -243,35 +317,30 @@ function MiddleEllipsis({
   text,
   kind,
 }: {
-  /** The whole text; shown as is when it fits, and kept selectable and
-   *  readable to assistive technology when it does not. */
+  /** The whole text; shown as is when it fits, and kept for copying and
+   *  assistive technology when it does not. */
   text: string;
   /** What the text names, which decides where it may be cut. */
   kind: MiddleEllipsisKind;
 }) {
   const { lineRef, shown } = useFittedText(text, kind);
+  const shortened = shown !== text;
 
   return (
-    <span ref={lineRef} data-slot="middle-ellipsis" className="grid min-w-0">
-      {shown === text ? (
-        <span className={lineClassName}>{text}</span>
-      ) : (
-        <>
-          {/* A ::selection rule that sets only the text color drops the
-              highlight, so the system one is restated. */}
-          <span
-            className={`${lineClassName} text-transparent selection:bg-[Highlight] selection:text-transparent`}
-          >
-            {text}
-          </span>
-          <span
-            aria-hidden="true"
-            className={`${lineClassName} pointer-events-none select-none`}
-          >
-            {shown}
-          </span>
-        </>
-      )}
+    <span
+      ref={lineRef}
+      data-slot="middle-ellipsis"
+      data-text={text}
+      data-shortened={shortened || undefined}
+      className="grid min-w-0 after:invisible after:col-start-1 after:row-start-1 after:h-0 after:min-w-0 after:overflow-hidden after:text-nowrap after:content-[attr(data-text)] after:[white-space-collapse:preserve-spaces]"
+    >
+      <span
+        aria-hidden={shortened || undefined}
+        className={`col-start-1 row-start-1 ${lineClassName}`}
+      >
+        {shown}
+      </span>
+      {shortened ? <span className="sr-only select-none">{text}</span> : null}
     </span>
   );
 }

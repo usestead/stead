@@ -45,6 +45,26 @@ describe("middleEllipsisCandidates", () => {
     expect(candidates.at(-1)).toBe("….png");
   });
 
+  it.each([
+    ["project.code-workspace", ".code-workspace"],
+    ["very-long-financial-report.spreadsheet", ".spreadsheet"],
+  ])("keeps the long extension of %s", (name, extension) => {
+    const candidates = middleEllipsisCandidates(name, "file");
+
+    expect(candidates.every((candidate) => candidate.endsWith(extension))).toBe(
+      true,
+    );
+  });
+
+  it("cuts a dotted tail too long to be an extension", () => {
+    const candidates = middleEllipsisCandidates(
+      "archive.some-long-token-name",
+      "file",
+    );
+
+    expect(candidates[0]).toBe("archive.some-l…ng-token-name");
+  });
+
   it("cuts a name without an extension in its middle", () => {
     expect(middleEllipsisCandidates(".env", "file").at(-1)).toBe("…");
     expect(middleEllipsisCandidates("projects", "file")[0]).toBe("proj…cts");
@@ -70,6 +90,15 @@ describe("middleEllipsisCandidates", () => {
     );
 
     expect(first).toBe("abcdefghijklmnopqr…tuvwxyz0123456789");
+  });
+
+  it("keeps both ends of a branch with no separator after its prefix", () => {
+    const [first] = middleEllipsisCandidates(
+      "feat/abcdefghijklmnopqrstuvwxyz",
+      "branch",
+    );
+
+    expect(first).toBe("feat/abcdefghij…lmnopqrstuvwxyz");
   });
 
   it("keeps the separator of a branch without a slash", () => {

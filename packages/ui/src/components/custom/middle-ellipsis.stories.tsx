@@ -60,36 +60,73 @@ export const Basic: Story = {
   },
 };
 
+/** Selects `start`–`end` of the shortened form's text, dispatches a copy,
+ *  and returns what the copy put on the clipboard and what was selected. */
+function copySelection(shown: HTMLElement, start: number, end: number) {
+  const node = shown.firstChild;
+
+  if (!(node instanceof Text))
+    throw new Error("the shortened form has no text");
+
+  const range = document.createRange();
+
+  range.setStart(node, start);
+  range.setEnd(node, end);
+
+  const selection = document.getSelection()!;
+
+  selection.removeAllRanges();
+  selection.addRange(range);
+
+  const clipboardData = new DataTransfer();
+
+  document.dispatchEvent(
+    new ClipboardEvent("copy", { clipboardData, cancelable: true }),
+  );
+
+  const selected = selection.toString();
+
+  selection.removeAllRanges();
+
+  return { copied: clipboardData.getData("text/plain"), selected };
+}
+
 /**
- * Selecting the shortened form selects the whole path beneath it, so copying
- * copies the whole path, as selecting end-truncated text did.
+ * A copy that selects the whole shortened form copies the whole path, and
+ * leaves the shortened form on screen.
  *
- * @summary selecting a shortened path selects the whole path
+ * @summary copying a whole shortened path copies the whole path
  */
-export const SelectsWholeText: Story = {
+export const CopiesWholeName: Story = {
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const shown = await fittedLine(canvasElement);
-    const line = shown.parentElement!;
-    const box = shown.getBoundingClientRect();
+    const visible = shown.textContent!;
 
-    // A press on the shortened form lands in the whole text beneath it.
-    const caret = document.caretRangeFromPoint(
-      box.left + box.width / 2,
-      box.top + box.height / 2,
-    );
+    const { copied } = copySelection(shown, 0, visible.length);
 
-    await expect(caret?.startContainer.textContent).toBe(PATH);
+    await expect(copied).toBe(PATH);
+    await expect(shown).toHaveTextContent(visible);
+  },
+};
 
-    const selection = document.getSelection()!;
+/**
+ * Selecting part of the shortened form, as a double-click on one word does,
+ * selects the characters it shows, and the copy leaves them as they are.
+ *
+ * @summary copying part of a shortened path copies what it shows
+ */
+export const CopiesWhatPartShows: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const shown = await fittedLine(canvasElement);
+    const visible = shown.textContent!;
 
-    selection.selectAllChildren(line);
+    const { copied, selected } = copySelection(shown, 1, 5);
 
-    const selected = selection.toString();
-
-    selection.removeAllRanges();
-
-    await expect(selected).toBe(PATH);
+    await expect(selected).toBe(visible.slice(1, 5));
+    // The listener leaves the copy to the browser, which copies the selection.
+    await expect(copied).toBe("");
   },
 };
 
