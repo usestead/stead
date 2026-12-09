@@ -93,12 +93,13 @@ Stead MUST require a positive `read` decision for the job and both output locato
 
 ### Requirement: The Run checks current access before it authors progress
 
-The worker MUST check source access when it prepares the model request that first uses a batch. It MUST NOT author a context item for a denied batch. If no other item can start a Run and the batch fails admission, the worker MUST end that queued Run without a model request. Replay of a context item that Stead already authored keeps its stored text.
+The worker MUST check source access when it prepares the model request that first uses a batch. It MUST NOT author a context item for a denied batch. If no other item can start a Run and the batch fails admission, the worker MUST complete that queued Run without a model request. It MUST recheck pending job notices when the Run releases the Chat. Replay of a context item that Stead already authored keeps its stored text.
 
 #### Scenario: Authorization changes after enqueue
 
 - **WHEN** a queued monitor Run loses its only eligible notice before its first dispatch
 - **THEN** the worker sends no model request and stores no monitor context item
+- **AND** pending ordinary settlement can still start a Run
 
 ### Requirement: Bash progress names captured byte ranges
 
@@ -126,7 +127,7 @@ Stead MUST store the last accepted captured position for each stream. After a te
 
 ### Requirement: A monitor can end before notice delivery
 
-On settlement, Stead MUST stop the monitor without another live observation. It MUST keep a batch that it accepted before settlement eligible for delivery before expiry. Stead MUST NOT infer a progress range from settlement alone. The regular job settlement notice MUST keep its behavior.
+On settlement, Stead MUST stop the monitor without another live observation. It MUST keep the eligibility time of a batch that it accepted before settlement. It can deliver that batch before expiry. Stead MUST NOT infer a progress range from settlement alone. The regular job settlement notice MUST keep its behavior.
 
 #### Scenario: Progress and settlement both arrive
 
@@ -175,7 +176,7 @@ Stead MUST deliver an eligible batch at a safe boundary of a live Run or start o
 
 ### Requirement: Automatic Runs use the last Owner-selected mode
 
-For a monitor-triggered Run, Stead MUST use current Chat model and effort settings. It MUST take the permission mode from the latest Run that an Owner send or Owner follow-up started. It MUST NOT use a host-triggered Run. It MUST map `bypass` to `default`. If the operator no longer enables that mode, Stead MUST leave the notice pending.
+For a monitor-triggered Run, Stead MUST use current Chat model and effort settings. It MUST take the permission mode from the latest Run that an Owner send or Owner follow-up started. It MUST NOT use a host-triggered Run. It MUST map `bypass` to `default`. If no Owner-started Run exists or the selected mode is disabled, Stead MUST leave the notice pending.
 
 #### Scenario: The Owner chooses read-only after arming
 
