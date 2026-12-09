@@ -1,0 +1,50 @@
+timestamp: 2026-12-09T00:15:10.045253+00:00
+request: https://sourcegraph.com/.api/search/stream?q=context%3Aglobal+TODO+count%3A2+timeout%3A10s&v=V3
+status: 200
+headers:
+  Date: Wed, 09 Dec 2026 00:15:10 GMT
+  Content-Type: text/event-stream
+  Transfer-Encoding: chunked
+  Connection: close
+  access-control-allow-credentials: true
+  access-control-allow-origin: 
+  Cache-Control: no-cache
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  vary: Cookie, Accept-Encoding, Authorization, X-Requested-With, Sec-Fetch-Site, Sec-Fetch-Dest, Sec-Fetch-Mode, Origin,Accept-Encoding
+  x-content-type-options: nosniff
+  x-frame-options: DENY
+  x-trace: 9daba46ab59a67cfb8cf53d4a970900f
+  x-trace-span: 8ba641d9f1fc7376
+  x-trace-url: https://console.cloud.google.com/traces/list?tid=9daba46ab59a67cfb8cf53d4a970900f&authuser=0&project=src-c4cd661e8a76d6b51c26
+  x-xss-protection: 1; mode=block
+  via: 1.1 google, 1.1 google
+  cf-cache-status: DYNAMIC
+  Set-Cookie: sourcegraphDeviceId=[REDACTED]; Expires=Thu, 09 Dec 2027 00:15:10 GMT; Secure
+  set-cookie: __cf_bm=[REDACTED]; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=sourcegraph.com; Expires=Wed, 09 Dec 2026 00:45:10 GMT
+  set-cookie: _cfuvid=[REDACTED]; HttpOnly; SameSite=None; Secure; Path=/; Domain=sourcegraph.com
+  Server: cloudflare
+  CF-RAY: a66fd0578b81cbb2-MAD
+body-truncated: False
+body:
+event: filters
+data: [{"value":"archived:yes","label":"Include archived repos","count":31168,"exhaustive":false,"kind":"utility"},{"value":"fork:yes","label":"Include forked repos","count":282,"exhaustive":false,"kind":"utility"}]
+
+event: progress
+data: {"done":false,"matchCount":0,"durationMs":211,"skipped":[{"reason":"repository-fork","title":"282 forked","message":"By default we exclude forked repositories. Include them with `fork:yes` in your query.","severity":"info","suggested":{"title":"include forked","queryExpression":"fork:yes"}},{"reason":"excluded-archive","title":"31k archived","message":"By default we exclude archived repositories. Include them with `archived:yes` in your query.","severity":"info","suggested":{"title":"include archived","queryExpression":"archived:yes"}}],"trace":"https://console.cloud.google.com/traces/list?tid=9daba46ab59a67cfb8cf53d4a970900f\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: filters
+data: [{"value":"archived:yes","label":"Include archived repos","count":31168,"exhaustive":false,"kind":"utility"},{"value":"fork:yes","label":"Include forked repos","count":282,"exhaustive":false,"kind":"utility"},{"value":"type:file","label":"Code","count":2,"exhaustive":false,"kind":"type"},{"value":"type:path","label":"Paths","count":1,"exhaustive":false,"kind":"type"},{"value":"lang:graphql","label":"GraphQL","count":2,"exhaustive":false,"kind":"lang"},{"value":"repo:^github\\.com/meta/relay$","label":"github.com/meta/relay","count":2,"exhaustive":false,"kind":"repo"}]
+
+event: matches
+data: [{"type":"content","path":"packages/relay-test-utils-internal/schema-extensions/Todos.graphql","pathMatches":[{"start":{"offset":53,"line":0,"column":53},"end":{"offset":57,"line":0,"column":57}}],"repositoryID":47411,"repository":"github.com/meta/relay","repoStars":18986,"repoLastFetched":"2026-12-09T00:13:52.429314Z","branches":[""],"commit":"ff0548058ce1ded6e68ed7d59278ae3f6d99a4ac","hunks":null,"lineMatches":[{"line":"type Todo {","lineNumber":0,"offsetAndLengths":[[5,4]]},{"line":"  todo_id: ID!","lineNumber":1,"offsetAndLengths":[[2,4]]}],"language":"GraphQL"}]
+
+event: filters
+data: [{"value":"archived:yes","label":"Include archived repos","count":31168,"exhaustive":false,"kind":"utility"},{"value":"fork:yes","label":"Include forked repos","count":282,"exhaustive":false,"kind":"utility"},{"value":"type:file","label":"Code","count":2,"exhaustive":false,"kind":"type"},{"value":"type:path","label":"Paths","count":1,"exhaustive":false,"kind":"type"},{"value":"lang:graphql","label":"GraphQL","count":2,"exhaustive":false,"kind":"lang"},{"value":"repo:^github\\.com/meta/relay$","label":"github.com/meta/relay","count":2,"exhaustive":false,"kind":"repo"}]
+
+event: progress
+data: {"done":true,"repositoriesCount":1,"matchCount":2,"durationMs":4706,"skipped":[{"reason":"shard-match-limit","title":"result limit hit","message":"Not all results have been returned due to hitting a match limit. Sourcegraph has limits for the number of results returned from a line, document and repository.","severity":"info","suggested":{"title":"increase limit","queryExpression":"count:1000"}},{"reason":"repository-fork","title":"282 forked","message":"By default we exclude forked repositories. Include them with `fork:yes` in your query.","severity":"info","suggested":{"title":"include forked","queryExpression":"fork:yes"}},{"reason":"excluded-archive","title":"31k archived","message":"By default we exclude archived repositories. Include them with `archived:yes` in your query.","severity":"info","suggested":{"title":"include archived","queryExpression":"archived:yes"}}],"trace":"https://console.cloud.google.com/traces/list?tid=9daba46ab59a67cfb8cf53d4a970900f\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: done
+data: {}
+
+

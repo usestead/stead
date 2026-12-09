@@ -1,0 +1,5 @@
+timestamp: 2026-12-09T00:18:51.152Z
+node: v22.23.3
+client: undici@8.12.2 (apps/api/package.json)
+status: 200
+response: {"method":"QUERY","body":"probe query body"}

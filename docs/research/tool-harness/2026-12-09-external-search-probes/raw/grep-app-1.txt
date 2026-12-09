@@ -1,0 +1,17 @@
+timestamp: 2026-12-09T00:15:15.003526+00:00
+request: https://grep.app/api/search?q=useState&page=1
+status: 429
+headers:
+  Cache-Control: private, no-store, max-age=0
+  Content-Type: application/json
+  Server: Vercel
+  X-Vercel-Challenge-Token: [REDACTED]
+  X-Vercel-Id: [REDACTED]
+  X-Vercel-Mitigated: challenge
+  Date: Wed, 09 Dec 2026 00:15:14 GMT
+  Content-Length: 164
+  Connection: close
+body-truncated: False
+body:
+{"error":{"code":"challenge","message":"This request requires a challenge to be completed.","id":"[REDACTED]"}}
+
