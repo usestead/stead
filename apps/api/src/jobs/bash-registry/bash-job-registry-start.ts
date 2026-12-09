@@ -25,6 +25,7 @@ import { type InstanceConfigReader } from '../../instance-config/instance-config
 import { mapMachineRefusal } from '../../machines/machine-session-errors';
 import type { MachineRequestOptions } from '../../machines/machine-session';
 import { ArtifactsRepository } from '../../tools/artifacts';
+import { bashMonitorRefusal } from '../../tools/bash-result';
 import {
   machineProtocolFailureResult,
   machineUnknownResult,
@@ -126,7 +127,7 @@ async function dispatchBashJob(
   if (input.monitor === true && deps.observer === undefined)
     return {
       kind: 'failed',
-      result: unavailable('Bash monitoring is unavailable.'),
+      result: bashMonitorRefusal('unavailable'),
     };
 
   const machineClient = await connector.jobsClient(machine.name);
@@ -390,18 +391,12 @@ async function reserveWatchedBinding(
   row: ChatJob,
 ): Promise<BashBinding> {
   if (!allowsBashMonitorSource(context, row.seq))
-    throw new WatchRefusal({
-      status: 'error',
-      type: 'permission_denied',
-      message: 'The watch or its source is not permitted.',
-    });
+    throw new WatchRefusal(bashMonitorRefusal('denied'));
 
   const armed = await new BashMonitorStore(db).reserve(row);
 
   if (armed.state !== 'armed')
-    throw new WatchRefusal(
-      unavailable('A monitor cannot be reserved for this job.'),
-    );
+    throw new WatchRefusal(bashMonitorRefusal('not-reserved'));
 
   await observer.arrange(db, armed.monitor);
 

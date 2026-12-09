@@ -1,0 +1,1 @@
+{{#if requiresAsync}}monitor: true requires async: true.{{else if denied}}The watch or its source is not permitted.{{else if unavailable}}Bash monitoring is unavailable.{{else}}A monitor cannot be reserved for this job.{{/if}}

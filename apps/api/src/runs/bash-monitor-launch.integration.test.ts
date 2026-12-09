@@ -140,6 +140,10 @@ describe('watched Bash launch', () => {
               reason === 'denied'
                 ? 'permission_denied'
                 : 'executor_unavailable',
+            message:
+              reason === 'denied'
+                ? 'The watch or its source is not permitted.'
+                : 'A monitor cannot be reserved for this job.',
           },
         });
 

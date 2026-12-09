@@ -2,7 +2,7 @@ import { hostCapabilityTool } from './host-capability';
 import { z } from 'zod';
 import { executeSshBash, sshBashResolution } from './ssh';
 import { loadPackagedToolDescription } from '../prompts/tool-descriptions';
-import { MONITOR_REQUIRES_ASYNC, renderBashText } from './bash-result';
+import { bashMonitorRefusal, renderBashText } from './bash-result';
 import { type Tool, type ToolContext, type ToolResult } from './types';
 import { admitPinnedTarget, workspacePinDenied } from './workspace';
 import { bashAdmission } from './bash/bash-admission';
@@ -75,11 +75,7 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
     'Command outcome could not be established; inspect the workspace before retrying. The attempt will not be replayed automatically.',
   execute: async (context, input): Promise<ToolResult> => {
     if (input.monitor === true && input.async !== true)
-      return {
-        status: 'error',
-        type: 'invalid_input',
-        message: MONITOR_REQUIRES_ASYNC,
-      };
+      return bashMonitorRefusal('requires-async');
 
     const routed = bashTarget(context, input);
 

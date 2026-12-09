@@ -111,12 +111,32 @@ const OUTPUT_CUT_MARKER = '[output cut at the bound]';
 const STDERR_LABEL = '[stderr]';
 const NO_OUTPUT = '(no output)';
 
-export const MONITOR_REQUIRES_ASYNC = loadPackagedTemplate<
-  Record<string, never>
->(
-  __dirname,
-  'bash-monitor-requires-async',
-)({});
+const monitorRefusalType = {
+  'requires-async': 'invalid_input',
+  denied: 'permission_denied',
+  unavailable: 'executor_unavailable',
+  'not-reserved': 'executor_unavailable',
+} as const;
+
+const renderMonitorRefusal = loadPackagedTemplate<{
+  requiresAsync: boolean;
+  denied: boolean;
+  unavailable: boolean;
+}>(__dirname, 'bash-monitor-refusal');
+
+export function bashMonitorRefusal(
+  reason: keyof typeof monitorRefusalType,
+): ToolResult {
+  return {
+    status: 'error',
+    type: monitorRefusalType[reason],
+    message: renderMonitorRefusal({
+      requiresAsync: reason === 'requires-async',
+      denied: reason === 'denied',
+      unavailable: reason === 'unavailable',
+    }),
+  };
+}
 
 const renderBackgrounded = loadPackagedTemplate<{
   job: string;

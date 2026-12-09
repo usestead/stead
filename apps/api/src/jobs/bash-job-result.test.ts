@@ -164,6 +164,34 @@ beforeEach(() => {
   );
 });
 
+it('refuses a watched launch before Machine lookup without an observer', async () => {
+  const machines = connector();
+  const jobsClient = vi.spyOn(machines, 'jobsClient');
+
+  await expect(
+    registry(BUILT_IN_DEFAULTS.tools.artifacts.maxBytes, machines).run(
+      {
+        userId: row.ownerUserId,
+        chatId: row.chatId,
+        runId: row.runId,
+        attemptId: 'attempt-1',
+        toolCallId: row.toolCallId,
+        configuredCredentials: [],
+        ownerDb: {
+          run: () => Promise.reject(new Error('Unexpected database access')),
+        },
+      },
+      { name: row.machineName, local: false },
+      { command: 'true', async: true, monitor: true },
+    ),
+  ).resolves.toEqual({
+    status: 'error',
+    type: 'executor_unavailable',
+    message: 'Bash monitoring is unavailable.',
+  });
+  expect(jobsClient).not.toHaveBeenCalled();
+});
+
 describe('BashJobRegistry result retention', () => {
   it('reads retained output for a lost job after a machine reboot', async () => {
     const rpc = createRouterTransport((router) => {
