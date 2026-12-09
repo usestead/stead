@@ -5745,11 +5745,11 @@ describe('loadInstanceConfig — configured credential set', () => {
           "chain": ["yandex"]
         }
       }`,
-      { YANDEX_FOLDER_ID: 'b1g-folder-canary' },
+      { YANDEX_FOLDER_ID: 'b1g-folder-canary-9f3a2b7c' },
     );
 
     expect(members).toContain('yandex-canary-9f3a2b7c');
-    expect(members).not.toContain('b1g-folder-canary');
+    expect(members).not.toContain('b1g-folder-canary-9f3a2b7c');
   });
 
   it('takes a github web adapter token', () => {
