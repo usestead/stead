@@ -4,6 +4,7 @@ import { AppShellFrame } from "@/app/shell/app-shell-frame";
 import { AppSidebar, SidebarProvider } from "@/app/shell/app-sidebar";
 import { AppSidebarActions } from "@/app/shell/app-sidebar/app-sidebar-actions";
 import { CommandPaletteProvider } from "@/app/shell/command-palette";
+import { QuietHoursGate } from "@/app/shell/quiet-hours-gate";
 import { ActiveRunsProvider } from "@/contexts/active-runs-context";
 import { LiveUpdatesProvider } from "@/contexts/live-updates-context";
 
@@ -40,7 +41,7 @@ export default async function SignedInLayout({
                 <AppSidebar topActions={<AppSidebarActions />}>
                   <ChatList />
                 </AppSidebar>
-                {children}
+                <QuietHoursGate>{children}</QuietHoursGate>
               </ChatListShowProvider>
             </CommandPaletteProvider>
           </ActiveRunsProvider>

@@ -466,6 +466,62 @@ export function drawGreeting(
   };
 }
 
+/** The heading and subline of the quiet-hours notice. */
+export type QuietHoursLine = { heading: string; subline: string };
+
+const QUIET_HOURS: ReadonlyArray<QuietHoursLine> = [
+  {
+    heading: "It's quiet hours, {name}",
+    subline: "You asked Stead to remind you to step away around now.",
+  },
+  {
+    heading: "Time to power down, {name}?",
+    subline: "Whatever this is, it will still be here when quiet hours end.",
+  },
+  {
+    heading: "Psst, {name}. Quiet hours",
+    subline: "You set this window yourself. Consider this your gentle nudge.",
+  },
+  {
+    heading: "Still here, {name}?",
+    subline: "This is time you set aside for rest. Stead isn't going anywhere.",
+  },
+  {
+    heading: "A little breather, {name}?",
+    subline: "Stretch, drink some water, look at something far away.",
+  },
+  {
+    heading: "Your chats are safe, {name}",
+    subline: "Nothing here will run off. Rest first, then come back.",
+  },
+  {
+    heading: "The quiet hours have begun",
+    subline: "You chose this time for yourself. Stead is happy to wait.",
+  },
+  {
+    heading: "Lights out, {name}?",
+    subline:
+      "Stead will keep your place. Open it anyway if you really need to.",
+  },
+];
+
+/** The quiet-hours notice's lines, with their name markers. */
+export function quietHoursLines(): ReadonlyArray<QuietHoursLine> {
+  return QUIET_HOURS;
+}
+
+/** The quiet-hours notice's heading and subline for the name the owner asked
+ *  to be called, if any. The caller rolls once per showing, so the pair holds
+ *  while the notice is open. */
+export function drawQuietHours(
+  name: string | null,
+  roll: number,
+): QuietHoursLine {
+  const { heading, subline } = pick(QUIET_HOURS, roll);
+
+  return { heading: fill(heading, name), subline: fill(subline, name) };
+}
+
 /** The name to greet: the preferred name from personalization, else the first
  *  word of the account name, else none. Blank values count as absent. */
 export function greetingName(

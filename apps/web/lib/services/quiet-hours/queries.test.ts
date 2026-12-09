@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+import { renderHook, waitFor } from "@testing-library/react";
+
+import {
+  fetchQuietHours,
+  quietHoursQueryKeys,
+  useQuietHoursQuery,
+} from "./queries";
+import {
+  jsonResponse,
+  requestFromCall,
+  stubFetch,
+} from "../../test-support/fetch-stub";
+import {
+  newTestQueryClient,
+  wrapperWithClient,
+} from "../../test-support/query-client";
+
+// No module mocking: `stubFetch` replaces globalThis.fetch, so the generated
+// endpoint, the authenticated-fetch policy, URL construction and JSON parsing
+// all run for real.
+let fetchMock: Mock<typeof fetch>;
+
+const body = { window: { startMinute: 1380, endMinute: 420 } };
+
+beforeEach(() => {
+  fetchMock = stubFetch();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("quiet-hours query keys", () => {
+  it("keeps the resource-path keys", () => {
+    expect(quietHoursQueryKeys.all).toEqual(["quiet-hours"]);
+    expect(quietHoursQueryKeys.mine()).toEqual(["quiet-hours", "me"]);
+  });
+});
+
+describe("quiet-hours query transport", () => {
+  it("fetches the caller's window through the authenticated endpoint", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(body));
+
+    await expect(fetchQuietHours()).resolves.toEqual(body);
+
+    const request = requestFromCall(fetchMock);
+    expect(request.method).toBe("GET");
+    expect(new URL(request.url).pathname).toBe("/api/v1/me/quiet-hours");
+    expect(request.credentials).toBe("include");
+  });
+
+  it("caches the window under its own key and reports no window as null", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ window: null }));
+    const queryClient = newTestQueryClient();
+
+    const { result } = renderHook(() => useQuietHoursQuery(), {
+      wrapper: wrapperWithClient(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual({ window: null });
+    expect(queryClient.getQueryData(quietHoursQueryKeys.mine())).toEqual({
+      window: null,
+    });
+  });
+});
