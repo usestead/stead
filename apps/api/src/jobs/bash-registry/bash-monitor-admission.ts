@@ -96,15 +96,22 @@ async function attachAfterAdmission(
   seconds: number,
   schedule?: (tx: Db, row: BashMonitor) => Promise<void>,
 ) {
-  const preflight = await context.ownerDb.run((tx) =>
-    new BashMonitorStore(tx).prepareAttach(job),
-  );
+  const signal = context.abortSignal;
+  signal?.throwIfAborted();
+
+  const preflight = await context.ownerDb.run(async (tx) => {
+    const result = await new BashMonitorStore(tx).prepareAttach(job);
+    signal?.throwIfAborted();
+
+    return result;
+  });
 
   if (preflight.state !== 'sample') return preflight;
 
   if (context.machines === undefined) return { state: 'unavailable' } as const;
 
-  const observed = await observeBashJob(context.machines, job);
+  const observed = await observeBashJob(context.machines, job, signal);
+  signal?.throwIfAborted();
 
   if (observed.state === 'settled') return { state: 'job_settled' } as const;
 
@@ -115,9 +122,14 @@ async function attachAfterAdmission(
       job,
       { ...job, ...observed.position, previousId: preflight.previousId },
       seconds,
+      signal,
     );
 
+    signal?.throwIfAborted();
+
     if (attached.state === 'armed') await schedule?.(tx, attached.monitor);
+
+    signal?.throwIfAborted();
 
     return attached;
   });

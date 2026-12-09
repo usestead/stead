@@ -75,8 +75,9 @@ export class BashMonitorStore {
     job: ChatJob,
     baseline: AttachBaseline,
     seconds: number,
+    signal?: AbortSignal,
   ): Promise<ArmResult> {
-    return this.arm(job, seconds, baseline);
+    return this.arm(job, seconds, baseline, signal);
   }
 
   async prepareAttach(job: ChatJob): Promise<Preflight> {
@@ -290,8 +291,10 @@ export class BashMonitorStore {
     job: ChatJob,
     seconds: number,
     baseline?: AttachBaseline,
+    signal?: AbortSignal,
   ): Promise<ArmResult> {
     const now = await this.lockChat(job);
+    signal?.throwIfAborted();
 
     if (now === undefined) return { state: 'not_found' };
     await this.expire(job, now);

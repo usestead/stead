@@ -22,16 +22,15 @@ import {
 import {
   ModelsService,
   type ModelSelectionValidator,
+  type ResolvedSendSettings,
 } from '../models/models.service';
-import {
-  type ItemRunResolution,
-  tryResolveItemRunSettings,
-} from './queue-promotion';
+import { tryResolveItemRunSettings } from './queue-promotion';
 import { type RunJob } from './run-queues';
 import { RunDispatchService } from './run-dispatch.service';
 import { RunsRepository } from './runs-repository';
 import { RunWaitService } from './run-wait.service';
 import { type RunUserMessage } from './run-execution.service';
+import { isMonitorOnlyTrigger } from './job-notices/monitor-batch-store';
 
 type ChatOwner = Pick<ChatJob, 'chatId' | 'ownerUserId'>;
 
@@ -179,10 +178,16 @@ export class JobNoticeRunService {
     )
       return;
 
-    await deliveries.deliverPendingJobNotices(job.chatId, job.ownerUserId, {
-      messageId: trigger.id,
-      runId: queuedRun.id,
-    });
+    const pointer = { messageId: trigger.id, runId: queuedRun.id };
+
+    // Until progress is admitted, the monitor wake cannot supply settings for a job notice.
+    if (await isMonitorOnlyTrigger(tx, job, pointer)) return;
+
+    await deliveries.deliverPendingJobNotices(
+      job.chatId,
+      job.ownerUserId,
+      pointer,
+    );
   }
 
   private async startHostRun(
@@ -211,14 +216,6 @@ export class JobNoticeRunService {
     });
 
     if (resolved === undefined) return;
-
-    // A notice keeps the owner's selector and effort; it clears a hold this
-    // admission dropped.
-    await storeSelectionUpdate(
-      new ChatsRepository(tx),
-      { id: owner.chatId, ownerUserId: owner.ownerUserId },
-      resolved,
-    );
 
     const runJob = await this.createHostRun(
       tx,
@@ -256,9 +253,16 @@ export class JobNoticeRunService {
   async createHostRun(
     tx: Db,
     owner: ChatOwner,
-    resolved: ItemRunResolution,
+    resolved: ResolvedSendSettings,
     origin: Run['origin'],
   ): Promise<RunJob & { userMessage: RunUserMessage }> {
+    // Both derived starters keep the Owner's choice and clear any dropped hold.
+    await storeSelectionUpdate(
+      new ChatsRepository(tx),
+      { id: owner.chatId, ownerUserId: owner.ownerUserId },
+      resolved,
+    );
+
     const message = await new MessagesRepository(tx).create({
       id: randomUUID(),
       chatId: owner.chatId,

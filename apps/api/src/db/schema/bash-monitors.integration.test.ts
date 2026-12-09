@@ -172,8 +172,14 @@ describe('Bash monitor persistence', () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
-  it.each(['ready', 'renewed then expired', 'settled'] as const)(
-    'does not publish an invalid read-only baseline when the source is %s',
+  it.each([
+    'ready',
+    'renewed then expired',
+    'settled',
+    'cancelled during sample',
+    'cancelled during schedule',
+  ] as const)(
+    'fences read-only attachment when the source is %s',
     async (scenario) => {
       const { job } = await fixture();
       const db = bindOwnerRunner(tenantDb, job.ownerUserId);
@@ -182,7 +188,11 @@ describe('Bash monitor persistence', () => {
       const run = <T>(work: (store: BashMonitorStore) => Promise<T>) =>
         db.run((tx) => work(new BashMonitorStore(tx)));
 
+      const abort = new AbortController();
+
       const getJob = vi.fn(async () => {
+        if (scenario === 'cancelled during sample') abort.abort();
+
         if (scenario === 'settled')
           await db.run((tx) =>
             new ChatJobsRepository(tx).settle(
@@ -224,15 +234,18 @@ describe('Bash monitor persistence', () => {
         }),
       );
 
+      const callOptions = vi.fn(() => ({}));
+
       vi.spyOn(machines, 'jobsClient').mockResolvedValue({
         client,
         instanceId: job.daemonInstanceId,
         ended: new Promise(() => {}),
-        callOptions: () => ({}),
+        callOptions,
       });
 
       const context: ToolContext = {
         ownerDb: db,
+        abortSignal: abort.signal,
         userId: job.ownerUserId,
         chatId: job.chatId,
         artifactReadable: true,
@@ -245,14 +258,33 @@ describe('Bash monitor persistence', () => {
         ),
       };
 
-      const schedule = vi.fn();
+      const schedule = vi.fn(() => {
+        if (scenario === 'cancelled during schedule') abort.abort();
 
-      const result = await attachBashMonitor(
+        return Promise.resolve();
+      });
+
+      const attachment = attachBashMonitor(
         context,
         { path: 'job://bash-1', durationSeconds: 30 },
         schedule,
       );
 
+      if (
+        scenario === 'cancelled during sample' ||
+        scenario === 'cancelled during schedule'
+      ) {
+        await expect(attachment).rejects.toMatchObject({ name: 'AbortError' });
+        expect(callOptions).toHaveBeenCalledWith({ signal: abort.signal });
+        expect(await run((store) => store.list(job))).toEqual([]);
+
+        if (scenario === 'cancelled during sample')
+          expect(schedule).not.toHaveBeenCalled();
+
+        return;
+      }
+
+      const result = await attachment;
       expect(getJob).toHaveBeenCalledOnce();
 
       if (scenario === 'ready') {

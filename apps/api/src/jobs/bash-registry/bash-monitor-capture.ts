@@ -27,6 +27,7 @@ export type BashObservation =
 export async function observeBashJob(
   connector: JobConnector,
   binding: JobBinding,
+  signal?: AbortSignal,
 ): Promise<BashObservation> {
   try {
     const session = await pinnedSession(connector, binding);
@@ -35,7 +36,7 @@ export async function observeBashJob(
 
     const { job } = await session.client.getJob(
       { jobId: binding.daemonJobId, owner: binding.ownerUserId },
-      session.callOptions(),
+      session.callOptions(signal && { signal }),
     );
 
     if (

@@ -15,6 +15,10 @@ import {
   type WorkerHarness,
 } from '../testing/worker-harness';
 import { BashMonitorService } from '../jobs/bash-monitor.service';
+import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
+import { resolveSelectionFromCatalog } from '../models/models.service';
+import { JobNoticeRunService } from './job-notice-run.service';
+import { RunWaitService } from './run-wait.service';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
 
 if (!process.env.TEST_DATABASE_URL) {
@@ -27,6 +31,25 @@ vi.setConfig({ testTimeout: 150_000 });
 
 const modelId = 'monitor-restart-model';
 const machine = 'monitor-restart-host';
+const settlementModel = 'monitor-restart-settlement';
+const selector = '@monitor-restart';
+
+function configureModels(models: WorkerHarness['models']) {
+  models.register(modelId, { kind: 'complete', text: 'Observed.' });
+  models.register(settlementModel, { kind: 'complete', text: 'Settled.' });
+
+  vi.spyOn(models, 'resolveSelection').mockImplementation(
+    (stored, request, writer, now) =>
+      resolveSelectionFromCatalog(
+        {
+          defaultSelector: undefined,
+          roleCandidates: () => [{ modelId }, { modelId: settlementModel }],
+          model: (id) => models.validateModelSelection(id),
+        },
+        { stored, request, writer, now },
+      ),
+  );
+}
 
 async function persistPendingBatch(harness: WorkerHarness) {
   const ownerUserId = await createUser(harness.db, 'monitor-restart');
@@ -42,9 +65,15 @@ async function persistPendingBatch(harness: WorkerHarness) {
 
   return harness.tenantDb.runAs(ownerUserId, async (tx) => {
     await new ChatsRepository(tx).setModelSelection(scope.chatId, ownerUserId, {
-      selector: modelId,
+      selector,
       revision: 1,
       effort: null,
+      hold: {
+        selector,
+        modelId: settlementModel,
+        effort: null,
+        revertAt: new Date(0).toISOString(),
+      },
     });
     const events = new RunEventsRepository(tx);
 
@@ -63,7 +92,7 @@ async function persistPendingBatch(harness: WorkerHarness) {
         ...scope,
         runId: seeded.runId,
         seq: 1,
-        settings: { selector: modelId, permissionMode: 'default' },
+        settings: { selector: settlementModel, permissionMode: 'default' },
       }),
     );
 
@@ -105,17 +134,37 @@ async function putSettlementBehindQueuedRun(
 ) {
   const { scope, job, runId } = saved;
 
+  await settleBashJob(
+    harness.tenantDb,
+    job,
+    {
+      output: null,
+      settlement: { state: 'succeeded', result: { exitCode: 0 } },
+    },
+    {
+      maxBytes: 65_536,
+      hostFiles: false,
+      noticeRuns:
+        harness.moduleRef.get<JobNoticeRunService>(JobNoticeRunService),
+      wake: harness.moduleRef.get<RunWaitService>(RunWaitService),
+    },
+  );
+
   return harness.tenantDb.runAs(scope.ownerUserId, async (tx) => {
-    const settled = await new ChatJobsRepository(tx).settle(
+    const queued = await new RunsRepository(tx).findLatestByChatId(
       scope.chatId,
       scope.ownerUserId,
-      job.id,
-      { state: 'succeeded', result: { exitCode: 0 } },
     );
 
-    if (!settled) throw new Error('fixture job did not settle');
+    expect(queued).toMatchObject({ status: 'queued', modelId });
 
-    await new ChatDeliveriesRepository(tx).insertJobNotice(settled);
+    const notice = await new ChatDeliveriesRepository(
+      tx,
+    ).lockFirstPendingJobNotice(scope.chatId, scope.ownerUserId);
+
+    expect(notice).toMatchObject({
+      settings: { selector: settlementModel },
+    });
 
     const prior = await new MessagesRepository(tx).create({
       chatId: scope.chatId,
@@ -141,7 +190,7 @@ async function putSettlementBehindQueuedRun(
       ],
     });
 
-    return { settled, prior };
+    return prior;
   });
 }
 
@@ -155,9 +204,7 @@ it.each([false, true])(
       ...options,
       allowedTools: ['monitor', 'read'],
       runsConcurrency: null,
-      beforeInit: (models) => {
-        models.register(modelId, { kind: 'complete', text: 'Observed.' });
-      },
+      beforeInit: configureModels,
     });
 
     let after: WorkerHarness | undefined;
@@ -195,9 +242,7 @@ it.each([false, true])(
         allowedTools: rollback ? ['read'] : ['monitor', 'read'],
         toolPermissions: rollback ? { monitor: { reject: true } } : {},
         runsConcurrency: 1,
-        beforeInit: (models) => {
-          models.register(modelId, { kind: 'complete', text: 'Observed.' });
-        },
+        beforeInit: configureModels,
       });
       const worker = after;
       const { scope, batchId, row, eligibleAt, runId } = saved;
@@ -240,6 +285,12 @@ it.each([false, true])(
               scope.ownerUserId,
             )
           ).filter((run) => run.id !== runId),
+          selection: (
+            await new ChatsRepository(tx).findById(
+              scope.chatId,
+              scope.ownerUserId,
+            )
+          )?.modelSelection,
           messages: await new MessagesRepository(tx).findByChatId(
             scope.chatId,
             scope.ownerUserId,
@@ -249,9 +300,14 @@ it.each([false, true])(
 
       expect(result.runs).toHaveLength(rollback ? 2 : 1);
       expect(worker.models.prompts).toHaveLength(1);
+      expect(result.selection).toMatchObject({ selector, effort: null });
+      expect(result.selection).not.toHaveProperty('hold');
 
       if (history !== undefined) {
-        const { settled, prior } = history;
+        const prior = history;
+        expect(worker.models.streamCalls.map(({ modelId }) => modelId)).toEqual(
+          [settlementModel],
+        );
         expect(result.batch).toMatchObject({ state: 'withdrawn', parts: [] });
         expect(
           result.messages.find(({ id }) => id === prior.id)?.parts,
@@ -261,10 +317,13 @@ it.each([false, true])(
             new ChatJobsRepository(tx).findById(
               scope.chatId,
               scope.ownerUserId,
-              settled.id,
+              saved.job.id,
             ),
           ),
-        ).resolves.toEqual(settled);
+        ).resolves.toMatchObject({
+          state: 'succeeded',
+          result: { exitCode: 0 },
+        });
         expect(JSON.stringify(worker.models.prompts)).toContain(
           String.raw`producer=\"job\"`,
         );
