@@ -7,6 +7,8 @@ import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { createMonitorNoticeItem } from '../chats/monitor-context-item';
 import { bashMonitors, chatDeliveries, runs } from '../db/schema';
 import { RunsWorkerService } from './execution/runs-worker.service';
+import { RUN_TIMEOUT_ABORT_REASON } from './execution/run-abort-classification';
+import { RunExecutionService } from './run-execution.service';
 import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { newChatJob } from '../testing/chat-job-rows';
@@ -203,8 +205,8 @@ async function putSettlementBehindQueuedRun(
   });
 }
 
-it.each(['before', 'after', 'cancelled', 'dispatched'] as const)(
-  'handles ordinary settlement around monitor retry exhaustion (%s)',
+it.each(['before', 'after', 'cancelled', 'dispatched', 'claim'] as const)(
+  'handles ordinary settlement around monitor expiry (%s)',
   async (scenario) => {
     const harness = await bootWorkerHarness({
       localMachine: machine,
@@ -257,12 +259,23 @@ it.each(['before', 'after', 'cancelled', 'dispatched'] as const)(
         };
       });
 
-      if (scenario === 'before') await settleSource(harness, job);
-      await harness.moduleRef
-        .get(RunsWorkerService)
-        ['expireDeadLetteredRun'](queued);
+      const settlementFirst = scenario === 'before' || scenario === 'claim';
 
-      if (scenario !== 'before') await settleSource(harness, job);
+      if (settlementFirst) await settleSource(harness, job);
+
+      if (scenario === 'claim') {
+        await harness.moduleRef.get(RunExecutionService).claimRun({
+          ...queued,
+          expectedQueueIdentity: { currentJobId: null, wakeGeneration: 0 },
+          abortSignal: AbortSignal.abort(RUN_TIMEOUT_ABORT_REASON),
+        });
+      } else {
+        await harness.moduleRef
+          .get(RunsWorkerService)
+          ['expireDeadLetteredRun'](queued);
+      }
+
+      if (!settlementFirst) await settleSource(harness, job);
 
       const { expired, active } = await harness.tenantDb.runAs(
         userId,
