@@ -4,9 +4,9 @@
 
 ### Requirement: A pending item records a producer and a sender
 
-Each pending item MUST record its producer kind, sender reference, mode, parts, and attachments. It MUST record the model selector and effort of the send, or none, as `model-roles` specifies. It MUST record the permission mode of the send, its state, and its order. Its state MUST be `pending`, `delivered`, or `withdrawn`.
+Each pending item MUST record its producer kind, sender reference, mode, parts, and attachments. It MUST record the model selector and effort of the send, or none, as `model-roles` specifies. It MUST record its state and order. The item MUST record the permission mode of the send if a send exists. Its state MUST be `pending`, `delivered`, or `withdrawn`.
 
-This capability MUST accept `owner`, `job`, and `monitor` as producer kinds. An `owner` item MUST have an empty sender reference. A `job` item MUST have mode `notice`, no parts, and the job of `background-jobs` as its sender reference. A `job` item MUST record the model selector, effort, permission mode, and origin of the Run that started the job. A `monitor` item MUST have mode `notice`, no parts, and its monitor as its sender reference. `resource-monitoring` specifies how to select the permission mode when a monitor starts a Run.
+This capability MUST accept `owner`, `job`, and `monitor` as producer kinds. An `owner` item MUST have an empty sender reference. A `job` item MUST have mode `notice`, no parts, and the job of `background-jobs` as its sender reference. A `job` item MUST record the model selector, effort, permission mode, and origin of the Run that started the job. A `monitor` item MUST have mode `notice`, no parts, and the monitor ID as its sender reference. A `monitor` item MUST NOT supply Run settings. `resource-monitoring` specifies how to select the permission mode when a monitor starts a Run.
 
 #### Scenario: An owner item names its producer
 
@@ -42,7 +42,7 @@ At each step boundary, the Run MUST deliver every eligible pending `notice` item
 
 ### Requirement: Only the system creates a notice item
 
-A Chat send MUST NOT create a `notice` item. A send with `delivery: "notice"` MUST get 400. A `PATCH` with `mode` on a `notice` item MUST get 400 and MUST NOT change the item. `DELETE` on a pending notice MUST withdraw it. `GET /api/v1/chats/:chatId/deliveries` MUST show the producer kind of each authorized pending notice. It MUST show the job locator and state for a job notice. It MUST show the monitor ID and source for an admitted monitor notice.
+A Chat send MUST NOT create a `notice` item. A send with `delivery: "notice"` MUST get 400. A `PATCH` with `mode` on a `notice` item MUST get 400 and MUST NOT change the item. `DELETE` on a pending notice MUST withdraw it. Withdrawal of a monitor notice MUST NOT stop the monitor. On confirmed loss of source access, Stead MUST withdraw the monitor notice. `GET /api/v1/chats/:chatId/deliveries` MUST show the producer kind of each authorized pending notice. It MUST show the job locator and state for a job notice. It MUST show the monitor ID and source for an admitted monitor notice.
 
 #### Scenario: The owner cannot make a notice an interrupt
 

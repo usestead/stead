@@ -8,7 +8,7 @@ A monitor observes changes to a source in one Chat. It gives the Chat bounded pr
 
 ### Requirement: A monitor starts on a live job locator
 
-`monitor({ path, durationSeconds? })` MUST accept a bare locator for a Bash background job in the current Chat. It MUST refuse other sources and job output selectors. It MUST return `not_found` for a job outside that Chat. It MUST refuse to start a monitor for a settled job. A successful start MUST return a monitor ID, its canonical source, its expiry, and its initial observation. It MUST NOT create a notice for that observation.
+`monitor({ path, durationSeconds? })` MUST accept a bare locator for a Bash background job in the current Chat. It MUST refuse other sources and job output selectors. It MUST return `not_found` for a job outside that Chat. It MUST return `job_settled` for an admitted, settled job. A successful start MUST return a monitor ID, its canonical source, its expiry, and its initial observation. It MUST NOT create a notice for that observation.
 
 #### Scenario: An existing output is the baseline
 
@@ -28,7 +28,7 @@ Stead MUST keep a monitor after its creating Run ends and after a worker restart
 #### Scenario: A duplicate start does not renew a monitor
 
 - **WHEN** two calls start a monitor for the same job in one Chat with different durations
-- **THEN** both results name the same active monitor and the same expiry
+- **THEN** both results name the same active monitor, its original baseline, and its original expiry
 
 #### Scenario: A worker restarts after a batch is stored
 
@@ -43,7 +43,7 @@ Stead MUST keep a monitor after its creating Run ends and after a worker restart
 
 ### Requirement: The Owner can inspect and stop a monitor
 
-Stead MUST show the monitor ID, source, state, expiry, and last successful observation in the Owner's Chat. It MUST show pending delivery delays. The Owner can stop a monitor by its ID. Stead MUST suppress its undelivered notices after a stop. A stop MUST NOT stop the job or consume its settlement notice. Another Chat MUST NOT see the monitor or stop it.
+Stead MUST show the monitor ID, source, state, expiry, and last successful observation in the Owner's Chat. It MUST name the delay reason when a batch is pending and cannot start another Run. After denial, it MUST show only the monitor ID and a permission stop reason. The Owner can stop a monitor by its ID. Stead MUST suppress its undelivered notices after a stop. A stop MUST NOT stop the job or consume its settlement notice. Another Chat MUST NOT see the monitor or stop it.
 
 #### Scenario: The Owner stops progress notices only
 
@@ -78,7 +78,7 @@ Stead MUST admit `monitor` through the standard tool permission system. A `read-
 
 ### Requirement: Current source authority controls disclosure
 
-Stead MUST require a positive `read` decision for the job and both output locators before observation and disclosure. It MUST use the current policy and the monitor's Chat scope. It MUST NOT use a per-Run bypass for standing access. It MUST stop the monitor on confirmed denial and suppress undelivered notices. Access restored after denial MUST NOT restart the monitor.
+Stead MUST require a positive `read` decision for the job and both output locators before observation and disclosure. It MUST use the current policy and the monitor's Chat scope. It MUST NOT use a per-Run bypass for standing access. It MUST stop the monitor on confirmed denial and suppress undelivered notices. Access restored after denial MUST NOT restart the monitor. Queue admission alone MUST NOT admit disclosure.
 
 #### Scenario: An output permission changes before delivery
 
@@ -91,9 +91,18 @@ Stead MUST require a positive `read` decision for the job and both output locato
 - **WHEN** a Run in `bypass` calls `monitor` for a job that current `read` policy denies
 - **THEN** Stead returns a permission denial without a monitor or baseline
 
+### Requirement: The Run checks current access before it authors progress
+
+The worker MUST check source access when it prepares the model request that first uses a batch. It MUST NOT author a context item for a denied batch. If no other item can start a Run and the batch fails admission, the worker MUST end that queued Run without a model request. Replay of a context item that Stead already authored keeps its stored text.
+
+#### Scenario: Authorization changes after enqueue
+
+- **WHEN** a queued monitor Run loses its only eligible notice before its first dispatch
+- **THEN** the worker sends no model request and stores no monitor context item
+
 ### Requirement: Bash progress names captured byte ranges
 
-A Bash progress notice MUST name the job and each changed stream's zero-based captured byte range. The start is included and the end is excluded. It MUST NOT contain output text. It MUST state that the positions describe capture, not line selectors or redacted text. Later reads MUST use the existing output locators and their `read` rules.
+A Bash progress notice MUST name the job and each changed stream's zero-based captured byte range. The start is included and the end is excluded. It MUST NOT contain output text. It MUST state that the positions describe capture, not line selectors or redacted text. Later reads MUST use the existing output locators and their `read` rules. Byte ranges are not inputs to `read`.
 
 #### Scenario: New stdout is visible before settlement
 
@@ -103,12 +112,12 @@ A Bash progress notice MUST name the job and each changed stream's zero-based ca
 
 ### Requirement: Recovery does not invent output
 
-Stead MUST store the last accepted captured position for each stream. After a temporary failure, it MUST show the monitor as stale without a progress notice for the failure. It MUST compare the next live observation with the stored positions. It MUST NOT reuse a smaller position as a new baseline. A capture limit MUST NOT imply replay of uncaptured bytes.
+Stead MUST store the last accepted captured position for each stream. After a temporary failure, it MUST show the monitor as stale without a progress notice for the failure. It MUST compare the next live observation with the stored positions. It MUST NOT reuse a smaller position as a new baseline. A later valid observation MUST clear stale state. A capture limit MUST NOT imply replay of uncaptured bytes.
 
 #### Scenario: Reconnect finds newer retained bytes
 
 - **WHEN** a reconnect finds 128 captured bytes after the last accepted position was 64
-- **THEN** Stead can report one range `[64, 128)` without inventing separate events
+- **THEN** Stead clears stale state and can report one range `[64, 128)`
 
 #### Scenario: The capture limit stops progress
 
@@ -127,7 +136,7 @@ On settlement, Stead MUST stop the monitor without another live observation. It 
 
 ### Requirement: Progress batches and automatic Runs have bounds
 
-Stead MUST combine progress per watch in fixed batches of at most five seconds from the first change. It MUST keep at most one undelivered batch per monitor. Across monitors in a Chat, Stead MUST start at most one automatic Run per minute and ten in any 30 minutes. A cap MUST defer the bounded pending batch and MUST NOT delay ordinary settlement.
+Stead MUST make a pending batch eligible within five seconds of the first accepted change. It MUST keep at most one undelivered batch per monitor. Later observations can extend its range without a new eligibility time. The Owner can withdraw the batch without stopping the monitor. Stead MUST NOT report that batch again.
 
 #### Scenario: Frequent output does not postpone the first batch
 
@@ -135,11 +144,25 @@ Stead MUST combine progress per watch in fixed batches of at most five seconds f
 - **THEN** the batch becomes eligible at its original deadline
 - **AND** new output does not move that deadline
 
+#### Scenario: Progress extends a deferred batch
+
+- **WHEN** new output arrives after a batch is eligible but delivery is still deferred
+- **THEN** the batch includes the new captured range without a change to its eligibility time
+
+### Requirement: Monitors share a Chat wake limit
+
+Across monitors in a Chat, Stead MUST allow at most one monitor-only wake per minute and ten in any 30 minutes. A monitor-only wake is a new Run or a continuation after a final answer that only monitor progress causes. The cap MUST defer pending progress. It MUST NOT delay ordinary settlement or Owner delivery.
+
 #### Scenario: Two monitors share one wake allowance
 
 - **WHEN** two monitors have eligible batches and one starts an automatic Run
 - **THEN** the Chat cannot start another monitor Run in the next minute
 - **AND** a regular job settlement still follows its normal path
+
+#### Scenario: Monitor-only continuation uses the same limit
+
+- **WHEN** monitor progress is the only notice at a final answer and the Chat has no wake allowance
+- **THEN** the Run completes and progress stays pending
 
 ### Requirement: Monitor notices preserve Run admission
 
@@ -152,7 +175,7 @@ Stead MUST deliver an eligible batch at a safe boundary of a live Run or start o
 
 ### Requirement: Automatic Runs use the last Owner-selected mode
 
-At admission of a monitor-triggered Run, Stead MUST use the mode of the latest Run that the Owner started in that Chat. It MUST NOT use a mode from a Run that the system started. It MUST map `bypass` to `default`. If the selected mode is no longer available, Stead MUST leave the notice pending rather than select a less restrictive mode.
+For a monitor-triggered Run, Stead MUST use current Chat model and effort settings. It MUST take the permission mode from the latest Run that an Owner send or Owner follow-up started. It MUST NOT use a host-triggered Run. It MUST map `bypass` to `default`. If the operator no longer enables that mode, Stead MUST leave the notice pending.
 
 #### Scenario: The Owner chooses read-only after arming
 

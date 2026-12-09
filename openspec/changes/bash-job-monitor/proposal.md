@@ -19,6 +19,7 @@ Stead can read a live Bash job or receive its settlement notice. It cannot wake 
 
 ### Modified capabilities
 
+- `background-jobs`: Keep settlement-triggered Runs independent of monitor progress eligibility.
 - `run-steering`: Admit a distinct monitor producer to the existing pending notice path. Preserve normal job notices and prevent progress from interrupting a call.
 - `context-injection`: Fix the position of monitor notices in newly authored context. Preserve historical part order.
 
