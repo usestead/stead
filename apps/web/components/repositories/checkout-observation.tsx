@@ -9,7 +9,7 @@ import {
   ShieldOffIcon,
   type LucideIcon,
 } from "lucide-react";
-import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
+import { MiddleEllipsis } from "@workspace/ui/components/custom/middle-ellipsis";
 import type { CheckoutWorktreeTreeResponse } from "@/lib/api/generated/models";
 
 export type CheckoutObservation =

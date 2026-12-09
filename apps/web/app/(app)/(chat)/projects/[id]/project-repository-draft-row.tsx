@@ -15,7 +15,7 @@ import {
   CommandItem,
   CommandList,
 } from "@workspace/ui/components/command";
-import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
+import { MiddleEllipsis } from "@workspace/ui/components/custom/middle-ellipsis";
 import { cn } from "@workspace/ui/lib/utils";
 import { BookMarkedIcon, FolderPlusIcon } from "lucide-react";
 

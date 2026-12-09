@@ -13,7 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card";
-import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
+import { MiddleEllipsis } from "@workspace/ui/components/custom/middle-ellipsis";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import type {
   CheckoutResponse,

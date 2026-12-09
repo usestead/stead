@@ -39,12 +39,13 @@ async function fittedLine(canvasElement: HTMLElement) {
 }
 
 /**
- * A path wider than its box drops whole folders after its root and keeps its
- * file name. Assistive technology and text queries still read the whole path.
+ * Use for a path that may not fit its line: when it is wider than its box, it
+ * drops whole folders after its root and keeps its file name. Assistive
+ * technology and text queries still read the whole path.
  *
  * @summary a long path with its middle folders dropped
  */
-export const Path: Story = {
+export const Basic: Story = {
   tags: ["ai-generated"],
   play: async ({ canvas, canvasElement }) => {
     const shown = await fittedLine(canvasElement);

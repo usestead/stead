@@ -204,7 +204,10 @@ function MiddleEllipsis({
   text,
   kind,
 }: {
+  /** The whole text; shown as is when it fits, and kept for assistive
+   *  technology when it does not. */
   text: string;
+  /** What the text names, which decides where it may be cut. */
   kind: MiddleEllipsisKind;
 }) {
   const { lineRef, shownRef, shown } = useFittedText(text, kind);

@@ -17,7 +17,7 @@ import {
 import Link from "next/link";
 
 import { Button } from "@workspace/ui/components/button";
-import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
+import { MiddleEllipsis } from "@workspace/ui/components/custom/middle-ellipsis";
 import {
   SidebarMenu,
   SidebarMenuButton,

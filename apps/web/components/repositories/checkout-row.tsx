@@ -19,7 +19,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@workspace/ui/components/dropdown-menu";
-import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
+import { MiddleEllipsis } from "@workspace/ui/components/custom/middle-ellipsis";
 import { toast } from "@workspace/ui/components/sonner";
 import type {
   CheckoutWorktreeOwnerMetadataResponse,

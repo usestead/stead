@@ -9,7 +9,7 @@ import {
 import type { ReactNode } from "react";
 
 import { Button } from "@workspace/ui/components/button";
-import { MiddleEllipsis } from "@workspace/ui/components/middle-ellipsis";
+import { MiddleEllipsis } from "@workspace/ui/components/custom/middle-ellipsis";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { cn } from "@workspace/ui/lib/utils";
 
