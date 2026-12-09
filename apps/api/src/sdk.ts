@@ -74,8 +74,8 @@ export type { Tool, ToolContext, ToolResult } from './tools/types';
 
 export {
   WEB_SEARCH_ENGINE_POINT,
-  type EngineDeps,
-  type EngineSettingReader,
+  type WebSearchEngineDeps,
+  type WebSearchEngineSettingReader,
   type WebSearchEngineDefinition,
 } from './tools/web-search';
 

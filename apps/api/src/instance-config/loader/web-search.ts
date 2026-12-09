@@ -18,7 +18,7 @@ import {
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 import {
-  type EngineSettingReader,
+  type WebSearchEngineSettingReader,
   findWebSearchEngine,
   type WebSearchEngineDefinition,
 } from '../../tools/web-search';
@@ -273,7 +273,7 @@ function settingReader(
   entryPath: string,
   { env, credentials }: LoaderContext,
   modelsById: ReadonlyMap<string, SystemModelCatalogEntry>,
-): EngineSettingReader {
+): WebSearchEngineSettingReader {
   const optional = (setting: string, secret: boolean) =>
     resolveNullableString({
       configPath: `${entryPath}.${setting}`,

@@ -4,8 +4,8 @@
 // engine implementation, so loading the configuration does not load the
 // engines.
 export {
-  type EngineDeps,
-  type EngineSettingReader,
+  type WebSearchEngineDeps,
+  type WebSearchEngineSettingReader,
   findWebSearchEngine,
   WEB_SEARCH_ENGINE_POINT,
   type WebSearchEngineDefinition,

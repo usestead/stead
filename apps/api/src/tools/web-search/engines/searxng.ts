@@ -8,7 +8,7 @@ import {
 } from '../engine';
 import {
   defineWebSearchEngine,
-  type EngineSettingReader,
+  type WebSearchEngineSettingReader,
 } from '../engine-point';
 import { fetchVendorJson, type VendorFetch } from '../http';
 
@@ -103,7 +103,7 @@ export function createSearxngEngine(
 
 /** The operator's SearXNG base URL: an absolute http(s) URL with nothing a
  *  request path could not extend. */
-function searxngBaseUrl(settings: EngineSettingReader): string {
+function searxngBaseUrl(settings: WebSearchEngineSettingReader): string {
   const resolved = settings.string('baseUrl');
   const parsedUrl = URL.parse(resolved);
 

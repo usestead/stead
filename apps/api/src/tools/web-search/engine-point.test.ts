@@ -85,3 +85,26 @@ describe('web search engine extension point', () => {
     ).toThrow('web search engine "brave" cannot be built from a "exa" entry');
   });
 });
+
+describe('built-in web search engines', () => {
+  it('map site: hosts to a domain filter only where the vendor takes one', async () => {
+    vi.resetModules();
+
+    const [registry, { WEB_SEARCH_ENGINE_POINT }, { BUILT_IN_FEATURES }] =
+      await Promise.all([
+        import('../../features/registry.js'),
+        import('./engine-point.js'),
+        import('../../features.js'),
+      ]);
+
+    registry.installFeatures(BUILT_IN_FEATURES);
+    const { contributionsTo } = registry;
+
+    expect(
+      contributionsTo(WEB_SEARCH_ENGINE_POINT)
+        .filter((definition) => definition.mapsSiteToDomainFilter)
+        .map(({ type }) => type)
+        .sort(),
+    ).toEqual(['exa', 'model-hosted', 'parallel', 'perplexity']);
+  });
+});

@@ -5,7 +5,7 @@ import {
   type WebSearchEngineConfig,
   type WebSearchEngineEntry,
 } from '../../instance-config/web-search-config';
-import { type EngineDeps, webSearchEngine } from './engine-point';
+import { type WebSearchEngineDeps, webSearchEngine } from './engine-point';
 import { canonicalUrl } from './output';
 import { acceptsQuery } from './limits';
 import { type ResultRemoval } from './removal';
@@ -291,7 +291,7 @@ export async function runOne(
 /** Build an engine adapter from one resolved entry. */
 export function createEngine(
   config: WebSearchEngineEntry,
-  deps: EngineDeps,
+  deps: WebSearchEngineDeps,
 ): Engine {
   return webSearchEngine(config.type).create(config, deps);
 }

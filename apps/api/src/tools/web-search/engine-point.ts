@@ -11,7 +11,7 @@ import type { EngineLimits } from './limits';
 /** What a resolver reads from one engine entry. Every method takes a setting
  *  name of the entry, names the setting's config path in its error, and fails
  *  startup with an `InstanceConfigError`. */
-export type EngineSettingReader = {
+export type WebSearchEngineSettingReader = {
   /** A required credential: interpolated, nonblank, joined to the redaction
    *  set. */
   secret(setting: string): string;
@@ -32,7 +32,7 @@ export type EngineSettingReader = {
   fail(setting: string, message: string): never;
 };
 
-export type EngineDeps = { readonly fetch: VendorFetch };
+export type WebSearchEngineDeps = { readonly fetch: VendorFetch };
 
 /**
  * One `web_search` engine type. Features contribute them to
@@ -56,9 +56,9 @@ export type WebSearchEngineDefinition = {
   readonly mapsSiteToDomainFilter: boolean;
   /** The entry's type-specific fields, from its raw settings. */
   resolve(
-    settings: EngineSettingReader,
+    settings: WebSearchEngineSettingReader,
   ): Readonly<Record<string, EngineSettingValue>>;
-  create(config: WebSearchEngineEntry, deps: EngineDeps): Engine;
+  create(config: WebSearchEngineEntry, deps: WebSearchEngineDeps): Engine;
 };
 
 /**
@@ -69,8 +69,11 @@ export function defineWebSearchEngine<
   const Settings extends Readonly<Record<string, EngineSettingValue>>,
 >(
   spec: Omit<WebSearchEngineDefinition, 'resolve' | 'create'> & {
-    resolve(settings: EngineSettingReader): Settings;
-    create(config: WebSearchEngineEntry & Settings, deps: EngineDeps): Engine;
+    resolve(settings: WebSearchEngineSettingReader): Settings;
+    create(
+      config: WebSearchEngineEntry & Settings,
+      deps: WebSearchEngineDeps,
+    ): Engine;
   },
 ): WebSearchEngineDefinition {
   // The loader builds every entry of this type from `resolve`, so its type
