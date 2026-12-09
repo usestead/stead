@@ -30,17 +30,17 @@ Sources: [stream API docs](https://sourcegraph.com/docs/api/stream-api) and [que
 
 ## Direct answers and engine-pool effect
 
-| Ticket question | Answer from this probe | Confidence |
-| --- | --- | --- |
-| Sourcegraph anonymous vs token | Anonymous access succeeded here; no token was present, so authenticated behavior remains untested. | High for observed request; low for other egress |
-| SSE events | Observed `filters`, `progress`, `matches`, `done`; docs also specify `alert` (singular). | High / documented |
-| `count:` and `timeout:` | Observed `count:2`; docs establish `count:N` and `timeout:` bounds and 20s default/60s max. | Moderate observed; high documented |
-| Sourcegraph rate limit | No rate headers or 429 in one request; threshold/behavior unknown. | Low / unresolved |
-| Enterprise `baseUrl` | Docs say instance URL + same relative endpoint; no live enterprise validation. | High documented |
-| grep.app schema / `f.repo` | Unavailable: first request challenge-429'd; no JSON success sample; no filter probe. | Unresolved |
-| grep.app 429 | Observed a Vercel challenge 429, not a confirmed quota rejection; stopped immediately. | High observation, unresolved semantics |
-| QUERY client support | Undici 8.12.2 can send QUERY+body; current API wrapper hardcodes GET/POST and needs an intentional extension. | High |
-| QUERY fallback | Prefer declared QUERY; then endpoint-documented GET mapping; otherwise skip, no generic POST shim. | Moderate inference |
+| Ticket question                | Answer from this probe                                                                                        | Confidence                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Sourcegraph anonymous vs token | Anonymous access succeeded here; no token was present, so authenticated behavior remains untested.            | High for observed request; low for other egress |
+| SSE events                     | Observed `filters`, `progress`, `matches`, `done`; docs also specify `alert` (singular).                      | High / documented                               |
+| `count:` and `timeout:`        | Observed `count:2`; docs establish `count:N` and `timeout:` bounds and 20s default/60s max.                   | Moderate observed; high documented              |
+| Sourcegraph rate limit         | No rate headers or 429 in one request; threshold/behavior unknown.                                            | Low / unresolved                                |
+| Enterprise `baseUrl`           | Docs say instance URL + same relative endpoint; no live enterprise validation.                                | High documented                                 |
+| grep.app schema / `f.repo`     | Unavailable: first request challenge-429'd; no JSON success sample; no filter probe.                          | Unresolved                                      |
+| grep.app 429                   | Observed a Vercel challenge 429, not a confirmed quota rejection; stopped immediately.                        | High observation, unresolved semantics          |
+| QUERY client support           | Undici 8.12.2 can send QUERY+body; current API wrapper hardcodes GET/POST and needs an intentional extension. | High                                            |
+| QUERY fallback                 | Prefer declared QUERY; then endpoint-documented GET mapping; otherwise skip, no generic POST shim.            | Moderate inference                              |
 
 **Pool recommendation (inference):** consider Sourcegraph for the #1972 spike with configurable base URL and bounded SSE handling, but gate launch on Hetzner-region anonymous/token checks and behavior under expected query load. Keep grep.app out of the viable pool pending successful evidence; a challenge is not a product-level failure but makes this host's probe inconclusive. Treat declared-method web search as a separate capability: extend the transport deliberately if product scope requires QUERY; do not imply that changing the underlying library is sufficient.
 
