@@ -176,26 +176,13 @@ function textMeasurer(element: HTMLElement) {
 }
 
 /**
- * A copy whose selection covers the whole shortened form of a line copies
- * that line's whole text in its place. The shortened text node is swapped
- * for the whole text while the selection is read, then restored, so the
- * whole text lands at its own position in the copied string. A selection of
- * part of a shortened form copies that part as shown.
+ * Swaps the text node of every shortened line whose whole shortened form
+ * lies inside one of `ranges` for its whole text, and returns what to put
+ * back. A range boundary inside such a node moves to the point just outside
+ * it, which selects the same characters; a boundary left inside would
+ * collapse when the text is replaced.
  */
-function copyWholeNames(event: ClipboardEvent) {
-  const selection = document.getSelection();
-
-  if (
-    selection === null ||
-    selection.isCollapsed ||
-    event.clipboardData === null
-  )
-    return;
-
-  const ranges = Array.from({ length: selection.rangeCount }, (_, index) =>
-    selection.getRangeAt(index),
-  );
-
+function swapWholeNames(ranges: Array<Range>) {
   const swapped: Array<{ node: Text; shown: string }> = [];
 
   for (const line of document.querySelectorAll<HTMLElement>(
@@ -213,8 +200,6 @@ function copyWholeNames(event: ClipboardEvent) {
 
     if (range === undefined) continue;
 
-    // A boundary inside the node would collapse when its text is replaced;
-    // the point just outside it selects the same characters.
     if (range.startContainer === node) range.setStartBefore(node);
 
     if (range.endContainer === node) range.setEndAfter(node);
@@ -222,11 +207,48 @@ function copyWholeNames(event: ClipboardEvent) {
     node.data = line.dataset.text;
   }
 
+  return swapped;
+}
+
+/**
+ * A copy whose selection covers the whole shortened form of a line copies
+ * that line's whole text in its place: the text is swapped while the
+ * selection is read, then the text and the selection are put back as they
+ * were. A selection of part of a shortened form copies that part as shown.
+ */
+function copyWholeNames(event: ClipboardEvent) {
+  const selection = document.getSelection();
+
+  if (
+    selection === null ||
+    selection.isCollapsed ||
+    event.clipboardData === null
+  )
+    return;
+
+  const ranges = Array.from({ length: selection.rangeCount }, (_, index) =>
+    selection.getRangeAt(index),
+  );
+
+  const bounds = ranges.map((range) => ({
+    range,
+    start: [range.startContainer, range.startOffset] as const,
+    end: [range.endContainer, range.endOffset] as const,
+  }));
+
+  const swapped = swapWholeNames(ranges);
+
   if (swapped.length === 0) return;
 
   const copied = selection.toString();
 
   for (const { node, shown } of swapped) node.data = shown;
+
+  for (const { range, start, end } of bounds) {
+    range.setStart(...start);
+    range.setEnd(...end);
+  }
+
   event.clipboardData.setData("text/plain", copied);
   event.preventDefault();
 }

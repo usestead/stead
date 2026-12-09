@@ -61,7 +61,8 @@ export const Basic: Story = {
 };
 
 /** Selects `start`–`end` of the shortened form's text, dispatches a copy,
- *  and returns what the copy put on the clipboard and what was selected. */
+ *  and returns what the copy put on the clipboard, what was selected, and
+ *  whether the selection still starts and ends where it was made. */
 function copySelection(shown: HTMLElement, start: number, end: number) {
   const node = shown.firstChild;
 
@@ -85,10 +86,17 @@ function copySelection(shown: HTMLElement, start: number, end: number) {
   );
 
   const selected = selection.toString();
+  const after = selection.getRangeAt(0);
+
+  const unmoved =
+    after.startContainer === node &&
+    after.startOffset === start &&
+    after.endContainer === node &&
+    after.endOffset === end;
 
   selection.removeAllRanges();
 
-  return { copied: clipboardData.getData("text/plain"), selected };
+  return { copied: clipboardData.getData("text/plain"), selected, unmoved };
 }
 
 /**
@@ -103,10 +111,11 @@ export const CopiesWholeName: Story = {
     const shown = await fittedLine(canvasElement);
     const visible = shown.textContent!;
 
-    const { copied } = copySelection(shown, 0, visible.length);
+    const { copied, unmoved } = copySelection(shown, 0, visible.length);
 
     await expect(copied).toBe(PATH);
     await expect(shown).toHaveTextContent(visible);
+    await expect(unmoved).toBe(true);
   },
 };
 
