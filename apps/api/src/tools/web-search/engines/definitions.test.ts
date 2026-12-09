@@ -275,7 +275,7 @@ describe('built-in web search engine definitions', () => {
     }
 
     expect(() => YANDEX_ENGINE.resolve(reader({ key: 'k' }).read)).toThrow(
-      'searchType: is required',
+      'searchType: must be one of ru, tr, com, kk, be, uz',
     );
   });
 

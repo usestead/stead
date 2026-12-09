@@ -243,7 +243,10 @@ export const YANDEX_ENGINE = defineWebSearchEngine({
     key: settings.secret('key'),
     searchType:
       settings.literal('searchType', YANDEX_SEARCH_TYPES) ??
-      settings.fail('searchType', 'is required'),
+      settings.fail(
+        'searchType',
+        `must be one of ${YANDEX_SEARCH_TYPES.join(', ')}`,
+      ),
     folderId: settings.optionalString('folderId'),
   }),
   create: createYandexEngine,

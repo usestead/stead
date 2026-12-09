@@ -314,10 +314,11 @@ function resolveWebSearchEngine(
   // assertWebSearchEngineTypes admitted the type before schema validation.
   const definition = findWebSearchEngine(entry.type)!;
 
+  // The settings come first, so no setting can replace the entry's own fields.
   return {
+    ...definition.resolve(settingReader(entry, entryPath, context, modelsById)),
     id: entry.id,
     type: entry.type,
-    ...definition.resolve(settingReader(entry, entryPath, context, modelsById)),
     timeoutSeconds,
   };
 }
