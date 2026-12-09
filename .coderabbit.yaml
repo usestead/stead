@@ -15,9 +15,9 @@ reviews:
 
   # Walkthrough poem adds no review value.
   poem: false
-  # Request changes while CodeRabbit has unresolved comments, then approve once
-  # they are resolved and pre-merge checks pass. Both halves come together.
-  request_changes_workflow: true
+  # Keep review findings without posting GitHub approval or change requests.
+  auto_approvals:
+    enabled: false
   auto_apply_labels: true
 
 knowledge_base:
