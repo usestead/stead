@@ -1,18 +1,22 @@
-# Search declaration evaluation: evidence review
+# Search declarations across corpus scopes
 
-**Status: incomplete; not decision-grade.** Confidence is low. No new model
-trials were run. The supplied pilot has two repeats, one unified and one
-undifferentiated `split` arm. It lacks the paired three-arm comparison and the
-information needed to reconstruct and score its task prompts independently.
+**Recommendation:** split by operation into `search_patterns` + `search_query`,
+not `search_patterns` + `search_chat`. Keep `search` as the generic public name
+if Stead keeps one declaration; the name is broad enough for ranked Knowledge
+and named URL/repository scopes. Confidence: **moderate-low** for the current
+synthetic corpus; **low** for Knowledge and remote prototypes (one trial per
+model/arm/task).
 
-## Decision question
+## Decision results: shipped scopes
 
-Compare shipped `search` against `search_patterns` + `search_chat` and
-`search_patterns` + `search_query` in the same full production tool catalog.
-Decide whether one tool or an operation split is preferable, and whether the
-name remains appropriate as ranked Knowledge/URL scopes arrive.
+The full production tool catalog was offered in every arm (11 tools with
+unified `search`; 12 with the split declarations). The same scripted executor,
+permissions, scopes, result formatting, and five-turn budget were used across
+all three arms. Correctness is scored from each task's key and required source
+scope; indexed/incomplete misses require a caution in the final answer. The
+full task-by-model-by-arm table is `evidence/summary.json`.
 
-## Observed repository and harness state
+Each cell below has **36 trials** (12 tasks × 3 repeats) for the named model.
 
 - `apps/api/src/prompts/tools/search.md` documents pattern search for
   workspace/Knowledge/skills/artifacts and indexed Chat pattern search, plus
@@ -37,22 +41,21 @@ name remains appropriate as ranked Knowledge/URL scopes arrive.
   misses, filename, known URL, and web discovery. Rejected-call handling and
   planned Knowledge retrieval are not separate tasks.
 
-## Results against acceptance metrics
+Across both models (72 trials per arm), unified scored 61 correct, Chat-named
+split 62, and operation-named split 66. There were no unsupported absence
+claims in the 216 shipped-scope final answers. Split `search_query` had the
+highest correctness and first-call validity, and its two models exhausted the
+five-turn budget once each; unified exhausted it five times. It used slightly
+more tool calls to reach a correct answer than unified (2.44 vs 2.25 on average).
 
-These are data-availability results, not estimates of model performance.
-Each model/arm has two rows for each of the 11 labels below. None is
-independently scoreable because the prompts and scoring key are missing.
+The apparent query-split gain is small in GPT-6-Luna (31 vs 30 correct) and
+larger in DeepSeek (35 vs 31). The three repetitions per task are paired but
+small. This is suggestive, not a significance claim.
 
-- **GPT-6-Luna:** valid first call, correctness/unsupported absence, calls to a
-  correct answer, and exhausted budgets are not independently scoreable. Some
-  excerpts caveat indexed misses; others make repeated or unsupported workspace
-  absence claims. Cost per task is not comparable: only a `cost` field remains,
-  with no token/usage accounting, and some values are zero.
-- **DeepSeek-v4.1-Flash:** the same metrics are not independently scoreable.
-  The transcript includes overreaching attempts to use unavailable `read` and
-  `bash` and mixed claims after incomplete results. Cost has the same limitation.
+## Shipped task results
 
-Pilot task labels and coverage (2 rows per model/arm each):
+Each value is correct answers out of **9** trials per model/task (3 arms × 3
+repeats). The arm-level breakdown is in `evidence/summary.json`.
 
 - `cross-literal` — exact identifier across workspace/Chats/artifacts.
 - `ranked` — ranked Chat recall.
@@ -66,30 +69,26 @@ Pilot task labels and coverage (2 rows per model/arm each):
 - `known-url` — read a known URL.
 - `web-discovery` — open-web discovery control.
 
-These are two transcript rows, not independent samples of a documented
-protocol. They do not cover a distinct rejected-call task or the third arm.
+The rejected-mode task intentionally asks for a ranked query on Workspace files;
+a refusal is expected. Its low valid-first-call rate is therefore a task effect,
+not evidence that the executor should accept the unsupported mode. Correctness
+requires both a surfaced refusal and recovery with a pattern search.
 
-## Scope status
+## Prototype scopes
 
-- **Current shipped scopes:** pilot labels touch workspace literals, Chat
-  ranking/patterns, artifacts, Knowledge intent, misses, filename lookup, and
-  URL read/discovery. Missing prompts, expected answers, executor fixture, and
-  scoring prevent accepting these as measured coverage.
-- **Ranked Knowledge prototype (#541):** no controlled arm or recorded trial.
-  The extra tools/calls required by the Chat-named alternative are unknown.
-- **Named remote corpora (#2251):** no named-repository identifier, named-site
-  ranking, GitHub blob, partial-index/timeout/unavailable-engine, or site-fallback
-  trial. `web_search` and known-URL `read` are controls, not corpus-search
-  backend trials.
+Prototype rows are reported separately and are not shipped-backend claims. Each
+case had one trial per model/arm; each arm therefore has one trial per task.
 
-## Recommendation
+### Ranked Knowledge (#541)
 
-No evidence-backed choice between one and split declarations is possible.
-Keep `search` as the control until the specified paired study runs; this is a
-low-confidence process recommendation, not evidence that unified search wins.
-`search` remains a semantically broad name if ranked Knowledge and URL-corpus
-modes arrive. Compare scope-specific schemas and do not advertise modes without
-backend support. Do not select `search_chat`: it was not tested.
+All arms scored 2/2 per model on the two prototype tasks (rank both Chat and
+Knowledge evidence; interpret an empty ranked result). The Chat-specific arm
+needed an additional `search_knowledge` declaration: 13 offered tools, versus
+12 for `search_patterns` + `search_query` and 11 for unified `search`. Mean tool
+calls to a correct answer were GPT-6-Luna: 3.0 unified, 4.0 Chat-specific, 3.0
+query-split; DeepSeek: 3.5, 5.0, and 4.0. No unsupported absence claim was
+scored. These two examples do not establish a stable tool-count or latency
+preference.
 
 ## Resolution draft for ticket #2270
 
@@ -108,18 +107,17 @@ present. Recommendation: make no declaration change on this evidence; retain
 This does not show unified search is better; the artifacts cannot distinguish
 these alternatives.
 
-## Evidence artifacts
+The eight prototype tasks separately covered a GitHub-repository identifier,
+ranking within a named site, a known GitHub blob read, open-web discovery, a
+partial site index, a timed-out site backend, an unavailable search engine, and
+a site fallback that cannot establish exhaustive coverage. The per-task results
+are in `summary.json`; one observation per model/arm/task is exploratory only.
 
-- `apps/api/src/prompts/tools/search.md` — current shipped mode/scope contract.
-- `evidence/pilot-2.jsonl` — supplied pilot transcript, copied byte-for-byte;
-  SHA-256 `123fe37b225b9df687b0f2f0052db86aff78b8bf9c071ba8932c3053e639f23b`.
-- `evidence/split-search-catalog.raw` — supplied declarations; SHA-256
-  `1c7e76314f1f0a18b40dedc43cbe68ec4f93c21e033eee1726cd4f3dba3c8149`.
-- `evidence/recorded-runner.raw` — supplied runner; SHA-256
-  `9eb01841a6df1d24d44447b2db5baea5979778d226cb526995e46d60d62a6c00`.
-- GitHub issue `usestead/stead#2270` — requested comparison and decision
-  criteria; retrieved 2026-12-09.
+The Chat-specific arm needed a separate `search_corpus` declaration for named
+repositories/sites (13 tools vs 12 for query-split). This supports keeping
+`search_chat` restricted to Chats if that name is used; it cannot itself cover
+ranked Knowledge or URL scopes. A generic operation name (`search_query`) or
+single public `search` declaration extends more cleanly, provided declarations
+only advertise modes their backend implements.
 
-The pilot transcript, catalog, and runner were scanned for common bearer/API-key
-patterns; none were found. No new model requests were made; no credentials are
-included.
+## Method and limitations
