@@ -14,7 +14,8 @@ function shorterCounts(count: number) {
   return Array.from({ length: count }, (_, index) => count - 1 - index);
 }
 
-/** Front-heavy cuts of `text` between fixed ends, longest first. */
+/** Cuts of `text` keeping its start and end, longest first; the start gets
+ *  the extra character when the kept count is odd. */
 function characterCuts(text: string, before = "", after = "") {
   const chars = Array.from(text);
 
@@ -112,6 +113,8 @@ export function middleEllipsisCandidates(
 
 let measuringContext: CanvasRenderingContext2D | null | undefined;
 
+/** Measures strings in `element`'s font. Use it before anything else can
+ *  change the shared context's font. */
 function textMeasurer(element: HTMLElement) {
   measuringContext ??= document.createElement("canvas").getContext("2d");
 
@@ -120,12 +123,10 @@ function textMeasurer(element: HTMLElement) {
   const context = measuringContext;
   const style = getComputedStyle(element);
 
-  return (value: string) => {
-    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    context.letterSpacing = style.letterSpacing;
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  context.letterSpacing = style.letterSpacing;
 
-    return context.measureText(value).width;
-  };
+  return (value: string) => context.measureText(value).width;
 }
 
 /**
@@ -186,7 +187,7 @@ function useFittedText(text: string, kind: MiddleEllipsisKind) {
  * MiddleEllipsis shows a path, file name, or branch on one line. When it does
  * not fit, it drops the middle where the kind allows a cut and keeps the part
  * that tells similar names apart: `/home/leo/…/components/checkout-row.tsx`,
- * `Screenshot 2026-1…13.png`, `stead/…-layout-0192`.
+ * `Screenshot 20…checkout tree.png`, `stead/…-layout-0192`.
  *
  * The shortened form is one string measured against the line, so there is no
  * gap beside the ellipsis. The line keeps the whole text's width as its
