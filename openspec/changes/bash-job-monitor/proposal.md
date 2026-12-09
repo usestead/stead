@@ -10,7 +10,7 @@ Stead can read a live Bash job or receive its settlement notice. It cannot wake 
 - Add `bash({ command, async: true, monitor: true })` to start a new job with a watch. Reserve both before launch so early output is not treated as an attach-time baseline. A denied watch must not launch the command.
 - Keep monitors in the Chat after the creating Run ends. Give each a deadline. Batch new captured output and cap automatic Runs across the Chat.
 - Reuse the standard tool and derived `read` permission checks. Check current authority before observation and disclosure. Apply the latest Owner-started Run's mode to automatic wakes, except that `bypass` becomes `default`.
-- Keep normal job settlement notices, cancellation, and `wait` intact. A monitor notice reports output positions, not output text or instructions.
+- Keep normal job settlement notices, cancellation, and `wait` intact. A Bash monitor notice delivers a bounded, redacted excerpt of the new output. It includes a stream locator if the model needs more.
 
 ## Capabilities
 
@@ -35,6 +35,6 @@ Stead can read a live Bash job or receive its settlement notice. It cannot wake 
 
 [Issue #2278](https://github.com/usestead/stead/issues/2278) owns delivery. The [lifecycle resolution](https://github.com/usestead/stead/issues/2266#issuecomment-7536244670) owns the agreed behavior. The proposed timing defaults and controls in this change are first-cut choices for review, not measured targets.
 
-Show one-call start with output from the first captured byte and ordinary settlement for the same job. Show that monitor denial prevents the command from starting. Show that another Chat cannot inspect, stop, or learn output metadata about the job or its monitor. Show that a policy denial between observation and delivery suppresses queued progress.
+Show one-call start with a progress notice that contains early output and ordinary settlement for the same job. Show that a protected value split across batches stays out of model context. Show that monitor denial prevents the command from starting. Show that another Chat cannot inspect, stop, or learn output metadata about the job or its monitor. Show that a policy denial between observation and delivery suppresses queued progress.
 
 GitHub, credentials, workflow triggering, arbitrary command watchers, and a public plugin interface are out of scope.

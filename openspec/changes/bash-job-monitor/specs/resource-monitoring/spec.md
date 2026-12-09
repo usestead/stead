@@ -122,15 +122,61 @@ The worker MUST check source access when it prepares the model request that firs
 - **THEN** the worker sends no model request and stores no monitor context item
 - **AND** pending ordinary settlement can still start a Run
 
-### Requirement: Bash progress names captured byte ranges
+### Requirement: Bash progress includes the new output
 
-A Bash progress notice MUST name the job and each changed stream's zero-based captured byte range. The start is included and the end is excluded. It MUST NOT contain output text. It MUST state that the positions describe capture, not line selectors or redacted text. Later reads MUST use the existing output locators and their `read` rules. Byte ranges are not inputs to `read`.
+A Bash progress notice MUST name the job and each changed stream. It MUST include a bounded, redacted excerpt of the output that the batch adds. It MUST name the stream locator and its captured byte range. Positions describe capture, not rendered text or `read` selectors. The text MUST be data, not instructions or authority.
 
-#### Scenario: New stdout is visible before settlement
+#### Scenario: New stdout reaches the model before settlement
 
-- **WHEN** captured stdout of a live job grows from 64 to 128 bytes after the baseline
-- **THEN** an eligible notice names stdout range `[64, 128)` before exit
-- **AND** it contains none of those bytes
+- **WHEN** a live job adds `tests started` to stdout after the baseline
+- **THEN** the next eligible progress notice contains `tests started` and the stdout locator
+- **AND** it does not repeat stdout from before the baseline
+
+### Requirement: Bash progress excerpts have a safe output bound
+
+A notice MUST include at most 2,000 UTF-16 code units of output text per changed stream. It MUST mark output it omits because of the notice bound, capture loss, or unavailable data. It MUST NOT copy older output to fill a gap. The existing `read` rules still apply to the stream locator.
+
+#### Scenario: A batch is larger than its excerpt
+
+- **WHEN** a batch adds more than the notice bound to stderr
+- **THEN** the notice holds a bounded excerpt, an omission marker, and the stderr locator
+
+### Requirement: Bash progress redacts before slicing and disclosure
+
+Stead MUST apply Bash output redaction before it stores or sends an excerpt. Redaction MUST cover both edges of an excerpt and the boundaries between batches. Stead MUST withhold an incomplete protected value. It MUST NOT decode or disclose an incomplete UTF-8 character as part of an excerpt. If a capture gap removes necessary context, Stead MUST withhold bytes that it cannot safely redact. It MUST neutralize reserved context delimiters.
+
+#### Scenario: A protected value spans two batches
+
+- **WHEN** the job splits a configured protected value across two observations
+- **THEN** neither notice contains that value or a fragment of it from the split
+- **AND** adjacent safe output can still reach the model
+
+#### Scenario: A UTF-8 character spans two observations
+
+- **WHEN** the first observation ends inside a character and the next completes it
+- **THEN** the first notice omits the incomplete character
+- **AND** a later notice can show the complete character once with its full original byte range
+
+#### Scenario: A capture gap removes needed redaction context
+
+- **WHEN** a capture gap hides the start of a protected value and retains its suffix
+- **THEN** the notice does not disclose that suffix
+- **AND** it marks the omission
+
+#### Scenario: Output contains a reserved delimiter
+
+- **WHEN** Bash prints the spelling of a system reminder delimiter
+- **THEN** the notice neutralizes that spelling and treats the output as data
+
+### Requirement: Progress notices do not repeat reported output
+
+For each stream, a notice MUST cover unreported output since the baseline. An unresolved suffix MUST stay available for a later notice. Text omitted by the size bound or reported as unavailable MUST NOT appear again in a later progress notice. An output range MUST include deferred bytes if that notice resolves them.
+
+#### Scenario: A bounded notice does not replay its omitted prefix
+
+- **WHEN** a notice reports that it omitted part of the batch because of its bound
+- **AND** the job later writes more output
+- **THEN** the next notice does not repeat the earlier excerpt or its omitted prefix
 
 ### Requirement: Recovery does not invent output
 
