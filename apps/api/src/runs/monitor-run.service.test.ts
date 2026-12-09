@@ -79,6 +79,7 @@ function fixture() {
 
   const source = new BashMonitorSource({
     arrange: vi.fn(),
+    enqueueBatch: vi.fn(),
     allowedBatches,
     readExcerpt,
     schedule,
@@ -86,7 +87,7 @@ function fixture() {
 
   const advance = vi
     .spyOn(BashMonitorStore.prototype, 'advanceBatch')
-    .mockResolvedValue();
+    .mockResolvedValue(undefined);
 
   return {
     ...runFixture(source),
@@ -162,9 +163,9 @@ it('commits opaque notice content and a cursor from a non-Bash source', async ()
 
   const prepared = await service.prepare(trigger);
   expect(advance).not.toHaveBeenCalled();
-  await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([
-    notice,
-  ]);
+  await expect(
+    service.commit(tx, trigger, prepared, () => true),
+  ).resolves.toEqual([notice]);
   expect(advance).toHaveBeenCalledWith(tx);
   expect(complete).toHaveBeenCalledBefore(advance);
 });
@@ -172,7 +173,7 @@ it('commits opaque notice content and a cursor from a non-Bash source', async ()
 it('prepares exact stream ranges and publishes only the successfully committed batch', async () => {
   const { service, tx, readExcerpt, complete, advance } = fixture();
   const prepared = await service.prepare(trigger);
-  const published = await service.commit(tx, trigger, prepared);
+  const published = await service.commit(tx, trigger, prepared, () => true);
 
   expect(readExcerpt.mock.calls).toEqual([
     [job, { stream: 'stdout', start: 4, end: 12 }],
@@ -194,7 +195,9 @@ it('prepares exact stream ranges and publishes only the successfully committed b
     'job://bash-4/stderr captured bytes [20, 31): output unavailable.',
   );
   complete.mockResolvedValueOnce(false);
-  await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([]);
+  await expect(
+    service.commit(tx, trigger, prepared, () => true),
+  ).resolves.toEqual([]);
   expect(advance).toHaveBeenCalledTimes(1);
 });
 
@@ -202,8 +205,6 @@ it.each([
   { batchId: 'replacement' },
   { stdoutReported: 5 },
   { stderrReported: 21 },
-  { stdoutObserved: 13 },
-  { stderrObserved: 32 },
   { stdoutTruncated: true },
   { stderrTruncated: false },
 ])(
@@ -216,7 +217,9 @@ it.each([
     allowedBatches.mockResolvedValueOnce([
       { row: current, job, item: { ...item, id: current.batchId ?? item.id } },
     ]);
-    await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([]);
+    await expect(
+      service.commit(tx, trigger, prepared, () => true),
+    ).resolves.toEqual([]);
     expect(complete).not.toHaveBeenCalled();
     expect(schedule).toHaveBeenCalledOnce();
     expect(schedule.mock.calls[0]?.slice(0, 3)).toEqual([
@@ -236,7 +239,9 @@ it.each([{ daemonInstanceId: 'other-instance' }, { daemonJobId: 'other-job' }])(
     allowedBatches.mockResolvedValueOnce([
       { row, job: { ...job, ...change }, item },
     ]);
-    await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([]);
+    await expect(
+      service.commit(tx, trigger, prepared, () => true),
+    ).resolves.toEqual([]);
     expect(complete).not.toHaveBeenCalled();
   },
 );
@@ -246,8 +251,12 @@ it('cannot commit after expiry, withdrawal, denial, or archive removes eligibili
   const prepared = await service.prepare(trigger);
 
   allowedBatches.mockResolvedValueOnce([]);
-  await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([]);
+  await expect(
+    service.commit(tx, trigger, prepared, () => true),
+  ).resolves.toEqual([]);
   lock.mockResolvedValueOnce(asDouble<Chat>({ archivedAt: new Date() }));
-  await expect(service.commit(tx, trigger, prepared)).resolves.toEqual([]);
+  await expect(
+    service.commit(tx, trigger, prepared, () => true),
+  ).resolves.toEqual([]);
   expect(complete).not.toHaveBeenCalled();
 });

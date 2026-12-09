@@ -844,6 +844,24 @@ describe('backgrounded bash model text', () => {
     );
   });
 
+  it('names the watch and expiry on a watched launch', () => {
+    expect(
+      renderToolResultText('bash', {
+        status: 'success',
+        backgrounded: true,
+        cause: 'async',
+        job,
+        monitor: {
+          id: 'my-monitor',
+          state: 'active',
+          expiresAt: '2026-12-10T00:00:00.000Z',
+        },
+      }),
+    ).toBe(
+      'The command continues in the background as job://bash-7. You get a notice when it settles. Do not poll it. Monitor my-monitor is active and expires at 2026-12-10T00:00:00.000Z.',
+    );
+  });
+
   it('renders a time-backgrounded command without the message prefix', () => {
     expect(
       renderToolResultText('bash', {

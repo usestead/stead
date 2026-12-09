@@ -86,10 +86,7 @@ import {
   type QueryEmbedderPort,
 } from '../search/chat-search-query-embedder';
 
-import {
-  isContextItemPart,
-  type AuthoredContextItemPart,
-} from '../chats/context-item';
+import { type AuthoredContextItemPart } from '../chats/context-item';
 
 import {
   continueStateFromEvents,
@@ -243,9 +240,11 @@ import { claimRun } from './execution/run-claim';
 
 import {
   prepareAttemptForFirstStep,
+  hasAuthoredNotice,
   settleFirstStepFailure,
   startsAutomaticCompaction,
   type FirstStepInput,
+  prepareWindowCheck,
   type FirstStepServices,
   type PreparedFirstStep,
   type QuotaFirstStepInput,
@@ -261,7 +260,7 @@ import {
   dispatchAttempt,
 } from './execution/attempt-dispatch';
 
-import { abortedRunMessage } from './execution/run-abort-classification';
+import { recordedCancellation } from './execution/run-abort-classification';
 
 import { AttemptState } from './execution/attempt-state';
 
@@ -1057,6 +1056,7 @@ export class RunExecutionService {
     stepBudgetOffset: number;
     wakeStepOffset: number;
     prepared: PreparedExecutionContext;
+    media: RunMediaResolver;
   }): Promise<AttemptRun | undefined> {
     const run = input.attempt.input;
 
@@ -1098,13 +1098,28 @@ export class RunExecutionService {
 
     try {
       const monitors = this.monitorRuns;
-      const hasMonitorTrigger = await monitors?.isMonitorTrigger(run);
+      const hasMonitorTrigger = await monitors?.isMonitorOnlyTrigger(run);
 
       const candidates = input.attempt.quotaWake
         ? []
         : ((await monitors?.prepare(run)) ?? []);
 
-      const context = input.context;
+      const { context, prepared } = input;
+      const kept = prepared.messages.slice(requestMessages(context, []).length);
+
+      const withNotices = (parts: ReadonlyArray<AuthoredContextItemPart>) => ({
+        ...context,
+        stagedParts: [...context.stagedParts, ...parts],
+      });
+
+      const fits =
+        candidates.length > 0
+          ? await prepareWindowCheck(
+              prepared,
+              { run, media: input.media },
+              this.instanceConfig,
+            )
+          : undefined;
 
       const published = await retryRunTransaction(() =>
         this.tenantDb.runAs(run.userId, async (tx) => {
@@ -1125,24 +1140,17 @@ export class RunExecutionService {
           const parts =
             context.triggerParts === undefined
               ? []
-              : ((await monitors?.commit(tx, run, candidates)) ?? []);
+              : ((await monitors?.commit(
+                  tx,
+                  run,
+                  candidates,
+                  (parts) =>
+                    fits?.(requestMessages(withNotices(parts), kept)) === true,
+                )) ?? []);
 
-          const staged = {
-            ...context,
-            stagedParts: [...context.stagedParts, ...parts],
-          };
+          const staged = withNotices(parts);
 
-          const ordinaryTrigger = [
-            ...(context.triggerParts ?? []),
-            ...context.stagedParts,
-          ].some(
-            (part) =>
-              isContextItemPart(part) &&
-              (part.data.producer === 'job' ||
-                part.data.producer === 'monitor'),
-          );
-
-          if (hasMonitorTrigger && !ordinaryTrigger && parts.length === 0)
+          if (hasMonitorTrigger && !hasAuthoredNotice(context) && !parts.length)
             return null;
 
           await dispatchAttempt(
@@ -1164,27 +1172,21 @@ export class RunExecutionService {
       );
 
       if (published === null) {
-        await this.settleTerminalRun({
+        const settled = await this.settleTerminalRun({
           userId: run.userId,
           runId: run.runId,
           status: 'completed',
           attemptId: input.attempt.attemptId,
           emptyMonitorTrigger: true,
         });
+
+        if (settled.outcome === 'delivered')
+          return input.startDelivered(settled.delivery);
         throw new RunNotRunnableError(run.runId);
       }
 
       if (published.length !== 0) {
-        const kept = input.prepared.messages.slice(
-          requestMessages(context, []).length,
-        );
-
-        const staged = {
-          ...context,
-          stagedParts: [...context.stagedParts, ...published],
-        };
-
-        input.prepared.messages = requestMessages(staged, kept);
+        prepared.messages = requestMessages(withNotices(published), kept);
       }
 
       return undefined;
@@ -1195,14 +1197,11 @@ export class RunExecutionService {
       }
 
       if (error instanceof CancellationRecordedError) {
-        const message = abortedRunMessage('cancelled', undefined);
         await this.settleTerminalRun({
           userId: run.userId,
           runId: run.runId,
-          status: 'cancelled',
           attemptId: input.attempt.attemptId,
-          runPayload: { status: 'cancelled', message },
-          error: { message },
+          ...recordedCancellation(),
         });
         throw new RunNotRunnableError(run.runId);
       }
@@ -1485,6 +1484,7 @@ export class RunExecutionService {
       stepBudgetOffset: execution.stepBudgetOffset,
       wakeStepOffset: execution.wakeStepOffset,
       prepared: execution.prepared,
+      media: execution.media,
     });
 
     if (dispatched !== undefined) return dispatched;
@@ -1575,22 +1575,38 @@ export class RunExecutionService {
           }),
       );
 
-      const monitorTrigger = await this.monitorRuns?.isMonitorTrigger(
-        input.run,
-      );
+      const monitors = this.monitorRuns;
+      const run = input.run;
+      const monitorTrigger = await monitors?.isMonitorOnlyTrigger(run);
 
       const firstStep = await this.prepareAttemptForFirstStep({
         ...input,
         projectSelection,
+        admitMonitorCompaction:
+          monitorTrigger && monitors
+            ? () =>
+                this.tenantDb.runAs(run.userId, async (tx) => {
+                  const locked = await new RunRowFenceRepository(
+                    tx,
+                  ).lockForDelivery(run.runId, run.userId, input.attemptId);
+
+                  return (
+                    locked?.cancelRequestedAt === null &&
+                    monitors.hasEligible(tx, {
+                      chatId: run.chatId,
+                      ownerUserId: run.userId,
+                    })
+                  );
+                })
+            : undefined,
         firstSegment:
-          !monitorTrigger &&
-          (input.switchSegment ||
-            (startsAutomaticCompaction(
-              input.firstSegment,
-              input.wakeCompaction,
-            ) &&
-              (quotaRequest === undefined ||
-                quotaRequest.resumeAt === 'preDispatch'))),
+          input.switchSegment ||
+          (startsAutomaticCompaction(
+            input.firstSegment,
+            input.wakeCompaction,
+          ) &&
+            (quotaRequest === undefined ||
+              quotaRequest.resumeAt === 'preDispatch')),
         quotaRequest: input.wakeCompaction ? undefined : quotaRequest,
       });
 

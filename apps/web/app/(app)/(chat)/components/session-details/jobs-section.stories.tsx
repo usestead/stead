@@ -10,6 +10,7 @@ import {
 
 import type { ChatJobResponse } from "@/lib/api/generated/models";
 
+import { JobMonitorDetails } from "./job-monitor-details";
 import { JobsSectionView } from "./jobs-section";
 
 const secondsAgo = (seconds: number) =>
@@ -335,6 +336,15 @@ export const StopFailed: Story = {
 /** @summary Stop progress without stopping the Bash job or exposing a denied source */
 export const MonitorControls: Story = {
   tags: ["ai-generated"],
+  render: (args) => (
+    <>
+      <JobsSectionView {...args} />
+      <JobMonitorDetails
+        monitor={args.monitors?.items.find(({ state }) => state === "settled")}
+        controls={args.monitors}
+      />
+    </>
+  ),
   args: {
     jobs: [
       job({
@@ -358,6 +368,13 @@ export const MonitorControls: Story = {
           delayReason: "wake_limit",
           stderrTruncated: true,
         },
+        {
+          id: "settled-monitor",
+          jobId: "job-2",
+          state: "settled",
+          source: "job://bash-2",
+          delayReason: null,
+        },
         { id: "revoked-monitor", state: "denied" },
       ],
     },
@@ -378,6 +395,11 @@ export const MonitorControls: Story = {
       canvas.getByRole("button", { name: "Stop monitor for job://bash-1" }),
     );
     await expect(args.monitors?.stop).toHaveBeenCalledWith("monitor-1");
+    await expect(canvas.getByText("Job settled")).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Stop monitor for job://bash-2" }),
+    );
+    await expect(args.monitors?.stop).toHaveBeenCalledWith("settled-monitor");
     await expect(args.onStop).not.toHaveBeenCalled();
   },
 };

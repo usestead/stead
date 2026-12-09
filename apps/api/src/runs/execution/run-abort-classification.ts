@@ -62,3 +62,14 @@ export function abortedRunMessage(
     ? expiredRunMessage(signal)
     : 'Run was cancelled before model inference.';
 }
+
+export function recordedCancellation() {
+  const status = 'cancelled';
+  const message = abortedRunMessage(status, undefined);
+
+  return {
+    status,
+    error: { message },
+    runPayload: { status, message },
+  } as const;
+}

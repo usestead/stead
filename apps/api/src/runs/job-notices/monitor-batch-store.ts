@@ -1,29 +1,51 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 
-import { chatDeliveries } from '../../db/schema';
+import { chatDeliveries, messages, runEvents } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 
 import type { MonitorScope } from '../monitor-source';
 
 type Delivery = { readonly runId: string; readonly messageId: string };
 
-export async function assignedBatches(
+/** An idle wake, or a segment explicitly started only for post-answer progress. */
+export async function isMonitorOnlyTrigger(
   tx: Db,
   scope: MonitorScope,
   pointer: Delivery,
-): Promise<Array<string>> {
-  const rows = await tx
+): Promise<boolean> {
+  const [batch] = await tx
     .select({ id: chatDeliveries.id })
     .from(chatDeliveries)
+    .innerJoin(
+      messages,
+      and(
+        eq(messages.id, pointer.messageId),
+        eq(messages.chatId, scope.chatId),
+        isNull(messages.senderUserId),
+      ),
+    )
+    .leftJoin(
+      runEvents,
+      and(
+        eq(runEvents.runId, pointer.runId),
+        eq(runEvents.eventType, 'run.delivered'),
+        sql`${runEvents.payload}->>'messageId' = ${pointer.messageId}`,
+      ),
+    )
     .where(
       and(
         inChat(scope),
         eq(chatDeliveries.runId, pointer.runId),
         eq(chatDeliveries.deliveredMessageId, pointer.messageId),
+        or(
+          isNull(runEvents.sequence),
+          sql`${runEvents.payload}->>'monitorOnly' = 'true'`,
+        ),
       ),
-    );
+    )
+    .limit(1);
 
-  return rows.map(({ id }) => id);
+  return batch !== undefined;
 }
 
 export async function assignBatch(

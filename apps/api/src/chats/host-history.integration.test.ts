@@ -186,7 +186,7 @@ describe('seeded host history boundaries', () => {
       const answer = await messages.create({
         chatId: chat.id,
         role: 'assistant',
-        parts: [{ type: 'text', text: 'Earlier answer' }],
+        parts: [{ type: 'text', text: 'Earlier answer' }, noticeParts[1]],
         inReplyTo: question.id,
       });
 
@@ -363,6 +363,16 @@ describe('seeded host history boundaries', () => {
 
   it('filters host rows before public pagination and shared forks, but owner forks remain literal', async () => {
     const { chat, question, answer, host, reply } = await seedHistory();
+
+    const ownerHistory = await request(http)
+      .get(`/api/v1/chats/${chat.id}/messages`)
+      .set('Cookie', ownerCookie);
+
+    expect(ownerHistory.status).toBe(200);
+    expect(JSON.stringify(ownerHistory.body)).toContain(
+      'PRIVATE_MONITOR_OUTPUT_TOKEN',
+    );
+
     const page = await chats.getSharedChat(chat.id, { limit: 2 });
     expect(page?.messages.map((row) => row.id)).toEqual([answer.id, reply.id]);
 

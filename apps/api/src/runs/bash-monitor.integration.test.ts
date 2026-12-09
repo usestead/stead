@@ -8,6 +8,8 @@ import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { MONITOR_SOURCE } from './monitor-source';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
 import { JobNoticeRunService } from './job-notice-run.service';
+import { MonitorRunService } from './monitor-run.service';
+import { RunSettlement } from './execution/run-settlement.service';
 import { RunsRepository } from './runs-repository';
 import { bashMonitors, chatDeliveries, runs } from '../db/schema';
 import { eq } from 'drizzle-orm';
@@ -17,7 +19,10 @@ import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { observeBashJob } from '../jobs/bash-registry/bash-monitor-capture';
 import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
+import { ChatCommandsService } from '../chats/commands/chat-commands.service';
 import { ModelsService } from '../models/models.service';
+import { estimateModelRequestTokens } from '../compaction/compaction';
+import { CompactionTrigger } from './execution/compaction-trigger.service';
 import { RunWaitService } from './run-wait.service';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import {
@@ -49,8 +54,8 @@ describe('Bash monitor on a real Machine', () => {
     config.config.tools.permissionModes = ['default', 'read-only', 'bypass'];
   });
 
-  async function seedSelected() {
-    const ownerRun = await fx.seed();
+  async function seedSelected(text?: string) {
+    const ownerRun = await fx.seed(text);
     const noticeModel = `${ownerRun.modelId}-notices`;
     fx.harness.models.register(noticeModel, {
       kind: 'step-script',
@@ -150,6 +155,71 @@ describe('Bash monitor on a real Machine', () => {
         wake: moduleRef.get(RunWaitService),
       },
     );
+  }
+
+  async function startIdleMonitor(
+    row: Awaited<ReturnType<typeof seedProgress>>['row'],
+    previousId: string,
+  ) {
+    await fx.harness.moduleRef
+      .get<BashMonitorService>(BashMonitorService)
+      .handle({
+        id: row.id,
+        chatId: row.chatId,
+        ownerUserId: row.ownerUserId,
+        kind: 'deliver',
+        due: row.eligibleAt?.getTime() ?? 0,
+      });
+
+    return waitFor(
+      async () => {
+        const latest = await fx.db((tx) =>
+          new RunsRepository(tx).findLatestByChatId(
+            row.chatId,
+            row.ownerUserId,
+          ),
+        );
+
+        return latest?.id !== previousId ? latest : undefined;
+      },
+      5000,
+      'idle monitor Run admission',
+    );
+  }
+
+  function setPreflightWindow(
+    modelId: string,
+    headroom: number,
+    afterDecision?: () => Promise<void>,
+  ) {
+    const { moduleRef, tenantDb } = fx.harness;
+    const config = moduleRef.get<InstanceConfigService>(InstanceConfigService);
+    const trigger = new CompactionTrigger(tenantDb, config);
+
+    return vi
+      .spyOn(
+        moduleRef.get<CompactionTrigger>(CompactionTrigger),
+        'evaluateCompactionTrigger',
+      )
+      .mockImplementation(async (input) => {
+        if (input.run.client.model !== modelId)
+          return trigger.evaluateCompactionTrigger(input);
+
+        Object.assign(input.run.client, {
+          contextWindowTokens:
+            estimateModelRequestTokens({
+              ...input.prepared,
+              media: input.media,
+            }) +
+            (config.config.runs.maxOutputTokens ?? 0) +
+            headroom,
+        });
+
+        const decision = await trigger.evaluateCompactionTrigger(input);
+        await afterDecision?.();
+
+        return decision;
+      });
   }
 
   function mockExcerpt() {
@@ -368,7 +438,7 @@ describe('Bash monitor on a real Machine', () => {
       const deliveries = new ChatDeliveriesService(
         tenantDb,
         moduleRef.get(ModelsService),
-        moduleRef.get(InstanceConfigService),
+        moduleRef.get<InstanceConfigService>(InstanceConfigService),
         dispatch,
         moduleRef.get(RunWaitService),
         moduleRef.get(MONITOR_SOURCE),
@@ -563,8 +633,8 @@ describe('Bash monitor on a real Machine', () => {
       });
 
       const { moduleRef } = fx.harness;
-      const admission = moduleRef.get(BashMonitorService);
-      const observer = moduleRef.get(BashMonitorObserver);
+      const admission = moduleRef.get<BashMonitorService>(BashMonitorService);
+      const observer = moduleRef.get<BashMonitorObserver>(BashMonitorObserver);
       const excerpt = mockExcerpt();
       const allows = observer.allowsSource;
 
@@ -667,7 +737,7 @@ describe('Bash monitor on a real Machine', () => {
 
       expect(suspended).toEqual({ kind: 'suspended' });
       const before = await fx.run(runId);
-      const monitor = moduleRef.get(BashMonitorService);
+      const monitor = moduleRef.get<BashMonitorService>(BashMonitorService);
 
       await monitor.handle({
         id: row.id,
@@ -691,33 +761,345 @@ describe('Bash monitor on a real Machine', () => {
     },
   );
 
-  it('delivers after an ordinary tool step without spending another automatic wake', async () => {
+  it.each([false, true])(
+    'answers after a tool step even if assigned progress expires (expired: %s)',
+    async (expires) => {
+      const owner = await seedSelected();
+      const file = join(fx.directory, 'safe-live-boundary');
+      await writeFile(file, 'read is ordinary work');
+
+      const excerpt = mockExcerpt().mockImplementationOnce(async (job) => {
+        if (expires) {
+          await fx.db((tx) =>
+            tx
+              .update(bashMonitors)
+              .set({ expiresAt: new Date(0) })
+              .where(eq(bashMonitors.jobId, job.id)),
+          );
+        }
+
+        return {
+          text: 'sample!',
+          reportedThrough: 7,
+          unavailable: false,
+          omitted: false,
+        };
+      });
+
+      try {
+        const started = await fx.launch(
+          owner,
+          [
+            call('boundary-read', 'read', { path: file }),
+            answer('Answered after the read.'),
+          ],
+          async (index) => {
+            if (index === 0)
+              await seedProgress(owner.chatId, owner.runId, { debit: true });
+          },
+        );
+
+        expect((await fx.terminal(owner.runId)).status).toBe('completed');
+        const prompts = started.prompts();
+        const text = 'job://bash-1/stdout captured bytes [0, 7):';
+        expect(prompts[0]?.some((part) => part.includes(text))).toBe(false);
+        expect(prompts[1]?.some((part) => part.includes(text))).toBe(!expires);
+        expect(await fx.lines(owner.chatId)).toContain(
+          'assistant:Answered after the read.',
+        );
+        expect(await fx.items(owner.chatId)).toEqual([]);
+      } finally {
+        excerpt.mockRestore();
+      }
+    },
+  );
+
+  it('still answers an Owner steer when its assigned monitor is stopped before dispatch', async () => {
     const owner = await seedSelected();
-    const file = join(fx.directory, 'safe-live-boundary');
-    await writeFile(file, 'read is ordinary work');
-    const excerpt = mockExcerpt();
+    const scope = { chatId: owner.chatId, ownerUserId: fx.userId };
+    const text = 'Answer this Owner steer even without monitor progress.';
+
+    const { row, batchId } = await seedProgress(owner.chatId, owner.runId, {
+      future: true,
+    });
+
+    const { moduleRef } = fx.harness;
+    const observer = moduleRef.get<BashMonitorObserver>(BashMonitorObserver);
+
+    const excerpt = vi
+      .spyOn(observer, 'readExcerpt')
+      .mockImplementation(async () => {
+        // The boundary has already moved the Run, but no excerpt was disclosed.
+        await moduleRef
+          .get<BashMonitorService>(BashMonitorService)
+          .stop(scope, row.id);
+
+        return {
+          text: 'do not disclose',
+          reportedThrough: 7,
+          omitted: false,
+          unavailable: false,
+        };
+      });
 
     try {
       const started = await fx.launch(
         owner,
-        [
-          call('boundary-read', 'read', { path: file }),
-          answer('Saw progress.'),
-        ],
+        [answer('Initial answer.'), answer('Answered the steer.')],
         async (index) => {
-          if (index === 0)
-            await seedProgress(owner.chatId, owner.runId, { debit: true });
+          if (index !== 0) return;
+
+          await fx.storeItems(owner.chatId, [text]);
+          await fx.db((tx) =>
+            tx
+              .update(bashMonitors)
+              .set({ eligibleAt: new Date() })
+              .where(eq(bashMonitors.id, row.id)),
+          );
         },
       );
 
       expect((await fx.terminal(owner.runId)).status).toBe('completed');
-      const prompts = started.prompts();
-      const text = 'job://bash-1/stdout captured bytes [0, 7):';
-      expect(prompts[0]?.some((part) => part.includes(text))).toBe(false);
-      expect(prompts[1]?.some((part) => part.includes(text))).toBe(true);
-      expect(await fx.items(owner.chatId)).toEqual([]);
+      expect(started.prompts()[1]?.join(' ')).toContain(text);
+      expect(await fx.lines(owner.chatId)).toContain(
+        'assistant:Answered the steer.',
+      );
+      expect(await fx.itemState(batchId)).toMatchObject({ state: 'withdrawn' });
+      expect(started.prompts().flat().join(' ')).not.toContain(
+        'do not disclose',
+      );
     } finally {
       excerpt.mockRestore();
+    }
+  });
+
+  it('publishes the prepared prefix once and schedules bytes observed during the read', async () => {
+    const owner = await seedSelected();
+    const { chatId, runId } = owner;
+    const { row, batchId } = await seedProgress(chatId, runId);
+
+    const excerpt = mockExcerpt()
+      .mockImplementationOnce(async () => {
+        await fx.db((tx) =>
+          tx
+            .update(bashMonitors)
+            .set({ stdoutObserved: 13 })
+            .where(eq(bashMonitors.id, row.id)),
+        );
+
+        return {
+          text: 'prefix!',
+          reportedThrough: 7,
+          unavailable: false,
+          omitted: false,
+        };
+      })
+      .mockResolvedValue({
+        text: 'suffix',
+        reportedThrough: 13,
+        unavailable: false,
+        omitted: false,
+      });
+
+    try {
+      const started = await fx.launch(owner, [answer('Saw the prefix.')]);
+      await fx.terminal(runId);
+      expect(started.prompts()[0]?.join(' ')).toContain('[0, 7):');
+      expect(await fx.itemState(batchId)).toMatchObject({ state: 'delivered' });
+      const pending = await fx.db((tx) => new BashMonitorStore(tx).find(row));
+      expect(pending).toMatchObject({ stdoutReported: 7, stdoutObserved: 13 });
+      const successor = pending?.batchId;
+      expect(successor).toBeTruthy();
+      expect(successor).not.toBe(batchId);
+
+      if (!successor) throw new Error('Missing successor batch');
+
+      const delivered = await waitFor(
+        async () => {
+          const item = await fx.itemState(successor);
+
+          return item?.state === 'delivered' ? item : undefined;
+        },
+        20_000,
+        'successor monitor batch to deliver',
+      );
+
+      expect(delivered.runId).not.toBe(runId);
+      expect(
+        excerpt.mock.calls.map(([, range]) => [range.start, range.end]),
+      ).toEqual([
+        [0, 7],
+        [7, 13],
+      ]);
+      const history = JSON.stringify(await fx.messages(chatId));
+      expect(history.match(/captured bytes \[0, 7\)/g)).toHaveLength(1);
+      expect(history.match(/captured bytes \[7, 13\)/g)).toHaveLength(1);
+      expect(
+        await fx.db((tx) => new BashMonitorStore(tx).find(row)),
+      ).toMatchObject({ stdoutReported: 13, batchId: null });
+
+      if (delivered.runId) await fx.terminal(delivered.runId);
+    } finally {
+      excerpt.mockRestore();
+    }
+  });
+
+  it.each(['steer', 'cancel'] as const)(
+    'honors a new %s when an optional continuation loses its progress',
+    async (action) => {
+      const owner = await seedSelected();
+      const { chatId, runId } = owner;
+      const scope = { chatId, ownerUserId: fx.userId };
+      const { row } = await seedProgress(chatId, runId, { future: true });
+      const text = 'Answer the steer admitted during monitor retirement.';
+      const { moduleRef } = fx.harness;
+      const monitors = moduleRef.get<MonitorRunService>(MonitorRunService);
+      const race = vi.spyOn(monitors, 'prepare');
+      let racedTrigger: string | undefined;
+
+      try {
+        const started = await fx.launch(
+          owner,
+          [answer('Initial answer.'), answer('Answered the new steer.')],
+          async (index) => {
+            if (index !== 0) return;
+
+            await fx.db((tx) =>
+              tx
+                .update(bashMonitors)
+                .set({ eligibleAt: new Date() })
+                .where(eq(bashMonitors.id, row.id)),
+            );
+
+            race.mockImplementationOnce(async (run) => {
+              racedTrigger = run.userMessage.id;
+              await moduleRef
+                .get<BashMonitorService>(BashMonitorService)
+                .stop(scope, row.id);
+
+              if (action === 'steer') {
+                await fx.storeItems(chatId, [text]);
+              } else {
+                await fx.db((tx) =>
+                  new RunsRepository(tx).requestCancel(runId, fx.userId),
+                );
+              }
+
+              race.mockRestore();
+
+              return monitors.prepare(run);
+            });
+          },
+        );
+
+        const terminal = await fx.terminal(runId);
+        expect(racedTrigger).toBeDefined();
+        expect(racedTrigger).not.toBe(owner.userMessage.id);
+
+        if (action === 'steer') {
+          expect(terminal.status).toBe('completed');
+          expect(started.prompts()[1]?.join(' ')).toContain(text);
+          expect(await fx.lines(chatId)).toContain(
+            'assistant:Answered the new steer.',
+          );
+        } else {
+          expect(terminal.status).toBe('cancelled');
+          expect(started.prompts()).toHaveLength(1);
+          expect(await fx.types(runId)).toContain('run.cancelled');
+          expect(await fx.types(runId)).not.toContain('run.completed');
+        }
+      } finally {
+        race.mockRestore();
+      }
+    },
+  );
+
+  it('rolls back empty monitor completion if the ordinary handoff fails', async () => {
+    const { runId } = await fx.seed();
+    const { moduleRef } = fx.harness;
+    const attemptId = crypto.randomUUID();
+    await fx.db((tx) =>
+      new RunsRepository(tx).markStarted(runId, fx.userId, { attemptId }),
+    );
+    let uncommittedStatus: string | undefined;
+
+    const recheck = vi
+      .spyOn(
+        moduleRef.get<MonitorRunService>(MonitorRunService),
+        'recheckOrdinarySettlement',
+      )
+      .mockImplementationOnce(async (tx) => {
+        const written = await new RunsRepository(tx).findById(runId, fx.userId);
+        uncommittedStatus = written?.status;
+        throw new Error('ordinary handoff did not commit');
+      });
+
+    try {
+      await expect(
+        moduleRef.get<RunSettlement>(RunSettlement).finishRun({
+          runId,
+          userId: fx.userId,
+          status: 'completed',
+          attemptId,
+          emptyMonitorTrigger: true,
+        }),
+      ).resolves.toMatchObject({ outcome: 'errored' });
+      expect(recheck).toHaveBeenCalledOnce();
+      expect(uncommittedStatus).toBe('completed');
+      expect(await fx.run(runId)).toMatchObject({
+        status: 'running_model',
+        finishedAt: null,
+      });
+      expect(await fx.types(runId)).not.toContain('run.completed');
+    } finally {
+      recheck.mockRestore();
+    }
+  });
+
+  it('leaves oversized monitor progress pending and dispatches the Owner request', async () => {
+    const owner = await fx.seed('Please reply.');
+
+    const { row, batchId } = await seedProgress(owner.chatId, owner.runId, {
+      debit: true,
+    });
+
+    const preflight = setPreflightWindow(owner.modelId, 128);
+
+    const excerpt = mockExcerpt().mockResolvedValue({
+      text: 'unfit-excerpt ' + '𐍈'.repeat(990),
+      reportedThrough: 7,
+      omitted: true,
+      unavailable: false,
+    });
+
+    try {
+      // With the ordinary request alone, the model has room. The excerpt adds
+      // enough tokens to overflow even though it fits the stream's text bound.
+      const started = await fx.launch(
+        owner,
+        [answer('Answered without oversized progress.')],
+        undefined,
+        { compactionThresholdTokens: 128_000 },
+      );
+
+      expect(await fx.terminal(owner.runId)).toMatchObject({
+        status: 'completed',
+        error: null,
+      });
+      expect(preflight).toHaveBeenCalledOnce();
+      expect(excerpt).toHaveBeenCalledOnce();
+      expect(started.prompts()[0]?.join(' ')).toContain('Please reply.');
+      expect(started.prompts().flat().join(' ')).not.toContain('unfit-excerpt');
+      expect(await fx.itemState(batchId)).toMatchObject({
+        state: 'pending',
+        deliveredMessageId: null,
+      });
+      expect(
+        await fx.db((tx) => new BashMonitorStore(tx).find(row)),
+      ).toMatchObject({ stdoutReported: 0 });
+    } finally {
+      excerpt.mockRestore();
+      preflight.mockRestore();
     }
   });
 
@@ -753,6 +1135,145 @@ describe('Bash monitor on a real Machine', () => {
         ).toBe(debit);
       } finally {
         excerpt.mockRestore();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'preflights full history before an idle monitor dispatch (withdrawn: %s)',
+    async (withdrawn) => {
+      const marker = 'older history to compact';
+      const owner = await seedSelected(`${marker} ${'history '.repeat(2100)}`);
+      await fx.launch(owner, [answer('Finished the original Turn.')]);
+      expect((await fx.terminal(owner.runId)).status).toBe('completed');
+      const { row, batchId } = await seedProgress(owner.chatId, owner.runId);
+      const { moduleRef, models } = fx.harness;
+
+      const preflight = setPreflightWindow(
+        owner.noticeModel,
+        -1000,
+        async () => {
+          if (withdrawn) {
+            await moduleRef
+              .get<BashMonitorService>(BashMonitorService)
+              .stop(row, row.id);
+          }
+        },
+      );
+
+      const excerpt = mockExcerpt();
+      const before = models.prompts.length;
+
+      try {
+        const monitor = await startIdleMonitor(row, owner.runId);
+        expect((await fx.terminal(monitor.id)).status).toBe('completed');
+        const history = await fx.messages(owner.chatId);
+
+        const prompts = models.prompts
+          .slice(before)
+          .map((prompt) => JSON.stringify(prompt));
+
+        if (withdrawn) {
+          expect(prompts).toEqual([]);
+          expect(excerpt).not.toHaveBeenCalled();
+          expect(history.some(({ role }) => role === 'checkpoint')).toBe(false);
+          expect(await fx.itemState(batchId)).toMatchObject({
+            state: 'withdrawn',
+          });
+        } else {
+          expect(history.some(({ role }) => role === 'checkpoint')).toBe(true);
+          expect(prompts[0]).toContain(marker);
+          expect(prompts[0]).not.toContain('sample!');
+          expect(prompts.at(-1)).not.toContain(marker);
+          expect(prompts.at(-1)).toContain('sample!');
+          expect(await fx.itemState(batchId)).toMatchObject({
+            state: 'delivered',
+          });
+        }
+      } finally {
+        excerpt.mockRestore();
+        preflight.mockRestore();
+      }
+    },
+  );
+
+  it('uses the mode selected by the Owner’s latest /compact', async () => {
+    const owner = await seedSelected();
+    await fx.launch(owner, [answer('Finished the original Turn.')]);
+    expect((await fx.terminal(owner.runId)).status).toBe('completed');
+    const { moduleRef, tenantDb, dispatch } = fx.harness;
+
+    const commands = new ChatCommandsService(
+      tenantDb,
+      { regenerate: vi.fn() },
+      moduleRef.get<ModelsService>(ModelsService),
+      moduleRef.get<InstanceConfigService>(InstanceConfigService),
+      dispatch,
+      moduleRef.get<RunWaitService>(RunWaitService),
+    );
+
+    const result = await commands.execute({
+      chatId: owner.chatId,
+      userId: fx.userId,
+      command: { name: 'compact', argument: '' },
+      rawText: '/compact',
+      parts: [{ type: 'text' }],
+      messageId: crypto.randomUUID(),
+      permissionMode: 'read-only',
+    });
+
+    if (result?.type !== 'command' || result.command !== 'compact')
+      throw new Error('Owner compaction did not start');
+    expect(await fx.terminal(result.runId)).toMatchObject({
+      kind: 'compaction',
+      status: 'completed',
+      permissionMode: 'read-only',
+      messageId: null,
+    });
+    const { row } = await seedProgress(owner.chatId, owner.runId);
+    const excerpt = mockExcerpt();
+
+    try {
+      const triggered = await startIdleMonitor(row, result.runId);
+      expect(triggered.permissionMode).toBe('read-only');
+      await fx.terminal(triggered.id);
+    } finally {
+      excerpt.mockRestore();
+    }
+  });
+
+  it.each(['failed', 'cancelled'] as const)(
+    'does not retry the idle wake with a %s latest Run',
+    async (status) => {
+      const owner = await seedSelected();
+      const { row, batchId } = await seedProgress(owner.chatId, owner.runId);
+      await fx.db((tx) =>
+        new RunsRepository(tx).markFinished(owner.runId, fx.userId, status),
+      );
+      const { moduleRef } = fx.harness;
+
+      const schedule = vi.spyOn(
+        moduleRef.get<BashMonitorObserver>(BashMonitorObserver),
+        'schedule',
+      );
+
+      try {
+        await moduleRef.get<BashMonitorService>(BashMonitorService).handle({
+          id: row.id,
+          chatId: row.chatId,
+          ownerUserId: row.ownerUserId,
+          kind: 'deliver',
+          due: row.eligibleAt?.getTime() ?? 0,
+        });
+        expect(
+          schedule.mock.calls.some(([, monitor]) => monitor.id === row.id),
+        ).toBe(false);
+        expect(await fx.itemState(batchId)).toMatchObject({
+          state: 'pending',
+          deliveredMessageId: null,
+        });
+      } finally {
+        schedule.mockRestore();
       }
     },
   );
@@ -799,29 +1320,7 @@ describe('Bash monitor on a real Machine', () => {
       const excerpt = mockExcerpt();
 
       try {
-        await fx.harness.moduleRef
-          .get<BashMonitorService>(BashMonitorService)
-          .handle({
-            ...scope,
-            id: row.id,
-            kind: 'deliver',
-            due: row.eligibleAt?.getTime() ?? 0,
-          });
-
-        const triggered = await waitFor(
-          async () => {
-            const latest = await fx.db((tx) =>
-              new RunsRepository(tx).findLatestByChatId(
-                scope.chatId,
-                fx.userId,
-              ),
-            );
-
-            return latest?.id !== prior.id ? latest : undefined;
-          },
-          5000,
-          'the monitor Run to be admitted',
-        );
+        const triggered = await startIdleMonitor(row, prior.id);
 
         expect(triggered).toMatchObject({
           modelId: ownerRun.noticeModel,

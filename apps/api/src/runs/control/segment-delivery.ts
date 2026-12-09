@@ -76,6 +76,7 @@ export async function moveRunToDelivery(
     commandItems?: ReadonlyArray<ChatDelivery>;
     checkpointId?: string;
     stepBudgetUsed?: number;
+    monitorOnly?: true;
   },
 ): Promise<string> {
   const { id: runId, userId } = locked;
@@ -211,6 +212,12 @@ export async function deliverPendingSteering(
     chatId,
     userId,
   );
+
+  if (
+    input.requireOwnerDelivery &&
+    !items.some(({ producer }) => producer === 'owner')
+  )
+    return { kind: 'nothing-pending' };
 
   const only = items.length === 0 && input.finalAnswer === true;
 
@@ -577,6 +584,11 @@ async function finishOrdinaryDelivery(input: {
     message,
     cause,
     stoppedCalls: delivery.stoppedCalls ?? [],
+    ...(delivery.finalAnswer &&
+      cause === 'notice' &&
+      deliverableItems.every(({ producer }) => producer === 'monitor') && {
+        monitorOnly: true,
+      }),
   });
 
   return {

@@ -19,7 +19,7 @@ import {
 } from '../db/tenant-db.service';
 import {
   assignBatch,
-  assignedBatches,
+  isMonitorOnlyTrigger,
   completeBatch,
 } from './job-notices/monitor-batch-store';
 import {
@@ -147,7 +147,8 @@ export class MonitorRunService {
       );
 
       if (latest?.status !== 'completed') {
-        await source.retry(tx, new Date(now.getTime() + 5000));
+        if (latest && !isTerminalRunStatus(latest.status))
+          await source.retry(tx, new Date(now.getTime() + 5000));
 
         return;
       }
@@ -236,16 +237,12 @@ export class MonitorRunService {
     return source.map(({ delivery }) => delivery);
   };
 
-  async isMonitorTrigger(trigger: Trigger): Promise<boolean> {
-    return this.tenantDb.runAs(
-      trigger.userId,
-      async (tx) =>
-        (
-          await assignedBatches(tx, ownerOf(trigger), {
-            runId: trigger.runId,
-            messageId: trigger.userMessage.id,
-          })
-        ).length > 0,
+  async isMonitorOnlyTrigger(trigger: Trigger): Promise<boolean> {
+    return this.tenantDb.runAs(trigger.userId, (tx) =>
+      isMonitorOnlyTrigger(tx, ownerOf(trigger), {
+        runId: trigger.runId,
+        messageId: trigger.userMessage.id,
+      }),
     );
   }
 
@@ -281,6 +278,7 @@ export class MonitorRunService {
     tx: Db,
     trigger: Trigger,
     prepared: ReadonlyArray<PreparedNotice>,
+    fits: (parts: ReadonlyArray<AuthoredContextItemPart>) => boolean,
   ): Promise<Array<AuthoredContextItemPart>> {
     if (prepared.length === 0) return [];
 
@@ -308,7 +306,10 @@ export class MonitorRunService {
         current.revision !== candidate.revision
       ) {
         await retryChangedBatch(tx, scope, current);
-      } else if (await acknowledgeNotice(tx, trigger, candidate)) {
+      } else if (
+        fits([...published, candidate.item]) &&
+        (await acknowledgeNotice(tx, trigger, candidate))
+      ) {
         published.push(candidate.item);
       }
     }
@@ -389,6 +390,7 @@ async function latestOwnerMode(tx: Db, { chatId, ownerUserId }: MonitorScope) {
         or(
           eq(messages.senderUserId, ownerUserId),
           isNotNull(runs.followUpAction),
+          eq(runs.kind, 'compaction'),
         ),
       ),
     )

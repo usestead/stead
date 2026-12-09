@@ -1,0 +1,1 @@
+{{#if movedForMessage}}Moved to the background to handle an incoming message. {{/if}}The command continues in the background as {{job}}. You get a notice when it settles. Do not poll it.{{#if monitor}} Monitor {{monitor.id}} is {{monitor.state}} and expires at {{monitor.expiresAt}}.{{/if}}

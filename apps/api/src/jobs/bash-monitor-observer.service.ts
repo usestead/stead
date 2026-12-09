@@ -170,25 +170,26 @@ export class BashMonitorObserver {
       if (updated.observeAt !== null)
         await this.schedule(tx, updated, 'observe', updated.observeAt);
 
-      if (
-        updated.batchId === null ||
-        updated.batchId === candidate.batchId ||
-        updated.eligibleAt === null
-      )
-        return;
-
-      await tx.insert(chatDeliveries).values({
-        id: updated.batchId,
-        chatId: updated.chatId,
-        ownerUserId: updated.ownerUserId,
-        producer: 'monitor',
-        senderRef: updated.id,
-        mode: 'notice',
-        parts: [],
-        settings: null,
-      });
-      await this.schedule(tx, updated, 'deliver', updated.eligibleAt);
+      if (updated.batchId !== candidate.batchId)
+        await this.enqueueBatch(tx, updated);
     });
+  }
+
+  /** Store only the pending reference and schedule its wake in this transaction. */
+  async enqueueBatch(tx: Db, row: BashMonitor): Promise<void> {
+    if (row.batchId === null || row.eligibleAt === null) return;
+
+    await tx.insert(chatDeliveries).values({
+      id: row.batchId,
+      chatId: row.chatId,
+      ownerUserId: row.ownerUserId,
+      producer: 'monitor',
+      senderRef: row.id,
+      mode: 'notice',
+      parts: [],
+      settings: null,
+    });
+    await this.schedule(tx, row, 'deliver', row.eligibleAt);
   }
 
   async allowedBatches(

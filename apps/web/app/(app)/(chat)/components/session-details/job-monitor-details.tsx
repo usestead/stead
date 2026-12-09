@@ -50,13 +50,13 @@ export function JobMonitorDetails({
 }) {
   if (!monitor) return null;
 
-  const { id, state, source, delayReason } = monitor;
+  const { id, state, source } = monitor;
 
   const canStop =
     state === "starting" ||
     state === "active" ||
     state === "stale" ||
-    (state === "settled" && delayReason != null);
+    state === "settled";
 
   return (
     <div className="flex flex-col gap-1 px-2.5 py-2 text-xs text-muted-foreground">

@@ -33,7 +33,7 @@ export class BashMonitorSource implements MonitorSource {
     @Inject(BashMonitorObserver)
     private readonly observer: Pick<
       BashMonitorObserver,
-      'arrange' | 'allowedBatches' | 'readExcerpt' | 'schedule'
+      'arrange' | 'allowedBatches' | 'readExcerpt' | 'schedule' | 'enqueueBatch'
     >,
   ) {}
 
@@ -128,7 +128,14 @@ export class BashMonitorSource implements MonitorSource {
     for (const { stream, end } of streams) reported[stream] = end;
 
     return {
-      advance: (tx) => new BashMonitorStore(tx).advanceBatch(row, reported),
+      advance: async (tx) => {
+        const remaining = await new BashMonitorStore(tx).advanceBatch(
+          row,
+          reported,
+        );
+
+        if (remaining) await this.observer.enqueueBatch(tx, remaining);
+      },
       item: createMonitorNoticeItem({
         runId,
         id: row.id,
@@ -176,13 +183,11 @@ export class BashMonitorSource implements MonitorSource {
   }
 }
 
-// Include the pinned capture and both stream fences, not incidental timestamps.
+// Observed ends only grow. The pinned capture, report positions, and truncation still fence disclosure.
 function batchRevision(row: BashMonitor, job: ChatJob): string {
   return JSON.stringify([
     row.stdoutReported,
     row.stderrReported,
-    row.stdoutObserved,
-    row.stderrObserved,
     row.stdoutTruncated,
     row.stderrTruncated,
     job.daemonInstanceId,

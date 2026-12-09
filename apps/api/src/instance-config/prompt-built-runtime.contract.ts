@@ -97,6 +97,7 @@ import '../skills/skill-target';
 
 // Same proof for `tools/prompts/*.md`, via the search result templates.
 import '../tools/search-tool';
+import '../tools/bash-result';
 
 // Same proof for `tools/chat-read/prompts/*.md`: importing the entry loads the
 // Chat resource row templates at import.

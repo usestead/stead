@@ -17,6 +17,7 @@ function context(allowed: boolean) {
 
   const source = new BashMonitorSource({
     arrange: vi.fn(),
+    enqueueBatch: vi.fn(),
     allowedBatches: vi.fn(),
     readExcerpt: vi.fn(),
     schedule: vi.fn(),

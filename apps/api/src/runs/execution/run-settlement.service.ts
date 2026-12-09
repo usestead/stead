@@ -44,6 +44,7 @@ import type {
 } from '../run-execution.service';
 import { retryAbortedTransaction } from './retry-aborted-transaction';
 import { PostTurnWork } from './post-turn-work.service';
+import { recordedCancellation } from './run-abort-classification';
 
 export type FinishRunInput = {
   userId: string;
@@ -112,11 +113,7 @@ export function hasNoCommittedAssistantTurn(finish: FinishRunResult): boolean {
 function endsAtBoundary(
   input: FinishRunInput,
 ): input is FinishRunInput & { attemptId: string } {
-  return (
-    input.status === 'completed' &&
-    input.attemptId !== undefined &&
-    !input.emptyMonitorTrigger
-  );
+  return input.status === 'completed' && input.attemptId !== undefined;
 }
 
 @Injectable()
@@ -222,31 +219,10 @@ export class RunSettlement {
         current ?? (await runsRepo.findById(input.runId, input.userId));
 
       if (finalRun?.kind === 'turn') {
-        const finalDelivery = await deliverPendingSteering(tx, {
-          run: { runId: input.runId, userId: input.userId },
-          attemptId: input.attemptId,
-          modelCompleted: input.modelCompleted,
-          live: input.assistantTurn,
-          telemetry: input.synthesizedTurnTelemetry,
-          models: this.instanceConfig.config.models,
-          deadWorkerAfterSeconds: workerDeadAfterSeconds(
-            this.instanceConfig.config,
-          ),
-          baselines: input,
-          finalAnswer: true,
-          monitorBoundary: this.monitorRuns?.boundaryItems,
-          stepBudgetUsed: input.stepBudgetUsed,
-          boundaryCompaction: input.boundaryCompaction,
-        });
+        const finalDelivery = await this.deliverAtCompletion(tx, input);
 
-        if (
-          finalDelivery.kind !== 'cancelled' &&
-          finalDelivery.kind !== 'fenced' &&
-          (input.boundaryCompaction?.summary == null ||
-            finalDelivery.kind === 'nothing-pending')
-        ) {
-          await this.appendQuotaRecovered(tx, input.runId, input.quotaRequest);
-        }
+        if (input.emptyMonitorTrigger && finalDelivery.kind === 'cancelled')
+          input = { ...input, ...recordedCancellation() };
 
         if (finalDelivery.kind === 'delivered') {
           return {
@@ -284,6 +260,42 @@ export class RunSettlement {
       finished,
       finalAssistantMessage,
     });
+  }
+
+  private async deliverAtCompletion(
+    tx: Db,
+    input: FinishRunInput & { attemptId: string },
+  ): Promise<BoundaryDelivery> {
+    const delivery = await deliverPendingSteering(tx, {
+      run: { runId: input.runId, userId: input.userId },
+      attemptId: input.attemptId,
+      modelCompleted: input.modelCompleted,
+      live: input.assistantTurn,
+      telemetry: input.synthesizedTurnTelemetry,
+      models: this.instanceConfig.config.models,
+      deadWorkerAfterSeconds: workerDeadAfterSeconds(
+        this.instanceConfig.config,
+      ),
+      baselines: input,
+      finalAnswer: true,
+      requireOwnerDelivery: input.emptyMonitorTrigger,
+      monitorBoundary: input.emptyMonitorTrigger
+        ? undefined
+        : this.monitorRuns?.boundaryItems,
+      stepBudgetUsed: input.stepBudgetUsed,
+      boundaryCompaction: input.boundaryCompaction,
+    });
+
+    if (
+      delivery.kind !== 'cancelled' &&
+      delivery.kind !== 'fenced' &&
+      (input.boundaryCompaction?.summary == null ||
+        delivery.kind === 'nothing-pending')
+    ) {
+      await this.appendQuotaRecovered(tx, input.runId, input.quotaRequest);
+    }
+
+    return delivery;
   }
 
   /**

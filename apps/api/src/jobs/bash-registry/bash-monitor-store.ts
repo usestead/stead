@@ -241,23 +241,28 @@ export class BashMonitorStore {
       );
   }
 
-  /** Called after first-disclosure revalidation and acknowledgement under the Chat lock. */
+  /** New observations can extend a prepared batch, but cannot undo its prefix. */
   async advanceBatch(
     row: BashMonitor,
     reported: { stdout: number; stderr: number },
-  ): Promise<void> {
+  ): Promise<BashMonitor | undefined> {
     if (row.batchId === null)
       throw new Error('Cannot advance a Bash monitor without a pending batch');
 
-    await this.tx
+    const grew = sql`(${bashMonitors.stdoutObserved} > ${row.stdoutObserved} or ${bashMonitors.stderrObserved} > ${row.stderrObserved})`;
+
+    const [remaining] = await this.tx
       .update(bashMonitors)
       .set({
-        batchId: null,
-        eligibleAt: null,
+        batchId: sql`case when ${grew} then ${randomUUID()}::uuid end`,
+        eligibleAt: sql`case when ${grew} then clock_timestamp() + ${BATCH_MS} * interval '1 millisecond' end`,
         stdoutReported: reported.stdout,
         stderrReported: reported.stderr,
       })
-      .where(and(monitored(row), eq(bashMonitors.batchId, row.batchId)));
+      .where(and(monitored(row), eq(bashMonitors.batchId, row.batchId)))
+      .returning();
+
+    return remaining?.batchId == null ? undefined : remaining;
   }
 
   /** The old batch cannot be withdrawn twice or affect a later batch. */

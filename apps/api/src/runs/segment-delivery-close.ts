@@ -96,6 +96,8 @@ export type DeliveredEventPayload = {
   attemptId: string;
   checkpointId?: string;
   stepBudgetUsed?: number;
+  /** Only this post-answer continuation can end without a request after revocation. */
+  monitorOnly?: true;
 };
 
 export function deliveredEventPayload(
@@ -107,6 +109,7 @@ export function deliveredEventPayload(
     commandItems?: ReadonlyArray<ChatDelivery>;
     checkpointId?: string;
     stepBudgetUsed?: number;
+    monitorOnly?: true;
   },
 ): DeliveredEventPayload {
   return {
@@ -116,6 +119,7 @@ export function deliveredEventPayload(
     cause: delivery.cause,
     stoppedCalls: delivery.stoppedCalls,
     attemptId,
+    ...(delivery.monitorOnly && { monitorOnly: true }),
     ...(delivery.checkpointId !== undefined && {
       checkpointId: delivery.checkpointId,
     }),
@@ -159,6 +163,8 @@ export type DeliveryInput = {
    */
   baselines?: FirstEpochBaselines;
   finalAnswer?: true;
+  /** Leave notice-only work for idle admission when no Owner item needs this segment. */
+  requireOwnerDelivery?: true;
   stepBudgetUsed?: number;
   /**
    * The cut of a failed send this delivery closes (continue-after-broken-send

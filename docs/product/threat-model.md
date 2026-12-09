@@ -183,8 +183,9 @@ Owned by [Machines](operator/machines.md#threats) and the
 A [Bash monitor](reference/tools/monitor.md) belongs to its Owner and Chat.
 The worker reads only the pinned job. It checks standing permission on the job
 and both streams before sampling and again before disclosing new output.
-A Run's bypass never grants a monitor standing access. Raw capture stays on the
-Machine. The worker redacts and bounds excerpts before storing model context.
+A Run's bypass never grants a monitor standing access. The Machine stores raw
+capture. The worker reads raw bytes into memory, then redacts and bounds the
+excerpts before storing model context.
 Stead withholds excerpts when capture gaps prevent safe redaction. Source
 revocation suppresses undelivered progress but does not erase authored history.
 
