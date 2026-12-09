@@ -58,6 +58,31 @@ export const Basic: Story = {
 };
 
 /**
+ * Selecting the shortened form and copying it copies the whole path, as
+ * selecting end-truncated text did.
+ *
+ * @summary copying a shortened path copies the whole path
+ */
+export const CopiesWholeText: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const shown = await fittedLine(canvasElement);
+    const selection = document.getSelection()!;
+
+    selection.selectAllChildren(shown);
+
+    const clipboardData = new DataTransfer();
+
+    document.dispatchEvent(
+      new ClipboardEvent("copy", { clipboardData, cancelable: true }),
+    );
+    selection.removeAllRanges();
+
+    await expect(clipboardData.getData("text/plain")).toBe(PATH);
+  },
+};
+
+/**
  * A branch keeps its prefix and drops whole words, so the cut lands on a
  * separator.
  *

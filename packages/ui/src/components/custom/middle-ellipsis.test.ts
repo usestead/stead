@@ -71,6 +71,19 @@ describe("middleEllipsisCandidates", () => {
     expect(candidates.at(-1)).toBe("…");
   });
 
+  it.each([
+    ["one long path segment", `/${"a".repeat(20_000)}`, "path" as const],
+    ["many path segments", "/a".repeat(10_000), "path" as const],
+    ["many branch words", "-a".repeat(10_000), "branch" as const],
+    ["a long file name", `${"a".repeat(20_000)}.md`, "file" as const],
+  ])("bounds the candidates of %s", (_label, text, kind) => {
+    const candidates = middleEllipsisCandidates(text, kind);
+    const characters = candidates.reduce((sum, value) => sum + value.length, 0);
+
+    expect(candidates.length).toBeLessThan(2000);
+    expect(characters).toBeLessThan(2_000_000);
+  });
+
   it("never splits a surrogate pair", () => {
     const candidates = middleEllipsisCandidates(
       `notes-${"😀".repeat(4)}.md`,

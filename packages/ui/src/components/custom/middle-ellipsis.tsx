@@ -2,16 +2,24 @@
 
 import * as React from "react";
 
-import { cn } from "@workspace/ui/lib/utils";
-
 const ELLIPSIS = "…";
 
 /** What the text names, which decides where it may be cut. */
 export type MiddleEllipsisKind = "path" | "file" | "branch";
 
-/** `count - 1` down to 0: how many characters each shorter cut keeps. */
+/**
+ * The most characters a shortened form keeps. No line shows more, and the
+ * bound keeps a pasted path of any length from building a quadratic number
+ * of characters on every keystroke and resize.
+ */
+const KEPT_LIMIT = 512;
+
+/** How many characters each shorter cut keeps: one fewer than `count`, or
+ *  `KEPT_LIMIT`, down to 0. */
 function shorterCounts(count: number) {
-  return Array.from({ length: count }, (_, index) => count - 1 - index);
+  const longest = Math.min(count, KEPT_LIMIT + 1);
+
+  return Array.from({ length: longest }, (_, index) => longest - 1 - index);
 }
 
 /** Cuts of `text` keeping its start and end, longest first; the start gets
@@ -25,6 +33,28 @@ function characterCuts(text: string, before = "", after = "") {
 
     return `${before}${front}${ELLIPSIS}${back}${after}`;
   });
+}
+
+/**
+ * `parts.slice(start).join(separator)` for each `start` from 1, longest
+ * first, skipping tails longer than `KEPT_LIMIT`. Built from the end, so the
+ * work stays linear in the kept length.
+ */
+function keptTails(parts: Array<string>, separator: string) {
+  const tails: Array<string> = [];
+  let tail = "";
+
+  for (let index = parts.length - 1; index >= 1; index--) {
+    tail =
+      index === parts.length - 1
+        ? parts[index]!
+        : `${parts[index]}${separator}${tail}`;
+
+    if (tail.length > KEPT_LIMIT) break;
+    tails.push(tail);
+  }
+
+  return tails.reverse();
 }
 
 /** A file name keeps its extension; the cut falls inside its stem. */
@@ -53,12 +83,12 @@ function pathCandidates(text: string) {
 
   const last = `${segments.at(-1)}${trailing}`;
 
-  const dropped = segments
-    .slice(1)
-    .map(
-      (_, index) =>
-        `${root}/${ELLIPSIS}/${segments.slice(index + 1).join("/")}${trailing}`,
-    );
+  const dropped =
+    root.length > KEPT_LIMIT
+      ? []
+      : keptTails(segments, "/").map(
+          (tail) => `${root}/${ELLIPSIS}/${tail}${trailing}`,
+        );
 
   return [...dropped, `${ELLIPSIS}/${last}`, ...fileCandidates(last)];
 }
@@ -79,15 +109,21 @@ function branchCandidates(text: string) {
   const prefixChars = Array.from(prefix);
   const lastChars = Array.from(last);
 
+  const dropped =
+    prefix.length > KEPT_LIMIT
+      ? []
+      : keptTails(words, "").map((tail) => `${prefix}${ELLIPSIS}${tail}`);
+
+  const prefixCuts =
+    last.length > KEPT_LIMIT
+      ? []
+      : shorterCounts(prefixChars.length).map(
+          (kept) => `${prefixChars.slice(0, kept).join("")}${ELLIPSIS}${last}`,
+        );
+
   return [
-    ...words
-      .slice(1)
-      .map(
-        (_, index) => `${prefix}${ELLIPSIS}${words.slice(index + 1).join("")}`,
-      ),
-    ...shorterCounts(prefixChars.length).map(
-      (kept) => `${prefixChars.slice(0, kept).join("")}${ELLIPSIS}${last}`,
-    ),
+    ...dropped,
+    ...prefixCuts,
     ...shorterCounts(lastChars.length).map(
       (kept) =>
         `${ELLIPSIS}${lastChars.slice(lastChars.length - kept).join("")}`,
@@ -130,6 +166,49 @@ function textMeasurer(element: HTMLElement) {
 }
 
 /**
+ * In a copy whose selection reaches a shortened line, puts the line's whole
+ * text where its visible form was. A selection of part of the visible form
+ * copies that part as shown.
+ */
+function copyWholeText(event: ClipboardEvent) {
+  const selection = document.getSelection();
+
+  if (
+    selection === null ||
+    selection.isCollapsed ||
+    event.clipboardData === null
+  )
+    return;
+
+  const selected = selection.toString();
+  let copied = selected;
+
+  for (const line of document.querySelectorAll<HTMLElement>(
+    "[data-slot=middle-ellipsis][data-shortened]",
+  )) {
+    const shown = line.firstElementChild?.textContent ?? "";
+
+    if (shown !== "" && selection.containsNode(line, true))
+      copied = copied.replace(shown, line.dataset.text ?? shown);
+  }
+
+  if (copied === selected) return;
+
+  event.clipboardData.setData("text/plain", copied);
+  event.preventDefault();
+}
+
+let copyListening = false;
+
+/** Installs `copyWholeText` once for the document's lifetime. */
+function listenForCopies() {
+  if (copyListening) return;
+
+  document.addEventListener("copy", copyWholeText);
+  copyListening = true;
+}
+
+/**
  * The longest form of `text` that fits its line, re-chosen when the line
  * resizes or the page's fonts finish loading. Without layout (server render,
  * no `ResizeObserver`) it is the whole text, which CSS truncates at its end.
@@ -145,6 +224,8 @@ function useFittedText(text: string, kind: MiddleEllipsisKind) {
 
     if (line === null || shown === null || !("ResizeObserver" in globalThis))
       return;
+
+    listenForCopies();
 
     const fit = () => {
       const measure = textMeasurer(shown);
@@ -193,7 +274,8 @@ function useFittedText(text: string, kind: MiddleEllipsisKind) {
  * gap beside the ellipsis. The line keeps the whole text's width as its
  * natural size, so a parent that fits its content does not shrink with the
  * shortened form. A shortened line keeps the whole text for assistive
- * technology, text queries, and copying.
+ * technology and text queries, and a copy that selects the visible form
+ * copies the whole text.
  *
  * It inherits font and color from its parent; the parent needs `min-w-0` (or
  * a fixed width) inside a flex row.
@@ -218,19 +300,17 @@ function MiddleEllipsis({
       ref={lineRef}
       data-slot="middle-ellipsis"
       data-text={text}
+      data-shortened={shortened || undefined}
       className="grid min-w-0 after:invisible after:col-start-1 after:row-start-1 after:h-0 after:min-w-0 after:overflow-hidden after:whitespace-pre after:content-[attr(data-text)]"
     >
       <span
         ref={shownRef}
         aria-hidden={shortened || undefined}
-        className={cn(
-          "col-start-1 row-start-1 min-w-0 overflow-hidden text-ellipsis whitespace-pre",
-          shortened && "select-none",
-        )}
+        className="col-start-1 row-start-1 min-w-0 overflow-hidden text-ellipsis whitespace-pre"
       >
         {shown}
       </span>
-      {shortened ? <span className="sr-only">{text}</span> : null}
+      {shortened ? <span className="sr-only select-none">{text}</span> : null}
     </span>
   );
 }

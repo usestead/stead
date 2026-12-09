@@ -140,7 +140,10 @@ function RepositoryOption({
       <BookMarkedIcon />
       <span className="flex min-w-0 flex-col">
         <span className="truncate">{repository.displayName}</span>
-        <span className="text-xs text-muted-foreground">
+        <span
+          className="text-xs text-muted-foreground"
+          title={repository.canonicalRemote ?? undefined}
+        >
           <MiddleEllipsis
             text={repository.canonicalRemote ?? "No remote"}
             kind="path"
@@ -187,7 +190,7 @@ function PathGroup({
         onSelect={onSelect}
       >
         <FolderPlusIcon />
-        <span className="min-w-0 font-mono text-xs">
+        <span className="min-w-0 font-mono text-xs" title={path}>
           <MiddleEllipsis text={path} kind="path" />
         </span>
       </CommandItem>

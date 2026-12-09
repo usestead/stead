@@ -164,7 +164,10 @@ function FolderItem({
       aria-checked={selected}
       onSelect={onSelect}
     >
-      <span className="flex min-w-0 flex-col">
+      <span
+        className="flex min-w-0 flex-col"
+        title={`${option.machine} · ${path}`}
+      >
         <MiddleEllipsis text={folderName(option.path)} kind="file" />
         <span className="text-xs text-muted-foreground">
           <MiddleEllipsis text={`${option.machine} · ${path}`} kind="path" />
