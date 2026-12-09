@@ -12,7 +12,7 @@ import { eq } from 'drizzle-orm';
 
 import { bashMonitors, chats, runs } from '../db/schema';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
-import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
+import { BashJobRegistry } from '../jobs/bash-job-registry';
 import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { MachineConnector } from '../machines/machine-connector.service';
@@ -258,18 +258,25 @@ describe('watched Bash launch', () => {
 
   it('returns the job and reservation when acknowledged launch confirmation rolls back', async () => {
     const owner = await fx.seed();
-    const observer = fx.harness.moduleRef.get(BashMonitorObserver);
-    const schedule = vi.spyOn(observer, 'schedule');
+    const registry = fx.harness.moduleRef.get<BashJobRegistry>(BashJobRegistry);
+
+    const reconcile = vi
+      .spyOn(BashMonitorStore.prototype, 'startingForJob')
+      .mockResolvedValue(undefined);
+
+    let activatedId: string | undefined;
+
+    const confirm = vi
+      .spyOn(BashMonitorStore.prototype, 'confirmLaunch')
+      .mockImplementationOnce(async function (this: BashMonitorStore, job, id) {
+        confirm.mockRestore();
+        const activated = await this.confirmLaunch(job, id);
+        activatedId = activated?.id;
+        throw new Error('test rolls back acknowledged activation');
+      });
 
     const { spy, createJob } = await interceptCreate(
-      (client) => async (request, options) => {
-        const acknowledgement = await client.createJob(request, options);
-        schedule.mockRejectedValueOnce(
-          new Error('confirmation enqueue failed'),
-        );
-
-        return acknowledgement;
-      },
+      (client) => (request, options) => client.createJob(request, options),
     );
 
     const release = join(fx.directory, 'release-confirmation');
@@ -285,7 +292,7 @@ describe('watched Bash launch', () => {
         answer('Launched.'),
       ]);
       expect((await fx.terminal(owner.runId)).status).toBe('completed');
-      const { rows, watches } = await state(owner.chatId);
+      const { watches } = await state(owner.chatId);
       expect(createJob).toHaveBeenCalledOnce();
       expect(
         (await fx.events(owner.runId)).find(
@@ -300,11 +307,15 @@ describe('watched Bash launch', () => {
         },
       });
       expect(watches).toHaveLength(1);
-      await expect(
-        observer.confirm(rows[0], watches[0].id),
-      ).resolves.toMatchObject({ id: watches[0].id, state: 'active' });
+      expect(watches[0]).toMatchObject({ id: activatedId, state: 'starting' });
+      reconcile.mockRestore();
+      await registry.recheckJobs();
+      expect((await state(owner.chatId)).watches).toMatchObject([
+        { id: watches[0].id, state: 'active', stdoutBaseline: 0 },
+      ]);
     } finally {
-      schedule.mockRestore();
+      reconcile.mockRestore();
+      confirm.mockRestore();
       spy.mockRestore();
       // Ordinary settlement starts a fresh Run. Do not replay the launch script.
       fx.harness.models.register(owner.modelId, {
@@ -329,6 +340,69 @@ describe('watched Bash launch', () => {
       rows: [{ state: 'succeeded' }],
       watches: [{ state: 'settled', batchId: null }],
     });
+  });
+
+  it('reports settlement seen after a running launch acknowledgement', async () => {
+    const owner = await fx.seed();
+    const release = join(fx.directory, 'release-after-ack');
+
+    const reconcile = vi
+      .spyOn(BashMonitorStore.prototype, 'startingForJob')
+      .mockResolvedValue(undefined);
+
+    const confirm = vi
+      .spyOn(BashMonitorStore.prototype, 'confirmLaunch')
+      .mockImplementationOnce(async function (this: BashMonitorStore, job, id) {
+        confirm.mockRestore();
+        await writeFile(release, '');
+        await waitFor(
+          async () => {
+            const { watches } = await state(owner.chatId);
+
+            return watches.some(
+              (watch) => watch.id === id && watch.state === 'settled',
+            )
+              ? true
+              : undefined;
+          },
+          10_000,
+          'settlement during confirmation',
+        );
+
+        return this.confirmLaunch(job, id);
+      });
+
+    try {
+      await fx.launch(owner, [
+        call('watch', 'bash', {
+          command: 'until test -f release-after-ack; do sleep 0.1; done',
+          cwd: fx.directory,
+          async: true,
+          monitor: true,
+        }),
+        answer('Done.'),
+      ]);
+      expect((await fx.terminal(owner.runId)).status).toBe('completed');
+      expect(
+        (await fx.events(owner.runId)).find(
+          ({ eventType }) => eventType === 'tool.completed',
+        )?.payload,
+      ).toMatchObject({
+        output: {
+          job: 'job://bash-1',
+          settled: true,
+          monitor: { state: 'settled' },
+        },
+      });
+      expect(await state(owner.chatId)).toMatchObject({
+        rows: [{ state: 'succeeded' }],
+        watches: [{ state: 'settled', batchId: null }],
+      });
+    } finally {
+      reconcile.mockRestore();
+      confirm.mockRestore();
+      await writeFile(release, '');
+    }
   });
 
   it('settles a fast exit without authoring monitor progress', async () => {

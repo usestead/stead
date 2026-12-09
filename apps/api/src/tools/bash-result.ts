@@ -141,15 +141,19 @@ export function bashMonitorRefusal(
 const renderBackgrounded = loadPackagedTemplate<{
   job: string;
   movedForMessage: boolean;
+  alreadySettled: boolean;
   monitor?: { id: string; state: string; expiresAt: string };
 }>(__dirname, 'bash-backgrounded');
 
 export function renderBashText(result: UnknownRecord): string {
   if (result.backgrounded === true && isString(result.job)) {
+    const monitor = bashWatch(result);
+
     return renderBackgrounded({
       job: result.job,
       movedForMessage: result.cause === 'message',
-      monitor: bashWatch(result),
+      alreadySettled: result.settled === true,
+      monitor,
     });
   }
 

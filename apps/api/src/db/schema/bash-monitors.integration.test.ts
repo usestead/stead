@@ -102,6 +102,31 @@ function readyObservation(owner: string, id: string) {
 }
 
 describe('Bash monitor persistence', () => {
+  it('keeps the replacement newest if the database clock moves backward', async () => {
+    const { job } = await fixture();
+    await tenantDb.runAs(job.ownerUserId, async (tx) => {
+      const store = new BashMonitorStore(tx);
+      const first = await store.reserve(job);
+
+      if (first.state !== 'armed') throw new Error('test reservation failed');
+      await store.stop(first.monitor, 'stopped');
+      await tx
+        .update(bashMonitors)
+        .set({ createdAt: new Date(Date.now() + 60_000) })
+        .where(eq(bashMonitors.id, first.monitor.id));
+      const second = await store.reserve(job);
+
+      if (second.state !== 'armed') throw new Error('test rearm failed');
+      await expect(store.prepareAttach(job)).resolves.toMatchObject({
+        state: 'armed',
+        monitor: { id: second.monitor.id },
+      });
+      await store.stop(second.monitor, 'stopped');
+      await expect(store.list(job)).resolves.toMatchObject([
+        { id: second.monitor.id },
+      ]);
+    });
+  });
   it('shares one durable per-Chat minute and rolling 30 minute allowance', async () => {
     const { job, otherChat } = await fixture();
     const initial = new Date('2026-07-12T10:00:00Z');

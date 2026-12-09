@@ -234,8 +234,17 @@ components:
     bashMonitorJob:
       name: bashMonitorJob
       title: Bash monitor job
+      summary: Requests an observation, expiry, or notice delivery for one Bash monitor.
       payload:
         $ref: '#/components/schemas/BashMonitorJob'
+      examples:
+        - name: observe
+          payload:
+            id: 3c1f9a2e-8b4d-4e6a-9f10-2d7c5b8e1a43
+            chatId: 0b7e6c1a-3f52-4d8e-9a41-6c2d5e8f1b37
+            ownerUserId: usr_8Jq2mXv4Kp
+            kind: observe
+            due: 1796859000000
     runJob:
       name: runJob
       title: Run job

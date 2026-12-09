@@ -353,6 +353,14 @@ export class BashMonitorStore {
       baseline,
     }: { now: Date; seconds: number; baseline?: AttachBaseline },
   ): Promise<ArmResult> {
+    // The Chat lock serializes arms. Keep replacement order on a clock step.
+    const nextCreatedAt = this.tx
+      .select({
+        afterPrevious: sql`max(${bashMonitors.createdAt}) + interval '1 microsecond'`,
+      })
+      .from(bashMonitors)
+      .where(and(inChat(job), eq(bashMonitors.jobId, job.id)));
+
     const [monitor] = await this.tx
       .insert(bashMonitors)
       .values({
@@ -360,7 +368,7 @@ export class BashMonitorStore {
         ownerUserId: job.ownerUserId,
         jobId: job.id,
         state: baseline === undefined ? 'starting' : 'active',
-        createdAt: sql`clock_timestamp()`,
+        createdAt: sql`greatest(clock_timestamp(), (${nextCreatedAt}))`,
         expiresAt: after(now, seconds * 1000),
         ...(baseline !== undefined && {
           observeAt: after(now, Math.min(OBSERVE_INTERVAL_MS, 500 * seconds)),

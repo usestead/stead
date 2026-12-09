@@ -1,5 +1,28 @@
-import { and, eq, isNull, notInArray } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  isNotNull,
+  isNull,
+  notInArray,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { chatDeliveries } from '../db/schema/chat-deliveries';
 import { runs, type RunStatus } from '../db/schema/chats';
+
+/** A dispatch writes its availability record. Legacy completions have none. */
+export function dispatchedRunPredicate(): SQL {
+  return sql`(${isNotNull(runs.turnToolAvailability)} or (
+    ${eq(runs.status, 'completed')} and not exists (
+      select 1 from ${chatDeliveries}
+      where ${chatDeliveries.chatId} = ${runs.chatId}
+        and ${chatDeliveries.ownerUserId} = ${runs.userId}
+        and ${chatDeliveries.producer} = 'monitor'
+        and ${chatDeliveries.runId} = ${runs.id}
+        and ${chatDeliveries.deliveredMessageId} = ${runs.messageId}
+    )
+  ))`;
+}
 
 /**
  * The statuses a Run never leaves. The partial unique index

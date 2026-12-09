@@ -215,7 +215,7 @@ export async function deliverPendingSteering(
 
   if (
     input.requireOwnerDelivery &&
-    !items.some(({ producer }) => producer === 'owner')
+    !items.some((item) => item.producer === 'owner' && !isCompactCommand(item))
   )
     return { kind: 'nothing-pending' };
 

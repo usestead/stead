@@ -1075,73 +1075,116 @@ describe('Bash monitor on a real Machine', () => {
     },
   );
 
-  it('promotes an Owner compact steer when an idle monitor retires without dispatch', async () => {
-    const owner = await seedSelected(
-      'History to compact after the monitor retires.',
-    );
-
-    await fx.launch(owner, [answer('Prior reply to summarize.')]);
-    expect((await fx.terminal(owner.runId)).status).toBe('completed');
-    const { row } = await seedProgress(owner.chatId, owner.runId);
-    const { moduleRef, models } = fx.harness;
-    const monitors = moduleRef.get(MonitorRunService);
-    const prepare = vi.spyOn(monitors, 'prepare');
-    let itemId: string | undefined;
-    const callsBefore = models.prompts.length;
-
-    prepare.mockImplementationOnce(async () => {
-      await moduleRef.get(BashMonitorService).stop(row, row.id);
-      [itemId] = await fx.storeItems(owner.chatId, ['/compact']);
-
-      if (!itemId) throw new Error('test compact item was not stored');
-
-      await fx.db((tx) =>
-        tx
-          .update(chatDeliveries)
-          .set({
-            settings: {
-              selector: owner.noticeModel,
-              permissionMode: 'default',
-            },
-          })
-          .where(eq(chatDeliveries.id, itemId ?? '')),
+  it.each([false, true])(
+    'promotes an Owner compact steer when an idle monitor retires (settlement: %s)',
+    async (settling) => {
+      const owner = await seedSelected(
+        'History to compact after the monitor retires.',
       );
 
-      return [];
-    });
+      await fx.launch(owner, [answer('Prior reply to summarize.')]);
+      expect((await fx.terminal(owner.runId)).status).toBe('completed');
 
-    try {
-      const monitoring = await startIdleMonitor(row, owner.runId);
-      expect((await fx.terminal(monitoring.id)).status).toBe('completed');
+      const { row, job } = await seedProgress(owner.chatId, owner.runId, {
+        selector: owner.modelId,
+      });
 
-      const compact = await waitFor(
-        async () => {
-          const latest = await fx.db((tx) =>
-            new RunsRepository(tx).findLatestByChatId(owner.chatId, fx.userId),
+      const { moduleRef, models } = fx.harness;
+      const monitors = moduleRef.get(MonitorRunService);
+      const prepare = vi.spyOn(monitors, 'prepare');
+      let itemId: string | undefined;
+      const callsBefore = models.prompts.length;
+
+      prepare.mockImplementationOnce(async () => {
+        await moduleRef.get(BashMonitorService).stop(row, row.id);
+
+        if (settling) await settleSource(job);
+        [itemId] = await fx.storeItems(owner.chatId, ['/compact']);
+
+        if (!itemId) throw new Error('test compact item was not stored');
+
+        await fx.db((tx) =>
+          tx
+            .update(chatDeliveries)
+            .set({
+              settings: {
+                selector: owner.noticeModel,
+                permissionMode: 'default',
+              },
+            })
+            .where(eq(chatDeliveries.id, itemId ?? '')),
+        );
+
+        return [];
+      });
+
+      try {
+        const monitoring = await startIdleMonitor(row, owner.runId);
+        expect((await fx.terminal(monitoring.id)).status).toBe('completed');
+
+        const getRuns = () =>
+          fx.db((tx) =>
+            new RunsRepository(tx).findByChatId(owner.chatId, fx.userId),
           );
 
-          return latest?.kind === 'compaction' ? latest : undefined;
-        },
-        10_000,
-        'Owner compact Run',
-      );
+        const compact = await waitFor(
+          async () =>
+            (await getRuns()).find(({ kind }) => kind === 'compaction'),
+          10_000,
+          'Owner compact Run',
+        );
 
-      expect((await fx.terminal(compact.id)).status).toBe('completed');
-      expect(await fx.types(monitoring.id)).not.toContain('model.requested');
-      expect(models.prompts.slice(callsBefore)).toHaveLength(1);
-      expect(await fx.itemState(itemId ?? '')).toMatchObject({
-        state: 'delivered',
-        runId: compact.id,
-      });
-      expect(
-        (await fx.messages(owner.chatId)).some(
-          ({ role }) => role === 'checkpoint',
-        ),
-      ).toBe(true);
-    } finally {
-      prepare.mockRestore();
-    }
-  });
+        expect((await fx.terminal(compact.id)).status).toBe('completed');
+        expect(await fx.types(monitoring.id)).not.toContain('model.requested');
+
+        if (settling) {
+          const settlement = await waitFor(
+            async () =>
+              (await getRuns()).find(
+                ({ id, kind }) =>
+                  kind === 'turn' && id !== owner.runId && id !== monitoring.id,
+              ),
+            10_000,
+            'ordinary notice Run after compaction',
+          );
+
+          expect(settlement.modelId).toBe(owner.modelId);
+          expect((await fx.terminal(settlement.id)).status).toBe('completed');
+        } else {
+          expect(models.prompts.slice(callsBefore)).toHaveLength(1);
+
+          const trigger = (await fx.messages(owner.chatId)).find(
+            ({ id }) => id === monitoring.messageId,
+          );
+
+          if (!trigger) throw new Error('test monitor trigger is missing');
+          await expect(
+            fx.db((tx) =>
+              new RunsRepository(
+                tx,
+              ).findMostRecentDispatchedByChatMessageSequence(
+                owner.chatId,
+                fx.userId,
+                { beforeSeq: trigger.seq + 1 },
+              ),
+            ),
+          ).resolves.toMatchObject({ run: { id: owner.runId } });
+        }
+
+        expect(await fx.itemState(itemId ?? '')).toMatchObject({
+          state: 'delivered',
+          runId: compact.id,
+        });
+        expect(
+          (await fx.messages(owner.chatId)).some(
+            ({ role }) => role === 'checkpoint',
+          ),
+        ).toBe(true);
+      } finally {
+        prepare.mockRestore();
+      }
+    },
+  );
 
   it('rolls back empty monitor completion if the ordinary handoff fails', async () => {
     const { runId } = await fx.seed();

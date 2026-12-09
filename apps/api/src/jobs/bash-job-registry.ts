@@ -9,6 +9,7 @@ import { BashMonitorObserver } from './bash-monitor-observer.service';
 import { type CallOptions, type Client } from '@connectrpc/connect';
 import { JobService, JobState, type Job } from '@workspace/machine-protocol';
 import { type ChatJob } from '../db/schema';
+import { errorMessageWithoutParams } from '../db/loggable-error';
 import { TenantDbService, type TenantRunner } from '../db/tenant-db.service';
 import {
   InstanceConfigService,
@@ -193,6 +194,7 @@ export class BashJobRegistry implements OnModuleInit {
 
     return this.recordNativeResult(context, {
       ...backgrounded(row, 'async', 0),
+      ...(monitor?.state === 'settled' && { settled: true }),
       ...(monitor !== undefined && {
         monitor: {
           id: monitor.id,
@@ -464,7 +466,7 @@ export class BashJobRegistry implements OnModuleInit {
       callOptions,
       daemonJob,
       foregroundJobs: this.foregroundJobs,
-      confirmWatch: (row) => this.monitors?.confirm(row).then(() => undefined),
+      confirmWatch: (row) => this.confirmObservedMonitor(row),
       promote: (row) => this.promoteBackground(row),
       readResult: (watchClient, watchOptions, row, job) =>
         readBashJobResult({
@@ -492,6 +494,17 @@ export class BashJobRegistry implements OnModuleInit {
     );
 
     return settlement;
+  }
+
+  private async confirmObservedMonitor(row: ChatJob): Promise<void> {
+    // The periodic job probe retries this reservation without ending the watch.
+    try {
+      await this.monitors?.confirm(row);
+    } catch (error) {
+      this.logger.warn(
+        `Bash monitor confirmation failed: ${errorMessageWithoutParams(error)}`,
+      );
+    }
   }
 
   private stopDaemonJob(machineName: string, row: ChatJob): Promise<void> {

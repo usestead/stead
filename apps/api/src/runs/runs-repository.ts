@@ -42,6 +42,7 @@ import {
 } from './persistence/run-reply-lookups';
 import {
   claimableRunPredicate,
+  dispatchedRunPredicate,
   markFinishedPredicate,
   markFinishedUpdate,
   nonTerminalRun,
@@ -57,10 +58,7 @@ export type CompletedRunWithTrigger = {
   readonly triggeringUserSeq: number;
 };
 
-/** A Run whose dispatch transaction ran: it wrote its availability record. */
-export function dispatchedRunPredicate(): SQL {
-  return sql`(${isNotNull(runs.turnToolAvailability)} or ${eq(runs.status, 'completed')})`;
-}
+export { dispatchedRunPredicate } from './run-status';
 
 /** What one Run row records; an absent optional field lets the column default apply. */
 export type RunCreateInput = {
