@@ -25,6 +25,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card";
+import { middleEllipsisCandidates } from "@workspace/ui/components/custom/middle-ellipsis";
 import { Toaster } from "@workspace/ui/components/sonner";
 import { CheckoutTree, InventoryRefresh } from "./checkout-tree";
 
@@ -829,11 +830,17 @@ export const CompactLongBranch: Story = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
     const branch = await view.findByTitle(longBranch);
-    // One line: the branch drops its middle instead of wrapping the row, and
-    // the whole name stays readable to assistive technology.
-    await waitFor(() =>
-      expect(branch.querySelector("[aria-hidden=true]")).toHaveTextContent("…"),
-    );
+    // One line: the branch drops its middle by the branch rule instead of
+    // wrapping the row, and the whole name stays readable to assistive
+    // technology.
+    const candidates = middleEllipsisCandidates(longBranch, "branch");
+
+    await waitFor(() => {
+      const shown = branch.querySelector("[aria-hidden=true]")?.textContent;
+
+      expect(shown).not.toBe("…");
+      expect(candidates).toContain(shown);
+    });
     await expect(within(branch).getByText(longBranch)).toBeInTheDocument();
     const status = view.getByText("Some worktrees unavailable");
     const lineHeight = Number.parseFloat(getComputedStyle(status).lineHeight);

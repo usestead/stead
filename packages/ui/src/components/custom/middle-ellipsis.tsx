@@ -357,6 +357,9 @@ function MiddleEllipsis({
       className="grid min-w-0 after:invisible after:col-start-1 after:row-start-1 after:h-0 after:min-w-0 after:overflow-hidden after:text-nowrap after:content-[attr(data-text)] after:[white-space-collapse:preserve-spaces]"
     >
       <span
+        // A changed name gets a new node, so a selection inside the old one
+        // collapses instead of carrying over to a name that looks the same.
+        key={text}
         aria-hidden={shortened || undefined}
         className={`col-start-1 row-start-1 ${lineClassName}`}
       >
