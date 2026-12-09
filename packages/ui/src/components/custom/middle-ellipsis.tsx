@@ -105,6 +105,11 @@ function branchCandidates(text: string) {
     slash === -1 ? /^[^_-]*/u.exec(text)![0] : text.slice(0, slash + 1);
 
   const words = text.slice(prefix.length).split(/(?=[/_-])/u);
+
+  // A name with no separator after its prefix has no words to drop: cut it
+  // like any other text, keeping both ends.
+  if (words.length === 1 && words[0] === "") return characterCuts(text);
+
   const last = words.at(-1) ?? "";
   const prefixChars = Array.from(prefix);
   const lastChars = Array.from(last);
@@ -166,69 +171,21 @@ function textMeasurer(element: HTMLElement) {
 }
 
 /**
- * In a copy whose selection reaches a shortened line, puts the line's whole
- * text where its visible form was. A selection of part of the visible form
- * copies that part as shown.
- */
-function copyWholeText(event: ClipboardEvent) {
-  const selection = document.getSelection();
-
-  if (
-    selection === null ||
-    selection.isCollapsed ||
-    event.clipboardData === null
-  )
-    return;
-
-  const selected = selection.toString();
-  let copied = selected;
-
-  for (const line of document.querySelectorAll<HTMLElement>(
-    "[data-slot=middle-ellipsis][data-shortened]",
-  )) {
-    const shown = line.firstElementChild?.textContent ?? "";
-
-    if (shown !== "" && selection.containsNode(line, true))
-      copied = copied.replace(shown, line.dataset.text ?? shown);
-  }
-
-  if (copied === selected) return;
-
-  event.clipboardData.setData("text/plain", copied);
-  event.preventDefault();
-}
-
-let copyListening = false;
-
-/** Installs `copyWholeText` once for the document's lifetime. */
-function listenForCopies() {
-  if (copyListening) return;
-
-  document.addEventListener("copy", copyWholeText);
-  copyListening = true;
-}
-
-/**
  * The longest form of `text` that fits its line, re-chosen when the line
  * resizes or the page's fonts finish loading. Without layout (server render,
  * no `ResizeObserver`) it is the whole text, which CSS truncates at its end.
  */
 function useFittedText(text: string, kind: MiddleEllipsisKind) {
   const lineRef = React.useRef<HTMLSpanElement>(null);
-  const shownRef = React.useRef<HTMLSpanElement>(null);
   const [fitted, setFitted] = React.useState({ text, shown: text });
 
   React.useLayoutEffect(() => {
     const line = lineRef.current;
-    const shown = shownRef.current;
 
-    if (line === null || shown === null || !("ResizeObserver" in globalThis))
-      return;
-
-    listenForCopies();
+    if (line === null || !("ResizeObserver" in globalThis)) return;
 
     const fit = () => {
-      const measure = textMeasurer(shown);
+      const measure = textMeasurer(line);
       const room = line.getBoundingClientRect().width;
 
       if (measure === null || measure(text) <= room) {
@@ -257,12 +214,11 @@ function useFittedText(text: string, kind: MiddleEllipsisKind) {
     return () => observer.disconnect();
   }, [text, kind]);
 
-  return {
-    lineRef,
-    shownRef,
-    shown: fitted.text === text ? fitted.shown : text,
-  };
+  return { lineRef, shown: fitted.text === text ? fitted.shown : text };
 }
+
+const lineClassName =
+  "col-start-1 row-start-1 min-w-0 overflow-hidden text-ellipsis whitespace-pre";
 
 /**
  * MiddleEllipsis shows a path, file name, or branch on one line. When it does
@@ -271,11 +227,12 @@ function useFittedText(text: string, kind: MiddleEllipsisKind) {
  * `Screenshot 20…checkout tree.png`, `stead/…-layout-0192`.
  *
  * The shortened form is one string measured against the line, so there is no
- * gap beside the ellipsis. The line keeps the whole text's width as its
- * natural size, so a parent that fits its content does not shrink with the
- * shortened form. A shortened line keeps the whole text for assistive
- * technology and text queries, and a copy that selects the visible form
- * copies the whole text.
+ * gap beside the ellipsis. A shortened line paints it over a transparent copy
+ * of the whole text in the same place. That copy keeps the line's natural
+ * width, so a parent that fits its content does not shrink with the shortened
+ * form, and it is what selection, copying, find-in-page, assistive
+ * technology, and text queries reach. The shortened form ignores the pointer
+ * and selection.
  *
  * It inherits font and color from its parent; the parent needs `min-w-0` (or
  * a fixed width) inside a flex row.
@@ -286,31 +243,35 @@ function MiddleEllipsis({
   text,
   kind,
 }: {
-  /** The whole text; shown as is when it fits, and kept for assistive
-   *  technology when it does not. */
+  /** The whole text; shown as is when it fits, and kept selectable and
+   *  readable to assistive technology when it does not. */
   text: string;
   /** What the text names, which decides where it may be cut. */
   kind: MiddleEllipsisKind;
 }) {
-  const { lineRef, shownRef, shown } = useFittedText(text, kind);
-  const shortened = shown !== text;
+  const { lineRef, shown } = useFittedText(text, kind);
 
   return (
-    <span
-      ref={lineRef}
-      data-slot="middle-ellipsis"
-      data-text={text}
-      data-shortened={shortened || undefined}
-      className="grid min-w-0 after:invisible after:col-start-1 after:row-start-1 after:h-0 after:min-w-0 after:overflow-hidden after:whitespace-pre after:content-[attr(data-text)]"
-    >
-      <span
-        ref={shownRef}
-        aria-hidden={shortened || undefined}
-        className="col-start-1 row-start-1 min-w-0 overflow-hidden text-ellipsis whitespace-pre"
-      >
-        {shown}
-      </span>
-      {shortened ? <span className="sr-only select-none">{text}</span> : null}
+    <span ref={lineRef} data-slot="middle-ellipsis" className="grid min-w-0">
+      {shown === text ? (
+        <span className={lineClassName}>{text}</span>
+      ) : (
+        <>
+          {/* A ::selection rule that sets only the text color drops the
+              highlight, so the system one is restated. */}
+          <span
+            className={`${lineClassName} text-transparent selection:bg-[Highlight] selection:text-transparent`}
+          >
+            {text}
+          </span>
+          <span
+            aria-hidden="true"
+            className={`${lineClassName} pointer-events-none select-none`}
+          >
+            {shown}
+          </span>
+        </>
+      )}
     </span>
   );
 }

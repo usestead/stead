@@ -63,6 +63,15 @@ describe("middleEllipsisCandidates", () => {
     ]);
   });
 
+  it("keeps both ends of a branch without separators", () => {
+    const [first] = middleEllipsisCandidates(
+      "abcdefghijklmnopqrstuvwxyz0123456789",
+      "branch",
+    );
+
+    expect(first).toBe("abcdefghijklmnopqr…tuvwxyz0123456789");
+  });
+
   it("keeps the separator of a branch without a slash", () => {
     const candidates = middleEllipsisCandidates("main-live", "branch");
 

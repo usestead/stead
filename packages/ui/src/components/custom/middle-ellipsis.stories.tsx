@@ -23,15 +23,18 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** The line's visible text, once it has been fitted to its box. */
+/** The line's shortened form, once it has been fitted to its box. */
 async function fittedLine(canvasElement: HTMLElement) {
   const line = canvasElement.querySelector<HTMLElement>(
     "[data-slot=middle-ellipsis]",
   )!;
 
-  const shown = line.querySelector<HTMLElement>(":scope > span")!;
+  await waitFor(() =>
+    expect(line.querySelector("[aria-hidden=true]")).toHaveTextContent("…"),
+  );
 
-  await waitFor(() => expect(shown).toHaveTextContent("…"));
+  const shown = line.querySelector<HTMLElement>("[aria-hidden=true]")!;
+
   // One string that fits: no CSS ellipsis, so no gap beside the cut.
   await expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth);
 
@@ -58,27 +61,35 @@ export const Basic: Story = {
 };
 
 /**
- * Selecting the shortened form and copying it copies the whole path, as
- * selecting end-truncated text did.
+ * Selecting the shortened form selects the whole path beneath it, so copying
+ * copies the whole path, as selecting end-truncated text did.
  *
- * @summary copying a shortened path copies the whole path
+ * @summary selecting a shortened path selects the whole path
  */
-export const CopiesWholeText: Story = {
+export const SelectsWholeText: Story = {
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const shown = await fittedLine(canvasElement);
+    const line = shown.parentElement!;
+    const box = shown.getBoundingClientRect();
+
+    // A press on the shortened form lands in the whole text beneath it.
+    const caret = document.caretRangeFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+
+    await expect(caret?.startContainer.textContent).toBe(PATH);
+
     const selection = document.getSelection()!;
 
-    selection.selectAllChildren(shown);
+    selection.selectAllChildren(line);
 
-    const clipboardData = new DataTransfer();
+    const selected = selection.toString();
 
-    document.dispatchEvent(
-      new ClipboardEvent("copy", { clipboardData, cancelable: true }),
-    );
     selection.removeAllRanges();
 
-    await expect(clipboardData.getData("text/plain")).toBe(PATH);
+    await expect(selected).toBe(PATH);
   },
 };
 
