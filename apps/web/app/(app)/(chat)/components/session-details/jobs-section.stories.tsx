@@ -403,3 +403,26 @@ export const MonitorControls: Story = {
     await expect(args.onStop).not.toHaveBeenCalled();
   },
 };
+
+/** @summary Show a monitor query failure without hiding the running jobs. */
+export const MonitorInspectionFailure: Story = {
+  tags: ["ai-generated"],
+  args: {
+    jobs: [job({ id: "job-1", locator: "job://bash-1", state: "running" })],
+    monitors: {
+      items: [],
+      stop: fn(),
+      inspectionError: "Monitor list request failed.",
+      retryInspection: fn(),
+    },
+  },
+  play: async ({ args, canvas }) => {
+    await expect(
+      canvas.getByText("Monitors could not be loaded"),
+    ).toBeVisible();
+    await expect(canvas.getByText("job://bash-1")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await expect(args.monitors?.retryInspection).toHaveBeenCalledOnce();
+    await expect(args.monitors?.stop).not.toHaveBeenCalled();
+  },
+};

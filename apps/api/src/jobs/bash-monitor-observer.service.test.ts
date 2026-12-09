@@ -225,14 +225,17 @@ it('rechecks standing access after a successful Machine sample', async () => {
   expect(enqueue).not.toHaveBeenCalled();
 });
 
-it('reschedules a live observation without creating another batch for the same ID', async () => {
+it('reschedules a live observation without recreating a batch rotated during sampling', async () => {
   const { service, getJob, owners, enqueue, tx } = await fixture();
   const { find, record } = observedSource();
   const next = new Date(at.getTime() + 2000);
   const batched = { ...watch, batchId: 'batch', eligibleAt: at };
 
   find.mockResolvedValue(batched);
-  record.mockResolvedValue({ ...batched, observeAt: next });
+  record.mockResolvedValue({
+    row: { ...batched, batchId: 'rotated', observeAt: next },
+    createdBatch: false,
+  });
   await service.observe(pointer);
   expect(owners).toEqual(['owner', 'owner']);
   expect(getJob.mock.calls).toHaveLength(1);
@@ -269,10 +272,8 @@ it('writes and enqueues the first pending summary in the same transaction', asyn
     .mockReturnValue(asDouble<ReturnType<Db['insert']>>({ values }));
 
   record.mockResolvedValue({
-    ...watch,
-    observeAt: null,
-    batchId: 'batch',
-    eligibleAt,
+    row: { ...watch, observeAt: null, batchId: 'batch', eligibleAt },
+    createdBatch: true,
   });
   await service.observe(pointer);
   expect(insert).toHaveBeenCalledWith(chatDeliveries);
@@ -293,7 +294,7 @@ it('writes and enqueues the first pending summary in the same transaction', asyn
       {
         tx,
         startAfter: eligibleAt,
-        singletonKey: `watch:deliver:${eligibleAt.getTime()}`,
+        singletonKey: `watch:deliver:batch:${eligibleAt.getTime()}`,
       },
     ],
   ]);

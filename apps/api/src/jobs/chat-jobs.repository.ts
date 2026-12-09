@@ -2,7 +2,7 @@
  * Owner-scoped access to `chat_jobs`. Daemon settlement is fenced by the
  * running state so a daemon fact can never overwrite a settled job.
  */
-import { and, asc, count, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql, type SQL } from 'drizzle-orm';
 
 import {
   chatJobs,
@@ -76,6 +76,22 @@ export class ChatJobsRepository {
       );
 
     return row;
+  }
+
+  listBackgroundBindings(
+    scope: Pick<ChatJob, 'chatId' | 'ownerUserId'>,
+    ids: ReadonlyArray<string>,
+  ): Promise<Array<ChatJob>> {
+    return this.db
+      .select()
+      .from(chatJobs)
+      .where(
+        and(
+          inChat(scope.chatId, scope.ownerUserId),
+          eq(chatJobs.delivery, 'background'),
+          inArray(chatJobs.id, ids),
+        ),
+      );
   }
 
   /** One job of one Chat in any delivery, for lifecycle operations. */

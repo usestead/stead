@@ -250,9 +250,7 @@ export class RunSettlement {
       { error: input.error, attemptId: input.attemptId },
     );
 
-    if (!finished) {
-      return this.handleLostFinish(tx, input, runsRepo);
-    }
+    if (!finished) return this.handleLostFinish(tx, input, runsRepo);
 
     return this.finishRunAfterDelivery({
       tx,
@@ -277,7 +275,7 @@ export class RunSettlement {
         this.instanceConfig.config,
       ),
       baselines: input,
-      finalAnswer: true,
+      finalAnswer: input.emptyMonitorTrigger ? undefined : true,
       requireOwnerDelivery: input.emptyMonitorTrigger,
       monitorBoundary: input.emptyMonitorTrigger
         ? undefined
@@ -454,13 +452,13 @@ export class RunSettlement {
     await events.append(input.runId, `run.${input.status}`, input.runPayload);
 
     // A recorded cancellation means the owner asked to stop: nothing starts.
-    const completed =
-      input.status === 'completed' && finished.cancelRequestedAt === null;
-
     const promoted =
-      completed && this.runDispatch !== undefined
+      input.status === 'completed' &&
+      finished.cancelRequestedAt === null &&
+      this.runDispatch !== undefined
         ? await promoteNextQueueItem(tx, {
             completed: finished,
+            preferCompactSteer: input.emptyMonitorTrigger,
             models: this.models,
             enabledPermissionModes:
               this.instanceConfig.config.tools.permissionModes,

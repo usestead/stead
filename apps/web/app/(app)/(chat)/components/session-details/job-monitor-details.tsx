@@ -5,12 +5,15 @@ import {
 import { SidebarMenuItem } from "@workspace/ui/components/sidebar";
 import { Button } from "@workspace/ui/components/button";
 import type { ChatJobMonitorResponse } from "@/lib/api/generated/models";
+import { JobsLoadError } from "./job-display";
 
 export type MonitorControls = {
   items: ReadonlyArray<ChatJobMonitorResponse>;
   stop: (id: string) => void;
   stopping?: string;
   failed?: string;
+  inspectionError?: string;
+  retryInspection?: () => void;
 };
 
 const LABEL = {
@@ -125,6 +128,22 @@ export function DeniedMonitors({ controls }: { controls?: MonitorControls }) {
     ));
 }
 
+export function MonitorInspectionError({
+  controls,
+}: {
+  controls?: MonitorControls;
+}) {
+  if (!controls?.inspectionError) return null;
+
+  return (
+    <JobsLoadError
+      error={controls.inspectionError}
+      onRetry={controls.retryInspection}
+      label="Monitors could not be loaded"
+    />
+  );
+}
+
 export function useMonitorControls(
   chatId: string,
   enabled: boolean,
@@ -134,6 +153,8 @@ export function useMonitorControls(
 
   return {
     items: monitors.data?.items ?? [],
+    inspectionError: monitors.error?.message,
+    retryInspection: () => void monitors.refetch(),
     stop: (id) => stopMonitor.mutate(id),
     stopping: stopMonitor.isPending ? stopMonitor.variables : undefined,
     failed: stopMonitor.isError ? stopMonitor.variables : undefined,

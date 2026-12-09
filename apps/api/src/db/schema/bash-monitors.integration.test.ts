@@ -22,7 +22,7 @@ import {
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { newChatJob } from '../../testing/chat-job-rows';
 import { TenantDbService } from '../tenant-db.service';
-import { bashMonitors } from './bash-monitors';
+import { bashMonitors, monitorWakes } from './bash-monitors';
 import { users } from './auth';
 import { chatDeliveries } from './chat-deliveries';
 import { BashMonitorObserver } from '../../jobs/bash-monitor-observer.service';
@@ -125,6 +125,70 @@ describe('Bash monitor persistence', () => {
       const afterWindow = new Date(initial.getTime() + 30 * minute);
       expect(await nextMonitorWakeAt(tx, job, afterWindow)).toEqual(
         afterWindow,
+      );
+    });
+  });
+
+  it('does not expose durable wake records to a different tenant or the unscoped table owner', async () => {
+    const { job, otherOwner } = await fixture();
+    const db = drizzle({ client });
+    const scope = eq(monitorWakes.chatId, job.chatId);
+
+    await tenantDb.runAs(job.ownerUserId, (tx) =>
+      debitMonitorWake(tx, job, new Date()),
+    );
+    await expect(db.select().from(monitorWakes).where(scope)).resolves.toEqual(
+      [],
+    );
+    await expect(
+      db.delete(monitorWakes).where(scope).returning(),
+    ).resolves.toEqual([]);
+    await tenantDb.runAs(otherOwner, async (tx) => {
+      expect(await tx.select().from(monitorWakes).where(scope)).toEqual([]);
+      expect(await tx.delete(monitorWakes).where(scope).returning()).toEqual(
+        [],
+      );
+    });
+    await expect(
+      tenantDb.runAs(job.ownerUserId, (tx) =>
+        tx.select().from(monitorWakes).where(scope),
+      ),
+    ).resolves.toHaveLength(1);
+  });
+
+  it('schedules a one-second watch and makes its captured output eligible before expiry', async () => {
+    const { job } = await fixture();
+
+    const baseline = {
+      ...job,
+      previousId: null,
+      stdout: 0,
+      stderr: 0,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+    };
+
+    await tenantDb.runAs(job.ownerUserId, async (tx) => {
+      const store = new BashMonitorStore(tx);
+      const attached = await store.attach(job, baseline, 1);
+
+      if (attached.state !== 'armed')
+        throw new Error('test monitor was not armed');
+
+      const { monitor: row } = attached;
+      expect(row.observeAt?.getTime()).toBeLessThan(row.expiresAt.getTime());
+
+      const [due] = await tx
+        .update(bashMonitors)
+        .set({ observeAt: new Date(0) })
+        .where(eq(bashMonitors.id, row.id))
+        .returning();
+
+      const observation = await store.record(due, { ...baseline, stdout: 10 });
+
+      expect(observation?.createdBatch).toBe(true);
+      expect(observation?.row.eligibleAt?.getTime()).toBeLessThan(
+        row.expiresAt.getTime(),
       );
     });
   });
@@ -327,7 +391,7 @@ describe('Bash monitor persistence', () => {
     const sample = async (position: typeof start) => {
       const due = await readyObservation(job.ownerUserId, attached.monitor.id);
 
-      return run((store) => store.record(due, position));
+      return (await run((store) => store.record(due, position)))?.row;
     };
 
     await expect(sample({ ...start, stdout: 63 })).resolves.toMatchObject({
@@ -537,9 +601,12 @@ describe('Bash monitor persistence', () => {
     ).resolves.toEqual(armed);
     const first = await readyObservation(job.ownerUserId, armed.monitor.id);
 
-    const accepted = await run((store) =>
+    const observation = await run((store) =>
       store.record(first, { ...baseline, stdout: 24 }),
     );
+
+    expect(observation?.createdBatch).toBe(true);
+    const accepted = observation?.row;
 
     expect(accepted).toMatchObject({
       stdoutBaseline: 4,
@@ -573,13 +640,37 @@ describe('Bash monitor persistence', () => {
     );
 
     expect(extended).toMatchObject({
-      stdoutObserved: 32,
-      stderrObserved: 4,
-      eligibleAt: accepted.eligibleAt,
-      batchId: accepted.batchId,
+      createdBatch: false,
+      row: {
+        stdoutObserved: 32,
+        stderrObserved: 4,
+        eligibleAt: accepted.eligibleAt,
+        batchId: accepted.batchId,
+      },
     });
+
+    const inFlight = await readyObservation(job.ownerUserId, armed.monitor.id);
+
+    const successor = await run((store) =>
+      store.advanceBatch(accepted, { stdout: 24, stderr: 0 }),
+    );
+
+    if (!successor?.batchId) throw new Error('test successor was not stored');
+
+    expect(successor.batchId).not.toBe(accepted.batchId);
+    expect(successor.eligibleAt).toEqual(accepted.eligibleAt);
     await expect(
-      run((store) => store.withdraw(second, accepted.batchId ?? '')),
+      run((store) =>
+        store.record(inFlight, { ...baseline, stdout: 32, stderr: 4 }),
+      ),
+    ).resolves.toMatchObject({
+      createdBatch: false,
+      row: { batchId: successor.batchId },
+    });
+    const successorId = successor.batchId;
+
+    await expect(
+      run((store) => store.withdraw(second, successorId)),
     ).resolves.toBe(true);
     await expect(run((store) => store.find(second))).resolves.toMatchObject({
       batchId: null,

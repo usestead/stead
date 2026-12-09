@@ -1,8 +1,35 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CircleAlertIcon } from "lucide-react";
 
+import { Button } from "@workspace/ui/components/button";
 import type { ChatJobResponse } from "@/lib/api/generated/models";
+
+/** A retry row for the Jobs panel. The transport error stays in the tooltip. */
+export function JobsLoadError({
+  error,
+  onRetry,
+  label = "Jobs could not be loaded",
+}: {
+  error: string;
+  onRetry?: () => void;
+  label?: string;
+}) {
+  return (
+    <div className="flex h-8 min-w-0 items-center gap-2 px-4 text-sm text-muted-foreground [&>svg]:size-4 [&>svg]:shrink-0">
+      <CircleAlertIcon aria-hidden="true" />
+      <span className="truncate" title={error}>
+        {label}
+      </span>
+      {onRetry && (
+        <Button variant="ghost" size="xs" className="ml-auto" onClick={onRetry}>
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+}
 
 /** The name a job is shown under: the intent the model gave the call that
  *  started it, else its `job://` locator. */

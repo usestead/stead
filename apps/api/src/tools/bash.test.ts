@@ -108,12 +108,6 @@ describe('bash input validation', () => {
   it.each([
     { command: 'printf never', monitor: true },
     { command: 'printf never', async: false, monitor: true },
-    {
-      command: 'printf never',
-      async: true,
-      monitor: true,
-      cwd: 'ssh://host/tmp',
-    },
   ])(
     'refuses an invalid monitored launch before dispatch: %j',
     async (input) => {
@@ -125,7 +119,11 @@ describe('bash input validation', () => {
       };
 
       await expect(runTool(bashTool, input, context, 5)).resolves.toMatchObject(
-        { status: 'error' },
+        {
+          status: 'error',
+          type: 'invalid_input',
+          message: 'monitor: true requires async: true.',
+        },
       );
       expect(run).not.toHaveBeenCalled();
     },

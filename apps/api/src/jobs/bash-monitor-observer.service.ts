@@ -163,15 +163,16 @@ export class BashMonitorObserver {
             ? 'settled'
             : undefined;
 
-      const updated = await store.record(candidate, value);
+      const observation = await store.record(candidate, value);
 
-      if (!updated) return;
+      if (!observation) return;
 
-      if (updated.observeAt !== null)
-        await this.schedule(tx, updated, 'observe', updated.observeAt);
+      const { row, createdBatch } = observation;
 
-      if (updated.batchId !== candidate.batchId)
-        await this.enqueueBatch(tx, updated);
+      if (row.observeAt !== null)
+        await this.schedule(tx, row, 'observe', row.observeAt);
+
+      if (createdBatch) await this.enqueueBatch(tx, row);
     });
   }
 
@@ -286,7 +287,7 @@ export class BashMonitorObserver {
 
   async schedule(
     tx: Db,
-    key: Key,
+    key: Key & { batchId?: string | null },
     kind: BashMonitorJob['kind'],
     due: Date,
   ): Promise<void> {
@@ -301,7 +302,10 @@ export class BashMonitorObserver {
     await this.queue.enqueue(BASH_MONITOR_QUEUE, payload, {
       tx,
       startAfter: due,
-      singletonKey: `${key.id}:${kind}:${payload.due}`,
+      singletonKey:
+        kind === 'deliver' && key.batchId
+          ? `${key.id}:${kind}:${key.batchId}:${payload.due}`
+          : `${key.id}:${kind}:${payload.due}`,
     });
   }
 }

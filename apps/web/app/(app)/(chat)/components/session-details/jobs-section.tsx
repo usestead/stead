@@ -10,7 +10,6 @@ import {
 } from "react";
 import {
   ChevronRightIcon,
-  CircleAlertIcon,
   CircleDashedIcon,
   CircleStopIcon,
   HistoryIcon,
@@ -48,12 +47,13 @@ import {
 import {
   DeniedMonitors,
   JobMonitorDetails,
+  MonitorInspectionError,
   useMonitorControls,
   type MonitorControls,
 } from "./job-monitor-details";
 import { useFinishedJobsPanelState } from "./details-state";
 import { FinishedJobsPanel } from "./finished-jobs-panel";
-import { JobElapsedTime, jobName } from "./job-display";
+import { JobElapsedTime, JobsLoadError, jobName } from "./job-display";
 import type { SectionView } from "./section-list";
 
 /** The Jobs section, and the panel of finished jobs it can open. */
@@ -213,6 +213,7 @@ function JobsList({
 
   return (
     <div className="flex flex-col gap-1 pb-1">
+      <MonitorInspectionError controls={monitors} />
       <StopAllButton jobs={liveJobs} stopping={stopping} onStop={request} />
       <SidebarMenu>
         <RunningJobs
@@ -225,15 +226,13 @@ function JobsList({
           onStop={request}
         />
         <DeniedMonitors controls={monitors} />
-        {finishedCount === 0 ? null : (
-          <FinishedToggle
-            count={finishedCount}
-            open={finished.finishedOpen ?? false}
-            triggerRef={finished.finishedTriggerRef}
-            onOpenChange={finished.onFinishedOpenChange}
-            onRetire={finished.onFinishedRetire}
-          />
-        )}
+        <FinishedToggle
+          count={finishedCount}
+          open={finished.finishedOpen ?? false}
+          triggerRef={finished.finishedTriggerRef}
+          onOpenChange={finished.onFinishedOpenChange}
+          onRetire={finished.onFinishedRetire}
+        />
       </SidebarMenu>
       {dialog}
     </div>
@@ -425,7 +424,10 @@ function FinishedToggle({
   /** Shuts the panel when this row leaves, folded away or with no jobs. */
   onRetire?: () => void;
 }) {
-  useEffect(() => onRetire, [onRetire]);
+  const visible = count > 0;
+  useEffect(() => (visible ? onRetire : undefined), [visible, onRetire]);
+
+  if (!visible) return null;
 
   return (
     <SidebarMenuItem>
@@ -450,31 +452,6 @@ function JobsLoading() {
       <Skeleton className="h-7 w-full" />
       <Skeleton className="h-7 w-4/5" />
     </output>
-  );
-}
-
-/** A quiet row in the empty state's place: the section is a side panel, so
- *  a failed read is a state to retry, not an alert. The transport's own
- *  sentence stays in the tooltip for whoever needs it. */
-function JobsLoadError({
-  error,
-  onRetry,
-}: {
-  error: string;
-  onRetry?: () => void;
-}) {
-  return (
-    <div className="flex h-8 min-w-0 items-center gap-2 px-4 text-sm text-muted-foreground [&>svg]:size-4 [&>svg]:shrink-0">
-      <CircleAlertIcon aria-hidden="true" />
-      <span className="truncate" title={error}>
-        Jobs could not be loaded
-      </span>
-      {onRetry && (
-        <Button variant="ghost" size="xs" className="ml-auto" onClick={onRetry}>
-          Retry
-        </Button>
-      )}
-    </div>
   );
 }
 

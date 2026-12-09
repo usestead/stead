@@ -209,7 +209,9 @@ async function confirmWatchedStart(
 
   if (monitor === undefined || job.state !== JobState.RUNNING) return undefined;
 
-  return deps.observer?.confirm(binding, monitor.id);
+  // Acknowledgement proves the launch even if the watch's confirmation
+  // transaction rolls back. Reconciliation can still confirm the reservation.
+  return deps.observer?.confirm(binding, monitor.id).catch(() => monitor);
 }
 
 async function settleUnknownCreate(

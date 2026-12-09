@@ -72,11 +72,16 @@ export class BashMonitorService implements OnApplicationBootstrap {
         ? await this.runs.inspectionDelay(tx, chat, now)
         : null;
 
-      const jobs = new ChatJobsRepository(tx);
+      const bindings = await new ChatJobsRepository(tx).listBackgroundBindings(
+        scope,
+        rows.map(({ jobId }) => jobId),
+      );
+
+      const jobs = new Map(bindings.map((job) => [job.id, job]));
       const views: Array<MonitorInspection> = [];
 
       for (const row of rows) {
-        const job = await jobs.findById(row.chatId, row.ownerUserId, row.jobId);
+        const job = jobs.get(row.jobId);
 
         if (!job) continue;
 

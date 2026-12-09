@@ -1484,14 +1484,18 @@ describe('RunsWorkerService — pickup cancellation and post-drain liveness', ()
     });
   });
 
-  it.each(['won', 'errored'] as const)(
-    'settles pickup failure or requests a queue retry (%s)',
-    async (outcome) => {
+  it.each([false, true])(
+    'settles pickup failure or requests a queue retry (rollback: %s)',
+    async (rollback) => {
       vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue(
         queuedRun,
       );
 
-      const settleTerminalRun = vi.fn().mockResolvedValue({ outcome });
+      const settlementFailure = new Error('terminal write rolled back');
+
+      const settleTerminalRun = rollback
+        ? vi.fn().mockRejectedValue(settlementFailure)
+        : vi.fn().mockResolvedValue({ outcome: 'won' });
 
       const unavailable = new ModelNotAvailableError(job.modelId);
 
@@ -1512,10 +1516,10 @@ describe('RunsWorkerService — pickup cancellation and post-drain liveness', ()
 
       const handler = await captureRunsHandler(service, consumeSpy);
 
-      if (outcome === 'won') {
-        await handler(job);
+      if (rollback) {
+        await expect(handler(job)).rejects.toBe(settlementFailure);
       } else {
-        await expect(handler(job)).rejects.toBe(unavailable);
+        await handler(job);
       }
 
       expect(settleTerminalRun).toHaveBeenCalledWith({

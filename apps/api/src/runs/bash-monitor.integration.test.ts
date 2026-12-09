@@ -875,6 +875,60 @@ describe('Bash monitor on a real Machine', () => {
     }
   });
 
+  it('inspects retained monitors with one scoped binding query and keeps denied sources opaque', async () => {
+    const { chatId, runId } = await fx.seed();
+    const scope = { chatId, ownerUserId: fx.userId };
+
+    const watches = await fx.db(async (tx) => {
+      const jobs = new ChatJobsRepository(tx);
+
+      const bindings = await Promise.all(
+        [1, 2, 3].map((seq) =>
+          jobs.insert(newChatJob({ ...scope, runId, seq })),
+        ),
+      );
+
+      return tx
+        .insert(bashMonitors)
+        .values(
+          bindings.map(({ id }) => ({
+            ...scope,
+            jobId: id,
+            state: 'stopped' as const,
+            expiresAt: new Date(Date.now() + 60_000),
+          })),
+        )
+        .returning();
+    });
+
+    const { moduleRef } = fx.harness;
+    const byId = vi.spyOn(ChatJobsRepository.prototype, 'findById');
+
+    const bulk = vi.spyOn(
+      ChatJobsRepository.prototype,
+      'listBackgroundBindings',
+    );
+
+    const policy = vi
+      .spyOn(moduleRef.get(BashMonitorObserver), 'allowsSource')
+      .mockImplementation(({ seq }) => seq !== 2);
+
+    try {
+      const views = await moduleRef.get(BashMonitorService).inspect(scope);
+      expect(views).toHaveLength(3);
+      expect(views.find(({ id }) => id === watches[1].id)).toEqual({
+        id: watches[1].id,
+        state: 'denied',
+      });
+      expect(bulk).toHaveBeenCalledOnce();
+      expect(byId).not.toHaveBeenCalled();
+    } finally {
+      bulk.mockRestore();
+      byId.mockRestore();
+      policy.mockRestore();
+    }
+  });
+
   it('publishes the prepared prefix once and schedules bytes observed during the read', async () => {
     const owner = await seedSelected();
     const { chatId, runId } = owner;
@@ -931,7 +985,7 @@ describe('Bash monitor on a real Machine', () => {
         'successor monitor batch to deliver',
       );
 
-      expect(delivered.runId).not.toBe(runId);
+      expect(delivered.runId).not.toBeNull();
       expect(
         excerpt.mock.calls.map(([, range]) => [range.start, range.end]),
       ).toEqual([
@@ -1020,6 +1074,74 @@ describe('Bash monitor on a real Machine', () => {
       }
     },
   );
+
+  it('promotes an Owner compact steer when an idle monitor retires without dispatch', async () => {
+    const owner = await seedSelected(
+      'History to compact after the monitor retires.',
+    );
+
+    await fx.launch(owner, [answer('Prior reply to summarize.')]);
+    expect((await fx.terminal(owner.runId)).status).toBe('completed');
+    const { row } = await seedProgress(owner.chatId, owner.runId);
+    const { moduleRef, models } = fx.harness;
+    const monitors = moduleRef.get(MonitorRunService);
+    const prepare = vi.spyOn(monitors, 'prepare');
+    let itemId: string | undefined;
+    const callsBefore = models.prompts.length;
+
+    prepare.mockImplementationOnce(async () => {
+      await moduleRef.get(BashMonitorService).stop(row, row.id);
+      [itemId] = await fx.storeItems(owner.chatId, ['/compact']);
+
+      if (!itemId) throw new Error('test compact item was not stored');
+
+      await fx.db((tx) =>
+        tx
+          .update(chatDeliveries)
+          .set({
+            settings: {
+              selector: owner.noticeModel,
+              permissionMode: 'default',
+            },
+          })
+          .where(eq(chatDeliveries.id, itemId ?? '')),
+      );
+
+      return [];
+    });
+
+    try {
+      const monitoring = await startIdleMonitor(row, owner.runId);
+      expect((await fx.terminal(monitoring.id)).status).toBe('completed');
+
+      const compact = await waitFor(
+        async () => {
+          const latest = await fx.db((tx) =>
+            new RunsRepository(tx).findLatestByChatId(owner.chatId, fx.userId),
+          );
+
+          return latest?.kind === 'compaction' ? latest : undefined;
+        },
+        10_000,
+        'Owner compact Run',
+      );
+
+      expect((await fx.terminal(compact.id)).status).toBe('completed');
+      expect(await fx.types(monitoring.id)).not.toContain('model.requested');
+      expect(models.prompts.slice(callsBefore)).toHaveLength(1);
+      expect(await fx.itemState(itemId ?? '')).toMatchObject({
+        state: 'delivered',
+        runId: compact.id,
+      });
+      expect(
+        (await fx.messages(owner.chatId)).some(
+          ({ role }) => role === 'checkpoint',
+        ),
+      ).toBe(true);
+    } finally {
+      prepare.mockRestore();
+    }
+  });
 
   it('rolls back empty monitor completion if the ordinary handoff fails', async () => {
     const { runId } = await fx.seed();

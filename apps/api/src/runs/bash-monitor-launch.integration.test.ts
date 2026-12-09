@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 
 import { bashMonitors, chats, runs } from '../db/schema';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
+import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
 import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { MachineConnector } from '../machines/machine-connector.service';
@@ -249,6 +250,81 @@ describe('watched Bash launch', () => {
       'ordinary settlement after the lost acknowledgement',
     );
     expect(createJob).toHaveBeenCalledOnce();
+  });
+
+  it('returns the job and reservation when acknowledged launch confirmation rolls back', async () => {
+    const owner = await fx.seed();
+    const observer = fx.harness.moduleRef.get(BashMonitorObserver);
+    const schedule = vi.spyOn(observer, 'schedule');
+
+    const { spy, createJob } = await interceptCreate(
+      (client) => async (request, options) => {
+        const acknowledgement = await client.createJob(request, options);
+        schedule.mockRejectedValueOnce(
+          new Error('confirmation enqueue failed'),
+        );
+
+        return acknowledgement;
+      },
+    );
+
+    const release = join(fx.directory, 'release-confirmation');
+
+    try {
+      await fx.launch(owner, [
+        call('watch', 'bash', {
+          command: 'until test -f release-confirmation; do sleep 0.1; done',
+          cwd: fx.directory,
+          async: true,
+          monitor: true,
+        }),
+        answer('Launched.'),
+      ]);
+      expect((await fx.terminal(owner.runId)).status).toBe('completed');
+      const { rows, watches } = await state(owner.chatId);
+      expect(createJob).toHaveBeenCalledOnce();
+      expect(
+        (await fx.events(owner.runId)).find(
+          ({ eventType }) => eventType === 'tool.completed',
+        )?.payload,
+      ).toMatchObject({
+        output: {
+          status: 'success',
+          backgrounded: true,
+          job: 'job://bash-1',
+          monitor: { id: watches[0]?.id, state: 'starting' },
+        },
+      });
+      expect(watches).toHaveLength(1);
+      await expect(
+        observer.confirm(rows[0], watches[0].id),
+      ).resolves.toMatchObject({ id: watches[0].id, state: 'active' });
+    } finally {
+      schedule.mockRestore();
+      spy.mockRestore();
+      // Ordinary settlement starts a fresh Run. Do not replay the launch script.
+      fx.harness.models.register(owner.modelId, {
+        kind: 'complete',
+        text: 'Settled after confirmation.',
+      });
+      await writeFile(release, '');
+    }
+
+    await waitFor(
+      async () => {
+        const lines = await fx.lines(owner.chatId);
+
+        return lines.includes('assistant:Settled after confirmation.')
+          ? true
+          : undefined;
+      },
+      20_000,
+      'ordinary settlement after the confirmation rollback',
+    );
+    expect(await state(owner.chatId)).toMatchObject({
+      rows: [{ state: 'succeeded' }],
+      watches: [{ state: 'settled', batchId: null }],
+    });
   });
 
   it('settles a fast exit without authoring monitor progress', async () => {

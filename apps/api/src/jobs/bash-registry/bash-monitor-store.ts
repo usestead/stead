@@ -187,7 +187,7 @@ export class BashMonitorStore {
   async record(
     sampled: BashMonitor,
     sample: BashMonitorPosition | 'settled' | undefined,
-  ): Promise<BashMonitor | undefined> {
+  ): Promise<{ row: BashMonitor; createdBatch: boolean } | undefined> {
     const now = await this.lockChat(sampled);
 
     if (now === undefined) return undefined;
@@ -204,16 +204,23 @@ export class BashMonitorStore {
       row.jobId,
     );
 
-    if (job?.state !== 'running' || sample === 'settled')
-      return this.endObservation(row);
+    const next =
+      job?.state !== 'running' || sample === 'settled'
+        ? { state: 'settled' as const, observeAt: null }
+        : nextObservation(row, sample, now);
 
     const [updated] = await this.tx
       .update(bashMonitors)
-      .set(nextObservation(row, sample, now))
+      .set(next)
       .where(monitored(row))
       .returning();
 
-    return updated;
+    return (
+      updated && {
+        row: updated,
+        createdBatch: row.batchId === null && updated.batchId !== null,
+      }
+    );
   }
 
   async stop(key: MonitorKey, state: 'stopped' | 'denied'): Promise<boolean> {
@@ -256,7 +263,7 @@ export class BashMonitorStore {
       .update(bashMonitors)
       .set({
         batchId: sql`case when ${grew} then ${randomUUID()}::uuid end`,
-        eligibleAt: sql`case when ${grew} then clock_timestamp() + ${BATCH_MS} * interval '1 millisecond' end`,
+        eligibleAt: sql`case when ${grew} then ${bashMonitors.eligibleAt} end`,
         stdoutReported: reported.stdout,
         stderrReported: reported.stderr,
       })
@@ -356,7 +363,7 @@ export class BashMonitorStore {
         createdAt: sql`clock_timestamp()`,
         expiresAt: after(now, seconds * 1000),
         ...(baseline !== undefined && {
-          observeAt: after(now, OBSERVE_INTERVAL_MS),
+          observeAt: after(now, Math.min(OBSERVE_INTERVAL_MS, 500 * seconds)),
           observedAt: now,
           stdoutBaseline: baseline.stdout,
           stdoutObserved: baseline.stdout,
@@ -441,18 +448,6 @@ export class BashMonitorStore {
 
     return true;
   }
-
-  private async endObservation(
-    row: BashMonitor,
-  ): Promise<BashMonitor | undefined> {
-    const [ended] = await this.tx
-      .update(bashMonitors)
-      .set({ state: 'settled', observeAt: null })
-      .where(monitored(row))
-      .returning();
-
-    return ended;
-  }
 }
 
 /** Use only under the Chat lock and after checking current standing policy. */
@@ -505,7 +500,8 @@ function nextObservation(
     stderrTruncated: sample.stderrTruncated,
     ...(firstGrowth && {
       batchId: randomUUID(),
-      eligibleAt: after(now, BATCH_MS),
+      eligibleAt:
+        after(now, BATCH_MS) < row.expiresAt ? after(now, BATCH_MS) : now,
     }),
   };
 }

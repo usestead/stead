@@ -97,13 +97,6 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
       };
 
     if (routed.target === 'ssh') {
-      if (input.monitor === true)
-        return {
-          status: 'error',
-          type: 'invalid_input',
-          message: 'Monitored Bash requires a configured Machine.',
-        };
-
       if (context.workspace?.pin != null) return workspacePinDenied();
 
       return executeSshBash(context, routed.input);
