@@ -16,17 +16,6 @@ import { BashMonitorStore } from './bash-registry/bash-monitor-store';
 import { attachBashMonitor } from './bash-registry/bash-monitor-admission';
 import { formatJobLocator } from './job-locator';
 
-const failureMessages = {
-  invalid_path: 'Supply a bare job://bash-N locator from this Chat.',
-  invalid_duration: 'Monitor duration must be from 1 through 7200 seconds.',
-  not_found: 'No matching background Bash job is available in this Chat.',
-  job_settled: 'That Bash job has already settled.',
-  limit: 'This Chat already has eight active monitors.',
-  unavailable: 'A live capture baseline is unavailable.',
-  permission_denied: 'The monitor or its source is not permitted.',
-  source_changed: 'The source changed while Stead took a baseline.',
-};
-
 @Injectable()
 export class BashMonitorSource implements MonitorSource {
   constructor(
@@ -198,12 +187,7 @@ function batchRevision(row: BashMonitor, job: ChatJob): string {
 function presentAttachment(
   result: Awaited<ReturnType<typeof attachBashMonitor>>,
 ): Awaited<ReturnType<AttachMonitor>> {
-  if (result.state !== 'armed')
-    return {
-      status: 'error',
-      type: result.state,
-      message: failureMessages[result.state],
-    };
+  if (result.state !== 'armed') return { status: 'error', type: result.state };
 
   const { monitor, source } = result;
 

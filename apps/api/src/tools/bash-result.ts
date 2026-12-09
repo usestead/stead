@@ -111,6 +111,13 @@ const OUTPUT_CUT_MARKER = '[output cut at the bound]';
 const STDERR_LABEL = '[stderr]';
 const NO_OUTPUT = '(no output)';
 
+export const MONITOR_REQUIRES_ASYNC = loadPackagedTemplate<
+  Record<string, never>
+>(
+  __dirname,
+  'bash-monitor-requires-async',
+)({});
+
 const renderBackgrounded = loadPackagedTemplate<{
   job: string;
   movedForMessage: boolean;

@@ -10,10 +10,23 @@ export type MonitorScope = {
   readonly ownerUserId: string;
 };
 
+export type MonitorAttachmentFailure =
+  | 'invalid_path'
+  | 'invalid_duration'
+  | 'not_found'
+  | 'job_settled'
+  | 'limit'
+  | 'unavailable'
+  | 'permission_denied'
+  | 'source_changed';
+
 export type AttachMonitor = (
   context: ToolContext,
   input: { readonly path: string; readonly durationSeconds?: number },
-) => Promise<ToolResult>;
+) => Promise<
+  | Extract<ToolResult, { status: 'success' }>
+  | { status: 'error'; type: MonitorAttachmentFailure }
+>;
 
 export type MonitorBatch = {
   readonly monitorId: string;

@@ -2,7 +2,7 @@ import { hostCapabilityTool } from './host-capability';
 import { z } from 'zod';
 import { executeSshBash, sshBashResolution } from './ssh';
 import { loadPackagedToolDescription } from '../prompts/tool-descriptions';
-import { renderBashText } from './bash-result';
+import { MONITOR_REQUIRES_ASYNC, renderBashText } from './bash-result';
 import { type Tool, type ToolContext, type ToolResult } from './types';
 import { admitPinnedTarget, workspacePinDenied } from './workspace';
 import { bashAdmission } from './bash/bash-admission';
@@ -78,7 +78,7 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
       return {
         status: 'error',
         type: 'invalid_input',
-        message: 'monitor: true requires async: true.',
+        message: MONITOR_REQUIRES_ASYNC,
       };
 
     const routed = bashTarget(context, input);
