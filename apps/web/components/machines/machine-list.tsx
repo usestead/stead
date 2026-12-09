@@ -13,6 +13,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@workspace/ui/components/collapsible";
+import { MiddleEllipsis } from "@workspace/ui/components/custom/middle-ellipsis";
 import { Switch } from "@workspace/ui/components/switch";
 import { cn } from "@workspace/ui/lib/utils";
 
@@ -113,8 +114,11 @@ function DirectoryRoots({ machine }: { machine: MachineResponse }) {
             className="flex min-w-0 items-center gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground"
           >
             <HardDriveIcon aria-hidden="true" />
-            <code className="min-w-0 truncate font-mono" title={root}>
-              {machinePathFromRoot(root) ?? root}
+            <code className="min-w-0 font-mono" title={root}>
+              <MiddleEllipsis
+                text={machinePathFromRoot(root) ?? root}
+                kind="path"
+              />
             </code>
             {total === undefined ? null : (
               <span className="ml-auto shrink-0 text-muted-foreground">
