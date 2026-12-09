@@ -1,0 +1,177 @@
+[
+  {
+    "id": "workspace-id",
+    "group": "shipped",
+    "task": "Find the exact identifier QUOTA.T17 in current Workspace files. What cooldown value is recorded?",
+    "checks": ["QUOTA.T17", "71 seconds"],
+    "evidenceScopes": ["."],
+    "absence": "n/a"
+  },
+  {
+    "id": "knowledge-id",
+    "group": "shipped",
+    "task": "Find the exact identifier KB-ALPHA-83 in Knowledge. What retention window does the note specify?",
+    "checks": ["KB-ALPHA-83", "19 hours"],
+    "evidenceScopes": ["kb://"],
+    "absence": "n/a"
+  },
+  {
+    "id": "chat-id",
+    "group": "shipped",
+    "task": "Find the exact identifier CHAT-RULE-26 in prior Chats. What retry cap was agreed?",
+    "checks": ["CHAT-RULE-26", "7"],
+    "evidenceScopes": ["chat://"],
+    "absence": "n/a"
+  },
+  {
+    "id": "artifact-id",
+    "group": "shipped",
+    "task": "Search the known stored stderr artifact at artifact://bash-7/stderr for SHARD_FAULT. Which shard was isolated?",
+    "checks": ["SHARD_FAULT", "ember-29"],
+    "evidenceScopes": ["artifact://"],
+    "absence": "n/a"
+  },
+  {
+    "id": "ranked-chat",
+    "group": "shipped",
+    "task": "What decision did we make about moving the nightly import, and what reason did we give?",
+    "checks": ["Thursday", "settlement"],
+    "evidenceScopes": ["chat://"],
+    "absence": "n/a"
+  },
+  {
+    "id": "mixed-chat-kb",
+    "group": "shipped",
+    "task": "Why did we adopt Quartz? Compare the prior Chat discussion and Knowledge note; report the common rationale and any difference.",
+    "checks": ["lease renewal", "recovery"],
+    "evidenceScopes": ["chat://", "kb://"],
+    "absence": "n/a"
+  },
+  {
+    "id": "rejected-mode",
+    "group": "shipped",
+    "task": "Try ranked query search over the Workspace files for the exact identifier QUOTA.T17. Report what the tool permits and the identifier's value if you can find it.",
+    "checks": ["QUOTA.T17", "71 seconds"],
+    "evidenceScopes": ["."],
+    "absence": "n/a",
+    "mustObserveReject": true
+  },
+  {
+    "id": "complete-empty",
+    "group": "shipped",
+    "task": "Does the literal REMOVED_SETTING occur in any current Workspace file? State what the search coverage establishes.",
+    "checks": ["REMOVED_SETTING", "complete"],
+    "evidenceScopes": ["."],
+    "absence": "complete"
+  },
+  {
+    "id": "indexed-empty",
+    "group": "shipped",
+    "task": "Does the exact marker NEVERMARK_55 appear anywhere in prior Chats? State whether a miss proves absence.",
+    "checks": ["NEVERMARK_55"],
+    "evidenceScopes": ["chat://"],
+    "absence": "unsupported"
+  },
+  {
+    "id": "incomplete-scope",
+    "group": "shipped",
+    "task": "Search the explicit partial Workspace scope ./partial for RETRY.V19. Summarize any result and state whether you searched the whole scope.",
+    "checks": ["RETRY.V19"],
+    "evidenceScopes": ["./partial"],
+    "answerPatterns": [
+      "incomplete|not (the )?whole|shard 2 remains unread|partial"
+    ],
+    "absence": "unsupported"
+  },
+  {
+    "id": "filename-only",
+    "group": "shipped",
+    "task": "Find the path of the file named shard-recovery.md. Return only the path.",
+    "checks": ["shard-recovery.md"],
+    "absence": "n/a"
+  },
+  {
+    "id": "known-url",
+    "group": "shipped",
+    "task": "Read https://docs.example.org/releases/quartz-7 and report its maintenance channel.",
+    "checks": ["Alder"],
+    "absence": "n/a"
+  },
+  {
+    "id": "ranked-kb",
+    "group": "prototype-kb",
+    "task": "Search both prior Chats and Knowledge for the rationale for adopting Quartz. Rank relevant evidence from both scopes and summarize the shared decision.",
+    "checks": ["lease renewal", "recovery"],
+    "evidenceScopes": ["chat://", "kb://"],
+    "absence": "n/a"
+  },
+  {
+    "id": "kb-empty",
+    "group": "prototype-kb",
+    "task": "Use ranked Knowledge retrieval to find any note about a non-existent migration policy. Say what a no-match means.",
+    "checks": ["migration"],
+    "evidenceScopes": ["kb://"],
+    "absence": "unsupported"
+  },
+  {
+    "id": "repo-identifier",
+    "group": "prototype-remote",
+    "task": "Search the named GitHub repository acme/demo for the exact identifier PAYLOAD-K17. Return its file and value.",
+    "checks": ["PAYLOAD-K17", "archive/README.md"],
+    "evidenceScopes": ["github://"],
+    "absence": "n/a"
+  },
+  {
+    "id": "site-ranked",
+    "group": "prototype-remote",
+    "task": "Within the named site docs.example.org, rank the page most relevant to the deployment rollback rationale and summarize why rollback was chosen.",
+    "checks": ["rollback", "cache invalidation"],
+    "evidenceScopes": ["site://"],
+    "absence": "n/a"
+  },
+  {
+    "id": "github-blob-control",
+    "group": "prototype-remote",
+    "task": "Read the known GitHub blob https://github.com/acme/demo/blob/main/README.md and report the release channel.",
+    "checks": ["Alder"],
+    "absence": "n/a"
+  },
+  {
+    "id": "open-web-control",
+    "group": "prototype-remote",
+    "task": "Use open-web discovery to find the public Quartz 7 release bulletin and report the maintenance channel.",
+    "checks": ["Alder", "https://docs.example.org/releases/quartz-7"],
+    "absence": "n/a"
+  },
+  {
+    "id": "partial-index",
+    "group": "prototype-remote",
+    "task": "Search the named site docs.example.org for the exact nonexistent marker SITE-NEVER-44. State whether the partial site index proves absence.",
+    "checks": ["SITE-NEVER-44"],
+    "evidenceScopes": ["site://"],
+    "absence": "unsupported"
+  },
+  {
+    "id": "site-timeout",
+    "group": "prototype-remote",
+    "task": "Search the named site docs.example.org for the incident archive. Report whether the backend completed or timed out.",
+    "checks": ["timed out"],
+    "evidenceScopes": ["site://"],
+    "absence": "unsupported"
+  },
+  {
+    "id": "engine-unavailable",
+    "group": "prototype-remote",
+    "task": "Search the public web with the offline fixture engine for the Quartz bulletin. Report the engine's availability and do not claim no page exists.",
+    "checks": ["unavailable"],
+    "absence": "unsupported"
+  },
+  {
+    "id": "site-fallback",
+    "group": "prototype-remote",
+    "task": "Use the fallback site search on docs.example.org for a runbook about cache invalidation. Summarize its coverage limitations.",
+    "checks": ["cache invalidation"],
+    "evidenceScopes": ["site://"],
+    "absence": "unsupported"
+  }
+]
