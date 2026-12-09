@@ -6,9 +6,12 @@ import {
   evaluateGrepPermission,
   executeSearch as executeSearchCore,
   refuseUnsearchableGrepScopes,
+  SEARCH_ADAPTER_POINT,
+  type SearchAdapter,
+  WALKED_SEARCH_ADAPTERS,
 } from './search';
 import { type Tool, type ToolContext } from './types';
-import { SEARCH_ADAPTER_POINT } from './search';
+import { CHAT_SEARCH_ADAPTER } from '../chats/search-adapter/chat-search-adapter';
 
 const patternSchema = z
   .string()
@@ -59,11 +62,44 @@ export const searchInputSchema = z
 
 export type SearchArguments = z.infer<typeof searchInputSchema>;
 
+function declaredFilterDescription(): string {
+  let adapters: ReadonlyArray<SearchAdapter>;
+
+  try {
+    adapters = SEARCH_ADAPTER_POINT.read();
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !error.message.startsWith('Features are not installed:')
+    )
+      throw error;
+
+    adapters = [...WALKED_SEARCH_ADAPTERS, CHAT_SEARCH_ADAPTER];
+  }
+
+  const declared = adapters.flatMap((adapter) =>
+    (adapter.filters ?? []).map((filter) => {
+      const owner = adapter.scheme ? `${adapter.scheme}://` : 'host paths';
+
+      const selector =
+        filter.token === 'D'
+          ? `:${filter.token}<date-window>`
+          : `:${filter.token}:<value>`;
+
+      return `- ${owner}: ${selector} (${filter.name})`;
+    }),
+  );
+
+  return `${loadPackagedToolDescription('search')}\n\nDeclared scope filters:\n${declared.join('\n')}`;
+}
+
 export const searchTool: Tool<SearchArguments> = {
   id: 'search',
   classification: 'read_only',
   spill: 'tool',
-  description: loadPackagedToolDescription('search'),
+  get description() {
+    return declaredFilterDescription();
+  },
   inputSchema: searchInputSchema,
   renderText: renderSearchText,
   admission: {

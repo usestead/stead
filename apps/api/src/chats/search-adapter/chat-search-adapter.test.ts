@@ -88,7 +88,7 @@ describe('Chat search adapter scopes', () => {
     expect(CHAT_SEARCH_ADAPTER).toMatchObject({
       scheme: 'chat',
       modes: ['literal', 'query'],
-      filters: [{ name: 'date', placement: 'scope', costClass: 'indexed' }],
+      filters: [{ name: 'date', token: 'D', costClass: 'indexed' }],
     });
     expect(CHAT_SEARCH_ADAPTER.refuse('chat://not-a-chat')).toMatchObject({
       message:

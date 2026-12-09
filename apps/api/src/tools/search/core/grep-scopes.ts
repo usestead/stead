@@ -19,6 +19,7 @@ import {
 import { type UnknownRecord } from '@workspace/runtime-safety';
 import {
   SEARCH_ADAPTER_POINT,
+  parseSearchScopeFilter,
   type SearchAdapter,
   type SearchAdapterCall,
   type SearchAdapterMode,
@@ -73,6 +74,50 @@ export { grepScopeStrings };
  * Built-in adapter implementations. Their refusal and policy projection are
  * registered beside execution so every scope decision uses the same point.
  */
+
+const LANGUAGE_EXTENSIONS = {
+  go: 'go',
+  javascript: 'js',
+  python: 'py',
+  rust: 'rs',
+  typescript: 'ts',
+} as const;
+
+function isSupportedLanguage(
+  language: string,
+): language is keyof typeof LANGUAGE_EXTENSIONS {
+  return Object.hasOwn(LANGUAGE_EXTENSIONS, language);
+}
+
+function appendScopeGlob(scope: string, glob: string): string {
+  return `${scope.replace(/\/+$/u, '')}/${glob}`;
+}
+
+const PATH_SEARCH_FILTERS = [
+  {
+    name: 'glob',
+    token: 'glob',
+    costClass: 'local-walk',
+    apply: appendScopeGlob,
+  },
+  {
+    name: 'lang',
+    token: 'lang',
+    costClass: 'local-walk',
+    apply: (scope: string, language: string) => {
+      const normalizedLanguage = language.toLowerCase();
+
+      const extension = isSupportedLanguage(normalizedLanguage)
+        ? LANGUAGE_EXTENSIONS[normalizedLanguage]
+        : undefined;
+
+      return extension === undefined
+        ? undefined
+        : appendScopeGlob(scope, `**/*.${extension}`);
+    },
+  },
+] as const;
+
 function adaptersForIdentity(
   identity: LocatorIdentity,
   refuse: (scope: string, rest: string) => GrepToolError | undefined,
@@ -82,7 +127,7 @@ function adaptersForIdentity(
   return identity.schemes.map((scheme) => ({
     scheme,
     modes: ['regex', 'literal'],
-    filters: [{ name: 'glob', placement: 'scope', costClass: 'local-walk' }],
+    filters: PATH_SEARCH_FILTERS,
     source: 'walked',
     refuse,
     project,
@@ -108,7 +153,7 @@ export const WALKED_SEARCH_ADAPTERS: ReadonlyArray<SearchAdapter> = [
     scheme: HOST_PATH_SCHEME,
     source: 'walked',
     modes: ['regex', 'literal'],
-    filters: [{ name: 'glob', placement: 'scope', costClass: 'local-walk' }],
+    filters: PATH_SEARCH_FILTERS,
     refuse: (scope) => {
       const split = splitGrepScope(scope);
 
@@ -186,7 +231,13 @@ function refuseUnsearchableScope(
   )
     return invalidPathResult('This path scheme cannot be searched.');
 
-  return adapter.refuse(scope, parsed?.rest ?? '');
+  const parsedFilter = parseSearchScopeFilter(adapter, scope);
+
+  if ('error' in parsedFilter) return invalidPathResult(parsedFilter.error);
+
+  const filtered = parsePathScheme(parsedFilter.scope);
+
+  return adapter.refuse(parsedFilter.scope, filtered?.rest ?? '');
 }
 
 /** The closed result a scheme without a backend on this process returns. */
@@ -315,7 +366,15 @@ async function resolveScope(request: ScopeRequest): Promise<ScopeOutcome> {
       result: invalidPathResult('This path scheme cannot be walked.'),
     };
 
-  return adapter.execute(mode, request);
+  const parsedFilter = parseSearchScopeFilter(adapter, scope);
+
+  if ('error' in parsedFilter)
+    return { result: invalidPathResult(parsedFilter.error) };
+
+  return adapter.execute(mode, {
+    ...request,
+    scope: parsedFilter.scope,
+  });
 }
 
 /**
@@ -426,5 +485,15 @@ export function projectGrepScope(
   scope: string,
   context: LocatorContext = {},
 ): ProjectedGrepScope {
-  return projectScope(scope, context, (scheme) => searchAdapterOf(scheme));
+  const parsed = parsePathScheme(scope);
+  const adapter = searchAdapterOf(parsed?.scheme ?? HOST_PATH_SCHEME);
+
+  const filtered =
+    adapter === undefined ? undefined : parseSearchScopeFilter(adapter, scope);
+
+  return projectScope(
+    filtered !== undefined && 'scope' in filtered ? filtered.scope : scope,
+    context,
+    (scheme) => searchAdapterOf(scheme),
+  );
 }

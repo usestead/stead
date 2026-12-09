@@ -53,7 +53,7 @@ export const CHAT_SEARCH_ADAPTER = {
   scheme: 'chat',
   source: 'producer',
   modes: ['literal', 'query'],
-  filters: [{ name: 'date', placement: 'scope', costClass: 'indexed' }],
+  filters: [{ name: 'date', token: 'D', costClass: 'indexed' }],
   refuse(scope) {
     try {
       if (scopeParts(scope) !== undefined) return undefined;
