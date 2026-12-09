@@ -82,8 +82,8 @@ type RunExecutionDependencies = {
   segmentAborts?: ConstructorArguments[34];
   bashJobs?: ConstructorArguments[35];
   runWait?: ConstructorArguments[36];
-  jobNoticeRuns?: ConstructorArguments[37];
-  decideModelSwitch?: ConstructorArguments[38];
+  jobNoticeRuns?: ConstructorParameters<typeof RunSettlement>[6];
+  decideModelSwitch?: ConstructorArguments[37];
 };
 
 export function buildRunExecutionService(
@@ -135,6 +135,8 @@ export function buildRunExecutionService(
     dependencies.models,
     postTurnWork,
     dependencies.runDispatch,
+    undefined,
+    dependencies.jobNoticeRuns,
   );
 
   const compactionCheckpoints = new CompactionCheckpoints(
@@ -252,7 +254,6 @@ export function buildRunExecutionService(
     dependencies.segmentAborts,
     dependencies.bashJobs,
     dependencies.runWait,
-    dependencies.jobNoticeRuns,
     dependencies.decideModelSwitch,
   );
 }

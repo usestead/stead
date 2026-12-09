@@ -229,7 +229,7 @@ export function bashOutputExcerpt(
   return {
     text: clean.slice(cut === clip ? cut : cut + 2),
     reportedThrough: Math.max(range.start, through),
-    omitted: clip > 0 || aligned > range.start,
+    omitted: clip > 0 || aligned > range.start || through < range.end,
     unavailable: false,
   };
 }

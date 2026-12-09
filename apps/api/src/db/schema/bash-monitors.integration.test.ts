@@ -1,4 +1,7 @@
 import { eq } from 'drizzle-orm';
+import { create } from '@bufbuild/protobuf';
+import { createClient, createRouterTransport } from '@connectrpc/connect';
+import { JobSchema, JobService, JobState } from '@workspace/machine-protocol';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
@@ -21,6 +24,9 @@ import { newChatJob } from '../../testing/chat-job-rows';
 import { TenantDbService } from '../tenant-db.service';
 import { bashMonitors } from './bash-monitors';
 import { users } from './auth';
+import { chatDeliveries } from './chat-deliveries';
+import { BashMonitorObserver } from '../../jobs/bash-monitor-observer.service';
+import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 
 const databaseUrl = process.env['TEST_DATABASE_URL'];
 
@@ -165,6 +171,313 @@ describe('Bash monitor persistence', () => {
     ).resolves.toEqual({ state: 'invalid_path' });
     expect(connect).not.toHaveBeenCalled();
   });
+
+  it.each(['ready', 'renewed then expired', 'settled'] as const)(
+    'does not publish an invalid read-only baseline when the source is %s',
+    async (scenario) => {
+      const { job } = await fixture();
+      const db = bindOwnerRunner(tenantDb, job.ownerUserId);
+      const machines = localMachineConnector();
+
+      const run = <T>(work: (store: BashMonitorStore) => Promise<T>) =>
+        db.run((tx) => work(new BashMonitorStore(tx)));
+
+      const getJob = vi.fn(async () => {
+        if (scenario === 'settled')
+          await db.run((tx) =>
+            new ChatJobsRepository(tx).settle(
+              job.chatId,
+              job.ownerUserId,
+              job.id,
+              { state: 'succeeded', result: { exitCode: 0 } },
+            ),
+          );
+
+        if (scenario === 'renewed then expired') {
+          const newer = await run((store) => store.reserve(job));
+
+          if (newer.state !== 'armed')
+            throw new Error('test rearm did not reserve');
+          await db.run((tx) =>
+            tx
+              .update(bashMonitors)
+              .set({ expiresAt: new Date(0) })
+              .where(eq(bashMonitors.id, newer.monitor.id)),
+          );
+        }
+
+        return {
+          job: create(JobSchema, {
+            id: job.daemonJobId,
+            owner: job.ownerUserId,
+            state: JobState.RUNNING,
+            stdout: { bytes: 11n },
+            stderr: { bytes: 7n },
+          }),
+        };
+      });
+
+      const client = createClient(
+        JobService,
+        createRouterTransport((router) => {
+          router.service(JobService, { getJob });
+        }),
+      );
+
+      vi.spyOn(machines, 'jobsClient').mockResolvedValue({
+        client,
+        instanceId: job.daemonInstanceId,
+        ended: new Promise(() => {}),
+        callOptions: () => ({}),
+      });
+
+      const context: ToolContext = {
+        ownerDb: db,
+        userId: job.ownerUserId,
+        chatId: job.chatId,
+        artifactReadable: true,
+        machines,
+        configuredCredentials: [],
+        permissionMode: 'read-only',
+        permissionPolicy: compileToolPermissionMap(
+          { monitor: { allow: true }, read: { allow: true } },
+          'monitor-baseline-race',
+        ),
+      };
+
+      const schedule = vi.fn();
+
+      const result = await attachBashMonitor(
+        context,
+        { path: 'job://bash-1', durationSeconds: 30 },
+        schedule,
+      );
+
+      expect(getJob).toHaveBeenCalledOnce();
+
+      if (scenario === 'ready') {
+        expect(result).toMatchObject({
+          state: 'armed',
+          source: 'job://bash-1',
+          monitor: { stdoutBaseline: 11, stderrBaseline: 7, batchId: null },
+        });
+        expect(schedule).toHaveBeenCalledOnce();
+      } else {
+        expect(result).toEqual({
+          state: scenario === 'settled' ? 'job_settled' : 'source_changed',
+        });
+        expect(schedule).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('preserves accepted positions across a smaller sample, reconnect, and capture truncation', async () => {
+    const { job } = await fixture();
+    const db = bindOwnerRunner(tenantDb, job.ownerUserId);
+
+    const run = <T>(work: (store: BashMonitorStore) => Promise<T>) =>
+      db.run((tx) => work(new BashMonitorStore(tx)));
+
+    const start = {
+      ...job,
+      previousId: null,
+      stdout: 64,
+      stderr: 0,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+    };
+
+    const attached = await run((store) => store.attach(job, start, 30));
+
+    if (attached.state !== 'armed')
+      throw new Error('test baseline did not arm');
+
+    const sample = async (position: typeof start) => {
+      const due = await readyObservation(job.ownerUserId, attached.monitor.id);
+
+      return run((store) => store.record(due, position));
+    };
+
+    await expect(sample({ ...start, stdout: 63 })).resolves.toMatchObject({
+      state: 'stale',
+      stdoutObserved: 64,
+      stdoutReported: 64,
+      batchId: null,
+    });
+
+    const capped = await sample({
+      ...start,
+      stdout: 128,
+      stdoutTruncated: true,
+    });
+
+    expect(capped).toMatchObject({
+      state: 'active',
+      stdoutObserved: 128,
+      stdoutReported: 64,
+      stdoutTruncated: true,
+    });
+    expect(capped?.batchId).toBeTruthy();
+    expect(
+      await sample({ ...start, stdout: 128, stdoutTruncated: true }),
+    ).toMatchObject({
+      stdoutObserved: 128,
+      batchId: capped?.batchId,
+      eligibleAt: capped?.eligibleAt,
+    });
+  });
+
+  it('rolls back the cursor and pending summary if their enqueue fails', async () => {
+    const { job } = await fixture();
+    const ownerDb = bindOwnerRunner(tenantDb, job.ownerUserId);
+
+    const reserved = await ownerDb.run((tx) =>
+      new BashMonitorStore(tx).reserve(job),
+    );
+
+    if (reserved.state !== 'armed')
+      throw new Error('test watch was not reserved');
+
+    const activated = await ownerDb.run((tx) =>
+      new BashMonitorStore(tx).confirmLaunch(job, reserved.monitor.id),
+    );
+
+    if (!activated) throw new Error('test watch was not confirmed');
+    const due = await readyObservation(job.ownerUserId, activated.id);
+    const machines = localMachineConnector();
+
+    const client = createClient(
+      JobService,
+      createRouterTransport((router) => {
+        router.service(JobService, {
+          getJob: () => ({
+            job: create(JobSchema, {
+              id: job.daemonJobId,
+              owner: job.ownerUserId,
+              state: JobState.RUNNING,
+              stdout: { bytes: 42n },
+              stderr: { bytes: 0n },
+            }),
+          }),
+        });
+      }),
+    );
+
+    vi.spyOn(machines, 'jobsClient').mockResolvedValue({
+      client,
+      instanceId: job.daemonInstanceId,
+      ended: new Promise(() => {}),
+      callOptions: () => ({}),
+    });
+
+    const enqueue = vi
+      .fn<() => Promise<string | null>>()
+      .mockResolvedValueOnce('next-observation')
+      .mockRejectedValueOnce(new Error('delivery enqueue failed'))
+      .mockResolvedValue('durable');
+
+    const observer = new BashMonitorObserver({ enqueue }, tenantDb, machines, {
+      config: BUILT_IN_DEFAULTS,
+    });
+
+    vi.spyOn(observer, 'context').mockReturnValue({
+      ownerDb,
+      configuredCredentials: [],
+      chatId: job.chatId,
+      userId: job.ownerUserId,
+      artifactReadable: true,
+      permissionPolicy: compileToolPermissionMap(
+        { monitor: { allow: true }, read: { allow: true } },
+        'monitor-transaction',
+      ),
+    });
+
+    const pointer = {
+      chatId: due.chatId,
+      ownerUserId: due.ownerUserId,
+      id: due.id,
+      kind: 'observe' as const,
+      due: due.observeAt?.getTime() ?? 0,
+    };
+
+    const readState = () =>
+      ownerDb.run(async (tx) => ({
+        watch: await new BashMonitorStore(tx).find(due),
+        deliveries: await tx
+          .select()
+          .from(chatDeliveries)
+          .where(eq(chatDeliveries.chatId, due.chatId)),
+      }));
+
+    await expect(observer.observe(pointer)).rejects.toThrow(
+      'delivery enqueue failed',
+    );
+    expect(await readState()).toEqual({ watch: due, deliveries: [] });
+    await observer.observe(pointer);
+    const applied = await readState();
+    expect(applied.watch?.stdoutObserved).toBe(42);
+    expect(applied.deliveries).toMatchObject([
+      {
+        id: applied.watch?.batchId,
+        senderRef: due.id,
+        state: 'pending',
+        parts: [],
+      },
+    ]);
+    await observer.observe(pointer);
+    expect(await readState()).toEqual(applied);
+    expect(enqueue).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['stopped', 'expired'] as const)(
+    'cannot advance a sample after the original watch is %s',
+    async (state) => {
+      const { job } = await fixture();
+      const ownerDb = bindOwnerRunner(tenantDb, job.ownerUserId);
+
+      const baseline = {
+        ...job,
+        previousId: null,
+        stdout: 4,
+        stderr: 0,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+      };
+
+      const attached = await ownerDb.run((tx) =>
+        new BashMonitorStore(tx).attach(job, baseline, 30),
+      );
+
+      if (attached.state !== 'armed')
+        throw new Error('test watch was not armed');
+      const old = await readyObservation(job.ownerUserId, attached.monitor.id);
+
+      if (state === 'stopped')
+        await ownerDb.run((tx) =>
+          new BashMonitorStore(tx).stop(old, 'stopped'),
+        );
+      else
+        await ownerDb.run((tx) =>
+          tx
+            .update(bashMonitors)
+            .set({ expiresAt: new Date(0) })
+            .where(eq(bashMonitors.id, old.id)),
+        );
+      await expect(
+        ownerDb.run((tx) =>
+          new BashMonitorStore(tx).record(old, { ...baseline, stdout: 20 }),
+        ),
+      ).resolves.toBeUndefined();
+      await expect(
+        ownerDb.run((tx) => new BashMonitorStore(tx).find(old)),
+      ).resolves.toMatchObject({
+        state,
+        stdoutObserved: 4,
+        batchId: null,
+        observeAt: null,
+      });
+    },
+  );
 
   it('keeps the original baseline and deadline on duplicate attach and accrues one durable batch', async () => {
     const { job } = await fixture();

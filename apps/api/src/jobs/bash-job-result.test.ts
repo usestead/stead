@@ -31,6 +31,7 @@ import {
 import { MachineConnector } from '../machines/machine-connector.service';
 import { MachineUnavailableError } from '../machines/machine-session-errors';
 import { BashJobRegistry } from './bash-job-registry';
+import { BashMonitorStore } from './bash-monitor-store';
 import { readBashJobResult } from './bash-registry/bash-job-registry-result';
 import { BashJobRegistryRunStageService } from './bash-job-registry-run-stage.service';
 import { ChatJobsRepository } from './chat-jobs.repository';
@@ -620,9 +621,15 @@ describe('BashJobRegistry result retention', () => {
     vi.spyOn(ArtifactsRepository.prototype, 'nextSeq').mockResolvedValue(1);
     vi.spyOn(ChatJobsRepository.prototype, 'insert').mockResolvedValue(row);
 
+    const lostRow: ChatJob = { ...row, state: 'lost' };
+
     const settle = vi
       .spyOn(ChatJobsRepository.prototype, 'settle')
-      .mockResolvedValue(row);
+      .mockResolvedValue(lostRow);
+
+    const settleWatch = vi
+      .spyOn(BashMonitorStore.prototype, 'settleSource')
+      .mockResolvedValue();
 
     vi.spyOn(
       NativeFilesRepository.prototype,
@@ -660,6 +667,7 @@ describe('BashJobRegistry result retention', () => {
     const settlement = settle.mock.calls[0]?.[3];
     expect(settlement?.state).toBe('lost');
     expect(settlement?.result?.outputUnavailable).toBe(true);
+    expect(settleWatch).toHaveBeenCalledWith(lostRow);
     expect(wake).not.toHaveBeenCalled();
   });
 

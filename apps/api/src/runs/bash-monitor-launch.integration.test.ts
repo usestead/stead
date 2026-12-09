@@ -1,0 +1,310 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { create } from '@bufbuild/protobuf';
+import {
+  CreateJobFailureReason,
+  CreateJobResponseSchema,
+  JobState,
+  type JobService,
+} from '@workspace/machine-protocol';
+import { type Client } from '@connectrpc/connect';
+import { eq } from 'drizzle-orm';
+
+import { bashMonitors, chats, runs } from '../db/schema';
+import { InstanceConfigService } from '../instance-config/instance-config.service';
+import { BashMonitorStore } from '../jobs/bash-monitor-store';
+import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
+import { MachineConnector } from '../machines/machine-connector.service';
+import { newChatJob } from '../testing/chat-job-rows';
+import {
+  answer,
+  call,
+  useSegmentsFixture,
+} from '../testing/run-segments.test-fixture';
+import { waitFor } from '../testing/support';
+
+if (!process.env.TEST_DATABASE_URL)
+  throw new Error('Watched launch tests require the integration database');
+
+vi.setConfig({ testTimeout: 90_000 });
+
+const machine = 'watched-launch-host';
+
+describe('watched Bash launch', () => {
+  const fx = useSegmentsFixture('watched-launch', {
+    localMachine: machine,
+    allowedTools: ['bash', 'monitor', 'read'],
+    runsConcurrency: 2,
+    toolPermissions: {
+      read: {
+        allow: true,
+        reject: [{ field: 'path', literal: 'job://bash-9/stderr' }],
+      },
+    },
+  });
+
+  beforeAll(() => {
+    const { config } = fx.harness.moduleRef.get(InstanceConfigService);
+    config.tools.permissionModes = ['default', 'read-only', 'bypass'];
+  });
+
+  async function interceptCreate(
+    intercept: (
+      client: Client<typeof JobService>,
+    ) => Client<typeof JobService>['createJob'],
+  ) {
+    const connector = fx.harness.moduleRef.get(MachineConnector);
+    const session = await connector.jobsClient(machine);
+    const createJob = vi.fn(intercept(session.client));
+
+    const spy = vi.spyOn(connector, 'jobsClient').mockResolvedValue({
+      ...session,
+      client: { ...session.client, createJob },
+    });
+
+    return { createJob, spy };
+  }
+
+  function state(chatId: string) {
+    const scope = { chatId, ownerUserId: fx.userId };
+
+    return fx.db(async (tx) => ({
+      rows: await new ChatJobsRepository(tx).listByChat(chatId, fx.userId),
+      watches: await new BashMonitorStore(tx).list(scope),
+    }));
+  }
+
+  it.each(['denied', 'full'] as const)(
+    'does not send CreateJob when the requested watch is %s',
+    async (reason) => {
+      const { chatId, runId, ...owner } = await fx.seed();
+      const ownerUserId = fx.userId;
+
+      const { spy, createJob } = await interceptCreate(
+        () => () =>
+          Promise.reject(
+            new Error('CreateJob is not allowed in this scenario'),
+          ),
+      );
+
+      try {
+        await fx.db(async (tx) => {
+          if (reason === 'denied') {
+            await tx
+              .update(runs)
+              .set({ permissionMode: 'bypass' })
+              .where(eq(runs.id, runId));
+            await tx
+              .update(chats)
+              .set({ artifactSeq: 8 })
+              .where(eq(chats.id, chatId));
+
+            return;
+          }
+
+          for (let seq = 101; seq <= 108; seq += 1) {
+            const job = await new ChatJobsRepository(tx).insert(
+              newChatJob({ chatId, ownerUserId, seq, runId }),
+            );
+
+            await tx.insert(bashMonitors).values({
+              chatId,
+              ownerUserId,
+              jobId: job.id,
+              state: 'starting',
+              expiresAt: new Date(Date.now() + 120_000),
+            });
+          }
+        });
+
+        await fx.launch({ chatId, runId, ...owner }, [
+          call('refused-launch', 'bash', {
+            command: 'printf never',
+            cwd: fx.directory,
+            async: true,
+            monitor: true,
+          }),
+          answer('Understood.'),
+        ]);
+        expect((await fx.terminal(runId)).status).toBe('completed');
+        expect(createJob).not.toHaveBeenCalled();
+        expect(
+          (await fx.events(runId)).find(
+            ({ eventType }) => eventType === 'tool.completed',
+          )?.payload,
+        ).toMatchObject({
+          output: {
+            status: 'error',
+            type:
+              reason === 'denied'
+                ? 'permission_denied'
+                : 'executor_unavailable',
+          },
+        });
+
+        const { rows, watches } = await state(chatId);
+        expect(rows).toHaveLength(reason === 'denied' ? 0 : 8);
+        expect(watches).toHaveLength(rows.length);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  it('releases the watch and binding on a proven start refusal', async () => {
+    const owner = await fx.seed();
+
+    const { spy, createJob } = await interceptCreate(
+      () => () =>
+        Promise.resolve(
+          create(CreateJobResponseSchema, {
+            result: {
+              case: 'failure',
+              value: {
+                reason: CreateJobFailureReason.UNAVAILABLE,
+                message: 'start refused',
+              },
+            },
+          }),
+        ),
+    );
+
+    try {
+      await fx.launch(owner, [
+        call('known-refusal', 'bash', {
+          command: 'printf never',
+          cwd: fx.directory,
+          async: true,
+          monitor: true,
+        }),
+        answer('Understood.'),
+      ]);
+      expect((await fx.terminal(owner.runId)).status).toBe('completed');
+      expect(createJob).toHaveBeenCalledOnce();
+      expect(await state(owner.chatId)).toEqual({ rows: [], watches: [] });
+      expect(await fx.items(owner.chatId)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('reconciles the same daemon job and zero baseline after losing its acknowledgement', async () => {
+    const owner = await fx.seed();
+    const release = 'release-lost-ack';
+    let originalWatch: string | undefined;
+
+    const { spy, createJob } = await interceptCreate(
+      (client) => async (request, options) => {
+        originalWatch = (await state(owner.chatId)).watches[0]?.id;
+        await client.createJob(request, options);
+        throw new Error('acknowledgement lost after launch');
+      },
+    );
+
+    try {
+      await fx.launch(owner, [
+        call('lost-ack', 'bash', {
+          command: `until test -f ${release}; do sleep 0.1; done`,
+          cwd: fx.directory,
+          async: true,
+          monitor: true,
+        }),
+        answer('Understood.'),
+      ]);
+      await fx.terminal(owner.runId);
+      fx.harness.models.register(owner.modelId, {
+        kind: 'complete',
+        text: 'Settled.',
+      });
+
+      const restored = await waitFor(
+        async () => {
+          const found = await state(owner.chatId);
+
+          return found.watches[0]?.state === 'active' ? found : undefined;
+        },
+        30_000,
+        'the original reservation to confirm',
+      );
+
+      expect(originalWatch).toBeDefined();
+      expect(restored.watches).toMatchObject([
+        { id: originalWatch, stdoutBaseline: 0, stderrBaseline: 0 },
+      ]);
+      expect(restored.rows).toMatchObject([
+        { daemonJobId: createJob.mock.calls[0]?.[0].jobId, state: 'running' },
+      ]);
+    } finally {
+      spy.mockRestore();
+      await writeFile(join(fx.directory, release), '');
+    }
+
+    await waitFor(
+      async () => {
+        const found = await state(owner.chatId);
+
+        return found.rows[0]?.state === 'succeeded' ? found : undefined;
+      },
+      20_000,
+      'ordinary settlement after the lost acknowledgement',
+    );
+    expect(createJob).toHaveBeenCalledOnce();
+  });
+
+  it('settles a fast exit without authoring monitor progress', async () => {
+    const owner = await fx.seed();
+
+    const { spy, createJob } = await interceptCreate(
+      () => (input) =>
+        Promise.resolve(
+          create(CreateJobResponseSchema, {
+            result: {
+              case: 'job',
+              value: {
+                id: input.jobId,
+                owner: input.owner,
+                state: JobState.SUCCEEDED,
+                exitCode: 0,
+              },
+            },
+          }),
+        ),
+    );
+
+    try {
+      const started = await fx.launch(owner, [
+        call('fast-launch', 'bash', {
+          command: 'true',
+          cwd: fx.directory,
+          async: true,
+          monitor: true,
+        }),
+        answer('Done.'),
+      ]);
+
+      await fx.terminal(owner.runId);
+      expect(await state(owner.chatId)).toMatchObject({
+        rows: [{ state: 'succeeded' }],
+        watches: [{ state: 'settled', observeAt: null, batchId: null }],
+      });
+      expect(createJob).toHaveBeenCalledOnce();
+      expect(
+        started
+          .prompts()
+          .flat()
+          .some(
+            (text) =>
+              text.includes('producer="job"') && text.includes('job://bash-1'),
+          ),
+      ).toBe(true);
+      expect(
+        started
+          .prompts()
+          .flat()
+          .some((text) => text.includes('producer="monitor"')),
+      ).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

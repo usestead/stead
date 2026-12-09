@@ -369,6 +369,7 @@ describe('Bash progress notice', () => {
       ],
     });
 
+    expect(item.data.payload).toEqual({ id: 'm', locator: 'job://bash-4' });
     expect(item.data.text).toBe(
       [
         '<system-reminder producer="monitor" form="notice">',

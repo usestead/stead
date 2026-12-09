@@ -37,6 +37,7 @@ describe('Bash monitor on a real Machine', () => {
   const fx = useSegmentsFixture('bash-monitor', {
     localMachine: 'bash-monitor-host',
     allowedTools: ['bash', 'monitor', 'read'],
+    runsConcurrency: 2,
   });
 
   beforeAll(() => {
@@ -615,6 +616,108 @@ describe('Bash monitor on a real Machine', () => {
       }
     },
   );
+
+  it.each(['jobs', 'quota'] as const)(
+    'leaves eligible progress pending during a %s wait',
+    async (kind) => {
+      const { chatId, runId } = await seedSelected();
+      const userId = fx.userId;
+      const attemptId = crypto.randomUUID();
+      const { row, job, batchId } = await seedProgress(chatId, runId);
+      await fx.db((tx) =>
+        tx
+          .update(runs)
+          .set({
+            status: kind === 'jobs' ? 'running_tool' : 'running_model',
+            activeAttemptId: attemptId,
+          })
+          .where(eq(runs.id, runId)),
+      );
+      const { moduleRef } = fx.harness;
+      const waits = moduleRef.get(RunWaitService);
+      const deadline = new Date(Date.now() + 3_600_000).toISOString();
+      const scope = { chatId, runId, userId, attemptId };
+
+      const suspended =
+        kind === 'jobs'
+          ? await waits.suspend({
+              ...scope,
+              toolCallId: job.toolCallId,
+              toolInput: { jobs: ['job://bash-1'], timeout: 3600 },
+              jobIds: [job.id],
+              deadline,
+              parts: [{ type: 'tool-call', id: job.toolCallId }],
+              steps: { [job.toolCallId]: 0 },
+            })
+          : await waits.suspendForQuota({
+              ...scope,
+              awaiting: {
+                kind: 'quota',
+                failureClass: 'quota_exhausted',
+                resetsAt: deadline,
+                wakeAt: deadline,
+                resumeAt: 'request',
+                waitCount: 1,
+              },
+              parts: [],
+              steps: {},
+            });
+
+      expect(suspended).toEqual({ kind: 'suspended' });
+      const before = await fx.run(runId);
+      const monitor = moduleRef.get(BashMonitorRunService);
+
+      await monitor.handle({
+        id: row.id,
+        chatId,
+        ownerUserId: userId,
+        kind: 'deliver',
+        due: row.eligibleAt?.getTime() ?? 0,
+      });
+      expect(await fx.run(runId)).toEqual(before);
+      expect(await fx.itemState(batchId)).toMatchObject({
+        state: 'pending',
+        runId: null,
+        deliveredMessageId: null,
+      });
+      await expect(
+        monitor.inspect({ chatId, ownerUserId: userId }),
+      ).resolves.toMatchObject([
+        { delayReason: kind === 'jobs' ? 'awaiting_jobs' : 'awaiting_quota' },
+      ]);
+      expect(await fx.types(runId)).not.toContain('model.requested');
+    },
+  );
+
+  it('delivers after an ordinary tool step without spending another automatic wake', async () => {
+    const owner = await seedSelected();
+    const file = join(fx.directory, 'safe-live-boundary');
+    await writeFile(file, 'read is ordinary work');
+    const excerpt = mockExcerpt();
+
+    try {
+      const started = await fx.launch(
+        owner,
+        [
+          call('boundary-read', 'read', { path: file }),
+          answer('Saw progress.'),
+        ],
+        async (index) => {
+          if (index === 0)
+            await seedProgress(owner.chatId, owner.runId, { debit: true });
+        },
+      );
+
+      expect((await fx.terminal(owner.runId)).status).toBe('completed');
+      const prompts = started.prompts();
+      const text = 'job://bash-1/stdout captured bytes [0, 7):';
+      expect(prompts[0]?.some((part) => part.includes(text))).toBe(false);
+      expect(prompts[1]?.some((part) => part.includes(text))).toBe(true);
+      expect(await fx.items(owner.chatId)).toEqual([]);
+    } finally {
+      excerpt.mockRestore();
+    }
+  });
 
   it.each([false, true])(
     'uses the rolling wake allowance at the final answer (already debited: %s)',

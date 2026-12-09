@@ -6,6 +6,7 @@ import {
   type DeliveryInput,
 } from '../control/segment-delivery';
 import { BashMonitorRunService } from '../bash-monitor-run.service';
+import { JobNoticeRunService } from '../job-notice-run.service';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { loggableError } from '../../db/loggable-error';
@@ -49,7 +50,8 @@ export type FinishRunInput = {
   userId: string;
   runId: string;
   status: TerminalRunStatus;
-  skipBoundaryDelivery?: true;
+  /** Complete an empty monitor Run and recheck ordinary notices in this transaction. */
+  emptyMonitorTrigger?: true;
   attemptId?: string;
   /** Fence a queue-originated terminal write by its observed queue identity. */
   expectedQueueIdentity?: {
@@ -114,7 +116,7 @@ function endsAtBoundary(
   return (
     input.status === 'completed' &&
     input.attemptId !== undefined &&
-    !input.skipBoundaryDelivery
+    !input.emptyMonitorTrigger
   );
 }
 
@@ -137,6 +139,12 @@ export class RunSettlement {
     @Optional()
     @Inject(BashMonitorRunService)
     private readonly monitorRuns?: BashMonitorRunService,
+    @Optional()
+    @Inject(JobNoticeRunService)
+    private readonly jobNoticeRuns?: Pick<
+      JobNoticeRunService,
+      'startAfterRunCompletion'
+    >,
   ) {}
 
   /**
@@ -438,10 +446,11 @@ export class RunSettlement {
     await events.append(input.runId, `run.${input.status}`, input.runPayload);
 
     // A recorded cancellation means the owner asked to stop: nothing starts.
+    const completed =
+      input.status === 'completed' && finished.cancelRequestedAt === null;
+
     const promoted =
-      input.status === 'completed' &&
-      finished.cancelRequestedAt === null &&
-      this.runDispatch !== undefined
+      completed && this.runDispatch !== undefined
         ? await promoteNextQueueItem(tx, {
             completed: finished,
             models: this.models,
@@ -449,6 +458,12 @@ export class RunSettlement {
               this.instanceConfig.config.tools.permissionModes,
           })
         : undefined;
+
+    if (completed && !promoted && input.emptyMonitorTrigger)
+      await this.jobNoticeRuns?.startAfterRunCompletion(tx, {
+        chatId: finished.chatId,
+        ownerUserId: finished.userId,
+      });
 
     return {
       outcome: 'won',
@@ -602,8 +617,8 @@ export class RunSettlement {
     userId: string;
     runId: string;
     status: TerminalRunStatus;
+    emptyMonitorTrigger?: true;
     /** Fence the terminal write by this attempt when one is known. */
-    skipBoundaryDelivery?: true;
     attemptId?: string;
     /** Fence queue-driven expiry by the queue identity it observed. */
     expectedQueueIdentity?: {

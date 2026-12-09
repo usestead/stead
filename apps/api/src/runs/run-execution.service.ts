@@ -205,8 +205,6 @@ import { BashJobRegistry } from '../jobs/bash-job-registry';
 
 import { type TemporalAnchor } from '../prompts/temporal-anchor';
 
-import { JobNoticeRunService } from './job-notice-run.service';
-
 import type { PermissionMode } from '../db/schema/permission-mode';
 
 import { AttemptSkillCatalogs } from './execution/attempt-skill-catalogs.service';
@@ -849,12 +847,6 @@ export class RunExecutionService {
     private readonly bashJobs?: BashJobRegistry,
     @Inject(RunWaitService)
     private readonly runWait?: RunWaitService,
-    @Optional()
-    @Inject(JobNoticeRunService)
-    private readonly jobNoticeRuns?: Pick<
-      JobNoticeRunService,
-      'startAfterRunCompletion'
-    >,
     @Inject(RUN_MODEL_SWITCH_DECISION)
     private readonly decideModelSwitch: ModelSwitchDecision = () =>
       Promise.resolve(undefined),
@@ -1177,16 +1169,8 @@ export class RunExecutionService {
           runId: run.runId,
           status: 'completed',
           attemptId: input.attempt.attemptId,
-          skipBoundaryDelivery: true,
+          emptyMonitorTrigger: true,
         });
-        await this.tenantDb.runAs(
-          run.userId,
-          (tx) =>
-            this.jobNoticeRuns?.startAfterRunCompletion(tx, {
-              chatId: run.chatId,
-              ownerUserId: run.userId,
-            }) ?? Promise.resolve(),
-        );
         throw new RunNotRunnableError(run.runId);
       }
 

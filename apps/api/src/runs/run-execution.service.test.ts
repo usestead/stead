@@ -16673,6 +16673,46 @@ describe('RunExecutionService settleTerminalRun', () => {
     vi.restoreAllMocks();
   });
 
+  it('retires an empty monitor Run only if its ordinary notice handoff also succeeds', async () => {
+    vi.spyOn(RunsRepository.prototype, 'markFinished').mockResolvedValue({
+      ...run,
+      status: 'completed',
+      cancelRequestedAt: null,
+    });
+    vi.spyOn(RunEventsRepository.prototype, 'listByRunId').mockResolvedValue(
+      [],
+    );
+    vi.spyOn(MessagesRepository.prototype, 'findTurnState').mockResolvedValue({
+      userMessage,
+    });
+    const appended = recordAppendedEvents();
+
+    const recheck = vi.fn(async () => {
+      await Promise.resolve();
+      throw new Error('ordinary notice queue unavailable');
+    });
+
+    const execution = makeExecutionService(undefined, undefined, undefined, {
+      jobNoticeRuns: { startAfterRunCompletion: recheck },
+    });
+
+    await expect(
+      execution.service.settleTerminalRun({
+        userId,
+        runId,
+        status: 'completed',
+        attemptId: 'attempt-1',
+        emptyMonitorTrigger: true,
+      }),
+    ).rejects.toThrow('Could not durably settle terminal run');
+    expect(appended.map(({ type }) => type)).toEqual(['run.completed']);
+    expect(recheck).toHaveBeenCalledWith(execution.db, {
+      chatId,
+      ownerUserId: userId,
+    });
+    expect(execution.searchIndex.reindexChat).not.toHaveBeenCalled();
+  });
+
   it('marks the run terminal, appends its event and skips post-turn work with no stored turn', async () => {
     const markFinished = vi
       .spyOn(RunsRepository.prototype, 'markFinished')

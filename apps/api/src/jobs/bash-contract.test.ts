@@ -108,7 +108,17 @@ describe('Bash monitor excerpts', () => {
     const capture = Buffer.from('a😀b');
     const first = bashOutputExcerpt(capture, { start: 0, end: 3 }, []);
 
-    expect(first).toMatchObject({ text: 'a', reportedThrough: 1 });
+    expect(first).toMatchObject({
+      text: 'a',
+      reportedThrough: 1,
+      omitted: true,
+    });
+    expect(bashOutputExcerpt(capture, { start: 1, end: 3 }, [])).toEqual({
+      text: '',
+      reportedThrough: 1,
+      omitted: true,
+      unavailable: false,
+    });
     expect(
       bashOutputExcerpt(capture, { start: first.reportedThrough, end: 6 }, []),
     ).toMatchObject({
