@@ -82,6 +82,7 @@ function adaptersForIdentity(
   return identity.schemes.map((scheme) => ({
     scheme,
     modes: ['regex', 'literal'],
+    filters: [{ name: 'glob', placement: 'scope', costClass: 'local-walk' }],
     source: 'walked',
     refuse,
     project,
@@ -107,6 +108,7 @@ export const WALKED_SEARCH_ADAPTERS: ReadonlyArray<SearchAdapter> = [
     scheme: HOST_PATH_SCHEME,
     source: 'walked',
     modes: ['regex', 'literal'],
+    filters: [{ name: 'glob', placement: 'scope', costClass: 'local-walk' }],
     refuse: (scope) => {
       const split = splitGrepScope(scope);
 
