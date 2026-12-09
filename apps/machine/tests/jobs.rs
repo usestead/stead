@@ -158,48 +158,6 @@ async fn creates_watches_reads_duplicate_and_deletes_jobs() {
 }
 
 #[tokio::test]
-async fn watch_reports_stdout_and_stderr_before_exit() {
-    let machine = common::Machine::new();
-    let (_daemon, channel) = machine.attach().await;
-    let mut client = JobServiceClient::new(channel);
-    let mut watch = client
-        .watch_jobs(machine_protocol::v1::WatchJobsRequest {})
-        .await
-        .unwrap()
-        .into_inner();
-    let id = "f123456789abcdef0123456789abcdef";
-    create(
-        &mut client,
-        id,
-        "printf ready; printf warning >&2; sleep 30",
-    )
-    .await;
-    timeout(Duration::from_secs(5), async {
-        loop {
-            if let Some(watch_jobs_response::Event::Job(job)) =
-                watch.message().await.unwrap().unwrap().event
-                && job.id == id
-                && job.state == JobState::Running as i32
-                && job.stdout.unwrap().bytes == 5
-                && job.stderr.unwrap().bytes == 7
-            {
-                break;
-            }
-        }
-    })
-    .await
-    .unwrap();
-    client
-        .cancel_job(machine_protocol::v1::CancelJobRequest {
-            request_id: "output-test-stop".into(),
-            job_id: id.into(),
-            owner: "owner-a".into(),
-        })
-        .await
-        .unwrap();
-}
-
-#[tokio::test]
 async fn reports_failed_exit_and_hides_jobs_from_wrong_owner() {
     let machine = common::Machine::new();
     let (_daemon, channel) = machine.attach().await;

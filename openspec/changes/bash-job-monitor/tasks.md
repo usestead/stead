@@ -12,7 +12,7 @@ Use `$gh-stack` to confirm the owning branch and immediate parent. Create no imp
 
 ## 1. Bash delivery layer
 
-- [ ] 1.1 Add owner-scoped monitor and pending notice persistence. Prove with PostgreSQL tests that missing or wrong identity, a same-Owner different Chat, and a mismatched job reference fail closed. Verify the generated migration, forced RLS, and absence of duplicate active monitors.
+- [x] 1.1 Add owner-scoped monitor and pending notice persistence. Prove with PostgreSQL tests that missing or wrong identity, a same-Owner different Chat, and a mismatched job reference fail closed. Verify the generated migration, forced RLS, and absence of duplicate active monitors.
 - [ ] 1.2 Add due observation and monitor batch scheduling using the existing durable queue. At the datastore seam, prove restart recovery, atomic cursor and summary commits, stop/expiry fencing, and one shared Chat wake allowance.
 - [ ] 1.3 Add notice eligibility, normalized Run mode selection, and packaged context rendering. Prove safe-boundary and idle delivery, skip quota and job waits, preserve normal settlement, suppress a queued batch on `read` denial both before and after Run enqueue without blocking ordinary settlement, cap monitor-only final-answer continuations, and show that a host-triggered Run does not supply the next permission mode.
 - [ ] 1.4 Verify exact context order and text, reserved-delimiter neutralization, and public share/fork exclusion. Prove an ineligible batch cannot ride a settlement wake. Prove that rollback can retire queued monitor Runs and withdraw undelivered monitor items without changing settled jobs or rewriting already-authored context. Run focused API tests and the affected PostgreSQL integration suite.

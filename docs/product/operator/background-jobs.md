@@ -5,7 +5,6 @@ read_when:
   - you need to stop a job or deploy a Machine daemon that hosts jobs
 behavior:
   - ../reference/tools/bash.md
-  - ../reference/tools/monitor.md
   - ../reference/locators/job.md
   - ../reference/mutation-recovery.md
 ---
@@ -79,16 +78,9 @@ with `PATCH /api/v1/chats/:chatId/jobs/:jobId` and body
 request, and the daemon proves termination before settlement. Deleting the Chat
 also stops its jobs.
 
-## Enable output notices
-
-To try [`monitor`](../reference/tools/monitor.md), deploy the matching API,
-workers, and Machine daemon. Add `"monitor": true` to `tools.permissions`.
-A `read-only` Run cannot change a job's notice mode. The `read` permission
-group still controls access to the output itself.
-
 ## Runtime boundary
 
-Each winning settlement of an unmonitored job creates one pending notice,
+Each winning job settlement creates one pending notice in the same transaction,
 including a `lost` settlement found on touch. A notice joins pending `steer` and
 `interrupt` items at the next ordered boundary of the currently executing Run;
 only that Run receives the signal. A notice-only boundary delivery creates a

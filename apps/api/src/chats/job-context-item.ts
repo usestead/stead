@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 /** A settled job notice authored for the first dispatch that receives it. */
 
 import { neutralizeReservedDelimiters } from '@workspace/runtime-safety';
@@ -147,37 +145,6 @@ function renderJobNoticeBody(input: {
       name,
       text: neutralizeReservedDelimiters(text.slice(-2000)),
     })),
-  });
-}
-
-const renderJobOutput = loadPackagedTemplate<{
-  locator: string;
-  stdout?: string;
-  stderr?: string;
-}>(__dirname, 'job-output');
-
-const byteCount = z.string().regex(/^[0-9]{1,20}$/u);
-
-export const jobOutputDelta = z.object({
-  stdout: byteCount,
-  stderr: byteCount,
-});
-
-export function createJobOutputItem(
-  runId: string,
-  job: ChatJob,
-  delta: z.infer<typeof jobOutputDelta>,
-): AuthoredContextItemPart {
-  const stdout = delta.stdout === '0' ? undefined : delta.stdout;
-  const stderr = delta.stderr === '0' ? undefined : delta.stderr;
-  const locator = formatJobLocator(job.kind, job.seq);
-
-  return createRenderedContextItem({
-    producer: 'job',
-    form: 'notice',
-    runId,
-    payload: { jobId: job.id, locator, stdout, stderr },
-    body: renderJobOutput({ locator, stdout, stderr }),
   });
 }
 

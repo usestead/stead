@@ -1,0 +1,113 @@
+import { type ChatJob } from '../../db/schema';
+import {
+  DEFAULT_PERMISSION_MODE,
+  admitDerivedCall,
+  admitPermission,
+} from '../../tools/permissions';
+import { type ToolContext } from '../../tools/types';
+import { ChatJobsRepository } from '../chat-jobs.repository';
+import { formatJobLocator, parseJobLocatorText } from '../job-locator';
+import { observeBashJob } from './bash-monitor-capture';
+import {
+  BashMonitorStore,
+  DEFAULT_MONITOR_SECONDS,
+  MAX_MONITOR_SECONDS,
+} from './bash-monitor-store';
+
+/** A watch cannot inherit a one-Run bypass for observations or disclosure. */
+export function allowsBashMonitorSource(
+  context: ToolContext,
+  seq: number,
+): boolean {
+  if (context.artifactReadable !== true) return false;
+
+  const standing = { ...context, permissionMode: DEFAULT_PERMISSION_MODE };
+  const path = formatJobLocator('bash', seq);
+
+  const tool = admitPermission(standing, (evaluate) =>
+    evaluate({ toolId: 'monitor', args: { path } }),
+  );
+
+  if (tool?.decision !== 'allow') return false;
+
+  return [path, `${path}/stdout`, `${path}/stderr`].every((locator) => {
+    const decision = admitDerivedCall(standing, {
+      tool: 'read',
+      args: { path: locator },
+    });
+
+    if (decision !== undefined)
+      context.onDerivedDecision?.({
+        decision,
+        kind: 'canonical',
+        url: locator,
+      });
+
+    return decision?.decision === 'allow';
+  });
+}
+
+/** Internal arm operation, not registered as a tool until delivery is wired. */
+export async function attachBashMonitor(
+  context: ToolContext,
+  input: { readonly path: string; readonly durationSeconds?: number },
+) {
+  const locator = parseJobLocatorText(input.path);
+  const seconds = input.durationSeconds ?? DEFAULT_MONITOR_SECONDS;
+
+  if (locator?.kind !== 'bash' || locator.output !== undefined)
+    return { state: 'invalid_path' } as const;
+
+  if (
+    !Number.isInteger(seconds) ||
+    seconds < 1 ||
+    seconds > MAX_MONITOR_SECONDS
+  )
+    return { state: 'invalid_duration' } as const;
+
+  const job = await context.ownerDb.run((tx) =>
+    new ChatJobsRepository(tx).findByLocator(
+      context.chatId,
+      context.userId,
+      locator.kind,
+      locator.seq,
+    ),
+  );
+
+  if (job === undefined) return { state: 'not_found' } as const;
+
+  if (!allowsBashMonitorSource(context, job.seq))
+    return { state: 'permission_denied' } as const;
+
+  if (job.state !== 'running') return { state: 'job_settled' } as const;
+
+  return attachAfterAdmission(context, job, seconds);
+}
+
+async function attachAfterAdmission(
+  context: ToolContext,
+  job: ChatJob,
+  seconds: number,
+) {
+  const preflight = await context.ownerDb.run((tx) =>
+    new BashMonitorStore(tx).prepareAttach(job),
+  );
+
+  if (preflight.state !== 'sample') return preflight;
+
+  if (context.machines === undefined) return { state: 'unavailable' } as const;
+
+  const observed = await observeBashJob(context.machines, job);
+
+  if (observed.state === 'settled') return { state: 'job_settled' } as const;
+
+  if (observed.state !== 'running') return { state: 'unavailable' } as const;
+
+  return context.ownerDb.run((tx) =>
+    new BashMonitorStore(tx).attach(
+      job,
+      { ...job, ...observed.position, previousId: preflight.previousId },
+      seconds,
+    ),
+  );
+}

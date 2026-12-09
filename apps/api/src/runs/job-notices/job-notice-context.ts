@@ -1,10 +1,6 @@
-import {
-  createJobNoticeItem,
-  createJobOutputItem,
-  jobOutputDelta,
-} from '../../chats/job-context-item';
+import { createJobNoticeItem } from '../../chats/job-context-item';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
-import { type ChatDelivery, type ChatJob } from '../../db/schema';
+import { type ChatJob } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { ArtifactsRepository } from '../../tools/artifacts';
@@ -39,7 +35,7 @@ export async function createJobNoticeContext(input: {
       chatId: input.chatId,
       ownerUserId: input.ownerUserId,
       runId: input.runId,
-      notice,
+      senderRef: notice.senderRef,
       jobs,
       artifacts,
     });
@@ -54,27 +50,19 @@ async function createDeliveredJobNoticeItem(input: {
   readonly chatId: string;
   readonly ownerUserId: string;
   readonly runId: string;
-  readonly notice: Pick<ChatDelivery, 'senderRef' | 'parts'>;
+  readonly senderRef: string | null;
   readonly jobs: ChatJobsRepository;
   readonly artifacts: ArtifactsRepository;
 }): Promise<AuthoredContextItemPart | undefined> {
-  const [jobId, kind] = input.notice.senderRef?.split(':') ?? [];
+  if (input.senderRef === null) return undefined;
 
-  if (!jobId) return undefined;
+  const job = await input.jobs.findById(
+    input.chatId,
+    input.ownerUserId,
+    input.senderRef,
+  );
 
-  const job = await input.jobs.findById(input.chatId, input.ownerUserId, jobId);
-
-  if (!job) return undefined;
-
-  if (kind === 'output') {
-    const delta = jobOutputDelta.safeParse(input.notice.parts[0]);
-
-    return delta.success
-      ? createJobOutputItem(input.runId, job, delta.data)
-      : undefined;
-  }
-
-  if (job.state === 'running') return undefined;
+  if (!job || job.state === 'running') return undefined;
 
   const outputs = await readJobNoticeOutputs({
     chatId: input.chatId,

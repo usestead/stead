@@ -5,7 +5,7 @@ Stop background jobs and report how each one ended.
 </instruction>
 
 <output>
-JSON: `jobs`, one entry per locator in the input order: `job`, `state` (`running`, `succeeded`, `failed`, `cancelled`, `timed_out`, or `lost`), and `stopped_by` when a stop ended the job. A job that still shows `running` has a recorded stop request and ends once its worker proves the stop; you get a settlement notice unless that job is in output monitor mode. Do not poll it.
+JSON: `jobs`, one entry per locator in the input order: `job`, `state` (`running`, `succeeded`, `failed`, `cancelled`, `timed_out`, or `lost`), and `stopped_by` when a stop ended the job. A job that still shows `running` has a recorded stop request and ends once its worker proves the stop; you get a notice when it settles. Do not poll it.
 </output>
 
 <critical>

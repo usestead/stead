@@ -23,7 +23,6 @@ import {
 
 import { stopTool } from './stop';
 import { waitTool } from './wait';
-import { monitorTool } from './monitor';
 import { enterWorkspaceTool, exitWorkspaceTool } from './workspace';
 
 /**
@@ -42,7 +41,6 @@ export const toolsFeature = defineFeature({
       bashTool,
       stopTool,
       waitTool,
-      monitorTool,
       enterWorkspaceTool,
       exitWorkspaceTool,
     ].map((tool) => contribute(TOOL_POINT, tool)),

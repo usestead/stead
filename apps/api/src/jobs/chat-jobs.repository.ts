@@ -7,7 +7,7 @@ import { and, asc, count, eq, sql, type SQL } from 'drizzle-orm';
 import {
   chatJobs,
   runEvents,
-  type ChatJobSettings,
+  type ChatDeliverySettings,
   type ChatJob,
   type ChatJobResult,
   type ChatJobStopper,
@@ -31,7 +31,7 @@ export type NewChatJob = {
   readonly deadlineAt?: Date;
   readonly outputs: ReadonlyArray<string>;
   readonly artifactReadable: boolean;
-  readonly settings: ChatJobSettings;
+  readonly settings: ChatDeliverySettings;
   readonly delivery?: 'foreground' | 'background';
 };
 
@@ -146,21 +146,6 @@ export class ChatJobsRepository {
       );
 
     return row;
-  }
-
-  async updateMonitor(
-    job: ChatJob,
-    monitor: NonNullable<ChatJobSettings['monitor']>,
-  ): Promise<void> {
-    await this.db
-      .update(chatJobs)
-      .set({ settings: { ...job.settings, monitor } })
-      .where(
-        and(
-          jobInChat(job.chatId, job.ownerUserId, job.id),
-          eq(chatJobs.state, 'running'),
-        ),
-      );
   }
 
   async promoteToBackground(

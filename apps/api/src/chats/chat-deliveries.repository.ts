@@ -5,10 +5,11 @@
  * the table's forced RLS policy.
  */
 
-import { and, asc, eq, exists, inArray, isNotNull, or } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
 import {
   chatDeliveries,
+  chatJobs,
   chats,
   messages,
   runs,
@@ -20,11 +21,6 @@ import {
 } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
 import { ChatsRepository } from './chats-repository';
-import {
-  jobNoticeView,
-  resolvableDeliveryProducer,
-  resolvableJobNotice,
-} from './deliveries/job-notice-queries';
 import { returnUndispatchedJobNotices } from './deliveries/job-notice-terminal-recovery';
 
 export type NewChatDelivery = {
@@ -142,7 +138,7 @@ export class ChatDeliveriesRepository {
           this.pendingOf(chatId, ownerUserId),
           eq(chatDeliveries.producer, 'job'),
           eq(chatDeliveries.mode, 'notice'),
-          resolvableJobNotice(this.db, chatId, ownerUserId, true),
+          this.settledNoticeJob(chatId, ownerUserId),
         ),
       )
       .orderBy(asc(chatDeliveries.position))
@@ -171,7 +167,7 @@ export class ChatDeliveriesRepository {
           this.pendingOf(chatId, ownerUserId),
           eq(chatDeliveries.producer, 'job'),
           eq(chatDeliveries.mode, 'notice'),
-          resolvableJobNotice(this.db, chatId, ownerUserId, true),
+          this.settledNoticeJob(chatId, ownerUserId),
         ),
       );
   }
@@ -185,9 +181,9 @@ export class ChatDeliveriesRepository {
     chatId: string,
     ownerUserId: string,
   ): Promise<Array<ChatDeliveryView>> {
-    return jobNoticeView(this.db)
+    return this.selectView()
       .where(
-        and(this.pendingOf(chatId, ownerUserId), resolvableDeliveryProducer()),
+        and(this.pendingOf(chatId, ownerUserId), this.resolvableProducer()),
       )
       .orderBy(asc(chatDeliveries.position));
   }
@@ -196,11 +192,11 @@ export class ChatDeliveriesRepository {
     id: string,
     ownerUserId: string,
   ): Promise<ChatDeliveryView | undefined> {
-    const [view] = await jobNoticeView(this.db).where(
+    const [view] = await this.selectView().where(
       and(
         eq(chatDeliveries.id, id),
         eq(chatDeliveries.ownerUserId, ownerUserId),
-        resolvableDeliveryProducer(),
+        this.resolvableProducer(),
       ),
     );
 
@@ -231,27 +227,6 @@ export class ChatDeliveriesRepository {
       .returning();
 
     return notice;
-  }
-
-  async insertJobOutputNotice(
-    job: ChatJob,
-    output: {
-      stdout: string;
-      stderr: string;
-      notices: number;
-      settings: ChatDeliverySettings;
-    },
-  ): Promise<void> {
-    await this.db.insert(chatDeliveries).values({
-      id: crypto.randomUUID(),
-      chatId: job.chatId,
-      ownerUserId: job.ownerUserId,
-      producer: 'job',
-      senderRef: `${job.id}:output:${output.notices}`,
-      mode: 'notice',
-      parts: [{ stdout: output.stdout, stderr: output.stderr }],
-      settings: output.settings,
-    });
   }
 
   /**
@@ -307,7 +282,7 @@ export class ChatDeliveriesRepository {
           eq(chatDeliveries.producer, 'job'),
           eq(chatDeliveries.mode, 'notice'),
           inArray(chatDeliveries.senderRef, input.jobIds),
-          resolvableJobNotice(this.db, input.chatId, input.ownerUserId, false),
+          this.settledNoticeJob(input.chatId, input.ownerUserId),
         ),
       )
       .returning({ id: chatDeliveries.id });
@@ -336,7 +311,7 @@ export class ChatDeliveriesRepository {
           eq(chatDeliveries.state, 'withdrawn'),
           eq(chatDeliveries.runId, input.runId),
           inArray(chatDeliveries.id, input.deliveryIds),
-          resolvableJobNotice(this.db, input.chatId, input.ownerUserId, false),
+          this.settledNoticeJob(input.chatId, input.ownerUserId),
         ),
       );
   }
@@ -596,11 +571,63 @@ export class ChatDeliveriesRepository {
     return row;
   }
 
+  private selectView() {
+    return this.db
+      .select({
+        item: chatDeliveries,
+        job: {
+          kind: chatJobs.kind,
+          seq: chatJobs.seq,
+          state: chatJobs.state,
+        },
+      })
+      .from(chatDeliveries)
+      .leftJoin(
+        chatJobs,
+        and(
+          eq(chatDeliveries.producer, 'job'),
+          sql`${chatJobs.id} = case
+            when pg_input_is_valid(${chatDeliveries.senderRef}, 'uuid')
+            then ${chatDeliveries.senderRef}::uuid end`,
+          eq(chatJobs.chatId, chatDeliveries.chatId),
+          eq(chatJobs.ownerUserId, chatDeliveries.ownerUserId),
+        ),
+      );
+  }
+
+  private resolvableProducer() {
+    return or(eq(chatDeliveries.producer, 'owner'), isNotNull(chatJobs.id));
+  }
+
   private pendingOf(chatId: string, ownerUserId: string) {
     return and(
       eq(chatDeliveries.chatId, chatId),
       eq(chatDeliveries.ownerUserId, ownerUserId),
       eq(chatDeliveries.state, 'pending'),
+    );
+  }
+
+  private settledNoticeJob(chatId: string, ownerUserId: string) {
+    return exists(
+      this.db
+        .select({ id: chatJobs.id })
+        .from(chatJobs)
+        .where(
+          and(
+            sql`${chatJobs.id} = case
+              when pg_input_is_valid(${chatDeliveries.senderRef}, 'uuid')
+              then ${chatDeliveries.senderRef}::uuid end`,
+            eq(chatJobs.chatId, chatId),
+            eq(chatJobs.ownerUserId, ownerUserId),
+            inArray(chatJobs.state, [
+              'succeeded',
+              'failed',
+              'cancelled',
+              'timed_out',
+              'lost',
+            ]),
+          ),
+        ),
     );
   }
 }

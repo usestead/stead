@@ -100,7 +100,7 @@ export const chatJobs = pgTable(
     }),
     artifactReadable: boolean('artifact_readable').notNull().default(false),
     /** Selector, effort, and permission mode of the Run that started the job. */
-    settings: jsonb('settings').$type<ChatJobSettings>().notNull(),
+    settings: jsonb('settings').$type<ChatDeliverySettings>().notNull(),
   },
   (t) => [
     // The owner must be the Chat's owner, as `runs_chat_id_user_id_fk` does.
@@ -115,6 +115,7 @@ export const chatJobs = pgTable(
       t.daemonJobId,
     ),
     unique('chat_jobs_id_owner_unique').on(t.id, t.ownerUserId),
+    unique('chat_jobs_id_chat_owner_unique').on(t.id, t.chatId, t.ownerUserId),
     index('chat_jobs_chat_running_idx')
       .on(t.chatId)
       .where(sql`state = 'running'`),
@@ -124,15 +125,6 @@ export const chatJobs = pgTable(
   ],
 ).enableRLS();
 // Drizzle does not emit FORCE ROW LEVEL SECURITY. Restore it in migrations.
-
-export type ChatJobSettings = ChatDeliverySettings & {
-  monitor?: {
-    stdout: string;
-    stderr: string;
-    notices: number;
-    settings: ChatDeliverySettings;
-  };
-};
 
 export type ChatJob = InferSelectModel<typeof chatJobs>;
 

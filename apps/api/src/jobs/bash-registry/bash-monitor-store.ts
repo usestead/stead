@@ -1,0 +1,420 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, gt, inArray, lte, sql } from 'drizzle-orm';
+
+import { ChatsRepository } from '../../chats/chats-repository';
+import { bashMonitors, type BashMonitor, type ChatJob } from '../../db/schema';
+import { type Db } from '../../db/tenant-db.service';
+import { ChatJobsRepository } from '../chat-jobs.repository';
+
+export const DEFAULT_MONITOR_SECONDS = 1800;
+export const MAX_MONITOR_SECONDS = 7200;
+const MAX_MONITORS_PER_CHAT = 8;
+const OBSERVE_INTERVAL_MS = 2000;
+const STALE_INTERVAL_MS = 10_000;
+const BATCH_MS = 5000;
+const LIVE = ['starting', 'active', 'stale'] as const;
+const OBSERVABLE = ['active', 'stale'] as const;
+const DELIVERABLE = ['active', 'stale', 'settled'] as const;
+
+type Scope = Pick<ChatJob, 'chatId' | 'ownerUserId'>;
+
+type MonitorKey = Scope & { readonly id: string };
+
+export type BashMonitorPosition = {
+  readonly stdout: number;
+  readonly stderr: number;
+  readonly stdoutTruncated: boolean;
+  readonly stderrTruncated: boolean;
+};
+
+type AttachBaseline = BashMonitorPosition & {
+  readonly daemonInstanceId: string;
+  readonly daemonJobId: string;
+  readonly previousId: string | null;
+};
+
+type ArmResult =
+  | { readonly state: 'armed'; readonly monitor: BashMonitor }
+  | {
+      readonly state: 'not_found' | 'job_settled' | 'limit' | 'source_changed';
+    };
+
+type Preflight =
+  | ArmResult
+  | { readonly state: 'sample'; readonly previousId: string | null };
+
+/**
+ * Owns transitions over persisted positions. Daemon I/O stays outside the Chat
+ * lock. A commit rechecks the source and fences on the original monitor and due
+ * observation, so delayed I/O cannot revive it or overwrite a newer sample.
+ */
+export class BashMonitorStore {
+  constructor(private readonly tx: Db) {}
+
+  /** A watched launch calls this in the transaction that creates its job. */
+  reserve(job: ChatJob): Promise<ArmResult> {
+    return this.arm(job, DEFAULT_MONITOR_SECONDS);
+  }
+
+  attach(
+    job: ChatJob,
+    baseline: AttachBaseline,
+    seconds: number,
+  ): Promise<ArmResult> {
+    return this.arm(job, seconds, baseline);
+  }
+
+  async prepareAttach(job: ChatJob): Promise<Preflight> {
+    const now = await this.lockChat(job);
+
+    if (now === undefined) return { state: 'not_found' };
+    await this.expire(job, now);
+
+    const latest = await this.latestForJob(job);
+
+    if (latest !== undefined && isLive(latest))
+      return { state: 'armed', monitor: latest };
+
+    return { state: 'sample', previousId: latest?.id ?? null };
+  }
+
+  private async latestForJob(job: ChatJob): Promise<BashMonitor | undefined> {
+    const [row] = await this.tx
+      .select()
+      .from(bashMonitors)
+      .where(and(inChat(job), eq(bashMonitors.jobId, job.id)))
+      .orderBy(desc(bashMonitors.createdAt), desc(bashMonitors.id))
+      .limit(1);
+
+    return row;
+  }
+
+  async find(key: MonitorKey): Promise<BashMonitor | undefined> {
+    const [row] = await this.tx
+      .select()
+      .from(bashMonitors)
+      .where(monitored(key));
+
+    return row;
+  }
+
+  async confirmLaunch(
+    job: ChatJob,
+    monitorId: string,
+  ): Promise<BashMonitor | undefined> {
+    const now = await this.lockChat(job);
+
+    if (now === undefined) return undefined;
+    await this.expire(job, now);
+
+    const bound = await new ChatJobsRepository(this.tx).findById(
+      job.chatId,
+      job.ownerUserId,
+      job.id,
+    );
+
+    if (
+      bound?.state !== 'running' ||
+      bound.daemonInstanceId !== job.daemonInstanceId ||
+      bound.daemonJobId !== job.daemonJobId
+    )
+      return undefined;
+
+    const [row] = await this.tx
+      .update(bashMonitors)
+      .set({ state: 'active', observeAt: now, observedAt: now })
+      .where(
+        and(
+          monitored({ ...job, id: monitorId }),
+          eq(bashMonitors.jobId, job.id),
+          eq(bashMonitors.state, 'starting'),
+        ),
+      )
+      .returning();
+
+    return row;
+  }
+
+  async record(
+    sampled: BashMonitor,
+    sample: BashMonitorPosition | undefined,
+  ): Promise<BashMonitor | undefined> {
+    const now = await this.lockChat(sampled);
+
+    if (now === undefined) return undefined;
+    await this.expire(sampled, now);
+
+    const row = await this.find(sampled);
+
+    if (row === undefined || !sameObservation(row, sampled, now))
+      return undefined;
+
+    const job = await new ChatJobsRepository(this.tx).findById(
+      row.chatId,
+      row.ownerUserId,
+      row.jobId,
+    );
+
+    if (job?.state !== 'running') return this.endObservation(row);
+
+    const [updated] = await this.tx
+      .update(bashMonitors)
+      .set(nextObservation(row, sample, now))
+      .where(monitored(row))
+      .returning();
+
+    return updated;
+  }
+
+  async stop(key: MonitorKey, state: 'stopped' | 'denied'): Promise<boolean> {
+    const now = await this.lockChat(key);
+
+    if (now === undefined) return false;
+    await this.expire(key, now);
+
+    const [stopped] = await this.tx
+      .update(bashMonitors)
+      .set({ state, observeAt: null, batchId: null, eligibleAt: null })
+      .where(
+        and(monitored(key), inArray(bashMonitors.state, [...LIVE, 'settled'])),
+      )
+      .returning({ id: bashMonitors.id });
+
+    return stopped !== undefined;
+  }
+
+  /** The old batch cannot be withdrawn twice or affect a later batch. */
+  async withdraw(key: MonitorKey, batchId: string): Promise<boolean> {
+    const now = await this.lockChat(key);
+
+    if (now === undefined) return false;
+    await this.expire(key, now);
+
+    const [withdrawn] = await this.tx
+      .update(bashMonitors)
+      .set({
+        batchId: null,
+        eligibleAt: null,
+        stdoutReported: sql`${bashMonitors.stdoutObserved}`,
+        stderrReported: sql`${bashMonitors.stderrObserved}`,
+      })
+      .where(and(monitored(key), eq(bashMonitors.batchId, batchId)))
+      .returning({ id: bashMonitors.id });
+
+    return withdrawn !== undefined;
+  }
+
+  private async arm(
+    job: ChatJob,
+    seconds: number,
+    baseline?: AttachBaseline,
+  ): Promise<ArmResult> {
+    const now = await this.lockChat(job);
+
+    if (now === undefined) return { state: 'not_found' };
+    await this.expire(job, now);
+
+    const bound = await new ChatJobsRepository(this.tx).findById(
+      job.chatId,
+      job.ownerUserId,
+      job.id,
+    );
+
+    if (bound?.kind !== 'bash') return { state: 'not_found' };
+
+    if (bound.state !== 'running') return { state: 'job_settled' };
+
+    if (
+      baseline !== undefined &&
+      (baseline.daemonInstanceId !== bound.daemonInstanceId ||
+        baseline.daemonJobId !== bound.daemonJobId)
+    )
+      return { state: 'not_found' };
+
+    const active = await this.tx
+      .select()
+      .from(bashMonitors)
+      .where(and(inChat(job), inArray(bashMonitors.state, LIVE)))
+      .limit(MAX_MONITORS_PER_CHAT);
+
+    const duplicate = active.find((row) => row.jobId === job.id);
+
+    if (duplicate !== undefined) return { state: 'armed', monitor: duplicate };
+
+    if (active.length >= MAX_MONITORS_PER_CHAT) return { state: 'limit' };
+
+    if (baseline !== undefined) {
+      const latest = await this.latestForJob(job);
+
+      if ((latest?.id ?? null) !== baseline.previousId)
+        return { state: 'source_changed' };
+    }
+
+    return this.insert(job, { now, seconds, baseline });
+  }
+
+  private async insert(
+    job: ChatJob,
+    {
+      now,
+      seconds,
+      baseline,
+    }: { now: Date; seconds: number; baseline?: AttachBaseline },
+  ): Promise<ArmResult> {
+    const [monitor] = await this.tx
+      .insert(bashMonitors)
+      .values({
+        chatId: job.chatId,
+        ownerUserId: job.ownerUserId,
+        jobId: job.id,
+        state: baseline === undefined ? 'starting' : 'active',
+        createdAt: sql`clock_timestamp()`,
+        expiresAt: after(now, seconds * 1000),
+        ...(baseline !== undefined && {
+          observeAt: after(now, OBSERVE_INTERVAL_MS),
+          observedAt: now,
+          stdoutBaseline: baseline.stdout,
+          stdoutObserved: baseline.stdout,
+          stdoutReported: baseline.stdout,
+          stdoutTruncated: baseline.stdoutTruncated,
+          stderrBaseline: baseline.stderr,
+          stderrObserved: baseline.stderr,
+          stderrReported: baseline.stderr,
+          stderrTruncated: baseline.stderrTruncated,
+        }),
+      })
+      .returning();
+
+    return { state: 'armed', monitor };
+  }
+
+  private async lockChat(scope: Scope): Promise<Date | undefined> {
+    const chats = new ChatsRepository(this.tx);
+    const chat = await chats.lock(scope.chatId, scope.ownerUserId);
+
+    if (chat === undefined || chat.archivedAt !== null) return undefined;
+
+    // A transaction may have waited for the Chat lock past the deadline.
+    const [clock] = await this.tx.execute<{ now: Date }>(
+      sql`select clock_timestamp() as now`,
+      'objects',
+    );
+
+    return new Date(clock.now);
+  }
+
+  private async expire(scope: Scope, now: Date): Promise<void> {
+    await this.tx
+      .update(bashMonitors)
+      .set({
+        state: 'expired',
+        observeAt: null,
+        batchId: null,
+        eligibleAt: null,
+      })
+      .where(
+        and(
+          inChat(scope),
+          inArray(bashMonitors.state, [...LIVE, 'settled']),
+          lte(bashMonitors.expiresAt, now),
+        ),
+      );
+  }
+
+  private async endObservation(
+    row: BashMonitor,
+  ): Promise<BashMonitor | undefined> {
+    const [ended] = await this.tx
+      .update(bashMonitors)
+      .set({ state: 'settled', observeAt: null })
+      .where(monitored(row))
+      .returning();
+
+    return ended;
+  }
+}
+
+/** Use only under the Chat lock and after checking current standing policy. */
+export function eligibleMonitorBatches(
+  tx: Db,
+  scope: Scope,
+  now: Date,
+): Promise<Array<BashMonitor>> {
+  return tx
+    .select()
+    .from(bashMonitors)
+    .where(
+      and(
+        inChat(scope),
+        inArray(bashMonitors.state, DELIVERABLE),
+        gt(bashMonitors.expiresAt, now),
+        lte(bashMonitors.eligibleAt, now),
+      ),
+    )
+    .orderBy(bashMonitors.eligibleAt, bashMonitors.id);
+}
+
+function nextObservation(
+  row: BashMonitor,
+  sample: BashMonitorPosition | undefined,
+  now: Date,
+): Partial<typeof bashMonitors.$inferInsert> {
+  if (
+    sample === undefined ||
+    sample.stdout < row.stdoutObserved ||
+    sample.stderr < row.stderrObserved
+  )
+    return { state: 'stale', observeAt: after(now, STALE_INTERVAL_MS) };
+
+  const grew =
+    sample.stdout > row.stdoutObserved || sample.stderr > row.stderrObserved;
+
+  const firstGrowth = grew && row.batchId === null;
+
+  return {
+    state: 'active',
+    observeAt: after(now, OBSERVE_INTERVAL_MS),
+    observedAt: now,
+    stdoutObserved: sample.stdout,
+    stderrObserved: sample.stderr,
+    stdoutTruncated: sample.stdoutTruncated,
+    stderrTruncated: sample.stderrTruncated,
+    ...(firstGrowth && {
+      batchId: randomUUID(),
+      eligibleAt: after(now, BATCH_MS),
+    }),
+  };
+}
+
+function isLive(row: BashMonitor): boolean {
+  return LIVE.some((state) => state === row.state);
+}
+
+function sameObservation(
+  row: BashMonitor,
+  sampled: BashMonitor,
+  now: Date,
+): boolean {
+  return (
+    OBSERVABLE.some((state) => state === row.state) &&
+    row.observeAt !== null &&
+    row.observeAt <= now &&
+    row.observeAt.getTime() === sampled.observeAt?.getTime() &&
+    row.expiresAt > now
+  );
+}
+
+function inChat(scope: Scope) {
+  return and(
+    eq(bashMonitors.chatId, scope.chatId),
+    eq(bashMonitors.ownerUserId, scope.ownerUserId),
+  );
+}
+
+function monitored(key: MonitorKey) {
+  return and(inChat(key), eq(bashMonitors.id, key.id));
+}
+
+function after(time: Date, ms: number): Date {
+  return new Date(time.getTime() + ms);
+}
