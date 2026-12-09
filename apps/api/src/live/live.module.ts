@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { ChatsModule } from '../chats/chats.module';
 import { AuthModule } from '../auth/auth.module';
 import { MachinesModule } from '../machines/machines.module';
 import { ChangeHubService } from './changes/change-hub.service';
@@ -22,7 +23,7 @@ import {
  * Machine push needs.
  */
 @Module({
-  imports: [AuthModule, MachinesModule],
+  imports: [AuthModule, MachinesModule, ChatsModule],
   providers: [
     ChangeHubService,
     LiveGatewayService,

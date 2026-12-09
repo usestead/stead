@@ -27,6 +27,7 @@ isolation.
 | `cwd`       | optional literal working directory                                          |
 | `env`       | optional string-record environment additions                                |
 | `async`     | optional boolean; start a host command as a background job                  |
+| `monitor`   | optional boolean; reserve a progress monitor with an asynchronous host job  |
 | `unlimited` | optional boolean; request no job lifetime, only when the operator allows it |
 
 ## Result
@@ -44,7 +45,11 @@ An asynchronous host command returns immediately with a `job://bash-<n>`
 locator, cause `async`, and elapsed time. Its text has no exit header:
 “The command continues in the background as job://bash-7. You get a notice
 when it settles. Do not poll it.” The durable
-[job record](../locators/job.md) holds its eventual state and captured outputs.
+[job record](../locators/job.md) holds its eventual state and captured outputs. With `monitor: true`,
+the result also names the monitor, or says it could not activate after launch.
+Stead refuses the launch if it cannot reserve the monitor. An armed monitor
+starts at byte zero. A fast exit can produce only the usual settlement notice.
+See [`monitor`](monitor.md) for progress delivery.
 
 A stream that does not fit its inline share keeps its first lines, one
 `[lines <a>-<b> omitted; …]` line, and its last lines. When the Run can read

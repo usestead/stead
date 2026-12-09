@@ -8,7 +8,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 
-import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { PendingChatDeliveries } from '../../chats/pending-chat-deliveries';
 import { ChatsRepository } from '../../chats/chats-repository';
 import {
   toChatDeliveryResponse,
@@ -65,6 +65,9 @@ export const LIVE_RECORD_LOADER = Symbol('LIVE_RECORD_LOADER');
 
 @Injectable()
 export class TenantLiveRecordLoader implements LiveRecordLoader {
+  @Inject(PendingChatDeliveries)
+  private readonly chatDeliveries!: Pick<PendingChatDeliveries, 'list'>;
+
   constructor(
     @Inject(TenantDbService)
     private readonly tenantDb: TenantRunner,
@@ -95,9 +98,9 @@ export class TenantLiveRecordLoader implements LiveRecordLoader {
   /** The Chat's pending items, as `GET /api/v1/chats/:chatId/deliveries` lists them. */
   deliveries(owner: string, chatId: string) {
     return this.tenantDb.runAs(owner, async (tx) =>
-      (
-        await new ChatDeliveriesRepository(tx).listPendingViews(chatId, owner)
-      ).map(toChatDeliveryResponse),
+      (await this.chatDeliveries.list(tx, chatId, owner)).map(
+        toChatDeliveryResponse,
+      ),
     );
   }
 

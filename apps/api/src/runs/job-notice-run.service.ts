@@ -197,6 +197,8 @@ export class JobNoticeRunService {
   ): Promise<void> {
     const { owner, first, deliveries, stored, now } = context;
 
+    if (first.settings === null) return;
+
     const resolved = tryResolveItemRunSettings({
       models: this.models,
       enabledPermissionModes: this.instanceConfig.config.tools.permissionModes,
@@ -233,7 +235,25 @@ export class JobNoticeRunService {
     await this.dispatch.enqueueInTransaction(tx, runJob);
   }
 
-  private async createHostRun(
+  resolveMonitorRunSettings(
+    mode: Run['permissionMode'],
+    stored: ChatModelSelection | null,
+    now: Date,
+  ) {
+    return tryResolveItemRunSettings({
+      models: this.models,
+      enabledPermissionModes: this.instanceConfig.config.tools.permissionModes,
+      settings: { permissionMode: mode === 'bypass' ? 'default' : mode },
+      stored,
+      now,
+    });
+  }
+
+  dispatchHostRun(tx: Db, run: RunJob) {
+    return this.dispatch.enqueueInTransaction(tx, run);
+  }
+
+  async createHostRun(
     tx: Db,
     owner: ChatOwner,
     resolved: ItemRunResolution,

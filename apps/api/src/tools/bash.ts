@@ -61,6 +61,7 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
     env: z.record(z.string(), z.string()).optional(),
     async: z.boolean().optional(),
     unlimited: z.boolean().optional(),
+    monitor: z.boolean().optional(),
   }),
   admission: { ...bashAdmission, resolution: sshBashResolution },
   renderText: renderBashText,
@@ -73,6 +74,13 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
   unknownOutcomeMessage:
     'Command outcome could not be established; inspect the workspace before retrying. The attempt will not be replayed automatically.',
   execute: async (context, input): Promise<ToolResult> => {
+    if (input.monitor === true && input.async !== true)
+      return {
+        status: 'error',
+        type: 'invalid_input',
+        message: 'monitor: true requires async: true.',
+      };
+
     const routed = bashTarget(context, input);
 
     if ('status' in routed) return routed;
@@ -89,6 +97,13 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
       };
 
     if (routed.target === 'ssh') {
+      if (input.monitor === true)
+        return {
+          status: 'error',
+          type: 'invalid_input',
+          message: 'Monitored Bash requires a configured Machine.',
+        };
+
       if (context.workspace?.pin != null) return workspacePinDenied();
 
       return executeSshBash(context, routed.input);

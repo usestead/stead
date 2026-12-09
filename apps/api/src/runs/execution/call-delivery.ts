@@ -1,4 +1,5 @@
 import { continuedMediaKey } from '../../media/retained-media';
+import { type BashMonitorRunService } from '../bash-monitor-run.service';
 import type { StoppedCall } from '../../chats/interrupted-notice';
 import { projectStoredReplyParts } from '../../chats/context-builder';
 import type { TurnTelemetry } from '../../chats/turn-telemetry';
@@ -51,6 +52,7 @@ import type { RunSuspension } from './run-suspension.service';
 
 /** What every call of one attempt shares. Built per attempt, never on the service. */
 export interface CallDeps {
+  monitorRuns?: BashMonitorRunService;
   readonly state: AttemptState;
   readonly attempt: ExecuteAttemptInput;
   readonly input: ExecuteRunInput;
@@ -316,6 +318,7 @@ export class CallDelivery {
           models: instanceConfig.config.models,
           deadWorkerAfterSeconds: workerDeadAfterSeconds(instanceConfig.config),
           boundaryCompaction,
+          monitorBoundary: this.#deps.monitorRuns?.boundaryItems,
           ...extra,
         }),
       ),

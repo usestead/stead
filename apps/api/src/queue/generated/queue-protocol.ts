@@ -51,6 +51,21 @@ export const cronTickSchema = z
   .describe('Carries no data.');
 export type CronTick = z.infer<typeof cronTickSchema>;
 
+export const bashMonitorJobSchema = z.object({
+  id: z.string().uuid(),
+  chatId: z.string().uuid(),
+  ownerUserId: z.string().min(1),
+  kind: z.enum(['observe', 'expire', 'deliver']),
+  due: z
+    .number()
+    .int()
+    .gte(1)
+    .describe(
+      'The due time as Unix milliseconds, which fences stale observations.',
+    ),
+});
+export type BashMonitorJob = z.infer<typeof bashMonitorJobSchema>;
+
 export const runsChannel = {
   address: 'runs',
   payload: runJobSchema,
@@ -83,4 +98,10 @@ export const machinesProbeChannel = {
   address: 'machines.probe',
   options: { policy: 'stately' },
   payload: cronTickSchema,
+} as const;
+
+export const bashMonitorsChannel = {
+  address: 'bash-monitors',
+  options: { policy: 'stately', retryLimit: 5, retryBackoff: true },
+  payload: bashMonitorJobSchema,
 } as const;

@@ -1,4 +1,5 @@
-import { type ChatJob } from '../../db/schema';
+import { type BashMonitor, type ChatJob } from '../../db/schema';
+import { type Db } from '../../db/tenant-db.service';
 import {
   DEFAULT_PERMISSION_MODE,
   admitDerivedCall,
@@ -12,7 +13,7 @@ import {
   BashMonitorStore,
   DEFAULT_MONITOR_SECONDS,
   MAX_MONITOR_SECONDS,
-} from './bash-monitor-store';
+} from '../bash-monitor-store';
 
 /** A watch cannot inherit a one-Run bypass for observations or disclosure. */
 export function allowsBashMonitorSource(
@@ -51,6 +52,7 @@ export function allowsBashMonitorSource(
 export async function attachBashMonitor(
   context: ToolContext,
   input: { readonly path: string; readonly durationSeconds?: number },
+  schedule?: (tx: Db, row: BashMonitor) => Promise<void>,
 ) {
   const locator = parseJobLocatorText(input.path);
   const seconds = input.durationSeconds ?? DEFAULT_MONITOR_SECONDS;
@@ -81,13 +83,14 @@ export async function attachBashMonitor(
 
   if (job.state !== 'running') return { state: 'job_settled' } as const;
 
-  return attachAfterAdmission(context, job, seconds);
+  return attachAfterAdmission(context, job, seconds, schedule);
 }
 
 async function attachAfterAdmission(
   context: ToolContext,
   job: ChatJob,
   seconds: number,
+  schedule?: (tx: Db, row: BashMonitor) => Promise<void>,
 ) {
   const preflight = await context.ownerDb.run((tx) =>
     new BashMonitorStore(tx).prepareAttach(job),
@@ -103,11 +106,15 @@ async function attachAfterAdmission(
 
   if (observed.state !== 'running') return { state: 'unavailable' } as const;
 
-  return context.ownerDb.run((tx) =>
-    new BashMonitorStore(tx).attach(
+  return context.ownerDb.run(async (tx) => {
+    const attached = await new BashMonitorStore(tx).attach(
       job,
       { ...job, ...observed.position, previousId: preflight.previousId },
       seconds,
-    ),
-  );
+    );
+
+    if (attached.state === 'armed') await schedule?.(tx, attached.monitor);
+
+    return attached;
+  });
 }

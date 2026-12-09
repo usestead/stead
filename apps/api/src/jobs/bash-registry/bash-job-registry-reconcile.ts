@@ -25,6 +25,7 @@ export async function observeDaemonJob(deps: {
   callOptions: JobsCallOptions;
   daemonJob: Job;
   foregroundJobs: ReadonlySet<string>;
+  confirmWatch?: (row: ChatJob) => Promise<void> | undefined;
   readResult: (
     client: JobsClient,
     callOptions: JobsCallOptions,
@@ -53,7 +54,11 @@ export async function observeDaemonJob(deps: {
 
   if (await cancelIfRequested(observed.row, job, client, callOptions)) return;
 
-  if (job.state === JobState.RUNNING) return;
+  if (job.state === JobState.RUNNING) {
+    await deps.confirmWatch?.(observed.row);
+
+    return;
+  }
 
   const row = await settleableForeground(deps, observed.row);
 

@@ -13,6 +13,7 @@ import { WorkspaceEntryAdmission } from '../tools/workspace-entry-admission';
 import { ChatCommandsService } from './commands/chat-commands.service';
 import { ChatGitStateController } from './chat-git-state.controller';
 import { ChatGitStateService } from './inspection/chat-git-state.service';
+import { PendingChatDeliveries } from './pending-chat-deliveries';
 import { ChatDeliveriesController } from './chat-deliveries.controller';
 import { ChatDeliveriesService } from './deliveries/chat-deliveries.service';
 import { ChatJobsController } from './chat-jobs.controller';
@@ -62,6 +63,7 @@ import { SharedChatsController } from './shared-chats.controller';
     ChatsService,
     ChatGitStateService,
     ChatDeliveriesService,
+    PendingChatDeliveries,
     ChatJobsService,
     ChatLoopService,
     ChatCommandsService,
@@ -71,6 +73,6 @@ import { SharedChatsController } from './shared-chats.controller';
     ChatCreationWorkspace,
     WorkspaceEntryAdmission,
   ],
-  exports: [ChatsService],
+  exports: [ChatsService, PendingChatDeliveries],
 })
 export class ChatsModule {}

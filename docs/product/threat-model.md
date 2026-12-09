@@ -180,6 +180,14 @@ Owned by [Machines](operator/machines.md#threats) and the
 [`remote-machines`](../../openspec/specs/remote-machines/spec.md) and
 [`machine-daemon`](../../openspec/specs/machine-daemon/spec.md) capabilities.
 
+A [Bash monitor](reference/tools/monitor.md) belongs to its Owner and Chat.
+The worker reads only the pinned job. It checks standing permission on the job
+and both streams before sampling and again before disclosing new output.
+A Run's bypass never grants a monitor standing access. Raw capture stays on the
+Machine. The worker redacts and bounds excerpts before storing model context.
+Stead withholds excerpts when capture gaps prevent safe redaction. Source
+revocation suppresses undelivered progress but does not erase authored history.
+
 ### Hub to SSH host
 
 Stead's own SSH options win over the included configuration: a pinned host

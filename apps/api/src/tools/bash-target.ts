@@ -27,6 +27,7 @@ export type BashInput = {
   env?: Record<string, string>;
   async?: boolean;
   unlimited?: boolean;
+  monitor?: boolean;
 };
 
 /** The Machine a `bash` call runs on, and the directory it runs in. */

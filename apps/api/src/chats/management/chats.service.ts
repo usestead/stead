@@ -1,3 +1,4 @@
+import { BashMonitorStore } from '../../jobs/bash-monitor-store';
 import {
   ConflictException,
   HttpException,
@@ -289,7 +290,17 @@ export class ChatsService {
 
         // Keep Workspace in the archive guard's input. A rejection rolls back
         // the pin change in this same transaction.
-        return new ChatsRepository(tx).update(chatId, ownerUserId, patch);
+        const updated = await new ChatsRepository(tx).update(
+          chatId,
+          ownerUserId,
+          patch,
+        );
+
+        if (patch.archived === true && updated?.archivedAt) {
+          await new BashMonitorStore(tx).archive({ chatId, ownerUserId });
+        }
+
+        return updated;
       });
     } catch (error) {
       if (error instanceof HttpException) {

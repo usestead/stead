@@ -2,9 +2,22 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "2c1834fd-7822-406f-8bd1-d4beb94c8841",
+  "id": "10737f0e-fa02-46f8-a6b2-19e2bf546771",
   "prevIds": ["830029bd-b255-498e-ba0e-0f5ac6615f32"],
   "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "bash_monitor_wakes"],
+      "writes": [
+        "s|tbl|public.bash_monitor_wakes",
+        "n|tbl|public.bash_monitor_wakes",
+        "e|tbl|public.bash_monitor_wakes",
+        "n|rel|public.bash_monitor_wakes",
+        "n|type|public.bash_monitor_wakes",
+        "n|rel|public.bash_monitor_wakes_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
     {
       "statementType": "create_table",
       "statementTarget": ["table", "public", "bash_monitors"],
@@ -17,6 +30,17 @@
         "n|rel|public.bash_monitors_pkey"
       ],
       "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "chat_deliveries", "settings"],
+      "writes": ["s|colprop|public.chat_deliveries.settings.notNull"],
+      "reads": [
+        "n|tbl|public.chat_deliveries",
+        "n|sch|public",
+        "n|col|public.chat_deliveries.settings"
+      ],
+      "sqlHash": "1e87c66b8376dd4e"
     },
     {
       "statementType": "add_unique",
@@ -34,6 +58,27 @@
         "n|col|public.chat_jobs.id",
         "n|col|public.chat_jobs.chat_id",
         "n|col|public.chat_jobs.owner_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bash_monitor_wakes",
+        "bash_monitor_wakes_chat_time_idx"
+      ],
+      "writes": [
+        "s|idx|public.bash_monitor_wakes_chat_time_idx",
+        "n|idx|public.bash_monitor_wakes_chat_time_idx",
+        "e|idx|public.bash_monitor_wakes_chat_time_idx",
+        "n|rel|public.bash_monitor_wakes_chat_time_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bash_monitor_wakes",
+        "n|sch|public",
+        "n|col|public.bash_monitor_wakes.chat_id",
+        "n|col|public.bash_monitor_wakes.used_at"
       ]
     },
     {
@@ -98,6 +143,27 @@
     },
     {
       "statementType": "create_fk",
+      "statementTarget": ["table", "public", "bash_monitor_wakes"],
+      "writes": [
+        "s|fk|public.bash_monitor_wakes.bash_monitor_wakes_chat_owner_fk",
+        "n|fk|public.bash_monitor_wakes.bash_monitor_wakes_chat_owner_fk",
+        "e|fk|public.bash_monitor_wakes.bash_monitor_wakes_chat_owner_fk",
+        "n|con|public.bash_monitor_wakes.bash_monitor_wakes_chat_owner_fk"
+      ],
+      "reads": [
+        "n|tbl|public.bash_monitor_wakes",
+        "n|sch|public",
+        "n|tbl|public.chats",
+        "n|sch|public",
+        "n|col|public.bash_monitor_wakes.chat_id",
+        "n|col|public.bash_monitor_wakes.owner_user_id",
+        "n|col|public.chats.id",
+        "n|col|public.chats.owner_user_id",
+        "e|uniqueness|public.chats.id.owner_user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
       "statementTarget": ["table", "public", "bash_monitors"],
       "writes": [
         "s|fk|public.bash_monitors.bash_monitors_job_chat_owner_fk",
@@ -120,6 +186,38 @@
       ]
     },
     {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "chat_deliveries"],
+      "writes": [
+        "s|ck|public.chat_deliveries.chat_deliveries_monitor_settings",
+        "n|ck|public.chat_deliveries.chat_deliveries_monitor_settings",
+        "e|ck|public.chat_deliveries.chat_deliveries_monitor_settings",
+        "n|con|public.chat_deliveries.chat_deliveries_monitor_settings"
+      ],
+      "reads": [
+        "n|tbl|public.chat_deliveries",
+        "n|sch|public",
+        "n|col|public.chat_deliveries.producer",
+        "n|col|public.chat_deliveries.settings",
+        "n|col|public.chat_deliveries.mode",
+        "n|col|public.chat_deliveries.sender_ref"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "bash_monitor_wakes"],
+      "writes": [
+        "s|pol|public.bash_monitor_wakes.bash_monitor_wakes_owner",
+        "n|pol|public.bash_monitor_wakes.bash_monitor_wakes_owner",
+        "e|pol|public.bash_monitor_wakes.bash_monitor_wakes_owner"
+      ],
+      "reads": [
+        "n|tbl|public.bash_monitor_wakes",
+        "n|sch|public",
+        "e|rls|public.bash_monitor_wakes"
+      ]
+    },
+    {
       "statementType": "create_policy",
       "statementTarget": ["table", "public", "bash_monitors"],
       "writes": [
@@ -139,9 +237,82 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "name": "bash_monitor_wakes",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "name": "bash_monitors",
         "isRlsEnabled": true,
         "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_wakes",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_wakes",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_wakes",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_wakes",
+        "name": "used_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
       }
     },
     {
@@ -452,6 +623,37 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "table": "bash_monitor_wakes",
+        "name": "bash_monitor_wakes_chat_time_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "used_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "table": "bash_monitors",
         "name": "bash_monitors_one_active_source_idx",
         "nameExplicit": true,
@@ -524,6 +726,22 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "table": "bash_monitor_wakes",
+        "name": "bash_monitor_wakes_chat_owner_fk",
+        "nameExplicit": true,
+        "columns": ["chat_id", "owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "chats",
+        "columnsTo": ["id", "owner_user_id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "table": "bash_monitors",
         "name": "bash_monitors_job_chat_owner_fk",
         "nameExplicit": true,
@@ -534,6 +752,17 @@
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_wakes",
+        "name": "bash_monitor_wakes_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
       }
     },
     {
@@ -583,6 +812,30 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "table": "chat_deliveries",
+        "name": "chat_deliveries_monitor_settings",
+        "value": "(\"producer\" = 'monitor' and \"settings\" is null and \"mode\" = 'notice' and \"sender_ref\" is not null)\n        or (\"producer\" <> 'monitor' and \"settings\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_wakes",
+        "name": "bash_monitor_wakes_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "owner_user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "table": "bash_monitors",
         "name": "bash_monitors_owner",
         "as": "PERMISSIVE",
@@ -591,6 +844,13 @@
         "using": "owner_user_id = current_setting('app.current_user_id', true)",
         "withCheck": null,
         "entityType": "policies"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"chat_deliveries\",\"settings\"]",
+      "set": {
+        "notNull": false
       }
     }
   ]

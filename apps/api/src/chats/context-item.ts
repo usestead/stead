@@ -66,6 +66,7 @@ export const CONTEXT_ITEM_RAIL = [
   { id: 'interrupted', order: 100 },
   { id: 'provider-failure', order: 110 },
   { id: 'job', order: 200 },
+  { id: 'monitor', order: 205 },
   { id: 'compaction', order: 210 },
   { id: 'effective-context-change', order: 300 },
   { id: 'regenerate', order: 310 },

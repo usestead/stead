@@ -86,7 +86,7 @@ export async function promoteNextQueueItem(
     userId,
   );
 
-  if (!item) return undefined;
+  if (!item || item.settings === null) return undefined;
 
   const resolved = tryResolveItemRunSettings({
     models: input.models,
@@ -190,6 +190,8 @@ export async function startItemRun(
   item: ChatDelivery,
   resolved: ItemRunResolution,
 ): Promise<{ job: RunJob; delivered: ChatDelivery } | undefined> {
+  if (item.settings === null) return undefined;
+
   const command = parseChatCommand(item.parts);
 
   if (command?.name === 'compact') {
@@ -213,7 +215,7 @@ async function startCompactItemRun(
     userId: item.ownerUserId,
     ...runSelectionFields(resolved),
     focus,
-    origin: item.settings.origin ?? 'owner',
+    origin: item.settings?.origin ?? 'owner',
   });
 
   const delivered = await deliverPromotedItem(tx, item, { runId: run.id });
@@ -282,7 +284,7 @@ async function createItemRun(
       userId: item.ownerUserId,
       chatId: item.chatId,
       ...runSelectionFields(resolved),
-      origin: item.settings.origin ?? 'owner',
+      origin: item.settings?.origin ?? 'owner',
       targetRunId: randomUUID(),
     },
     message,

@@ -1,5 +1,6 @@
 import type { LanguageModelUsage } from 'ai';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import type { BashMonitorRunService } from '../bash-monitor-run.service';
 import type { Db, TenantRunner } from '../../db/tenant-db.service';
 import type {
   ExecuteRunInput,
@@ -18,6 +19,7 @@ import type { ToolLifecycle } from './tool-lifecycle';
 
 export interface StepBoundaryDeps {
   readonly state: AttemptState;
+  readonly monitorRuns?: Pick<BashMonitorRunService, 'hasEligible'>;
   readonly progress: ProgressLog;
   readonly tools: Pick<
     ToolLifecycle,
@@ -94,17 +96,27 @@ export class StepBoundary {
   // The suspension belongs to this attempt even if a waker already queued
   // or claimed the Run again.
   readonly #resolveStepEndSignal = async (): Promise<StepEndSignal> => {
-    const { input } = this.#deps;
+    const { input, state, monitorRuns } = this.#deps;
 
     return retryRunTransaction(() =>
       this.#deps.tenantDb.runAs(input.userId, async (tx) => {
         if (await this.suspendedByThisAttempt(tx)) return 'suspend';
 
-        return new ChatDeliveriesRepository(tx).stepEndSignal({
+        const ordinary = await new ChatDeliveriesRepository(tx).stepEndSignal({
           runId: input.runId,
           chatId: input.chatId,
           userId: input.userId,
         });
+
+        if (ordinary || state.pendingWait || state.sendFailure !== undefined)
+          return ordinary;
+
+        const eligible = await monitorRuns?.hasEligible(tx, {
+          chatId: input.chatId,
+          ownerUserId: input.userId,
+        });
+
+        return eligible ? 'delivery' : undefined;
       }),
     );
   };

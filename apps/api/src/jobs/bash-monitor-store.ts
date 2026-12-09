@@ -1,10 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, inArray, lte, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  lte,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 
-import { ChatsRepository } from '../../chats/chats-repository';
-import { bashMonitors, type BashMonitor, type ChatJob } from '../../db/schema';
-import { type Db } from '../../db/tenant-db.service';
-import { ChatJobsRepository } from '../chat-jobs.repository';
+import { ChatsRepository } from '../chats/chats-repository';
+import {
+  bashMonitors,
+  chatDeliveries,
+  type BashMonitor,
+  type ChatJob,
+} from '../db/schema';
+import { type Db } from '../db/tenant-db.service';
+import { ChatJobsRepository } from './chat-jobs.repository';
 
 export const DEFAULT_MONITOR_SECONDS = 1800;
 export const MAX_MONITOR_SECONDS = 7200;
@@ -98,6 +113,39 @@ export class BashMonitorStore {
     return row;
   }
 
+  async startingForJob(job: ChatJob): Promise<BashMonitor | undefined> {
+    const [row] = await this.tx
+      .select()
+      .from(bashMonitors)
+      .where(
+        and(
+          inChat(job),
+          eq(bashMonitors.jobId, job.id),
+          eq(bashMonitors.state, 'starting'),
+        ),
+      );
+
+    return row;
+  }
+
+  async settleSource(job: ChatJob): Promise<void> {
+    const now = await this.lockChat(job);
+
+    if (now === undefined) return;
+    await this.expire(job, now);
+
+    await this.tx
+      .update(bashMonitors)
+      .set({ state: 'settled', observeAt: null })
+      .where(
+        and(
+          inChat(job),
+          eq(bashMonitors.jobId, job.id),
+          inArray(bashMonitors.state, LIVE),
+        ),
+      );
+  }
+
   async confirmLaunch(
     job: ChatJob,
     monitorId: string,
@@ -137,7 +185,7 @@ export class BashMonitorStore {
 
   async record(
     sampled: BashMonitor,
-    sample: BashMonitorPosition | undefined,
+    sample: BashMonitorPosition | 'settled' | undefined,
   ): Promise<BashMonitor | undefined> {
     const now = await this.lockChat(sampled);
 
@@ -155,7 +203,8 @@ export class BashMonitorStore {
       row.jobId,
     );
 
-    if (job?.state !== 'running') return this.endObservation(row);
+    if (job?.state !== 'running' || sample === 'settled')
+      return this.endObservation(row);
 
     const [updated] = await this.tx
       .update(bashMonitors)
@@ -172,15 +221,24 @@ export class BashMonitorStore {
     if (now === undefined) return false;
     await this.expire(key, now);
 
-    const [stopped] = await this.tx
-      .update(bashMonitors)
-      .set({ state, observeAt: null, batchId: null, eligibleAt: null })
-      .where(
-        and(monitored(key), inArray(bashMonitors.state, [...LIVE, 'settled'])),
-      )
-      .returning({ id: bashMonitors.id });
+    return this.retire(key, state, eq(bashMonitors.id, key.id));
+  }
 
-    return stopped !== undefined;
+  /** The caller already owns the Chat row lock in the archive transaction. */
+  async archive(scope: Scope): Promise<void> {
+    await this.retire(scope, 'stopped');
+  }
+
+  list(scope: Scope): Promise<Array<BashMonitor>> {
+    return this.tx
+      .selectDistinctOn([bashMonitors.jobId])
+      .from(bashMonitors)
+      .where(inChat(scope))
+      .orderBy(
+        bashMonitors.jobId,
+        desc(bashMonitors.createdAt),
+        desc(bashMonitors.id),
+      );
   }
 
   /** The old batch cannot be withdrawn twice or affect a later batch. */
@@ -288,11 +346,23 @@ export class BashMonitorStore {
     return { state: 'armed', monitor };
   }
 
+  async expireDue(scope: Scope): Promise<void> {
+    const now = await this.lockChat(scope);
+
+    if (now !== undefined) await this.expire(scope, now);
+  }
+
   private async lockChat(scope: Scope): Promise<Date | undefined> {
     const chats = new ChatsRepository(this.tx);
     const chat = await chats.lock(scope.chatId, scope.ownerUserId);
 
-    if (chat === undefined || chat.archivedAt !== null) return undefined;
+    if (chat === undefined) return undefined;
+
+    if (chat.archivedAt !== null) {
+      await this.archive(scope);
+
+      return undefined;
+    }
 
     // A transaction may have waited for the Chat lock past the deadline.
     const [clock] = await this.tx.execute<{ now: Date }>(
@@ -304,21 +374,45 @@ export class BashMonitorStore {
   }
 
   private async expire(scope: Scope, now: Date): Promise<void> {
-    await this.tx
+    await this.retire(scope, 'expired', lte(bashMonitors.expiresAt, now));
+  }
+
+  private async retire(
+    scope: Scope,
+    state: 'stopped' | 'denied' | 'expired',
+    match?: SQL,
+  ): Promise<boolean> {
+    const stopped = await this.tx
       .update(bashMonitors)
-      .set({
-        state: 'expired',
-        observeAt: null,
-        batchId: null,
-        eligibleAt: null,
-      })
+      .set({ state, observeAt: null, batchId: null, eligibleAt: null })
       .where(
         and(
           inChat(scope),
           inArray(bashMonitors.state, [...LIVE, 'settled']),
-          lte(bashMonitors.expiresAt, now),
+          match,
+        ),
+      )
+      .returning({ id: bashMonitors.id });
+
+    if (!stopped.length) return false;
+
+    await this.tx
+      .update(chatDeliveries)
+      .set({ state: 'withdrawn', updatedAt: new Date() })
+      .where(
+        and(
+          eq(chatDeliveries.chatId, scope.chatId),
+          eq(chatDeliveries.ownerUserId, scope.ownerUserId),
+          eq(chatDeliveries.producer, 'monitor'),
+          eq(chatDeliveries.state, 'pending'),
+          inArray(
+            chatDeliveries.senderRef,
+            stopped.map(({ id }) => id),
+          ),
         ),
       );
+
+    return true;
   }
 
   private async endObservation(
@@ -339,6 +433,7 @@ export function eligibleMonitorBatches(
   tx: Db,
   scope: Scope,
   now: Date,
+  includeUnready = false,
 ): Promise<Array<BashMonitor>> {
   return tx
     .select()
@@ -348,7 +443,9 @@ export function eligibleMonitorBatches(
         inChat(scope),
         inArray(bashMonitors.state, DELIVERABLE),
         gt(bashMonitors.expiresAt, now),
-        lte(bashMonitors.eligibleAt, now),
+        includeUnready
+          ? isNotNull(bashMonitors.eligibleAt)
+          : lte(bashMonitors.eligibleAt, now),
       ),
     )
     .orderBy(bashMonitors.eligibleAt, bashMonitors.id);

@@ -21,6 +21,10 @@ export interface ChatDeliveryResponse {
   /** The job locator of a notice. */
   job?: string;
   jobState?: ChatDeliveryResponseJobState;
+  /** The monitor ID when its source is readable. */
+  monitorId?: string;
+  /** The job locator of a monitor notice when its source is readable. */
+  monitorSource?: string;
   mode: ChatDeliveryResponseMode;
   state: ChatDeliveryResponseState;
   /**
@@ -32,6 +36,6 @@ export interface ChatDeliveryResponse {
   /** `@role` or a model id the item named; absent when it named none and the Chat's stored selection applies */
   selector?: string;
   effort?: string;
-  permissionMode: ChatDeliveryResponsePermissionMode;
+  permissionMode?: ChatDeliveryResponsePermissionMode;
   createdAt: string;
 }

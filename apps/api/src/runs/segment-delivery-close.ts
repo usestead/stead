@@ -1,3 +1,6 @@
+import { assignBatch } from './job-notices/monitor-batch-store';
+import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { markCompactItemsDelivered } from './compaction/mark-compact-items-delivered';
 import { randomUUID } from 'node:crypto';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { type StoppedCall } from '../chats/interrupted-notice';
@@ -123,6 +126,11 @@ export function deliveredEventPayload(
 }
 
 export type DeliveryInput = {
+  monitorBoundary?: (
+    tx: Db,
+    owner: { chatId: string; ownerUserId: string },
+    only: boolean,
+  ) => Promise<Array<ChatDelivery>>;
   run: { runId: string; userId: string };
   attemptId: string;
   /** The closing segment's usage event, as the terminal path writes it. */
@@ -388,4 +396,43 @@ export async function closeSegmentAndStore(
   });
 
   return { closedReply, message };
+}
+
+export async function markDeliveryItems(
+  tx: Db,
+  input: {
+    locked: Run;
+    items: ReadonlyArray<ChatDelivery>;
+    commandItems: ReadonlyArray<ChatDelivery>;
+    message: Message;
+  },
+): Promise<void> {
+  const deliveries = new ChatDeliveriesRepository(tx);
+
+  for (const item of input.items) {
+    if (item.producer === 'monitor') {
+      await assignBatch(tx, item, {
+        id: item.id,
+        runId: input.locked.id,
+        messageId: input.message.id,
+      });
+      continue;
+    }
+
+    if (
+      !(await deliveries.markDelivered(item.id, input.locked.userId, {
+        messageId: input.message.id,
+        runId: input.locked.id,
+      }))
+    ) {
+      throw new Error(`Steer item ${item.id} was not pending.`);
+    }
+  }
+
+  await markCompactItemsDelivered(
+    tx,
+    input.commandItems,
+    input.locked.userId,
+    input.locked.id,
+  );
 }

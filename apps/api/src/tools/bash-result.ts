@@ -19,6 +19,7 @@ import type {
 
 import {
   isNumber,
+  isRecord,
   isString,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
@@ -116,7 +117,7 @@ export function renderBashText(result: UnknownRecord): string {
         ? 'Moved to the background to handle an incoming message. '
         : '';
 
-    return `${prefix}The command continues in the background as ${result.job}. You get a notice when it settles. Do not poll it.`;
+    return `${prefix}The command continues in the background as ${result.job}. You get a notice when it settles. Do not poll it.${renderBashWatch(result)}`;
   }
 
   const seconds = isNumber(result.wallTimeMs)
@@ -154,4 +155,15 @@ export function renderBashText(result: UnknownRecord): string {
     lines.push(`[${truncationNotice}]`);
 
   return lines.join('\n');
+}
+
+function renderBashWatch(result: UnknownRecord): string {
+  const monitor = result['monitor'];
+
+  return isRecord(monitor) &&
+    isString(monitor['id']) &&
+    isString(monitor['expiresAt']) &&
+    isString(monitor['state'])
+    ? ` Monitor ${monitor['id']} is ${monitor['state']} and expires at ${monitor['expiresAt']}.`
+    : '';
 }

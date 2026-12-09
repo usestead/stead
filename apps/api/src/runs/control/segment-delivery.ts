@@ -36,6 +36,7 @@ import {
   storeDeliveredMessage,
   closeReply,
   closeSegmentAndStore,
+  markDeliveryItems,
   type BoundaryDelivery,
   type DeliveryCause,
   type DeliveryInput,
@@ -56,36 +57,6 @@ export type {
   DeliveredBoundary,
   FirstEpochBaselines,
 } from '../segment-delivery-close';
-
-async function markDeliveryItems(
-  tx: Db,
-  input: {
-    locked: Run;
-    items: ReadonlyArray<ChatDelivery>;
-    commandItems: ReadonlyArray<ChatDelivery>;
-    message: Message;
-  },
-): Promise<void> {
-  const deliveries = new ChatDeliveriesRepository(tx);
-
-  for (const item of input.items) {
-    if (
-      !(await deliveries.markDelivered(item.id, input.locked.userId, {
-        messageId: input.message.id,
-        runId: input.locked.id,
-      }))
-    ) {
-      throw new Error(`Steer item ${item.id} was not pending.`);
-    }
-  }
-
-  await markCompactItemsDelivered(
-    tx,
-    input.commandItems,
-    input.locked.userId,
-    input.locked.id,
-  );
-}
 
 /**
  * Mark items delivered as `message`, move the Run onto it, and append the event.
@@ -240,6 +211,18 @@ export async function deliverPendingSteering(
     chatId,
     userId,
   );
+
+  const only = items.length === 0 && input.finalAnswer === true;
+
+  const monitors =
+    (await input.monitorBoundary?.(
+      tx,
+      { chatId, ownerUserId: userId },
+      only,
+    )) ?? [];
+
+  items.push(...monitors);
+  items.sort((a, b) => a.position - b.position);
 
   if (items.length === 0 && input.boundaryCompaction?.automatic !== true) {
     return { kind: 'nothing-pending' };

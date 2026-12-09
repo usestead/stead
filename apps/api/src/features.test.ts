@@ -13,6 +13,7 @@ describe('BUILT_IN_FEATURES', () => {
       'bash',
       'stop',
       'wait',
+      'monitor',
       'enter_workspace',
       'exit_workspace',
       'glob',

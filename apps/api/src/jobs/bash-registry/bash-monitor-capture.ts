@@ -8,7 +8,7 @@ import {
 import { type ChatJob } from '../../db/schema';
 import { type MachineConnector } from '../../machines/machine-connector.service';
 import { bashOutputExcerpt, type BashOutputExcerpt } from '../bash-contract';
-import { type BashMonitorPosition } from './bash-monitor-store';
+import { type BashMonitorPosition } from '../bash-monitor-store';
 
 type JobConnector = Pick<MachineConnector, 'jobsClient'>;
 

@@ -35,6 +35,11 @@ export type PendingDeliveriesProps = {
  *  message with no text. */
 function previewText(item: ChatDeliveryResponse): string {
   if (item.producer === "job") return `${item.job} ${item.jobState}`;
+
+  if (item.producer === "monitor")
+    return item.monitorSource
+      ? `${item.monitorSource} progress`
+      : "Bash progress notice";
   const text = deliveryText(item);
 
   if (text !== "") return text;

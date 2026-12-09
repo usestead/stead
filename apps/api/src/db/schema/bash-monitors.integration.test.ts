@@ -2,6 +2,10 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
+import {
+  debitMonitorWake,
+  nextMonitorWakeAt,
+} from '../../runs/job-notices/monitor-wake-allowance';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { attachBashMonitor } from '../../jobs/bash-registry/bash-monitor-admission';
 import { localMachineConnector } from '../../testing/local-machine';
@@ -11,7 +15,7 @@ import { bindOwnerRunner } from '../tenant-db.service';
 import {
   BashMonitorStore,
   eligibleMonitorBatches,
-} from '../../jobs/bash-registry/bash-monitor-store';
+} from '../../jobs/bash-monitor-store';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { newChatJob } from '../../testing/chat-job-rows';
 import { TenantDbService } from '../tenant-db.service';
@@ -92,6 +96,33 @@ function readyObservation(owner: string, id: string) {
 }
 
 describe('Bash monitor persistence', () => {
+  it('shares one durable per-Chat minute and rolling 30 minute allowance', async () => {
+    const { job, otherChat } = await fixture();
+    const initial = new Date('2026-07-12T10:00:00Z');
+    const minute = 60_000;
+
+    for (let index = 0; index < 10; index += 1) {
+      const at = new Date(initial.getTime() + index * minute);
+      await tenantDb.runAs(job.ownerUserId, async (tx) => {
+        await new ChatsRepository(tx).lock(job.chatId, job.ownerUserId);
+        expect(await nextMonitorWakeAt(tx, job, at)).toEqual(at);
+        await debitMonitorWake(tx, job, at);
+        expect(await nextMonitorWakeAt(tx, job, at)).toEqual(
+          new Date(initial.getTime() + (index === 9 ? 30 : index + 1) * minute),
+        );
+      });
+    }
+
+    await tenantDb.runAs(job.ownerUserId, async (tx) => {
+      const other = { chatId: otherChat.id, ownerUserId: job.ownerUserId };
+      expect(await nextMonitorWakeAt(tx, other, initial)).toEqual(initial);
+      const afterWindow = new Date(initial.getTime() + 30 * minute);
+      expect(await nextMonitorWakeAt(tx, job, afterWindow)).toEqual(
+        afterWindow,
+      );
+    });
+  });
+
   it('refuses another Chat or a denied stream before opening a Machine session, even in bypass', async () => {
     const { job, otherChat } = await fixture();
     const machines = localMachineConnector();

@@ -461,8 +461,8 @@ describe('ChatDeliveriesService.changeMode', () => {
     expect(models.resolveSelection).toHaveBeenCalledWith(
       null,
       {
-        selector: item.settings.selector,
-        effort: item.settings.effort,
+        selector: item.settings?.selector,
+        effort: item.settings?.effort,
       },
       'derived',
       admissionNow,

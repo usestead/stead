@@ -1,8 +1,11 @@
+import { RunRowFenceRepository } from './persistence/run-row-fence.repository';
 import {
   RunAbortRegistry,
   type RunSegmentRegistrar,
 } from './control/run-abort-registry';
 
+import { BashMonitorRunService } from './bash-monitor-run.service';
+import { requestMessages } from './execution/request-messages';
 import { type DeliveredBoundary } from './control/segment-delivery';
 
 import { type MachineWorkspaceState } from './context/machine-workspace';
@@ -83,7 +86,10 @@ import {
   type QueryEmbedderPort,
 } from '../search/chat-search-query-embedder';
 
-import { type AuthoredContextItemPart } from '../chats/context-item';
+import {
+  isContextItemPart,
+  type AuthoredContextItemPart,
+} from '../chats/context-item';
 
 import {
   continueStateFromEvents,
@@ -852,6 +858,9 @@ export class RunExecutionService {
     @Inject(RUN_MODEL_SWITCH_DECISION)
     private readonly decideModelSwitch: ModelSwitchDecision = () =>
       Promise.resolve(undefined),
+    @Optional()
+    @Inject(BashMonitorRunService)
+    private readonly monitorRuns?: BashMonitorRunService,
   ) {
     this.sshClient = sshTransport.client;
   }
@@ -1055,6 +1064,7 @@ export class RunExecutionService {
     startDelivered: StartDelivered;
     stepBudgetOffset: number;
     wakeStepOffset: number;
+    prepared: PreparedExecutionContext;
   }): Promise<AttemptRun | undefined> {
     const run = input.attempt.input;
 
@@ -1095,23 +1105,103 @@ export class RunExecutionService {
     }
 
     try {
-      await retryRunTransaction(() =>
-        this.tenantDb.runAs(run.userId, (tx) =>
-          dispatchAttempt(
+      const monitors = this.monitorRuns;
+      const hasMonitorTrigger = await monitors?.isMonitorTrigger(run);
+
+      const candidates = input.attempt.quotaWake
+        ? []
+        : ((await monitors?.prepare(run)) ?? []);
+
+      const context = input.context;
+
+      const published = await retryRunTransaction(() =>
+        this.tenantDb.runAs(run.userId, async (tx) => {
+          if (candidates.length > 0) {
+            // Match segment delivery: take the Run fence before the Chat lock.
+            const locked = await new RunRowFenceRepository(tx).lockForDelivery(
+              run.runId,
+              run.userId,
+              input.attempt.attemptId,
+            );
+
+            if (!locked) throw new RunNotRunnableError(run.runId);
+
+            if (locked.cancelRequestedAt !== null)
+              throw new CancellationRecordedError(run.runId);
+          }
+
+          const parts =
+            context.triggerParts === undefined
+              ? []
+              : ((await monitors?.commit(tx, run, candidates)) ?? []);
+
+          const staged = {
+            ...context,
+            stagedParts: [...context.stagedParts, ...parts],
+          };
+
+          const ordinaryTrigger = [
+            ...(context.triggerParts ?? []),
+            ...context.stagedParts,
+          ].some(
+            (part) =>
+              isContextItemPart(part) &&
+              (part.data.producer === 'job' ||
+                part.data.producer === 'monitor'),
+          );
+
+          if (hasMonitorTrigger && !ordinaryTrigger && parts.length === 0)
+            return null;
+
+          await dispatchAttempt(
             tx,
             { memory: this.memory },
             {
               run,
               attemptId: input.attempt.attemptId,
-              context: input.context,
+              context: staged,
               modelId: input.modelId,
               effort: input.effort,
               permissionMode: input.permissionMode,
               wakeState: input.attempt.wakeState,
             },
-          ),
-        ),
+          );
+
+          return parts;
+        }),
       );
+
+      if (published === null) {
+        await this.settleTerminalRun({
+          userId: run.userId,
+          runId: run.runId,
+          status: 'completed',
+          attemptId: input.attempt.attemptId,
+          skipBoundaryDelivery: true,
+        });
+        await this.tenantDb.runAs(
+          run.userId,
+          (tx) =>
+            this.jobNoticeRuns?.startAfterRunCompletion(tx, {
+              chatId: run.chatId,
+              ownerUserId: run.userId,
+            }) ?? Promise.resolve(),
+        );
+        throw new RunNotRunnableError(run.runId);
+      }
+
+      if (published.length !== 0) {
+        const kept = input.prepared.messages.slice(
+          requestMessages(context, []).length,
+        );
+
+        const staged = {
+          ...context,
+          stagedParts: [...context.stagedParts, ...published],
+        };
+
+        input.prepared.messages = requestMessages(staged, kept);
+      }
 
       return undefined;
     } catch (error) {
@@ -1410,6 +1500,7 @@ export class RunExecutionService {
       startDelivered,
       stepBudgetOffset: execution.stepBudgetOffset,
       wakeStepOffset: execution.wakeStepOffset,
+      prepared: execution.prepared,
     });
 
     if (dispatched !== undefined) return dispatched;
@@ -1437,6 +1528,7 @@ export class RunExecutionService {
   private attemptCallServices(): AttemptCallServices {
     return {
       ...this.toolContextServices(),
+      monitorRuns: this.monitorRuns,
       logger: this.logger,
       models: this.models,
       attemptSettlement: this.attemptSettlement,
@@ -1498,17 +1590,22 @@ export class RunExecutionService {
           }),
       );
 
+      const monitorTrigger = await this.monitorRuns?.isMonitorTrigger(
+        input.run,
+      );
+
       const firstStep = await this.prepareAttemptForFirstStep({
         ...input,
         projectSelection,
         firstSegment:
-          input.switchSegment ||
-          (startsAutomaticCompaction(
-            input.firstSegment,
-            input.wakeCompaction,
-          ) &&
-            (quotaRequest === undefined ||
-              quotaRequest.resumeAt === 'preDispatch')),
+          !monitorTrigger &&
+          (input.switchSegment ||
+            (startsAutomaticCompaction(
+              input.firstSegment,
+              input.wakeCompaction,
+            ) &&
+              (quotaRequest === undefined ||
+                quotaRequest.resumeAt === 'preDispatch'))),
         quotaRequest: input.wakeCompaction ? undefined : quotaRequest,
       });
 

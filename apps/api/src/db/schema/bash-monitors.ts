@@ -13,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { chatJobs } from './chat-jobs';
+import { chats } from './chats';
 import { timestamptz } from './columns';
 
 export const bashMonitorStates = [
@@ -87,3 +88,25 @@ export const bashMonitors = pgTable(
 ).enableRLS();
 
 export type BashMonitor = InferSelectModel<typeof bashMonitors>;
+
+/** Monitor-only continuations and idle Runs use the same rolling allowance. */
+export const bashMonitorWakes = pgTable(
+  'bash_monitor_wakes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerUserId: text('owner_user_id').notNull(),
+    chatId: uuid('chat_id').notNull(),
+    usedAt: timestamptz('used_at').notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'bash_monitor_wakes_chat_owner_fk',
+      columns: [t.chatId, t.ownerUserId],
+      foreignColumns: [chats.id, chats.ownerUserId],
+    }).onDelete('cascade'),
+    index('bash_monitor_wakes_chat_time_idx').on(t.chatId, t.usedAt),
+    pgPolicy('bash_monitor_wakes_owner', {
+      using: sql`owner_user_id = current_setting('app.current_user_id', true)`,
+    }),
+  ],
+).enableRLS();

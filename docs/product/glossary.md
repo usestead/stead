@@ -222,6 +222,14 @@ _Avoid_: job (unqualified, where a queue job could be meant), task, process
 Where a background job is: `running`, or settled as `succeeded`, `failed`,
 `cancelled`, `timed_out`, or `lost`. A settled job never changes.
 
+**Monitor**:
+A Chat-owned watch on a resource. It observes changes for a bounded lifetime.
+Stopping a monitor does not change its source.
+
+**Progress notice**:
+A monitor's delivery of changes to its Chat. For Bash, it describes new captured
+output and is separate from the Job notice.
+
 **Job notice**:
 The record a background job's settlement creates for its Chat, delivered to
 the live Run or, for a `succeeded`, `failed`, or `timed_out` job on an idle

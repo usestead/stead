@@ -331,3 +331,53 @@ export const StopFailed: Story = {
     await expect(canvas.getAllByRole("alert")).toHaveLength(1);
   },
 };
+
+/** @summary Stop progress without stopping the Bash job or exposing a denied source */
+export const MonitorControls: Story = {
+  tags: ["ai-generated"],
+  args: {
+    jobs: [
+      job({
+        id: "job-1",
+        locator: "job://bash-1",
+        state: "running",
+        intent: "Running tests",
+      }),
+    ],
+    onStop: fn(),
+    monitors: {
+      stop: fn(),
+      items: [
+        {
+          id: "monitor-1",
+          jobId: "job-1",
+          state: "stale",
+          source: "job://bash-1",
+          expiresAt: "2026-06-29T12:15:00Z",
+          observedAt: "2026-06-29T12:01:00Z",
+          delayReason: "wake_limit",
+          stderrTruncated: true,
+        },
+        { id: "revoked-monitor", state: "denied" },
+      ],
+    },
+  },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByText("Monitor disconnected")).toBeVisible();
+    await expect(
+      canvas.getByText("Waiting for the Chat wake limit"),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("stderr capture limit reached"),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("Monitor stopped: source access denied"),
+    ).toBeVisible();
+    await expect(canvas.getByText("revoked-monitor")).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Stop monitor for job://bash-1" }),
+    );
+    await expect(args.monitors?.stop).toHaveBeenCalledWith("monitor-1");
+    await expect(args.onStop).not.toHaveBeenCalled();
+  },
+};

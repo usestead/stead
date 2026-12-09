@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import '../chats/monitor-context-item';
 import { BUILT_IN_FEATURES } from '../features';
 import { installFeatures } from '../features/registry';
 import {

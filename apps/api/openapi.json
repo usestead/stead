@@ -1424,6 +1424,102 @@
         "tags": ["chats"]
       }
     },
+    "/api/v1/chats/{chatId}/jobs/monitors": {
+      "get": {
+        "operationId": "listChatJobMonitors",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatJobMonitorsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed chat id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat not found or not owned"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
+    "/api/v1/chats/{chatId}/jobs/monitors/{monitorId}": {
+      "delete": {
+        "operationId": "stopChatJobMonitor",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "monitorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The monitor stopped. Its Bash job was not stopped."
+          },
+          "400": {
+            "description": "Malformed id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Active monitor not found in this Chat"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
     "/api/v1/chats/{chatId}/jobs/{jobId}/output": {
       "get": {
         "operationId": "readChatJobOutput",
@@ -6349,7 +6445,7 @@
           },
           "producer": {
             "type": "string",
-            "enum": ["owner", "job"]
+            "enum": ["owner", "job", "monitor"]
           },
           "job": {
             "type": "string",
@@ -6365,6 +6461,15 @@
               "timed_out",
               "lost"
             ]
+          },
+          "monitorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The monitor ID when its source is readable."
+          },
+          "monitorSource": {
+            "type": "string",
+            "description": "The job locator of a monitor notice when its source is readable."
           },
           "mode": {
             "type": "string",
@@ -6411,7 +6516,6 @@
           "state",
           "command",
           "parts",
-          "permissionMode",
           "createdAt"
         ]
       },
@@ -6680,6 +6784,76 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ChatJobResponse"
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "ChatJobMonitorResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "active",
+              "stale",
+              "settled",
+              "stopped",
+              "expired",
+              "denied"
+            ],
+            "description": "Denied means the source is no longer readable. Only the id and state are returned."
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "example": "job://bash-4"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "delayReason": {
+            "type": "string",
+            "enum": [
+              "batch_window",
+              "run_active",
+              "awaiting_jobs",
+              "awaiting_quota",
+              "wake_limit",
+              "run_unavailable"
+            ],
+            "nullable": true
+          },
+          "stdoutTruncated": {
+            "type": "boolean"
+          },
+          "stderrTruncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id", "state"]
+      },
+      "ChatJobMonitorsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatJobMonitorResponse"
             }
           }
         },

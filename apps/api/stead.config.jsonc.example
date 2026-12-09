@@ -464,6 +464,9 @@
       "wait": {
         "allow": true,
       },
+      "monitor": {
+        "allow": true,
+      },
       "enter_workspace": {
         // Edit to your own roots: each admitted root can run code and read secrets.
         "allow": [

@@ -57,6 +57,8 @@ import { BashJobRegistry } from '../jobs/bash-job-registry';
 import { BashJobRegistryRunStageService } from '../jobs/bash-job-registry-run-stage.service';
 import { WorkerShutdownService } from '../jobs/worker-shutdown.service';
 import { JobNoticeRunService } from './job-notice-run.service';
+import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
+import { BashMonitorRunService } from './bash-monitor-run.service';
 import { CompactionRunService } from './compaction/compaction-run.service';
 
 /**
@@ -132,6 +134,8 @@ import { CompactionRunService } from './compaction/compaction-run.service';
     RunsWorkerService,
     WorkerHeartbeatService,
     JobNoticeRunService,
+    BashMonitorRunService,
+    BashMonitorObserver,
     BashJobRegistryRunStageService,
     BashJobRegistry,
     WorkerShutdownService,
@@ -155,6 +159,6 @@ import { CompactionRunService } from './compaction/compaction-run.service';
       useValue: createInstructionsProducer(),
     },
   ],
-  exports: [RunQueueModule, RunStreamBridgeService],
+  exports: [RunQueueModule, RunStreamBridgeService, BashMonitorRunService],
 })
 export class RunWorkerModule {}

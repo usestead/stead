@@ -1,3 +1,5 @@
+import { PendingChatDeliveries } from '../pending-chat-deliveries';
+import { BashMonitorStore } from '../../jobs/bash-monitor-store';
 import {
   BadRequestException,
   ConflictException,
@@ -61,6 +63,9 @@ function assertModeChangeAllowed(slot: {
  */
 @Injectable()
 export class ChatDeliveriesService {
+  @Inject(PendingChatDeliveries)
+  private readonly pendingViews?: Pick<PendingChatDeliveries, 'list'>;
+
   constructor(
     @Inject(TenantDbService)
     private readonly tenantDb: TenantRunner,
@@ -82,7 +87,10 @@ export class ChatDeliveriesService {
     return this.tenantDb.runAs(userId, async (tx) => {
       await this.requireChat(new ChatsRepository(tx), chatId, userId);
 
-      return new ChatDeliveriesRepository(tx).listPendingViews(chatId, userId);
+      return (
+        this.pendingViews?.list(tx, chatId, userId) ??
+        new ChatDeliveriesRepository(tx).listPendingViews(chatId, userId)
+      );
     });
   }
 
@@ -97,13 +105,38 @@ export class ChatDeliveriesService {
     deliveryId: string,
     userId: string,
   ): Promise<ChatDeliveryView> {
+    return this.withdrawItem(chatId, deliveryId, userId).then((result) => {
+      if ('error' in result) throw result.error;
+
+      return result;
+    });
+  }
+
+  private withdrawItem(chatId: string, deliveryId: string, userId: string) {
     return this.tenantDb.runAs(userId, async (tx) => {
       const items = new ChatDeliveriesRepository(tx);
+      const current = await items.findById(deliveryId, userId);
+
+      if (
+        current?.chatId === chatId &&
+        current.producer === 'monitor' &&
+        current.senderRef !== null
+      ) {
+        const changed = await new BashMonitorStore(tx).withdraw(
+          { chatId, ownerUserId: userId, id: current.senderRef },
+          deliveryId,
+        );
+
+        if (!changed)
+          return {
+            error: await this.missOf(items, chatId, deliveryId, userId),
+          };
+      }
+
       const withdrawn = await items.withdrawPending(chatId, deliveryId, userId);
 
       if (withdrawn) {
-        if (withdrawn.producer === 'owner')
-          return { item: withdrawn, job: null };
+        if (withdrawn.producer !== 'job') return { item: withdrawn, job: null };
         const view = await items.findView(deliveryId, userId);
 
         if (view) return view;
@@ -182,8 +215,8 @@ export class ChatDeliveriesService {
     if (existing?.chatId !== chatId)
       throw new NotFoundException(`Delivery ${deliveryId} not found`);
 
-    if (existing.producer === 'job')
-      throw new BadRequestException('A job notice cannot change mode');
+    if (existing.producer !== 'owner')
+      throw new BadRequestException('A notice cannot change mode');
 
     return existing;
   }
@@ -201,6 +234,9 @@ export class ChatDeliveriesService {
     changed: ChatDeliveryView['item'],
   ) {
     const chats = new ChatsRepository(tx);
+
+    if (changed.settings === null)
+      throw new BadRequestException('A notice cannot change mode');
 
     const resolved = resolveItemRunSettings({
       models: this.models,

@@ -105,4 +105,5 @@ export const PORTABLE_TOOL_PERMISSIONS: ToolPermissionMap = {
   enter_workspace: { allow: [ENTRY_ALLOW], reject: ENTRY_REJECTS },
   exit_workspace: { allow: true },
   stop: { allow: true },
+  monitor: { allow: true },
 };

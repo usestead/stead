@@ -5,6 +5,7 @@ import {
   type DeliveredBoundary,
   type DeliveryInput,
 } from '../control/segment-delivery';
+import { BashMonitorRunService } from '../bash-monitor-run.service';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { loggableError } from '../../db/loggable-error';
@@ -48,6 +49,7 @@ export type FinishRunInput = {
   userId: string;
   runId: string;
   status: TerminalRunStatus;
+  skipBoundaryDelivery?: true;
   attemptId?: string;
   /** Fence a queue-originated terminal write by its observed queue identity. */
   expectedQueueIdentity?: {
@@ -106,6 +108,16 @@ export function hasNoCommittedAssistantTurn(finish: FinishRunResult): boolean {
  * completion promotes from the Chat's queue is enqueued after that commit.
  * `settleTerminalRun` is the worker-facing entry that adds the post-turn work.
  */
+function endsAtBoundary(
+  input: FinishRunInput,
+): input is FinishRunInput & { attemptId: string } {
+  return (
+    input.status === 'completed' &&
+    input.attemptId !== undefined &&
+    !input.skipBoundaryDelivery
+  );
+}
+
 @Injectable()
 export class RunSettlement {
   private readonly logger = new Logger(RunSettlement.name);
@@ -122,6 +134,9 @@ export class RunSettlement {
     @Optional()
     @Inject(RunDispatchService)
     private readonly runDispatch?: Pick<RunDispatcher, 'dispatch'>,
+    @Optional()
+    @Inject(BashMonitorRunService)
+    private readonly monitorRuns?: BashMonitorRunService,
   ) {}
 
   /**
@@ -198,7 +213,7 @@ export class RunSettlement {
 
     let finalAssistantMessage: Message | undefined;
 
-    if (input.status === 'completed' && input.attemptId !== undefined) {
+    if (endsAtBoundary(input)) {
       const finalRun =
         current ?? (await runsRepo.findById(input.runId, input.userId));
 
@@ -215,6 +230,7 @@ export class RunSettlement {
           ),
           baselines: input,
           finalAnswer: true,
+          monitorBoundary: this.monitorRuns?.boundaryItems,
           stepBudgetUsed: input.stepBudgetUsed,
           boundaryCompaction: input.boundaryCompaction,
         });
@@ -587,6 +603,7 @@ export class RunSettlement {
     runId: string;
     status: TerminalRunStatus;
     /** Fence the terminal write by this attempt when one is known. */
+    skipBoundaryDelivery?: true;
     attemptId?: string;
     /** Fence queue-driven expiry by the queue identity it observed. */
     expectedQueueIdentity?: {
