@@ -88,6 +88,7 @@ describe('Chat search adapter scopes', () => {
     expect(CHAT_SEARCH_ADAPTER).toMatchObject({
       scheme: 'chat',
       modes: ['literal', 'query'],
+      filters: [{ name: 'date', placement: 'scope', costClass: 'indexed' }],
     });
     expect(CHAT_SEARCH_ADAPTER.refuse('chat://not-a-chat')).toMatchObject({
       message:
@@ -118,6 +119,11 @@ describe('Chat search adapter scopes', () => {
         type: 'invalid_path',
       });
     }
+  });
+  it('rejects a scope selector the adapter has not declared', () => {
+    expect(
+      CHAT_SEARCH_ADAPTER.refuse(`chat://${CHAT_ID}:lang:typescript`),
+    ).toMatchObject({ status: 'error', type: 'invalid_path' });
   });
 
   it('requires exact UUID structure while allowing hexadecimal case', () => {

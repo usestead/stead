@@ -24,6 +24,12 @@ type SearchAdapterBase = {
   /** Empty string identifies a scheme-less host path, never a parsed scheme. */
   readonly scheme: string;
   readonly modes: ReadonlyArray<SearchAdapterMode>;
+  /** Filters are capabilities of the scope grammar, not arbitrary tool args. */
+  readonly filters?: ReadonlyArray<{
+    readonly name: string;
+    readonly placement: 'scope';
+    readonly costClass: 'local-walk' | 'indexed' | 'remote';
+  }>;
   /** Notice carried whenever a result contains a passage from this scheme. */
   readonly contentNotice?: string;
   refuse(scope: string, rest: string): GrepToolError | undefined;
