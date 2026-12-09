@@ -14,6 +14,14 @@ Use the existing owner-bound Machine call and the job's pinned Machine instance 
 
 Use a two-second target interval, bounded by the existing Machine timeouts and a worker batch limit of 16 due observations. On a transient error, mark the last observation stale and back off up to 30 seconds. On a shorter capture for the same binding, keep the old cursor and mark the watch stale rather than invent a new range. A settlement, expiry, or stop ends polling. A progress batch accepted while the job was live can still arrive with settlement, subject to access and expiry. It must not depend on the daemon retaining a settled file.
 
+### Reserve the monitor before a watched Bash launch
+
+For `monitor: true`, require `async: true` and a configured Machine. This does not make `bash` a read-only tool. Run ordinary Bash admission. In the existing durable start path, reserve the canonical job locator. Use the standard permission evaluator for the equivalent `monitor` call on that locator and the positive `read` checks for the job and its streams. Apply current standing policy without a Run's `bypass` to those monitor and source checks. Apply the same Chat limits as a standalone watch. A refusal must happen before the daemon receives `CreateJob`. Reject the whole request rather than fall back to an unwatched launch.
+
+Use the existing pre-launch reservation transaction to persist the job binding and a monitor that awaits launch confirmation. Record zero for both streams and set expiry when the reservation commits. Count this reservation toward the active monitor limit. Commit before calling `CreateJob`. Do not wait for a model turn or take a new live baseline. Once the daemon confirms the launch, the backgrounded result names both the job and monitor. Reconciliation can confirm the same reservation if the acknowledgement is lost. Under the Chat lock, activate only a pending, unexpired reservation for that job. A stop or expiry must not undo the command launch or reinstate the monitor on late confirmation. A proven launch refusal ends the reservation without a monitor notice. For an unknown outcome, preserve existing Bash recovery and the same daemon job ID. Do not retry under a new ID or promise a running watch in an unknown-outcome result.
+
+This is one call, not a guarantee of progress before exit. A command can finish between samples. If it does, normal settlement still reports the outcome and retained output. `monitor({ path })` remains the way to attach to an existing job with a live baseline.
+
 ### Persist one watch and one pending summary
 
 Store the watch in the Owner's tenant scope with an explicit Chat/job reference, forced row-level security, and a partial uniqueness constraint for the active source. Use `TenantDbService`, the Chat lock, and the existing queue infrastructure. Discovery yields only IDs and due times. It must not supply authority or output metadata to a worker outside that Owner's transaction. No generic source registry is required for Bash.
@@ -45,3 +53,4 @@ Show a watch beside its source in the existing Session details Jobs section. Use
 - Revision 3 preserves idle eligibility after revocation, drains queued monitor Runs before rollback, and aligns the layer graph with the task groups.
 
 - Revision 4 makes the existing tool admission and ordinary settlement guarantees explicit in the rollback and adds a proof for Owner withdrawal.
+- Revision 5 adds start-and-watch to `bash`. Review adds non-bypass admission, late-confirmation fencing, and proof that a first progress notice starts at byte zero.

@@ -21,6 +21,27 @@ A monitor observes changes to a source in one Chat. It gives the Chat bounded pr
 - **WHEN** a Run names a job of another Chat of the same Owner or a different Owner
 - **THEN** Stead returns `not_found` without job data
 
+### Requirement: Bash start reservations do not become duplicate monitors
+
+A monitor that `bash` reserves MUST count toward the Chat limit before launch. Stead MUST NOT observe it until the Machine confirms that job. Confirmation MUST NOT reactivate an expired or stopped reservation. If launch fails with a known refusal, Stead MUST release its monitor reservation. Recovery MUST reuse the original job identity and monitor. It MUST NOT start a second command or publish an active monitor for an unknown launch.
+
+#### Scenario: Launch acknowledgement is lost
+
+- **WHEN** a Machine starts the job but the worker loses the launch acknowledgement
+- **THEN** recovery can confirm the job and use the original monitor and zero baseline
+- **AND** no additional job or monitor starts
+
+#### Scenario: Launch confirmation arrives after expiry
+
+- **WHEN** Stead confirms the job after its monitor reservation expires
+- **THEN** the monitor stays expired and creates no progress notice
+- **AND** ordinary job settlement still applies
+
+#### Scenario: The Machine proves the command did not start
+
+- **WHEN** the Machine returns a known start refusal
+- **THEN** Stead leaves no active monitor and publishes no monitor notice
+
 ### Requirement: A Chat owns one monitor per live source
 
 Stead MUST keep a monitor after its creating Run ends and after a worker restarts. The datastore MUST scope monitors and their pending data to the Owner and Chat. One Chat MUST have at most one active monitor per canonical source. A duplicate start MUST return the same ID without a new baseline or deadline. A Chat fork MUST NOT copy a monitor.

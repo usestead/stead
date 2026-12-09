@@ -7,6 +7,7 @@ Stead can read a live Bash job or receive its settlement notice. It cannot wake 
 ## What changes
 
 - Add `monitor({ path })` for an existing Bash background job's `job://` locator. Return the initial observation without a wake. Let the Owner inspect and stop the monitor independently of the job.
+- Add `bash({ command, async: true, monitor: true })` to start a new job with a watch. Reserve both before launch so early output is not treated as an attach-time baseline. A denied watch must not launch the command.
 - Keep monitors in the Chat after the creating Run ends. Give each a deadline. Batch new captured output and cap automatic Runs across the Chat.
 - Reuse the standard tool and derived `read` permission checks. Check current authority before observation and disclosure. Apply the latest Owner-started Run's mode to automatic wakes, except that `bypass` becomes `default`.
 - Keep normal job settlement notices, cancellation, and `wait` intact. A monitor notice reports output positions, not output text or instructions.
@@ -19,6 +20,7 @@ Stead can read a live Bash job or receive its settlement notice. It cannot wake 
 
 ### Modified capabilities
 
+- `bash-execution`: Add the one-call start-and-watch option and identify its watch in the backgrounded result.
 - `background-jobs`: Keep settlement-triggered Runs independent of monitor progress eligibility.
 - `run-steering`: Admit a distinct monitor producer to the existing pending notice path. Preserve normal job notices and prevent progress from interrupting a call.
 - `context-injection`: Fix the position of monitor notices in newly authored context. Preserve historical part order.
@@ -33,6 +35,6 @@ Stead can read a live Bash job or receive its settlement notice. It cannot wake 
 
 [Issue #2278](https://github.com/usestead/stead/issues/2278) owns delivery. The [lifecycle resolution](https://github.com/usestead/stead/issues/2266#issuecomment-7536244670) owns the agreed behavior. The proposed timing defaults and controls in this change are first-cut choices for review, not measured targets.
 
-Show a pre-exit notice and ordinary settlement for the same job. Show that another Chat cannot inspect, stop, or learn output metadata about the job or its monitor. Show that a policy denial between observation and delivery suppresses queued progress.
+Show one-call start with output from the first captured byte and ordinary settlement for the same job. Show that monitor denial prevents the command from starting. Show that another Chat cannot inspect, stop, or learn output metadata about the job or its monitor. Show that a policy denial between observation and delivery suppresses queued progress.
 
 GitHub, credentials, workflow triggering, arbitrary command watchers, and a public plugin interface are out of scope.
