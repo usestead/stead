@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { usePathname } from "@storybook/nextjs-vite/navigation.mock";
 import { useEffect, useRef, useState } from "react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -554,5 +555,82 @@ export const KeepsLineWhileOpen: Story = {
     await readSettled(canvas);
 
     await expect(heading).toHaveTextContent("Leo");
+  },
+};
+
+/**
+ * A signed-in page whose link moves to a Chat, as in-app navigation does: the
+ * gate stays mounted and only the path changes.
+ */
+function NavigablePage() {
+  const [, setPath] = useState("/");
+
+  return (
+    <>
+      <QuietHoursGate>
+        <main>
+          <p>Page content</p>
+          <button
+            type="button"
+            onClick={() => {
+              usePathname.mockReturnValue("/chat/chat-1");
+              setPath("/chat/chat-1");
+            }}
+          >
+            Go to Chat
+          </button>
+        </main>
+      </QuietHoursGate>
+      <ReadState />
+    </>
+  );
+}
+
+/**
+ * A window that begins while the page stays visible shows the notice on the
+ * next in-app navigation: at 22:50 there is no notice, and moving to a Chat at
+ * 23:10 inside a 23:00 to 07:00 window shows it.
+ *
+ * @summary in-app navigation reads the current clock
+ */
+export const NavigationReadsClock: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 24, 22, 50) });
+    quietHours = () =>
+      jsonResponse({ window: { startMinute: 23 * 60, endMinute: 7 * 60 } });
+
+    return () => usePathname.mockRestore();
+  },
+  render: () => <NavigablePage />,
+  play: async ({ canvas }) => {
+    await readSettled(canvas);
+    await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
+
+    vi.setSystemTime(new Date(2026, 10, 24, 23, 10));
+    await userEvent.click(canvas.getByRole("button", { name: "Go to Chat" }));
+
+    await expect(await canvas.findByRole("dialog")).toBeVisible();
+  },
+};
+
+/**
+ * "Open Stead anyway" lasts across in-app navigation while the page stays
+ * visible: moving to a Chat inside the window shows no notice.
+ *
+ * @summary open anyway lasts across in-app navigation
+ */
+export const OpenAnywayAcrossNavigation: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => () => usePathname.mockRestore(),
+  render: () => <NavigablePage />,
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Open Stead anyway" }),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Go to Chat" }));
+    await readSettled(canvas);
+
+    await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
   },
 };
