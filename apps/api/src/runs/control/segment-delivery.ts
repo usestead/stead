@@ -36,6 +36,7 @@ import {
   storeDeliveredMessage,
   closeReply,
   closeSegmentAndStore,
+  keepsClosingBaseline,
   markDeliveryItems,
   type BoundaryDelivery,
   type DeliveryCause,
@@ -578,12 +579,8 @@ async function finishOrdinaryDelivery(input: {
     items: deliverableItems,
   });
 
-  if (
-    cause === 'steer' &&
-    deliverableItems.every((item) => item.producer === 'owner')
-  ) {
+  if (keepsClosingBaseline(cause, deliverableItems, delivery.modelCompleted))
     await persistFirstEpochBaselines(tx, locked, delivery.baselines);
-  }
 
   const monitorBoundary =
     cause === 'notice' && monitorItemsOnly(deliverableItems);

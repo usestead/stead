@@ -7,19 +7,17 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { chatDeliveries } from '../db/schema/chat-deliveries';
-import { runs, type RunStatus } from '../db/schema/chats';
+import { runEvents, runs, type RunStatus } from '../db/schema/chats';
 
-/** A dispatch writes its availability record. Legacy completions have none. */
+/** A dispatch records availability. The terminal event distinguishes an
+ * empty monitor completion from a legacy completion without that record. */
 export function dispatchedRunPredicate(): SQL {
   return sql`(${isNotNull(runs.turnToolAvailability)} or (
     ${eq(runs.status, 'completed')} and not exists (
-      select 1 from ${chatDeliveries}
-      where ${chatDeliveries.chatId} = ${runs.chatId}
-        and ${chatDeliveries.ownerUserId} = ${runs.userId}
-        and ${chatDeliveries.producer} = 'monitor'
-        and ${chatDeliveries.runId} = ${runs.id}
-        and ${chatDeliveries.deliveredMessageId} = ${runs.messageId}
+      select 1 from ${runEvents}
+      where ${runEvents.runId} = ${runs.id}
+        and ${runEvents.eventType} = 'run.completed'
+        and ${runEvents.payload}->'emptyMonitorTrigger' = 'true'::jsonb
     )
   ))`;
 }

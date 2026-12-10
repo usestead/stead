@@ -105,8 +105,7 @@ export async function readBashExcerpt(
       0,
     ) + 3; // A window can start inside a four-byte character.
 
-  const offset =
-    range.end <= bound ? 0 : Math.max(range.start - context, range.end - bound);
+  const offset = Math.max(0, range.start - context, range.end - bound);
 
   const start =
     offset === 0 ? range.start : Math.max(range.start, offset + context);

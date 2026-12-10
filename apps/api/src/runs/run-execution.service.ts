@@ -1182,6 +1182,7 @@ export class RunExecutionService {
           status: 'completed',
           attemptId: input.attempt.attemptId,
           emptyMonitorTrigger: true,
+          runPayload: { emptyMonitorTrigger: true },
         });
 
         if (settled.outcome === 'delivered')

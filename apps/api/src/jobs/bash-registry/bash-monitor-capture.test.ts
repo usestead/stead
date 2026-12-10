@@ -136,7 +136,7 @@ it('does not use terminal capture counts as an observation', async () => {
 });
 
 it('limits stderr reads to the accepted raw end and emits no text from before the baseline', async () => {
-  const pinned = machine();
+  const pinned = machine({ capture: Buffer.from('old new err') });
   const range = { stream: 'stderr' as const, start: 4, end: 11 };
 
   await expect(
@@ -152,10 +152,47 @@ it('limits stderr reads to the accepted raw end and emits no text from before th
       jobId: 'job-a',
       owner: 'owner-a',
       stream: OutputStream.STDERR,
-      offset: 0n,
-      limit: 11n,
+      offset: 1n,
+      limit: 10n,
     },
   ]);
+});
+
+it('ignores invalid UTF-8 outside the required baseline context', async () => {
+  const start = 1001;
+
+  const capture = Buffer.concat([
+    Buffer.from([0xff]),
+    Buffer.alloc(1000, 0x61),
+    Buffer.from('tests started'),
+  ]);
+
+  const pinned = machine({ capture });
+
+  await expect(
+    readBashExcerpt(
+      pinned.connector,
+      binding,
+      { stream: 'stdout', start, end: capture.length },
+      [],
+    ),
+  ).resolves.toEqual({
+    text: 'tests started',
+    reportedThrough: capture.length,
+    omitted: false,
+    unavailable: false,
+  });
+  expect(pinned.requests[0]?.offset).toBe(998n);
+
+  capture[start - 1] = 0xff;
+  await expect(
+    readBashExcerpt(
+      pinned.connector,
+      binding,
+      { stream: 'stdout', start, end: capture.length },
+      [],
+    ),
+  ).resolves.toMatchObject({ text: '', unavailable: true });
 });
 
 it('reads bounded late output with context for a split credential and UTF-8 character', async () => {

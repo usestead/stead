@@ -24,6 +24,22 @@ export type FirstEpochBaselines = {
   skillCatalogFreeze?: SkillCatalogFreeze | undefined;
 };
 
+export function keepsClosingBaseline(
+  cause: DeliveryCause,
+  items: ReadonlyArray<ChatDelivery>,
+  modelCompleted: DeliveryInput['modelCompleted'],
+): boolean {
+  if (cause === 'interrupt') return false;
+
+  if (cause === 'steer' && items.every((item) => item.producer === 'owner'))
+    return true;
+
+  return (
+    modelCompleted !== undefined &&
+    items.some((item) => item.producer === 'monitor')
+  );
+}
+
 export async function persistFirstEpochBaselines(
   tx: Db,
   run: { chatId: string; userId: string },

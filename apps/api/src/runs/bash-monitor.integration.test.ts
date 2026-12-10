@@ -1186,6 +1186,56 @@ describe('Bash monitor on a real Machine', () => {
     },
   );
 
+  it('keeps an empty monitor Run out of the dispatch baseline after its batch moves', async () => {
+    const owner = await seedSelected();
+    await fx.launch(owner, [answer('Original dispatch.')]);
+    expect((await fx.terminal(owner.runId)).status).toBe('completed');
+    const { row, batchId } = await seedProgress(owner.chatId, owner.runId);
+
+    const monitorRuns =
+      fx.harness.moduleRef.get<MonitorRunService>(MonitorRunService);
+
+    const prepare = vi.spyOn(monitorRuns, 'prepare').mockResolvedValueOnce([]);
+    const excerpt = mockExcerpt();
+
+    try {
+      const empty = await startIdleMonitor(row, owner.runId);
+      expect((await fx.terminal(empty.id)).status).toBe('completed');
+      expect(await fx.types(empty.id)).not.toContain('model.requested');
+      expect(await fx.itemState(batchId)).toMatchObject({
+        state: 'pending',
+        runId: empty.id,
+      });
+      await fx.db((tx) =>
+        tx.delete(monitorWakes).where(eq(monitorWakes.chatId, owner.chatId)),
+      );
+      const successor = await startIdleMonitor(row, empty.id);
+      expect((await fx.terminal(successor.id)).status).toBe('completed');
+      expect(await fx.itemState(batchId)).toMatchObject({
+        state: 'delivered',
+        runId: successor.id,
+      });
+
+      const trigger = (await fx.messages(owner.chatId)).find(
+        ({ id }) => id === successor.messageId,
+      );
+
+      if (!trigger) throw new Error('test successor trigger is missing');
+      await expect(
+        fx.db((tx) =>
+          new RunsRepository(tx).findMostRecentDispatchedByChatMessageSequence(
+            owner.chatId,
+            fx.userId,
+            { beforeSeq: trigger.seq },
+          ),
+        ),
+      ).resolves.toMatchObject({ run: { id: owner.runId } });
+    } finally {
+      prepare.mockRestore();
+      excerpt.mockRestore();
+    }
+  });
+
   it('rolls back empty monitor completion if the ordinary handoff fails', async () => {
     const { runId } = await fx.seed();
     const { moduleRef } = fx.harness;

@@ -26,7 +26,7 @@ import { type MessagePart } from '../chats/context-builder';
 import { isContextItemPart } from '../chats/context-item';
 import { createTemporalItem } from '../chats/context-item-producers';
 import { createRunForMessage } from '../chats/run-creation';
-import { runs, type Message } from '../db/schema';
+import { chatDeliveries, runs, type Message } from '../db/schema';
 import { waitFor } from '../testing/support';
 import { NativeFilesRepository } from './native-files-repository';
 import { type RunUserMessage } from './run-execution.service';
@@ -923,54 +923,78 @@ describe('run steering segment preparation', () => {
       expect(seen[1]).toBe(true);
     });
 
-    it('an interrupt leaves skill state untouched until the next steer delivery', async () => {
-      const seeded = await seedRun({
-        tenantDb: harness.tenantDb,
-        userId,
-        modelId: 'unused',
-      });
+    it.each(['steer', 'mixed', 'notice'] as const)(
+      'freezes skills after a successful %s delivery but not an interrupt',
+      async (delivery) => {
+        const seeded = await seedRun({
+          tenantDb: harness.tenantDb,
+          userId,
+          modelId: 'unused',
+        });
 
-      const started = await db((tx) =>
-        new RunsRepository(tx).markStarted(seeded.runId, userId),
-      );
-
-      const expectedBaseline = { entries: [], omitted: 0 };
-
-      const baselines = () => ({
-        skillCatalogFreeze: {
-          baseline: expectedBaseline,
-          rebakedFrom: null,
-          told: [],
-        },
-      });
-
-      const deliver = (attemptId: string) =>
-        db((tx) =>
-          deliverPendingSteering(tx, {
-            run: { runId: seeded.runId, userId },
-            attemptId,
-            deadWorkerAfterSeconds: 1_000_000,
-            models: [],
-            baselines: baselines(),
-          }),
+        const started = await db((tx) =>
+          new RunsRepository(tx).markStarted(seeded.runId, userId),
         );
 
-      const chat = () =>
-        db((tx) => new ChatsRepository(tx).findById(seeded.chatId, userId));
+        const expectedBaseline = { entries: [], omitted: 0 };
 
-      await storeSteer(seeded.chatId, 'stop that', undefined, 'interrupt');
-      const first = await deliver(started?.activeAttemptId ?? '');
+        const baselines = () => ({
+          skillCatalogFreeze: {
+            baseline: expectedBaseline,
+            rebakedFrom: null,
+            told: [],
+          },
+        });
 
-      if (first.kind !== 'delivered') throw new Error('no delivery');
-      expect((await chat())?.skillCatalogBaseline).toBeNull();
+        const deliver = (attemptId: string, progress = false) =>
+          db((tx) =>
+            deliverPendingSteering(tx, {
+              run: { runId: seeded.runId, userId },
+              attemptId,
+              deadWorkerAfterSeconds: 1_000_000,
+              models: [],
+              baselines: baselines(),
+              ...(progress && {
+                modelCompleted: { finishReason: 'stop' },
+                monitorBoundary: () =>
+                  tx
+                    .insert(chatDeliveries)
+                    .values({
+                      id: randomUUID(),
+                      chatId: seeded.chatId,
+                      ownerUserId: userId,
+                      producer: 'monitor',
+                      mode: 'notice',
+                      senderRef: randomUUID(),
+                      settings: null,
+                      parts: [],
+                    })
+                    .returning(),
+              }),
+            }),
+          );
 
-      await storeSteer(seeded.chatId, 'carry on');
-      const second = await deliver(first.attemptId);
+        const chat = () =>
+          db((tx) => new ChatsRepository(tx).findById(seeded.chatId, userId));
 
-      if (second.kind !== 'delivered') throw new Error('no delivery');
-      const written = await chat();
-      expect(written?.skillCatalogBaseline).toEqual(expectedBaseline);
-    });
+        await storeSteer(seeded.chatId, 'stop that', undefined, 'interrupt');
+
+        const first = await deliver(
+          started?.activeAttemptId ?? '',
+          delivery !== 'steer',
+        );
+
+        if (first.kind !== 'delivered') throw new Error('no delivery');
+        expect((await chat())?.skillCatalogBaseline).toBeNull();
+
+        if (delivery !== 'notice') await storeSteer(seeded.chatId, 'carry on');
+        const second = await deliver(first.attemptId, delivery !== 'steer');
+
+        if (second.kind !== 'delivered') throw new Error('no delivery');
+        const written = await chat();
+        expect(written?.skillCatalogBaseline).toEqual(expectedBaseline);
+      },
+    );
 
     it('A steer in the first Run', async () => {
       const chatId = randomUUID();
