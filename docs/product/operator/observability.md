@@ -93,8 +93,11 @@ database statement is reported, in Sentry and in the API's unexpected-error
 log, as its error class, SQLSTATE, the constraint, table, and column the
 database names, the route, and the stack frames. Its SQL, bind values, and
 database message are dropped, because Postgres repeats stored values in
-them. Other error messages and stack traces are sent as written; Stead does
-not put secrets in errors or logs.
+them. A failed query's span keeps its SQLSTATE and drops the database
+message from its status. This covers the database error itself and the
+errors it is the cause of. An error that copies a database message into its
+own message is sent as written. Other error messages and stack traces are
+sent as written; Stead does not put secrets in errors or logs.
 
 The web app keeps its own SDK defaults, including Session Replay with text
 masked.

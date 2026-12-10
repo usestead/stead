@@ -121,3 +121,24 @@ export function redactDatabaseEvent<Event extends ExceptionEvent>(
 
   return event;
 }
+
+/** The span attributes this module reads, as Sentry hands a streamed span. */
+type ExportedSpan = {
+  attributes: { 'sentry.op'?: unknown; 'sentry.status.message'?: unknown };
+};
+
+/**
+ * A Sentry `beforeSendSpan` step. Sentry's postgres.js integration sets a
+ * failed query's span status to the driver's message, which a streamed span
+ * exports as `sentry.status.message`. A database span drops it; the SQLSTATE
+ * stays in `db.response.status_code`.
+ */
+export function redactDatabaseSpan<Span extends ExportedSpan>(
+  span: Span,
+): Span {
+  if (span.attributes['sentry.op'] === 'db') {
+    delete span.attributes['sentry.status.message'];
+  }
+
+  return span;
+}
