@@ -1424,102 +1424,6 @@
         "tags": ["chats"]
       }
     },
-    "/api/v1/chats/{chatId}/jobs/monitors": {
-      "get": {
-        "operationId": "listChatJobMonitors",
-        "parameters": [
-          {
-            "name": "chatId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatJobMonitorsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed chat id"
-          },
-          "401": {
-            "description": ""
-          },
-          "404": {
-            "description": "Chat not found or not owned"
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "",
-        "tags": ["chats"]
-      }
-    },
-    "/api/v1/chats/{chatId}/jobs/monitors/{monitorId}": {
-      "delete": {
-        "operationId": "stopChatJobMonitor",
-        "parameters": [
-          {
-            "name": "chatId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "monitorId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "The monitor stopped. Its Bash job was not stopped."
-          },
-          "400": {
-            "description": "Malformed id"
-          },
-          "401": {
-            "description": ""
-          },
-          "404": {
-            "description": "Active monitor not found in this Chat"
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "",
-        "tags": ["chats"]
-      }
-    },
     "/api/v1/chats/{chatId}/jobs/{jobId}/output": {
       "get": {
         "operationId": "readChatJobOutput",
@@ -1651,6 +1555,102 @@
           },
           "413": {
             "description": "The request body is larger than the server accepts."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
+    "/api/v1/chats/{chatId}/monitors": {
+      "get": {
+        "operationId": "listChatMonitors",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMonitorsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed chat id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat not found or not owned"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
+    "/api/v1/chats/{chatId}/monitors/{monitorId}": {
+      "delete": {
+        "operationId": "stopChatMonitor",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "monitorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The monitor stopped. Its source was not stopped."
+          },
+          "400": {
+            "description": "Malformed id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Active monitor not found in this Chat"
           }
         },
         "security": [
@@ -6789,76 +6789,6 @@
         },
         "required": ["items"]
       },
-      "ChatJobMonitorResponse": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "starting",
-              "active",
-              "stale",
-              "settled",
-              "stopped",
-              "expired",
-              "denied"
-            ],
-            "description": "Denied means the source is no longer readable. Only the id and state are returned."
-          },
-          "jobId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "source": {
-            "type": "string",
-            "example": "job://bash-4"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "observedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "delayReason": {
-            "type": "string",
-            "enum": [
-              "batch_window",
-              "run_active",
-              "awaiting_jobs",
-              "awaiting_quota",
-              "wake_limit",
-              "run_unavailable"
-            ],
-            "nullable": true
-          },
-          "stdoutTruncated": {
-            "type": "boolean"
-          },
-          "stderrTruncated": {
-            "type": "boolean"
-          }
-        },
-        "required": ["id", "state"]
-      },
-      "ChatJobMonitorsResponse": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ChatJobMonitorResponse"
-            }
-          }
-        },
-        "required": ["items"]
-      },
       "ChatJobOutputPart": {
         "type": "object",
         "properties": {
@@ -6921,6 +6851,105 @@
         },
         "required": ["state"],
         "additionalProperties": false
+      },
+      "ChatMonitorResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "active",
+              "stale",
+              "settled",
+              "stopped",
+              "expired",
+              "denied"
+            ],
+            "description": "Denied means the source is no longer readable. Only the id and state are returned."
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": ["bash"]
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Bash monitors only."
+          },
+          "source": {
+            "type": "string",
+            "example": "job://bash-4"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "delayReason": {
+            "type": "string",
+            "enum": [
+              "batch_window",
+              "run_active",
+              "awaiting_jobs",
+              "awaiting_quota",
+              "wake_limit",
+              "run_unavailable"
+            ],
+            "nullable": true
+          },
+          "staleReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "staleSince": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "gapReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "The reason of the last gap. It stays after recovery."
+          },
+          "gapStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "gapEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "stdoutTruncated": {
+            "type": "boolean"
+          },
+          "stderrTruncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id", "state"]
+      },
+      "ChatMonitorsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMonitorResponse"
+            }
+          }
+        },
+        "required": ["items"]
       },
       "CreateChatWorktreeDto": {
         "type": "object",

@@ -9,11 +9,11 @@
 /**
  * @nullable
  */
-export type ChatJobMonitorResponseDelayReason =
-  | (typeof ChatJobMonitorResponseDelayReason)[keyof typeof ChatJobMonitorResponseDelayReason]
+export type ChatMonitorResponseDelayReason =
+  | (typeof ChatMonitorResponseDelayReason)[keyof typeof ChatMonitorResponseDelayReason]
   | null;
 
-export const ChatJobMonitorResponseDelayReason = {
+export const ChatMonitorResponseDelayReason = {
   batch_window: "batch_window",
   run_active: "run_active",
   awaiting_jobs: "awaiting_jobs",

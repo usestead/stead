@@ -11,13 +11,13 @@ import type {
   ChatCreationRecordResponse,
   ChatDeliveriesResponse,
   ChatDeliveryResponse,
-  ChatJobMonitorsResponse,
   ChatJobResponse,
   ChatJobStoredOutputResponse,
   ChatJobUnavailableOutputResponse,
   ChatJobsResponse,
   ChatListItemResponse,
   ChatMessagesResponse,
+  ChatMonitorsResponse,
   ChatResponse,
   ChatSearchResponse,
   CreateChatRequest,
@@ -550,85 +550,6 @@ export const listChatJobs = async (
   return data;
 };
 
-export type listChatJobMonitorsError = void | void | void;
-
-export const getListChatJobMonitorsUrl = (chatId: string) => {
-  return `/api/v1/chats/${chatId}/jobs/monitors`;
-};
-
-export const listChatJobMonitors = async (
-  chatId: string,
-  options: RequestInit | undefined,
-  fetchFn: typeof globalThis.fetch,
-): Promise<ChatJobMonitorsResponse> => {
-  const res = await fetchFn(getListChatJobMonitorsUrl(chatId), {
-    ...options,
-    method: "GET",
-  });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & {
-      info?: listChatJobMonitorsError;
-      status?: number;
-    } = new globalThis.Error(
-      `GET ${getListChatJobMonitorsUrl(chatId)} failed (${res.status})`,
-    );
-    const data: listChatJobMonitorsError = (() => {
-      try {
-        return body ? JSON.parse(body) : {};
-      } catch {
-        return body;
-      }
-    })();
-    err.info = data;
-    err.status = res.status;
-    throw err;
-  }
-  const data: ChatJobMonitorsResponse = body ? JSON.parse(body) : {};
-  return data;
-};
-
-export type stopChatJobMonitorError = void | void | void;
-
-export const getStopChatJobMonitorUrl = (chatId: string, monitorId: string) => {
-  return `/api/v1/chats/${chatId}/jobs/monitors/${monitorId}`;
-};
-
-export const stopChatJobMonitor = async (
-  chatId: string,
-  monitorId: string,
-  options: RequestInit | undefined,
-  fetchFn: typeof globalThis.fetch,
-): Promise<void> => {
-  const res = await fetchFn(getStopChatJobMonitorUrl(chatId, monitorId), {
-    ...options,
-    method: "DELETE",
-  });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & {
-      info?: stopChatJobMonitorError;
-      status?: number;
-    } = new globalThis.Error(
-      `DELETE ${getStopChatJobMonitorUrl(chatId, monitorId)} failed (${res.status})`,
-    );
-    const data: stopChatJobMonitorError = (() => {
-      try {
-        return body ? JSON.parse(body) : {};
-      } catch {
-        return body;
-      }
-    })();
-    err.info = data;
-    err.status = res.status;
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
-};
-
 export type readChatJobOutputError = void | void | void | void;
 
 export const getReadChatJobOutputUrl = (chatId: string, jobId: string) => {
@@ -708,6 +629,85 @@ export const stopChatJob = async (
     throw err;
   }
   const data: ChatJobResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type listChatMonitorsError = void | void | void;
+
+export const getListChatMonitorsUrl = (chatId: string) => {
+  return `/api/v1/chats/${chatId}/monitors`;
+};
+
+export const listChatMonitors = async (
+  chatId: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<ChatMonitorsResponse> => {
+  const res = await fetchFn(getListChatMonitorsUrl(chatId), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listChatMonitorsError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListChatMonitorsUrl(chatId)} failed (${res.status})`,
+    );
+    const data: listChatMonitorsError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: ChatMonitorsResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type stopChatMonitorError = void | void | void;
+
+export const getStopChatMonitorUrl = (chatId: string, monitorId: string) => {
+  return `/api/v1/chats/${chatId}/monitors/${monitorId}`;
+};
+
+export const stopChatMonitor = async (
+  chatId: string,
+  monitorId: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<void> => {
+  const res = await fetchFn(getStopChatMonitorUrl(chatId, monitorId), {
+    ...options,
+    method: "DELETE",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: stopChatMonitorError;
+      status?: number;
+    } = new globalThis.Error(
+      `DELETE ${getStopChatMonitorUrl(chatId, monitorId)} failed (${res.status})`,
+    );
+    const data: stopChatMonitorError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
   return data;
 };
 

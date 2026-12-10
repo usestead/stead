@@ -9,10 +9,10 @@
 /**
  * Denied means the source is no longer readable. Only the id and state are returned.
  */
-export type ChatJobMonitorResponseState =
-  (typeof ChatJobMonitorResponseState)[keyof typeof ChatJobMonitorResponseState];
+export type ChatMonitorResponseState =
+  (typeof ChatMonitorResponseState)[keyof typeof ChatMonitorResponseState];
 
-export const ChatJobMonitorResponseState = {
+export const ChatMonitorResponseState = {
   starting: "starting",
   active: "active",
   stale: "stale",
