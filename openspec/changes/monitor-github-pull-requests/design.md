@@ -1,0 +1,196 @@
+## Context
+
+For motivation and scope, see proposal.md.
+
+The common monitor seam on `master` (4aec0339) works as follows:
+
+- `apps/api/src/runs/monitor-source.ts` defines `MonitorSource` and binds `MONITOR_SOURCE` to `BashMonitorSource` only (`run-worker.module.ts:142`).
+- Three services use the token for different methods: `MonitorRunService` uses `attach` and `batches`, `ChatsService` uses `archive`, and `ChatDeliveriesService` uses `withdraw`.
+- Lifecycle state lives in `bash_monitors`. That table has the job foreign key, the byte cursors, the batch identity, and the eligibility time, under the `bash_monitors_owner` RLS policy.
+- The Chat wake allowance lives in `bash_monitor_wakes`.
+- Inspect and stop sit under the Bash jobs controller at `/chats/:chatId/jobs/monitors`.
+- The `monitor` tool schema hard-codes `durationSeconds` `max(7200)`.
+
+The GitHub web adapter (`apps/api/src/web/adapters/github/`) parses URLs in `url.ts` and makes REST calls through the web-read `io.fetch`. It reads its token from `tools.webAdapters.github.token` (`instance-config/loader/web-adapters.ts`). It has no GraphQL, no ETag handling, and no backoff.
+
+Measured inputs come from the #2309 study and the probes recorded on [#2310](https://github.com/usestead/stead/issues/2310#issuecomment-7597458717):
+
+- The projection in D5 costs 1 GraphQL point for 25 pull requests and 2 points for 100.
+- One targeted read costs 1 point.
+- The rollup turns `FAILURE` while other checks still run.
+- A thread reply is a review with one comment.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- One lifecycle store for all monitor sources: Bash keeps its behavior, and GitHub adds a source.
+- Polling cost grows with the number of distinct pull requests and credentials, not with the number of watches.
+- The extracted GitHub module has the seams that Owner Credentials (#2273) and code search (#2276) will use. Neither is built now.
+
+**Non-Goals:**
+
+- Webhooks, Enterprise hosts, and ETag-based REST polling: GraphQL makes the conditional pull request read unnecessary.
+- A shared forge interface. GitLab and Forgejo get one only when a second forge exists.
+- New retry, metric, or cache layers beyond the in-memory backoff.
+
+## Decisions
+
+### D1. Source registry replaces the single `MONITOR_SOURCE`
+
+`MONITOR_SOURCES` provides an ordered list. Each source has a `kind`, `claims(path): boolean`, `attach`, and `prepare` for its own batches. `monitor` takes the first source that claims the path and returns `invalid_path` when no source claims it.
+
+These operations work on the common table (D2) and stay out of the sources:
+
+- inspect;
+- stop;
+- withdraw;
+- archive;
+- the Chat cap;
+- the wake allowance;
+- batch selection.
+
+The registry is a plain array, not a plugin system, because the source set is fixed in code. Alternative: one `MonitorSource` per locator scheme behind a router. That is one more layer with nothing to gain.
+
+### D2. Common `monitors` table plus per-source detail
+
+`monitors` holds the lifecycle columns:
+
+- `id`, `owner_user_id`, `chat_id`;
+- `source_kind` (`bash` or `github_pull_request`) and `source`, the canonical locator text;
+- `state`, `created_at`, `expires_at`, `observed_at`, `observe_at`;
+- `stale_reason`, `stale_since`;
+- `batch_id`, `eligible_at`.
+
+It has forced RLS on `owner_user_id`. A partial unique index allows one active `(chat_id, source)`.
+
+The detail tables reference `monitors(id, chat_id, owner_user_id)` with the same RLS policy:
+
+- `bash_monitor_cursors` holds the job id, byte cursors, and truncation flags, which move out of `bash_monitors`.
+- `github_pull_request_monitors` holds the pull request node id, a `credential_key`, the last disclosed snapshot, the review and comment watermarks (`databaseId`), `failure_reported_head`, and `access_lost_at`.
+
+`bash_monitor_wakes` keeps its SQL name and becomes source-neutral in code, because it already counts per Chat.
+
+**Migration.** Monitors last at most 2 h and the product has not launched, so no rows are kept. The migration deletes pending deliveries with producer `monitor`, drops `bash_monitors`, and creates the new tables. This follows the repository's pre-launch rule against preservation backfills. An active Bash monitor at deploy time ends, and its job still settles normally.
+
+Alternative: a sibling `github_pull_request_monitors` that copies every lifecycle column. Leo rejected it in Q6.
+
+### D3. Built-in GitHub module
+
+The module lives in `apps/api/src/github/`. It owns locator parsing (moved from `web/adapters/github/url.ts`), the API client, backoff (D6), and credential selection. The web adapter keeps its rendering and imports parsing and requests from the module, so `read` output stays the same. The monitor source lives in the same module.
+
+The client sends REST and GraphQL calls through the existing `web/transport/http-client` with address pinning, to `api.github.com` only. GraphQL partial errors follow the study's rule: a node is observed only when it is non-null and no `errors[].path` names it.
+
+`credential_key` is `installation` today. With #2273 it becomes the Owner Credential id, so the poller, the snapshot key, and backoff already have a credential dimension.
+
+### D4. Shared observation table and the poller
+
+The installation table is `github_pull_request_observations`, with primary key `(credential_key, pr_node_id)`. Its columns:
+
+- `owner`, `repo`, `number`;
+- the last snapshot, as JSON;
+- `observed_at`, `next_poll_at`, `watched_until`;
+- the last failure, as a reason plus `since`.
+
+It has no Owner column and no RLS. Leo chose this in Q7. It holds only pull request facts that the installation token can read, and the accepted risk (D10) states that every Owner can read those facts anyway.
+
+**Arming.** Arming runs in the tenant transaction:
+
+1. It creates the RLS monitor rows.
+2. It upserts the observation row and sets `watched_until = greatest(watched_until, expires_at)`.
+3. It schedules the watch's own `observe` job with its scope, as the Bash observer does.
+
+**Poll tick.** A pg-boss cron runs every minute on an `exclusive` queue, one per `credential_key`. Each tick:
+
+1. Selects the due rows: `next_poll_at <= now()` and `watched_until > now()`.
+2. Calls `nodes(ids:)` in chunks of at most 100.
+3. Runs the targeted reads (D5) only for the pull requests whose projection changed.
+4. Writes the snapshots and sets each `next_poll_at` from D5's cadence.
+5. Deletes the rows past `watched_until`.
+
+**Fan-out.** Each watch's `observe` job runs under `runAs(owner)`:
+
+1. It reads the observation row and compares the snapshot with its own last disclosed snapshot and watermarks.
+2. It rechecks admission (D7).
+3. It classifies the changes (D5) into its single pending batch.
+4. It reschedules itself at the row's `next_poll_at` plus a short delay.
+
+The poller never learns who watches a pull request.
+
+Alternative: per-watch rows only, with a batched queue that carries `{owner, watch, node id}`. That option avoids a table without RLS, but Leo chose the shared table.
+
+### D5. Projection, targeted reads, and classification
+
+The projection and its measured cost are recorded on [#2310](https://github.com/usestead/stead/issues/2310#issuecomment-7597458717). The aliased follow-ups run only when the projection changes:
+
+- **CI** when the rollup changes to `FAILURE` or `ERROR`, or when pending reaches 0: `contexts(first: 100)` with the name, the conclusion, and the details URL of check runs and status contexts.
+- **Activity** when a count increases: `reviews(last: 20, states: non-PENDING)` and `comments(last: 20)` with `databaseId`, author, URL, and `submittedAt`/`createdAt`.
+
+The snapshot stores the last 20 ids of each kind. A watch whose watermark falls out of that window reports "and N more" instead of reading further back.
+
+Pending is the sum of the check-run counts for `QUEUED`, `IN_PROGRESS`, `PENDING`, and `WAITING`, plus the status-context counts for `PENDING` and `EXPECTED`.
+
+| Change               | Rule                                                                       |
+| -------------------- | -------------------------------------------------------------------------- |
+| First failure        | rollup in {`FAILURE`, `ERROR`}, with `failure_reported_head != headRefOid` |
+| Settle               | pending was > 0 and is now 0                                               |
+| Head change          | resets `failure_reported_head`; no notice                                  |
+| Review or reply      | an id above the watermark                                                  |
+| Conversation comment | an id above the watermark                                                  |
+| Conflict             | `mergeable` becomes `CONFLICTING`; `UNKNOWN` keeps the previous value      |
+| Merge or close       | `state` is no longer `OPEN`; the notice is followed by settlement          |
+
+A rerun that returns the rollup to `PENDING` clears `failure_reported_head`, so the next failure wakes the Chat.
+
+**Cadence.** The cadence is 60 s while pending > 0 or within 10 minutes of a change, and 300 s otherwise. At 25 watched pull requests on one credential, the estimate is 60 to 80 points per hour while active and 12 per hour while idle. #2268's ceiling was 180.
+
+### D6. Backoff in memory, per process and credential
+
+A `403` or `429` response, or a GraphQL rate-limit error, sets `blockedUntil` for that credential. The value comes from `retry-after`, else `x-ratelimit-reset`, else 60 s doubled up to a cap of 15 min. The poller and the web adapter both check `blockedUntil` before every request. A blocked `read` returns a failure that names the reset time.
+
+Each process learns its own limit, which wastes at most one request per process per reset (#2269). There is no budget share or cap. Leo accepted that monitoring can exhaust the token's pool (#2268).
+
+### D7. Admission
+
+`allowsGithubMonitorSource(context, url)` mirrors `allowsBashMonitorSource`. It uses a standing context in `default` mode, requires `admitPermission` for `monitor`, and requires `admitDerivedCall` for `read` of the pull request URL. It runs at three points:
+
+- at arming;
+- in every watch `observe` job, before the snapshot comparison;
+- at `prepare`, when the Run authors the context item.
+
+A denial stops the monitor and withdraws the pending batch. An upstream `404` or `NOT_FOUND` sets `access_lost_at`, posts one host message, and keeps the watch.
+
+### D8. Notices and host messages
+
+The notice body is a packaged template with an overridable description, as Bash progress uses. It lists the changes in table order, the authors, at most 10 failed check names with a count of the rest, the pull request URL, the head, the observation age, and a gap line when `stale_since` was set. It contains no comment or review text.
+
+Lost-access and restored messages are host messages with no Run trigger.
+
+### D9. Configuration
+
+The top-level `github: { token? }` is resolved through the existing secret interpolation and redaction. `tools.webAdapters.github` accepts only booleans. The old settings object fails startup with an error that names `github.token`.
+
+The monitor source works when the web adapter switch is `false`, because that switch gates only `read` rendering. Without a token, public pull requests work through the shared IP budget of 60 REST requests per hour, while GraphQL needs a token. A `monitor` call without a token therefore returns `unavailable` (spec: "A pull request monitor needs the GitHub token").
+
+### D10. Threat model entry
+
+One accepted risk covers `read`, `monitor`, and future `search`. An installation GitHub token makes what it reads available to every Owner. `github_pull_request_observations` holds those facts without an Owner column. The risk is accepted for single-Owner installations, and Owner Credentials (#2273) close it. Code search (#2276) cites this entry.
+
+### D11. API move
+
+`GET` and `DELETE` move from `/chats/:chatId/jobs/monitors[/:monitorId]` to a `ChatMonitorsController` at `/chats/:chatId/monitors`. Each item adds `sourceKind`, `staleReason`, and `staleSince`. The generated client and the web Session details call sites update in the same layer, with no alias.
+
+## Risks / Trade-offs
+
+- [A reply burst spans two polls] → The batch extends while it waits, and the Chat wake limit makes a second wake at most one minute later. The 16-reply burst on #2235 covered 41 s.
+- [Rerun, reply, and resolve detection is unobserved live] → Layer 3 verifies each wake on a repository that the project controls before the source is enabled.
+- [Monitoring exhausts the shared per-user pool] → Leo accepted this. Backoff keeps the poller under the limit.
+- [A table without an Owner column next to tenant data] → It is the only one, and it holds installation-token facts only. D10 records it. #2273 adds RLS keyed by credential owner.
+- [GitHub computes `mergeable` lazily] → `UNKNOWN` keeps the previous value. A conflict can arrive one poll late.
+- [The rollup includes optional checks] → Notices report the aggregate only, never readiness to merge.
+
+## Migration Plan
+
+- **Layer 1.** The migration drops `bash_monitors`, creates `monitors` and `bash_monitor_cursors`, and deletes pending `monitor` deliveries. Rollback is a revert plus the reverse migration, and no data is lost beyond the active monitors.
+- **Layer 2.** Operators move `tools.webAdapters.github.token` to `github.token`. Startup fails with that instruction until they do.
+- **Layer 3.** The migration adds `github_pull_request_monitors` and `github_pull_request_observations`, and the poll cron starts with the worker. Rollback is a revert. Watches end, and the observation rows drop with the migration.
