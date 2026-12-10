@@ -25,12 +25,22 @@ function useQuietHoursLine() {
   const personalization = usePersonalizationQuery();
   const me = useMe();
 
-  if (personalization.isPending || me.isPending) return null;
+  // Kept from the first draw: a later name read, such as a refetch over
+  // cached data, does not change an open notice.
+  const [line, setLine] = useState<QuietHoursLine | null>(null);
 
-  return drawQuietHours(
-    greetingName(personalization.data?.preferredName, me.data?.name),
-    roll,
-  );
+  if (line === null && !personalization.isPending && !me.isPending) {
+    const drawn = drawQuietHours(
+      greetingName(personalization.data?.preferredName, me.data?.name),
+      roll,
+    );
+
+    setLine(drawn);
+
+    return drawn;
+  }
+
+  return line;
 }
 
 /** The two actions: past the notice, or on to the Wellbeing settings. */

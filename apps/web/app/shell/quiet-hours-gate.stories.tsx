@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { vi, type Mock } from "vitest";
@@ -13,6 +13,7 @@ import {
   quietHoursQueryKeys,
   useQuietHoursQuery,
 } from "@/lib/services/quiet-hours/queries";
+import { personalizationQueryKeys } from "@/lib/services/personalization/queries";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 
 import { QuietHoursGate } from "./quiet-hours-gate";
@@ -498,5 +499,55 @@ export const RestoresFocus: Story = {
     );
 
     await waitFor(() => expect(composer).toHaveFocus());
+  },
+};
+
+/** Seeds the name the notice can open from before the network answers. */
+function CachedName() {
+  const queryClient = useQueryClient();
+
+  useState(() =>
+    queryClient.setQueryData(personalizationQueryKeys.mine(), personalization),
+  );
+
+  return null;
+}
+
+/**
+ * A notice opened from a cached name keeps its line when the refetch returns
+ * a different name.
+ *
+ * @summary the heading holds while the notice is open
+ */
+export const KeepsLineWhileOpen: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    personalizationRead = () =>
+      new Promise((resolve) => {
+        releaseName = () =>
+          resolve(jsonResponse({ ...personalization, preferredName: "Bea" }));
+      });
+  },
+  render: () => (
+    <>
+      <CachedName />
+      <QuietHoursGate>
+        <main>
+          <h1>Signed-in page</h1>
+        </main>
+      </QuietHoursGate>
+      <ReadState />
+    </>
+  ),
+  play: async ({ canvas }) => {
+    const dialog = await canvas.findByRole("dialog");
+    const heading = within(dialog).getByRole("heading");
+
+    await expect(heading).toHaveTextContent("Leo");
+
+    releaseName();
+    await readSettled(canvas);
+
+    await expect(heading).toHaveTextContent("Leo");
   },
 };
