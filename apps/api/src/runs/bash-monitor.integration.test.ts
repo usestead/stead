@@ -5,13 +5,18 @@ import { join } from 'node:path';
 import { MachineConnector } from '../machines/machine-connector.service';
 import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
 import { BashMonitorService } from '../jobs/bash-monitor.service';
-import { MONITOR_SOURCE } from './monitor-source';
+import { MonitorRegistry } from './monitor-registry';
+import { MonitorService } from './monitor.service';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { MonitorRunService } from './monitor-run.service';
 import { RunSettlement } from './execution/run-settlement.service';
 import { RunsRepository } from './runs-repository';
-import { bashMonitors, chatDeliveries, monitorWakes, runs } from '../db/schema';
+import { chatDeliveries, monitorWakes, runs } from '../db/schema';
+import {
+  insertBashMonitors,
+  updateBashMonitors,
+} from '../testing/bash-monitor-rows';
 import { and, eq, ne } from 'drizzle-orm';
 import { newChatJob } from '../testing/chat-job-rows';
 import { debitMonitorWake } from './job-notices/monitor-wake-allowance';
@@ -104,21 +109,16 @@ describe('Bash monitor on a real Machine', () => {
       const batchId = crypto.randomUUID();
       const now = new Date();
 
-      const [row] = await tx
-        .insert(bashMonitors)
-        .values({
-          chatId,
-          ownerUserId,
-          jobId: job.id,
-          state: 'active',
-          expiresAt: new Date(now.getTime() + 120_000),
-          stdoutObserved: 7,
-          batchId,
-          eligibleAt: new Date(
-            now.getTime() + (options.future ? 60_000 : -1000),
-          ),
-        })
-        .returning();
+      const [row] = await insertBashMonitors(tx, {
+        chatId,
+        ownerUserId,
+        jobId: job.id,
+        state: 'active',
+        expiresAt: new Date(now.getTime() + 120_000),
+        stdoutObserved: 7,
+        batchId,
+        eligibleAt: new Date(now.getTime() + (options.future ? 60_000 : -1000)),
+      });
 
       await tx.insert(chatDeliveries).values({
         id: batchId,
@@ -440,7 +440,7 @@ describe('Bash monitor on a real Machine', () => {
         moduleRef.get<InstanceConfigService>(InstanceConfigService),
         dispatch,
         moduleRef.get(RunWaitService),
-        moduleRef.get(MONITOR_SOURCE),
+        moduleRef.get(MonitorRegistry),
       );
 
       await expect(
@@ -536,10 +536,11 @@ describe('Bash monitor on a real Machine', () => {
 
             if (reason === 'expired') {
               await fx.db((tx) =>
-                tx
-                  .update(bashMonitors)
-                  .set({ expiresAt: new Date(0) })
-                  .where(eq(bashMonitors.jobId, job.id)),
+                updateBashMonitors(
+                  tx,
+                  { jobId: job.id },
+                  { expiresAt: new Date(0) },
+                ),
               );
             }
           }
@@ -580,7 +581,7 @@ describe('Bash monitor on a real Machine', () => {
         const scope = { chatId: started.chatId, ownerUserId: fx.userId };
 
         const watchers = await fx.harness.moduleRef
-          .get<BashMonitorService>(BashMonitorService)
+          .get<MonitorService>(MonitorService)
           .inspect(scope);
 
         expect(watchers).toHaveLength(1);
@@ -752,7 +753,7 @@ describe('Bash monitor on a real Machine', () => {
         deliveredMessageId: null,
       });
       await expect(
-        monitor.inspect({ chatId, ownerUserId: userId }),
+        moduleRef.get(MonitorService).inspect({ chatId, ownerUserId: userId }),
       ).resolves.toMatchObject([
         { delayReason: kind === 'jobs' ? 'awaiting_jobs' : 'awaiting_quota' },
       ]);
@@ -770,10 +771,11 @@ describe('Bash monitor on a real Machine', () => {
       const excerpt = mockExcerpt().mockImplementationOnce(async (job) => {
         if (expires) {
           await fx.db((tx) =>
-            tx
-              .update(bashMonitors)
-              .set({ expiresAt: new Date(0) })
-              .where(eq(bashMonitors.jobId, job.id)),
+            updateBashMonitors(
+              tx,
+              { jobId: job.id },
+              { expiresAt: new Date(0) },
+            ),
           );
         }
 
@@ -829,9 +831,7 @@ describe('Bash monitor on a real Machine', () => {
       .spyOn(observer, 'readExcerpt')
       .mockImplementation(async () => {
         // The boundary has already moved the Run, but no excerpt was disclosed.
-        await moduleRef
-          .get<BashMonitorService>(BashMonitorService)
-          .stop(scope, row.id);
+        await moduleRef.get<MonitorService>(MonitorService).stop(scope, row.id);
 
         return {
           text: 'do not disclose',
@@ -850,10 +850,7 @@ describe('Bash monitor on a real Machine', () => {
 
           await fx.storeItems(owner.chatId, [text]);
           await fx.db((tx) =>
-            tx
-              .update(bashMonitors)
-              .set({ eligibleAt: new Date() })
-              .where(eq(bashMonitors.id, row.id)),
+            updateBashMonitors(tx, { id: row.id }, { eligibleAt: new Date() }),
           );
         },
       );
@@ -885,17 +882,15 @@ describe('Bash monitor on a real Machine', () => {
         ),
       );
 
-      return tx
-        .insert(bashMonitors)
-        .values(
-          bindings.map(({ id }) => ({
-            ...scope,
-            jobId: id,
-            state: 'stopped' as const,
-            expiresAt: new Date(Date.now() + 60_000),
-          })),
-        )
-        .returning();
+      return insertBashMonitors(
+        tx,
+        bindings.map(({ id }) => ({
+          ...scope,
+          jobId: id,
+          state: 'stopped' as const,
+          expiresAt: new Date(Date.now() + 60_000),
+        })),
+      );
     });
 
     const { moduleRef } = fx.harness;
@@ -911,7 +906,7 @@ describe('Bash monitor on a real Machine', () => {
       .mockImplementation(({ seq }) => seq !== 2);
 
     try {
-      const views = await moduleRef.get(BashMonitorService).inspect(scope);
+      const views = await moduleRef.get(MonitorService).inspect(scope);
       expect(views).toHaveLength(3);
       expect(views.find(({ id }) => id === watches[1].id)).toEqual({
         id: watches[1].id,
@@ -934,10 +929,7 @@ describe('Bash monitor on a real Machine', () => {
     const excerpt = mockExcerpt()
       .mockImplementationOnce(async () => {
         await fx.db((tx) =>
-          tx
-            .update(bashMonitors)
-            .set({ stdoutObserved: 13 })
-            .where(eq(bashMonitors.id, row.id)),
+          updateBashMonitors(tx, { id: row.id }, { stdoutObserved: 13 }),
         );
 
         return {
@@ -1023,16 +1015,17 @@ describe('Bash monitor on a real Machine', () => {
             if (index !== 0) return;
 
             await fx.db((tx) =>
-              tx
-                .update(bashMonitors)
-                .set({ eligibleAt: new Date() })
-                .where(eq(bashMonitors.id, row.id)),
+              updateBashMonitors(
+                tx,
+                { id: row.id },
+                { eligibleAt: new Date() },
+              ),
             );
 
             race.mockImplementationOnce(async (run) => {
               racedTrigger = run.userMessage.id;
               await moduleRef
-                .get<BashMonitorService>(BashMonitorService)
+                .get<MonitorService>(MonitorService)
                 .stop(scope, row.id);
 
               if (action === 'steer') {
@@ -1093,7 +1086,7 @@ describe('Bash monitor on a real Machine', () => {
       const callsBefore = models.prompts.length;
 
       prepare.mockImplementationOnce(async () => {
-        await moduleRef.get(BashMonitorService).stop(row, row.id);
+        await moduleRef.get(MonitorService).stop(row, row.id);
 
         if (settling) await settleSource(job);
         [itemId] = await fx.storeItems(owner.chatId, ['/compact']);
@@ -1420,7 +1413,7 @@ describe('Bash monitor on a real Machine', () => {
 
             if (stop) {
               excerpt.mockImplementationOnce(async () => {
-                await moduleRef.get(BashMonitorService).stop(row, row.id);
+                await moduleRef.get(MonitorService).stop(row, row.id);
 
                 return {
                   text: 'withdrawn',
@@ -1490,7 +1483,7 @@ describe('Bash monitor on a real Machine', () => {
         async () => {
           if (withdrawn) {
             await moduleRef
-              .get<BashMonitorService>(BashMonitorService)
+              .get<MonitorService>(MonitorService)
               .stop(row, row.id);
           }
         },
@@ -1546,7 +1539,7 @@ describe('Bash monitor on a real Machine', () => {
     const preflight = setPreflightWindow(owner.noticeModel, -1000, async () => {
       if (itemId) return;
 
-      await moduleRef.get(BashMonitorService).stop(row, row.id);
+      await moduleRef.get(MonitorService).stop(row, row.id);
       [itemId] = await fx.storeItems(owner.chatId, [text]);
     });
 

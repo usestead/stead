@@ -1,5 +1,5 @@
 import { PendingChatDeliveries } from '../pending-chat-deliveries';
-import { MONITOR_SOURCE, type MonitorSource } from '../../runs/monitor-source';
+import { MonitorRegistry } from '../../runs/monitor-registry';
 import {
   BadRequestException,
   ConflictException,
@@ -77,8 +77,8 @@ export class ChatDeliveriesService {
     private readonly dispatch: RunDispatcher,
     @Inject(RunWaitService)
     private readonly runWait: Pick<RunWaitService, 'wakeForChatInTransaction'>,
-    @Inject(MONITOR_SOURCE)
-    private readonly monitors: Pick<MonitorSource, 'withdraw'>,
+    @Inject(MonitorRegistry)
+    private readonly monitors: Pick<MonitorRegistry, 'withdraw'>,
   ) {}
 
   /** The pending items of the Chat, first to deliver first. */

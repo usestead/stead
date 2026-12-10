@@ -6,6 +6,7 @@ import { and, asc, count, eq, inArray, sql, type SQL } from 'drizzle-orm';
 
 import {
   chatJobs,
+  monitors,
   runEvents,
   type ChatDeliverySettings,
   type ChatJob,
@@ -266,14 +267,28 @@ export class ChatJobsRepository {
     ownerUserId: string,
     jobId: string,
   ): Promise<void> {
-    await this.db
+    const [deleted] = await this.db
       .delete(chatJobs)
       .where(
         and(
           jobInChat(chatId, ownerUserId, jobId),
           eq(chatJobs.state, 'running'),
         ),
-      );
+      )
+      .returning({ id: chatJobs.id });
+
+    // The cursors cascade from the job, but the common monitor row does not.
+    if (deleted !== undefined)
+      await this.db
+        .delete(monitors)
+        .where(
+          and(
+            eq(monitors.chatId, chatId),
+            eq(monitors.ownerUserId, ownerUserId),
+            eq(monitors.sourceKind, 'bash'),
+            eq(monitors.sourceKey, jobId),
+          ),
+        );
   }
 
   async requestStop(

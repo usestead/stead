@@ -41,6 +41,12 @@ describe('isToolPromptId', () => {
     expect(loadPackagedToolDescription('search')).toContain('Pattern search');
   });
 
+  it('states the monitor duration bounds per source', () => {
+    expect(loadPackagedToolDescription('monitor')).toContain(
+      'A Bash job monitor takes `durationSeconds` from 1 through 7200, default 1800.',
+    );
+  });
+
   it('rejects retired prompt ids', () => {
     expect(isToolPromptId('conversation_read')).toBe(false);
     expect(isToolPromptId('knowledge_search')).toBe(false);

@@ -5,7 +5,8 @@ import { toRunUserMessage } from '../chats/chat-message-parts';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { createMonitorNoticeItem } from '../chats/monitor-context-item';
-import { bashMonitors, chatDeliveries, runs } from '../db/schema';
+import { chatDeliveries, runs } from '../db/schema';
+import { insertBashMonitors } from '../testing/bash-monitor-rows';
 import { RunsWorkerService } from './execution/runs-worker.service';
 import { RUN_TIMEOUT_ABORT_REASON } from './execution/run-abort-classification';
 import { RunExecutionService } from './run-execution.service';
@@ -107,18 +108,15 @@ async function persistPendingBatch(harness: WorkerHarness) {
     const batchId = randomUUID();
     const eligibleAt = new Date(Date.now() - 1000);
 
-    const [row] = await tx
-      .insert(bashMonitors)
-      .values({
-        ...scope,
-        jobId: job.id,
-        stdoutObserved: 7,
-        state: 'active',
-        expiresAt: new Date(Date.now() + 120_000),
-        batchId,
-        eligibleAt,
-      })
-      .returning();
+    const [row] = await insertBashMonitors(tx, {
+      ...scope,
+      jobId: job.id,
+      stdoutObserved: 7,
+      state: 'active',
+      expiresAt: new Date(Date.now() + 120_000),
+      batchId,
+      eligibleAt,
+    });
 
     await tx.insert(chatDeliveries).values({
       ...scope,

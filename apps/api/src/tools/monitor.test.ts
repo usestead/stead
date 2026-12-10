@@ -16,6 +16,7 @@ function context(allowed: boolean) {
     .mockResolvedValue({ state: 'job_settled' });
 
   const source = new BashMonitorSource({
+    allowsSource: vi.fn(),
     arrange: vi.fn(),
     enqueueBatch: vi.fn(),
     allowedBatches: vi.fn(),
@@ -48,11 +49,24 @@ function context(allowed: boolean) {
   return { value, monitor, admission };
 }
 
+describe('Bash duration bounds', () => {
+  it('refuses a duration above the Bash maximum without creating a monitor', async () => {
+    const { value, admission } = context(true);
+    admission.mockRestore();
+
+    await expect(
+      bashAdmission.attachBashMonitor(value, {
+        path: 'job://bash-4',
+        durationSeconds: 7201,
+      }),
+    ).resolves.toEqual({ state: 'invalid_duration' });
+  });
+});
+
 describe('monitor tool admission', () => {
   it.each([
     { path: '' },
     { path: 'job://bash-1', durationSeconds: 0 },
-    { path: 'job://bash-1', durationSeconds: 7201 },
     { path: 'job://bash-1', durationSeconds: 1.5 },
     { path: 'job://bash-1', source: 'other' },
   ])('does not dispatch invalid monitor input %j', async (invalid) => {
@@ -67,8 +81,8 @@ describe('monitor tool admission', () => {
     expect(monitor).not.toHaveBeenCalled();
   });
 
-  it.each([1, 7200])(
-    'admits the duration bound %s',
+  it.each([1, 7200, 7201])(
+    'passes the duration %s to its source, which owns the maximum',
     async (durationSeconds) => {
       const { value, monitor } = context(true);
       const request = { ...input, durationSeconds };
@@ -82,7 +96,7 @@ describe('monitor tool admission', () => {
     ['invalid_path', 'Supply a bare job://bash-N locator from this Chat.'],
     [
       'invalid_duration',
-      'Monitor duration must be from 1 through 7200 seconds.',
+      'A Bash job monitor takes a duration from 1 through 7200 seconds.',
     ],
     ['not_found', 'No matching background Bash job is available in this Chat.'],
     ['job_settled', 'That Bash job has already settled.'],
@@ -122,6 +136,11 @@ describe('monitor tool admission', () => {
         ownerUserId: 'owner',
         chatId: 'chat',
         jobId: 'internal-job',
+        sourceKind: 'bash',
+        source: 'job://bash-1',
+        sourceKey: 'internal-job',
+        staleReason: null,
+        staleSince: null,
         state: 'active',
         createdAt: at,
         expiresAt: at,

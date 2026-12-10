@@ -19,10 +19,19 @@ import {
   BashMonitorStore,
   eligibleMonitorBatches,
 } from '../../jobs/bash-registry/bash-monitor-store';
+import type { MonitorSource } from '../../runs/monitor-source';
+import { asDouble } from '../../testing/support';
+import { MonitorRegistry } from '../../runs/monitor-registry';
+import { MonitorStore } from '../../runs/monitor-store';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { newChatJob } from '../../testing/chat-job-rows';
 import { TenantDbService } from '../tenant-db.service';
-import { bashMonitors, monitorWakes } from './bash-monitors';
+import { bashMonitorCursors, monitors, monitorWakes } from './monitors';
+import {
+  insertBashMonitors,
+  selectBashMonitors,
+  updateBashMonitors,
+} from '../../testing/bash-monitor-rows';
 import { users } from './auth';
 import { chatDeliveries } from './chat-deliveries';
 import { BashMonitorObserver } from '../../jobs/bash-monitor-observer.service';
@@ -91,11 +100,13 @@ async function fixture() {
 
 function readyObservation(owner: string, id: string) {
   return tenantDb.runAs(owner, async (tx) => {
-    const [row] = await tx
-      .update(bashMonitors)
-      .set({ observeAt: new Date(Date.now() - 1000) })
-      .where(eq(bashMonitors.id, id))
-      .returning();
+    await updateBashMonitors(
+      tx,
+      { id },
+      { observeAt: new Date(Date.now() - 1000) },
+    );
+
+    const [row] = await selectBashMonitors(tx, [id]);
 
     return row;
   });
@@ -110,10 +121,11 @@ describe('Bash monitor persistence', () => {
 
       if (first.state !== 'armed') throw new Error('test reservation failed');
       await store.stop(first.monitor, 'stopped');
-      await tx
-        .update(bashMonitors)
-        .set({ createdAt: new Date(Date.now() + 60_000) })
-        .where(eq(bashMonitors.id, first.monitor.id));
+      await updateBashMonitors(
+        tx,
+        { id: first.monitor.id },
+        { createdAt: new Date(Date.now() + 60_000) },
+      );
       const second = await store.reserve(job);
 
       if (second.state !== 'armed') throw new Error('test rearm failed');
@@ -203,11 +215,9 @@ describe('Bash monitor persistence', () => {
       const { monitor: row } = attached;
       expect(row.observeAt?.getTime()).toBeLessThan(row.expiresAt.getTime());
 
-      const [due] = await tx
-        .update(bashMonitors)
-        .set({ observeAt: new Date(0) })
-        .where(eq(bashMonitors.id, row.id))
-        .returning();
+      await updateBashMonitors(tx, { id: row.id }, { observeAt: new Date(0) });
+
+      const [due] = await selectBashMonitors(tx, [row.id]);
 
       const observation = await store.record(due, { ...baseline, stdout: 10 });
 
@@ -298,10 +308,11 @@ describe('Bash monitor persistence', () => {
           if (newer.state !== 'armed')
             throw new Error('test rearm did not reserve');
           await db.run((tx) =>
-            tx
-              .update(bashMonitors)
-              .set({ expiresAt: new Date(0) })
-              .where(eq(bashMonitors.id, newer.monitor.id)),
+            updateBashMonitors(
+              tx,
+              { id: newer.monitor.id },
+              { expiresAt: new Date(0) },
+            ),
           );
         }
 
@@ -579,10 +590,7 @@ describe('Bash monitor persistence', () => {
         );
       else
         await ownerDb.run((tx) =>
-          tx
-            .update(bashMonitors)
-            .set({ expiresAt: new Date(0) })
-            .where(eq(bashMonitors.id, old.id)),
+          updateBashMonitors(tx, { id: old.id }, { expiresAt: new Date(0) }),
         );
       await expect(
         ownerDb.run((tx) =>
@@ -695,7 +703,16 @@ describe('Bash monitor persistence', () => {
     const successorId = successor.batchId;
 
     await expect(
-      run((store) => store.withdraw(second, successorId)),
+      tenantDb.runAs(job.ownerUserId, async (tx) => {
+        const withdrawn = await new MonitorStore(tx).withdraw(
+          second,
+          successorId,
+        );
+
+        if (withdrawn) await new BashMonitorStore(tx).skipReported(second.id);
+
+        return withdrawn !== undefined;
+      }),
     ).resolves.toBe(true);
     await expect(run((store) => store.find(second))).resolves.toMatchObject({
       batchId: null,
@@ -732,10 +749,7 @@ describe('Bash monitor persistence', () => {
       run((store) => store.stop({ ...old, chatId: otherChat.id }, 'stopped')),
     ).resolves.toBe(false);
     await tenantDb.runAs(job.ownerUserId, (tx) =>
-      tx
-        .update(bashMonitors)
-        .set({ expiresAt: new Date(0) })
-        .where(eq(bashMonitors.id, old.id)),
+      updateBashMonitors(tx, { id: old.id }, { expiresAt: new Date(0) }),
     );
     await expect(
       run((store) => store.confirmLaunch(job, old.id)),
@@ -765,36 +779,62 @@ describe('Bash monitor persistence', () => {
       stdoutReported: 0,
     });
   });
-  it('hides monitor and pending positions from the table owner without a tenant and from another tenant', async () => {
-    const { monitor, otherOwner } = await fixture();
+  it('hides monitor and cursor rows from the table owner without a tenant and from another tenant', async () => {
+    const { monitor, otherOwner, otherChat } = await fixture();
     const { ownerUserId, id } = monitor;
     const db = drizzle({ client });
 
-    await tenantDb.runAs(ownerUserId, (tx) =>
-      tx.insert(bashMonitors).values(monitor),
-    );
+    await tenantDb.runAs(ownerUserId, (tx) => insertBashMonitors(tx, monitor));
 
+    expect(await db.select().from(monitors).where(eq(monitors.id, id))).toEqual(
+      [],
+    );
     expect(
-      await db.select().from(bashMonitors).where(eq(bashMonitors.id, id)),
+      await db
+        .select()
+        .from(bashMonitorCursors)
+        .where(eq(bashMonitorCursors.monitorId, id)),
     ).toEqual([]);
     await expect(
       tenantDb.runAs(otherOwner, (tx) =>
         tx
-          .update(bashMonitors)
+          .update(monitors)
           .set({ state: 'stopped' })
-          .where(eq(bashMonitors.id, id))
+          .where(eq(monitors.id, id))
           .returning(),
       ),
     ).resolves.toEqual([]);
     await expect(
       tenantDb.runAs(otherOwner, (tx) =>
-        tx.insert(bashMonitors).values({ ...monitor, id: crypto.randomUUID() }),
+        tx
+          .update(bashMonitorCursors)
+          .set({ stdoutReported: 0 })
+          .where(eq(bashMonitorCursors.monitorId, id))
+          .returning(),
+      ),
+    ).resolves.toEqual([]);
+    await expect(
+      tenantDb.runAs(otherOwner, (tx) =>
+        insertBashMonitors(tx, { ...monitor, id: crypto.randomUUID() }),
       ),
     ).rejects.toMatchObject({ cause: { code: '42501' } });
     await expect(
-      tenantDb.runAs(ownerUserId, (tx) =>
-        tx.select().from(bashMonitors).where(eq(bashMonitors.id, id)),
-      ),
+      tenantDb.runAs(otherOwner, async (tx) => {
+        const scope = { chatId: monitor.chatId, ownerUserId: otherOwner };
+
+        return {
+          listed: await new MonitorStore(tx).list(scope),
+          stopped: await new MonitorRegistry([]).stop(tx, scope, id),
+          stoppedElsewhere: await new MonitorRegistry([]).stop(
+            tx,
+            { chatId: otherChat.id, ownerUserId: otherOwner },
+            id,
+          ),
+        };
+      }),
+    ).resolves.toEqual({ listed: [], stopped: false, stoppedElsewhere: false });
+    await expect(
+      tenantDb.runAs(ownerUserId, (tx) => selectBashMonitors(tx, [id])),
     ).resolves.toMatchObject([
       {
         id,
@@ -806,6 +846,75 @@ describe('Bash monitor persistence', () => {
     ]);
   });
 
+  it('calls the source end hook once for a stop, an expiry, and an archive', async () => {
+    const { job } = await fixture();
+    const end = vi.fn<MonitorSource['end']>().mockResolvedValue();
+
+    const registry = new MonitorRegistry([
+      asDouble<MonitorSource>({ kind: 'bash', end }),
+    ]);
+
+    const scope = { chatId: job.chatId, ownerUserId: job.ownerUserId };
+
+    const arm = () =>
+      tenantDb.runAs(job.ownerUserId, async (tx) => {
+        const armed = await new BashMonitorStore(tx).reserve(job);
+
+        if (armed.state !== 'armed') throw new Error(armed.state);
+
+        return armed.monitor;
+      });
+
+    const stopped = await arm();
+    await tenantDb.runAs(job.ownerUserId, (tx) =>
+      registry.stop(tx, scope, stopped.id),
+    );
+    expect(end).toHaveBeenLastCalledWith(expect.anything(), [
+      { id: stopped.id, sourceKind: 'bash', chatId: job.chatId },
+    ]);
+
+    const expired = await arm();
+    await tenantDb.runAs(job.ownerUserId, async (tx) => {
+      await updateBashMonitors(
+        tx,
+        { id: expired.id },
+        { expiresAt: new Date(0) },
+      );
+      await registry.expireDue(tx, scope);
+    });
+    expect(end).toHaveBeenLastCalledWith(expect.anything(), [
+      { id: expired.id, sourceKind: 'bash', chatId: job.chatId },
+    ]);
+
+    const archived = await arm();
+    await tenantDb.runAs(job.ownerUserId, (tx) => registry.archive(tx, scope));
+    expect(end).toHaveBeenLastCalledWith(expect.anything(), [
+      { id: archived.id, sourceKind: 'bash', chatId: job.chatId },
+    ]);
+    expect(end).toHaveBeenCalledTimes(3);
+  });
+
+  it('counts monitors of every source toward the Chat cap of eight', async () => {
+    const { job, monitor } = await fixture();
+
+    const refused = await tenantDb.runAs(job.ownerUserId, async (tx) => {
+      for (let index = 0; index < 8; index += 1)
+        await tx.insert(monitors).values({
+          chatId: job.chatId,
+          ownerUserId: job.ownerUserId,
+          sourceKind: 'bash',
+          source: `other://${index}`,
+          sourceKey: `other-${index}`,
+          state: 'active',
+          expiresAt: monitor.expiresAt,
+        });
+
+      return new BashMonitorStore(tx).reserve(job);
+    });
+
+    expect(refused).toEqual({ state: 'limit' });
+  });
+
   it('refuses another Chat or a nonexistent job even with the correct tenant identity', async () => {
     const { monitor, otherChat } = await fixture();
 
@@ -815,12 +924,12 @@ describe('Bash monitor persistence', () => {
     ]) {
       await expect(
         tenantDb.runAs(monitor.ownerUserId, (tx) =>
-          tx.insert(bashMonitors).values({ ...monitor, ...target }),
+          insertBashMonitors(tx, { ...monitor, ...target }),
         ),
       ).rejects.toMatchObject({
         cause: {
           code: '23503',
-          constraint_name: 'bash_monitors_job_chat_owner_fk',
+          constraint_name: 'bash_monitor_cursors_job_chat_owner_fk',
         },
       });
     }
@@ -832,7 +941,7 @@ describe('Bash monitor persistence', () => {
     const later = { ...monitor, id: crypto.randomUUID() };
 
     await tenantDb.runAs(ownerUserId, (tx) =>
-      tx.insert(bashMonitors).values({
+      insertBashMonitors(tx, {
         ...monitor,
         state: 'starting',
         batchId: null,
@@ -842,25 +951,17 @@ describe('Bash monitor persistence', () => {
       }),
     );
     await expect(
-      tenantDb.runAs(ownerUserId, (tx) =>
-        tx.insert(bashMonitors).values(later),
-      ),
+      tenantDb.runAs(ownerUserId, (tx) => insertBashMonitors(tx, later)),
     ).rejects.toMatchObject({
       cause: {
         code: '23505',
-        constraint_name: 'bash_monitors_one_active_source_idx',
+        constraint_name: 'monitors_one_active_source_idx',
       },
     });
     await tenantDb.runAs(ownerUserId, async (tx) => {
-      await tx
-        .update(bashMonitors)
-        .set({ state: 'expired' })
-        .where(eq(bashMonitors.id, id));
+      await updateBashMonitors(tx, { id }, { state: 'expired' });
 
-      const [replacement] = await tx
-        .insert(bashMonitors)
-        .values(later)
-        .returning();
+      const [replacement] = await insertBashMonitors(tx, later);
 
       expect(replacement).toMatchObject({ id: later.id, state: 'active' });
     });

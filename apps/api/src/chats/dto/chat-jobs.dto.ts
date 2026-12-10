@@ -1,20 +1,13 @@
-import {
-  ApiProperty,
-  ApiPropertyOptional,
-  getSchemaPath,
-} from '@nestjs/swagger';
+import { ApiProperty, getSchemaPath } from '@nestjs/swagger';
 import { IsIn } from 'class-validator';
 
 import {
-  bashMonitorStates,
   chatJobStates,
   chatJobStoppers,
   type ChatJob,
   type ChatJobState,
   type ChatJobStopper,
 } from '../../db/schema';
-import { type MonitorInspection } from '../../jobs/bash-monitor.service';
-import { monitorDelayReasons } from '../../runs/monitor-run.service';
 import { formatJobLocator, jobArtifactLocatorOf } from '../../jobs/job-locator';
 
 /** The one state a `PATCH` may set: a stop request. */
@@ -122,44 +115,6 @@ export class ChatJobsResponse {
     description: 'The jobs of the Chat, the live jobs first.',
   })
   items!: Array<ChatJobResponse>;
-}
-
-export class ChatJobMonitorResponse {
-  @ApiProperty({ format: 'uuid' })
-  id!: string;
-
-  @ApiProperty({
-    enum: bashMonitorStates,
-    description:
-      'Denied means the source is no longer readable. Only the id and state are returned.',
-  })
-  state!: MonitorInspection['state'];
-
-  @ApiPropertyOptional({ format: 'uuid' })
-  jobId?: string;
-
-  @ApiPropertyOptional({ example: 'job://bash-4' })
-  source?: string;
-
-  @ApiPropertyOptional({ type: String, format: 'date-time' })
-  expiresAt?: Date;
-
-  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
-  observedAt?: Date | null;
-
-  @ApiPropertyOptional({ enum: monitorDelayReasons, nullable: true })
-  delayReason?: (typeof monitorDelayReasons)[number] | null;
-
-  @ApiPropertyOptional({ type: Boolean })
-  stdoutTruncated?: boolean;
-
-  @ApiPropertyOptional({ type: Boolean })
-  stderrTruncated?: boolean;
-}
-
-export class ChatJobMonitorsResponse {
-  @ApiProperty({ type: () => [ChatJobMonitorResponse] })
-  items!: Array<ChatJobMonitorResponse>;
 }
 
 export class ChatJobOutputPart {

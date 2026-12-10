@@ -14,6 +14,7 @@ import { BashMonitorSource } from '../jobs/bash-monitor-source';
 import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { asDouble } from '../testing/support';
 import { MonitorRunService } from './monitor-run.service';
+import { MonitorRegistry } from './monitor-registry';
 import type { MonitorBatch, MonitorSource } from './monitor-source';
 import * as batches from './job-notices/monitor-batch-store';
 import * as allowance from './job-notices/monitor-wake-allowance';
@@ -79,6 +80,7 @@ function fixture() {
   const schedule = vi.fn<BashMonitorObserver['schedule']>().mockResolvedValue();
 
   const source = new BashMonitorSource({
+    allowsSource: vi.fn(),
     arrange: vi.fn(),
     enqueueBatch: vi.fn(),
     allowedBatches,
@@ -91,7 +93,7 @@ function fixture() {
     .mockResolvedValue(undefined);
 
   return {
-    ...runFixture(source),
+    ...runFixture(new MonitorRegistry([source])),
     allowedBatches,
     readExcerpt,
     schedule,
@@ -99,7 +101,7 @@ function fixture() {
   };
 }
 
-function runFixture(source: Pick<MonitorSource, 'attach' | 'batches'>) {
+function runFixture(source: MonitorRegistry) {
   const tx: Db = drizzle.mock();
   const tenantDb: TenantRunner = { runAs: (_owner, work) => work(tx) };
 
@@ -150,10 +152,15 @@ it('commits opaque notice content and a cursor from a non-Bash source', async ()
     prepare: () => Promise.resolve({ item: notice, advance }),
   };
 
-  const { service, tx, complete } = runFixture({
-    attach: vi.fn(),
-    batches: () => Promise.resolve([batch]),
-  });
+  const { service, tx, complete } = runFixture(
+    new MonitorRegistry([
+      asDouble<MonitorSource>({
+        kind: 'bash',
+        attach: vi.fn(),
+        batches: () => Promise.resolve([batch]),
+      }),
+    ]),
+  );
 
   await expect(service.pendingSources(tx, scope)).resolves.toEqual(
     new Map([['batch', { id: 'monitor', source: 'fixture://source' }]]),

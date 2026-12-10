@@ -61,7 +61,9 @@ import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
 import { BashMonitorSource } from '../jobs/bash-monitor-source';
 import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { MonitorRunService } from './monitor-run.service';
-import { MONITOR_SOURCE } from './monitor-source';
+import { MonitorRegistry } from './monitor-registry';
+import { MonitorService } from './monitor.service';
+import { MONITOR_SOURCES } from './monitor-source';
 import { CompactionRunService } from './compaction/compaction-run.service';
 
 /**
@@ -139,7 +141,14 @@ import { CompactionRunService } from './compaction/compaction-run.service';
     JobNoticeRunService,
     MonitorRunService,
     BashMonitorService,
-    { provide: MONITOR_SOURCE, useClass: BashMonitorSource },
+    BashMonitorSource,
+    {
+      provide: MONITOR_SOURCES,
+      inject: [BashMonitorSource],
+      useFactory: (bash: BashMonitorSource) => [bash],
+    },
+    MonitorRegistry,
+    MonitorService,
     BashMonitorObserver,
     BashJobRegistryRunStageService,
     BashJobRegistry,
@@ -169,7 +178,8 @@ import { CompactionRunService } from './compaction/compaction-run.service';
     RunStreamBridgeService,
     MonitorRunService,
     BashMonitorService,
-    MONITOR_SOURCE,
+    MonitorRegistry,
+    MonitorService,
   ],
 })
 export class RunWorkerModule {}

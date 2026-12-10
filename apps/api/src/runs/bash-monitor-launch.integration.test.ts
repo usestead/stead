@@ -11,7 +11,11 @@ import { type Client } from '@connectrpc/connect';
 import { eq } from 'drizzle-orm';
 
 import { ChatsRepository } from '../chats/chats-repository';
-import { bashMonitors, chats, runs } from '../db/schema';
+import { chats, runs } from '../db/schema';
+import {
+  insertBashMonitors,
+  updateBashMonitors,
+} from '../testing/bash-monitor-rows';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { BashJobRegistry } from '../jobs/bash-job-registry';
 import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
@@ -112,7 +116,7 @@ describe('watched Bash launch', () => {
               newChatJob({ chatId, ownerUserId, seq, runId }),
             );
 
-            await tx.insert(bashMonitors).values({
+            await insertBashMonitors(tx, {
               chatId,
               ownerUserId,
               jobId: job.id,
@@ -377,14 +381,15 @@ describe('watched Bash launch', () => {
         const active = await store.confirmLaunch(job, armed.monitor.id);
 
         if (!active) throw new Error('Expected an active monitor');
-        await tx
-          .update(bashMonitors)
-          .set({
+        await updateBashMonitors(
+          tx,
+          { id: active.id },
+          {
             observeAt: new Date(Date.now() - 60_000),
             stdoutObserved: 4,
             stdoutReported: 4,
-          })
-          .where(eq(bashMonitors.id, active.id));
+          },
+        );
 
         return active;
       });
