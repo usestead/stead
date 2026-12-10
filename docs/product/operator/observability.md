@@ -88,9 +88,13 @@ keep the model, usage, and timing.
 
 Nothing else leaves a process beyond structure: request and response bodies
 and headers, cookies, query strings, database query parameters and results,
-queue payloads, and stack-frame variables are not collected. Error messages
-and stack traces are sent as written; Stead does not put secrets in errors or
-logs.
+queue payloads, and stack-frame variables are not collected. A failed
+database statement is reported, in Sentry and in the API's unexpected-error
+log, as its error class, SQLSTATE, the constraint, table, and column the
+database names, the route, and the stack frames. Its SQL, bind values, and
+database message are dropped, because Postgres repeats stored values in
+them. Other error messages and stack traces are sent as written; Stead does
+not put secrets in errors or logs.
 
 The web app keeps its own SDK defaults, including Session Replay with text
 masked.
