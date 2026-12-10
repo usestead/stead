@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useQueryClient } from "@tanstack/react-query";
-import { expect, userEvent, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { vi, type Mock } from "vitest";
 
 import type {
@@ -62,6 +62,15 @@ function setVisibility(state: "hidden" | "visible") {
   document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
 }
 
+let personalizationRead: () => Promise<Response>;
+
+/** Waits until the quiet-hours read is answered and long enough for a notice
+ *  it causes to open, so an absent dialog proves the gate decided "no". */
+async function readSettled() {
+  await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+}
+
 const meta = {
   component: QuietHoursGate,
   tags: ["autodocs"],
@@ -78,6 +87,7 @@ const meta = {
   ),
   beforeEach: () => {
     quietHours = () => jsonResponse(inside());
+    personalizationRead = async () => jsonResponse(personalization);
     fetchMock = stubFetch();
     fetchMock.mockImplementation(async (input) => {
       const request = input instanceof Request ? input : new Request(input);
@@ -85,9 +95,8 @@ const meta = {
 
       if (pathname === "/api/v1/me/quiet-hours") return quietHours();
 
-      if (pathname === "/api/v1/me/personalization") {
-        return jsonResponse(personalization);
-      }
+      if (pathname === "/api/v1/me/personalization")
+        return personalizationRead();
 
       if (pathname === "/auth/v1/me") return jsonResponse(me);
 
@@ -148,7 +157,7 @@ export const OutsideWindow: Story = {
     quietHours = () => jsonResponse(outside());
   },
   play: async ({ canvas }) => {
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+    await readSettled();
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
     await expect(canvas.getByText("Page content")).toBeVisible();
   },
@@ -165,7 +174,7 @@ export const NoWindow: Story = {
     quietHours = () => jsonResponse({ window: null });
   },
   play: async ({ canvas }) => {
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+    await readSettled();
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
   },
 };
@@ -181,7 +190,7 @@ export const FailedRead: Story = {
     quietHours = () => new Response(null, { status: 500 });
   },
   play: async ({ canvas }) => {
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+    await readSettled();
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
     await expect(canvas.getByText("Page content")).toBeVisible();
   },
@@ -197,7 +206,7 @@ export const WellbeingPageExempt: Story = {
   tags: ["ai-generated"],
   parameters: { nextjs: { navigation: { pathname: "/settings/wellbeing" } } },
   play: async ({ canvas }) => {
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+    await readSettled();
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
   },
 };
@@ -271,7 +280,7 @@ export const BeganWhileHidden: Story = {
       jsonResponse({ window: { startMinute: 23 * 60, endMinute: 7 * 60 } });
   },
   play: async ({ canvas }) => {
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+    await readSettled();
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
 
     setVisibility("hidden");
@@ -383,5 +392,35 @@ export const FailedRefetch: Story = {
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
+  },
+};
+
+let releaseName: () => void = () => {};
+
+/**
+ * Inside the window, the notice waits for the name before it opens, so its
+ * heading is never empty.
+ *
+ * @summary the notice opens once the name loads
+ */
+export const WaitsForName: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    personalizationRead = () =>
+      new Promise((resolve) => {
+        releaseName = () => resolve(jsonResponse(personalization));
+      });
+  },
+  play: async ({ canvas }) => {
+    await readSettled();
+    await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
+
+    releaseName();
+
+    const dialog = await canvas.findByRole("dialog");
+
+    await expect(within(dialog).getByRole("heading")).not.toHaveTextContent(
+      /^\s*$/,
+    );
   },
 };

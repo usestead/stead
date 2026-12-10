@@ -9,6 +9,7 @@ import {
   quietHoursQueryKeys,
   useQuietHoursQuery,
 } from "./queries";
+import { useSetQuietHoursMutation } from "./mutations";
 import {
   jsonResponse,
   requestFromCall,
@@ -91,6 +92,45 @@ describe("quiet-hours query transport", () => {
     focusManager.setFocused(true);
 
     await waitFor(() => expect(updates()).toBe(2));
+    unmount();
+    focusManager.setFocused(undefined);
+  });
+
+  it("does not re-read the window on return while an edit is pending", async () => {
+    const edit = { startMinute: 1320, endMinute: 420 };
+
+    fetchMock
+      .mockImplementationOnce(async () => jsonResponse(body))
+      .mockImplementationOnce(() => new Promise<Response>(() => {}));
+
+    const queryClient = newTestQueryClient();
+
+    const { result, unmount } = renderHook(
+      () => ({ query: useQuietHoursQuery(), save: useSetQuietHoursMutation() }),
+      { wrapper: wrapperWithClient(queryClient) },
+    );
+
+    await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+    result.current.save.mutate(edit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    // Earlier tests' observers may still fetch on focus, so watch this
+    // client's query rather than the shared fetch stub.
+    const query = queryClient
+      .getQueryCache()
+      .find({ queryKey: quietHoursQueryKeys.mine() });
+
+    const refetch = vi.spyOn(query!, "fetch");
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    // The client handles focus after resuming paused mutations, a few ticks on.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(refetch).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(quietHoursQueryKeys.mine())).toEqual({
+      window: edit,
+    });
     unmount();
     focusManager.setFocused(undefined);
   });

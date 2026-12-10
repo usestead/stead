@@ -17,8 +17,9 @@ import { usePersonalizationQuery } from "@/lib/services/personalization/queries"
 export const WELLBEING_PATH = "/settings/wellbeing";
 
 /** The line for this showing, drawn once from the greeting engine for the
- *  name the new-chat greeting would use. It waits for the name, so the
- *  heading never changes under the reader. */
+ *  name the new-chat greeting would use. It is null until the name loads,
+ *  and the notice opens only then, so the heading never changes under the
+ *  reader. */
 function useQuietHoursLine() {
   const [roll] = useState(Math.random);
   const personalization = usePersonalizationQuery();
@@ -102,10 +103,15 @@ export function QuietHoursNotice({
   const dialog = useRef<HTMLDialogElement>(null);
   const openAnyway = useRef<HTMLButtonElement>(null);
 
+  // Opens once the line is drawn, so the modal never shows an empty heading.
+  const ready = line !== null;
+
   useEffect(() => {
+    if (!ready) return;
+
     if (!dialog.current?.open) dialog.current?.showModal();
     openAnyway.current?.focus();
-  }, []);
+  }, [ready]);
 
   return (
     <dialog
