@@ -342,9 +342,12 @@ describeIfDb('personalization binds per run', () => {
       startMinute: 1305,
       endMinute: 405,
     });
+    // Identity off: the shared email embeds a random UUID that may contain
+    // the bound digits.
     await personalization.updateForOwner(userAId, {
       preferredName: 'Ana',
       enabled: true,
+      shareAccountIdentity: false,
     });
 
     const chatId = crypto.randomUUID();
