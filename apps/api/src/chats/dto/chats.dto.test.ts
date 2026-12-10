@@ -213,6 +213,15 @@ describe('UpdateChatDto', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it.each([[[]], [[{ generation: 1, pin: null }]], ['x'], [7]])(
+    'rejects a non-object Workspace patch %j',
+    async (workspace) => {
+      await expect(
+        pipe.transform({ workspace }, metadata),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
+
   it.each(['workspace-only', 'active', '', false, undefined])(
     'rejects unsupported Workspace mode %s',
     async (pin) => {
@@ -409,6 +418,19 @@ describe('CreateMessageDto', () => {
     for (const selector of ['', '   ', null, 7, {}]) {
       await expect(
         pipe.transform({ selector, message }, metadata),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+  });
+
+  // @ValidateNested validates each element of an array, so without @IsObject
+  // an array `message` passed validation and the handler failed with a 500.
+  it('rejects a message that is not an object', async () => {
+    for (const malformed of [[], [message], 'hi', 7, true, null]) {
+      await expect(
+        pipe.transform(
+          { message: malformed, permissionMode: 'read-only' },
+          metadata,
+        ),
       ).rejects.toMatchObject({ status: 400 });
     }
   });
