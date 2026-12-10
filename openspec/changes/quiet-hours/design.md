@@ -108,7 +108,7 @@ Claude's page is a row of seven weekday chips, then one start and end row per se
 
 ## Migration Plan
 
-Additive. One migration creates the table, enables and forces RLS, and adds four policies and the check constraints. Drizzle emits `ENABLE` only, so the migration appends `FORCE ROW LEVEL SECURITY` by hand with its header rationale, per the db AGENTS.md traps. No backfill. Rollback: stop reading the endpoint (web layer), then drop the table. Existing data is unaffected. Run `pnpm db:provision-rls` after migrating.
+Additive. One migration creates the table, enables and forces RLS, and adds four policies and the check constraints. Drizzle emits `ENABLE` only, so the migration appends `FORCE ROW LEVEL SECURITY` by hand with its header rationale, per the db AGENTS.md traps. No backfill. Rollback: revert the web and API layers so nothing reads or writes the table, then drop it in a new migration. The drop deletes every saved window and nothing restores it; owners set their window again. That loss is accepted, since a window is one preference that takes seconds to re-enter. Other existing data is unaffected. Run `pnpm db:provision-rls` after migrating.
 
 ## Open Questions
 
