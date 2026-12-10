@@ -1015,6 +1015,14 @@ describe('chat deliveries — the queue mode', () => {
         (await request(http).delete(stop).set('Cookie', cookieB)).status,
       ).toBe(404);
 
+      const foreignList = await request(http)
+        .get(`${base}/monitors`)
+        .set('Cookie', cookieB);
+
+      expect(foreignList.status).toBe(404);
+      expect(JSON.stringify(foreignList.body)).not.toContain(watch.id);
+      expect(JSON.stringify(foreignList.body)).not.toContain(job.id);
+
       const withdrawn = await request(http)
         .delete(pending)
         .set('Cookie', cookieA);
