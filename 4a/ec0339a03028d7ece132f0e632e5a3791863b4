@@ -1,0 +1,22 @@
+docs/research/long-term-memory/2026-12-06-automatic-recall-survey.md
+  84c10f936863fa62 4,9-59,64,70-73,79-84,88-90,92,94,96,98,100,102,104,106,108,110,112,114,116,118,120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "4aec0339a03028d7ece132f0e632e5a3791863b4",
+  "prompts": {
+    "84c10f936863fa62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "186d9244-5494-45a2-8c16-359673bd972e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "total_additions": 85,
+      "total_deletions": 17,
+      "accepted_lines": 81,
+      "overriden_lines": 1
+    }
+  }
+}
