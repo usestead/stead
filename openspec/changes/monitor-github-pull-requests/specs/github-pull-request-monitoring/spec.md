@@ -55,7 +55,7 @@ A GitHub pull request monitor MUST use a default duration of 86,400 seconds. Its
 
 ### Requirement: Stead polls at an active and an idle cadence
 
-Stead MUST observe a monitored pull request at most 75 seconds apart while a check of its current head is pending. It MUST use the same cadence for 10 minutes after any observed change, including a change that creates no notice. Otherwise it MUST observe it at most 315 seconds apart. The Owner MUST see the time of the last successful observation.
+Outside a rate limit wait and lost access, Stead MUST observe a monitored pull request at most 75 seconds apart while a check of its current head is pending. It MUST use the same cadence for 10 minutes after any observed change, including a change that creates no notice. Otherwise it MUST observe it at most 315 seconds apart. The Owner MUST see the time of the last successful observation.
 
 #### Scenario: An idle pull request uses the slow cadence
 
@@ -69,7 +69,7 @@ Stead MUST observe a monitored pull request at most 75 seconds apart while a che
 
 ### Requirement: A CI failure on the current head wakes the Chat
 
-A change of the CI rollup of the current head to `FAILURE` or `ERROR` MUST create a notice. Stead MUST use the rollup state that GitHub reports. It MUST NOT reclassify a check conclusion, such as `CANCELLED`. Later failures on the same head MUST NOT create a notice before the rollup settles. A rerun after settlement MUST allow one more failure notice.
+A change of the CI rollup of the current head to `FAILURE` or `ERROR` MUST create a notice. Stead MUST use the rollup state that GitHub reports. It MUST NOT reclassify a check conclusion, such as `CANCELLED`. Later failures on the same head MUST NOT create a notice before the rollup settles. After settlement, a failed check that Stead did not report MUST allow one more failure notice. A failure that Stead already reported MUST NOT create another.
 
 #### Scenario: The first failure wakes before other checks finish
 
@@ -79,7 +79,7 @@ A change of the CI rollup of the current head to `FAILURE` or `ERROR` MUST creat
 
 ### Requirement: CI settlement wakes the Chat with the aggregate result
 
-Stead MUST create a notice when the current head has at least one check run or status context and none is pending. It MUST report the settlement of one head once. A pending check after a reported settlement is a rerun, and it MUST allow one more settlement notice. The notice MUST report the aggregate rollup state. It MUST NOT report that the pull request is mergeable or that its required checks passed.
+Stead MUST create a notice when the current head has at least one check run or status context and none is pending. It MUST report the settlement of one head once. A change in CI after a reported settlement on the same head is a rerun, and it MUST allow one more settlement notice. This applies even when the rerun completes between two observations. The notice MUST report the aggregate rollup state. It MUST NOT report that the pull request is mergeable or that its required checks passed.
 
 #### Scenario: A green settlement is only the aggregate state
 
@@ -101,6 +101,16 @@ Stead MUST create a notice when the current head has at least one check run or s
 
 - **WHEN** the CI of a head settles as `FAILURE`, the owner reruns a check, and it fails again
 - **THEN** Stead creates one new failure notice and one new settlement notice for that head
+
+#### Scenario: A rerun does not repeat an old failure
+
+- **WHEN** two checks failed and settled, and the owner reruns one of them
+- **THEN** the check that was not rerun creates no new failure notice
+
+#### Scenario: A rerun between two observations still wakes
+
+- **WHEN** a rerun after settlement starts and completes between two idle observations
+- **THEN** the next observation creates the notices for that rerun
 
 ### Requirement: A new head resets CI observation
 
@@ -216,7 +226,7 @@ A GitHub rate limit, timeout, or server error MUST NOT end the monitor. Stead MU
 
 ### Requirement: Stead waits for the GitHub rate limit reset
 
-A rate limit is a `429` answer, or a `403` answer with `retry-after`, with `x-ratelimit-remaining: 0`, or with a secondary rate limit message. After a rate limit, Stead MUST NOT send a request with that credential before the reset. Another `403` MUST NOT start a wait. Stead MUST NOT limit monitor requests to a share of the token budget.
+A rate limit is a `429` answer, a GraphQL `RATE_LIMITED` error, or a `403` answer with `retry-after`, with `x-ratelimit-remaining: 0`, or with a secondary rate limit message. After a rate limit, Stead MUST NOT send a request with that credential before the reset. Another `403` MUST NOT start a wait. Stead MUST NOT limit monitor requests to a share of the token budget.
 
 #### Scenario: A read during backoff sends no request
 
@@ -229,14 +239,14 @@ A rate limit is a `429` answer, or a `403` answer with `retry-after`, with `x-ra
 - **WHEN** GitHub answers `403` without rate limit headers for one pull request
 - **THEN** Stead sends the next request for another pull request without a wait
 
-### Requirement: Lost access posts host messages without a wake
+### Requirement: Lost access is recorded without a wake
 
-Lost access is a `404`, a `NOT_FOUND`, a `FORBIDDEN` error, or a `403` that is not a rate limit, for a monitored pull request. It is not a confirmed denial. Stead MUST post one host message that starts no Run. It MUST keep the pending batch and observe at the idle cadence until expiry. When access returns, Stead MUST post one more host message.
+Lost access is a `404`, a `NOT_FOUND`, a `FORBIDDEN` error, or a `403` that is not a rate limit, for a monitored pull request. It is not a confirmed denial. Stead MUST store one `access` item that starts no Run, as `context-injection` requires. It MUST keep the pending batch and observe at the idle cadence until expiry. When access returns, Stead MUST store one more `access` item.
 
 #### Scenario: A pull request becomes unreachable and returns
 
 - **WHEN** the token loses access to the repository and later gets it back
-- **THEN** the Chat receives one host message at the loss and one at the return
+- **THEN** the Chat receives one access carrier at the loss and one at the return
 - **AND** no Run starts for either message
 
 ### Requirement: One poll serves every monitor of a pull request
@@ -251,7 +261,7 @@ For each credential, one poll MUST observe a pull request once for all of its mo
 
 ### Requirement: Another Owner cannot see a pull request monitor
 
-The datastore MUST scope each pull request monitor, its watermarks, and its pending notices to the Owner and Chat. A request without a trusted Owner identity MUST NOT read or change them. The shared observation store MUST be readable only by the GitHub poller and the monitor source.
+The datastore MUST scope each pull request monitor, its seen ids, its reported heads, and its pending notices to the Owner and Chat. A request without a trusted Owner identity MUST NOT read or change them. The shared observation store MUST be readable only by the GitHub poller and the monitor source.
 
 #### Scenario: Another Owner monitors the same pull request
 

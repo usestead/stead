@@ -32,8 +32,7 @@ and the spec grilling on [#2310](https://github.com/usestead/stead/issues/2310#i
 
 - A quota or transient failure never ends a watch. The watch goes stale, and its next wake
   carries a gap notice that says changes in the gap can be missing. Lost upstream access (`404`,
-  `NOT_FOUND`, or a permission `403`) posts one host message on loss and one on restore, and
-  neither starts a Run. Polling continues until expiry.
+  `NOT_FOUND`, `FORBIDDEN`, or a permission `403`) stores one Run-less access carrier on loss and one on restore. Polling continues until expiry.
 - Every monitor gets one common lifecycle record. Each source sets its own duration bounds: Bash
   keeps a 30 min default and a 2 h maximum, and a GitHub watch defaults to 24 h with a 7-day
   maximum. The Owner lists and stops all monitors of a Chat through one API.
@@ -80,8 +79,8 @@ and the spec grilling on [#2310](https://github.com/usestead/stead/issues/2310#i
   by all sources.
 - `instance-config`: adds a top-level `github` entry. `tools.webAdapters.github` loses its
   settings object.
-- `background-jobs`: a monitor access message is a host message that starts no Run.
-- `turn-actions`: a monitor access message does not block Continue or Regenerate.
+- `context-injection`: a monitor `access` item has a Run-less host carrier that follows the
+  digest-only carrier rules and waits for a live Run to end.
 
 ## Impact
 
@@ -91,7 +90,7 @@ and the spec grilling on [#2310](https://github.com/usestead/stead/issues/2310#i
   credential selection. This code moves out of `apps/api/src/web/adapters/github/`. The tool schema stops
   hard-coding `max(7200)`, and the `monitor` description and failure template name both sources and
   `pr_closed`.
-- **Database:** a common `monitors` table. Bash cursors and GitHub watermarks are detail tables,
+- **Database:** a common `monitors` table. Bash cursors and GitHub seen ids and reported heads are detail tables,
   both under forced RLS. Two installation tables hold the shared snapshot and the watch leases.
   They have no Owner column, and forced RLS admits only the GitHub module's system lane (design.md
   D4). `bash_monitors` is dropped without a backfill: active Bash monitors and pending monitor

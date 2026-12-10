@@ -67,7 +67,7 @@ It has forced RLS on `owner_user_id`. A partial unique index allows one active `
 The detail tables reference `monitors(id, chat_id, owner_user_id)` with the same RLS policy:
 
 - `bash_monitor_cursors` holds the job id, byte cursors, and truncation flags, which move out of `bash_monitors`.
-- `github_pull_request_monitors` holds the pull request node id, a `credential_key`, the baseline time, the last disclosed snapshot, the seen review and comment ids, `failure_reported_head`, `settle_reported_head`, `access_lost_at`, and the last gap.
+- `github_pull_request_monitors` holds the pull request node id, a `credential_key`, the baseline time, the last disclosed snapshot, the seen review and comment ids, the per-head CI state (D5), `access_lost_at`, and the last gap.
 
 `bash_monitor_wakes` keeps its SQL name and becomes source-neutral in code, because it already counts per Chat.
 
@@ -94,21 +94,21 @@ Both tables keep enabled and forced RLS with one system-lane policy, as `stored_
 
 **Arming.** Arming runs in the tenant transaction:
 
-1. It reads the pull request once with GraphQL. That request gives the canonical URL, the node id, and the baseline.
-2. It creates the RLS monitor rows from that baseline. `failure_reported_head` is the head when the rollup fails. `settle_reported_head` is the head when CI is settled.
-3. In the system lane, it upserts the observation row with its fresher snapshot and inserts the lease.
-4. It schedules the monitor's `observe` job, as the Bash observer does.
+1. It reads the pull request once with GraphQL, with the projection, the CI contexts, and the activity window. That request gives the canonical URL, the node id, and the baseline.
+2. It creates the RLS monitor rows from that baseline. The failed checks of the head are reported failures. The current CI state is reported settlement when CI is settled. The baseline time filters activity (D5).
+3. In the system lane, it inserts the lease and upserts the observation row. Every write to that row is monotonic: it applies only when its `observed_at` is newer.
+4. It schedules the monitor's `observe` job, as the Bash observer does, and sends the credential's poll job.
 
-**Poll job.** Each `credential_key` has one self-rescheduling poll job, a pg-boss `singleton` job keyed by the credential. A pg-boss cron runs every minute and sends the same singleton, which restarts a broken chain. Each run:
+**Poll job.** Each `credential_key` has one poll chain: a pg-boss `stately` queue with `singletonKey = credential_key`, which holds at most one queued and one active job per key. A pg-boss cron runs every minute and sends the same key, so a broken chain restarts and a parked successor is never duplicated. The queue `schedule()` wrapper gains a key option for this. Each run:
 
-1. Selects the due rows that have an unexpired lease and an `OPEN` snapshot.
-2. Calls `nodes(ids:)` in chunks of at most 100.
+1. Selects the due leases (unexpired, with `next_poll_at` due or no observation row) and their `OPEN` or missing rows.
+2. Calls `nodes(ids:)` by node id in chunks of at most 100, so a missing row is recreated.
 3. Runs the targeted reads (D5) only for the pull requests whose projection changed.
-4. Writes the snapshots and failures and sets `next_poll_at` from D5's cadence.
-5. Deletes expired leases, and the observation rows without a lease.
-6. Sends the next run with `startAfter` at the earliest `next_poll_at`.
+4. Writes the snapshots and failures monotonically and sets `next_poll_at` from D5's cadence.
+5. Deletes expired leases, then the rows that have no lease. A row that a new lease needs is recreated by the next run.
+6. Sends its successor with `startAfter` at the earliest of the next due time and 60 s from now, but not before the credential's `blockedUntil`.
 
-During a credential wait (D6), the poll job records the reason `rate_limit` on the due rows and sends no request.
+Because a successor never waits more than 60 s, a newly armed pull request is polled on time without replacing the parked job. During a credential wait (D6), the run records the reason `rate_limit` on the due rows and sends no request.
 
 **Fan-out.** Each monitor's `observe` job runs under `runAs(owner)` and reschedules itself at half the current cadence, so it never schedules into the past. Each run:
 
@@ -117,7 +117,7 @@ During a credential wait (D6), the poll job records the reason `rate_limit` on t
 3. It compares the snapshot with its last disclosed snapshot and its seen ids, and classifies the changes (D5) into its single pending batch.
 4. It copies a failure on the row to the monitor's stale state.
 
-A stop, a settlement, or an expiry deletes the lease in the same transaction. The poll job stops polling a pull request within one run of its last lease. The time from observation to disclosure is at most half a cadence.
+Every end of a monitor deletes its lease in the same transaction: stop, settlement, denial, expiry, archive, and Chat deletion. D1 gives each source an `end` hook that the common lifecycle calls. The poll job stops polling a pull request within one run of its last lease. The time from observation to disclosure is at most half a cadence.
 
 Alternative: per-monitor rows only, with a batched queue that carries `{owner, monitor, node id}`. Leo chose the shared store.
 
@@ -128,22 +128,26 @@ The projection and its measured cost are recorded on [#2310](https://github.com/
 - **CI** when the rollup changes to `FAILURE` or `ERROR`, or when pending reaches 0: `contexts(first: 100)` with the name, the conclusion, and the details URL of check runs and status contexts.
 - **Activity** when a review or comment count changes, or when the pull request `updatedAt` changes: `reviews(last: 20, states: non-PENDING)` and `comments(last: 20)` with `databaseId`, author, URL, and `submittedAt`/`createdAt`.
 
-Each monitor stores the ids that it has seen. A new item is an id in the last 20 that the monitor has not seen, so a draft review submitted late still counts. When more than 20 items arrive between two polls, the notice reports "and N more".
+Each monitor stores the ids that it has seen. When more than 20 items arrive between two polls, the notice reports "and N more".
 
 Pending is the sum of the check-run counts for `QUEUED`, `IN_PROGRESS`, `PENDING`, and `WAITING`, plus the status-context counts for `PENDING` and `EXPECTED`. Contexts is the total of check runs and status contexts.
 
-| Change               | Rule                                                                                                             |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| First failure        | rollup in {`FAILURE`, `ERROR`}, and `failure_reported_head != headRefOid`                                        |
-| Settle               | contexts > 0, pending is 0, and `settle_reported_head != headRefOid`                                             |
-| Rerun                | pending > 0 and `settle_reported_head == headRefOid`: clears both reported heads; no notice                      |
-| Head change          | no notice; the reported heads no longer match                                                                    |
-| Review or reply      | an unseen review id                                                                                              |
-| Conversation comment | an unseen comment id                                                                                             |
-| Conflict             | `mergeable` becomes `CONFLICTING`; `UNKNOWN` keeps the previous value, and the first known value is the baseline |
-| Merge or close       | `state` is no longer `OPEN`; the notice is followed by settlement                                                |
+Each monitor keeps, per head, the ids of the failed checks it reported, whether a failure notice was sent since the last settlement, and the CI signature it reported at settlement. The signature is the rollup plus the counts by state.
 
-A pending check before settlement does not clear `failure_reported_head`, so one failing check among 14 running checks wakes once. A check that registers late after settlement counts as a rerun.
+| Change               | Rule                                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| First failure        | a failed check id not in the reported set, and no failure notice since the last settlement; all failed ids join the set       |
+| Settle               | contexts > 0, pending is 0, and the signature differs from the reported settlement of this head                               |
+| Rerun                | a reported settlement on this head, and pending > 0 or a changed signature: clears the settlement and the failure-notice flag |
+| Head change          | no notice; the per-head state starts empty                                                                                    |
+| Review or reply      | an unseen review id submitted after the baseline time                                                                         |
+| Conversation comment | an unseen comment id created after the baseline time                                                                          |
+| Conflict             | `mergeable` becomes `CONFLICTING`; `UNKNOWN` keeps the previous value, and the first known value is the baseline              |
+| Merge or close       | `state` is no longer `OPEN`; the notice is followed by settlement                                                             |
+
+A pending check before settlement clears nothing, so one failing check among 14 running checks wakes once. A rerun of one of two failed checks cannot repeat the other: its id is already reported. A rerun that completes between two polls changes the signature, so the same observation applies Rerun, then First failure and Settle. A check that registers late after settlement is also a rerun.
+
+The CI read runs when the rollup is failing and the counts change, or when pending reaches 0, and it returns check ids. The baseline-time filter keeps old items quiet: a deletion that slides an older item into the window does not count as new, and a draft submitted late still counts.
 
 A GraphQL error whose path names a nested field, such as `statusCheckRollup`, keeps that field's previous value and records the failure reason `partial`. An error that names the node, or a null node, is lost access when its type is `NOT_FOUND` or `FORBIDDEN`. Any other error is a transient failure.
 
@@ -165,7 +169,7 @@ Each process learns its own limit, which wastes at most one request per process 
 - in every `observe` job, for the current canonical URL;
 - at `prepare`, when the Run authors the context item.
 
-A denial stops the monitor, deletes its lease, and withdraws the pending batch. Lost access (D5) sets `access_lost_at`, posts one host message, keeps the pending batch, and keeps the monitor at the idle cadence.
+A denial stops the monitor, deletes its lease, and withdraws the pending batch. Lost access (D5) sets `access_lost_at`, stores one `access` item, keeps the pending batch, and keeps the monitor at the idle cadence.
 
 ### D8. Notices and host messages
 
@@ -178,7 +182,7 @@ The notice body is a packaged template with an overridable description, as Bash 
 
 It contains no comment or review text. Check, author, and branch names pass the same delimiter neutralization as Bash excerpts, and each is cut to 100 characters. The monitor keeps its last gap (`gap_reason`, `gap_start`, `gap_end`) after recovery for the inspect view.
 
-Lost-access and restored messages are host messages that hold one monitor context item and start no Run. Stead stores them directly, not as pending deliveries. The `background-jobs` and `turn-actions` deltas let such a carrier exist without breaking Continue and Regenerate.
+Lost-access and restored changes are `access` items of the `monitor` producer. Each sits alone in a host carrier that follows the digest-only carrier rules (the `context-injection` delta). The `observe` job stores a carrier only while the Chat has no live Run. During a live Run it keeps the change on the monitor and stores the carrier after the Run ends.
 
 ### D9. Configuration
 
@@ -192,7 +196,7 @@ One accepted risk covers `read`, `monitor`, and future `search`. An installation
 
 ### D11. API move
 
-`GET` and `DELETE` move from `/chats/:chatId/jobs/monitors[/:monitorId]` to a `ChatMonitorsController` at `/chats/:chatId/monitors`. Each item adds `sourceKind`, `staleReason`, and `staleSince`. The generated client and the web Session details call sites update in the same layer, with no alias.
+`GET` and `DELETE` move from `/chats/:chatId/jobs/monitors[/:monitorId]` to a `ChatMonitorsController` at `/chats/:chatId/monitors`. Each item adds `sourceKind`, `staleReason`, `staleSince`, and the last gap (`gapReason`, `gapStart`, `gapEnd`), which stays after recovery. The generated client and the web Session details call sites update in the same layer, with no alias.
 
 ## Risks / Trade-offs
 
