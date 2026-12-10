@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { toRunUserMessage } from '../chats/chat-message-parts';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
@@ -205,7 +205,15 @@ async function putSettlementBehindQueuedRun(
   });
 }
 
-it.each(['before', 'after', 'cancelled', 'dispatched', 'claim'] as const)(
+it.each([
+  'before',
+  'after',
+  'cancelled',
+  'dispatched',
+  'claim',
+  'continuation',
+  'continuation-dispatched',
+] as const)(
   'handles ordinary settlement around monitor expiry (%s)',
   async (scenario) => {
     const harness = await bootWorkerHarness({
@@ -244,11 +252,23 @@ it.each(['before', 'after', 'cancelled', 'dispatched', 'claim'] as const)(
         if (scenario === 'cancelled')
           await repo.requestCancel(monitor.id, userId);
 
-        if (scenario === 'dispatched')
+        if (scenario === 'dispatched' || scenario.startsWith('continuation'))
           await tx
             .update(runs)
             .set({ turnToolAvailability: [] })
             .where(eq(runs.id, monitor.id));
+
+        if (scenario.startsWith('continuation')) {
+          const events = new RunEventsRepository(tx);
+          await events.append(monitor.id, 'model.requested', { modelId });
+          await events.append(monitor.id, 'run.delivered', {
+            messageId: monitor.messageId,
+            monitorOnly: true,
+          });
+
+          if (scenario === 'continuation-dispatched')
+            await events.append(monitor.id, 'model.requested', { modelId });
+        }
 
         return {
           chatId,
@@ -259,7 +279,10 @@ it.each(['before', 'after', 'cancelled', 'dispatched', 'claim'] as const)(
         };
       });
 
-      const settlementFirst = scenario === 'before' || scenario === 'claim';
+      const settlementFirst =
+        scenario === 'before' ||
+        scenario === 'claim' ||
+        scenario.startsWith('continuation');
 
       if (settlementFirst) await settleSource(harness, job);
 
@@ -291,7 +314,11 @@ it.each(['before', 'after', 'cancelled', 'dispatched', 'claim'] as const)(
 
       expect(expired?.status).toBe('expired');
 
-      if (scenario === 'cancelled' || scenario === 'dispatched') {
+      if (
+        scenario === 'cancelled' ||
+        scenario === 'dispatched' ||
+        scenario === 'continuation-dispatched'
+      ) {
         expect(active).toBeUndefined();
       } else {
         expect(active).toMatchObject({
@@ -304,6 +331,38 @@ it.each(['before', 'after', 'cancelled', 'dispatched', 'claim'] as const)(
     }
   },
 );
+
+it('holds the Chat lock on a repeated archive until monitor retirement can finish', async () => {
+  const harness = await bootWorkerHarness({ runsConcurrency: null });
+
+  try {
+    const { scope } = await persistPendingBatch(harness);
+    const { chatId, ownerUserId } = scope;
+    await harness.tenantDb.runAs(ownerUserId, (tx) =>
+      new ChatsRepository(tx).update(chatId, ownerUserId, { archived: true }),
+    );
+
+    await harness.tenantDb.runAs(ownerUserId, async (tx) => {
+      const archived = await new ChatsRepository(tx).update(
+        chatId,
+        ownerUserId,
+        { archived: true },
+      );
+
+      expect(archived?.archivedAt).toBeInstanceOf(Date);
+      // An unarchive needs this row lock before a new monitor can attach.
+      await expect(
+        harness.tenantDb.runAs(ownerUserId, (other) =>
+          other.execute(
+            sql`select id from chats where id = ${chatId} for update nowait`,
+          ),
+        ),
+      ).rejects.toMatchObject({ cause: { code: '55P03' } });
+    });
+  } finally {
+    await harness.close();
+  }
+});
 
 it.each(['admitted', 'revoked', 'model-unavailable'] as const)(
   'recovers the stored batch or ordinary settlement across restart (%s)',

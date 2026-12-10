@@ -158,6 +158,24 @@ it('limits stderr reads to the accepted raw end and emits no text from before th
   ]);
 });
 
+it('decodes an ASCII boundary without unrelated invalid UTF-8 lead-in', async () => {
+  const pinned = machine({ capture: Buffer.from([255, 97, 97, 111, 107]) });
+
+  await expect(
+    readBashExcerpt(
+      pinned.connector,
+      binding,
+      { stream: 'stdout', start: 3, end: 5 },
+      [],
+    ),
+  ).resolves.toEqual({
+    text: 'ok',
+    reportedThrough: 5,
+    omitted: false,
+    unavailable: false,
+  });
+});
+
 it('ignores invalid UTF-8 outside the required baseline context', async () => {
   const start = 1001;
 
@@ -185,6 +203,7 @@ it('ignores invalid UTF-8 outside the required baseline context', async () => {
   expect(pinned.requests[0]?.offset).toBe(998n);
 
   capture[start - 1] = 0xff;
+  capture[start] = 0x80;
   await expect(
     readBashExcerpt(
       pinned.connector,

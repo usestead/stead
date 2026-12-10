@@ -12,8 +12,7 @@ export function couldBeUndispatchedMonitorWake(run: Run): boolean {
   return (
     run.kind === 'turn' &&
     (run.status === 'failed' || run.status === 'expired') &&
-    run.cancelRequestedAt === null &&
-    run.turnToolAvailability === null
+    run.cancelRequestedAt === null
   );
 }
 

@@ -20,6 +20,7 @@ import {
   type ChatJob,
 } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
+import type { MonitorBatchSelection } from '../../runs/monitor-source';
 import { ChatJobsRepository } from '../chat-jobs.repository';
 
 export const DEFAULT_MONITOR_SECONDS = 1800;
@@ -471,7 +472,7 @@ export function eligibleMonitorBatches(
   tx: Db,
   scope: Scope,
   now: Date,
-  includeUnready = false,
+  selection?: MonitorBatchSelection,
 ): Promise<Array<BashMonitor>> {
   return tx
     .select()
@@ -479,9 +480,12 @@ export function eligibleMonitorBatches(
     .where(
       and(
         inChat(scope),
+        selection?.monitorId === undefined
+          ? undefined
+          : eq(bashMonitors.id, selection.monitorId),
         inArray(bashMonitors.state, DELIVERABLE),
         gt(bashMonitors.expiresAt, now),
-        includeUnready
+        selection?.includeUnready
           ? isNotNull(bashMonitors.eligibleAt)
           : lte(bashMonitors.eligibleAt, now),
       ),

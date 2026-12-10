@@ -14,6 +14,8 @@ import { ChatsRepository } from '../chats/chats-repository';
 import { bashMonitors, chats, runs } from '../db/schema';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { BashJobRegistry } from '../jobs/bash-job-registry';
+import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
+import { startBashJob } from '../jobs/bash-registry/bash-job-registry-start';
 import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { MachineConnector } from '../machines/machine-connector.service';
@@ -24,7 +26,7 @@ import {
   useSegmentsFixture,
 } from '../testing/run-segments.test-fixture';
 import { waitFor } from '../testing/support';
-import { RunEventsRepository } from './runs-repository';
+import { RunEventsRepository, RunsRepository } from './runs-repository';
 
 if (!process.env.TEST_DATABASE_URL)
   throw new Error('Watched launch tests require the integration database');
@@ -157,6 +159,77 @@ describe('watched Bash launch', () => {
       }
     },
   );
+
+  it('does not send CreateJob when cancellation lands during reservation', async () => {
+    const { chatId, runId } = await fx.seed();
+    const { moduleRef, tenantDb } = fx.harness;
+    const observer = moduleRef.get(BashMonitorObserver);
+    const connector = moduleRef.get(MachineConnector);
+
+    const { attemptId, sequence } = await fx.db(async (tx) => {
+      const attempt = await new RunsRepository(tx).markStarted(
+        runId,
+        fx.userId,
+      );
+
+      if (!attempt?.activeAttemptId)
+        throw new Error('Expected an active Run attempt');
+      const attemptId = attempt.activeAttemptId;
+
+      const { sequence } = await new RunEventsRepository(tx).append(
+        runId,
+        'run.started',
+        { attemptId },
+      );
+
+      return { attemptId, sequence };
+    });
+
+    const abort = new AbortController();
+
+    const { spy, createJob } = await interceptCreate(
+      () => () => Promise.reject(new Error('Unexpected CreateJob')),
+    );
+
+    const reservation = vi
+      .spyOn(observer, 'arrange')
+      .mockImplementationOnce(async (tx, row) => {
+        await BashMonitorObserver.prototype.arrange.call(observer, tx, row);
+        abort.abort();
+      });
+
+    try {
+      const result = await startBashJob({
+        tenantDb,
+        connector,
+        config: moduleRef.get(InstanceConfigService),
+        context: {
+          ...observer.context({ chatId, ownerUserId: fx.userId }),
+          runId,
+          attemptId,
+          nativeDeliverySequence: sequence,
+          toolCallId: 'cancel-before-launch',
+          abortSignal: abort.signal,
+          jobSettings: { selector: 'not-used', permissionMode: 'default' },
+        },
+        machine: { local: true, name: machine, path: fx.directory },
+        input: { command: 'printf never', async: true, monitor: true },
+        observer,
+        settleLost: vi.fn(),
+      });
+
+      expect(reservation).toHaveBeenCalledOnce();
+      expect(createJob).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        kind: 'failed',
+        result: { status: 'error', type: 'cancelled' },
+      });
+      expect(await state(chatId)).toEqual({ rows: [], watches: [] });
+    } finally {
+      reservation.mockRestore();
+      spy.mockRestore();
+    }
+  });
 
   it('releases the watch and binding on a proven start refusal', async () => {
     const owner = await fx.seed();

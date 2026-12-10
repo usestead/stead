@@ -7,7 +7,11 @@ import {
 
 import { type ChatJob } from '../../db/schema';
 import { type MachineConnector } from '../../machines/machine-connector.service';
-import { bashOutputExcerpt, type BashOutputExcerpt } from '../bash-contract';
+import {
+  bashOutputExcerpt,
+  protectedLookbehind,
+  type BashOutputExcerpt,
+} from '../bash-contract';
 import { type BashMonitorPosition } from './bash-monitor-store';
 
 type JobConnector = Pick<MachineConnector, 'jobsClient'>;
@@ -99,11 +103,7 @@ export async function readBashExcerpt(
 ): Promise<BashOutputExcerpt> {
   const bound = BASH_BOUNDS.outputBound * 4;
 
-  const context =
-    credentials.reduce(
-      (longest, value) => Math.max(longest, Buffer.byteLength(value)),
-      0,
-    ) + 3; // A window can start inside a four-byte character.
+  const context = protectedLookbehind(credentials) + 3;
 
   const offset = Math.max(0, range.start - context, range.end - bound);
 

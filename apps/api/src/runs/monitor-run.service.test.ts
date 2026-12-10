@@ -17,6 +17,7 @@ import { MonitorRunService } from './monitor-run.service';
 import type { MonitorBatch, MonitorSource } from './monitor-source';
 import * as batches from './job-notices/monitor-batch-store';
 import * as allowance from './job-notices/monitor-wake-allowance';
+import { RunsRepository } from './runs-repository';
 
 const scope = { chatId: 'chat', ownerUserId: 'owner' };
 
@@ -168,6 +169,22 @@ it('commits opaque notice content and a cursor from a non-Bash source', async ()
   ).resolves.toEqual([notice]);
   expect(advance).toHaveBeenCalledWith(tx);
   expect(complete).toHaveBeenCalledBefore(advance);
+});
+
+it('checks only the named idle wake against database time', async () => {
+  const { service, tx, allowedBatches, schedule } = fixture();
+  const now = new Date('2030-01-01T00:00:00Z');
+  vi.spyOn(ChatsRepository.prototype, 'transactionNow').mockResolvedValue(now);
+  vi.spyOn(RunsRepository.prototype, 'findLatestByChatId').mockResolvedValue(
+    undefined,
+  );
+
+  await service.tryIdle(scope, { monitorId: row.id, due: now.getTime() });
+
+  expect(allowedBatches).toHaveBeenCalledExactlyOnceWith(tx, scope, now, {
+    monitorId: row.id,
+  });
+  expect(schedule).not.toHaveBeenCalled();
 });
 
 it('prepares exact stream ranges and publishes only the successfully committed batch', async () => {

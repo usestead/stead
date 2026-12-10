@@ -102,7 +102,9 @@ export class MonitorRunService {
   }
 
   async pendingSources(tx: Db, scope: MonitorScope) {
-    const batches = await this.source.batches(tx, scope, new Date(), true);
+    const batches = await this.source.batches(tx, scope, new Date(), {
+      includeUnready: true,
+    });
 
     return new Map(
       batches.map(({ delivery, monitorId, source }) => [
@@ -146,8 +148,11 @@ export class MonitorRunService {
 
       if (!chat || chat.archivedAt !== null) return;
 
-      const now = new Date();
-      const monitored = await this.source.batches(tx, scope, now);
+      const now = await chats.transactionNow();
+
+      const monitored = await this.source.batches(tx, scope, now, {
+        monitorId: wake.monitorId,
+      });
 
       const source = monitored.find(
         (batch) =>

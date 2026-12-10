@@ -8,6 +8,7 @@ import type { Db } from '../db/tenant-db.service';
 import type {
   AttachMonitor,
   MonitorBatch,
+  MonitorBatchSelection,
   MonitorScope,
   MonitorSource,
 } from '../runs/monitor-source';
@@ -38,13 +39,13 @@ export class BashMonitorSource implements MonitorSource {
     tx: Db,
     scope: MonitorScope,
     now: Date,
-    includeUnready = false,
+    selection?: MonitorBatchSelection,
   ): Promise<Array<MonitorBatch>> {
     const batches = await this.observer.allowedBatches(
       tx,
       scope,
       now,
-      includeUnready,
+      selection,
     );
 
     return batches.map((batch) => this.deliveryBatch(batch));

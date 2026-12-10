@@ -26,6 +26,7 @@ import { mapMachineRefusal } from '../../machines/machine-session-errors';
 import type { MachineRequestOptions } from '../../machines/machine-session';
 import { ArtifactsRepository } from '../../tools/artifacts';
 import { bashMonitorRefusal } from '../../tools/bash-result';
+import { cancelledBeforeExecution } from '../../tools/cancelled-before-execution';
 import {
   machineProtocolFailureResult,
   machineUnknownResult,
@@ -86,6 +87,9 @@ export async function startBashJob(
 
   if (failure !== undefined) return { kind: 'failed', result: failure };
 
+  if (deps.input.monitor === true && deps.observer === undefined)
+    return { kind: 'failed', result: bashMonitorRefusal('unavailable') };
+
   return dispatchBashJob(deps);
 }
 
@@ -124,12 +128,6 @@ async function dispatchBashJob(
   const lifetimeMs =
     input.unlimited === true ? 0 : config.config.tools.jobs.maxSeconds * 1000;
 
-  if (input.monitor === true && deps.observer === undefined)
-    return {
-      kind: 'failed',
-      result: bashMonitorRefusal('unavailable'),
-    };
-
   const machineClient = await connector.jobsClient(machine.name);
 
   const binding = await bindBashAttempt({
@@ -146,6 +144,14 @@ async function dispatchBashJob(
   });
 
   if ('prior' in binding) return { kind: 'failed', result: binding.prior };
+
+  if (binding.monitor && context.abortSignal?.aborted)
+    return settleRefusedStart(
+      tenantDb,
+      context,
+      binding.row,
+      cancelledBeforeExecution('bash'),
+    );
 
   return createBoundBashJob({
     deps,
@@ -399,6 +405,9 @@ async function reserveWatchedBinding(
     throw new WatchRefusal(bashMonitorRefusal('not-reserved'));
 
   await observer.arrange(db, armed.monitor);
+
+  if (context.abortSignal?.aborted)
+    throw new WatchRefusal(cancelledBeforeExecution('bash'));
 
   return { row, monitor: armed.monitor };
 }

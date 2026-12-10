@@ -43,6 +43,11 @@ export type MonitorBatch = {
   }>;
 };
 
+export type MonitorBatchSelection = {
+  readonly includeUnready?: boolean;
+  readonly monitorId?: string;
+};
+
 export interface MonitorSource {
   readonly attach: AttachMonitor;
   /** Under the Chat lock, recheck current authority before returning pending batches. */
@@ -50,7 +55,7 @@ export interface MonitorSource {
     tx: Db,
     scope: MonitorScope,
     now: Date,
-    includeUnready?: boolean,
+    selection?: MonitorBatchSelection,
   ): Promise<Array<MonitorBatch>>;
   withdraw(
     tx: Db,

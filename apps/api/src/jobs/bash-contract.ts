@@ -191,6 +191,16 @@ export type BashOutputExcerpt = {
 
 const MONITOR_EXCERPT_UNITS = 2000;
 
+/** A value that overlaps the requested range can start this far before it. */
+export function protectedLookbehind(
+  credentials: ReadonlyArray<string>,
+): number {
+  return credentials.reduce(
+    (longest, value) => Math.max(longest, Buffer.byteLength(value) - 1),
+    0,
+  );
+}
+
 /**
  * Project an observed byte range from contiguous capture. For a late window,
  * `start` leaves enough left context for decoding and protected-value matching.
@@ -206,9 +216,14 @@ export function bashOutputExcerpt(
   if (bytes === undefined || bytes.length < size)
     return unavailableExcerpt(range.end);
 
-  const first = window.offset === 0 ? 0 : nextUtf8Boundary(bytes, 0, size);
+  let first = Math.max(
+    0,
+    window.start - window.offset - protectedLookbehind(credentials),
+  );
 
-  if (first > 3) return unavailableExcerpt(range.end);
+  // Extend only to the lead byte of a character cut by the left edge.
+  while (first > 0 && first < size && (bytes.readUInt8(first) & 0xc0) === 0x80)
+    first--;
 
   const base = window.offset + first;
   const capture = bytes.subarray(first, size);

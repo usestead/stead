@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { isRecord } from '@workspace/runtime-safety';
 
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
@@ -27,7 +28,8 @@ import {
 import { tryResolveItemRunSettings } from './queue-promotion';
 import { type RunJob } from './run-queues';
 import { RunDispatchService } from './run-dispatch.service';
-import { RunEventsRepository, RunsRepository } from './runs-repository';
+import { eventsSinceLatestDelivery } from './run-segment-queries';
+import { RunsRepository } from './runs-repository';
 import { RunWaitService } from './run-wait.service';
 import { type RunUserMessage } from './run-execution.service';
 import {
@@ -305,19 +307,34 @@ async function endedBeforeMonitorDispatch(
   scope: ChatOwner,
   run: Run | undefined,
 ): Promise<boolean> {
+  if (!run || !couldBeUndispatchedMonitorWake(run) || run.messageId === null)
+    return false;
+
+  const { delivered, events } = await eventsSinceLatestDelivery(
+    tx,
+    run.id,
+    run.userId,
+    {
+      eventTypes: ['model.requested'],
+      limit: 1,
+    },
+  );
+
+  if (events.length > 0) return false;
+
+  if (delivered !== undefined)
+    return (
+      isRecord(delivered.payload) &&
+      delivered.payload['monitorOnly'] === true &&
+      delivered.payload['messageId'] === run.messageId
+    );
+
   return (
-    run !== undefined &&
-    couldBeUndispatchedMonitorWake(run) &&
-    run.messageId !== null &&
-    (await isMonitorOnlyTrigger(tx, scope, {
+    run.turnToolAvailability === null &&
+    isMonitorOnlyTrigger(tx, scope, {
       runId: run.id,
       messageId: run.messageId,
-    })) &&
-    !(await new RunEventsRepository(tx).findFirstByType(
-      run.id,
-      run.userId,
-      'model.requested',
-    ))
+    })
   );
 }
 

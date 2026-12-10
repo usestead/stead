@@ -294,6 +294,9 @@ it('writes and enqueues the first pending summary in the same transaction', asyn
       {
         tx,
         startAfter: eligibleAt,
+        retryBackoff: false,
+        retryDelay: 30,
+        retryLimit: 240,
         singletonKey: `watch:deliver:batch:${eligibleAt.getTime()}`,
       },
     ],

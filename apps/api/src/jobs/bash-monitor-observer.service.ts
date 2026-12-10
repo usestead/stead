@@ -24,6 +24,7 @@ import {
   type BashMonitorJob,
 } from '../queue/generated/queue-protocol';
 import { QUEUE, defineQueue, type Queue } from '../queue/queue';
+import type { MonitorBatchSelection } from '../runs/monitor-source';
 import { TOOL_PERMISSION_POLICY } from '../tools/permission-policy.module';
 import { type CompiledPolicy } from '../tools/permissions';
 import { type ToolContext } from '../tools/types';
@@ -36,6 +37,7 @@ import {
 import {
   BashMonitorStore,
   eligibleMonitorBatches,
+  MAX_MONITOR_SECONDS,
 } from './bash-registry/bash-monitor-store';
 import { ChatJobsRepository } from './chat-jobs.repository';
 
@@ -46,6 +48,16 @@ export const BASH_MONITOR_QUEUE = defineQueue<BashMonitorJob>({
 });
 
 type Key = Pick<BashMonitorJob, 'id' | 'chatId' | 'ownerUserId'>;
+
+// A delivery must remain recoverable for the longest possible batch lifetime,
+// including after the source has settled and no longer appears in job probes.
+const DELIVERY_RETRY_SECONDS = 30;
+
+const DELIVERY_RETRY = {
+  retryDelay: DELIVERY_RETRY_SECONDS,
+  retryLimit: Math.ceil(MAX_MONITOR_SECONDS / DELIVERY_RETRY_SECONDS),
+  retryBackoff: false,
+};
 
 @Injectable()
 export class BashMonitorObserver {
@@ -205,17 +217,12 @@ export class BashMonitorObserver {
     tx: Db,
     scope: Pick<Key, 'chatId' | 'ownerUserId'>,
     now: Date,
-    includeUnready = false,
+    selection?: MonitorBatchSelection,
   ): Promise<Array<{ row: BashMonitor; job: ChatJob; item: ChatDelivery }>> {
     const store = new BashMonitorStore(tx);
     await store.expireDue(scope);
 
-    const batches = await eligibleMonitorBatches(
-      tx,
-      scope,
-      now,
-      includeUnready,
-    );
+    const batches = await eligibleMonitorBatches(tx, scope, now, selection);
 
     const ids = batches.flatMap(({ batchId }) => batchId ?? []);
 
@@ -310,6 +317,7 @@ export class BashMonitorObserver {
     await this.queue.enqueue(BASH_MONITOR_QUEUE, payload, {
       tx,
       startAfter: due,
+      ...(kind === 'deliver' && DELIVERY_RETRY),
       singletonKey:
         kind === 'deliver' && key.batchId
           ? `${key.id}:${kind}:${key.batchId}:${payload.due}`
