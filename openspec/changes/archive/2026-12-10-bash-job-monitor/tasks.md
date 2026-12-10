@@ -25,7 +25,15 @@ Use `$gh-stack` to confirm the owning branch and immediate parent. Create no imp
 
 ## 2. Finalize layer
 
-- [ ] 2.1 Enter `bash-job-monitor/finalize` with `$gh-stack` before `$openspec-sync-specs` writes. Sync the delta specs and run strict validation of specs and active changes.
-- [ ] 2.2 Confirm all implementation tasks are complete and the shipped layer has passed its current-head checks and review gates. Read GitHub evidence and record it once in the finalize commit before archive movement.
+- [x] 2.1 Enter `bash-job-monitor/finalize` with `$gh-stack` before `$openspec-sync-specs` writes. Sync the delta specs and run strict validation of specs and active changes.
+- [x] 2.2 Confirm all implementation tasks are complete. Record the published checks, review evidence, and any Owner-approved exception before archive movement.
+
+### Finalize evidence
+
+Leo [approved the proposal revision](https://github.com/usestead/stead/pull/2279#issuecomment-7568465313) `609643da300951f78e25246dbe471f9ecaec8a97`. Its [CI](https://github.com/usestead/stead/actions/runs/48205724703), [CodeRabbit review](https://github.com/usestead/stead/pull/2279#issuecomment-7536691168), and [Codex review](https://github.com/usestead/stead/pull/2279#issuecomment-7552301813) completed with no open threads. Leo merged [#2279](https://github.com/usestead/stead/pull/2279) as `824136224ea40aedf6b9dcd756ca26fa6195995b`.
+
+Leo merged [#2235](https://github.com/usestead/stead/pull/2235) at PR head `16be27348aa52dfe59437dd9e0f9732c4527d600`. All ten implementation tasks were complete. [Checks on that head](https://github.com/usestead/stead/pull/2235/checks) showed 42 passes and two skips. Only the six API mutation shards remained in progress. Leo made mutation optional for this finalization on 2026-12-10. This is not a passing mutation result.
+
+[Codex](https://github.com/usestead/stead/pull/2235#issuecomment-7572959083) completed without findings on `4c973370`, before the rebase. [CodeRabbit](https://github.com/usestead/stead/pull/2235#issuecomment-7552500164) skipped the rebased head after reaching its reviewed-commit limit. GitHub showed zero unresolved threads. Differences on the implementation paths after rebase came from the merged quiet-hours change. The merged tree matches the PR head. Finalize starts from `master` at `5d90bb6f12def0d5c56a8b8505eee2c207ac562e` because both feature layers are merged.
 
 After the readiness tasks pass, use `$openspec-archive-change`, validate the moved record, then publish the finalize draft. Self-review and GitHub review remain PR gates, not task checkboxes.
