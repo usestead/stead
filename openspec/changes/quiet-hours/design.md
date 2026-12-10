@@ -38,7 +38,7 @@
 
 ### D3. Web reads the window with TanStack Query
 
-`apps/web/lib/services/quiet-hours` mirrors the personalization folder: `quietHoursQueryKeys`, `useQuietHoursQuery`, and `useSetQuietHoursMutation` / `useClearQuietHoursMutation` with an optimistic patch, rollback on error, invalidation on settle, and a shared mutation `scope` so rapid changes run in order.
+`apps/web/lib/services/quiet-hours` mirrors the personalization folder: `quietHoursQueryKeys`, `useQuietHoursQuery`, and `useSetQuietHoursMutation` / `useClearQuietHoursMutation` with an optimistic patch, rollback on error, invalidation on settle, and a shared mutation `scope` so rapid changes run in order. Each queued edit patches the cache before the scope starts its request, so only the last pending quiet-hours mutation rolls back on error and invalidates on settle; an earlier one never overwrites a later edit's patch.
 
 ### D4. The gate lives in the signed-in layout, as a client wrapper
 
