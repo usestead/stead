@@ -86,20 +86,41 @@ group. Grant positive `read` permission for the bare job locator and both the
 `/stdout` and `/stderr` locators. A Run's bypass does not grant standing access.
 The worker checks those permissions again before it sends output to the model.
 
-Use the Jobs section in Session details, or `GET /api/v1/chats/:chatId/jobs/monitors`,
-to inspect the latest monitor for each source. Cancel a watch with
-`DELETE /api/v1/chats/:chatId/jobs/monitors/:monitorId`. This leaves the job
+Use the Jobs section in Session details, or `GET /api/v1/chats/:chatId/monitors`,
+to inspect the latest monitor for each source. Each item carries its
+`sourceKind`, `staleReason`, `staleSince`, and the last gap. Cancel a watch with
+`DELETE /api/v1/chats/:chatId/monitors/:monitorId`. This leaves the job
 running. Once source access is denied, inspection shows only the ID and reason.
+A Bash monitor takes `durationSeconds` from 1 through 7200, with a default of 1800. Every source in a Chat counts toward the same limit of eight active
+monitors.
 
-Apply the monitor migration before upgrading the API and Run workers. Upgrade
-all of them before enabling `monitor`. No new Machine protocol is required.
-For rollback, disable `monitor` on the monitor-aware revision first. Restart
-with that policy and let queued monitor Runs settle without model calls for
-revoked notices.
+The monitor migration replaces `bash_monitors` with `monitors` and
+`bash_monitor_cursors`, and deletes every pending monitor notice. It loses all
+monitors, because the product has not launched and monitors last at most two
+hours. A running job keeps running and settles normally, and the monitor of an
+active job ends.
+
+Upgrade in this order, because an old worker that settles a Bash job writes to
+the dropped table:
+
+1. Stop every API and worker process of the old revision.
+2. Back up the database.
+3. Apply the migration.
+4. Start the new revision.
+
+No new Machine protocol is required. Upgrade all processes before enabling
+`monitor`.
+
+The migrator runs forward only. To roll back, stop every process, restore the
+backup from step 2, and start the old revision. The restore loses every write
+after that backup: new Chats, new messages and Runs in existing Chats, and every
+other owner change. Prefer a forward fix when the new revision is only faulty.
+A smaller step is to disable `monitor` in `tools.permissions` and restart, which
+stops new watches without touching the data.
 
 Inspect the monitors in Jobs. The `denied` state means the monitor is already
 stopped. Use **Stop monitor** only where the control is still available.
-Do not undo the migration or rewrite context already sent to a model.
+Do not rewrite context already sent to a model.
 
 ## Runtime boundary
 
