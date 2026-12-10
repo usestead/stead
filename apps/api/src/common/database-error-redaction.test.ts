@@ -60,6 +60,19 @@ describe('redactDatabaseError', () => {
     expect(redacted?.stack).not.toContain('insert into');
   });
 
+  it('omits the route when none is given and keeps a stack without frames', () => {
+    const failure = failedInsert();
+
+    failure.stack = 'DrizzleQueryError: no frames';
+
+    const redacted = redactDatabaseError(failure);
+
+    expect(redacted?.message).toBe(
+      'Failed query (SQLSTATE 23505, constraint owner_name, table owners)',
+    );
+    expect(redacted?.stack).toBe(`DrizzleQueryError: ${redacted?.message}`);
+  });
+
   it('finds a database error under a wrapper', () => {
     const wrapper = new Error('settlement failed', { cause: failedInsert() });
 
@@ -82,39 +95,41 @@ describe('redactDatabaseError', () => {
   });
 });
 
+/** The envelope Sentry sends for `error`, captured as `Sentry.captureException` does. */
+async function reportedEnvelope(error: Error): Promise<string> {
+  const sent: Array<string> = [];
+  const decoder = new TextDecoder();
+
+  const client = new NodeClient({
+    dsn: 'https://public@o0.ingest.sentry.io/1',
+    beforeSend: (event, hint) =>
+      redactDatabaseEvent(event, hint.originalException),
+    integrations: [linkedErrorsIntegration()],
+    stackParser: defaultStackParser,
+    transport: (options) =>
+      createTransport(options, (request) => {
+        sent.push(
+          isString(request.body) ? request.body : decoder.decode(request.body),
+        );
+
+        return Promise.resolve({ statusCode: 200 });
+      }),
+  });
+
+  const scope = new Scope();
+
+  client.init();
+  scope.setClient(client);
+  // The scope hands the error over as the hint's `originalException`.
+  scope.captureException(error);
+  await client.flush(2000);
+
+  return sent.join('');
+}
+
 describe('redactDatabaseEvent as Sentry beforeSend', () => {
   it('reports the classes and SQLSTATE, without the statement or values', async () => {
-    const sent: Array<string> = [];
-    const decoder = new TextDecoder();
-
-    const client = new NodeClient({
-      dsn: 'https://public@o0.ingest.sentry.io/1',
-      beforeSend: (event, hint) =>
-        redactDatabaseEvent(event, hint.originalException),
-      integrations: [linkedErrorsIntegration()],
-      stackParser: defaultStackParser,
-      transport: (options) =>
-        createTransport(options, (request) => {
-          sent.push(
-            isString(request.body)
-              ? request.body
-              : decoder.decode(request.body),
-          );
-
-          return Promise.resolve({ statusCode: 200 });
-        }),
-    });
-
-    const scope = new Scope();
-
-    client.init();
-    scope.setClient(client);
-    // As `Sentry.captureException` does: the scope hands the error over as
-    // the hint's `originalException`.
-    scope.captureException(failedInsert());
-    await client.flush(2000);
-
-    const envelope = sent.join('');
+    const envelope = await reportedEnvelope(failedInsert());
 
     expect(envelope).toContain('"type":"DrizzleQueryError"');
     expect(envelope).toContain('"type":"PostgresError"');
@@ -123,5 +138,25 @@ describe('redactDatabaseEvent as Sentry beforeSend', () => {
     );
     expect(envelope).not.toContain(OWNER_VALUE);
     expect(envelope).not.toContain('insert into');
+  });
+
+  it("keeps the HTTP filter's redacted message", async () => {
+    const redacted = redactDatabaseError(failedInsert(), 'POST /owners');
+
+    expect(redacted).toBeDefined();
+
+    const envelope = await reportedEnvelope(redacted ?? new Error());
+
+    expect(envelope).toContain(
+      'Failed query (SQLSTATE 23505, constraint owner_name, table owners) on POST /owners',
+    );
+  });
+
+  it('leaves an event of another error alone', () => {
+    const event = { exception: { values: [{ type: 'Error', value: 'kept' }] } };
+
+    expect(redactDatabaseEvent(event, new Error('kept'))).toEqual({
+      exception: { values: [{ type: 'Error', value: 'kept' }] },
+    });
   });
 });

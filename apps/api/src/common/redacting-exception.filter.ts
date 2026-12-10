@@ -1,4 +1,4 @@
-import { type ArgumentsHost, Catch } from '@nestjs/common';
+import { type ArgumentsHost, Catch, HttpException } from '@nestjs/common';
 import { SentryGlobalFilter } from '@sentry/nestjs/setup';
 import { isRecord, isString } from '@workspace/runtime-safety';
 
@@ -14,7 +14,14 @@ import { redactDatabaseError } from './database-error-redaction';
 @Catch()
 export class RedactingExceptionFilter extends SentryGlobalFilter {
   override catch(error: unknown, host: ArgumentsHost): void {
-    super.catch(redactDatabaseError(error, routeOf(host)) ?? error, host);
+    // An HttpException is an answer, neither logged nor reported, even when
+    // a database error is its cause.
+    const reported =
+      error instanceof HttpException
+        ? error
+        : (redactDatabaseError(error, routeOf(host)) ?? error);
+
+    super.catch(reported, host);
   }
 }
 

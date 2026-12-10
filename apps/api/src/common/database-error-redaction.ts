@@ -26,6 +26,12 @@ const DRIVER_FIELDS = [
   ['column_name', 'column'],
 ] as const;
 
+/**
+ * Errors this module made. Sentry sees the HTTP filter's redacted error, which
+ * has no driver cause left to summarize, so `beforeSend` keeps its message.
+ */
+const REDACTED = new WeakSet<Error>();
+
 function causeChain(error: unknown): Array<Error> {
   const chain: Array<Error> = [];
 
@@ -84,6 +90,7 @@ export function redactDatabaseError(
 
   redacted.name = error.name;
   redacted.stack = `${error.name}: ${message}${frames < 0 ? '' : stack.slice(frames)}`;
+  REDACTED.add(redacted);
 
   return redacted;
 }
@@ -101,6 +108,8 @@ export function redactDatabaseEvent<Event extends ExceptionEvent>(
   event: Event,
   error: unknown,
 ): Event {
+  if (error instanceof Error && REDACTED.has(error)) return event;
+
   const values = event.exception?.values ?? [];
   const summary = databaseFailureSummary(error) ?? 'Failed query';
 
