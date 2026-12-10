@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { vi, type Mock } from "vitest";
 
@@ -64,11 +65,49 @@ function setVisibility(state: "hidden" | "visible") {
 
 let personalizationRead: () => Promise<Response>;
 
-/** Waits until the quiet-hours read is answered and long enough for a notice
- *  it causes to open, so an absent dialog proves the gate decided "no". */
-async function readSettled() {
-  await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
-  await new Promise((resolve) => setTimeout(resolve, 300));
+/**
+ * Reports the reads the gate depends on. It updates from an effect, and its
+ * effect runs after the gate's own in the same commit, so once it reports a
+ * settled read the gate has already decided and the notice has opened if it
+ * was going to.
+ */
+function ReadState() {
+  const queryClient = useQueryClient();
+
+  const fetching = useIsFetching();
+
+  const status = useSyncExternalStore(
+    (onChange) => queryClient.getQueryCache().subscribe(onChange),
+    () =>
+      queryClient.getQueryState(quietHoursQueryKeys.mine())?.status ??
+      "pending",
+  );
+
+  const node = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!node.current) return;
+
+    node.current.dataset.fetching = String(fetching);
+    node.current.dataset.quietHours = status;
+  }, [fetching, status]);
+
+  return <span ref={node} hidden data-testid="read-state" />;
+}
+
+/** Waits until the quiet-hours read has settled and only `pending` other
+ *  reads remain, so an absent dialog proves the gate decided "no". */
+async function readSettled(
+  canvas: Canvas,
+  pending = 0,
+  quietHours: RegExp = /^(success|error)$/,
+) {
+  await waitFor(() => {
+    const state = canvas.getByTestId("read-state");
+
+    expect(state.dataset.quietHours).toMatch(quietHours);
+    expect(state.dataset.fetching).toBe(String(pending));
+  });
 }
 
 const meta = {
@@ -78,12 +117,15 @@ const meta = {
   args: { children: null },
   parameters: { layout: "fullscreen" },
   render: () => (
-    <QuietHoursGate>
-      <main>
-        <h1>Signed-in page</h1>
-        <p>Page content</p>
-      </main>
-    </QuietHoursGate>
+    <>
+      <QuietHoursGate>
+        <main>
+          <h1>Signed-in page</h1>
+          <p>Page content</p>
+        </main>
+      </QuietHoursGate>
+      <ReadState />
+    </>
   ),
   beforeEach: () => {
     quietHours = () => jsonResponse(inside());
@@ -114,6 +156,8 @@ const meta = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
+
+type Canvas = Parameters<NonNullable<Story["play"]>>[0]["canvas"];
 
 /**
  * Inside the window the notice covers the page: a moon, a heading and subline
@@ -157,7 +201,7 @@ export const OutsideWindow: Story = {
     quietHours = () => jsonResponse(outside());
   },
   play: async ({ canvas }) => {
-    await readSettled();
+    await readSettled(canvas);
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
     await expect(canvas.getByText("Page content")).toBeVisible();
   },
@@ -174,7 +218,7 @@ export const NoWindow: Story = {
     quietHours = () => jsonResponse({ window: null });
   },
   play: async ({ canvas }) => {
-    await readSettled();
+    await readSettled(canvas);
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
   },
 };
@@ -190,7 +234,7 @@ export const FailedRead: Story = {
     quietHours = () => new Response(null, { status: 500 });
   },
   play: async ({ canvas }) => {
-    await readSettled();
+    await readSettled(canvas);
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
     await expect(canvas.getByText("Page content")).toBeVisible();
   },
@@ -206,7 +250,7 @@ export const WellbeingPageExempt: Story = {
   tags: ["ai-generated"],
   parameters: { nextjs: { navigation: { pathname: "/settings/wellbeing" } } },
   play: async ({ canvas }) => {
-    await readSettled();
+    await readSettled(canvas);
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
   },
 };
@@ -280,7 +324,7 @@ export const BeganWhileHidden: Story = {
       jsonResponse({ window: { startMinute: 23 * 60, endMinute: 7 * 60 } });
   },
   play: async ({ canvas }) => {
-    await readSettled();
+    await readSettled(canvas);
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
 
     setVisibility("hidden");
@@ -388,8 +432,7 @@ export const FailedRefetch: Story = {
     setVisibility("visible");
 
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
-    // Let the failed read settle; a notice from the cached window would show by then.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await readSettled(canvas, 0, /^error$/);
 
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
   },
@@ -412,7 +455,8 @@ export const WaitsForName: Story = {
       });
   },
   play: async ({ canvas }) => {
-    await readSettled();
+    // The held name read is the one still pending.
+    await readSettled(canvas, 1);
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
 
     releaseName();
