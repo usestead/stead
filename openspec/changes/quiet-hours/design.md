@@ -58,7 +58,7 @@
 - "Open Stead anyway" sets component state only. Nothing is written to storage.
 - A `visibilitychange` to `hidden` clears the dismissal, so the next return inside the window shows the notice again. A reload clears it too, since the state is not persisted.
 - Alternative rejected: a `localStorage` end instant that holds until the window ends. Leo chose a notice on every return, which is a stronger nudge and removes storage, its error handling, and the cross-tab case.
-- The gate re-reads the window on every return: the query sets `refetchOnWindowFocus: "always"`, because the app's 60-second default `staleTime` would otherwise skip a refetch on a quick return. A window edited on another device applies at the next return.
+- The gate re-reads the window on every return: the query sets `refetchOnWindowFocus: "always"`, because the app's 60-second default `staleTime` would otherwise skip a refetch on a quick return. A window edited on another device applies at the next return. While a quiet-hours edit is pending, a return skips that read, because it would overwrite the edit's optimistic patch; the last edit's settle re-reads the window.
 
 ### D6. "Adjust quiet hours" and the settings page itself
 
