@@ -1,9 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { errorMessageWithoutParams } from '../../db/loggable-error';
 import { type Db } from '../../db/tenant-db.service';
 import { type Message, type Run } from '../../db/schema';
 import { InstanceConfigService } from '../../instance-config/instance-config.service';
 import { modelRequestFailure } from '../errors/model-request-failure';
+import { MonitorRunService } from '../monitor-run.service';
 import {
   finalizeRunReply,
   type AssistantTurnTelemetry,
@@ -36,6 +37,12 @@ export class AttemptSettlement {
     private readonly instanceConfig: InstanceConfigWithIdentity,
     private readonly postTurnWork: PostTurnWork,
     private readonly runSettlement: RunSettlement,
+    @Optional()
+    @Inject(MonitorRunService)
+    private readonly monitorRuns?: Pick<
+      MonitorRunService,
+      'recheckOrdinarySettlement'
+    >,
   ) {}
 
   /**
@@ -60,6 +67,7 @@ export class AttemptSettlement {
     await new RunEventsRepository(tx).append(finished.id, `run.${status}`, {
       message,
     });
+    await this.monitorRuns?.recheckOrdinarySettlement(tx, finished, undefined);
 
     return reply;
   }

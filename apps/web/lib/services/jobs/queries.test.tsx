@@ -10,10 +10,16 @@ import {
   vi,
   type Mock,
 } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import { chatQueryKeys } from "../chat/queries";
 
-import { useStopChatJobs } from "./queries";
+import { useChatDeliveries } from "../chat/deliveries";
+import { useStopChatJobMonitor, useStopChatJobs } from "./queries";
 import { jsonResponse, stubFetch } from "../../test-support/fetch-stub";
 
 let fetchMock: Mock<typeof fetch>;
@@ -23,20 +29,107 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
 });
 
-function renderStop() {
+function renderJobsHook<T, Props = undefined>(
+  useHook: (props: Props) => T,
+  initialProps?: Props,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
 
-  return renderHook(() => useStopChatJobs(), {
-    wrapper: ({ children }: { children: React.ReactNode }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    ),
-  });
+  return {
+    ...renderHook(useHook, {
+      initialProps,
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    }),
+    queryClient,
+  };
 }
+
+const renderStop = () => renderJobsHook(useStopChatJobs);
+
+it("refreshes composer notices after stopping a monitor without live updates", async () => {
+  const ordinary = { id: "settlement", producer: "job" };
+  const monitor = { id: "progress", producer: "monitor" };
+  let stopped = false;
+
+  fetchMock.mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : String(input);
+
+    if (url.endsWith("/jobs/monitors/monitor-1")) {
+      stopped = true;
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (url.endsWith("/deliveries")) {
+      return jsonResponse(
+        { items: stopped ? [ordinary] : [ordinary, monitor] },
+        200,
+      );
+    }
+
+    throw new Error(`Unexpected request: ${url}`);
+  });
+
+  const { result } = renderJobsHook(() => ({
+    stop: useStopChatJobMonitor(),
+    pending: useChatDeliveries("chat-1", true),
+  }));
+
+  await waitFor(() =>
+    expect(result.current.pending).toEqual([ordinary, monitor]),
+  );
+  result.current.stop.mutate({ chatId: "chat-1", id: "monitor-1" });
+  await waitFor(() => expect(result.current.pending).toEqual([ordinary]));
+});
+
+it("resumes an offline monitor stop in the original Chat after navigation", async () => {
+  const wasOnline = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+  fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+  try {
+    const { result, rerender, queryClient } = renderJobsHook(
+      ({ chatId }) => {
+        const mutation = useStopChatJobMonitor();
+
+        return {
+          ...mutation,
+          stop: (id: string) => mutation.mutate({ chatId, id }),
+        };
+      },
+      { chatId: "chat-1" },
+    );
+
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    result.current.stop("monitor-1");
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    rerender({ chatId: "chat-2" });
+    onlineManager.setOnline(true);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [input] = fetchMock.mock.calls[0]!;
+    const url = input instanceof Request ? input.url : String(input);
+    expect(url).toMatch(/\/chats\/chat-1\/jobs\/monitors\/monitor-1$/);
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: ["chat-job-monitors", "chat-1"] }],
+      [{ queryKey: chatQueryKeys.deliveries("chat-1") }],
+    ]);
+  } finally {
+    onlineManager.setOnline(wasOnline);
+  }
+});
 
 /** Answers each job's stop by the id at the end of its URL. */
 function answerStops(statusByJob: Record<string, number>) {

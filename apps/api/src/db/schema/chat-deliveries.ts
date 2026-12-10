@@ -1,6 +1,7 @@
 import { InferSelectModel, sql } from 'drizzle-orm';
 import {
   bigint,
+  check,
   foreignKey,
   index,
   json,
@@ -17,7 +18,7 @@ import { type PermissionMode } from './permission-mode';
 import { type RunOrigin, chats } from './chats';
 
 /** Who produced a pending item. */
-export type ChatDeliveryProducer = 'owner' | 'job';
+export type ChatDeliveryProducer = 'owner' | 'job' | 'monitor';
 
 /** How a pending item reaches the Chat; sends accept only owner modes. */
 export const chatDeliveryModes = [
@@ -74,7 +75,7 @@ export const chatDeliveries = pgTable(
     senderRef: text('sender_ref'),
     mode: text('mode').notNull().$type<ChatDeliveryMode>(),
     parts: json('parts').$type<Array<unknown>>().notNull(),
-    settings: jsonb('settings').$type<ChatDeliverySettings>().notNull(),
+    settings: jsonb('settings').$type<ChatDeliverySettings>(),
     state: text('state')
       .notNull()
       .default('pending')
@@ -108,6 +109,11 @@ export const chatDeliveries = pgTable(
       .where(
         sql`${t.producer} = 'job' and ${t.mode} = 'notice' and ${t.state} = 'delivered'`,
       ),
+    check(
+      'chat_deliveries_monitor_settings',
+      sql`(${t.producer} = 'monitor' and ${t.settings} is null and ${t.mode} = 'notice' and ${t.senderRef} is not null)
+        or (${t.producer} <> 'monitor' and ${t.settings} is not null)`,
+    ),
     pgPolicy('chat_deliveries_owner', {
       using: sql`owner_user_id = current_setting('app.current_user_id', true)`,
     }),

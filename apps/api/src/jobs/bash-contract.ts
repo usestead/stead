@@ -1,6 +1,7 @@
 import {
   PROTECTED_VALUE_REDACTION_MARKER,
   codePointSafeCutIndex,
+  neutralizeReservedDelimiters,
   protectedValueIntervals,
   type ProtectedValueInterval,
 } from '@workspace/runtime-safety';
@@ -180,6 +181,128 @@ type KeptCapture = {
 };
 
 const MARKER = PROTECTED_VALUE_REDACTION_MARKER;
+
+export type BashOutputExcerpt = {
+  readonly text: string;
+  readonly reportedThrough: number;
+  readonly omitted: boolean;
+  readonly unavailable: boolean;
+};
+
+const MONITOR_EXCERPT_UNITS = 2000;
+
+/** A value that overlaps the requested range can start this far before it. */
+export function protectedLookbehind(
+  credentials: ReadonlyArray<string>,
+): number {
+  return credentials.reduce(
+    (longest, value) => Math.max(longest, Buffer.byteLength(value) - 1),
+    0,
+  );
+}
+
+/**
+ * Project an observed byte range from contiguous capture. For a late window,
+ * `start` leaves enough left context for decoding and protected-value matching.
+ */
+export function bashOutputExcerpt(
+  bytes: Buffer | undefined,
+  range: { readonly start: number; readonly end: number },
+  credentials: ReadonlyArray<string>,
+  window = { offset: 0, start: range.start },
+): BashOutputExcerpt {
+  const size = range.end - window.offset;
+
+  if (bytes === undefined || bytes.length < size)
+    return unavailableExcerpt(range.end);
+
+  let first = Math.max(
+    0,
+    window.start - window.offset - protectedLookbehind(credentials),
+  );
+
+  // Extend only to the lead byte of a character cut by the left edge.
+  while (first > 0 && first < size && (bytes.readUInt8(first) & 0xc0) === 0x80)
+    first--;
+
+  const base = window.offset + first;
+  const capture = bytes.subarray(first, size);
+  const decoded = completeUtf8Prefix(capture);
+
+  if (decoded === undefined) return unavailableExcerpt(range.end);
+
+  const kept = keptCapture(
+    decoded,
+    { endedByStead: true },
+    createRedaction(credentials),
+  );
+
+  // A protected prefix can start at any character (including before `start`).
+  // If it is unresolved, do not advance the reporting position across it.
+  const safeUnits = codePointSafeCutIndex(decoded, kept.text.length);
+  const safe = { ...kept, text: kept.text.slice(0, safeUnits) };
+  const through = Buffer.byteLength(safe.text);
+  const aligned = nextUtf8Boundary(capture, window.start - base, through);
+  const firstUnit = capture.subarray(0, aligned).toString('utf8').length;
+  const clean = neutralizeReservedDelimiters(renderExcerpt(safe, firstUnit));
+  const clip = Math.max(0, clean.length - MONITOR_EXCERPT_UNITS);
+  const cut = codePointSafeCutIndex(clean, clip);
+
+  return {
+    text: clean.slice(cut === clip ? cut : cut + 2),
+    reportedThrough: Math.max(range.start, base + through),
+    omitted:
+      clip > 0 || base + aligned > range.start || base + through < range.end,
+    unavailable: false,
+  };
+}
+
+function unavailableExcerpt(end: number): BashOutputExcerpt {
+  return { text: '', reportedThrough: end, omitted: true, unavailable: true };
+}
+
+function completeUtf8Prefix(prefix: Buffer): string | undefined {
+  try {
+    // Streaming decoding retains at most an incomplete final character.
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      prefix,
+      { stream: true },
+    );
+  } catch {
+    // Replacement characters lose the original byte coordinates.
+    return undefined;
+  }
+}
+
+function nextUtf8Boundary(capture: Buffer, start: number, end: number): number {
+  let offset = Math.min(start, end);
+
+  while (offset < end && (capture.readUInt8(offset) & 0xc0) === 0x80)
+    offset += 1;
+
+  return offset;
+}
+
+function renderExcerpt(capture: KeptCapture, start: number): string {
+  const output: Array<string> = [];
+  let cursor = start;
+
+  for (const { start: secretStart, end } of capture.intervals) {
+    if (secretStart >= capture.text.length) break;
+
+    if (end <= start) continue;
+
+    output.push(
+      capture.text.slice(cursor, Math.max(cursor, secretStart)),
+      MARKER,
+    );
+    cursor = end;
+  }
+
+  output.push(capture.text.slice(cursor));
+
+  return output.join('');
+}
 
 export function sanitizeKnownResult<
   T extends BashKnownResult | BashTimedOutResult,

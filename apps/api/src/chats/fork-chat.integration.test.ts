@@ -121,6 +121,7 @@ describeIfDb('forkChat — copy correctness + RLS', () => {
       noopReindexDispatch(),
       noopEmbedDispatch(),
       noopQueryEmbedder(),
+      { archive: vi.fn() },
     );
     a = crypto.randomUUID();
     b = crypto.randomUUID();

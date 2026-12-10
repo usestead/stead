@@ -306,6 +306,7 @@ describe('held job notices', () => {
       { config: BUILT_IN_DEFAULTS },
       fx.harness.dispatch,
       fx.harness.moduleRef.get(RunWaitService),
+      { withdraw: vi.fn() },
     );
 
     const changed = await deliveries.changeMode(

@@ -10,7 +10,11 @@ import { BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
-import { parseChatCommand, validateCompactCommand } from '../chats/commands';
+import {
+  isCompactCommand,
+  parseChatCommand,
+  validateCompactCommand,
+} from '../chats/commands';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import {
   createCompactionRun,
@@ -35,6 +39,7 @@ import {
   type ResolvedSendSettings,
 } from '../models/models.service';
 import { type RunJob } from './run-queues';
+import { markCompactItemsDelivered } from './compaction/mark-compact-items-delivered';
 import type { PermissionMode } from '../db/schema/permission-mode';
 
 /** The item left `pending` between the locked read and its delivery. */
@@ -70,6 +75,7 @@ export async function promoteNextQueueItem(
   tx: Db,
   input: {
     completed: Run;
+    preferCompactSteer?: true;
     models: ModelSelectionValidator;
     enabledPermissionModes: ReadonlyArray<PermissionMode>;
   },
@@ -81,12 +87,18 @@ export async function promoteNextQueueItem(
 
   if (!chat || chat.archivedAt !== null) return undefined;
 
-  const item = await new ChatDeliveriesRepository(tx).firstPendingQueueItem(
-    chatId,
-    userId,
-  );
+  const deliveries = new ChatDeliveriesRepository(tx);
 
-  if (!item) return undefined;
+  const commands = input.preferCompactSteer
+    ? (await deliveries.lockPendingBoundary(chatId, userId)).filter(
+        isCompactCommand,
+      )
+    : [];
+
+  const item =
+    commands[0] ?? (await deliveries.firstPendingQueueItem(chatId, userId));
+
+  if (!item || item.settings === null) return undefined;
 
   const resolved = tryResolveItemRunSettings({
     models: input.models,
@@ -98,33 +110,47 @@ export async function promoteNextQueueItem(
 
   if (resolved === undefined) return undefined;
 
-  // A savepoint keeps the item and its derived selection update atomic.
-  try {
-    return (await startPromotedItem(tx, chat, item, resolved))?.job;
-  } catch (error) {
-    if (error instanceof ItemNoLongerPending) return undefined;
-
-    if (error instanceof BadRequestException) return undefined;
-
-    throw error;
-  }
+  return startPromotedItem(tx, { chat, item, resolved, commands });
 }
 
 async function startPromotedItem(
   tx: Db,
-  chat: { readonly id: string; readonly ownerUserId: string },
-  item: ChatDelivery,
-  resolved: ResolvedSendSettings,
-): Promise<{ job: RunJob; delivered: ChatDelivery } | undefined> {
-  return tx.transaction(async (inner) => {
-    const started = await startItemRun(inner, item, resolved);
+  input: {
+    chat: { readonly id: string; readonly ownerUserId: string };
+    item: ChatDelivery;
+    resolved: ResolvedSendSettings;
+    commands: ReadonlyArray<ChatDelivery>;
+  },
+): Promise<RunJob | undefined> {
+  const { chat, item, resolved, commands } = input;
 
-    if (started) {
+  try {
+    return await tx.transaction(async (inner) => {
+      const started = await startItemRun(inner, item, resolved);
+
+      if (!started) return undefined;
+
       await storeSelectionUpdate(new ChatsRepository(inner), chat, resolved);
-    }
 
-    return started;
-  });
+      if (commands.length > 1)
+        await markCompactItemsDelivered(
+          inner,
+          commands.slice(1),
+          item.ownerUserId,
+          started.job.runId,
+        );
+
+      return started.job;
+    });
+  } catch (error) {
+    if (
+      error instanceof ItemNoLongerPending ||
+      error instanceof BadRequestException
+    )
+      return undefined;
+
+    throw error;
+  }
 }
 
 /**
@@ -190,6 +216,8 @@ export async function startItemRun(
   item: ChatDelivery,
   resolved: ItemRunResolution,
 ): Promise<{ job: RunJob; delivered: ChatDelivery } | undefined> {
+  if (item.settings === null) return undefined;
+
   const command = parseChatCommand(item.parts);
 
   if (command?.name === 'compact') {
@@ -213,7 +241,7 @@ async function startCompactItemRun(
     userId: item.ownerUserId,
     ...runSelectionFields(resolved),
     focus,
-    origin: item.settings.origin ?? 'owner',
+    origin: item.settings?.origin ?? 'owner',
   });
 
   const delivered = await deliverPromotedItem(tx, item, { runId: run.id });
@@ -282,7 +310,7 @@ async function createItemRun(
       userId: item.ownerUserId,
       chatId: item.chatId,
       ...runSelectionFields(resolved),
-      origin: item.settings.origin ?? 'owner',
+      origin: item.settings?.origin ?? 'owner',
       targetRunId: randomUUID(),
     },
     message,

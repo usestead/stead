@@ -282,7 +282,7 @@ describe('portable web address policy', () => {
     }
   });
 
-  it('contains exactly the nine portable permission groups, including search', () => {
+  it('contains exactly the supported portable permission groups', () => {
     expect(Object.keys(PORTABLE_TOOL_PERMISSIONS)).toEqual([
       'bash',
       'read',
@@ -293,6 +293,7 @@ describe('portable web address policy', () => {
       'enter_workspace',
       'exit_workspace',
       'stop',
+      'monitor',
     ]);
     expect(PORTABLE_TOOL_PERMISSIONS).not.toHaveProperty(
       'search_conversations',

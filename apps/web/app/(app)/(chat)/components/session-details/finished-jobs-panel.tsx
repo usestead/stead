@@ -36,6 +36,7 @@ import { useChatJobOutput } from "@/lib/services/jobs/queries";
 import { formatBytes } from "@/lib/format-bytes";
 
 import { useWideViewport } from "./details-state";
+import { JobMonitorDetails, type MonitorControls } from "./job-monitor-details";
 import { jobName, jobRunTime } from "./job-display";
 
 const OUTCOME_ICONS: Record<ChatJobResponse["state"], LucideIcon> = {
@@ -204,7 +205,13 @@ function FinishedJobSummary({ job }: { job: ChatJobResponse }) {
 }
 
 /** A finished job: its name row, and when open, what it ran and printed. */
-function FinishedJobRow({ job }: { job: ChatJobResponse }) {
+function FinishedJobRow({
+  job,
+  monitors,
+}: {
+  job: ChatJobResponse;
+  monitors?: MonitorControls;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -226,6 +233,10 @@ function FinishedJobRow({ job }: { job: ChatJobResponse }) {
             <JobCommand command={job.command} />
             <JobOutput job={job} open={open} />
             <JobFooter job={job} />
+            <JobMonitorDetails
+              monitor={monitors?.items.find(({ jobId }) => jobId === job.id)}
+              controls={monitors}
+            />
           </div>
         </CollapsibleContent>
       </Collapsible>
@@ -233,7 +244,13 @@ function FinishedJobRow({ job }: { job: ChatJobResponse }) {
   );
 }
 
-function FinishedJobList({ jobs }: { jobs: ReadonlyArray<ChatJobResponse> }) {
+function FinishedJobList({
+  jobs,
+  monitors,
+}: {
+  jobs: ReadonlyArray<ChatJobResponse>;
+  monitors?: MonitorControls;
+}) {
   if (jobs.length === 0) {
     return (
       <p className="px-2 py-1 text-sm text-muted-foreground">
@@ -250,7 +267,7 @@ function FinishedJobList({ jobs }: { jobs: ReadonlyArray<ChatJobResponse> }) {
   return (
     <ul className="flex flex-col gap-1">
       {newestFirst.map((job) => (
-        <FinishedJobRow key={job.id} job={job} />
+        <FinishedJobRow key={job.id} job={job} monitors={monitors} />
       ))}
     </ul>
   );
@@ -319,9 +336,11 @@ function FinishedJobsHeader({
 /** The panel docked on the outer edge of the widened desktop sidebar. */
 function DockedFinishedJobs({
   jobs,
+  monitors,
   onClose,
 }: {
   jobs: ReadonlyArray<ChatJobResponse>;
+  monitors?: MonitorControls;
   onClose: () => void;
 }) {
   const headingId = useId();
@@ -340,7 +359,7 @@ function DockedFinishedJobs({
         onClose={onClose}
       />
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        <FinishedJobList jobs={jobs} />
+        <FinishedJobList jobs={jobs} monitors={monitors} />
       </div>
     </aside>
   );
@@ -349,16 +368,18 @@ function DockedFinishedJobs({
 /** The header and the scrolling list, as one block inside a drawer or sheet. */
 function FinishedJobsBody({
   jobs,
+  monitors,
   onClose,
 }: {
   jobs: ReadonlyArray<ChatJobResponse>;
+  monitors?: MonitorControls;
   onClose: () => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <FinishedJobsHeader count={jobs.length} onClose={onClose} />
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        <FinishedJobList jobs={jobs} />
+        <FinishedJobList jobs={jobs} monitors={monitors} />
       </div>
     </div>
   );
@@ -370,21 +391,18 @@ function FinishedJobsBody({
  * swiped down to close, and a side sheet up to 80rem. From there they dock
  * on the outer edge of the widened details sidebar.
  */
-export function FinishedJobsPanel({
-  jobs,
-  onClose,
-}: {
+export function FinishedJobsPanel(props: {
   jobs: ReadonlyArray<ChatJobResponse>;
+  monitors?: MonitorControls;
   onClose: () => void;
 }) {
+  const { onClose } = props;
   const isMobile = useIsMobile();
   const wideViewport = useWideViewport();
 
-  if (!isMobile && wideViewport) {
-    return <DockedFinishedJobs jobs={jobs} onClose={onClose} />;
-  }
+  if (!isMobile && wideViewport) return <DockedFinishedJobs {...props} />;
 
-  const body = <FinishedJobsBody jobs={jobs} onClose={onClose} />;
+  const body = <FinishedJobsBody {...props} />;
 
   const onOpenChange = (open: boolean) => {
     if (!open) onClose();

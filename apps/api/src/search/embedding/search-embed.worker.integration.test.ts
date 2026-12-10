@@ -1021,6 +1021,7 @@ describeIfDb('SearchEmbedWorker.embedChat', () => {
         noopReindexDispatch(),
         noopEmbedDispatch(),
         noopQueryEmbedder(),
+        { archive: vi.fn() },
       );
 
       const fork = await chats.forkChat(source, u);

@@ -586,7 +586,11 @@ export class ChatsRepository {
     ownerUserId: string,
     patch: ChatUpdatePatch,
   ): Promise<Chat | undefined> {
-    const current = await this.findById(chatId, ownerUserId);
+    // A repeat archive can be a no-op here, but its caller still retires
+    // monitors. Serialize that retirement with unarchive and monitor attach.
+    const current = await (patch.archived === true
+      ? this.lock(chatId, ownerUserId)
+      : this.findById(chatId, ownerUserId));
 
     if (!current) return undefined;
 

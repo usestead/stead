@@ -174,6 +174,7 @@ describeIfDb('checkpoint surfacing — RLS + latest', () => {
         noopReindexDispatch(),
         noopEmbedDispatch(),
         noopQueryEmbedder(),
+        { archive: vi.fn() },
       );
     });
 

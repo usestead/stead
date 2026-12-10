@@ -147,6 +147,7 @@ describe('run control across processes', () => {
       noopReindexDispatch(),
       noopEmbedDispatch(),
       noopQueryEmbedder(),
+      { archive: vi.fn() },
     );
 
     await expect(chats.deleteChat(userId, seed.chatId)).resolves.toBe(true);

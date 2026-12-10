@@ -135,6 +135,7 @@ describe('Run wait wake races', () => {
       instanceConfig,
       fx.harness.dispatch,
       runWait,
+      { withdraw: vi.fn() },
     );
 
     const noticeRuns = fx.harness.moduleRef.get(JobNoticeRunService);
@@ -249,6 +250,7 @@ describe('Run wait wake races', () => {
       noopReindexDispatch(),
       noopEmbedDispatch(),
       noopQueryEmbedder(),
+      { archive: vi.fn() },
       machine,
     );
 

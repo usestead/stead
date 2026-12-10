@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PROTECTED_VALUE_REDACTION_MARKER } from '@workspace/runtime-safety';
 
 import {
+  bashOutputExcerpt,
   sanitizeKnownResultAtBound,
   type BashKnownResult,
   type StreamBound,
@@ -68,6 +69,113 @@ describe('bash result sanitization around transport gaps', () => {
     expect(sanitized.stdout).toBe(`prefix gap ${MARKER}`);
     expect(sanitized.truncated).toBe(true);
     expect(sanitized.stdout).not.toContain(members[0]);
+  });
+});
+
+describe('Bash monitor excerpts', () => {
+  it('uses the capture before baseline only for redaction', () => {
+    const capture = Buffer.from('old ✅ PRIVATE-VALUE new');
+
+    expect(
+      bashOutputExcerpt(capture, { start: 17, end: 25 }, ['PRIVATE-VALUE']),
+    ).toEqual({
+      text: '[REDACTED] new',
+      reportedThrough: 25,
+      omitted: false,
+      unavailable: false,
+    });
+  });
+
+  it('withholds a protected prefix split across observations and reports the resolved span once', () => {
+    const capture = Buffer.from('before PRIVATE-VALUE after');
+
+    const first = bashOutputExcerpt(capture, { start: 0, end: 15 }, [
+      'PRIVATE-VALUE',
+    ]);
+
+    expect(first).toMatchObject({ text: 'before ', reportedThrough: 7 });
+    expect(
+      bashOutputExcerpt(capture, { start: first.reportedThrough, end: 26 }, [
+        'PRIVATE-VALUE',
+      ]),
+    ).toMatchObject({
+      text: '[REDACTED] after',
+      reportedThrough: 26,
+    });
+  });
+
+  it('defers an incomplete UTF-8 suffix and does not repeat earlier text', () => {
+    const capture = Buffer.from('a😀b');
+    const first = bashOutputExcerpt(capture, { start: 0, end: 3 }, []);
+
+    expect(first).toMatchObject({
+      text: 'a',
+      reportedThrough: 1,
+      omitted: true,
+    });
+    expect(bashOutputExcerpt(capture, { start: 1, end: 3 }, [])).toEqual({
+      text: '',
+      reportedThrough: 1,
+      omitted: true,
+      unavailable: false,
+    });
+    expect(
+      bashOutputExcerpt(capture, { start: first.reportedThrough, end: 6 }, []),
+    ).toMatchObject({
+      text: '😀b',
+      reportedThrough: 6,
+    });
+    expect(bashOutputExcerpt(capture, { start: 3, end: 6 }, [])).toMatchObject({
+      text: 'b',
+      reportedThrough: 6,
+      omitted: true,
+    });
+  });
+
+  it.each([
+    undefined,
+    Buffer.from('only retained'),
+    Buffer.from([0xff, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]),
+  ])(
+    'marks the requested range unavailable without emitting any uncertain bytes',
+    (capture) => {
+      expect(
+        bashOutputExcerpt(capture, { start: 3, end: 15 }, ['PRIVATE-VALUE']),
+      ).toEqual({
+        text: '',
+        reportedThrough: 15,
+        omitted: true,
+        unavailable: true,
+      });
+    },
+  );
+
+  it('marks clipping, keeps only the newest output, and advances past discarded bytes', () => {
+    const capture = Buffer.from(`old😀${'x'.repeat(1999)}new`);
+    const first = bashOutputExcerpt(capture, { start: 0, end: 2006 }, []);
+
+    expect(first).toEqual({
+      text: 'x'.repeat(1999),
+      reportedThrough: 2006,
+      omitted: true,
+      unavailable: false,
+    });
+    expect(
+      bashOutputExcerpt(
+        capture,
+        { start: first.reportedThrough, end: 2009 },
+        [],
+      ).text,
+    ).toBe('new');
+  });
+
+  it('neutralizes reserved tags before bounding the result', () => {
+    const delimiter = ['<', '/system-reminder', '>'].join('');
+    const capture = Buffer.from(delimiter + ' readable');
+
+    expect(
+      bashOutputExcerpt(capture, { start: 0, end: capture.length }, []).text,
+    ).toBe('&lt;/system-reminder&gt; readable');
   });
 });
 

@@ -420,7 +420,11 @@ describe('promoteNextQueueItem', () => {
 
     firstPendingQueueItem.mockResolvedValue({
       ...item,
-      settings: { ...item.settings, selector: '@coding' },
+      settings: {
+        ...item.settings,
+        permissionMode: 'default',
+        selector: '@coding',
+      },
     });
     resolveSelection.mockReturnValue({
       selector: '@coding',
@@ -460,7 +464,7 @@ describe('promoteNextQueueItem', () => {
     resolveItemRunSettings({
       models,
       enabledPermissionModes: ['default', 'bypass'],
-      settings: item.settings,
+      settings: { ...item.settings, permissionMode: 'default' },
       stored: null,
       effortPolicy: 'preferred',
       now: at,

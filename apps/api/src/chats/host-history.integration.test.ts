@@ -38,6 +38,7 @@ import { ChatsService } from './management/chats.service';
 import { findEarliestUserMessagePerChat } from './messages/recency-digest-message-projections';
 
 import { newChatJob } from '../testing/chat-job-rows';
+import { createMonitorNoticeItem } from './monitor-context-item';
 import { createCompactionContinueItem } from './compaction-continue-item';
 import { TEST_PASSWORD } from '../testing/test-password';
 
@@ -62,6 +63,22 @@ const noticeParts = [
       text: '<system-reminder>PRIVATE_JOB_OUTPUT_TOKEN</system-reminder>',
     },
   },
+  createMonitorNoticeItem({
+    runId: randomUUID(),
+    id: randomUUID(),
+    locator: 'job://bash-7',
+    streams: [
+      {
+        locator: 'job://bash-7/stdout',
+        start: 0,
+        end: 29,
+        text: 'PRIVATE_MONITOR_OUTPUT_TOKEN',
+        unavailable: false,
+        omitted: false,
+        truncated: false,
+      },
+    ],
+  }),
   createCompactionContinueItem({
     runId: randomUUID(),
     quote: 'CONTINUE_SEARCH_EVIDENCE_TOKEN',
@@ -169,7 +186,7 @@ describe('seeded host history boundaries', () => {
       const answer = await messages.create({
         chatId: chat.id,
         role: 'assistant',
-        parts: [{ type: 'text', text: 'Earlier answer' }],
+        parts: [{ type: 'text', text: 'Earlier answer' }, noticeParts[1]],
         inReplyTo: question.id,
       });
 
@@ -346,6 +363,16 @@ describe('seeded host history boundaries', () => {
 
   it('filters host rows before public pagination and shared forks, but owner forks remain literal', async () => {
     const { chat, question, answer, host, reply } = await seedHistory();
+
+    const ownerHistory = await request(http)
+      .get(`/api/v1/chats/${chat.id}/messages`)
+      .set('Cookie', ownerCookie);
+
+    expect(ownerHistory.status).toBe(200);
+    expect(JSON.stringify(ownerHistory.body)).toContain(
+      'PRIVATE_MONITOR_OUTPUT_TOKEN',
+    );
+
     const page = await chats.getSharedChat(chat.id, { limit: 2 });
     expect(page?.messages.map((row) => row.id)).toEqual([answer.id, reply.id]);
 
@@ -394,6 +421,13 @@ describe('seeded host history boundaries', () => {
     ).toEqual([visitor]);
     expect(JSON.stringify(sharedRows)).not.toContain(
       'PRIVATE_JOB_OUTPUT_TOKEN',
+    );
+
+    expect(JSON.stringify(publicResponse.body)).not.toContain(
+      'PRIVATE_MONITOR_OUTPUT_TOKEN',
+    );
+    expect(JSON.stringify(sharedRows)).not.toContain(
+      'PRIVATE_MONITOR_OUTPUT_TOKEN',
     );
 
     const fork = await chats.forkChat(chat.id, owner);

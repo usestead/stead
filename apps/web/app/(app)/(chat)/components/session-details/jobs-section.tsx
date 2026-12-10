@@ -10,7 +10,6 @@ import {
 } from "react";
 import {
   ChevronRightIcon,
-  CircleAlertIcon,
   CircleDashedIcon,
   CircleStopIcon,
   HistoryIcon,
@@ -45,9 +44,16 @@ import {
   useStopChatJobs,
 } from "@/lib/services/jobs/queries";
 
+import {
+  DeniedMonitors,
+  JobMonitorDetails,
+  MonitorInspectionError,
+  useMonitorControls,
+  type MonitorControls,
+} from "./job-monitor-details";
 import { useFinishedJobsPanelState } from "./details-state";
 import { FinishedJobsPanel } from "./finished-jobs-panel";
-import { JobElapsedTime, jobName } from "./job-display";
+import { JobElapsedTime, JobsLoadError, jobName } from "./job-display";
 import type { SectionView } from "./section-list";
 
 /** The Jobs section, and the panel of finished jobs it can open. */
@@ -96,12 +102,24 @@ function useFinishedPanel(chatId: string, enabled: boolean) {
   };
 }
 
+function useJobsStopControls(chatId: string) {
+  const stop = useStopChatJobs();
+
+  return {
+    stopFailures: stop.failures,
+    stoppingIds: stop.isPending ? stop.variables?.jobIds : undefined,
+    stopping: stop.isPending,
+    onStop: (jobIds: Array<string>) => stop.mutate({ chatId, jobIds }),
+  };
+}
+
 export function useJobsSection(
   chatId: string,
   enabled: boolean,
 ): JobsSectionParts {
   const jobsQuery = useChatJobs(chatId, enabled);
-  const stopJobs = useStopChatJobs();
+  const stopControls = useJobsStopControls(chatId);
+  const monitorControls = useMonitorControls(chatId, enabled);
   const finishedPanel = useFinishedPanel(chatId, enabled);
   const jobs = jobsQuery.data?.items ?? [];
   const finished = jobs.filter((job) => !isLiveChatJob(job));
@@ -112,19 +130,13 @@ export function useJobsSection(
       summary: jobsSummary(jobs.length - finished.length, finished.length),
       content: (
         <JobsSectionView
-          // A new Chat starts a new section, so an open confirmation never
-          // carries one Chat's jobs into another.
           key={chatId}
           jobs={jobs}
+          monitors={monitorControls}
           loading={jobsQuery.isPending}
           error={jobsQuery.error?.message}
           onRetry={() => void jobsQuery.refetch()}
-          stopFailures={stopJobs.failures}
-          stoppingIds={
-            stopJobs.isPending ? (stopJobs.variables?.jobIds ?? []) : []
-          }
-          stopping={stopJobs.isPending}
-          onStop={(jobIds) => stopJobs.mutate({ chatId, jobIds })}
+          {...stopControls}
           finishedOpen={finishedPanel.open}
           finishedTriggerRef={finishedPanel.triggerRef}
           onFinishedOpenChange={finishedPanel.setOpen}
@@ -132,13 +144,26 @@ export function useJobsSection(
         />
       ),
     },
-    finishedPanel: finishedPanel.open ? (
-      <FinishedJobsPanel jobs={finished} onClose={finishedPanel.close} />
-    ) : null,
+    finishedPanel: renderFinishedPanel(
+      finishedPanel,
+      finished,
+      monitorControls,
+    ),
   };
 }
 
+function renderFinishedPanel(
+  panel: ReturnType<typeof useFinishedPanel>,
+  jobs: ReadonlyArray<ChatJobResponse>,
+  monitors: MonitorControls,
+) {
+  return panel.open ? (
+    <FinishedJobsPanel jobs={jobs} monitors={monitors} onClose={panel.close} />
+  ) : null;
+}
+
 interface JobsSectionViewProps {
+  monitors?: MonitorControls;
   jobs: ReadonlyArray<ChatJobResponse>;
   loading?: boolean;
   error?: string;
@@ -179,6 +204,7 @@ function JobsList({
   stoppingIds = [],
   stopping = false,
   onStop,
+  monitors,
   ...finished
 }: Omit<JobsSectionViewProps, "loading" | "error" | "onRetry">) {
   const { request, dialog } = useStopConfirmation(onStop);
@@ -187,25 +213,26 @@ function JobsList({
 
   return (
     <div className="flex flex-col gap-1 pb-1">
+      <MonitorInspectionError controls={monitors} />
       <StopAllButton jobs={liveJobs} stopping={stopping} onStop={request} />
       <SidebarMenu>
         <RunningJobs
           jobs={liveJobs}
+          monitors={monitors}
           emptyLabel={finishedCount === 0 ? "No jobs yet" : "Nothing running"}
           stopping={stopping}
           stoppingIds={stoppingIds}
           stopFailures={stopFailures}
           onStop={request}
         />
-        {finishedCount === 0 ? null : (
-          <FinishedToggle
-            count={finishedCount}
-            open={finished.finishedOpen ?? false}
-            triggerRef={finished.finishedTriggerRef}
-            onOpenChange={finished.onFinishedOpenChange}
-            onRetire={finished.onFinishedRetire}
-          />
-        )}
+        <DeniedMonitors controls={monitors} />
+        <FinishedToggle
+          count={finishedCount}
+          open={finished.finishedOpen ?? false}
+          triggerRef={finished.finishedTriggerRef}
+          onOpenChange={finished.onFinishedOpenChange}
+          onRetire={finished.onFinishedRetire}
+        />
       </SidebarMenu>
       {dialog}
     </div>
@@ -343,6 +370,7 @@ function StopJobsDialog({
 
 function RunningJobs({
   jobs,
+  monitors,
   emptyLabel,
   stopping,
   stoppingIds,
@@ -350,6 +378,7 @@ function RunningJobs({
   onStop,
 }: {
   jobs: ReadonlyArray<ChatJobResponse>;
+  monitors?: MonitorControls;
   emptyLabel: string;
   stopping: boolean;
   stoppingIds: ReadonlyArray<string>;
@@ -372,6 +401,7 @@ function RunningJobs({
     <RunningJobRow
       key={job.id}
       job={job}
+      monitors={monitors}
       stopping={stopping}
       pending={stoppingIds.includes(job.id)}
       stopFailure={stopFailures[job.id]}
@@ -394,7 +424,10 @@ function FinishedToggle({
   /** Shuts the panel when this row leaves, folded away or with no jobs. */
   onRetire?: () => void;
 }) {
-  useEffect(() => onRetire, [onRetire]);
+  const visible = count > 0;
+  useEffect(() => (visible ? onRetire : undefined), [visible, onRetire]);
+
+  if (!visible) return null;
 
   return (
     <SidebarMenuItem>
@@ -419,31 +452,6 @@ function JobsLoading() {
       <Skeleton className="h-7 w-full" />
       <Skeleton className="h-7 w-4/5" />
     </output>
-  );
-}
-
-/** A quiet row in the empty state's place: the section is a side panel, so
- *  a failed read is a state to retry, not an alert. The transport's own
- *  sentence stays in the tooltip for whoever needs it. */
-function JobsLoadError({
-  error,
-  onRetry,
-}: {
-  error: string;
-  onRetry?: () => void;
-}) {
-  return (
-    <div className="flex h-8 min-w-0 items-center gap-2 px-4 text-sm text-muted-foreground [&>svg]:size-4 [&>svg]:shrink-0">
-      <CircleAlertIcon aria-hidden="true" />
-      <span className="truncate" title={error}>
-        Jobs could not be loaded
-      </span>
-      {onRetry && (
-        <Button variant="ghost" size="xs" className="ml-auto" onClick={onRetry}>
-          Retry
-        </Button>
-      )}
-    </div>
   );
 }
 
@@ -499,45 +507,57 @@ function RunningJobStatus({
 }
 
 /** A running job: a spinner, its name, the time it has run, and its stop. */
-function RunningJobRow({
+type RunningJobProps = {
+  job: ChatJobResponse;
+  monitors?: MonitorControls;
+  stopping: boolean;
+  pending: boolean;
+  stopFailure?: string;
+  onStop: StopRequest;
+};
+
+function RunningJobRow({ job, monitors, ...status }: RunningJobProps) {
+  return (
+    <SidebarMenuItem>
+      <RunningJobLine job={job} {...status} />
+      <JobMonitorDetails
+        monitor={monitors?.items.find(({ jobId }) => jobId === job.id)}
+        controls={monitors}
+      />
+    </SidebarMenuItem>
+  );
+}
+
+function RunningJobLine({
   job,
   stopping,
   pending,
   stopFailure,
   onStop,
-}: {
-  job: ChatJobResponse;
-  stopping: boolean;
-  pending: boolean;
-  /** Why the last stop of this job failed; the row keeps running. */
-  stopFailure?: string;
-  onStop: StopRequest;
-}) {
+}: Omit<RunningJobProps, "monitors">) {
   const stopRequested = pending || job.stopRequestedAt !== null;
 
   return (
-    <SidebarMenuItem>
-      <div className="flex h-8 items-center gap-2 pr-1 pl-2 text-sm">
-        <LoaderCircleIcon
-          aria-hidden="true"
-          className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
-        />
-        <RunningJobTitle job={job} />
-        <RunningJobStatus
-          job={job}
-          stopRequested={stopRequested}
-          stopFailure={stopFailure}
-        />
-        <Button
-          aria-label={`Stop ${jobName(job)}`}
-          variant="ghost"
-          size="icon-xs"
-          disabled={stopping || stopRequested}
-          onClick={(event) => onStop([job], event.shiftKey)}
-        >
-          <CircleStopIcon aria-hidden="true" />
-        </Button>
-      </div>
-    </SidebarMenuItem>
+    <div className="flex h-8 items-center gap-2 pr-1 pl-2 text-sm">
+      <LoaderCircleIcon
+        aria-hidden="true"
+        className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+      />
+      <RunningJobTitle job={job} />
+      <RunningJobStatus
+        job={job}
+        stopRequested={stopRequested}
+        stopFailure={stopFailure}
+      />
+      <Button
+        aria-label={`Stop ${jobName(job)}`}
+        variant="ghost"
+        size="icon-xs"
+        disabled={stopping || stopRequested}
+        onClick={(event) => onStop([job], event.shiftKey)}
+      >
+        <CircleStopIcon aria-hidden="true" />
+      </Button>
+    </div>
   );
 }

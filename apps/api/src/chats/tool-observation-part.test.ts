@@ -74,6 +74,36 @@ function storedPart(
 }
 
 describe('live and replayed renderings agree', () => {
+  it('distinguishes a settled watched launch without changing older receipts', () => {
+    const result = {
+      status: 'success' as const,
+      backgrounded: true,
+      job: 'job://bash-1',
+      cause: 'async',
+      monitor: {
+        id: 'm1',
+        state: 'settled',
+        expiresAt: '2026-12-10T00:00:00Z',
+      },
+    };
+
+    const recorded = { ...result, settled: true };
+
+    const suffix =
+      ' Monitor m1 is settled and expires at 2026-12-10T00:00:00Z.';
+
+    expect(projectedText(storedPart('bash', recorded))).toBe(
+      'The command has already settled as job://bash-1. Its ordinary job notice reports the outcome.' +
+        suffix,
+    );
+    expect(projectedText(storedPart('bash', result))).toBe(
+      'The command continues in the background as job://bash-1. You get a notice when it settles. Do not poll it.' +
+        suffix,
+    );
+    expect(
+      projectedPart(storedPart('bash', recorded)).toolResultPart.output,
+    ).toEqual(liveOutput('bash', recorded));
+  });
   it('replays a read result as its live text, with no frame or outcome line', () => {
     const result = {
       status: 'success' as const,

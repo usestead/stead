@@ -3,6 +3,7 @@ export { admitCall, previewCall } from './permissions/admit-call';
 
 export {
   OWNER_ROUTE,
+  admitDerivedCall,
   admitPermission,
   decidePermission,
   evaluateCanonicalWithRejectTexts,

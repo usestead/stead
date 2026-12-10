@@ -115,6 +115,7 @@ export const chatJobs = pgTable(
       t.daemonJobId,
     ),
     unique('chat_jobs_id_owner_unique').on(t.id, t.ownerUserId),
+    unique('chat_jobs_id_chat_owner_unique').on(t.id, t.chatId, t.ownerUserId),
     index('chat_jobs_chat_running_idx')
       .on(t.chatId)
       .where(sql`state = 'running'`),

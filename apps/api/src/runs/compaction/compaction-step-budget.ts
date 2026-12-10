@@ -2,12 +2,11 @@ import { z } from 'zod';
 
 const deliveryCauseSchema = z.object({ cause: z.string() });
 
-const compactionDeliverySchema = z.object({
-  cause: z.literal('compaction'),
-  stepBudgetUsed: z.number().int().nonnegative(),
+const deliveryBudgetSchema = z.object({
+  stepBudgetUsed: z.number().int().nonnegative().optional(),
 });
 
-/** Read a persisted compaction delivery budget; malformed JSON fails closed. */
+/** Compaction and monitor continuations carry the budget; steering resets it. */
 export function readCompactionStepBudget(
   events: ReadonlyArray<{ eventType: string; payload: unknown }>,
 ): number {
@@ -21,11 +20,18 @@ export function readCompactionStepBudget(
 
   if (!cause.success) return Number.MAX_SAFE_INTEGER;
 
-  if (cause.data.cause !== 'compaction') return 0;
+  const { cause: kind } = cause.data;
 
-  const parsed = compactionDeliverySchema.safeParse(delivery.payload);
+  if (kind !== 'compaction' && kind !== 'notice') return 0;
 
-  return parsed.success ? parsed.data.stepBudgetUsed : Number.MAX_SAFE_INTEGER;
+  const parsed = deliveryBudgetSchema.safeParse(delivery.payload);
+
+  if (!parsed.success) return Number.MAX_SAFE_INTEGER;
+
+  return (
+    parsed.data.stepBudgetUsed ??
+    (kind === 'notice' ? 0 : Number.MAX_SAFE_INTEGER)
+  );
 }
 
 export function boundaryStepBudgetUsed(input: {

@@ -59,6 +59,7 @@ describe('ChatsService.searchChats', () => {
       noopReindexDispatch(),
       noopEmbedDispatch(),
       noopQueryEmbedder(),
+      { archive: vi.fn() },
     );
 
     await expect(service.searchChats('user-1', 'matching', 5)).resolves.toEqual(
@@ -152,6 +153,7 @@ describe('ChatsService.getChatMessages targetSeq', () => {
       noopReindexDispatch(),
       noopEmbedDispatch(),
       noopQueryEmbedder(),
+      { archive: vi.fn() },
     );
   }
 
@@ -316,6 +318,7 @@ describe('ChatsService message windows, updates and forks', () => {
         noopReindexDispatch(),
         noopEmbedDispatch(),
         noopQueryEmbedder(),
+        { archive: vi.fn() },
         machines,
       ),
       runAs,

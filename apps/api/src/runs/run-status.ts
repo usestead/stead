@@ -1,5 +1,26 @@
-import { and, eq, isNull, notInArray } from 'drizzle-orm';
-import { runs, type RunStatus } from '../db/schema/chats';
+import {
+  and,
+  eq,
+  isNotNull,
+  isNull,
+  notInArray,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { runEvents, runs, type RunStatus } from '../db/schema/chats';
+
+/** A dispatch records availability. The terminal event distinguishes an
+ * empty monitor completion from a legacy completion without that record. */
+export function dispatchedRunPredicate(): SQL {
+  return sql`(${isNotNull(runs.turnToolAvailability)} or (
+    ${eq(runs.status, 'completed')} and not exists (
+      select 1 from ${runEvents}
+      where ${runEvents.runId} = ${runs.id}
+        and ${runEvents.eventType} = 'run.completed'
+        and ${runEvents.payload}->'emptyMonitorTrigger' = 'true'::jsonb
+    )
+  ))`;
+}
 
 /**
  * The statuses a Run never leaves. The partial unique index

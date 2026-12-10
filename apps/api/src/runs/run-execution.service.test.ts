@@ -6240,6 +6240,8 @@ describe('RunExecutionService executeRun', () => {
     const controller = new AbortController();
     controller.abort(RUN_TIMEOUT_ABORT_REASON);
 
+    const lockChat = vi.spyOn(ChatsRepository.prototype, 'lock');
+
     const finished = vi
       .spyOn(RunsRepository.prototype, 'markFinished')
       .mockResolvedValue({ ...run, status: 'expired' });
@@ -6287,6 +6289,8 @@ describe('RunExecutionService executeRun', () => {
         error: { message: 'Run timed out: exceeded its wall-clock budget.' },
       }),
     );
+    expect(lockChat).toHaveBeenCalledWith(chatId, userId);
+    expect(lockChat).toHaveBeenCalledBefore(finished);
     expect(append).toHaveBeenCalledWith(runId, 'run.expired', {
       message: 'Run timed out: exceeded its wall-clock budget.',
     });

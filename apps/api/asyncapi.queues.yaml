@@ -144,7 +144,31 @@ channels:
     messages:
       cronTick:
         $ref: '#/components/messages/cronTick'
+  bashMonitors:
+    address: bash-monitors
+    title: Bash job monitors
+    description: |
+      Due requests for one monitor. A request names the Owner, Chat, monitor,
+      kind and due time only. Workers reload positions and permissions under
+      the Owner's scope. A superseded or duplicate request has no effect.
+    x-stead-queue:
+      policy: stately
+      retryLimit: 5
+      retryBackoff: true
+    messages:
+      bashMonitorJob:
+        $ref: '#/components/messages/bashMonitorJob'
 operations:
+  enqueueBashMonitor:
+    action: send
+    channel:
+      $ref: '#/channels/bashMonitors'
+    summary: A watch transition schedules due work in its database transaction.
+  consumeBashMonitor:
+    action: receive
+    channel:
+      $ref: '#/channels/bashMonitors'
+    summary: A runs worker observes, expires, or tries to deliver a monitor.
   enqueueRun:
     action: send
     channel:
@@ -207,6 +231,20 @@ operations:
     summary: A runs worker contacts every configured Machine and prunes removed ones.
 components:
   messages:
+    bashMonitorJob:
+      name: bashMonitorJob
+      title: Bash monitor job
+      summary: Requests an observation, expiry, or notice delivery for one Bash monitor.
+      payload:
+        $ref: '#/components/schemas/BashMonitorJob'
+      examples:
+        - name: observe
+          payload:
+            id: 3c1f9a2e-8b4d-4e6a-9f10-2d7c5b8e1a43
+            chatId: 0b7e6c1a-3f52-4d8e-9a41-6c2d5e8f1b37
+            ownerUserId: usr_8Jq2mXv4Kp
+            kind: observe
+            due: 1796859000000
     runJob:
       name: runJob
       title: Run job
@@ -251,6 +289,26 @@ components:
         - name: tick
           payload: {}
   schemas:
+    BashMonitorJob:
+      type: object
+      required: [id, chatId, ownerUserId, kind, due]
+      properties:
+        id:
+          type: string
+          format: uuid
+        chatId:
+          type: string
+          format: uuid
+        ownerUserId:
+          type: string
+          minLength: 1
+        kind:
+          type: string
+          enum: [observe, expire, deliver]
+        due:
+          type: integer
+          minimum: 1
+          description: The due time as Unix milliseconds, which fences stale observations.
     RunJob:
       type: object
       required:

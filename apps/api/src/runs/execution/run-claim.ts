@@ -214,12 +214,12 @@ async function claimInTransaction(
   const events = new RunEventsRepository(tx);
   const scope: ClaimScope = { tx, services, runs, events, input };
 
-  if (input.abortSignal?.aborted) {
-    return settleAbortedClaim(scope, input.abortSignal);
-  }
-
   if (!(await new ChatsRepository(tx).lock(input.chatId, input.userId))) {
     return { settledReply: undefined };
+  }
+
+  if (input.abortSignal?.aborted) {
+    return settleAbortedClaim(scope, input.abortSignal);
   }
 
   const quota = await readQuotaClaim(scope);

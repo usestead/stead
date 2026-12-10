@@ -1,7 +1,15 @@
-import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Optional,
+  Injectable,
+  Logger,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { BashMonitorObserver } from './bash-monitor-observer.service';
 import { type CallOptions, type Client } from '@connectrpc/connect';
-import { JobService, type Job } from '@workspace/machine-protocol';
+import { JobService, JobState, type Job } from '@workspace/machine-protocol';
 import { type ChatJob } from '../db/schema';
+import { errorMessageWithoutParams } from '../db/loggable-error';
 import { TenantDbService, type TenantRunner } from '../db/tenant-db.service';
 import {
   InstanceConfigService,
@@ -38,6 +46,11 @@ type JobsClient = Client<typeof JobService>;
 
 type JobsCallOptions = (options?: MachineRequestOptions) => CallOptions;
 
+type StartedBashJob = Extract<
+  Awaited<ReturnType<typeof startBashJobStage>>,
+  { kind: 'started' }
+>;
+
 type CancelledJobInput = {
   context: ToolContext;
   row: ChatJob;
@@ -58,6 +71,10 @@ export class BashJobRegistry implements OnModuleInit {
   private reconcileTimer: ReturnType<typeof setInterval> | undefined;
   private closeWait: Promise<void>;
   private close!: () => void;
+
+  @Optional()
+  @Inject(BashMonitorObserver)
+  private readonly monitors?: BashMonitorObserver;
 
   constructor(
     @Inject(TenantDbService)
@@ -97,6 +114,7 @@ export class BashJobRegistry implements OnModuleInit {
       context,
       machine,
       input,
+      observer: this.monitors,
       settleLost: (row, job) =>
         this.runStage.settle(row, job, null, row.delivery === 'background'),
     });
@@ -110,15 +128,17 @@ export class BashJobRegistry implements OnModuleInit {
     context: ToolContext,
     machine: BashMachineTarget,
     input: BashInput,
-    started: Extract<
-      Awaited<ReturnType<typeof startBashJobStage>>,
-      { kind: 'started' }
-    >,
+    started: StartedBashJob,
   ): Promise<ToolResult> {
-    const { row, client, callOptions, ended, daemonJobId, startedAt } = started;
+    const { row, client, callOptions, ended, daemonJobId } = started;
 
     if (input.async === true)
-      return this.recordNativeResult(context, backgrounded(row, 'async', 0));
+      return this.finishAsyncStart(
+        context,
+        machine,
+        started,
+        input.monitor === true,
+      );
 
     this.foregroundJobs.add(row.id);
 
@@ -141,9 +161,7 @@ export class BashJobRegistry implements OnModuleInit {
       return await this.finishRunOutcome({
         context,
         machine,
-        row,
         outcome,
-        startedAt,
         started,
       });
     } finally {
@@ -151,18 +169,50 @@ export class BashJobRegistry implements OnModuleInit {
     }
   }
 
+  private finishAsyncStart(
+    context: ToolContext,
+    machine: BashMachineTarget,
+    started: StartedBashJob,
+    watched: boolean,
+  ): Promise<ToolResult> {
+    const { row } = started;
+
+    if (
+      watched &&
+      started.daemonJob !== undefined &&
+      started.daemonJob.state !== JobState.RUNNING
+    )
+      return this.finishSettledRun({
+        context,
+        machine,
+        row,
+        job: started.daemonJob,
+        started,
+      });
+
+    const monitor = started.monitor;
+
+    return this.recordNativeResult(context, {
+      ...backgrounded(row, 'async', 0),
+      ...(monitor?.state === 'settled' && { settled: true }),
+      ...(monitor !== undefined && {
+        monitor: {
+          id: monitor.id,
+          state: monitor.state,
+          expiresAt: monitor.expiresAt.toISOString(),
+        },
+      }),
+    });
+  }
+
   private async finishRunOutcome(input: {
     context: ToolContext;
     machine: BashMachineTarget;
-    row: ChatJob;
     outcome: Awaited<ReturnType<typeof waitForSettlementStage>>;
-    startedAt: Date;
-    started: Extract<
-      Awaited<ReturnType<typeof startBashJobStage>>,
-      { kind: 'started' }
-    >;
+    started: StartedBashJob;
   }): Promise<ToolResult> {
-    const { context, machine, row, outcome, startedAt, started } = input;
+    const { context, machine, outcome, started } = input;
+    const { row, startedAt } = started;
 
     if (outcome.kind === 'moved' || outcome.kind === 'disconnected')
       return this.finishBackgroundedRun(
@@ -204,10 +254,7 @@ export class BashJobRegistry implements OnModuleInit {
     machine: BashMachineTarget;
     row: ChatJob;
     job: Job;
-    started: Extract<
-      Awaited<ReturnType<typeof startBashJobStage>>,
-      { kind: 'started' }
-    >;
+    started: StartedBashJob;
   }): Promise<ToolResult> {
     const { context, machine, row, job, started } = input;
     const { client, callOptions } = started;
@@ -226,7 +273,7 @@ export class BashJobRegistry implements OnModuleInit {
       await spillBashResult(context, result, !machine.local),
     );
 
-    await this.runStage.settle(row, job, output, false);
+    await this.runStage.settle(row, job, output, row.delivery === 'background');
     await releaseDaemonJob({ client, callOptions, row });
 
     return finalResult;
@@ -419,6 +466,7 @@ export class BashJobRegistry implements OnModuleInit {
       callOptions,
       daemonJob,
       foregroundJobs: this.foregroundJobs,
+      confirmWatch: (row) => this.confirmObservedMonitor(row),
       promote: (row) => this.promoteBackground(row),
       readResult: (watchClient, watchOptions, row, job) =>
         readBashJobResult({
@@ -446,6 +494,17 @@ export class BashJobRegistry implements OnModuleInit {
     );
 
     return settlement;
+  }
+
+  private async confirmObservedMonitor(row: ChatJob): Promise<void> {
+    // A running-job probe can recover a reservation or an overdue observation.
+    try {
+      await this.monitors?.confirm(row);
+    } catch (error) {
+      this.logger.warn(
+        `Bash monitor confirmation failed: ${errorMessageWithoutParams(error)}`,
+      );
+    }
   }
 
   private stopDaemonJob(machineName: string, row: ChatJob): Promise<void> {

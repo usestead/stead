@@ -1,8 +1,11 @@
+import { RunRowFenceRepository } from './persistence/run-row-fence.repository';
 import {
   RunAbortRegistry,
   type RunSegmentRegistrar,
 } from './control/run-abort-registry';
 
+import { MonitorRunService } from './monitor-run.service';
+import { requestMessages } from './execution/request-messages';
 import { type DeliveredBoundary } from './control/segment-delivery';
 
 import { type MachineWorkspaceState } from './context/machine-workspace';
@@ -199,8 +202,6 @@ import { BashJobRegistry } from '../jobs/bash-job-registry';
 
 import { type TemporalAnchor } from '../prompts/temporal-anchor';
 
-import { JobNoticeRunService } from './job-notice-run.service';
-
 import type { PermissionMode } from '../db/schema/permission-mode';
 
 import { AttemptSkillCatalogs } from './execution/attempt-skill-catalogs.service';
@@ -239,9 +240,11 @@ import { claimRun } from './execution/run-claim';
 
 import {
   prepareAttemptForFirstStep,
+  hasAuthoredNotice,
   settleFirstStepFailure,
   startsAutomaticCompaction,
   type FirstStepInput,
+  prepareWindowCheck,
   type FirstStepServices,
   type PreparedFirstStep,
   type QuotaFirstStepInput,
@@ -257,7 +260,7 @@ import {
   dispatchAttempt,
 } from './execution/attempt-dispatch';
 
-import { abortedRunMessage } from './execution/run-abort-classification';
+import { recordedCancellation } from './execution/run-abort-classification';
 
 import { AttemptState } from './execution/attempt-state';
 
@@ -843,15 +846,12 @@ export class RunExecutionService {
     private readonly bashJobs?: BashJobRegistry,
     @Inject(RunWaitService)
     private readonly runWait?: RunWaitService,
-    @Optional()
-    @Inject(JobNoticeRunService)
-    private readonly jobNoticeRuns?: Pick<
-      JobNoticeRunService,
-      'startAfterRunCompletion'
-    >,
     @Inject(RUN_MODEL_SWITCH_DECISION)
     private readonly decideModelSwitch: ModelSwitchDecision = () =>
       Promise.resolve(undefined),
+    @Optional()
+    @Inject(MonitorRunService)
+    private readonly monitorRuns?: MonitorRunService,
   ) {
     this.sshClient = sshTransport.client;
   }
@@ -1055,6 +1055,8 @@ export class RunExecutionService {
     startDelivered: StartDelivered;
     stepBudgetOffset: number;
     wakeStepOffset: number;
+    prepared: PreparedExecutionContext;
+    media: RunMediaResolver;
   }): Promise<AttemptRun | undefined> {
     const run = input.attempt.input;
 
@@ -1095,23 +1097,102 @@ export class RunExecutionService {
     }
 
     try {
-      await retryRunTransaction(() =>
-        this.tenantDb.runAs(run.userId, (tx) =>
-          dispatchAttempt(
+      const monitors = this.monitorRuns;
+      const hasMonitorTrigger = await monitors?.isMonitorOnlyTrigger(run);
+
+      const resumesDispatchedRequest =
+        input.attempt.quotaWake &&
+        input.attempt.quotaRequest?.resumeAt !== 'preDispatch';
+
+      const candidates = resumesDispatchedRequest
+        ? []
+        : ((await monitors?.prepare(run)) ?? []);
+
+      const { context, prepared } = input;
+      const kept = prepared.messages.slice(requestMessages(context, []).length);
+
+      const withNotices = (parts: ReadonlyArray<AuthoredContextItemPart>) => ({
+        ...context,
+        stagedParts: [...context.stagedParts, ...parts],
+      });
+
+      const fits =
+        candidates.length > 0
+          ? await prepareWindowCheck(
+              prepared,
+              { run, media: input.media },
+              this.instanceConfig,
+            )
+          : undefined;
+
+      const published = await retryRunTransaction(() =>
+        this.tenantDb.runAs(run.userId, async (tx) => {
+          if (candidates.length > 0) {
+            // Match segment delivery: take the Run fence before the Chat lock.
+            const locked = await new RunRowFenceRepository(tx).lockForDelivery(
+              run.runId,
+              run.userId,
+              input.attempt.attemptId,
+            );
+
+            if (!locked) throw new RunNotRunnableError(run.runId);
+
+            if (locked.cancelRequestedAt !== null)
+              throw new CancellationRecordedError(run.runId);
+          }
+
+          const parts =
+            context.triggerParts === undefined
+              ? []
+              : ((await monitors?.commit(
+                  tx,
+                  run,
+                  candidates,
+                  (parts) =>
+                    fits?.(requestMessages(withNotices(parts), kept)) === true,
+                )) ?? []);
+
+          const staged = withNotices(parts);
+
+          if (hasMonitorTrigger && !hasAuthoredNotice(context) && !parts.length)
+            return null;
+
+          await dispatchAttempt(
             tx,
             { memory: this.memory },
             {
               run,
               attemptId: input.attempt.attemptId,
-              context: input.context,
+              context: staged,
               modelId: input.modelId,
               effort: input.effort,
               permissionMode: input.permissionMode,
               wakeState: input.attempt.wakeState,
             },
-          ),
-        ),
+          );
+
+          return parts;
+        }),
       );
+
+      if (published === null) {
+        const settled = await this.settleTerminalRun({
+          userId: run.userId,
+          runId: run.runId,
+          status: 'completed',
+          attemptId: input.attempt.attemptId,
+          emptyMonitorTrigger: true,
+          runPayload: { emptyMonitorTrigger: true },
+        });
+
+        if (settled.outcome === 'delivered')
+          return input.startDelivered(settled.delivery);
+        throw new RunNotRunnableError(run.runId);
+      }
+
+      if (published.length !== 0) {
+        prepared.messages = requestMessages(withNotices(published), kept);
+      }
 
       return undefined;
     } catch (error) {
@@ -1121,14 +1202,11 @@ export class RunExecutionService {
       }
 
       if (error instanceof CancellationRecordedError) {
-        const message = abortedRunMessage('cancelled', undefined);
         await this.settleTerminalRun({
           userId: run.userId,
           runId: run.runId,
-          status: 'cancelled',
           attemptId: input.attempt.attemptId,
-          runPayload: { status: 'cancelled', message },
-          error: { message },
+          ...recordedCancellation(),
         });
         throw new RunNotRunnableError(run.runId);
       }
@@ -1168,9 +1246,20 @@ export class RunExecutionService {
       startsAfterFailoverDelivery,
       compactionDisabledAtStart,
       startsAfterCompaction,
+      undispatchedOwnerDelivery,
       stepBudgetOffset,
       wakeStepOffset,
     } = await loadAttemptStartFacts(this.tenantDb, attempt);
+
+    // Retirement can move the Run to an Owner message before its first target
+    // request. Only window preflight still treats that as the first segment.
+    const needsFirstPreflight =
+      firstSegment ||
+      (undispatchedOwnerDelivery &&
+        (await this.monitorRuns?.isMonitorOnlyTrigger({
+          ...input,
+          userMessage: createdMessage,
+        })) === true);
 
     const continued =
       attempt.wakeState ??
@@ -1259,7 +1348,7 @@ export class RunExecutionService {
         media,
         continued,
         gitObservation: environment.gitObservation,
-        firstSegment,
+        firstSegment: needsFirstPreflight,
         wakeCompaction,
         quotaRequest,
         switchSegment:
@@ -1410,6 +1499,8 @@ export class RunExecutionService {
       startDelivered,
       stepBudgetOffset: execution.stepBudgetOffset,
       wakeStepOffset: execution.wakeStepOffset,
+      prepared: execution.prepared,
+      media: execution.media,
     });
 
     if (dispatched !== undefined) return dispatched;
@@ -1437,6 +1528,7 @@ export class RunExecutionService {
   private attemptCallServices(): AttemptCallServices {
     return {
       ...this.toolContextServices(),
+      monitorRuns: this.monitorRuns,
       logger: this.logger,
       models: this.models,
       attemptSettlement: this.attemptSettlement,
@@ -1463,6 +1555,7 @@ export class RunExecutionService {
       queryEmbedder: this.queryEmbedder,
       permissionPolicy: this.permissionPolicy,
       bashJobs: this.bashJobs,
+      attachMonitor: this.monitorRuns?.attach,
       decisions: this.decisions,
       machines: this.machineConnector,
       machineStatus: this.machinesStatus,
@@ -1498,9 +1591,30 @@ export class RunExecutionService {
           }),
       );
 
+      const monitors = this.monitorRuns;
+      const run = input.run;
+      const monitorTrigger = await monitors?.isMonitorOnlyTrigger(run);
+
       const firstStep = await this.prepareAttemptForFirstStep({
         ...input,
         projectSelection,
+        admitMonitorCompaction:
+          monitorTrigger && monitors
+            ? () =>
+                this.tenantDb.runAs(run.userId, async (tx) => {
+                  const locked = await new RunRowFenceRepository(
+                    tx,
+                  ).lockForDelivery(run.runId, run.userId, input.attemptId);
+
+                  return (
+                    locked?.cancelRequestedAt === null &&
+                    monitors.hasEligible(tx, {
+                      chatId: run.chatId,
+                      ownerUserId: run.userId,
+                    })
+                  );
+                })
+            : undefined,
         firstSegment:
           input.switchSegment ||
           (startsAutomaticCompaction(

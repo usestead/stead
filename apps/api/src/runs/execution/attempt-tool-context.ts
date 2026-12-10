@@ -24,6 +24,7 @@ export type ToolContextServices = Pick<
   | 'queryEmbedder'
   | 'permissionPolicy'
   | 'bashJobs'
+  | 'attachMonitor'
   | 'decisions'
   | 'machines'
   | 'machineStatus'
@@ -109,6 +110,7 @@ function jobFields(services: ToolContextServices, scope: ToolContextScope) {
 
   return {
     bashJobs: services.bashJobs,
+    attachMonitor: services.attachMonitor,
     jobSettings: {
       selector,
       effort: selectedEffort,

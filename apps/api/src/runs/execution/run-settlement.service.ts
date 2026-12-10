@@ -5,6 +5,7 @@ import {
   type DeliveredBoundary,
   type DeliveryInput,
 } from '../control/segment-delivery';
+import { MonitorRunService } from '../monitor-run.service';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { loggableError } from '../../db/loggable-error';
@@ -43,11 +44,14 @@ import type {
 } from '../run-execution.service';
 import { retryAbortedTransaction } from './retry-aborted-transaction';
 import { PostTurnWork } from './post-turn-work.service';
+import { recordedCancellation } from './run-abort-classification';
 
 export type FinishRunInput = {
   userId: string;
   runId: string;
   status: TerminalRunStatus;
+  /** Complete an empty monitor Run and recheck ordinary notices in this transaction. */
+  emptyMonitorTrigger?: true;
   attemptId?: string;
   /** Fence a queue-originated terminal write by its observed queue identity. */
   expectedQueueIdentity?: {
@@ -106,6 +110,12 @@ export function hasNoCommittedAssistantTurn(finish: FinishRunResult): boolean {
  * completion promotes from the Chat's queue is enqueued after that commit.
  * `settleTerminalRun` is the worker-facing entry that adds the post-turn work.
  */
+function endsAtBoundary(
+  input: FinishRunInput,
+): input is FinishRunInput & { attemptId: string } {
+  return input.status === 'completed' && input.attemptId !== undefined;
+}
+
 @Injectable()
 export class RunSettlement {
   private readonly logger = new Logger(RunSettlement.name);
@@ -122,6 +132,12 @@ export class RunSettlement {
     @Optional()
     @Inject(RunDispatchService)
     private readonly runDispatch?: Pick<RunDispatcher, 'dispatch'>,
+    @Optional()
+    @Inject(MonitorRunService)
+    private readonly monitorRuns?: Pick<
+      MonitorRunService,
+      'boundaryItems' | 'recheckOrdinarySettlement'
+    >,
   ) {}
 
   /**
@@ -198,35 +214,15 @@ export class RunSettlement {
 
     let finalAssistantMessage: Message | undefined;
 
-    if (input.status === 'completed' && input.attemptId !== undefined) {
+    if (endsAtBoundary(input)) {
       const finalRun =
         current ?? (await runsRepo.findById(input.runId, input.userId));
 
       if (finalRun?.kind === 'turn') {
-        const finalDelivery = await deliverPendingSteering(tx, {
-          run: { runId: input.runId, userId: input.userId },
-          attemptId: input.attemptId,
-          modelCompleted: input.modelCompleted,
-          live: input.assistantTurn,
-          telemetry: input.synthesizedTurnTelemetry,
-          models: this.instanceConfig.config.models,
-          deadWorkerAfterSeconds: workerDeadAfterSeconds(
-            this.instanceConfig.config,
-          ),
-          baselines: input,
-          finalAnswer: true,
-          stepBudgetUsed: input.stepBudgetUsed,
-          boundaryCompaction: input.boundaryCompaction,
-        });
+        const finalDelivery = await this.deliverAtCompletion(tx, input);
 
-        if (
-          finalDelivery.kind !== 'cancelled' &&
-          finalDelivery.kind !== 'fenced' &&
-          (input.boundaryCompaction?.summary == null ||
-            finalDelivery.kind === 'nothing-pending')
-        ) {
-          await this.appendQuotaRecovered(tx, input.runId, input.quotaRequest);
-        }
+        if (input.emptyMonitorTrigger && finalDelivery.kind === 'cancelled')
+          input = { ...input, ...recordedCancellation() };
 
         if (finalDelivery.kind === 'delivered') {
           return {
@@ -254,9 +250,7 @@ export class RunSettlement {
       { error: input.error, attemptId: input.attemptId },
     );
 
-    if (!finished) {
-      return this.handleLostFinish(tx, input, runsRepo);
-    }
+    if (!finished) return this.handleLostFinish(tx, input, runsRepo);
 
     return this.finishRunAfterDelivery({
       tx,
@@ -264,6 +258,42 @@ export class RunSettlement {
       finished,
       finalAssistantMessage,
     });
+  }
+
+  private async deliverAtCompletion(
+    tx: Db,
+    input: FinishRunInput & { attemptId: string },
+  ): Promise<BoundaryDelivery> {
+    const delivery = await deliverPendingSteering(tx, {
+      run: { runId: input.runId, userId: input.userId },
+      attemptId: input.attemptId,
+      modelCompleted: input.modelCompleted,
+      live: input.assistantTurn,
+      telemetry: input.synthesizedTurnTelemetry,
+      models: this.instanceConfig.config.models,
+      deadWorkerAfterSeconds: workerDeadAfterSeconds(
+        this.instanceConfig.config,
+      ),
+      baselines: input,
+      finalAnswer: input.emptyMonitorTrigger ? undefined : true,
+      requireOwnerDelivery: input.emptyMonitorTrigger,
+      monitorBoundary: input.emptyMonitorTrigger
+        ? undefined
+        : this.monitorRuns?.boundaryItems,
+      stepBudgetUsed: input.stepBudgetUsed,
+      boundaryCompaction: input.boundaryCompaction,
+    });
+
+    if (
+      delivery.kind !== 'cancelled' &&
+      delivery.kind !== 'fenced' &&
+      (input.boundaryCompaction?.summary == null ||
+        delivery.kind === 'nothing-pending')
+    ) {
+      await this.appendQuotaRecovered(tx, input.runId, input.quotaRequest);
+    }
+
+    return delivery;
   }
 
   /**
@@ -428,11 +458,18 @@ export class RunSettlement {
       this.runDispatch !== undefined
         ? await promoteNextQueueItem(tx, {
             completed: finished,
+            preferCompactSteer: input.emptyMonitorTrigger,
             models: this.models,
             enabledPermissionModes:
               this.instanceConfig.config.tools.permissionModes,
           })
         : undefined;
+
+    await this.monitorRuns?.recheckOrdinarySettlement(
+      tx,
+      finished,
+      !promoted && input.emptyMonitorTrigger,
+    );
 
     return {
       outcome: 'won',
@@ -586,6 +623,7 @@ export class RunSettlement {
     userId: string;
     runId: string;
     status: TerminalRunStatus;
+    emptyMonitorTrigger?: true;
     /** Fence the terminal write by this attempt when one is known. */
     attemptId?: string;
     /** Fence queue-driven expiry by the queue identity it observed. */

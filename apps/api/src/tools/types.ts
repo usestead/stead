@@ -1,3 +1,4 @@
+import type { AttachMonitor } from '../runs/monitor-source';
 import { type WaitRequest } from '../runs/run-wait-suspension';
 import { type ToolResult, type UnknownRecord } from '@workspace/runtime-safety';
 import { type z } from 'zod';
@@ -230,7 +231,8 @@ export interface ToolContext {
    * file is written.
    */
   readonly artifactHostFiles?: boolean;
-  readonly bashJobs?: BashJobRegistry;
+  readonly bashJobs?: Pick<BashJobRegistry, 'run' | 'recheckJob'>;
+  readonly attachMonitor?: AttachMonitor;
   /**
    * The settings a job this Run starts inherits: the Run's selector and
    * selection effort, frozen on the claim (design D8), never the served

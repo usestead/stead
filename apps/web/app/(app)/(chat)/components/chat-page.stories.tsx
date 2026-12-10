@@ -97,6 +97,7 @@ const RESUME_ROUTE = `GET /api/v1/chats/${CHAT_ID}/stream`;
 const SEND_ROUTE = `POST /api/v1/chats/${CHAT_ID}/messages`;
 const DELIVERIES_ROUTE = `GET /api/v1/chats/${CHAT_ID}/deliveries`;
 const JOBS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/jobs`;
+const MONITORS_ROUTE = `${JOBS_ROUTE}/monitors`;
 
 // The server page seeds an opened chat's history into the query cache, so the
 // browser only probes for a run to resume (204: none) and re-reads history
@@ -274,7 +275,7 @@ function routeOpenChat(
       return Promise.resolve(jsonResponse({ items: pending }));
     }
 
-    if (key === JOBS_ROUTE) {
+    if (key === JOBS_ROUTE || key === MONITORS_ROUTE) {
       return Promise.resolve(jsonResponse({ items: [] }));
     }
 
@@ -319,7 +320,7 @@ function everyRoute() {
 }
 
 /** "METHOD /path" of every request the chat sent so far, in order. The
- *  pending-item, jobs and greeting reads are left out like the catalog: these
+ *  pending-item, jobs, monitors and greeting reads are left out like the catalog: these
  *  stories are about chat behavior, not background reads. */
 function sentRoutes() {
   return everyRoute().filter(
@@ -327,6 +328,7 @@ function sentRoutes() {
       !DRAFT_CATALOG_ROUTES.includes(route) &&
       !GREETING_READS.has(route) &&
       route !== JOBS_ROUTE &&
+      route !== MONITORS_ROUTE &&
       !route.endsWith("/deliveries"),
   );
 }
@@ -4596,7 +4598,9 @@ export const ComposerStopAndEscapeLeaveJobsRunning: Story = {
 
     await expect(cancelRun).toHaveBeenCalledTimes(2);
     await expect(
-      everyRoute().filter((route) => route.includes("/jobs/")),
+      everyRoute().filter(
+        (route) => route !== MONITORS_ROUTE && route.includes("/jobs/"),
+      ),
     ).toEqual([]);
     await expect(jobStop).toBeEnabled();
     await expect(details.queryByText("Stopping")).toBeNull();

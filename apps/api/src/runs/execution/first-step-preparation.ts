@@ -7,6 +7,7 @@ import {
 } from '../../chats/context-builder';
 
 import type { ContinueState } from '../../chats/continue-projection';
+import { isContextItemPart } from '../../chats/context-item';
 
 import type { ToolCallIdMap } from '../../chats/tool-call-ids';
 
@@ -127,6 +128,8 @@ export type FirstStepInput = {
   gitObservation: Promise<GitObservation> | undefined;
   /** False for a segment a delivery started. */
   firstSegment: boolean;
+  /** Recheck a monitor-only trigger before starting a compaction request. */
+  admitMonitorCompaction?: () => Promise<boolean>;
 
   /** A requested wake compaction gets to attempt before window admission. */
   wakeCompaction: boolean;
@@ -214,7 +217,16 @@ export async function prepareAttemptForFirstStep(
   // Compaction plans before a Run's first model step and before a switch
   // segment's first model step. Retries inside either segment use its history
   // as it stands (run-steering D3).
-  const summary = await summarizeFirstStep(s, input, first);
+  const admitMonitorCompaction = hasAuthoredNotice(estimatePass)
+    ? undefined
+    : input.admitMonitorCompaction;
+
+  const summary = await summarizeFirstStep(
+    s,
+    input,
+    first,
+    admitMonitorCompaction,
+  );
 
   let context = estimatePass;
   let request = first.estimated;
@@ -225,7 +237,10 @@ export async function prepareAttemptForFirstStep(
     await persistReceipt(s, input, context);
   }
 
-  await assertFitsContextWindow(s, input, request);
+  // An optional trigger that cannot fit stays pending. Ordinary work still
+  // needs a valid request, even if it shares a boundary with progress.
+  if (admitMonitorCompaction === undefined || hasAuthoredNotice(context))
+    await assertFitsContextWindow(s, input, request);
 
   return {
     request,
@@ -306,36 +321,57 @@ async function estimateFirstStep(
   return { estimatePass, kept, turnInstructions, turnGit, estimated };
 }
 
+export function hasAuthoredNotice(context: PreparedAttemptContext): boolean {
+  return [...(context.triggerParts ?? []), ...context.stagedParts].some(
+    (part) =>
+      isContextItemPart(part) &&
+      (part.data.producer === 'job' || part.data.producer === 'monitor'),
+  );
+}
+
 async function summarizeFirstStep(
   s: FirstStepServices,
   input: FirstStepInput,
   { estimatePass, kept, estimated }: EstimatedFirstStep,
+  admitMonitorCompaction: FirstStepInput['admitMonitorCompaction'],
 ) {
-  const trigger = input.firstSegment
-    ? await s.compactionTrigger.evaluateCompactionTrigger({
-        run: input.run,
-        prepared: estimated,
-        stagedParts: estimatePass.stagedParts,
-        historyRows: estimatePass.historyRows,
-        keptMessages: kept.messages,
-        keptRefCount: collectMediaRefs(kept.messages).length,
-        boundarySeq: estimatePass.latestCheckpoint?.absorbedThroughSeq ?? 0,
-        compactionDisabledAtStart: input.compactionDisabledAtStart,
-        media:
-          input.media &&
-          (await loadMediaSizing(
-            estimated.messages,
-            input.media,
-            mediaAdmissionContext(input.run.client, s.instanceConfig),
-          )),
-      })
-    : undefined;
+  if (!input.firstSegment) return undefined;
 
-  return trigger === undefined
-    ? undefined
-    : s.compaction.summarizeCheckpoint(
-        checkpointSummaryRequest(s, input, trigger, estimated),
-      );
+  const media =
+    input.media &&
+    (await loadMediaSizing(
+      estimated.messages,
+      input.media,
+      mediaAdmissionContext(input.run.client, s.instanceConfig),
+    ));
+
+  const trigger = await s.compactionTrigger
+    .evaluateCompactionTrigger({
+      run: input.run,
+      prepared: estimated,
+      stagedParts: estimatePass.stagedParts,
+      historyRows: estimatePass.historyRows,
+      keptMessages: kept.messages,
+      keptRefCount: collectMediaRefs(kept.messages).length,
+      boundarySeq: estimatePass.latestCheckpoint?.absorbedThroughSeq ?? 0,
+      compactionDisabledAtStart: input.compactionDisabledAtStart,
+      media,
+    })
+    .catch((error: unknown) => {
+      if (admitMonitorCompaction && error instanceof ContextIncompatibleError)
+        return undefined;
+      throw error;
+    });
+
+  if (trigger === undefined) return undefined;
+
+  if (admitMonitorCompaction && !(await admitMonitorCompaction()))
+    return undefined;
+
+  // No prepared monitor excerpt enters the compaction request.
+  return s.compaction.summarizeCheckpoint(
+    checkpointSummaryRequest(s, input, trigger, estimated),
+  );
 }
 
 async function rebakeContext(
@@ -452,27 +488,40 @@ async function assertFitsContextWindow(
   input: FirstStepInput,
   request: PreparedExecutionContext,
 ): Promise<void> {
-  if (
-    input.quotaRequest?.resumeAt !== 'finalAnswer' &&
-    !requestFitsContextWindow({
-      system: request.system,
-      messages: request.messages,
-      toolDeclarations: request.toolDeclarations,
-      contextWindowTokens: input.run.client.contextWindowTokens,
-      reservedOutputTokens: s.instanceConfig.config.runs.maxOutputTokens,
-      media:
-        input.media &&
-        (await loadMediaSizing(
-          request.messages,
-          input.media,
-          mediaAdmissionContext(input.run.client, s.instanceConfig),
-        )),
-    })
-  ) {
+  if (input.quotaRequest?.resumeAt === 'finalAnswer') return;
+
+  const fits = await prepareWindowCheck(request, input, s.instanceConfig);
+
+  if (!fits(request.messages)) {
     throw new ContextIncompatibleError(
       'The complete request still exceeds the target model context window after one compaction.',
     );
   }
+}
+
+/** Monitor parts add only text. Resolve media sizes before locking the Run. */
+export async function prepareWindowCheck(
+  request: PreparedExecutionContext,
+  input: Pick<FirstStepInput, 'run' | 'media'>,
+  config: InstanceConfigWithIdentity,
+): Promise<(messages: PreparedExecutionContext['messages']) => boolean> {
+  const media =
+    input.media &&
+    (await loadMediaSizing(
+      request.messages,
+      input.media,
+      mediaAdmissionContext(input.run.client, config),
+    ));
+
+  return (messages) =>
+    requestFitsContextWindow({
+      system: request.system,
+      messages,
+      toolDeclarations: request.toolDeclarations,
+      contextWindowTokens: input.run.client.contextWindowTokens,
+      reservedOutputTokens: config.config.runs.maxOutputTokens,
+      media,
+    });
 }
 
 /**

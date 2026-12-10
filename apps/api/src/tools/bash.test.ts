@@ -104,6 +104,30 @@ describe('bash input validation', () => {
       type: 'invalid_input',
     });
   });
+
+  it.each([
+    { command: 'printf never', monitor: true },
+    { command: 'printf never', async: false, monitor: true },
+  ])(
+    'refuses an invalid monitored launch before dispatch: %j',
+    async (input) => {
+      const run = vi.fn();
+
+      const context: ToolContext = {
+        ...testContext(),
+        bashJobs: { run, recheckJob: vi.fn() },
+      };
+
+      await expect(runTool(bashTool, input, context, 5)).resolves.toMatchObject(
+        {
+          status: 'error',
+          type: 'invalid_input',
+          message: 'monitor: true requires async: true.',
+        },
+      );
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('bash daemon job dispatch', () => {

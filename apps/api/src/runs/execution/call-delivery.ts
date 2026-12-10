@@ -1,4 +1,5 @@
 import { continuedMediaKey } from '../../media/retained-media';
+import { type MonitorRunService } from '../monitor-run.service';
 import type { StoppedCall } from '../../chats/interrupted-notice';
 import { projectStoredReplyParts } from '../../chats/context-builder';
 import type { TurnTelemetry } from '../../chats/turn-telemetry';
@@ -51,6 +52,7 @@ import type { RunSuspension } from './run-suspension.service';
 
 /** What every call of one attempt shares. Built per attempt, never on the service. */
 export interface CallDeps {
+  monitorRuns?: MonitorRunService;
   readonly state: AttemptState;
   readonly attempt: ExecuteAttemptInput;
   readonly input: ExecuteRunInput;
@@ -235,7 +237,6 @@ export class CallDelivery {
     extra: BoundaryExtra,
   ): ReturnType<CompactionBoundary['prepareQuotaBoundary']> {
     const { state, input, attemptId, effort, execution } = this.#deps;
-    const { callState, stepBase } = this.#scope;
     const { continued } = execution;
 
     return this.#deps.compactionBoundary.prepareQuotaBoundary({
@@ -260,14 +261,21 @@ export class CallDelivery {
       workspaceRoot: execution.workspaceRoot,
       replyParts: state.collector.parts().slice(continued?.parts.length ?? 0),
       keptPartCount: continued?.parts.length ?? 0,
-      stepBudgetUsed: boundaryStepBudgetUsed({
-        stepBudgetOffset: execution.stepBudgetOffset,
-        stepBase,
-        stepsStarted: callState.stepsStarted,
-        wakeStepOffset: execution.wakeStepOffset,
-      }),
+      stepBudgetUsed: this.#stepBudgetUsed(),
       ...this.#automaticCompactionOptions(),
       ...extra,
+    });
+  }
+
+  #stepBudgetUsed(): number {
+    const { execution } = this.#deps;
+    const { callState, stepBase } = this.#scope;
+
+    return boundaryStepBudgetUsed({
+      stepBudgetOffset: execution.stepBudgetOffset,
+      stepBase,
+      stepsStarted: callState.stepsStarted,
+      wakeStepOffset: execution.wakeStepOffset,
     });
   }
 
@@ -316,6 +324,8 @@ export class CallDelivery {
           models: instanceConfig.config.models,
           deadWorkerAfterSeconds: workerDeadAfterSeconds(instanceConfig.config),
           boundaryCompaction,
+          stepBudgetUsed: this.#stepBudgetUsed(),
+          monitorBoundary: this.#deps.monitorRuns?.boundaryItems,
           ...extra,
         }),
       ),

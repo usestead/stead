@@ -54,7 +54,7 @@ export class ChatDeliveryResponse {
   @ApiProperty({ format: 'uuid' })
   chatId!: string;
 
-  @ApiProperty({ enum: ['owner', 'job'] })
+  @ApiProperty({ enum: ['owner', 'job', 'monitor'] })
   producer!: ChatDeliveryProducer;
 
   @ApiPropertyOptional({ description: 'The job locator of a notice.' })
@@ -62,6 +62,18 @@ export class ChatDeliveryResponse {
 
   @ApiPropertyOptional({ enum: chatJobStates })
   jobState?: ChatJobState;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'The monitor ID when its source is readable.',
+  })
+  monitorId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'The job locator of a monitor notice when its source is readable.',
+  })
+  monitorSource?: string;
 
   @ApiProperty({ enum: chatDeliveryModes })
   mode!: ChatDeliveryMode;
@@ -91,8 +103,8 @@ export class ChatDeliveryResponse {
   @ApiPropertyOptional()
   effort?: string;
 
-  @ApiProperty({ enum: PERMISSION_MODES })
-  permissionMode!: PermissionMode;
+  @ApiPropertyOptional({ enum: PERMISSION_MODES })
+  permissionMode?: PermissionMode;
 
   @ApiProperty({ format: 'date-time' })
   createdAt!: Date;
@@ -109,6 +121,7 @@ export class ChatDeliveriesResponse {
 export function toChatDeliveryResponse({
   item,
   job,
+  monitor,
 }: ChatDeliveryView): ChatDeliveryResponse {
   return {
     id: item.id,
@@ -118,6 +131,7 @@ export function toChatDeliveryResponse({
       job: formatJobLocator(job.kind, job.seq),
       jobState: job.state,
     }),
+    ...(monitor && { monitorId: monitor.id, monitorSource: monitor.source }),
     mode: item.mode,
     state: item.state,
     command:
@@ -125,11 +139,15 @@ export function toChatDeliveryResponse({
     // The same egress as the history response: retained bytes and provider
     // metadata stay on the server.
     parts: withoutProviderMetadata(withoutRetainedMedia(item.parts)),
-    ...(item.settings.selector !== undefined && {
+    ...(item.settings?.selector !== undefined && {
       selector: item.settings.selector,
     }),
-    ...(item.settings.effort !== undefined && { effort: item.settings.effort }),
-    permissionMode: item.settings.permissionMode,
+    ...(item.settings?.effort !== undefined && {
+      effort: item.settings.effort,
+    }),
+    ...(item.settings !== null && {
+      permissionMode: item.settings.permissionMode,
+    }),
     createdAt: item.createdAt,
   };
 }

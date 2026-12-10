@@ -31,6 +31,7 @@ import {
 import { MachineConnector } from '../machines/machine-connector.service';
 import { MachineUnavailableError } from '../machines/machine-session-errors';
 import { BashJobRegistry } from './bash-job-registry';
+import { BashMonitorStore } from './bash-registry/bash-monitor-store';
 import { readBashJobResult } from './bash-registry/bash-job-registry-result';
 import { BashJobRegistryRunStageService } from './bash-job-registry-run-stage.service';
 import { ChatJobsRepository } from './chat-jobs.repository';
@@ -161,6 +162,34 @@ beforeEach(() => {
         createdAt: new Date(),
       }),
   );
+});
+
+it('refuses a watched launch before Machine lookup without an observer', async () => {
+  const machines = connector();
+  const jobsClient = vi.spyOn(machines, 'jobsClient');
+
+  await expect(
+    registry(BUILT_IN_DEFAULTS.tools.artifacts.maxBytes, machines).run(
+      {
+        userId: row.ownerUserId,
+        chatId: row.chatId,
+        runId: row.runId,
+        attemptId: 'attempt-1',
+        toolCallId: row.toolCallId,
+        configuredCredentials: [],
+        ownerDb: {
+          run: () => Promise.reject(new Error('Unexpected database access')),
+        },
+      },
+      { name: row.machineName, local: false },
+      { command: 'true', async: true, monitor: true },
+    ),
+  ).resolves.toEqual({
+    status: 'error',
+    type: 'executor_unavailable',
+    message: 'Bash monitoring is unavailable.',
+  });
+  expect(jobsClient).not.toHaveBeenCalled();
 });
 
 describe('BashJobRegistry result retention', () => {
@@ -620,9 +649,15 @@ describe('BashJobRegistry result retention', () => {
     vi.spyOn(ArtifactsRepository.prototype, 'nextSeq').mockResolvedValue(1);
     vi.spyOn(ChatJobsRepository.prototype, 'insert').mockResolvedValue(row);
 
+    const lostRow: ChatJob = { ...row, state: 'lost' };
+
     const settle = vi
       .spyOn(ChatJobsRepository.prototype, 'settle')
-      .mockResolvedValue(row);
+      .mockResolvedValue(lostRow);
+
+    const settleWatch = vi
+      .spyOn(BashMonitorStore.prototype, 'settleSource')
+      .mockResolvedValue();
 
     vi.spyOn(
       NativeFilesRepository.prototype,
@@ -660,6 +695,7 @@ describe('BashJobRegistry result retention', () => {
     const settlement = settle.mock.calls[0]?.[3];
     expect(settlement?.state).toBe('lost');
     expect(settlement?.result?.outputUnavailable).toBe(true);
+    expect(settleWatch).toHaveBeenCalledWith(lostRow);
     expect(wake).not.toHaveBeenCalled();
   });
 

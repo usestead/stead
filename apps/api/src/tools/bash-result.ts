@@ -1,3 +1,4 @@
+import { loadPackagedTemplate } from '../prompts/template-engine';
 /**
  * The `bash` result mapping local, Machine, and `ssh://` execution share: a
  * managed result becomes the structured observation the model reads, and a
@@ -19,6 +20,7 @@ import type {
 
 import {
   isNumber,
+  isRecord,
   isString,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
@@ -109,14 +111,50 @@ const OUTPUT_CUT_MARKER = '[output cut at the bound]';
 const STDERR_LABEL = '[stderr]';
 const NO_OUTPUT = '(no output)';
 
+const monitorRefusalType = {
+  'requires-async': 'invalid_input',
+  denied: 'permission_denied',
+  unavailable: 'executor_unavailable',
+  'not-reserved': 'executor_unavailable',
+} as const;
+
+const renderMonitorRefusal = loadPackagedTemplate<{
+  requiresAsync: boolean;
+  denied: boolean;
+  unavailable: boolean;
+}>(__dirname, 'bash-monitor-refusal');
+
+export function bashMonitorRefusal(
+  reason: keyof typeof monitorRefusalType,
+): ToolResult {
+  return {
+    status: 'error',
+    type: monitorRefusalType[reason],
+    message: renderMonitorRefusal({
+      requiresAsync: reason === 'requires-async',
+      denied: reason === 'denied',
+      unavailable: reason === 'unavailable',
+    }),
+  };
+}
+
+const renderBackgrounded = loadPackagedTemplate<{
+  job: string;
+  movedForMessage: boolean;
+  alreadySettled: boolean;
+  monitor?: { id: string; state: string; expiresAt: string };
+}>(__dirname, 'bash-backgrounded');
+
 export function renderBashText(result: UnknownRecord): string {
   if (result.backgrounded === true && isString(result.job)) {
-    const prefix =
-      result.cause === 'message'
-        ? 'Moved to the background to handle an incoming message. '
-        : '';
+    const monitor = bashWatch(result);
 
-    return `${prefix}The command continues in the background as ${result.job}. You get a notice when it settles. Do not poll it.`;
+    return renderBackgrounded({
+      job: result.job,
+      movedForMessage: result.cause === 'message',
+      alreadySettled: result.settled === true,
+      monitor,
+    });
   }
 
   const seconds = isNumber(result.wallTimeMs)
@@ -154,4 +192,19 @@ export function renderBashText(result: UnknownRecord): string {
     lines.push(`[${truncationNotice}]`);
 
   return lines.join('\n');
+}
+
+function bashWatch(result: UnknownRecord) {
+  const monitor = result['monitor'];
+
+  return isRecord(monitor) &&
+    isString(monitor['id']) &&
+    isString(monitor['expiresAt']) &&
+    isString(monitor['state'])
+    ? {
+        id: monitor['id'],
+        state: monitor['state'],
+        expiresAt: monitor['expiresAt'],
+      }
+    : undefined;
 }

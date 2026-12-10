@@ -242,10 +242,21 @@ export const chatDeliveryResponseSchema = z.object({
     .uuid()
     .describe('The delivery id; also the client message id for owner items.'),
   chatId: z.string().uuid(),
-  producer: z.enum(['owner', 'job']),
+  producer: z.enum(['owner', 'job', 'monitor']),
   job: z.string().describe('The job locator of a notice.').optional(),
   jobState: z
     .enum(['running', 'succeeded', 'failed', 'cancelled', 'timed_out', 'lost'])
+    .optional(),
+  monitorId: z
+    .string()
+    .uuid()
+    .describe('The monitor ID when its source is readable.')
+    .optional(),
+  monitorSource: z
+    .string()
+    .describe(
+      'The job locator of a monitor notice when its source is readable.',
+    )
     .optional(),
   mode: z.enum(['steer', 'interrupt', 'queue', 'notice']),
   state: z.enum(['pending', 'delivered', 'withdrawn']),
@@ -261,7 +272,7 @@ export const chatDeliveryResponseSchema = z.object({
     )
     .optional(),
   effort: z.string().optional(),
-  permissionMode: z.enum(['default', 'bypass', 'read-only']),
+  permissionMode: z.enum(['default', 'bypass', 'read-only']).optional(),
   createdAt: z.string().datetime({ offset: true }),
 });
 export type ChatDeliveryResponse = z.infer<typeof chatDeliveryResponseSchema>;

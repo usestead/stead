@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { isRecord } from '@workspace/runtime-safety';
 
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
@@ -22,16 +23,19 @@ import {
 import {
   ModelsService,
   type ModelSelectionValidator,
+  type ResolvedSendSettings,
 } from '../models/models.service';
-import {
-  type ItemRunResolution,
-  tryResolveItemRunSettings,
-} from './queue-promotion';
+import { tryResolveItemRunSettings } from './queue-promotion';
 import { type RunJob } from './run-queues';
 import { RunDispatchService } from './run-dispatch.service';
+import { eventsSinceLatestDelivery } from './run-segment-queries';
 import { RunsRepository } from './runs-repository';
 import { RunWaitService } from './run-wait.service';
 import { type RunUserMessage } from './run-execution.service';
+import {
+  couldBeUndispatchedMonitorWake,
+  isMonitorOnlyTrigger,
+} from './job-notices/monitor-batch-store';
 
 type ChatOwner = Pick<ChatJob, 'chatId' | 'ownerUserId'>;
 
@@ -115,7 +119,7 @@ export class JobNoticeRunService {
     });
   }
 
-  /** Start the first pending notice only after the latest Run completed. */
+  /** An undispatched monitor wake must not block independent settlement. */
   private async startNoticeRunForIdleChat(
     tx: Db,
     context: {
@@ -133,7 +137,11 @@ export class JobNoticeRunService {
       owner.ownerUserId,
     );
 
-    if (latestRun?.status !== 'completed') return;
+    if (
+      latestRun?.status !== 'completed' &&
+      !(await endedBeforeMonitorDispatch(tx, owner, latestRun))
+    )
+      return;
 
     const first = await deliveries.lockFirstPendingJobNotice(
       owner.chatId,
@@ -179,10 +187,16 @@ export class JobNoticeRunService {
     )
       return;
 
-    await deliveries.deliverPendingJobNotices(job.chatId, job.ownerUserId, {
-      messageId: trigger.id,
-      runId: queuedRun.id,
-    });
+    const pointer = { messageId: trigger.id, runId: queuedRun.id };
+
+    // Until progress is admitted, the monitor wake cannot supply settings for a job notice.
+    if (await isMonitorOnlyTrigger(tx, job, pointer)) return;
+
+    await deliveries.deliverPendingJobNotices(
+      job.chatId,
+      job.ownerUserId,
+      pointer,
+    );
   }
 
   private async startHostRun(
@@ -197,6 +211,8 @@ export class JobNoticeRunService {
   ): Promise<void> {
     const { owner, first, deliveries, stored, now } = context;
 
+    if (first.settings === null) return;
+
     const resolved = tryResolveItemRunSettings({
       models: this.models,
       enabledPermissionModes: this.instanceConfig.config.tools.permissionModes,
@@ -209,14 +225,6 @@ export class JobNoticeRunService {
     });
 
     if (resolved === undefined) return;
-
-    // A notice keeps the owner's selector and effort; it clears a hold this
-    // admission dropped.
-    await storeSelectionUpdate(
-      new ChatsRepository(tx),
-      { id: owner.chatId, ownerUserId: owner.ownerUserId },
-      resolved,
-    );
 
     const runJob = await this.createHostRun(
       tx,
@@ -233,12 +241,37 @@ export class JobNoticeRunService {
     await this.dispatch.enqueueInTransaction(tx, runJob);
   }
 
-  private async createHostRun(
+  resolveMonitorRunSettings(
+    mode: Run['permissionMode'],
+    stored: ChatModelSelection | null,
+    now: Date,
+  ) {
+    return tryResolveItemRunSettings({
+      models: this.models,
+      enabledPermissionModes: this.instanceConfig.config.tools.permissionModes,
+      settings: { permissionMode: mode === 'bypass' ? 'default' : mode },
+      stored,
+      now,
+    });
+  }
+
+  dispatchHostRun(tx: Db, run: RunJob) {
+    return this.dispatch.enqueueInTransaction(tx, run);
+  }
+
+  async createHostRun(
     tx: Db,
     owner: ChatOwner,
-    resolved: ItemRunResolution,
+    resolved: ResolvedSendSettings,
     origin: Run['origin'],
   ): Promise<RunJob & { userMessage: RunUserMessage }> {
+    // Both derived starters keep the Owner's choice and clear any dropped hold.
+    await storeSelectionUpdate(
+      new ChatsRepository(tx),
+      { id: owner.chatId, ownerUserId: owner.ownerUserId },
+      resolved,
+    );
+
     const message = await new MessagesRepository(tx).create({
       id: randomUUID(),
       chatId: owner.chatId,
@@ -267,6 +300,42 @@ export class JobNoticeRunService {
       userMessage: toRunUserMessage(message),
     };
   }
+}
+
+async function endedBeforeMonitorDispatch(
+  tx: Db,
+  scope: ChatOwner,
+  run: Run | undefined,
+): Promise<boolean> {
+  if (!run || !couldBeUndispatchedMonitorWake(run) || run.messageId === null)
+    return false;
+
+  const { delivered, events } = await eventsSinceLatestDelivery(
+    tx,
+    run.id,
+    run.userId,
+    {
+      eventTypes: ['model.requested'],
+      limit: 1,
+    },
+  );
+
+  if (events.length > 0) return false;
+
+  if (delivered !== undefined)
+    return (
+      isRecord(delivered.payload) &&
+      delivered.payload['monitorOnly'] === true &&
+      delivered.payload['messageId'] === run.messageId
+    );
+
+  return (
+    run.turnToolAvailability === null &&
+    isMonitorOnlyTrigger(tx, scope, {
+      runId: run.id,
+      messageId: run.messageId,
+    })
+  );
 }
 
 /** A settled job whose notice may start a host Run on an idle Chat

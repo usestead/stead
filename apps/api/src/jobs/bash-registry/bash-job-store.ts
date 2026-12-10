@@ -3,6 +3,7 @@ import { type ManagedOutput } from '../bash-contract';
 
 import { chatJobs, type ChatJob } from '../../db/schema';
 import { ChatsRepository } from '../../chats/chats-repository';
+import { BashMonitorStore } from './bash-monitor-store';
 import { type Db, type TenantRunner } from '../../db/tenant-db.service';
 import { commitArtifactInTransaction } from '../../tools/artifacts';
 import { ArtifactsRepository } from '../../tools/artifacts';
@@ -82,6 +83,7 @@ async function settleInTransaction(
   );
 
   if (settled === undefined) return undefined;
+  await new BashMonitorStore(tx).settleSource(settled);
 
   const output = completion.output;
 
@@ -95,18 +97,25 @@ async function settleInTransaction(
           context.maxBytes,
         );
 
-  if (context.backgrounded !== false) {
-    await recordJobSettlementNotice(tx, settled);
-    await context.noticeRuns.startOnSettlement(tx, settled);
-    await context.wake.wakeForChatInTransaction(tx, {
-      chatId: settled.chatId,
-      userId: settled.ownerUserId,
-      jobId: settled.id,
-      kind: 'settlement',
-    });
-  }
+  if (context.backgrounded !== false)
+    await publishSettlement(tx, settled, context);
 
   return artifact;
+}
+
+async function publishSettlement(
+  tx: Db,
+  job: ChatJob,
+  context: Pick<JobSettlementContext, 'noticeRuns' | 'wake'>,
+): Promise<void> {
+  await recordJobSettlementNotice(tx, job);
+  await context.noticeRuns.startOnSettlement(tx, job);
+  await context.wake.wakeForChatInTransaction(tx, {
+    chatId: job.chatId,
+    userId: job.ownerUserId,
+    jobId: job.id,
+    kind: 'settlement',
+  });
 }
 
 async function writeJobArtifact(

@@ -16,12 +16,17 @@ import {
   type Job,
 } from '@workspace/machine-protocol';
 import { ChatsRepository } from '../../chats/chats-repository';
-import { type ChatJob } from '../../db/schema';
+import { type BashMonitor, type ChatJob } from '../../db/schema';
+import { type BashMonitorObserver } from '../bash-monitor-observer.service';
+import { allowsBashMonitorSource } from './bash-monitor-admission';
+import { BashMonitorStore } from './bash-monitor-store';
 import { type Db, type TenantRunner } from '../../db/tenant-db.service';
 import { type InstanceConfigReader } from '../../instance-config/instance-config.service';
 import { mapMachineRefusal } from '../../machines/machine-session-errors';
 import type { MachineRequestOptions } from '../../machines/machine-session';
 import { ArtifactsRepository } from '../../tools/artifacts';
+import { bashMonitorRefusal } from '../../tools/bash-result';
+import { cancelledBeforeExecution } from '../../tools/cancelled-before-execution';
 import {
   machineProtocolFailureResult,
   machineUnknownResult,
@@ -56,6 +61,7 @@ type BashJobStartDependencies = {
   context: ToolContext;
   machine: BashMachineTarget;
   input: BashInput;
+  observer?: BashMonitorObserver;
   settleLost: (row: ChatJob, job: Job) => Promise<void>;
 };
 
@@ -69,6 +75,8 @@ export type BashJobStart =
       daemonJobId: string;
       startedAt: Date;
       lifetimeMs: number;
+      monitor?: BashMonitor;
+      daemonJob?: Job;
     }
   | { kind: 'failed'; result: ToolResult };
 
@@ -78,6 +86,9 @@ export async function startBashJob(
   const failure = validateStart(deps.context, deps.input);
 
   if (failure !== undefined) return { kind: 'failed', result: failure };
+
+  if (deps.input.monitor === true && deps.observer === undefined)
+    return { kind: 'failed', result: bashMonitorRefusal('unavailable') };
 
   return dispatchBashJob(deps);
 }
@@ -100,6 +111,7 @@ function validateStart(
 type CreateBoundBashJobInput = {
   deps: BashJobStartDependencies;
   binding: ChatJob;
+  monitor?: BashMonitor;
   machineClient: MachineJobsSession;
   daemonJobId: string;
   startedAt: Date;
@@ -119,6 +131,7 @@ async function dispatchBashJob(
   const machineClient = await connector.jobsClient(machine.name);
 
   const binding = await bindBashAttempt({
+    monitorRequest: input.monitor === true ? deps.observer : undefined,
     tenantDb,
     context,
     machine,
@@ -132,9 +145,18 @@ async function dispatchBashJob(
 
   if ('prior' in binding) return { kind: 'failed', result: binding.prior };
 
+  if (binding.monitor && context.abortSignal?.aborted)
+    return settleRefusedStart(
+      tenantDb,
+      context,
+      binding.row,
+      cancelledBeforeExecution('bash'),
+    );
+
   return createBoundBashJob({
     deps,
     binding: binding.row,
+    monitor: binding.monitor,
     machineClient,
     daemonJobId,
     startedAt,
@@ -158,9 +180,7 @@ async function createBoundBashJob(
     lifetimeMs,
   }).catch(() => settleUnknownCreate(input));
 
-  if (result.kind === 'failed') return result;
-
-  if (result.kind === 'started') return result;
+  if (result.kind === 'failed' || result.kind === 'started') return result;
 
   if (result.kind === 'known-refusal')
     return settleRefusedStart(
@@ -172,9 +192,13 @@ async function createBoundBashJob(
 
   deps.context.onHostCommandStarted?.();
 
+  const monitor = await confirmWatchedStart(input, result.job);
+
   return {
     kind: 'started',
     row: binding,
+    monitor,
+    daemonJob: result.job,
     client: machineClient.client,
     callOptions: machineClient.callOptions,
     ended: machineClient.ended,
@@ -182,6 +206,19 @@ async function createBoundBashJob(
     startedAt,
     lifetimeMs,
   };
+}
+
+async function confirmWatchedStart(
+  input: CreateBoundBashJobInput,
+  job: Job,
+): Promise<BashMonitor | undefined> {
+  const { deps, binding, monitor } = input;
+
+  if (monitor === undefined || job.state !== JobState.RUNNING) return undefined;
+
+  // Acknowledgement proves the launch even if the watch's confirmation
+  // transaction rolls back. Reconciliation can still confirm the reservation.
+  return deps.observer?.confirm(binding, monitor.id).catch(() => monitor);
 }
 
 async function settleUnknownCreate(
@@ -226,9 +263,18 @@ async function settleRefusedStart(
   return { kind: 'failed', result: settled };
 }
 
-type BashBinding = { row: ChatJob } | { prior: ToolResult };
+type BashBinding =
+  | { row: ChatJob; monitor?: BashMonitor }
+  | { prior: ToolResult };
+
+class WatchRefusal extends Error {
+  constructor(readonly result: ToolResult) {
+    super('Watch reservation refused');
+  }
+}
 
 type BindBashAttemptInput = {
+  monitorRequest?: BashMonitorObserver;
   tenantDb: TenantRunner;
   context: ToolContext;
   machine: BashMachineTarget;
@@ -259,14 +305,19 @@ async function bindBashAttempt(
   const deadlineAt =
     lifetimeMs === 0 ? undefined : new Date(startedAt.getTime() + lifetimeMs);
 
-  return input.tenantDb.runAs(context.userId, (db) =>
-    bindBashAttemptInTransaction(
-      db,
-      input,
-      { runId, attemptId, toolCallId },
-      deadlineAt,
-    ),
-  );
+  try {
+    return await input.tenantDb.runAs(context.userId, (db) =>
+      bindBashAttemptInTransaction(
+        db,
+        input,
+        { runId, attemptId, toolCallId },
+        deadlineAt,
+      ),
+    );
+  } catch (error) {
+    if (error instanceof WatchRefusal) return { prior: error.result };
+    throw error;
+  }
 }
 
 async function bindBashAttemptInTransaction(
@@ -320,21 +371,45 @@ async function insertChatJobBinding(
 
   if (seq === undefined) throw new Error('The Chat cannot store an artifact.');
 
-  return {
-    row: await insertBashBinding(new ChatJobsRepository(db), {
-      context,
-      machine,
-      daemonJobId,
-      startedAt,
-      instanceId,
-      seq,
-      delivery: input.delivery,
-      command: input.command,
-      deadlineAt,
-      runId,
-      toolCallId,
-    }),
-  };
+  const row = await insertBashBinding(new ChatJobsRepository(db), {
+    context,
+    machine,
+    daemonJobId,
+    startedAt,
+    instanceId,
+    seq,
+    delivery: input.delivery,
+    command: input.command,
+    deadlineAt,
+    runId,
+    toolCallId,
+  });
+
+  if (input.monitorRequest === undefined) return { row };
+
+  return reserveWatchedBinding(db, input.monitorRequest, context, row);
+}
+
+async function reserveWatchedBinding(
+  db: Db,
+  observer: BashMonitorObserver,
+  context: ToolContext,
+  row: ChatJob,
+): Promise<BashBinding> {
+  if (!allowsBashMonitorSource(context, row.seq))
+    throw new WatchRefusal(bashMonitorRefusal('denied'));
+
+  const armed = await new BashMonitorStore(db).reserve(row);
+
+  if (armed.state !== 'armed')
+    throw new WatchRefusal(bashMonitorRefusal('not-reserved'));
+
+  await observer.arrange(db, armed.monitor);
+
+  if (context.abortSignal?.aborted)
+    throw new WatchRefusal(cancelledBeforeExecution('bash'));
+
+  return { row, monitor: armed.monitor };
 }
 
 type InsertBashBindingInput = {
@@ -402,7 +477,7 @@ type CreateDaemonJobInput = {
 };
 
 type CreateDaemonJobResult =
-  | { kind: 'created' }
+  | { kind: 'created'; job: Job }
   | { kind: 'known-refusal'; result: ToolResult };
 
 async function createDaemonJob(
@@ -417,7 +492,10 @@ async function createDaemonJob(
         result: unavailable(response.result.value.message),
       };
 
-    return { kind: 'created' };
+    if (response.result.case !== 'job')
+      throw new Error('Missing CreateJob acknowledgement');
+
+    return { kind: 'created', job: response.result.value };
   } catch (error) {
     if (error instanceof ConnectError && error.code === Code.DeadlineExceeded)
       throw error;

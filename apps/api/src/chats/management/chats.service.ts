@@ -1,3 +1,4 @@
+import { MONITOR_SOURCE, type MonitorSource } from '../../runs/monitor-source';
 import {
   ConflictException,
   HttpException,
@@ -79,6 +80,8 @@ export class ChatsService {
     private readonly embedDispatch: ChatEmbedDispatcher,
     @Inject(ChatSearchQueryEmbedder)
     private readonly queryEmbedder: QueryEmbedderPort,
+    @Inject(MONITOR_SOURCE)
+    private readonly monitors: Pick<MonitorSource, 'archive'>,
     @Optional()
     @Inject(MachineConnector)
     private readonly machines?: MachineConnector,
@@ -289,7 +292,17 @@ export class ChatsService {
 
         // Keep Workspace in the archive guard's input. A rejection rolls back
         // the pin change in this same transaction.
-        return new ChatsRepository(tx).update(chatId, ownerUserId, patch);
+        const updated = await new ChatsRepository(tx).update(
+          chatId,
+          ownerUserId,
+          patch,
+        );
+
+        if (patch.archived === true && updated?.archivedAt) {
+          await this.monitors.archive(tx, { chatId, ownerUserId });
+        }
+
+        return updated;
       });
     } catch (error) {
       if (error instanceof HttpException) {

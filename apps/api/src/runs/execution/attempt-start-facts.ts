@@ -1,5 +1,6 @@
 import { isRecord } from '@workspace/runtime-safety';
 import { continueStepOffset } from '../../chats/continue-projection';
+import type { RunEvent } from '../../db/schema';
 import type { TenantRunner } from '../../db/tenant-db.service';
 import { readCompactionStepBudget } from '../compaction/compaction-step-budget';
 import { startsFailoverSegment } from '../model-switch';
@@ -11,6 +12,7 @@ export interface AttemptStartFacts {
   readonly startsAfterFailoverDelivery: boolean;
   readonly compactionDisabledAtStart: boolean;
   readonly startsAfterCompaction: boolean;
+  readonly undispatchedOwnerDelivery: boolean;
   readonly stepBudgetOffset: number;
   readonly wakeStepOffset: number;
 }
@@ -38,10 +40,6 @@ export async function loadAttemptStartFacts(
     (event) => event.eventType === 'run.compaction_disabled',
   );
 
-  const lastDelivery = events.findLast(
-    (event) => event.eventType === 'run.delivered',
-  );
-
   const stepBudgetOffset = readCompactionStepBudget(events);
 
   const wakeStepOffset =
@@ -49,17 +47,28 @@ export async function loadAttemptStartFacts(
       ? continueStepOffset(attempt.wakeState)
       : Math.max(0, attempt.quotaRequest.stepBudgetUsed - stepBudgetOffset);
 
-  const startsAfterCompaction =
-    lastDelivery !== undefined &&
-    isRecord(lastDelivery.payload) &&
-    (lastDelivery.payload['cause'] === 'compaction' ||
-      lastDelivery.payload['checkpointId'] !== undefined);
-
   return {
     startsAfterFailoverDelivery,
     compactionDisabledAtStart,
-    startsAfterCompaction,
+    ...latestDeliveryFacts(events),
     stepBudgetOffset,
     wakeStepOffset,
+  };
+}
+
+function latestDeliveryFacts(events: ReadonlyArray<RunEvent>) {
+  const payload = events.findLast(
+    ({ eventType }) => eventType === 'run.delivered',
+  )?.payload;
+
+  const delivery = isRecord(payload) ? payload : undefined;
+  const cause = delivery?.['cause'];
+
+  return {
+    startsAfterCompaction:
+      cause === 'compaction' || delivery?.['checkpointId'] !== undefined,
+    undispatchedOwnerDelivery:
+      (cause === 'steer' || cause === 'interrupt') &&
+      !events.some(({ eventType }) => eventType === 'model.requested'),
   };
 }

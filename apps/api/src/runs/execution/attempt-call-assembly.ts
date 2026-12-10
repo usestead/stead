@@ -1,4 +1,5 @@
 import type { Logger } from '@nestjs/common';
+import { type MonitorRunService } from '../monitor-run.service';
 import type { ToolSet } from 'ai';
 import { retainedPartsBase64 } from '../../media/retained-media';
 import type { ToolContext } from '../../tools/types';
@@ -48,8 +49,9 @@ import { ToolTermination } from './tool-termination';
  * service. The tool side is `ToolContextServices`; the rest is what the step,
  * settlement and failover collaborators reach.
  */
-export type AttemptCallServices = ToolContextServices &
-  InRunProducerServices & {
+export type AttemptCallServices = ToolContextServices & {
+  monitorRuns?: MonitorRunService;
+} & InRunProducerServices & {
     readonly logger: Logger;
     readonly models: RunModelCapability;
     readonly attemptSettlement: AttemptSettlement;
@@ -261,6 +263,7 @@ function assembleStepControl(
   const { input, attemptId } = attempt;
 
   const stepBoundary = new StepBoundary({
+    monitorRuns: services.monitorRuns,
     state,
     progress,
     tools,
@@ -323,6 +326,7 @@ function createCallDeps(
     attemptSettlement: services.attemptSettlement,
     runSettlement: services.runSettlement,
     runSuspension: services.runSuspension,
+    monitorRuns: services.monitorRuns,
     buildAssistantTelemetry: telemetry.buildAssistantTelemetry,
     applyFailedSendCut: stack.attemptFailedSend.applyFailedSendCut,
     resolveFailedStepBoundary: control.stepBoundary.resolveFailedStepBoundary,

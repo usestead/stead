@@ -2,7 +2,7 @@ import { CONTEXT_ITEM_PRODUCERS, isContextItemPart } from './context-item';
 import { createCompactionContinueItem } from './compaction-continue-item';
 
 describe('createCompactionContinueItem', () => {
-  it('creates a compaction notice after job in context precedence', () => {
+  it('creates a compaction notice after progress in context precedence', () => {
     const item = createCompactionContinueItem({
       runId: '11111111-1111-4111-8111-111111111111',
       quote: 'Finish the report.',
@@ -21,7 +21,7 @@ describe('createCompactionContinueItem', () => {
       "The owner's current request was:\n\nFinish the report.",
     );
     expect(CONTEXT_ITEM_PRODUCERS.indexOf('compaction')).toBe(
-      CONTEXT_ITEM_PRODUCERS.indexOf('job') + 1,
+      CONTEXT_ITEM_PRODUCERS.indexOf('monitor') + 1,
     );
   });
 

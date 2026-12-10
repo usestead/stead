@@ -5,6 +5,7 @@ read_when:
   - you need to stop a job or deploy a Machine daemon that hosts jobs
 behavior:
   - ../reference/tools/bash.md
+  - ../reference/tools/monitor.md
   - ../reference/locators/job.md
   - ../reference/mutation-recovery.md
 ---
@@ -78,6 +79,28 @@ with `PATCH /api/v1/chats/:chatId/jobs/:jobId` and body
 request, and the daemon proves termination before settlement. Deleting the Chat
 also stops its jobs.
 
+## Monitor Bash progress
+
+Keep `monitor` offered and admit the job locator in its `tools.permissions`
+group. Grant positive `read` permission for the bare job locator and both the
+`/stdout` and `/stderr` locators. A Run's bypass does not grant standing access.
+The worker checks those permissions again before it sends output to the model.
+
+Use the Jobs section in Session details, or `GET /api/v1/chats/:chatId/jobs/monitors`,
+to inspect the latest monitor for each source. Cancel a watch with
+`DELETE /api/v1/chats/:chatId/jobs/monitors/:monitorId`. This leaves the job
+running. Once source access is denied, inspection shows only the ID and reason.
+
+Apply the monitor migration before upgrading the API and Run workers. Upgrade
+all of them before enabling `monitor`. No new Machine protocol is required.
+For rollback, disable `monitor` on the monitor-aware revision first. Restart
+with that policy and let queued monitor Runs settle without model calls for
+revoked notices.
+
+Inspect the monitors in Jobs. The `denied` state means the monitor is already
+stopped. Use **Stop monitor** only where the control is still available.
+Do not undo the migration or rewrite context already sent to a model.
+
 ## Runtime boundary
 
 Each winning job settlement creates one pending notice in the same transaction,
@@ -95,8 +118,10 @@ notice attachment, and first queue job commit together. Pending notices share
 that Run; the first pending notice supplies its model, effort, and permission
 mode. If those settings are no longer available, the notices stay pending.
 
-A lost or cancelled job starts no Run. Notices after a stopped or failed Run
-wait for an owner send, queue promotion, mode change, or follow-up Run.
+A lost or cancelled job starts no Run. After a Run is cancelled, fails, or
+expires, its pending job notices normally wait for the next eligible Run.
+An idle monitor Run that fails or expires before its first target request does
+not block ordinary settlement if the owner did not request cancellation.
 An owner send, queue promotion, or mode change adopts pending notices at
 admission, including lost and cancelled results. A follow-up receives pending
 notices at its first step boundary. A Run that ends before dispatch returns

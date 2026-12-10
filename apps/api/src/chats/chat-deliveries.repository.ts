@@ -36,6 +36,7 @@ export type NewChatDelivery = {
 export type ChatDeliveryView = {
   item: ChatDelivery;
   job: Pick<ChatJob, 'kind' | 'seq' | 'state'> | null;
+  monitor?: { id: string; source: string };
 };
 
 export class ChatDeliveriesRepository {
@@ -337,16 +338,7 @@ export class ChatDeliveriesRepository {
             .where(
               and(
                 this.pendingOf(run.chatId, run.userId),
-                or(
-                  and(
-                    eq(chatDeliveries.producer, 'owner'),
-                    inArray(chatDeliveries.mode, ['steer', 'interrupt']),
-                  ),
-                  and(
-                    eq(chatDeliveries.producer, 'job'),
-                    eq(chatDeliveries.mode, 'notice'),
-                  ),
-                ),
+                this.ordinaryBoundaryItem(),
               ),
             ),
         ),
@@ -368,19 +360,7 @@ export class ChatDeliveriesRepository {
       .select({ id: chatDeliveries.id })
       .from(chatDeliveries)
       .where(
-        and(
-          this.pendingOf(chatId, ownerUserId),
-          or(
-            and(
-              eq(chatDeliveries.producer, 'owner'),
-              inArray(chatDeliveries.mode, ['steer', 'interrupt']),
-            ),
-            and(
-              eq(chatDeliveries.producer, 'job'),
-              eq(chatDeliveries.mode, 'notice'),
-            ),
-          ),
-        ),
+        and(this.pendingOf(chatId, ownerUserId), this.ordinaryBoundaryItem()),
       )
       .limit(1);
 
@@ -571,6 +551,16 @@ export class ChatDeliveriesRepository {
     return row;
   }
 
+  private ordinaryBoundaryItem() {
+    return or(
+      and(
+        eq(chatDeliveries.producer, 'owner'),
+        inArray(chatDeliveries.mode, ['steer', 'interrupt']),
+      ),
+      eq(chatDeliveries.producer, 'job'),
+    );
+  }
+
   private selectView() {
     return this.db
       .select({
@@ -596,7 +586,10 @@ export class ChatDeliveriesRepository {
   }
 
   private resolvableProducer() {
-    return or(eq(chatDeliveries.producer, 'owner'), isNotNull(chatJobs.id));
+    return or(
+      inArray(chatDeliveries.producer, ['owner', 'monitor']),
+      isNotNull(chatJobs.id),
+    );
   }
 
   private pendingOf(chatId: string, ownerUserId: string) {

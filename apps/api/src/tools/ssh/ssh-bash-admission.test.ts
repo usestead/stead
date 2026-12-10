@@ -91,6 +91,32 @@ describe('isSshBash', () => {
 });
 
 describe('admitSshBash refusals', () => {
+  it('refuses a monitored launch on a configured SSH route without dispatch', async () => {
+    const { client, resolve } = fakeSsh();
+    const run = vi.spyOn(client, 'run');
+
+    await expect(
+      runTool(
+        bashTool,
+        {
+          command: 'pwd',
+          cwd: 'ssh://box/tmp',
+          async: true,
+          monitor: true,
+        },
+        context(undefined, { sshClient: client }),
+        5,
+      ),
+    ).resolves.toMatchObject({
+      status: 'error',
+      type: 'invalid_input',
+      message:
+        'async and unlimited are supported only for bash commands on the Stead host.',
+    });
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('reports a cancelled resolution under the bash tool name', async () => {
     const { client } = fakeSsh({ outcome: 'cancelled' });
 

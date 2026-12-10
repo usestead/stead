@@ -1484,47 +1484,58 @@ describe('RunsWorkerService — pickup cancellation and post-drain liveness', ()
     });
   });
 
-  it('routes a pickup failure through central terminal settlement, which refreshes search', async () => {
-    vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue(queuedRun);
+  it.each([false, true])(
+    'settles pickup failure or requests a queue retry (rollback: %s)',
+    async (rollback) => {
+      vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue(
+        queuedRun,
+      );
 
-    const settleTerminalRun = vi.fn().mockResolvedValue({
-      outcome: 'won' as const,
-    });
+      const settlementFailure = new Error('terminal write rolled back');
 
-    const unavailable = new ModelNotAvailableError(job.modelId);
+      const settleTerminalRun = rollback
+        ? vi.fn().mockRejectedValue(settlementFailure)
+        : vi.fn().mockResolvedValue({ outcome: 'won' });
 
-    const aborts = new RunAbortRegistry();
+      const unavailable = new ModelNotAvailableError(job.modelId);
 
-    const { service, consumeSpy } = makeService(makeFakeTx(), {
-      models: {
-        createClient: () => {
-          throw unavailable;
+      const aborts = new RunAbortRegistry();
+
+      const { service, consumeSpy } = makeService(makeFakeTx(), {
+        models: {
+          createClient: () => {
+            throw unavailable;
+          },
         },
-      },
-      runExecution: {
-        executeRun: unstubbed('executeRun'),
-        settleTerminalRun,
-      },
-      aborts,
-    });
+        runExecution: {
+          executeRun: unstubbed('executeRun'),
+          settleTerminalRun,
+        },
+        aborts,
+      });
 
-    const handler = await captureRunsHandler(service, consumeSpy);
+      const handler = await captureRunsHandler(service, consumeSpy);
 
-    await handler(job);
+      if (rollback) {
+        await expect(handler(job)).rejects.toBe(settlementFailure);
+      } else {
+        await handler(job);
+      }
 
-    expect(settleTerminalRun).toHaveBeenCalledWith({
-      runId: job.runId,
-      userId: job.userId,
-      status: 'failed',
-      runPayload: { status: 'failed', message: unavailable.message },
-      expectedQueueIdentity: { currentJobId: null, wakeGeneration: 0 },
-      error: { message: unavailable.message },
-    });
-    expect(aborts.executing()).not.toContainEqual({
-      runId: job.runId,
-      userId: job.userId,
-    });
-  });
+      expect(settleTerminalRun).toHaveBeenCalledWith({
+        runId: job.runId,
+        userId: job.userId,
+        status: 'failed',
+        runPayload: { status: 'failed', message: unavailable.message },
+        expectedQueueIdentity: { currentJobId: null, wakeGeneration: 0 },
+        error: { message: unavailable.message },
+      });
+      expect(aborts.executing()).not.toContainEqual({
+        runId: job.runId,
+        userId: job.userId,
+      });
+    },
+  );
 
   it('settles a compaction abort with the visible cancellation message', async () => {
     const compactionRun = { ...queuedRun, kind: 'compaction' as const };

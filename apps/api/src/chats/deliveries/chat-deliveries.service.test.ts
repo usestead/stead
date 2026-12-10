@@ -72,6 +72,7 @@ function makeService() {
       {
         wakeForChatInTransaction: vi.fn().mockResolvedValue(false),
       } satisfies Pick<RunWaitService, 'wakeForChatInTransaction'>,
+      { withdraw: vi.fn() },
     ),
     dispatcher,
     execute,
@@ -461,8 +462,8 @@ describe('ChatDeliveriesService.changeMode', () => {
     expect(models.resolveSelection).toHaveBeenCalledWith(
       null,
       {
-        selector: item.settings.selector,
-        effort: item.settings.effort,
+        selector: item.settings?.selector,
+        effort: item.settings?.effort,
       },
       'derived',
       admissionNow,

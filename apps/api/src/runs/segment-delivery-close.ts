@@ -1,3 +1,6 @@
+import { assignBatch } from './job-notices/monitor-batch-store';
+import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { markCompactItemsDelivered } from './compaction/mark-compact-items-delivered';
 import { randomUUID } from 'node:crypto';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { type StoppedCall } from '../chats/interrupted-notice';
@@ -20,6 +23,22 @@ import { finalizeUsageCompleteness } from './persistence/usage-completeness';
 export type FirstEpochBaselines = {
   skillCatalogFreeze?: SkillCatalogFreeze | undefined;
 };
+
+export function keepsClosingBaseline(
+  cause: DeliveryCause,
+  items: ReadonlyArray<ChatDelivery>,
+  modelCompleted: DeliveryInput['modelCompleted'],
+): boolean {
+  if (cause === 'interrupt') return false;
+
+  if (cause === 'steer' && items.every((item) => item.producer === 'owner'))
+    return true;
+
+  return (
+    modelCompleted !== undefined &&
+    items.some((item) => item.producer === 'monitor')
+  );
+}
 
 export async function persistFirstEpochBaselines(
   tx: Db,
@@ -93,6 +112,8 @@ export type DeliveredEventPayload = {
   attemptId: string;
   checkpointId?: string;
   stepBudgetUsed?: number;
+  /** Only this post-answer continuation can end without a request after revocation. */
+  monitorOnly?: true;
 };
 
 export function deliveredEventPayload(
@@ -104,6 +125,7 @@ export function deliveredEventPayload(
     commandItems?: ReadonlyArray<ChatDelivery>;
     checkpointId?: string;
     stepBudgetUsed?: number;
+    monitorOnly?: true;
   },
 ): DeliveredEventPayload {
   return {
@@ -113,6 +135,7 @@ export function deliveredEventPayload(
     cause: delivery.cause,
     stoppedCalls: delivery.stoppedCalls,
     attemptId,
+    ...(delivery.monitorOnly && { monitorOnly: true }),
     ...(delivery.checkpointId !== undefined && {
       checkpointId: delivery.checkpointId,
     }),
@@ -123,6 +146,11 @@ export function deliveredEventPayload(
 }
 
 export type DeliveryInput = {
+  monitorBoundary?: (
+    tx: Db,
+    owner: { chatId: string; ownerUserId: string },
+    only: boolean,
+  ) => Promise<Array<ChatDelivery>>;
   run: { runId: string; userId: string };
   attemptId: string;
   /** The closing segment's usage event, as the terminal path writes it. */
@@ -151,6 +179,8 @@ export type DeliveryInput = {
    */
   baselines?: FirstEpochBaselines;
   finalAnswer?: true;
+  /** Leave notice-only work for idle admission when no Owner item needs this segment. */
+  requireOwnerDelivery?: true;
   stepBudgetUsed?: number;
   /**
    * The cut of a failed send this delivery closes (continue-after-broken-send
@@ -388,4 +418,43 @@ export async function closeSegmentAndStore(
   });
 
   return { closedReply, message };
+}
+
+export async function markDeliveryItems(
+  tx: Db,
+  input: {
+    locked: Run;
+    items: ReadonlyArray<ChatDelivery>;
+    commandItems: ReadonlyArray<ChatDelivery>;
+    message: Message;
+  },
+): Promise<void> {
+  const deliveries = new ChatDeliveriesRepository(tx);
+
+  for (const item of input.items) {
+    if (item.producer === 'monitor') {
+      await assignBatch(tx, item, {
+        id: item.id,
+        runId: input.locked.id,
+        messageId: input.message.id,
+      });
+      continue;
+    }
+
+    if (
+      !(await deliveries.markDelivered(item.id, input.locked.userId, {
+        messageId: input.message.id,
+        runId: input.locked.id,
+      }))
+    ) {
+      throw new Error(`Steer item ${item.id} was not pending.`);
+    }
+  }
+
+  await markCompactItemsDelivered(
+    tx,
+    input.commandItems,
+    input.locked.userId,
+    input.locked.id,
+  );
 }
