@@ -4532,6 +4532,113 @@
         "tags": ["pins"]
       }
     },
+    "/api/v1/me/quiet-hours": {
+      "get": {
+        "operationId": "getQuietHours",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuietHoursResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["quiet-hours"]
+      },
+      "put": {
+        "operationId": "setQuietHours",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetQuietHoursDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuietHoursResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          },
+          "422": {
+            "description": "The start equals the end."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["quiet-hours"]
+      },
+      "delete": {
+        "operationId": "clearQuietHours",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["quiet-hours"]
+      }
+    },
     "/api/v1/org-units": {
       "post": {
         "operationId": "createRootOrgUnit",
@@ -9240,6 +9347,54 @@
           }
         },
         "required": ["items"],
+        "additionalProperties": false
+      },
+      "QuietHoursWindow": {
+        "type": "object",
+        "properties": {
+          "startMinute": {
+            "type": "number"
+          },
+          "endMinute": {
+            "type": "number"
+          }
+        },
+        "required": ["startMinute", "endMinute"]
+      },
+      "QuietHoursResponse": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuietHoursWindow"
+              }
+            ]
+          }
+        },
+        "required": ["window"]
+      },
+      "SetQuietHoursDto": {
+        "type": "object",
+        "properties": {
+          "startMinute": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1439,
+            "multipleOf": 15,
+            "description": "Minutes since local midnight at which quiet hours begin."
+          },
+          "endMinute": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1439,
+            "multipleOf": 15,
+            "description": "Minutes since local midnight at which quiet hours end, exclusive. An end before the start crosses midnight."
+          }
+        },
+        "required": ["startMinute", "endMinute"],
         "additionalProperties": false
       },
       "CreateOrgUnitDto": {

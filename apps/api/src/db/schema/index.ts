@@ -30,6 +30,8 @@ export * from './memory';
 
 export * from './personalization';
 
+export * from './quiet-hours';
+
 export * from './pins';
 
 export * from './project-links';

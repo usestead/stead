@@ -1,0 +1,301 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "488d7579-1725-4bb1-9a2f-8b34eecc246d",
+  "prevIds": ["830029bd-b255-498e-ba0e-0f5ac6615f32"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "quiet_hours"],
+      "writes": [
+        "s|tbl|public.quiet_hours",
+        "n|tbl|public.quiet_hours",
+        "e|tbl|public.quiet_hours",
+        "n|rel|public.quiet_hours",
+        "n|type|public.quiet_hours",
+        "n|rel|public.quiet_hours_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "quiet_hours"],
+      "writes": [
+        "s|fk|public.quiet_hours.quiet_hours_user_id_users_id_fkey",
+        "n|fk|public.quiet_hours.quiet_hours_user_id_users_id_fkey",
+        "e|fk|public.quiet_hours.quiet_hours_user_id_users_id_fkey",
+        "n|con|public.quiet_hours.quiet_hours_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.quiet_hours",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.quiet_hours.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "quiet_hours"],
+      "writes": [
+        "s|pol|public.quiet_hours.quiet_hours_owner_select",
+        "n|pol|public.quiet_hours.quiet_hours_owner_select",
+        "e|pol|public.quiet_hours.quiet_hours_owner_select"
+      ],
+      "reads": [
+        "n|tbl|public.quiet_hours",
+        "n|sch|public",
+        "e|rls|public.quiet_hours"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "quiet_hours"],
+      "writes": [
+        "s|pol|public.quiet_hours.quiet_hours_owner_insert",
+        "n|pol|public.quiet_hours.quiet_hours_owner_insert",
+        "e|pol|public.quiet_hours.quiet_hours_owner_insert"
+      ],
+      "reads": [
+        "n|tbl|public.quiet_hours",
+        "n|sch|public",
+        "e|rls|public.quiet_hours"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "quiet_hours"],
+      "writes": [
+        "s|pol|public.quiet_hours.quiet_hours_owner_update",
+        "n|pol|public.quiet_hours.quiet_hours_owner_update",
+        "e|pol|public.quiet_hours.quiet_hours_owner_update"
+      ],
+      "reads": [
+        "n|tbl|public.quiet_hours",
+        "n|sch|public",
+        "e|rls|public.quiet_hours"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "quiet_hours"],
+      "writes": [
+        "s|pol|public.quiet_hours.quiet_hours_owner_delete",
+        "n|pol|public.quiet_hours.quiet_hours_owner_delete",
+        "e|pol|public.quiet_hours.quiet_hours_owner_delete"
+      ],
+      "reads": [
+        "n|tbl|public.quiet_hours",
+        "n|sch|public",
+        "e|rls|public.quiet_hours"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "quiet_hours",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "start_minute",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "end_minute",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_pkey",
+        "columns": ["user_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_start_minute_check",
+        "value": "\"start_minute\" between 0 and 1439 and \"start_minute\" % 15 = 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_end_minute_check",
+        "value": "\"end_minute\" between 0 and 1439 and \"end_minute\" % 15 = 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_bounds_differ_check",
+        "value": "\"start_minute\" <> \"end_minute\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_owner_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": ["public"],
+        "using": "user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_owner_insert",
+        "as": "PERMISSIVE",
+        "for": "INSERT",
+        "roles": ["public"],
+        "using": null,
+        "withCheck": "user_id = current_setting('app.current_user_id', true)",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_owner_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": ["public"],
+        "using": "user_id = current_setting('app.current_user_id', true)",
+        "withCheck": "user_id = current_setting('app.current_user_id', true)",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quiet_hours",
+        "name": "quiet_hours_owner_delete",
+        "as": "PERMISSIVE",
+        "for": "DELETE",
+        "roles": ["public"],
+        "using": "user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    }
+  ]
+}
