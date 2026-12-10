@@ -30,12 +30,14 @@ a pause. It is friction and does not lock anything.
 ## When the notice shows
 
 The notice covers any signed-in page, including a link to a Chat. It shows
-when the page loads inside the window and when a hidden page becomes visible
-again inside the window. Hiding a page means switching tabs, minimizing the
+when the page loads inside the window, when a hidden page becomes visible
+again inside the window, and when you move to another page in Stead inside the
+window. Hiding a page means switching tabs, minimizing the
 window, or switching away from an installed app.
 
 The page sets no timer. A window that begins while the page stays visible does
-not interrupt you. The next return to the page shows the notice.
+not interrupt you. The next return to the page, or the next move to another
+page, shows the notice.
 
 The notice never covers the Wellbeing page, so you can always adjust the
 window. It never covers a public share. It does not show while the window
@@ -57,7 +59,8 @@ Personalization, or the first word of your account name.
 
 ## How long Open anyway lasts
 
-Open anyway lasts while the page stays visible. Hiding the page ends it, and
+Open anyway lasts while the page stays visible, including when you move to
+another page in Stead. Hiding the page ends it, and
 a reload ends it. The next return inside the window shows the notice again.
 The browser stores nothing about it.
 

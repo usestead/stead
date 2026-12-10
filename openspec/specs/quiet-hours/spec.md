@@ -95,9 +95,9 @@ The system MUST NOT put the window, or the fact that quiet hours are on, in a sy
 - **THEN** the model input contains no bound of the window
 - **AND** the prompt receipt contains no bound of the window
 
-### Requirement: The notice shows on load and on return inside the window
+### Requirement: The notice shows on load, on return, and on navigation inside the window
 
-When a signed-in page loads, or becomes visible again after it was hidden, and the device clock is inside the window, the web client MUST show a full-page quiet-hours notice. The notice covers every signed-in page, including a Chat deep link, except the Wellbeing settings page. It MUST NOT cover a public share.
+When a signed-in page loads, becomes visible again after it was hidden, or is reached by in-app navigation, and the device clock is inside the window, the web client MUST show a full-page quiet-hours notice, unless the Owner chose "Open Stead anyway" since the page last became visible. The notice covers every signed-in page, including a Chat deep link, except the Wellbeing settings page. It MUST NOT cover a public share.
 
 #### Scenario: Load inside the window
 
@@ -114,6 +114,16 @@ When a signed-in page loads, or becomes visible again after it was hidden, and t
 
 - **WHEN** an Owner hides the page at 22:50 and returns at 23:10 with a window of 23:00 to 07:00
 - **THEN** the notice covers the page
+
+#### Scenario: Window begins before an in-app navigation
+
+- **WHEN** an Owner keeps a page visible at 22:50 and navigates in the app to a Chat at 23:10 with a window of 23:00 to 07:00
+- **THEN** the notice covers the Chat page
+
+#### Scenario: Navigation after Open anyway
+
+- **WHEN** an Owner chose "Open Stead anyway" and navigates in the app to another signed-in page while the page stays visible
+- **THEN** no notice shows
 
 #### Scenario: Chat deep link
 
