@@ -133,7 +133,7 @@ Stead MUST add each new submitted review, thread reply, or conversation comment 
 
 #### Scenario: A burst of more than 20 items reaches the batch
 
-- **WHEN** 25 thread replies arrive between two observations
+- **WHEN** 25 people each reply to a thread, as 25 separate reviews, between two observations
 - **THEN** Stead adds all 25 to the pending batch, and the notice lists 10 and counts 15 more
 
 #### Scenario: A late-submitted draft review wakes the Chat
