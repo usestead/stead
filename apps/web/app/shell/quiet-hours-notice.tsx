@@ -109,8 +109,16 @@ export function QuietHoursNotice({
   useEffect(() => {
     if (!ready) return;
 
+    // The gate removes the notice without close(), which skips the browser's
+    // focus restore; hand focus back to where the owner was.
+    const previous = document.activeElement;
+
     if (!dialog.current?.open) dialog.current?.showModal();
     openAnyway.current?.focus();
+
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus();
+    };
   }, [ready]);
 
   return (

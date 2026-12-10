@@ -424,3 +424,38 @@ export const WaitsForName: Story = {
     );
   },
 };
+
+/**
+ * After "Open Stead anyway", focus returns to where the owner was, such as
+ * the Chat composer they left on return.
+ *
+ * @summary dismissal restores focus
+ */
+export const RestoresFocus: Story = {
+  tags: ["ai-generated"],
+  render: () => (
+    <QuietHoursGate>
+      <main>
+        <h1>Signed-in page</h1>
+        <input aria-label="Composer" />
+      </main>
+    </QuietHoursGate>
+  ),
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Open Stead anyway" }),
+    );
+
+    const composer = canvas.getByRole("textbox", { name: "Composer" });
+
+    composer.focus();
+    setVisibility("hidden");
+    setVisibility("visible");
+
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Open Stead anyway" }),
+    );
+
+    await waitFor(() => expect(composer).toHaveFocus());
+  },
+};
