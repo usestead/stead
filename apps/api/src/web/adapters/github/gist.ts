@@ -9,7 +9,7 @@ import {
   type GithubReadOptions,
   type GithubRequestContext,
 } from './request';
-import type { GithubGistTarget } from './url';
+import type { GithubGistTarget } from '../../../github/url';
 
 const FILE_WIRE = z.object({
   filename: z.string(),

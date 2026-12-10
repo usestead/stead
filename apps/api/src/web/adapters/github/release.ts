@@ -10,7 +10,10 @@ import {
   type GithubReadOptions,
   type GithubRequestContext,
 } from './request';
-import type { GithubReleaseListTarget, GithubReleaseTarget } from './url';
+import type {
+  GithubReleaseListTarget,
+  GithubReleaseTarget,
+} from '../../../github/url';
 
 /** The releases list endpoint's default page, which is all `/releases` reads. */
 const RELEASE_PAGE_SIZE = 30;

@@ -46,7 +46,7 @@ import type {
   GithubCommitTarget,
   GithubPathTarget,
   GithubRepositoryTarget,
-} from './url';
+} from '../../../github/url';
 
 type GithubCodeTarget =
   | GithubRepositoryTarget

@@ -3,7 +3,6 @@ import type { WebRequestInit } from '../../transport/http-client';
 import {
   primaryFailure,
   type WebAdapter,
-  type WebAdapterIo,
   type WebAdapterOutcome,
 } from '../contract';
 import {
@@ -36,14 +35,18 @@ import {
   parseGithubUrl,
   type GithubTarget,
   type GithubThreadTarget,
-} from './url';
+} from '../../../github/url';
+import {
+  GITHUB_API_ORIGIN,
+  INSTALLATION_CREDENTIAL_KEY,
+  createGithubClient,
+} from '../../../github/client';
 import { readGithubCode } from './code';
 import { readGithubDiscussion } from './discussion';
 import { readGithubGist } from './gist';
 import { readGithubJob } from './job';
 import { readGithubRelease } from './release';
 
-export const GITHUB_API_ORIGIN = 'https://api.github.com';
 const PAGE_SIZE = 100;
 
 type RequestContext = GithubRequestContext;
@@ -80,7 +83,7 @@ export function createGithubAdapter(
   options: { readonly apiOrigin?: string } = {},
 ): WebAdapter {
   const apiOrigin = options.apiOrigin ?? GITHUB_API_ORIGIN;
-  const init = requestInit(config.token, apiOrigin);
+  const init: WebRequestInit = { accept: 'application/vnd.github+json' };
 
   return {
     id: config.id,
@@ -97,12 +100,20 @@ export function createGithubAdapter(
     // Only a blob's own URL addresses its lines; a tree, issue, or gist has
     // no line the fragment could select.
     lineAddressed: (source) => parseGithubUrl(source)?.kind === 'blob',
-    read: (source, io) =>
-      readGithubTarget(parseGithubUrl(source)!, source, {
-        io,
+    read: (source, io) => {
+      const client = createGithubClient({
+        fetch: io.fetch,
+        credential: { key: INSTALLATION_CREDENTIAL_KEY, token: config.token },
+        apiOrigin,
+      });
+
+      return readGithubTarget(parseGithubUrl(source)!, source, {
+        io: client,
+        client,
         init,
         apiOrigin,
-      }),
+      });
+    },
   };
 }
 
@@ -114,12 +125,7 @@ function readGithubTarget(
   switch (target.kind) {
     case 'issue':
     case 'pull':
-      return readGithubThread(
-        target,
-        options.io,
-        options.apiOrigin,
-        options.init,
-      );
+      return readGithubThread(target, options);
     case 'discussion':
       return readGithubDiscussion(target, options);
     case 'gist':
@@ -137,11 +143,10 @@ function readGithubTarget(
 
 async function readGithubThread(
   target: GithubThreadTarget,
-  io: WebAdapterIo,
-  apiOrigin: string,
-  init: WebRequestInit,
+  options: GithubReadOptions,
 ): Promise<WebAdapterOutcome> {
-  const context: RequestContext = { io, init, apiOrigin, notes: [] };
+  const { apiOrigin } = options;
+  const context: RequestContext = { ...options, notes: [] };
   const primary = await requestJson(primaryUrl(target, apiOrigin), context);
 
   if (primary.kind === 'failed') return primaryFailure(primary.failure);
@@ -341,18 +346,6 @@ function finish(
   context: RequestContext,
 ): WebAdapterOutcome {
   return finishRendered(renderGithubDocument(document), context);
-}
-
-function requestInit(
-  token: string | undefined,
-  apiOrigin: string,
-): WebRequestInit {
-  if (token === undefined) return { accept: 'application/vnd.github+json' };
-
-  return {
-    accept: 'application/vnd.github+json',
-    authorization: { origin: apiOrigin, value: `Bearer ${token}` },
-  };
 }
 
 function primaryUrl(target: GithubThreadTarget, apiOrigin: string): string {

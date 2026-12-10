@@ -1,3 +1,4 @@
+import type { GithubClient } from '../../../github/client';
 import type {
   WebFetchFailure,
   WebRequestInit,
@@ -31,7 +32,7 @@ export type GithubRequestContext = {
 export type GithubReadOptions = Pick<
   GithubRequestContext,
   'io' | 'init' | 'apiOrigin'
->;
+> & { readonly client: GithubClient };
 
 export async function requestJson(
   url: string,

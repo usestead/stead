@@ -373,6 +373,40 @@ describe('GitHub thread adapter', () => {
     });
   });
 
+  it('fails the claim as rate_limit without a request during a wait', async () => {
+    const limited = scriptedIo(
+      new Map([
+        [
+          `${API_ORIGIN}/repos/acme/project/issues/12`,
+          [
+            {
+              type: 'http_status',
+              message: 'The server answered HTTP 429.',
+              httpStatus: 429,
+              rateLimit: { retryAfter: '600' },
+            },
+          ],
+        ],
+      ]),
+    );
+
+    const adapter = createGithubAdapter(config('secret-value'), {
+      apiOrigin: API_ORIGIN,
+    });
+
+    await expect(
+      adapter.read(new URL(ISSUE_SOURCE), limited.io),
+    ).resolves.toMatchObject({ kind: 'failed', failure: 'rate_limit' });
+
+    const during = scriptedIo(new Map());
+
+    await expect(
+      adapter.read(new URL(ISSUE_SOURCE), during.io),
+    ).resolves.toMatchObject({ kind: 'failed', failure: 'rate_limit' });
+    expect(during.requests).toHaveLength(0);
+    expect(limited.requests).toHaveLength(1);
+  });
+
   it('renders partial content and notes a secondary rate limit', async () => {
     const first = Array.from({ length: 100 }, (_, index) =>
       reviewComment(index + 1),

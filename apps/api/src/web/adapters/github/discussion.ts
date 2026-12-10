@@ -10,7 +10,7 @@ import {
   type GithubReadOptions,
   type GithubRequestContext,
 } from './request';
-import type { GithubDiscussionTarget } from './url';
+import type { GithubDiscussionTarget } from '../../../github/url';
 
 const COMMENT_PAGE_SIZE = 100;
 
@@ -132,6 +132,8 @@ export async function readGithubDiscussion(
   if (response === undefined) return { kind: 'failed', failure: 'parse' };
 
   if (response.errors?.some((error) => error.type === 'RATE_LIMITED')) {
+    options.client.noteGraphqlRateLimit();
+
     return { kind: 'failed', failure: 'rate_limit' };
   }
 
