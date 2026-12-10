@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A GitHub pull request monitor watches one pull request for a Chat. It polls GitHub with outbound requests and wakes the Chat on changes that need action.
+A GitHub pull request monitor observes one pull request for a Chat. It polls GitHub with outbound requests and wakes the Chat on changes that need action.
 
 ## ADDED Requirements
 
@@ -50,12 +50,17 @@ A GitHub pull request monitor MUST use a default duration of 86,400 seconds. Its
 
 ### Requirement: Stead polls at an active and an idle cadence
 
-Stead MUST observe a watched pull request at most 60 seconds apart while its CI rollup is `PENDING` or `EXPECTED`. It MUST use the same cadence for 10 minutes after any observed change. Otherwise it MUST observe it at most 300 seconds apart. The Owner MUST see the time of the last successful observation.
+Stead MUST observe a monitored pull request at most 75 seconds apart while a check of its current head is pending. It MUST use the same cadence for 10 minutes after any observed change. Otherwise it MUST observe it at most 315 seconds apart. The Owner MUST see the time of the last successful observation.
 
 #### Scenario: An idle pull request uses the slow cadence
 
-- **WHEN** a watched pull request has a settled CI rollup and no change for 10 minutes
-- **THEN** the next observation occurs within 300 seconds of the previous one
+- **WHEN** a monitored pull request has settled CI and no change for 10 minutes
+- **THEN** the next observation occurs within 315 seconds of the previous one
+
+#### Scenario: A failed rollup with running checks keeps the fast cadence
+
+- **WHEN** the rollup is `FAILURE` and 14 checks of the current head are still in progress
+- **THEN** the next observation occurs within 75 seconds of the previous one
 
 ### Requirement: A CI failure on the current head wakes the Chat
 
@@ -69,7 +74,7 @@ A change of the CI rollup of the current head to `FAILURE` or `ERROR` MUST creat
 
 ### Requirement: CI settlement wakes the Chat with the aggregate result
 
-Stead MUST create a notice when the CI of the current head has no pending check run and no pending status context. The notice MUST report the aggregate rollup state. It MUST NOT report that the pull request is mergeable or that its required checks passed.
+Stead MUST create a notice when the CI of the current head has no pending check run and no pending status context. It MUST report the settlement of one head once. A rerun that makes a check pending again MUST allow one more settlement notice. The notice MUST report the aggregate rollup state. It MUST NOT report that the pull request is mergeable or that its required checks passed.
 
 #### Scenario: A green settlement is only the aggregate state
 
@@ -77,19 +82,24 @@ Stead MUST create a notice when the CI of the current head has no pending check 
 - **THEN** the notice reports the rollup state `SUCCESS`
 - **AND** the notice does not say that the pull request can merge
 
+#### Scenario: CI that settles between two observations still wakes
+
+- **WHEN** a push starts CI and all of its checks complete before the next observation
+- **THEN** the next observation creates one settlement notice for the new head
+
 ### Requirement: A new head resets CI observation
 
 A new head commit MUST NOT create a notice. Stead MUST observe CI for the new head from its first observation. A rerun on the same head that returns the rollup to `PENDING` MUST let the next failure create a notice.
 
 #### Scenario: A push is not a wake
 
-- **WHEN** the head of a watched pull request changes
+- **WHEN** the head of a monitored pull request changes
 - **THEN** Stead creates no notice for the push
 - **AND** a later CI failure on the new head creates a notice
 
 ### Requirement: Reviews, replies, and conversation comments wake the Chat
 
-Stead MUST create a notice for each new submitted review, thread reply, or conversation comment. A review with many comments MUST count as one change. Bot authors and the token account MUST count as other authors do. Stead MUST NOT create a notice for a draft review.
+Stead MUST add each new submitted review, thread reply, or conversation comment to the pending batch. A review with many comments MUST count as one change. Bot authors and the token account MUST count as other authors do. Stead MUST NOT create a notice for a draft review.
 
 #### Scenario: A review with many comments is one change
 
@@ -98,7 +108,7 @@ Stead MUST create a notice for each new submitted review, thread reply, or conve
 
 #### Scenario: A bot comment wakes the Chat
 
-- **WHEN** a bot adds a conversation comment to a watched pull request
+- **WHEN** a bot adds a conversation comment to a monitored pull request
 - **THEN** Stead creates a notice that names the bot as the author
 
 ### Requirement: A merge conflict wakes the Chat
@@ -114,9 +124,9 @@ Stead MUST create a notice when the pull request changes to `CONFLICTING`. Stead
 
 Stead MUST create a notice when the pull request merges or closes. The monitor MUST then settle. Stead can deliver the batch that it accepted before settlement.
 
-#### Scenario: A merge ends the watch
+#### Scenario: A merge ends the monitor
 
-- **WHEN** a watched pull request merges
+- **WHEN** a monitored pull request merges
 - **THEN** Stead creates a notice that reports the merge
 - **AND** the monitor settles and makes no further observation
 
@@ -126,7 +136,7 @@ Stead MUST NOT create a notice for a change to the draft state, title, body, lab
 
 #### Scenario: A label change is silent
 
-- **WHEN** a person adds a label to a watched pull request
+- **WHEN** a person adds a label to a monitored pull request
 - **THEN** Stead creates no notice
 
 ### Requirement: A pull request notice is bounded data
@@ -143,13 +153,13 @@ A notice MUST name each change, its authors, the pull request URL, and the head 
 
 Stead MUST require a positive `read` decision for the pull request URL before each observation and each disclosure. It MUST use the current policy, the monitor's Chat, and the `default` mode. A `bypass` Run MUST NOT start a monitor that `read` policy denies. A confirmed denial MUST stop the monitor and suppress undelivered notices.
 
-#### Scenario: A rejected pull request cannot be watched
+#### Scenario: A rejected pull request cannot have a monitor
 
 - **WHEN** a permission rule rejects `read` of a pull request URL
 - **THEN** `monitor` for that URL returns a permission denial
 - **AND** Stead creates no monitor and makes no GitHub request for it
 
-#### Scenario: A rule added later stops the watch
+#### Scenario: A rule added later stops the monitor
 
 - **WHEN** a permission rule that rejects the pull request URL appears while a notice is pending
 - **THEN** Stead stops the monitor and withholds the notice
@@ -180,7 +190,7 @@ After GitHub reports a rate limit, Stead MUST NOT send a request with that crede
 
 ### Requirement: Lost access posts host messages without a wake
 
-When GitHub returns `404` or `NOT_FOUND` for a watched pull request, Stead MUST post one host message without a wake. It MUST continue to observe at the idle cadence until expiry. When access returns, Stead MUST post one more host message.
+When GitHub returns `404` or `NOT_FOUND` for a monitored pull request, Stead MUST post one host message without a wake. It MUST continue to observe at the idle cadence until expiry. When access returns, Stead MUST post one more host message.
 
 #### Scenario: A pull request becomes unreachable and returns
 
@@ -188,13 +198,13 @@ When GitHub returns `404` or `NOT_FOUND` for a watched pull request, Stead MUST 
 - **THEN** the Chat receives one host message at the loss and one at the return
 - **AND** no Run starts for either message
 
-### Requirement: One poll serves every watch of a pull request
+### Requirement: One poll serves every monitor of a pull request
 
 Stead MUST send at most one observation request for a pull request in each poll for each credential. It MUST give the result to each monitor of that pull request. Each monitor MUST disclose it only after its own Chat admission.
 
 #### Scenario: Two Chats share one request
 
-- **WHEN** two Chats watch the same pull request with the installation token
+- **WHEN** two Chats have monitors for the same pull request with the installation token
 - **THEN** each poll sends one GitHub request for that pull request
 - **AND** each Chat receives its own notice after its own admission
 
@@ -202,7 +212,7 @@ Stead MUST send at most one observation request for a pull request in each poll 
 
 The datastore MUST scope each pull request monitor, its watermarks, and its pending notices to the Owner and Chat. A request without a trusted Owner identity MUST NOT read or change them.
 
-#### Scenario: Another Owner watches the same pull request
+#### Scenario: Another Owner monitors the same pull request
 
-- **WHEN** Owner A and Owner B watch the same pull request
+- **WHEN** Owner A and Owner B have monitors for the same pull request
 - **THEN** Owner B cannot list, stop, or read Owner A's monitor or its notices

@@ -67,7 +67,7 @@ It has forced RLS on `owner_user_id`. A partial unique index allows one active `
 The detail tables reference `monitors(id, chat_id, owner_user_id)` with the same RLS policy:
 
 - `bash_monitor_cursors` holds the job id, byte cursors, and truncation flags, which move out of `bash_monitors`.
-- `github_pull_request_monitors` holds the pull request node id, a `credential_key`, the last disclosed snapshot, the review and comment watermarks (`databaseId`), `failure_reported_head`, and `access_lost_at`.
+- `github_pull_request_monitors` holds the pull request node id, a `credential_key`, the last disclosed snapshot, the review and comment watermarks (`databaseId`), `failure_reported_head`, `settle_reported_head`, and `access_lost_at`.
 
 `bash_monitor_wakes` keeps its SQL name and becomes source-neutral in code, because it already counts per Chat.
 
@@ -105,7 +105,7 @@ It has no Owner column and no RLS. Leo chose this in Q7. It holds only pull requ
 1. Selects the due rows: `next_poll_at <= now()` and `watched_until > now()`.
 2. Calls `nodes(ids:)` in chunks of at most 100.
 3. Runs the targeted reads (D5) only for the pull requests whose projection changed.
-4. Writes the snapshots and sets each `next_poll_at` from D5's cadence.
+4. Writes the snapshots and sets each `next_poll_at` to the tick start plus D5's cadence minus 10 s, so a once-a-minute cron does not skip every other tick.
 5. Deletes the rows past `watched_until`.
 
 **Fan-out.** Each watch's `observe` job runs under `runAs(owner)`:
@@ -124,25 +124,25 @@ Alternative: per-watch rows only, with a batched queue that carries `{owner, wat
 The projection and its measured cost are recorded on [#2310](https://github.com/usestead/stead/issues/2310#issuecomment-7597458717). The aliased follow-ups run only when the projection changes:
 
 - **CI** when the rollup changes to `FAILURE` or `ERROR`, or when pending reaches 0: `contexts(first: 100)` with the name, the conclusion, and the details URL of check runs and status contexts.
-- **Activity** when a count increases: `reviews(last: 20, states: non-PENDING)` and `comments(last: 20)` with `databaseId`, author, URL, and `submittedAt`/`createdAt`.
+- **Activity** when a review or comment count changes, or when the pull request `updatedAt` changes, so a delete plus an add cannot hide a new item: `reviews(last: 20, states: non-PENDING)` and `comments(last: 20)` with `databaseId`, author, URL, and `submittedAt`/`createdAt`.
 
 The snapshot stores the last 20 ids of each kind. A watch whose watermark falls out of that window reports "and N more" instead of reading further back.
 
 Pending is the sum of the check-run counts for `QUEUED`, `IN_PROGRESS`, `PENDING`, and `WAITING`, plus the status-context counts for `PENDING` and `EXPECTED`.
 
-| Change               | Rule                                                                       |
-| -------------------- | -------------------------------------------------------------------------- |
-| First failure        | rollup in {`FAILURE`, `ERROR`}, with `failure_reported_head != headRefOid` |
-| Settle               | pending was > 0 and is now 0                                               |
-| Head change          | resets `failure_reported_head`; no notice                                  |
-| Review or reply      | an id above the watermark                                                  |
-| Conversation comment | an id above the watermark                                                  |
-| Conflict             | `mergeable` becomes `CONFLICTING`; `UNKNOWN` keeps the previous value      |
-| Merge or close       | `state` is no longer `OPEN`; the notice is followed by settlement          |
+| Change               | Rule                                                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| First failure        | rollup in {`FAILURE`, `ERROR`}, with `failure_reported_head != headRefOid`                           |
+| Settle               | pending is 0 and `settle_reported_head != headRefOid`; a pending check clears `settle_reported_head` |
+| Head change          | resets `failure_reported_head`; no notice                                                            |
+| Review or reply      | an id above the watermark                                                                            |
+| Conversation comment | an id above the watermark                                                                            |
+| Conflict             | `mergeable` becomes `CONFLICTING`; `UNKNOWN` keeps the previous value                                |
+| Merge or close       | `state` is no longer `OPEN`; the notice is followed by settlement                                    |
 
-A rerun that returns the rollup to `PENDING` clears `failure_reported_head`, so the next failure wakes the Chat.
+A rerun that makes a check pending again clears `failure_reported_head` and `settle_reported_head`, so the next failure and the next settlement each wake the Chat. Arming sets both fields from the baseline, so state at start stays quiet.
 
-**Cadence.** The cadence is 60 s while pending > 0 or within 10 minutes of a change, and 300 s otherwise. At 25 watched pull requests on one credential, the estimate is 60 to 80 points per hour while active and 12 per hour while idle. #2268's ceiling was 180.
+**Cadence.** The cadence is 60 s while pending > 0 or within 10 minutes of a change, and 300 s otherwise. The spec allows 15 s of cron and queue delay on top (75 s and 315 s). At 25 watched pull requests on one credential, the estimate is 60 to 80 points per hour while active and 12 per hour while idle. #2268's ceiling was 180.
 
 ### D6. Backoff in memory, per process and credential
 
