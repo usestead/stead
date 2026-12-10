@@ -49,8 +49,8 @@ never reaches model context.
 _Avoid_: curfew, schedule, do-not-disturb
 
 **Quiet-hours notice**:
-The full-page notice the web client shows on load inside quiet hours. It offers
-"Open Stead anyway" and "Adjust quiet hours".
+The full-page notice the web client shows when a page loads or becomes visible
+again inside quiet hours. It offers "Open Stead anyway" and "Adjust quiet hours".
 _Avoid_: lockout, block page
 
 ## Conversation
