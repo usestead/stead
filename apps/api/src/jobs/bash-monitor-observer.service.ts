@@ -77,24 +77,32 @@ export class BashMonitorObserver {
     return context.ownerDb.run(async (tx) => {
       const store = new BashMonitorStore(tx);
 
-      const reserved =
+      const candidate =
         id === undefined
-          ? await store.startingForJob(job)
+          ? await store.reconcilableForJob(job)
           : await store.find({ ...job, id });
 
-      if (!reserved || reserved.jobId !== job.id) return undefined;
+      if (!candidate || candidate.jobId !== job.id) return undefined;
 
       if (!allowsBashMonitorSource(context, job.seq)) {
-        await store.stop(reserved, 'denied');
+        await store.stop(candidate, 'denied');
 
         return undefined;
       }
 
-      const confirmed = await store.confirmLaunch(job, reserved.id);
+      if (id === undefined && candidate.observeAt !== null) {
+        // Retry the same due pointer. The queue key coalesces queued work,
+        // and the observation's cursor fence rejects any late duplicate.
+        await this.schedule(tx, candidate, 'observe', candidate.observeAt);
+
+        return candidate;
+      }
+
+      const confirmed = await store.confirmLaunch(job, candidate.id);
 
       if (confirmed) await this.arrange(tx, confirmed);
 
-      return confirmed ?? (await store.find(reserved));
+      return confirmed ?? (await store.find(candidate));
     });
   }
 

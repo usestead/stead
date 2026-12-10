@@ -318,17 +318,35 @@ it('records terminal and unavailable observations without guessing bytes', async
   expect(enqueue).not.toHaveBeenCalled();
 });
 
+it('requeues the same observation without resetting its baseline or expiry', async () => {
+  const { service, enqueue, tx } = await fixture();
+  vi.spyOn(BashMonitorStore.prototype, 'reconcilableForJob').mockResolvedValue(
+    watch,
+  );
+  const confirm = vi.spyOn(BashMonitorStore.prototype, 'confirmLaunch');
+
+  await expect(service.confirm(job)).resolves.toEqual(watch);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(enqueue.mock.calls).toEqual([
+    [
+      BASH_MONITOR_QUEUE,
+      pointer,
+      { tx, startAfter: at, singletonKey: `watch:observe:${at.getTime()}` },
+    ],
+  ]);
+});
+
 it('confirms only the original admitted reservation and preserves its identity', async () => {
   const { service, enqueue } = await fixture();
   const find = vi.spyOn(BashMonitorStore.prototype, 'find');
   const confirm = vi.spyOn(BashMonitorStore.prototype, 'confirmLaunch');
-  const starting = vi.spyOn(BashMonitorStore.prototype, 'startingForJob');
+  const starting = vi.spyOn(BashMonitorStore.prototype, 'reconcilableForJob');
 
   find.mockResolvedValueOnce({ ...watch, jobId: 'other-job' });
   await expect(service.confirm(job, watch.id)).resolves.toBeUndefined();
   expect(confirm).not.toHaveBeenCalled();
   expect(enqueue).not.toHaveBeenCalled();
-  starting.mockResolvedValueOnce(watch);
+  starting.mockResolvedValueOnce({ ...watch, observeAt: null });
   confirm.mockResolvedValueOnce(watch);
   await expect(service.confirm(job)).resolves.toEqual(watch);
   expect(confirm).toHaveBeenCalledWith(job, watch.id);

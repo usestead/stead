@@ -284,31 +284,28 @@ describe('Bash monitor on a real Machine', () => {
       }),
     );
 
-    const started = await fx.launch(ownerRun, [
-      call('watched-launch', 'bash', {
-        cwd: fx.directory,
-        command:
-          "printf 'monitor stderr marker\\n' >&2; until test -f release; do sleep 0.1; done; exit 1",
-        async: true,
-        monitor: true,
-      }),
-      answer('The job is running.'),
-    ]);
-
     const jobs = () =>
       fx.db((tx) =>
-        new ChatJobsRepository(tx).listByChat(started.chatId, fx.userId),
+        new ChatJobsRepository(tx).listByChat(
+          scoped.chatId,
+          scoped.ownerUserId,
+        ),
       );
 
-    const watches = () =>
-      fx.db((tx) =>
-        new BashMonitorStore(tx).list({
-          chatId: started.chatId,
-          ownerUserId: fx.userId,
-        }),
-      );
+    const watches = () => fx.db((tx) => new BashMonitorStore(tx).list(scoped));
+    let started: Awaited<ReturnType<typeof fx.launch>>;
 
     try {
+      started = await fx.launch(ownerRun, [
+        call('watched-launch', 'bash', {
+          cwd: fx.directory,
+          command:
+            "printf 'monitor stderr marker\\n' >&2; until test -f release; do sleep 0.1; done; exit 1",
+          async: true,
+          monitor: true,
+        }),
+        answer('The job is running.'),
+      ]);
       await waitFor(
         () =>
           Promise.resolve(

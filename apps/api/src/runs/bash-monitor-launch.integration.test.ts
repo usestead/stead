@@ -10,6 +10,7 @@ import {
 import { type Client } from '@connectrpc/connect';
 import { eq } from 'drizzle-orm';
 
+import { ChatsRepository } from '../chats/chats-repository';
 import { bashMonitors, chats, runs } from '../db/schema';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { BashJobRegistry } from '../jobs/bash-job-registry';
@@ -23,6 +24,7 @@ import {
   useSegmentsFixture,
 } from '../testing/run-segments.test-fixture';
 import { waitFor } from '../testing/support';
+import { RunEventsRepository } from './runs-repository';
 
 if (!process.env.TEST_DATABASE_URL)
   throw new Error('Watched launch tests require the integration database');
@@ -256,12 +258,114 @@ describe('watched Bash launch', () => {
     expect(createJob).toHaveBeenCalledOnce();
   });
 
+  it('recovers overdue progress at the existing Machine job probe', async () => {
+    const owner = await fx.seed();
+    const release = join(fx.directory, 'release-recovery');
+    const registry = fx.harness.moduleRef.get(BashJobRegistry);
+    await fx.db(async (tx) => {
+      await new ChatsRepository(tx).setModelSelection(owner.chatId, fx.userId, {
+        selector: owner.modelId,
+        effort: null,
+        revision: 1,
+      });
+      await new RunEventsRepository(tx).append(owner.runId, 'run.created', {
+        chatId: owner.chatId,
+        messageId: owner.userMessage.id,
+      });
+    });
+
+    try {
+      const started = await fx.launch(owner, [
+        call('launch', 'bash', {
+          command:
+            "printf 'recovered watch\\n'; until test -f release-recovery; do sleep 0.1; done",
+          cwd: fx.directory,
+          async: true,
+        }),
+        answer('Launched.'),
+      ]);
+
+      expect((await fx.terminal(owner.runId)).status).toBe('completed');
+      fx.harness.models.register(owner.modelId, {
+        kind: 'complete',
+        text: 'Noted.',
+      });
+
+      const {
+        rows: [job],
+      } = await state(owner.chatId);
+
+      // Same durable state as a failed observation whose queue job is gone.
+      const orphan = await fx.db(async (tx) => {
+        const store = new BashMonitorStore(tx);
+        const armed = await store.reserve(job);
+
+        if (armed.state !== 'armed') throw new Error(armed.state);
+        const active = await store.confirmLaunch(job, armed.monitor.id);
+
+        if (!active) throw new Error('Expected an active monitor');
+        await tx
+          .update(bashMonitors)
+          .set({
+            observeAt: new Date(Date.now() - 60_000),
+            stdoutObserved: 4,
+            stdoutReported: 4,
+          })
+          .where(eq(bashMonitors.id, active.id));
+
+        return active;
+      });
+
+      expect((await state(owner.chatId)).watches).toMatchObject([
+        { id: orphan.id, stdoutReported: 4 },
+      ]);
+      await registry.recheckJobs();
+      await waitFor(
+        () =>
+          Promise.resolve(
+            started
+              .prompts()
+              .flat()
+              .find(
+                (text) =>
+                  text.includes('captured bytes [4, 16)') &&
+                  text.includes('vered watch'),
+              ),
+          ),
+        20_000,
+        'the probe to restore progress from the saved cursor',
+      );
+      expect((await state(owner.chatId)).watches).toMatchObject([
+        {
+          id: orphan.id,
+          expiresAt: orphan.expiresAt,
+          stdoutBaseline: 0,
+          stdoutReported: 16,
+        },
+      ]);
+    } finally {
+      await writeFile(release, '');
+    }
+
+    await waitFor(
+      async () => {
+        const {
+          rows: [job],
+        } = await state(owner.chatId);
+
+        return job?.state === 'succeeded' ? job : undefined;
+      },
+      20_000,
+      'ordinary settlement of the recovered job',
+    );
+  });
+
   it('returns the job and reservation when acknowledged launch confirmation rolls back', async () => {
     const owner = await fx.seed();
     const registry = fx.harness.moduleRef.get<BashJobRegistry>(BashJobRegistry);
 
     const reconcile = vi
-      .spyOn(BashMonitorStore.prototype, 'startingForJob')
+      .spyOn(BashMonitorStore.prototype, 'reconcilableForJob')
       .mockResolvedValue(undefined);
 
     let activatedId: string | undefined;
@@ -275,13 +379,13 @@ describe('watched Bash launch', () => {
         throw new Error('test rolls back acknowledged activation');
       });
 
-    const { spy, createJob } = await interceptCreate(
-      (client) => (request, options) => client.createJob(request, options),
-    );
-
     const release = join(fx.directory, 'release-confirmation');
+    let binding: Awaited<ReturnType<typeof interceptCreate>> | undefined;
 
     try {
+      binding = await interceptCreate(
+        (client) => (request, options) => client.createJob(request, options),
+      );
       await fx.launch(owner, [
         call('watch', 'bash', {
           command: 'until test -f release-confirmation; do sleep 0.1; done',
@@ -293,7 +397,7 @@ describe('watched Bash launch', () => {
       ]);
       expect((await fx.terminal(owner.runId)).status).toBe('completed');
       const { watches } = await state(owner.chatId);
-      expect(createJob).toHaveBeenCalledOnce();
+      expect(binding.createJob).toHaveBeenCalledOnce();
       expect(
         (await fx.events(owner.runId)).find(
           ({ eventType }) => eventType === 'tool.completed',
@@ -316,7 +420,7 @@ describe('watched Bash launch', () => {
     } finally {
       reconcile.mockRestore();
       confirm.mockRestore();
-      spy.mockRestore();
+      binding?.spy.mockRestore();
       // Ordinary settlement starts a fresh Run. Do not replay the launch script.
       fx.harness.models.register(owner.modelId, {
         kind: 'complete',
@@ -347,7 +451,7 @@ describe('watched Bash launch', () => {
     const release = join(fx.directory, 'release-after-ack');
 
     const reconcile = vi
-      .spyOn(BashMonitorStore.prototype, 'startingForJob')
+      .spyOn(BashMonitorStore.prototype, 'reconcilableForJob')
       .mockResolvedValue(undefined);
 
     const confirm = vi

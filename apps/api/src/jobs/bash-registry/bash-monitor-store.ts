@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   lte,
+  or,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -114,7 +115,7 @@ export class BashMonitorStore {
     return row;
   }
 
-  async startingForJob(job: ChatJob): Promise<BashMonitor | undefined> {
+  async reconcilableForJob(job: ChatJob): Promise<BashMonitor | undefined> {
     const [row] = await this.tx
       .select()
       .from(bashMonitors)
@@ -122,7 +123,14 @@ export class BashMonitorStore {
         and(
           inChat(job),
           eq(bashMonitors.jobId, job.id),
-          eq(bashMonitors.state, 'starting'),
+          or(
+            eq(bashMonitors.state, 'starting'),
+            and(
+              inArray(bashMonitors.state, OBSERVABLE),
+              gt(bashMonitors.expiresAt, sql`now()`),
+              lte(bashMonitors.observeAt, sql`now() - interval '30 seconds'`),
+            ),
+          ),
         ),
       );
 

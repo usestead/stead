@@ -497,7 +497,7 @@ export class BashJobRegistry implements OnModuleInit {
   }
 
   private async confirmObservedMonitor(row: ChatJob): Promise<void> {
-    // The periodic job probe retries this reservation without ending the watch.
+    // A running-job probe can recover a reservation or an overdue observation.
     try {
       await this.monitors?.confirm(row);
     } catch (error) {
