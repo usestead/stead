@@ -13,9 +13,10 @@ import { QuietHoursNotice, WELLBEING_PATH } from "./quiet-hours-notice";
  * is inside the owner's window. It is friction, not a lock: nothing is
  * disabled and no Run stops.
  *
- * The clock is read on mount and on every return to a visible page, and a
- * window that resolves or changes is tested against it. It sets no timer, so a window that begins while the page
- * stays visible waits for the next return. "Open anyway" is state of this
+ * The clock is read on mount, on every return to a visible page, and
+ * whenever the path or the window changes, so a window saved on the Wellbeing
+ * page applies on the next page. It sets no timer, so a window that begins
+ * while the owner stays on one visible page waits for the next return. "Open anyway" is state of this
  * page view only: hiding the page clears it, and nothing is stored. A pending
  * or failed read shows no notice, so a failed read cannot lock the owner out.
  * The Wellbeing page is exempt, so the owner can always adjust.
@@ -43,6 +44,16 @@ export function QuietHoursGate({ children }: { children: React.ReactNode }) {
 
   const startMinute = data?.window?.startMinute;
   const endMinute = data?.window?.endMinute;
+
+  // Re-read the clock when the path or the window changes: the gate stays
+  // mounted across in-app navigation, so the mount-time clock goes stale.
+  const clockKey = `${pathname} ${startMinute} ${endMinute}`;
+  const [readAt, setReadAt] = useState(clockKey);
+
+  if (readAt !== clockKey) {
+    setReadAt(clockKey);
+    setNow(new Date());
+  }
 
   const inside =
     startMinute !== undefined &&

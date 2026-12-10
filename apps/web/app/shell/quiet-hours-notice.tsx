@@ -112,6 +112,12 @@ export function QuietHoursNotice({
       ref={dialog}
       aria-labelledby="quiet-hours-heading"
       onCancel={(event) => event.preventDefault()}
+      // Chromium lets Escape close a dialog the page has not yet received a
+      // click or key in, even with `cancel` prevented. Reopen it, so
+      // "Open Stead anyway" stays the one way past.
+      onClose={(event) => {
+        if (event.currentTarget.isConnected) event.currentTarget.showModal();
+      }}
       className="m-0 h-dvh max-h-none w-dvw max-w-none flex-col items-center overflow-y-auto bg-background p-4 text-foreground open:flex sm:justify-center"
     >
       <NoticeMessage line={line} />

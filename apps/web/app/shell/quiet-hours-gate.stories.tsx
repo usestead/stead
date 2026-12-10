@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { useQueryClient } from "@tanstack/react-query";
 import { expect, userEvent, waitFor } from "storybook/test";
 import { vi, type Mock } from "vitest";
 
@@ -7,6 +8,7 @@ import type {
   PersonalizationResponse,
   QuietHoursResponse,
 } from "@/lib/api/generated/models";
+import { quietHoursQueryKeys } from "@/lib/services/quiet-hours/queries";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 
 import { QuietHoursGate } from "./quiet-hours-gate";
@@ -274,6 +276,76 @@ export const BeganWhileHidden: Story = {
     setVisibility("hidden");
     vi.setSystemTime(new Date(2026, 10, 24, 23, 10));
     setVisibility("visible");
+
+    await expect(await canvas.findByRole("dialog")).toBeVisible();
+  },
+};
+
+/**
+ * A close that skips the prevented `cancel`, as Escape does before the page
+ * has had a click or key, reopens the notice: "Open Stead anyway" stays the
+ * one way past.
+ *
+ * @summary a forced close reopens the notice
+ */
+export const ForcedCloseReopens: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvas }) => {
+    const dialog = await canvas.findByRole("dialog");
+
+    if (!(dialog instanceof HTMLDialogElement)) {
+      throw new Error("expected the notice to be a <dialog>");
+    }
+
+    dialog.close();
+
+    await waitFor(() => expect(dialog.open).toBe(true));
+  },
+};
+
+/** Saves a window into the query cache, as the Wellbeing page does. */
+function SaveWindowButton({ window }: QuietHoursResponse) {
+  const queryClient = useQueryClient();
+
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        queryClient.setQueryData(quietHoursQueryKeys.mine(), { window })
+      }
+    >
+      Save window
+    </button>
+  );
+}
+
+/**
+ * A window saved while the page stays open is tested against the clock of
+ * that moment, not the clock read on load: at 22:50 there is no window, and a
+ * 23:00 to 07:00 window saved at 23:10 shows the notice.
+ *
+ * @summary a window saved later reads the current clock
+ */
+export const SavedWindowReadsClock: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 24, 22, 50) });
+    quietHours = () => jsonResponse({ window: null });
+  },
+  render: () => (
+    <QuietHoursGate>
+      <main>
+        <SaveWindowButton
+          window={{ startMinute: 23 * 60, endMinute: 7 * 60 }}
+        />
+      </main>
+    </QuietHoursGate>
+  ),
+  play: async ({ canvas }) => {
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+
+    vi.setSystemTime(new Date(2026, 10, 24, 23, 10));
+    await userEvent.click(canvas.getByRole("button", { name: "Save window" }));
 
     await expect(await canvas.findByRole("dialog")).toBeVisible();
   },
