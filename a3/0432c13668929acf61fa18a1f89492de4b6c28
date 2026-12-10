@@ -1,0 +1,24 @@
+apps/api/src/tools/web-search/engine-point.ts
+  0fc3278d92e1734b 1-3,6-13,15-23,25-34,36-58,62-68,70-71,77-142
+SPEC.md
+  0fc3278d92e1734b 566-569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "a30432c13668929acf61fa18a1f89492de4b6c28",
+  "prompts": {
+    "0fc3278d92e1734b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "344a97de-e736-53b7-9560-056140aa51b7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "total_additions": 141,
+      "total_deletions": 0,
+      "accepted_lines": 136,
+      "overriden_lines": 6
+    }
+  }
+}
