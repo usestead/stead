@@ -123,6 +123,39 @@ describe("useSetQuietHoursMutation", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it("keeps a later queued edit when an earlier one fails", async () => {
+    const later = { startMinute: 1260, endMinute: 300 };
+    let resolveLater: (response: Response) => void = () => {};
+
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (resolveLater = resolve)),
+      );
+    const queryClient = newTestQueryClient();
+    queryClient.setQueryData(quietHoursQueryKeys.mine(), stored);
+
+    const { result } = renderHook(
+      () => ({
+        first: useSetQuietHoursMutation(),
+        second: useSetQuietHoursMutation(),
+      }),
+      { wrapper: wrapperWithClient(queryClient) },
+    );
+
+    result.current.first.mutate(replacement);
+    result.current.second.mutate(later);
+
+    await waitFor(() => expect(result.current.first.isError).toBe(true));
+
+    expect(queryClient.getQueryData(quietHoursQueryKeys.mine())).toEqual({
+      window: later,
+    });
+
+    resolveLater(jsonResponse({ window: later }));
+    await waitFor(() => expect(result.current.second.isSuccess).toBe(true));
+  });
+
   it("invalidates and toasts after a successful save", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ window: replacement }));
     const queryClient = newTestQueryClient();

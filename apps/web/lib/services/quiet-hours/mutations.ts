@@ -38,6 +38,11 @@ export async function clearQuietHours(): Promise<void> {
  * discipline (see `services/org-units/mutations.ts`): cancel, snapshot, patch,
  * roll back on error, invalidate on settle. The next state is the request
  * itself, so the switch and selects answer before the round trip.
+ *
+ * Every queued edit runs `onMutate` before the scope lets its request start,
+ * so the cache already shows the latest edit. While a later edit is pending,
+ * a rollback or refetch would overwrite it; only the last pending edit rolls
+ * back and refetches.
  */
 function useQuietHoursUpdate<Input, Saved>(options: {
   mutationKey: ReadonlyArray<string>;
@@ -46,6 +51,9 @@ function useQuietHoursUpdate<Input, Saved>(options: {
 }) {
   const queryClient = useQueryClient();
   const key = quietHoursQueryKeys.mine();
+
+  const isLastPending = () =>
+    queryClient.isMutating({ mutationKey: quietHoursMutationKeys.all }) === 1;
 
   return useMutation({
     mutationKey: options.mutationKey,
@@ -64,14 +72,16 @@ function useQuietHoursUpdate<Input, Saved>(options: {
       toast.success("Quiet hours updated");
     },
     onError: (_error, _input, context) => {
-      if (context?.previous) {
+      if (context?.previous && isLastPending()) {
         queryClient.setQueryData(key, context.previous);
       }
 
       toast.error("Couldn't update quiet hours");
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: key });
+      if (isLastPending()) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
     },
   });
 }
