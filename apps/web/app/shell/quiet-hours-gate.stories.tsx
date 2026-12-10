@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { vi, type Mock } from "vitest";
@@ -9,7 +9,10 @@ import type {
   PersonalizationResponse,
   QuietHoursResponse,
 } from "@/lib/api/generated/models";
-import { quietHoursQueryKeys } from "@/lib/services/quiet-hours/queries";
+import {
+  quietHoursQueryKeys,
+  useQuietHoursQuery,
+} from "@/lib/services/quiet-hours/queries";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 
 import { QuietHoursGate } from "./quiet-hours-gate";
@@ -72,17 +75,11 @@ let personalizationRead: () => Promise<Response>;
  * was going to.
  */
 function ReadState() {
-  const queryClient = useQueryClient();
+  // The same query hook as the gate: both observers are notified in one
+  // batch, so the probe never commits a settled read before the gate does.
+  const { status } = useQuietHoursQuery();
 
   const fetching = useIsFetching();
-
-  const status = useSyncExternalStore(
-    (onChange) => queryClient.getQueryCache().subscribe(onChange),
-    () =>
-      queryClient.getQueryState(quietHoursQueryKeys.mine())?.status ??
-      "pending",
-  );
-
   const node = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
