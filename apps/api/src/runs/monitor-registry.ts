@@ -1,4 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type Type } from '@nestjs/common';
+import type { ModuleRef } from '@nestjs/core';
+
+import { contributionsTo } from '../features/registry';
 
 import type { Monitor } from '../db/schema';
 import type { Db } from '../db/tenant-db.service';
@@ -11,8 +14,36 @@ import {
   type MonitorScope,
   type MonitorSource,
 } from './monitor-source';
+import {
+  MONITOR_SOURCE_POINT,
+  type MonitorSourceContribution,
+} from './monitor-source-point';
 import type { MonitorDelayReason } from './monitor-run.service';
 import { MonitorStore } from './monitor-store';
+
+/**
+ * Builds each contributed source in contribution order, with the dependencies
+ * of the module that owns `ModuleRef`. Read at provider construction, after
+ * the process entry installed the features.
+ */
+export function createMonitorSources(
+  moduleRef: ModuleRef,
+): Promise<Array<MonitorSource>> {
+  return Promise.all(
+    contributionsTo(MONITOR_SOURCE_POINT).map(({ kind, provider }) => {
+      if (!isInjectable(provider))
+        throw new Error(`Monitor source "${kind}" has no provider class.`);
+
+      return moduleRef.create(provider);
+    }),
+  );
+}
+
+function isInjectable(
+  provider: MonitorSourceContribution['provider'],
+): provider is Type<MonitorSource> {
+  return typeof provider === 'function';
+}
 
 /** Routes a path to its source and runs the operations that sources share. */
 @Injectable()

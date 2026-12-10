@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { createFailoverDecision } from '../models/model-failover';
@@ -58,10 +59,9 @@ import { BashJobRegistryRunStageService } from '../jobs/bash-job-registry-run-st
 import { WorkerShutdownService } from '../jobs/worker-shutdown.service';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
-import { BashMonitorSource } from '../jobs/bash-monitor-source';
 import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { MonitorRunService } from './monitor-run.service';
-import { MonitorRegistry } from './monitor-registry';
+import { MonitorRegistry, createMonitorSources } from './monitor-registry';
 import { MonitorService } from './monitor.service';
 import { MONITOR_SOURCES } from './monitor-source';
 import { CompactionRunService } from './compaction/compaction-run.service';
@@ -141,11 +141,10 @@ import { CompactionRunService } from './compaction/compaction-run.service';
     JobNoticeRunService,
     MonitorRunService,
     BashMonitorService,
-    BashMonitorSource,
     {
       provide: MONITOR_SOURCES,
-      inject: [BashMonitorSource],
-      useFactory: (bash: BashMonitorSource) => [bash],
+      inject: [ModuleRef],
+      useFactory: createMonitorSources,
     },
     MonitorRegistry,
     MonitorService,

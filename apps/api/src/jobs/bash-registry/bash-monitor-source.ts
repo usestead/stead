@@ -2,10 +2,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   createMonitorNoticeItem,
   type MonitorStreamExcerpt,
-} from '../chats/monitor-context-item';
-import type { BashMonitor, ChatDelivery, ChatJob, Monitor } from '../db/schema';
-import type { Db } from '../db/tenant-db.service';
-import type { MonitorDelayReason } from '../runs/monitor-run.service';
+} from '../../chats/monitor-context-item';
+import type {
+  BashMonitor,
+  ChatDelivery,
+  ChatJob,
+  Monitor,
+} from '../../db/schema';
+import type { Db } from '../../db/tenant-db.service';
+import type { MonitorDelayReason } from '../../runs/monitor-run.service';
 import type {
   AttachMonitor,
   MonitorBatch,
@@ -13,12 +18,12 @@ import type {
   MonitorInspection,
   MonitorScope,
   MonitorSource,
-} from '../runs/monitor-source';
-import { BashMonitorObserver } from './bash-monitor-observer.service';
-import { BashMonitorStore } from './bash-registry/bash-monitor-store';
-import { attachBashMonitor } from './bash-registry/bash-monitor-admission';
-import { ChatJobsRepository } from './chat-jobs.repository';
-import { formatJobLocator } from './job-locator';
+} from '../../runs/monitor-source';
+import { BashMonitorObserver } from '../bash-monitor-observer.service';
+import { BashMonitorStore } from './bash-monitor-store';
+import { attachBashMonitor } from './bash-monitor-admission';
+import { ChatJobsRepository } from '../chat-jobs.repository';
+import { formatJobLocator } from '../job-locator';
 
 @Injectable()
 export class BashMonitorSource implements MonitorSource {

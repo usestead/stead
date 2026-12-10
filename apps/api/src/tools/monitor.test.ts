@@ -3,7 +3,7 @@ import { monitorTool } from './monitor';
 import { runTool } from './runner';
 import { compileToolPermissionMap } from './permissions';
 import { bindOwnerRunner } from '../db/tenant-db.service';
-import { BashMonitorSource } from '../jobs/bash-monitor-source';
+import { BashMonitorSource } from '../jobs/bash-registry/bash-monitor-source';
 import * as bashAdmission from '../jobs/bash-registry/bash-monitor-admission';
 
 afterEach(() => vi.restoreAllMocks());

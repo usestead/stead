@@ -38,7 +38,11 @@ Measured inputs come from the #2309 study and the probes recorded on [#2310](htt
 
 ### D1. Source registry replaces the single `MONITOR_SOURCE`
 
-`MONITOR_SOURCES` provides an ordered list. Each source has a `kind`, `claims(path): boolean`, `attach`, and `prepare` for its own batches. `monitor` takes the first source that claims the path and returns `invalid_path` when no source claims it.
+A feature MUST register its source with `contribute(MONITOR_SOURCE_POINT, { kind, provider })` in its `*.feature.ts`. `provider` is the Nest class of the source. The point MUST reject a duplicate `kind` at install.
+
+The Run worker MUST build `MONITOR_SOURCES` from the installed contributions, in contribution order, with `ModuleRef.create`. Core code MUST NOT name or import a source class. The first source that claims a path wins, so contribution order is claim order.
+
+Each source has a `kind`, `claims(path): boolean`, `attach`, and `prepare` for its own batches. `monitor` takes the first source that claims the path and returns `invalid_path` when no source claims it.
 
 These operations work on the common table (D2) and stay out of the sources:
 
@@ -50,7 +54,7 @@ These operations work on the common table (D2) and stay out of the sources:
 - the wake allowance;
 - batch selection.
 
-The registry is a plain array, not a plugin system, because the source set is fixed in code. Alternative: one `MonitorSource` per locator scheme behind a router. That is one more layer with nothing to gain.
+The registry is a plain array that the SDK point fills. Alternative: a `MONITOR_SOURCES` list that the Run worker module names by hand. That makes core name every source, so the SDK point replaces it. Alternative: one `MonitorSource` per locator scheme behind a router. That is one more layer with nothing to gain.
 
 ### D2. Common `monitors` table plus per-source detail
 

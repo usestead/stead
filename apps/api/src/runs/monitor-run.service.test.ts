@@ -10,7 +10,7 @@ import {
 } from '../db/schema';
 import { type Db, type TenantRunner } from '../db/tenant-db.service';
 import { type BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
-import { BashMonitorSource } from '../jobs/bash-monitor-source';
+import { BashMonitorSource } from '../jobs/bash-registry/bash-monitor-source';
 import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { asDouble } from '../testing/support';
 import { MonitorRunService } from './monitor-run.service';
