@@ -22,10 +22,11 @@ observed:
     stead: 5912aa0aba
     modelcontextprotocol-sdk: 1.32.0
     ai-sdk-mcp: 1.0.71
-    librechat: 5ced58e
-    litellm: c68d3cf4
-    openclaw: 09e07cd7d
-    open-webui: f8e9e6c
+    librechat: 5ced58ed657d322aa3809b69e16ab506de921392
+    litellm: c68d3cf45f8adb44c96b1c8d4d4e8a5810270bf7
+    openclaw: 09e07cd7d2548ee33740b31db5868cbf67038c7f
+    open-webui: f8e9e6cef585b4bb83029d717ac4bef47ddb2a28
+    kc-docs: 07fdad35f7ec0fbed18a3cb73401f38695de20f5
 sources:
   - id: mcp-auth
     resource: "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization"
@@ -39,12 +40,36 @@ sources:
   - id: sdk
     resource: "https://www.npmjs.com/package/@modelcontextprotocol/sdk/v/1.32.0"
     title: "@modelcontextprotocol/sdk 1.32.0, dist/esm/client/auth.d.ts and auth.js"
-  - id: dcr-limits
-    resource: "https://github.com/keycloak/keycloak/discussions/46037"
-    title: "Keycloak discussion 46037, anonymous Dynamic Client Registration scalability"
+  - id: keycloak-max-clients
+    resource: "https://github.com/keycloak/keycloak/blob/07fdad35f7ec0fbed18a3cb73401f38695de20f5/docs/guides/securing-apps/client-registration.adoc#L218"
+    title: "Keycloak client registration guide, Max Clients Policy"
   - id: auth0-dcr
     resource: "https://auth0.com/docs/get-started/applications/dynamic-client-registration"
     title: "Auth0 Dynamic Client Registration"
+  - id: lc-tokens
+    resource: "https://github.com/danny-avila/LibreChat/blob/5ced58ed657d322aa3809b69e16ab506de921392/packages/api/src/mcp/oauth/tokens.ts#L431-L435"
+    title: "LibreChat token store keys"
+  - id: lc-handler
+    resource: "https://github.com/danny-avila/LibreChat/blob/5ced58ed657d322aa3809b69e16ab506de921392/packages/api/src/mcp/oauth/handler.ts#L1076-L1090"
+    title: "LibreChat redirect and client reuse check"
+  - id: ll-schema
+    resource: "https://github.com/BerriAI/litellm/blob/c68d3cf45f8adb44c96b1c8d4d4e8a5810270bf7/litellm/proxy/schema.prisma#L660-L669"
+    title: "LiteLLM per-user credentials table"
+  - id: ll-identity
+    resource: "https://github.com/BerriAI/litellm/blob/c68d3cf45f8adb44c96b1c8d4d4e8a5810270bf7/litellm/proxy/mcp_server/db.py#L2274-L2308"
+    title: "LiteLLM mcp_oauth_token_identity"
+  - id: oc-requester
+    resource: "https://github.com/openclaw/openclaw/blob/09e07cd7d2548ee33740b31db5868cbf67038c7f/src/agents/mcp-oauth-identity.ts#L80-L93"
+    title: "OpenClaw requester suffix"
+  - id: oc-types
+    resource: "https://github.com/openclaw/openclaw/blob/09e07cd7d2548ee33740b31db5868cbf67038c7f/src/agents/mcp-oauth-store.types.ts#L12-L21"
+    title: "OpenClaw store row fields"
+  - id: ow-main
+    resource: "https://github.com/open-webui/open-webui/blob/f8e9e6cef585b4bb83029d717ac4bef47ddb2a28/backend/open_webui/main.py#L688-L701"
+    title: "Open WebUI client registration per connection"
+  - id: ow-oauth
+    resource: "https://github.com/open-webui/open-webui/blob/f8e9e6cef585b4bb83029d717ac4bef47ddb2a28/backend/open_webui/utils/oauth.py#L600-L607"
+    title: "Open WebUI shared redirect URI"
   - id: issue-1860
     resource: "https://github.com/usestead/stead/issues/1860"
     title: "MCP OAuth client: library, client identity, and callback"
@@ -65,7 +90,7 @@ and does not reopen them.[^issue-1860] Product prior art is in [prior-art.md](./
 Hold one OAuth client registration per installation and authorization server
 issuer. The operator flow and every Owner flow against that issuer present the
 same `client_id`. Grants stay separate: each Owner has their own tokens, bound
-to issuer, resource and server entry. Confidence: moderate to high.
+to issuer, resource and server entry. Confidence: high that the client belongs to the installation and issuer, because the specification keys credentials by issuer. Moderate on shared use by all Owners, because no source read states a server limit either way.
 
 - D1. The client identity is installation state, not Owner state. An Owner Credential holds tokens only. This keeps the map's rule that a Credential belongs to the installation or to one Owner and adds no third holder, because a client registration identifies Stead and is not a secret that grants access to an Owner's data.
 - D2. Registration follows the selection order of [#1860](https://github.com/usestead/stead/issues/1860) and the specification: a configured client for that issuer, then a client ID metadata document when the server advertises support and the installation origin is public HTTPS, then dynamic registration, then guidance to the operator.
@@ -110,11 +135,11 @@ A second consequence: a plain-HTTP installation reachable only by LAN name canno
 
 ### Registration mechanisms compared for many Owners
 
-| Mechanism                   | One client for many Owners                                     | Constraint found                                                                                                                                                                                                                                                                                     |
-| --------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Client ID metadata document | Natural. The `client_id` is a URL and holds no per-user state. | Needs a public HTTPS document with a path. The server must advertise support. Fails on LAN-only installations.[^issue-1852]                                                                                                                                                                          |
-| Dynamic registration        | Works once per issuer. Per Owner would register repeatedly.    | Servers throttle and cap it. Auth0 limits `/oidc/register` to 5 requests per second per tenant and ships it disabled.[^auth0-dcr] Keycloak documents a default cap of 200 anonymous clients per realm.[^dcr-limits] OIDC servers apply `application_type` rules to redirect URIs.[^mcp-registration] |
-| Operator-configured client  | Natural. One `client_id` and optional secret per issuer.       | Requires the operator to register Stead with the server. Always works.                                                                                                                                                                                                                               |
+| Mechanism                   | One client for many Owners                                     | Constraint found                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client ID metadata document | Natural. The `client_id` is a URL and holds no per-user state. | Needs a public HTTPS document with a path. The server must advertise support. Fails on LAN-only installations.[^issue-1852]                                                                                                                                                                                          |
+| Dynamic registration        | Works once per issuer. Per Owner would register repeatedly.    | Servers throttle and cap it. Auth0 limits `/oidc/register` to 5 requests per second per tenant and ships it disabled.[^auth0-dcr] Keycloak documents a default cap of 200 anonymous registrations per realm.[^keycloak-max-clients] OIDC servers apply `application_type` rules to redirect URIs.[^mcp-registration] |
+| Operator-configured client  | Natural. One `client_id` and optional secret per issuer.       | Requires the operator to register Stead with the server. Always works.                                                                                                                                                                                                                                               |
 
 I found no authorization server that limits or rejects one client serving many
 users. Per-client user caps did not appear in any source read, and consent is
@@ -125,10 +150,10 @@ client per issuer.
 
 ### Product behavior
 
-- Open WebUI stores one encrypted client registration on each connection and gives all users the same redirect URI.
-- LiteLLM holds one client on the server row and keys only the tokens per user.
-- LibreChat stores a `:client` row per user, so it registers once per user.
-- OpenClaw stores `clientInformation` in each store, so per-requester mode registers once per sender.
+- Open WebUI stores one encrypted client registration on each connection and gives all users the same redirect URI.[^ow-main][^ow-oauth]
+- LiteLLM holds one client on the server row and keys only the tokens per user.[^ll-schema][^ll-identity]
+- LibreChat stores a `:client` row per user, so it registers once per user.[^lc-tokens]
+- OpenClaw stores `clientInformation` in each store, so per-requester mode registers once per sender.[^oc-types][^oc-requester]
 
 The per-user designs exist because those products store client information beside the token, not because a server required it. No source read gives a server-side reason.
 
@@ -170,7 +195,7 @@ I did not verify that 1.32.0 implements revision 2026-07-28 end to end.
 ## What a proposal must verify
 
 - Q1. Concurrent first use: two Owners starting a flow against a new issuer must produce one dynamic registration. `saveClientInformation` writes shared state, so it needs a single-flight guard.
-- Q2. Redirect URI change: the registered `redirect_uris` entry must match the current installation callback. LibreChat re-registers on mismatch. Decide how a changed `WEB_ORIGIN` invalidates stored registrations.
+- Q2. Redirect URI change: the registered `redirect_uris` entry must match the current installation callback. LibreChat re-registers on mismatch.[^lc-handler] Decide how a changed `WEB_ORIGIN` invalidates stored registrations.
 - Q3. Revocation scope: deleting a shared client at the authorization server ends every grant for that issuer at once. Decide what the operator sees and how Owners learn they must reconnect.
 - Q4. Secrets: a configured confidential client has a secret that belongs to the installation Credential store. The Owner flow must read it without exposing it to Owners.
 - Q5. Library choice: whether `apps/api` adopts `@modelcontextprotocol/sdk` for authorization and how it coexists with `@ai-sdk/mcp` transport, plus the `resource` and `iss` shims above.
@@ -190,10 +215,26 @@ I did not verify that 1.32.0 implements revision 2026-07-28 end to end.
 
 [^sdk]: `@modelcontextprotocol/sdk` 1.32.0, `dist/esm/client/auth.d.ts` and `auth.js`, read from the installed package.
 
-[^dcr-limits]: [Keycloak discussion 46037](https://github.com/keycloak/keycloak/discussions/46037) on anonymous registration scalability. The 200-client default comes from a search summary and was not read in the Keycloak source.
+[^keycloak-max-clients]: [Keycloak client registration guide at 07fdad35f7ec0fbed18a3cb73401f38695de20f5](https://github.com/keycloak/keycloak/blob/07fdad35f7ec0fbed18a3cb73401f38695de20f5/docs/guides/securing-apps/client-registration.adoc#L218), "Max Clients Policy": rejects registration at or above the limit, "200 by default for anonymous registrations". `DEFAULT_MAX_CLIENTS = 200` in [`MaxClientsClientRegistrationPolicyFactory.java`](https://github.com/keycloak/keycloak/blob/07fdad35f7ec0fbed18a3cb73401f38695de20f5/services/src/main/java/org/keycloak/services/clientregistration/policy/impl/MaxClientsClientRegistrationPolicyFactory.java#L40). [Discussion 46037](https://github.com/keycloak/keycloak/discussions/46037) says 300, which disagrees with both and is not used here.
 
 [^auth0-dcr]: [Auth0 Dynamic Client Registration](https://auth0.com/docs/get-started/applications/dynamic-client-registration). The 5 requests per second figure comes from a search summary of that page.
 
 [^issue-1852]: [#1852](https://github.com/usestead/stead/issues/1852) library comparison comment, including its CIMD, `resource` and relay findings.
 
 [^issue-1860]: [#1860](https://github.com/usestead/stead/issues/1860) resolution: explicit client first, discovery-driven registration next, installation callback by default.
+
+[^lc-tokens]: [LibreChat token store keys](https://github.com/danny-avila/LibreChat/blob/5ced58ed657d322aa3809b69e16ab506de921392/packages/api/src/mcp/oauth/tokens.ts#L431-L435), `packages/api/src/mcp/oauth/tokens.ts` L431 to L435.
+
+[^lc-handler]: [LibreChat redirect and client reuse check](https://github.com/danny-avila/LibreChat/blob/5ced58ed657d322aa3809b69e16ab506de921392/packages/api/src/mcp/oauth/handler.ts#L1076-L1090), `packages/api/src/mcp/oauth/handler.ts` L1076 to L1090.
+
+[^ll-schema]: [LiteLLM per-user credentials table](https://github.com/BerriAI/litellm/blob/c68d3cf45f8adb44c96b1c8d4d4e8a5810270bf7/litellm/proxy/schema.prisma#L660-L669), `litellm/proxy/schema.prisma` L660 to L669.
+
+[^ll-identity]: [LiteLLM mcp_oauth_token_identity](https://github.com/BerriAI/litellm/blob/c68d3cf45f8adb44c96b1c8d4d4e8a5810270bf7/litellm/proxy/mcp_server/db.py#L2274-L2308), `litellm/proxy/mcp_server/db.py` L2274 to L2308.
+
+[^oc-requester]: [OpenClaw requester suffix](https://github.com/openclaw/openclaw/blob/09e07cd7d2548ee33740b31db5868cbf67038c7f/src/agents/mcp-oauth-identity.ts#L80-L93), `src/agents/mcp-oauth-identity.ts` L80 to L93.
+
+[^oc-types]: [OpenClaw store row fields](https://github.com/openclaw/openclaw/blob/09e07cd7d2548ee33740b31db5868cbf67038c7f/src/agents/mcp-oauth-store.types.ts#L12-L21), `src/agents/mcp-oauth-store.types.ts` L12 to L21.
+
+[^ow-main]: [Open WebUI client registration per connection](https://github.com/open-webui/open-webui/blob/f8e9e6cef585b4bb83029d717ac4bef47ddb2a28/backend/open_webui/main.py#L688-L701), `backend/open_webui/main.py` L688 to L701.
+
+[^ow-oauth]: [Open WebUI shared redirect URI](https://github.com/open-webui/open-webui/blob/f8e9e6cef585b4bb83029d717ac4bef47ddb2a28/backend/open_webui/utils/oauth.py#L600-L607), `backend/open_webui/utils/oauth.py` L600 to L607.
