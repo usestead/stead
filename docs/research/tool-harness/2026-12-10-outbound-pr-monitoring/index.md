@@ -54,18 +54,18 @@ ran eight rounds about 230 seconds apart. Each round issued one GraphQL
 commit's check runs (`per_page=100`) and the reviews. Raw rows are in
 [observations.jsonl](./observations.jsonl). The scripts are in
 [probes/](./probes/poll-nodejs-node.py), with
-[extra probe output](./probes/extra-probes-result.json).
+[extra probe output](./probes/extra-probes-result.json), produced by
+[etag-and-error-probes.py](./probes/etag-and-error-probes.py).
 
-| Resource | Spend                                                                         |
-| -------- | ----------------------------------------------------------------------------- |
-| REST     | 195 counted requests (`x-ratelimit-used` 25 to 220). 304 responses were free. |
-| GraphQL  | about 30 points: 8 rounds at cost 3, plus a handful of cost-1 probes          |
+| Resource | Spend                                                                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| REST     | 69 counted requests (192 issued, 123 free 304s). `x-ratelimit-used` read 26 to 211 over the poll and 218 after the extra probes; a further 117 increments came from other sessions on the same login. |
+| GraphQL  | about 30 points: 8 rounds at cost 3, plus a handful of cost-1 probes                                                                                                                                  |
 
-The REST figure includes any request other sessions made with the same login in
-that window. It is an upper bound on this study's own spend. Two of 123
-consecutive 304 observations show a jump in `x-ratelimit-used` (27 and 1).
-Concurrent use by other sessions explains both, because no 304 call itself adds
-to the counter.
+The 69 is this poller's own count of non-304 responses. The counter also moved
+for requests this poller did not make. Two of 123 consecutive 304 observations
+show a jump in `x-ratelimit-used` (27 and 1). Concurrent use by other sessions
+explains both, because no 304 call itself adds to the counter.
 
 Limits of the sample: 25 minutes, one repository, eight pull requests. Nobody
 pushed to a watched head, submitted a review, resolved a thread or edited a
@@ -106,8 +106,8 @@ Findings that change the design:
   repository objects, and some embedded field changed. The cause is unverified:
   two unconditional reads 45 seconds apart on one quiet pull request were
   byte-identical. On `usestead/stead` #2235 three consecutive conditional reads
-  all returned 304. Moderate confidence that a small repository behaves better,
-  low confidence about the cause.
+  all returned 304. Low confidence that a small repository behaves better (one
+  pull request), low confidence about the cause.
 - **A 200 on the check-runs endpoint means a status change, not new runs.** All
   13 check-run 200s had the same run id set and the same total as the previous 200. A run moved from `in_progress` to `completed`. Check-run ids were stable
   across transitions.
@@ -128,7 +128,9 @@ The compact projection is the ticket's shape: state, draft flag, review
 decision, head OID and the last commit's `statusCheckRollup.state`. The probe
 also read counts and per-check status to see what the compact shape hides. One
 `nodes(ids:)` read of eight pull requests with 40 contexts each cost 3 points,
-so the richer shape costs three times the compact one.
+so the richer shape measured 3 points per round. No compact-shape run was made
+here. The compact 1-point figure is the first probe comment on
+[#2267](https://github.com/usestead/stead/issues/2267#issuecomment-7534384477).
 
 | Change                    | Compact projection                | Observed here                                                     | Targeted read needed                            |
 | ------------------------- | --------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------- |
@@ -170,20 +172,20 @@ What the observations support:
   `updatedAt` and `lastEditedAt`. Whether editing a comment moves the pull
   request's own `updatedAt` was not observed. Confidence: unknown.
 
-[^schema]: Field lists from GraphQL introspection of `CheckRun` and `PullRequestReviewThread`, run on 2026-12-10.
+[^schema]: Field lists from GraphQL introspection of `CheckRun` and `PullRequestReviewThread`.
 
 ## Gap 3: rate-limit model by token type
 
 Sources are the REST and GraphQL rate-limit pages.[^rest-limits][^gql-limits]
 Confidence: high for the figures, moderate for how they combine.
 
-| Token                         | REST primary                                                                                       | GraphQL primary                                                         | Budget shared with                                                  |
-| ----------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Classic or fine-grained PAT   | 5,000 requests per hour per user                                                                   | 5,000 points per hour per user                                          | Every other token of the same user across apps                      |
-| OAuth app user token          | Same per-user limit                                                                                | Same per-user limit                                                     | Same user budget. A client-ID/secret call has its own 5,000 per app |
-| GitHub App user access token  | Same per-user limit                                                                                | Same per-user limit (10,000 if enterprise-owned app)                    | Same user budget                                                    |
-| GitHub App installation token | 5,000 per installation, plus 50 per repository over 20, 12,500 maximum. 15,000 on Enterprise Cloud | 5,000 points per installation, same scaling, 10,000 on Enterprise Cloud | The installation only                                               |
-| `GITHUB_TOKEN` in Actions     | 1,000 per hour per repository                                                                      | 1,000 points per hour per repository                                    | The repository                                                      |
+| Token                         | REST primary                                                                                                                                   | GraphQL primary                                                         | Budget shared with                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Classic or fine-grained PAT   | 5,000 requests per hour per user                                                                                                               | 5,000 points per hour per user                                          | Every other token of the same user across apps                      |
+| OAuth app user token          | Same per-user limit                                                                                                                            | Same per-user limit                                                     | Same user budget. A client-ID/secret call has its own 5,000 per app |
+| GitHub App user access token  | Same per-user limit (15,000 if the app is owned by an Enterprise Cloud organization)                                                           | Same per-user limit (10,000 if enterprise-owned app)                    | Same user budget                                                    |
+| GitHub App installation token | 5,000 per installation, plus 50 per repository over 20 and 50 per user over 20 (org installations), 12,500 maximum. 15,000 on Enterprise Cloud | 5,000 points per installation, same scaling, 10,000 on Enterprise Cloud | The installation only                                               |
+| `GITHUB_TOKEN` in Actions     | 1,000 per hour per repository                                                                                                                  | 1,000 points per hour per repository                                    | The repository                                                      |
 
 Consequences for Stead:
 
@@ -313,7 +315,8 @@ Input only. No transport or cadence decision follows from this note.
   Back off to a slower cadence when no state changes.
 - **Do not rely on the REST pull ETag as the idle detector on a busy
   repository.** It returned 200 for 71% of untouched pulls in the sample. The
-  GraphQL read costs one point either way and does not depend on it.
+  GraphQL read measured 3 points per round for the richer shape and does not
+  depend on it.
 - **Use REST conditional reads for check-runs and reviews when needed.** Both
   were stable validators here. 304s are free, so they suit detail follow-ups.
   Read every page, because page 1's ETag validates only page 1.
