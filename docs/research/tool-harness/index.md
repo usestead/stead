@@ -31,3 +31,4 @@ and extraction models.
 - [Process-level confinement for the Machine daemon](./2026-11-18-daemon-process-confinement.md) - Compares Landlock, seccomp, bubblewrap/user namespaces, Seatbelt and proxy-enforced egress, including Docker/AppArmor failure modes and agent harness prior art.
 - [Semantic find and JUDGE](./2026-09-24-semantic-find-judge/index.md) - OMP's semantic find cascade and jegrep, with failure, coverage and benchmark limits.
 - [web_search objective spike](./2026-10-26-web-search-objective-spike/index.md) - Query and objective lengths written by three models for a drafted `web_search` tool, and the measured effect of DeepSeek Search's `ori_question`.
+- [Scoped MCP authorization](./2026-12-09-scoped-mcp-auth/index.md) - Per-user MCP OAuth grants in LibreChat, LiteLLM, OpenClaw and Open WebUI, and whether Stead registers one OAuth client per installation and issuer or one per Owner (#2293).
