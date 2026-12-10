@@ -364,7 +364,7 @@ or an announced alternate. Each one is admitted on its own.
 
 **Corpus engine**:
 One configured backend that `search` queries for the web corpora whose URLs it
-claims, such as a code host or a forum. It declares the search modes it
+claims, such as a code host or a forum. Its type fixes the search modes it
 supports. It is not a web search engine.
 _Avoid_: provider, backend
 
