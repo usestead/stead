@@ -522,11 +522,16 @@ function CachedName() {
 export const KeepsLineWhileOpen: Story = {
   tags: ["ai-generated"],
   beforeEach: () => {
+    // Roll 0 draws a heading with the name; one heading in the pool has none.
+    const roll = vi.spyOn(Math, "random").mockReturnValue(0);
+
     personalizationRead = () =>
       new Promise((resolve) => {
         releaseName = () =>
           resolve(jsonResponse({ ...personalization, preferredName: "Bea" }));
       });
+
+    return () => roll.mockRestore();
   },
   render: () => (
     <>
