@@ -12,3 +12,9 @@
   write.
 - The `monitor` tool states the duration bounds per source. A Bash monitor still
   accepts 1 through 7200 seconds.
+- BREAKING: the GitHub token moved from `tools.webAdapters.github.token` to the
+  top-level `github.token`, and `tools.webAdapters.github` takes only `true` or
+  `false`. Startup fails and names `github.token` until the value is moved.
+  Rolling back to an earlier release moves it back. After a GitHub rate limit,
+  the process sends no request with the token until the wait ends, and `read`
+  falls through meanwhile.
