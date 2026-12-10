@@ -385,36 +385,38 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
     expect(lastQuery(queries).params).toContain(null);
   });
 
-  it('update allows archive of a non-archived chat', async () => {
+  it('updates the archive timestamp after locking the Chat', async () => {
     const { db, queries } = makeMockDb();
-    stubFindById(() =>
-      Promise.resolve({
-        workspacePin: null,
-        id: chatId,
-        ownerUserId,
-        title: 'Old',
-        visibility: 'private',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        archivedAt: null,
-        modelSelection: null,
-        projectId: null,
-        skillCatalogBaseline: null,
-        skillCatalogRebakedFrom: null,
-        skillCatalogTold: null,
-        workspaceRoot: null,
-        workspaceExecutorId: null,
-        workspaceGeneration: 0,
-        artifactSeq: 0,
-        workspaceTold: null,
-        workspaceToldFrom: null,
-        workspaceToldAvailable: null,
-        workspaceDetachReason: null,
-      }),
-    );
-    await new ChatsRepository(db)
+    const repository = new ChatsRepository(db);
+
+    const lock = vi.spyOn(repository, 'lock').mockResolvedValue({
+      workspacePin: null,
+      id: chatId,
+      ownerUserId,
+      title: 'Old',
+      visibility: 'private',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      archivedAt: null,
+      modelSelection: null,
+      projectId: null,
+      skillCatalogBaseline: null,
+      skillCatalogRebakedFrom: null,
+      skillCatalogTold: null,
+      workspaceRoot: null,
+      workspaceExecutorId: null,
+      workspaceGeneration: 0,
+      artifactSeq: 0,
+      workspaceTold: null,
+      workspaceToldFrom: null,
+      workspaceToldAvailable: null,
+      workspaceDetachReason: null,
+    });
+
+    await repository
       .update(chatId, ownerUserId, { archived: true })
       .catch(() => null);
+    expect(lock).toHaveBeenCalledWith(chatId, ownerUserId);
     expect(updateSetSql(queries)).toContain('"archived_at" = $');
   });
 
@@ -686,15 +688,18 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
     };
 
     const { db, queries } = makeMockDb();
+    const repository = new ChatsRepository(db);
+    const lock = vi.spyOn(repository, 'lock').mockResolvedValue(archived);
     stubFindById(() => Promise.resolve(archived));
-    await new ChatsRepository(db)
-      .update(chatId, ownerUserId, { archived: true })
-      .catch(() => null);
+    await expect(
+      repository.update(chatId, ownerUserId, { archived: true }),
+    ).resolves.toBe(archived);
+    expect(lock).toHaveBeenCalledWith(chatId, ownerUserId);
     expect(queries).toHaveLength(0);
 
     for (const archivedState of [undefined, true, false]) {
       await expect(
-        new ChatsRepository(db).update(chatId, ownerUserId, {
+        repository.update(chatId, ownerUserId, {
           archived: archivedState,
           workspace: { generation: 1, pin: null },
         }),
