@@ -1,5 +1,6 @@
 import {
   BrainIcon,
+  HeartIcon,
   KeyboardIcon,
   PaletteIcon,
   ServerIcon,
@@ -45,6 +46,12 @@ export const SETTINGS_AREA: SectionArea = {
           label: "Keyboard shortcuts",
           icon: KeyboardIcon,
           href: "/settings/shortcuts",
+        },
+        {
+          key: "wellbeing",
+          label: "Wellbeing",
+          icon: HeartIcon,
+          href: "/settings/wellbeing",
         },
       ],
     },

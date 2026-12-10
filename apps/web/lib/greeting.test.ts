@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   drawGreeting,
+  drawQuietHours,
   greetingLines,
   greetingQuestions,
   greetingName,
+  quietHoursLines,
   type GreetingRolls,
 } from "./greeting";
 
@@ -205,5 +207,61 @@ describe("greetingName", () => {
   it("is null when neither is set", () => {
     expect(greetingName(null, "  ")).toBeNull();
     expect(greetingName(undefined, null)).toBeNull();
+  });
+});
+
+describe("drawQuietHours", () => {
+  const lines = quietHoursLines();
+
+  /** The roll that draws line `index`. */
+  const roll = (index: number) => (index + 0.5) / lines.length;
+
+  it("draws the same pair for the same roll", () => {
+    expect(drawQuietHours("Leo", 0.3)).toEqual(drawQuietHours("Leo", 0.3));
+    expect(drawQuietHours("Leo", 0).heading).toBe("It's quiet hours, Leo");
+    expect(drawQuietHours("Leo", 0).subline).toBe(
+      "You asked Stead to remind you to step away around now.",
+    );
+  });
+
+  it("reaches every pair across the roll range", () => {
+    const drawn = new Set(
+      lines.map((_, index) => drawQuietHours("Leo", roll(index)).heading),
+    );
+
+    expect(drawn.size).toBe(lines.length);
+  });
+
+  it("names the owner where a line does and leaves no marker behind", () => {
+    for (const [index, line] of lines.entries()) {
+      const drawn = drawQuietHours("Leo", roll(index));
+
+      expect(drawn.heading).not.toContain("{name}");
+      expect(drawn.subline).not.toContain("{name}");
+      expect(drawn.heading.includes("Leo")).toBe(
+        line.heading.includes("{name}"),
+      );
+    }
+  });
+
+  it("reads cleanly without a name", () => {
+    for (const index of lines.keys()) {
+      const { heading, subline } = drawQuietHours(null, roll(index));
+
+      for (const text of [heading, subline]) {
+        expect(text).not.toMatch(/\{name\}|,\s*[.?]?$|,\s*\./);
+      }
+    }
+
+    expect(drawQuietHours(null, 0).heading).toBe("It's quiet hours");
+    expect(drawQuietHours(null, 2 / 8 + 0.01).heading).toBe(
+      "Psst. Quiet hours",
+    );
+  });
+
+  it("keeps the notice kind: no line says good night or scolds", () => {
+    for (const { heading, subline } of lines) {
+      expect(`${heading} ${subline}`).not.toMatch(/good night|should|must/i);
+    }
   });
 });

@@ -101,6 +101,12 @@ and model arguments never select the acting user or tenant scope.
   evidence for the owner and no authentication signal.
 - Revoked credentials fail new authentication. An open live WebSocket closes
   at its next successful session recheck.
+- The quiet-hours window is owner-keyed account data. It sits behind forced
+  row-level security with no public-read policy, and the owner always comes
+  from the session. It never reaches model context. The notice is client-side
+  friction, not a control: another client or a direct API call ignores it, and
+  it stops no Run and disables no tool. A wrong device clock moves the window
+  on that device.
 - Registration, sign-in, a status route, and public shares are the
   unauthenticated API routes. A public share shows text only and omits the
   owner's private parts.
