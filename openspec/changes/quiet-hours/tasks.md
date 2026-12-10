@@ -30,13 +30,13 @@ Use `$gh-stack` to create each layer branch and `$openspec-apply-change` for its
 - [ ] 2.4 Add `QuietHoursGate` and the notice, and wrap `children` in `apps/web/app/(app)/layout.tsx`. Verify component tests for inside, outside, a failed read, no window, exempting the Wellbeing page, "Open Stead anyway", the notice returning after a `visibilitychange` to hidden and back, a window that began while hidden, and "Adjust quiet hours" not dismissing. Add a story for the notice and run the story tests.
 - [ ] 2.5 Add the Wellbeing section: an entry in `settings-sections.ts`, the page, the switch, the From and to selects, the "next day" hint, the summary line, autosave with toasts, and the disabled equal option. Verify component tests for first switch-on (23:00 to 07:00), switch-off clearing, the hint, the summary text, rollback with an error toast, and a story with preview URLs.
 - [ ] 2.6 Add one focused browser test: set a window that contains the current time, load a Chat deep link, see the notice, open anyway, hide and show the page and see the notice again, and confirm a public share stays ungated. Verify the test passes in CI. Local runs of this suite are unreliable on the development machine.
-- [ ] 2.7 Add the owner reference page, the threat-model note, and the amended changeset. Remove any completed `ROADMAP.md` item. Verify `pnpm lint:markdown`, `pnpm format:check`, and `git diff --check`.
+- [ ] 2.7 Add the threat-model note and the amended changeset. The owner reference page belongs to 3.1, because its `spec` key needs `openspec/specs/quiet-hours`, which only the sync creates. Remove any completed `ROADMAP.md` item. Verify `pnpm lint:markdown`, `pnpm format:check`, and `git diff --check`.
 
 ## 3. Finalize (`quiet-hours/finalize`)
 
 Enter `quiet-hours/finalize` with `$gh-stack` before `$openspec-sync-specs` writes.
 
-- [ ] 3.1 Sync the delta requirements after both implementation layers pass their delivery gates. Verify the canonical `quiet-hours` spec matches the delta, and run `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [ ] 3.1 Sync the delta requirements after both implementation layers pass their delivery gates, and add the owner reference page `docs/product/reference/quiet-hours.md` with its entry in `docs/product/reference/index.md`. Verify the canonical `quiet-hours` spec matches the delta, and run `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
 - [ ] 3.2 Verify the proposal approval and each published layer's head CI, review completion, and unresolved threads. Record that evidence once, as prose, in the finalize commit and confirm no tracked task remains open.
 
 After the readiness check, use `$openspec-archive-change`. Publish the finalize draft, complete its review gates, and merge only with explicit permission.

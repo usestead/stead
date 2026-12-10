@@ -97,7 +97,7 @@ The system MUST NOT put the window, or the fact that quiet hours are on, in a sy
 
 ### Requirement: The notice shows on load and on return inside the window
 
-When a signed-in page loads, or becomes visible again after it was hidden, and the device clock is inside the window, the web client MUST show a full-page quiet-hours notice. The notice covers every signed-in page, including a Chat deep link. It MUST NOT cover a public share.
+When a signed-in page loads, or becomes visible again after it was hidden, and the device clock is inside the window, the web client MUST show a full-page quiet-hours notice. The notice covers every signed-in page, including a Chat deep link, except the Wellbeing settings page. It MUST NOT cover a public share.
 
 #### Scenario: Load inside the window
 
@@ -119,6 +119,11 @@ When a signed-in page loads, or becomes visible again after it was hidden, and t
 
 - **WHEN** an Owner opens a link to a Chat inside the window
 - **THEN** the notice covers the Chat page
+
+#### Scenario: Load the Wellbeing page inside the window
+
+- **WHEN** an Owner loads the Wellbeing settings page at 23:30 with a window of 23:00 to 07:00
+- **THEN** the notice does not cover the page
 
 #### Scenario: Load outside the window
 
