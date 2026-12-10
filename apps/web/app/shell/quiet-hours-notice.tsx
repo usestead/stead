@@ -6,7 +6,11 @@ import { MoonIcon } from "lucide-react";
 
 import { Button, buttonVariants } from "@workspace/ui/components/button";
 
-import { drawQuietHours, greetingName } from "@/lib/greeting";
+import {
+  drawQuietHours,
+  greetingName,
+  type QuietHoursLine,
+} from "@/lib/greeting";
 import { useMe } from "@/lib/services/auth/queries";
 import { usePersonalizationQuery } from "@/lib/services/personalization/queries";
 
@@ -55,6 +59,28 @@ function NoticeActions({
   );
 }
 
+/** The icon, heading and subline. On a phone this fills the space above the
+ *  actions, which sit at the bottom within thumb reach; from `sm` up the
+ *  whole notice is one centered group. */
+function NoticeMessage({ line }: { line: QuietHoursLine | null }) {
+  return (
+    <div className="flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-6 text-center sm:flex-none">
+      <MoonIcon aria-hidden="true" className="size-10 text-muted-foreground" />
+      <div className="flex flex-col gap-2">
+        <h2
+          id="quiet-hours-heading"
+          className="text-2xl font-medium tracking-tight text-balance"
+        >
+          {line?.heading ?? " "}
+        </h2>
+        <p className="text-sm text-balance text-muted-foreground">
+          {line?.subline ?? " "}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The full-page quiet-hours notice: a pause offered when the owner opens
  * Stead inside their window. It locks nothing. "Open Stead anyway" closes
@@ -86,24 +112,10 @@ export function QuietHoursNotice({
       ref={dialog}
       aria-labelledby="quiet-hours-heading"
       onCancel={(event) => event.preventDefault()}
-      className="m-0 h-dvh max-h-none w-dvw max-w-none items-center justify-center overflow-y-auto bg-background p-4 text-foreground open:flex"
+      className="m-0 h-dvh max-h-none w-dvw max-w-none flex-col items-center overflow-y-auto bg-background p-4 text-foreground open:flex sm:justify-center"
     >
-      <div className="flex w-full max-w-sm flex-col items-center gap-6 text-center">
-        <MoonIcon
-          aria-hidden="true"
-          className="size-10 text-muted-foreground"
-        />
-        <div className="flex flex-col gap-2">
-          <h2
-            id="quiet-hours-heading"
-            className="text-2xl font-medium tracking-tight text-balance"
-          >
-            {line?.heading ?? "\u00a0"}
-          </h2>
-          <p className="text-sm text-balance text-muted-foreground">
-            {line?.subline ?? "\u00a0"}
-          </p>
-        </div>
+      <NoticeMessage line={line} />
+      <div className="w-full max-w-sm sm:mt-6">
         <NoticeActions primary={openAnyway} onOpenAnyway={onOpenAnyway} />
       </div>
     </dialog>
