@@ -282,9 +282,11 @@ describe("generated API contract", () => {
     );
     expect(source).not.toMatch(/(?:NEXT_PUBLIC|process\.env)/);
 
+    // A model property may share a global's name (`window: QuietHoursWindow`);
+    // only a reference to the global is banned.
     const code = source.replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     expect(code).not.toMatch(
-      /\b(?:window|document|navigator|localStorage|sessionStorage)\b/,
+      /\b(?:window|document|navigator|localStorage|sessionStorage)\b(?!\??:)/,
     );
   });
 
