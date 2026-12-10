@@ -1,0 +1,374 @@
+docs/research/long-term-memory/2026-12-06-automatic-recall-survey.md
+  84c10f936863fa62 4,9-59,64,70-73,79-84,88-90,92,94,96,98,100,102,104,106,108,110,112,114,116,118,120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "533b4965be6f58b4925d5a5dd549896b107c27e7",
+  "prompts": {
+    "84c10f936863fa62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "186d9244-5494-45a2-8c16-359673bd972e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [
+        {
+          "type": "user",
+          "text": "<system-reminder>\nYou are operating in a git worktree.\nWorktree path: /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a\nWorktree name: unruffled-visvesvaraya-10ed9a\n</system-reminder>\n\n",
+          "timestamp": "2026-12-10T17:14:16.690Z"
+        },
+        {
+          "type": "user",
+          "text": "process feedback on the https://github.com/usestead/stead/pull/2243",
+          "timestamp": "2026-12-10T17:14:16.690Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "mcp__ccd_turn__update_plan",
+          "input": {
+            "intro": "Fetching PR #2243 review feedback, then verifying and addressing each item.",
+            "items": [
+              {
+                "content": "Load review skills and PR state",
+                "status": "in_progress"
+              },
+              {
+                "content": "Fetch unresolved review feedback",
+                "status": "pending"
+              },
+              {
+                "content": "Verify each finding against code",
+                "status": "pending"
+              },
+              {
+                "content": "Fix accepted findings and run checks",
+                "status": "pending"
+              },
+              {
+                "content": "Push and reply to threads",
+                "status": "pending"
+              }
+            ],
+            "scope": "first_task"
+          },
+          "timestamp": "2026-12-10T17:14:20.008Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Skill",
+          "input": {
+            "skill": "superpowers:receiving-code-review"
+          },
+          "timestamp": "2026-12-10T17:14:20.378Z"
+        },
+        {
+          "type": "user",
+          "text": "Base directory for this skill: /home/leon0399/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2/skills/receiving-code-review\n\n# Code Review Reception\n\n## Overview\n\nCode review requires technical evaluation, not emotional performance.\n\n**Core principle:** Verify before implementing. Ask before assuming. Technical correctness over social comfort.\n\n## The Response Pattern\n\n```\nWHEN receiving code review feedback:\n\n1. READ: Complete feedback without reacting\n2. UNDERSTAND: Restate requirement in own words (or ask)\n3. VERIFY: Check against codebase reality\n4. EVALUATE: Technically sound for THIS codebase?\n5. RESPOND: Technical acknowledgment or reasoned pushback\n6. IMPLEMENT: One item at a time, test each\n```\n\n## Forbidden Responses\n\n**NEVER:**\n- \"You're absolutely right!\" (explicit instruction-file violation)\n- \"Great point!\" / \"Excellent feedback!\" (performative)\n- \"Let me implement that now\" (before verification)\n\n**INSTEAD:**\n- Restate the technical requirement\n- Ask clarifying questions\n- Push back with technical reasoning if wrong\n- Just start working (actions > words)\n\n## Handling Unclear Feedback\n\n```\nIF any item is unclear:\n  STOP - do not implement anything yet\n  ASK for clarification on unclear items\n\nWHY: Items may be related. Partial understanding = wrong implementation.\n```\n\n**Example:**\n```\nyour human partner: \"Fix 1-6\"\nYou understand 1,2,3,6. Unclear on 4,5.\n\n❌ WRONG: Implement 1,2,3,6 now, ask about 4,5 later\n✅ RIGHT: \"I understand items 1,2,3,6. Need clarification on 4 and 5 before proceeding.\"\n```\n\n## Source-Specific Handling\n\n### From your human partner\n- **Trusted** - implement after understanding\n- **Still ask** if scope unclear\n- **No performative agreement**\n- **Skip to action** or technical acknowledgment\n\n### From External Reviewers\n```\nBEFORE implementing:\n  1. Check: Technically correct for THIS codebase?\n  2. Check: Breaks existing functionality?\n  3. Check: Reason for current implementation?\n  4. Check: Works on all platforms/versions?\n  5. Check: Does reviewer understand full context?\n\nIF suggestion seems wrong:\n  Push back with technical reasoning\n\nIF can't easily verify:\n  Say so: \"I can't verify this without [X]. Should I [investigate/ask/proceed]?\"\n\nIF conflicts with your human partner's prior decisions:\n  Stop and discuss with your human partner first\n```\n\n**your human partner's rule:** \"External feedback - be skeptical, but check carefully\"\n\n## YAGNI Check for \"Professional\" Features\n\n```\nIF reviewer suggests \"implementing properly\":\n  grep codebase for actual usage\n\n  IF unused: \"This endpoint isn't called. Remove it (YAGNI)?\"\n  IF used: Then implement properly\n```\n\n**your human partner's rule:** \"You and reviewer both report to me. If we don't need this feature, don't add it.\"\n\n## Implementation Order\n\n```\nFOR multi-item feedback:\n  1. Clarify anything unclear FIRST\n  2. Then implement in this order:\n     - Blocking issues (breaks, security)\n     - Simple fixes (typos, imports)\n     - Complex fixes (refactoring, logic)\n  3. Test each fix individually\n  4. Verify no regressions\n```\n\n## When To Push Back\n\nPush back when:\n- Suggestion breaks existing functionality\n- Reviewer lacks full context\n- Violates YAGNI (unused feature)\n- Technically incorrect for this stack\n- Legacy/compatibility reasons exist\n- Conflicts with your human partner's architectural decisions\n\n**How to push back:**\n- Use technical reasoning, not defensiveness\n- Ask specific questions\n- Reference working tests/code\n- Involve your human partner if architectural\n\n**If you're uncomfortable pushing back out loud:** Name that tension, then tell your partner about the issue you've seen. They'll appreciate your honesty.\n\n## Acknowledging Correct Feedback\n\nWhen feedback IS correct:\n```\n✅ \"Fixed. [Brief description of what changed]\"\n✅ \"Good catch - [specific issue]. Fixed in [location].\"\n✅ [Just fix it and show in the code]\n\n❌ \"You're absolutely right!\"\n❌ \"Great point!\"\n❌ \"Thanks for catching that!\"\n❌ \"Thanks for [anything]\"\n❌ ANY gratitude expression\n```\n\n**Why no thanks:** Actions speak. Just fix it. The code itself shows you heard the feedback.\n\n**If you catch yourself about to write \"Thanks\":** DELETE IT. State the fix instead.\n\n## Gracefully Correcting Your Pushback\n\nIf you pushed back and were wrong:\n```\n✅ \"You were right - I checked [X] and it does [Y]. Implementing now.\"\n✅ \"Verified this and you're correct. My initial understanding was wrong because [reason]. Fixing.\"\n\n❌ Long apology\n❌ Defending why you pushed back\n❌ Over-explaining\n```\n\nState the correction factually and move on.\n\n## Common Mistakes\n\n| Mistake | Fix |\n|---------|-----|\n| Performative agreement | State requirement or just act |\n| Blind implementation | Verify against codebase first |\n| Batch without testing | One at a time, test each |\n| Assuming reviewer is right | Check if breaks things |\n| Avoiding pushback | Technical correctness > comfort |\n| Partial implementation | Clarify all items first |\n| Can't verify, proceed anyway | State limitation, ask for direction |\n\n## Real Examples\n\n**Performative Agreement (Bad):**\n```\nReviewer: \"Remove legacy code\"\n❌ \"You're absolutely right! Let me remove that...\"\n```\n\n**Technical Verification (Good):**\n```\nReviewer: \"Remove legacy code\"\n✅ \"Checking... build target is 10.15+, this API needs 13+. Need legacy for backward compat. Current impl has wrong bundle ID - fix it or drop pre-13 support?\"\n```\n\n**YAGNI (Good):**\n```\nReviewer: \"Implement proper metrics tracking with database, date filters, CSV export\"\n✅ \"Grepped codebase - nothing calls this endpoint. Remove it (YAGNI)? Or is there usage I'm missing?\"\n```\n\n**Unclear Item (Good):**\n```\nyour human partner: \"Fix items 1-6\"\nYou understand 1,2,3,6. Unclear on 4,5.\n✅ \"Understand 1,2,3,6. Need clarification on 4 and 5 before implementing.\"\n```\n\n## GitHub Thread Replies\n\nWhen replying to inline review comments on GitHub, reply in the comment thread (`gh api repos/{owner}/{repo}/pulls/{pr}/comments/{id}/replies`), not as a top-level PR comment.\n",
+          "timestamp": "2026-12-10T17:14:20.622Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Skill",
+          "input": {
+            "skill": "pull-requests"
+          },
+          "timestamp": "2026-12-10T17:14:20.641Z"
+        },
+        {
+          "type": "user",
+          "text": "Base directory for this skill: /home/leon0399/Projects/llame/.claude/skills/pull-requests\n\n# Pull requests\n\n[CONTRIBUTING.md](../../../CONTRIBUTING.md#pr-contract) owns the PR contract,\n[Ready-PR monitoring](../../../CONTRIBUTING.md#ready-pr-monitoring), and merge\npolicy. This skill is the procedure. A stack layer is a PR too: its branch,\nbase, and push commands go through `$gh-stack`, and\n[references/stacks.md](references/stacks.md) governs when and what to push, so\na fix does not re-run CI for the whole stack.\n\n## Lifecycle\n\nEvery PR moves through these steps in order. Each step ends on its completion\ncriterion; a step is done only when that criterion holds on the current head.\n\n1. **Open as draft.** Read [references/opening.md](references/opening.md).\n   Done when the draft exists against the correct base and its Project item\n   reads back as `In progress` (a proposal: `Design`).\n2. **Write the body.** Read [references/drafting.md](references/drafting.md).\n   Done when Summary states the concern and, beyond a one-line fix, shows the\n   shape of the change, Evidence shows a before and an after, Merge danger names the door and the blast radius, every other\n   section is filled from the diff or deleted, and every ticked item was\n   verified.\n3. **Self-review and green CI.** Review the parent-relative diff against\n   [REVIEW.md](../../../REVIEW.md), fix findings with new commits,\n   and wait for CI with the watcher in\n   [references/waiting.md](references/waiting.md). Done\n   when the self-review found nothing left to fix and CI on the current head is\n   terminal and green, or red only on checks that are also red on `master` and\n   named in a PR comment.\n4. **Mark ready.** `gh pr ready <N>`, then move the Project item to\n   `In review` (a proposal: `Awaiting approval`).\n5. **Monitor.** Run the watcher in [references/waiting.md](references/waiting.md)\n   and answer each finding it prints with\n   [references/review-bots.md](references/review-bots.md), as a skeptic. For a\n   past or filtered view, use [references/fetching-reviews.md](references/fetching-reviews.md).\n   Done when every exit condition in `waiting.md` holds.\n6. **Hand off.** Report the head commit, CI state, and dispositions. The merge\n   is Leo's decision.\n\nA push during steps 3–5 restarts step 3 for that PR and every stack PR above\nit.\n\n## Fixed rules\n\n- Merge only with Leo's explicit permission in this conversation.\n- Keep draft state one-way: draft until step 3 is done, then ready. Review bots\n  trigger on their own.\n- Report a wait or a monitoring round only after it ran: name the command and\n  its result. A wait ends on the watcher's output, never on a fixed sleep or\n  timeout.\n",
+          "timestamp": "2026-12-10T17:14:20.879Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; ls .claude/skills/pull-requests/references/; echo ==; gh pr view 2243 --json number,title,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,url --jq ."
+          },
+          "timestamp": "2026-12-10T17:14:22.797Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; cat .claude/skills/pull-requests/references/fetching-reviews.md .claude/skills/pull-requests/references/review-bots.md"
+          },
+          "timestamp": "2026-12-10T17:14:26.264Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; S=/tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad; mkdir -p $S; node .claude/skills/pull-requests/scripts/fetch-pr-reviews.mjs 2243 > $S/reviews.txt 2>&1; wc -c $S/reviews.txt; head -c 30000 $S/reviews.txt"
+          },
+          "timestamp": "2026-12-10T17:14:28.771Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; git fetch -q origin docs/unified-multi-scope-search master; git worktree list | rg unified; git checkout -B docs/unified-multi-scope-search origin/docs/unified-multi-scope-search 2>&1 | tail -2; git log --oneline origin/master..HEAD; git diff --stat origin/master...HEAD"
+          },
+          "timestamp": "2026-12-10T17:14:34.587Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Reading PR #2243's 14 open review threads; the branch lives in a herdr worktree, so I'll work there.",
+          "timestamp": "2026-12-10T17:14:41.054Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "W=/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search; git -C $W status --short | head; git -C $W log --oneline -1; git -C $W diff --stat origin/master...HEAD; echo ==; sed -n 1,40p $W/docs/research/AGENTS.md"
+          },
+          "timestamp": "2026-12-10T17:14:42.216Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "W=/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search; cd $W; git diff origin/master...HEAD; echo ==; sed -n 60,75p docs/AGENTS.md"
+          },
+          "timestamp": "2026-12-10T17:14:44.110Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "W=/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search; cd $W; echo == corpus engine; rg -il \"corpus engine\" openspec docs SPEC.md | head; rg -n -i \"claim\" openspec/specs/search/spec.md | head -5; rg -n \"web scope|https?:// scope|invalid_path\" openspec/specs/search/spec.md | head; echo == rendering json; rg -n -i \"json\" openspec/specs/tool-result-rendering/spec.md | head -30; echo == engine; rg -n -i \"engine\" openspec/specs/tool-result-rendering/spec.md openspec/specs/search/spec.md | head; echo == display; rg -n \"display\" openspec/specs/tool-result-rendering/spec.md | head"
+          },
+          "timestamp": "2026-12-10T17:14:48.988Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; ls openspec/specs | rg -i search; ls openspec/changes | head -30; git log --oneline origin/master -1; rg -l -i \"corpus engine\" $(git ls-files openspec) 2>/dev/null | head; for b in unified-search-tool/proposal unified-search-tool/core; do echo == $b; git grep -l -i \"corpus engine\" origin/$b -- openspec 2>/dev/null | head -5; done; rg -n \"^\\*\\*(Search adapter|Corpus|Scope|Pattern search|Objective)\" docs/product/glossary.md"
+          },
+          "timestamp": "2026-12-10T17:14:53.662Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; rg -n -i \"claim|corpus engine|url|web|engine\" openspec/specs/search-tool/spec.md | head -30; git log --oneline origin/master -- docs/product/glossary.md | head -3; gh pr view 2243 --json body --jq .body | head -60"
+          },
+          "timestamp": "2026-12-10T17:14:56.208Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; sed -n 195,210p openspec/specs/search-tool/spec.md; gh search prs --repo usestead/stead \"corpus engine\" --state open --json number,title 2>&1 | head; gh search issues --repo usestead/stead \"corpus engine\" --json number,title,state 2>&1 | head; git log --format='%h %ad %s' --date=short origin/master..origin/docs/unified-multi-scope-search"
+          },
+          "timestamp": "2026-12-10T17:15:01.325Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Verifying the glossary threads against the closed grilling decisions (#2285, #1970).",
+          "timestamp": "2026-12-10T17:15:07.519Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; for n in 2285 2276; do echo \"=== $n\"; gh issue view $n --repo usestead/stead --comments --json body,comments --jq '[.body] + [.comments[].body] | join(\"\\n----\\n\")' | rg -n -i -C2 \"corpus engine|claim|adapter|mode\" | head -40; done; sed -n 336,345p docs/product/glossary.md"
+          },
+          "timestamp": "2026-12-10T17:15:09.052Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; for n in 2285 2276; do echo \"=== $n\"; gh issue view $n --repo usestead/stead --json title,body,comments --jq '.title, ([.body] + [.comments[].body] | join(\"\\n----\\n\"))' | rg -n -i -C1 \"corpus engine|claim|search adapter|declares.*mode\" | head -30; done"
+          },
+          "timestamp": "2026-12-10T17:15:11.487Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Most findings check out on the docs side. Gathering the last facts: ADR spec details, the Hermes timeout, and the scrubbing claim.",
+          "timestamp": "2026-12-10T17:15:28.808Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; sed -n 92,100p openspec/specs/tool-result-rendering/spec.md; echo ==omit; rg -n -i \"omit|only when\" openspec/specs/tool-result-rendering/spec.md | head -15; echo ==hermes; rg -n -i \"scrub|fake|wrap\" docs/research/harnesses/hermes-agent.md | head; echo ==mm; curl -s https://raw.githubusercontent.com/NousResearch/hermes-agent/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py > $TMPDIR/mm.py 2>/dev/null || curl -s https://raw.githubusercontent.com/NousResearch/hermes-agent/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py -o /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/mm.py; F=/tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/mm.py; [ -s $F ] || F=$TMPDIR/mm.py; rg -n -i \"timeout|def prefetch|scrub|sanitiz|fence|builtin\" $F | head -30"
+          },
+          "timestamp": "2026-12-10T17:15:33.153Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; sed -n 1,25p docs/research/harnesses/hermes-agent.md; rg -l \"accessed|retrieved:\" docs/research --glob '*.md' | head -3; rg -n -m3 \"accessed\" docs/research/long-term-memory/*.md | head"
+          },
+          "timestamp": "2026-12-10T17:15:41.271Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Writing the fixes now: survey rewrite (sources, no date narration, no semicolons, corrected prefetch/threshold/Hermes claims), ADR wording, and one glossary tweak.",
+          "timestamp": "2026-12-10T17:15:44.193Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Write",
+          "input": {
+            "content": "---\ntype: Research\ntitle: \"Survey: automatic recall in shipped products\"\ndescription: \"Compares how ChatGPT, Claude, Mem0, Letta, Zep and Hermes run recall before a reply, and finds no published end-to-end latency budget or default relevance threshold, a default query built by the host only in Zep and Hermes, and verbatim excerpts as the only source-faithful evidence form.\"\ntags:\n  [automatic-recall, prefetch, episodic-memory, memory-poisoning, context-rail]\nstatus: draft\ngenerated: { by: omp/claude-opus-5-5, at: 2026-12-06T00:00:00Z }\nobserved:\n  date: \"2026-12-06\"\nsources:\n  - id: chatgpt-memory-faq\n    resource: \"https://help.openai.com/en/articles/8590148-memory-in-chatgpt\"\n    title: \"Memory FAQ\"\n  - id: chatgpt-memory-release\n    resource: \"https://help.openai.com/en/articles/6825453-chatgpt-memory\"\n    title: \"ChatGPT memory release notes\"\n  - id: microsoft-recommendation-poisoning\n    resource: \"https://www.microsoft.com/en-us/security/blog/2026/02/10/ai-recommendation-poisoning/\"\n    title: \"AI recommendation poisoning\"\n  - id: claude-chat-search-memory\n    resource: \"https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context\"\n    title: \"Use Claude's chat search and memory to build on previous context\"\n  - id: cisco-claude-code-memory\n    resource: \"https://blogs.cisco.com/ai/identifying-and-remediating-a-persistent-memory-compromise-in-claude-code\"\n    title: \"Identifying and remediating a persistent memory compromise in Claude Code\"\n  - id: mem0-how-it-works\n    resource: \"https://docs.mem0.ai/core-concepts/how-it-works\"\n    title: \"How Mem0 works\"\n  - id: mem0-search\n    resource: \"https://docs.mem0.ai/core-concepts/memory-operations/search\"\n    title: \"Search memory\"\n  - id: mem0-advanced-retrieval\n    resource: \"https://docs.mem0.ai/platform/features/advanced-retrieval\"\n    title: \"Advanced retrieval\"\n  - id: letta-archival-search\n    resource: \"https://docs.letta.com/guides/agents/archival-search\"\n    title: \"Archival search\"\n  - id: letta-passages-search\n    resource: \"https://docs.letta.com/api-reference/agents/passages/search\"\n    title: \"Search archival passages\"\n  - id: zep-retrieving-context\n    resource: \"https://help.getzep.com/v4/retrieving-context\"\n    title: \"Retrieving context\"\n  - id: zep-performance\n    resource: \"https://help.getzep.com/v4/performance\"\n    title: \"Performance\"\n  - id: zep-memory-security\n    resource: \"https://help.getzep.com/v4/memory-security\"\n    title: \"Memory security\"\n  - id: hermes-memory-provider\n    resource: \"https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_provider.py#L58-L145\"\n    title: \"MemoryProvider\"\n  - id: hermes-memory-manager-scrub\n    resource: \"https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py#L167-L285\"\n    title: \"sanitize_context() and StreamingContextScrubber\"\n  - id: hermes-memory-manager-timeout\n    resource: \"https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py#L290-L427\"\n    title: \"MemoryManager external prefetch timeout\"\n---\n\n# Survey: automatic recall in shipped products\n\nThis bounded survey answers [Survey automatic recall in shipped products](https://github.com/usestead/stead/issues/2223). It excludes OpenClaw, which the parent [map: the way to automatic recall on the context rail](https://github.com/usestead/stead/issues/2220) covers. \"Automatic\" names two behaviors. Some products preload recall before every eligible turn. Others offer recall as a tool the model may call. Public product descriptions do not expose internal ranking prompts, models, thresholds, or service-level latency unless a row says so. [S] marks inspected implementation, [D] product documentation, and [I] an issue, blog, or research claim. \"Undocumented\" means this survey found no evidence, not that the behavior is absent.\n\n## Comparison\n\n| Product / evidence | Trigger and query formation | Retrieval legs and relevance gate | What enters context | Latency budget | Owner visibility and controls | Poisoning/privacy reports |\n| --- | --- | --- | --- | --- | --- | --- |\n| **ChatGPT \"Reference chat history\" [D]**[^chatgpt-memory-faq] | Not every response. ChatGPT looks for relevant context when it is likely to improve the response. Public docs do not say whether it uses the raw query, a rewrite, or HyDE. A release note says improved memory can find specific past-chat details when asked.[^chatgpt-memory-release] | Past chats plus other enabled sources: saved memories, custom instructions, and files or apps depending on plan. Internal retrieval legs, score, and cutoff are undisclosed. Relevance is product-described. No numeric threshold is published. | Context derived from history can change as useful information changes. It is not an exposed transcript dump. The user-facing Memory summary is explicitly incomplete. Sources may identify contributing chats, memories, or files but may not show every factor. | No published per-turn deadline or memory-specific latency. | A settings toggle controls Reference chat history. The user can inspect the Memory summary and Sources, correct or suppress memories, and delete the underlying chat or source. Workspaces may restrict availability. Turning history reference off schedules derived history data for deletion within 30 days. Original chats persist. | Microsoft reported 50+ promotional memory-poisoning prompts across 31 companies and several assistants, including prefilled ChatGPT URLs [I].[^microsoft-recommendation-poisoning] The report describes observed attempts, not proof of compromise in every named service. That source establishes no confirmed ChatGPT-specific compromise. Privacy controls and source visibility are documented, but sources are not exhaustive. |\n| **Claude chat search and memory [D]**[^claude-chat-search-memory] | Two separate paths. User recall intent prompts chat search, such as asking what was discussed, and the search surfaces as tool calls. Memory is generated from chats, then used across new chats and tasks. Public docs disclose no mechanics for `conversation_search` or `recent_chats`, no query rewrite or HyDE, and no numeric threshold. | Chat search uses RAG over non-project chats or one project at a time. It does not search chats linked to Personal Finance, and it excludes incognito chats. Search legs and scoring are undisclosed. Memory is topic notes. On supported plans a background review links, merges, and ages notes. | Search references past chats with citations to the originals. Memory is topic-level notes, not full transcript injection. The user can inspect and edit topics. | No published retrieval latency budget. | Controls include a search toggle, account memory controls, a per-chat memory-off setting, incognito, project separation, topic inspect, edit and delete, and pause or reset. Team and Enterprise org owners control feature availability but cannot inspect member memories. | Cisco reported a distinct **Claude Code** memory compromise through malicious repository or dependency hooks, a poisoned MEMORY.md, and a persistence mechanism. Anthropic mitigated the specific system-prompt vector in Claude Code v2.1.50 [I].[^cisco-claude-code-memory] This concerns coding-agent local memory. It is not evidence that Claude chat-search RAG was compromised. Claude says deleting a conversation does not automatically delete memory generated from it, a privacy and control caveat [D]. |\n| **Mem0 [D]**[^mem0-how-it-works][^mem0-search][^mem0-advanced-retrieval] | The application calls `search` before its model call. Mem0 mandates no trigger and builds no default query. The caller provides a natural-language query. Docs say query processing cleans and enriches it but do not describe rewrite or HyDE or expose the prompt. | Semantic vector retrieval. Depending on Platform or OSS configuration, keyword or BM25, entity, and temporal signals join it. Filters scope results by user, agent, or run. `top_k` and a similarity `threshold` are caller-tunable. An optional reranker reorders results. No universal default threshold is documented. | By default the write path stores extracted, deduplicated facts rather than transcript. `infer=False` stores raw content. The application chooses which returned memory records to include. The service injects nothing on its own. | Docs say optional reranking adds about 150-200 ms. No end-to-end hard budget or base latency SLO is documented. | The application owns the trigger and prompt inclusion. Platform offers dashboard visibility and metadata. Callers can update and delete memories and filter by identity. Docs strongly recommend user scoping. | Docs warn against storing secrets and mixing users. This survey located no product-specific public incident. Memory poisoning remains a general system risk, and an incident not located is not proof of immunity. |\n| **Letta archival memory [D]**[^letta-archival-search][^letta-passages-search] | Not inherently pre-turn recall. The agent can call `archival_memory_search` during a conversation, and a developer can call the API. The tool or API call supplies the query. Rewrite and HyDE are not documented. | Docs expose semantic search and keyword query options over archival passages. No default score threshold or relevance judge is documented. Memory blocks are a different mechanism: pinned context, not on-demand search. | Search results are stored passages or reference material, not guaranteed original conversation turns. Their contents depend on what was inserted. The agent receives results through a tool call, not automatic universal injection. | No documented per-call latency budget located. | The agent or developer can inspect and manage passages through the API, and agents use built-in memory tools. Developers can delete passages. The archival store is separate from editable in-context blocks. | This survey located no product-specific poisoning or privacy incident. Agent-controlled writes and tool-mediated reads imply poisoning risk if untrusted content is admitted. Treat retrieved passages as untrusted. |\n| **Zep Context Block [D]**[^zep-retrieving-context][^zep-performance][^zep-memory-security] | `thread.get_context()` is a retrieval operation the host calls before the reply. Its default query is the last four messages in the thread. Advanced construction lets the developer control the query. No HyDE or rewrite is documented for the default block. | Auto-search fuses semantic vector, full-text BM25, and graph search over the user graph. It may retrieve data from the same user's other threads or business data. The default context favors recall over precision, so it returns more facts with some noise. No default hard threshold is exposed. Custom builders offer filters, limits, and rerankers. | The Context Block is synthesized structured context: a user summary, facts, entities, episodes, observations, and thread summaries. It is not a verbatim chat transcript. Raw and recent messages can be fetched separately. | One retrieval call per turn. Docs call it low latency but publish no fixed budget. `return_context=True` folds retrieval into the add call. Measure end to end. | The application controls invocation, user and thread identity, writes, API policies and filters, and context placement. Zep docs recommend sending context as untrusted data, never as privileged instructions. Episode provenance gives traceability, and deletion and audit APIs exist. | Zep documents memory poisoning as a threat and gives mitigation guidance [D]. That is guidance, not a reported Zep breach. Its security guide says the application owns write validation, scoping, untrusted-channel placement, action authorization, provenance, monitoring, and recovery. No specific product compromise was located. |\n| **Hermes `MemoryProvider.prefetch` [S]**[^hermes-memory-provider] ([in-repo reference](../harnesses/hermes-agent.md)) | The host lifecycle calls `prefetch(query, session_id=...)` for the upcoming turn. `queue_prefetch` queues background recall after each turn for the next turn to consume. A core gate skips empty input, slash commands, and greetings or acknowledgements. The provider receives the query text. The interface defines no rewrite or HyDE. | The interface defines no retrieval backend, retrieval legs, or relevance threshold. The provider implementation owns them. The interface requires formatted context or an empty string, and cached background results. | The provider returns formatted recall context on a prefetch path separate from the static system prompt. `sanitize_context()` strips `memory-context` fence tags, injected context blocks, and system notes from provider output. The manager then wraps the result in a fenced block with a system note.[^hermes-memory-manager-scrub] This is framing, not provenance or authorization. | The interface says prefetch \"must be fast\" and should return cached background results. `MemoryManager` bounds an external provider's prefetch with an 8-second default timeout. The built-in provider runs without that timeout.[^hermes-memory-manager-timeout] The background queue moves retrieval off the critical path but states no cache freshness guarantee. | The operator configures one provider through `memory.provider`, with one external provider at a time. A provider has a recall status indicator, a setup schema, and tools. The source contract defines no common browse, edit, or delete UI. | No Hermes-specific poisoning or privacy incident located. The in-repo note warns that the reference wrapper supplies no tenant authorization, provenance enforcement, or user isolation. This survey inspected the interface. Do not generalize individual provider behavior from it. |\n\n## Implications for Stead (inference)\n\n- **Trigger, high confidence:** Keep recall host-owned before the reply if the goal is ambient continuity. Use an explicit rule or intent gate, or a cheap candidate stage, to skip acknowledgements and irrelevant turns. Search as a model tool, as in Claude and Letta, misses the motivating case where the model does not know to ask.\n- **Latency, high confidence:** Make recall bounded and non-fatal. Use cached or precomputed candidates or a strict budget. Public docs rarely give hard latency guarantees. Mem0 documents only the reranker's added 150-200 ms. Hermes requires fast cached prefetch and times out an external provider after 8 seconds by default.\n- **Verbatim vs summary, high confidence:** For historical claims, inject short verbatim excerpts with locators, not generated summaries, as evidence. ChatGPT and Claude memory and Zep summaries help personalization but are not source-faithful historical evidence. Mem0 and Letta records can also be extracted or curated facts.\n- **Gating, moderate confidence:** Apply an explicit relevance judge or threshold to candidate excerpts rather than trusting broad retrieval scores. Zep documents recall-first context with expected noise, and Mem0 exposes a caller-tunable score threshold with no universal default. Calibrate the threshold against a labeled dataset and allow empty recall.\n- **Safety, high confidence:** Treat retrieved text as untrusted evidence. Preserve source and tenant provenance and the locator, keep recall out of privileged instructions, and never let recall authorize tools. Cisco's Claude Code case and Microsoft's observed recommendation-poisoning attempts show that persistence amplifies attacker influence. Review, delete, and exclude controls and an owner-facing switch are first-class requirements.\n- **Privacy controls, moderate confidence:** Provide visible sources, scoped opt-out and exclusion, deletion semantics, and a per-owner control. ChatGPT and Claude expose controls. Their docs also show that deleting a source does not always delete every derived memory.\n\n## Source notes and limitations\n\nThis survey inspected the primary product docs and source code cited above. Product documentation pages carry no version, so `observed.date` records when they were read. The Hermes source is pinned to a commit. Security evidence comes from Cisco's disclosure about Claude Code and Microsoft's report of promotional memory-poisoning attempts. Letta route availability depends on version. The archival-memory guide and API describe the exposed tool and search model, not an undocumented automatic recall behavior. \"No incident identified\" means none was located in this bounded survey. It is not a security certification. Public providers generally withhold internal query transforms, thresholds, and latency SLOs. This survey marks those gaps instead of inferring internals.\n\n[^chatgpt-memory-faq]: [Memory FAQ](https://help.openai.com/en/articles/8590148-memory-in-chatgpt)\n[^chatgpt-memory-release]: [ChatGPT memory release notes](https://help.openai.com/en/articles/6825453-chatgpt-memory)\n[^microsoft-recommendation-poisoning]: [AI recommendation poisoning](https://www.microsoft.com/en-us/security/blog/2026/02/10/ai-recommendation-poisoning/)\n[^claude-chat-search-memory]: [Use Claude's chat search and memory to build on previous context](https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context)\n[^cisco-claude-code-memory]: [Identifying and remediating a persistent memory compromise in Claude Code](https://blogs.cisco.com/ai/identifying-and-remediating-a-persistent-memory-compromise-in-claude-code)\n[^mem0-how-it-works]: [How Mem0 works](https://docs.mem0.ai/core-concepts/how-it-works)\n[^mem0-search]: [Search memory](https://docs.mem0.ai/core-concepts/memory-operations/search)\n[^mem0-advanced-retrieval]: [Advanced retrieval](https://docs.mem0.ai/platform/features/advanced-retrieval)\n[^letta-archival-search]: [Archival search](https://docs.letta.com/guides/agents/archival-search)\n[^letta-passages-search]: [Search archival passages](https://docs.letta.com/api-reference/agents/passages/search)\n[^zep-retrieving-context]: [Retrieving context](https://help.getzep.com/v4/retrieving-context)\n[^zep-performance]: [Performance](https://help.getzep.com/v4/performance)\n[^zep-memory-security]: [Memory security](https://help.getzep.com/v4/memory-security)\n[^hermes-memory-provider]: [`MemoryProvider`](https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_provider.py#L58-L145)\n[^hermes-memory-manager-scrub]: [`sanitize_context()` and `StreamingContextScrubber`](https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py#L167-L285)\n[^hermes-memory-manager-timeout]: [`MemoryManager` external prefetch timeout](https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py#L290-L427)\n",
+            "file_path": "/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search/docs/research/long-term-memory/2026-12-06-automatic-recall-survey.md"
+          },
+          "timestamp": "2026-12-10T17:16:29.467Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Read",
+          "input": {
+            "file_path": "/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search/docs/research/long-term-memory/2026-12-06-automatic-recall-survey.md",
+            "limit": 3
+          },
+          "timestamp": "2026-12-10T17:16:31.075Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "echo ok"
+          },
+          "timestamp": "2026-12-10T17:16:32.363Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Write",
+          "input": {
+            "content": "---\ntype: Research\ntitle: \"Survey: automatic recall in shipped products\"\ndescription: \"Compares how ChatGPT, Claude, Mem0, Letta, Zep and Hermes run recall before a reply, and finds no published end-to-end latency budget or default relevance threshold, a default query built by the host only in Zep and Hermes, and verbatim excerpts as the only source-faithful evidence form.\"\ntags:\n  [automatic-recall, prefetch, episodic-memory, memory-poisoning, context-rail]\nstatus: draft\ngenerated: { by: omp/claude-opus-5-5, at: 2026-12-06T00:00:00Z }\nobserved:\n  date: \"2026-12-06\"\nsources:\n  - id: chatgpt-memory-faq\n    resource: \"https://help.openai.com/en/articles/8590148-memory-in-chatgpt\"\n    title: \"Memory FAQ\"\n  - id: chatgpt-memory-release\n    resource: \"https://help.openai.com/en/articles/6825453-chatgpt-memory\"\n    title: \"ChatGPT memory release notes\"\n  - id: microsoft-recommendation-poisoning\n    resource: \"https://www.microsoft.com/en-us/security/blog/2026/02/10/ai-recommendation-poisoning/\"\n    title: \"AI recommendation poisoning\"\n  - id: claude-chat-search-memory\n    resource: \"https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context\"\n    title: \"Use Claude's chat search and memory to build on previous context\"\n  - id: cisco-claude-code-memory\n    resource: \"https://blogs.cisco.com/ai/identifying-and-remediating-a-persistent-memory-compromise-in-claude-code\"\n    title: \"Identifying and remediating a persistent memory compromise in Claude Code\"\n  - id: mem0-how-it-works\n    resource: \"https://docs.mem0.ai/core-concepts/how-it-works\"\n    title: \"How Mem0 works\"\n  - id: mem0-search\n    resource: \"https://docs.mem0.ai/core-concepts/memory-operations/search\"\n    title: \"Search memory\"\n  - id: mem0-advanced-retrieval\n    resource: \"https://docs.mem0.ai/platform/features/advanced-retrieval\"\n    title: \"Advanced retrieval\"\n  - id: letta-archival-search\n    resource: \"https://docs.letta.com/guides/agents/archival-search\"\n    title: \"Archival search\"\n  - id: letta-passages-search\n    resource: \"https://docs.letta.com/api-reference/agents/passages/search\"\n    title: \"Search archival passages\"\n  - id: zep-retrieving-context\n    resource: \"https://help.getzep.com/v4/retrieving-context\"\n    title: \"Retrieving context\"\n  - id: zep-performance\n    resource: \"https://help.getzep.com/v4/performance\"\n    title: \"Performance\"\n  - id: zep-memory-security\n    resource: \"https://help.getzep.com/v4/memory-security\"\n    title: \"Memory security\"\n  - id: hermes-memory-provider\n    resource: \"https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_provider.py#L58-L145\"\n    title: \"MemoryProvider\"\n  - id: hermes-memory-manager-scrub\n    resource: \"https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py#L167-L285\"\n    title: \"sanitize_context() and StreamingContextScrubber\"\n  - id: hermes-memory-manager-timeout\n    resource: \"https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py#L290-L427\"\n    title: \"MemoryManager external prefetch timeout\"\n---\n\n# Survey: automatic recall in shipped products\n\nThis bounded survey answers [Survey automatic recall in shipped products](https://github.com/usestead/stead/issues/2223). It excludes OpenClaw, which the parent [map: the way to automatic recall on the context rail](https://github.com/usestead/stead/issues/2220) covers. \"Automatic\" names two behaviors. Some products preload recall before every eligible turn. Others offer recall as a tool the model may call. Public product descriptions do not expose internal ranking prompts, models, thresholds, or service-level latency unless a row says so. [S] marks inspected implementation, [D] product documentation, and [I] an issue, blog, or research claim. \"Undocumented\" means this survey found no evidence, not that the behavior is absent.\n\n## Comparison\n\n| Product / evidence | Trigger and query formation | Retrieval legs and relevance gate | What enters context | Latency budget | Owner visibility and controls | Poisoning/privacy reports |\n| --- | --- | --- | --- | --- | --- | --- |\n| **ChatGPT \"Reference chat history\" [D]**[^chatgpt-memory-faq] | Not every response. ChatGPT looks for relevant context when it is likely to improve the response. Public docs do not say whether it uses the raw query, a rewrite, or HyDE. A release note says improved memory can find specific past-chat details when asked.[^chatgpt-memory-release] | Past chats plus other enabled sources: saved memories, custom instructions, and files or apps depending on plan. Internal retrieval legs, score, and cutoff are undisclosed. Relevance is product-described. No numeric threshold is published. | Context derived from history can change as useful information changes. It is not an exposed transcript dump. The user-facing Memory summary is explicitly incomplete. Sources may identify contributing chats, memories, or files but may not show every factor. | No published per-turn deadline or memory-specific latency. | A settings toggle controls Reference chat history. The user can inspect the Memory summary and Sources, correct or suppress memories, and delete the underlying chat or source. Workspaces may restrict availability. Turning history reference off schedules derived history data for deletion within 30 days. Original chats persist. | Microsoft reported 50+ promotional memory-poisoning prompts across 31 companies and several assistants, including prefilled ChatGPT URLs [I].[^microsoft-recommendation-poisoning] The report describes observed attempts, not proof of compromise in every named service. That source establishes no confirmed ChatGPT-specific compromise. Privacy controls and source visibility are documented, but sources are not exhaustive. |\n| **Claude chat search and memory [D]**[^claude-chat-search-memory] | Two separate paths. User recall intent prompts chat search, such as asking what was discussed, and the search surfaces as tool calls. Memory is generated from chats, then used across new chats and tasks. Public docs disclose no mechanics for `conversation_search` or `recent_chats`, no query rewrite or HyDE, and no numeric threshold. | Chat search uses RAG over non-project chats or one project at a time. It does not search chats linked to Personal Finance, and it excludes incognito chats. Search legs and scoring are undisclosed. Memory is topic notes. On supported plans a background review links, merges, and ages notes. | Search references past chats with citations to the originals. Memory is topic-level notes, not full transcript injection. The user can inspect and edit topics. | No published retrieval latency budget. | Controls include a search toggle, account memory controls, a per-chat memory-off setting, incognito, project separation, topic inspect, edit and delete, and pause or reset. Team and Enterprise org owners control feature availability but cannot inspect member memories. | Cisco reported a distinct **Claude Code** memory compromise through malicious repository or dependency hooks, a poisoned MEMORY.md, and a persistence mechanism. Anthropic mitigated the specific system-prompt vector in Claude Code v2.1.50 [I].[^cisco-claude-code-memory] This concerns coding-agent local memory. It is not evidence that Claude chat-search RAG was compromised. Claude says deleting a conversation does not automatically delete memory generated from it, a privacy and control caveat [D]. |\n| **Mem0 [D]**[^mem0-how-it-works][^mem0-search][^mem0-advanced-retrieval] | The application calls `search` before its model call. Mem0 mandates no trigger and builds no default query. The caller provides a natural-language query. Docs say query processing cleans and enriches it but do not describe rewrite or HyDE or expose the prompt. | Semantic vector retrieval. Depending on Platform or OSS configuration, keyword or BM25, entity, and temporal signals join it. Filters scope results by user, agent, or run. `top_k` and a similarity `threshold` are caller-tunable. An optional reranker reorders results. No universal default threshold is documented. | By default the write path stores extracted, deduplicated facts rather than transcript. `infer=False` stores raw content. The application chooses which returned memory records to include. The service injects nothing on its own. | Docs say optional reranking adds about 150-200 ms. No end-to-end hard budget or base latency SLO is documented. | The application owns the trigger and prompt inclusion. Platform offers dashboard visibility and metadata. Callers can update and delete memories and filter by identity. Docs strongly recommend user scoping. | Docs warn against storing secrets and mixing users. This survey located no product-specific public incident. Memory poisoning remains a general system risk, and an incident not located is not proof of immunity. |\n| **Letta archival memory [D]**[^letta-archival-search][^letta-passages-search] | Not inherently pre-turn recall. The agent can call `archival_memory_search` during a conversation, and a developer can call the API. The tool or API call supplies the query. Rewrite and HyDE are not documented. | Docs expose semantic search and keyword query options over archival passages. No default score threshold or relevance judge is documented. Memory blocks are a different mechanism: pinned context, not on-demand search. | Search results are stored passages or reference material, not guaranteed original conversation turns. Their contents depend on what was inserted. The agent receives results through a tool call, not automatic universal injection. | No documented per-call latency budget located. | The agent or developer can inspect and manage passages through the API, and agents use built-in memory tools. Developers can delete passages. The archival store is separate from editable in-context blocks. | This survey located no product-specific poisoning or privacy incident. Agent-controlled writes and tool-mediated reads imply poisoning risk if untrusted content is admitted. Treat retrieved passages as untrusted. |\n| **Zep Context Block [D]**[^zep-retrieving-context][^zep-performance][^zep-memory-security] | `thread.get_context()` is a retrieval operation the host calls before the reply. Its default query is the last four messages in the thread. Advanced construction lets the developer control the query. No HyDE or rewrite is documented for the default block. | Auto-search fuses semantic vector, full-text BM25, and graph search over the user graph. It may retrieve data from the same user's other threads or business data. The default context favors recall over precision, so it returns more facts with some noise. No default hard threshold is exposed. Custom builders offer filters, limits, and rerankers. | The Context Block is synthesized structured context: a user summary, facts, entities, episodes, observations, and thread summaries. It is not a verbatim chat transcript. Raw and recent messages can be fetched separately. | One retrieval call per turn. Docs call it low latency but publish no fixed budget. `return_context=True` folds retrieval into the add call. Measure end to end. | The application controls invocation, user and thread identity, writes, API policies and filters, and context placement. Zep docs recommend sending context as untrusted data, never as privileged instructions. Episode provenance gives traceability, and deletion and audit APIs exist. | Zep documents memory poisoning as a threat and gives mitigation guidance [D]. That is guidance, not a reported Zep breach. Its security guide says the application owns write validation, scoping, untrusted-channel placement, action authorization, provenance, monitoring, and recovery. No specific product compromise was located. |\n| **Hermes `MemoryProvider.prefetch` [S]**[^hermes-memory-provider] ([in-repo reference](../harnesses/hermes-agent.md)) | The host lifecycle calls `prefetch(query, session_id=...)` for the upcoming turn. `queue_prefetch` queues background recall after each turn for the next turn to consume. A core gate skips empty input, slash commands, and greetings or acknowledgements. The provider receives the query text. The interface defines no rewrite or HyDE. | The interface defines no retrieval backend, retrieval legs, or relevance threshold. The provider implementation owns them. The interface requires formatted context or an empty string, and cached background results. | The provider returns formatted recall context on a prefetch path separate from the static system prompt. `sanitize_context()` strips `memory-context` fence tags, injected context blocks, and system notes from provider output. The manager then wraps the result in a fenced block with a system note.[^hermes-memory-manager-scrub] This is framing, not provenance or authorization. | The interface says prefetch \"must be fast\" and should return cached background results. `MemoryManager` bounds an external provider's prefetch with an 8-second default timeout. The built-in provider runs without that timeout.[^hermes-memory-manager-timeout] The background queue moves retrieval off the critical path but states no cache freshness guarantee. | The operator configures one provider through `memory.provider`, with one external provider at a time. A provider has a recall status indicator, a setup schema, and tools. The source contract defines no common browse, edit, or delete UI. | No Hermes-specific poisoning or privacy incident located. The in-repo note warns that the reference wrapper supplies no tenant authorization, provenance enforcement, or user isolation. This survey inspected the interface. Do not generalize individual provider behavior from it. |\n\n## Implications for Stead (inference)\n\n- **Trigger, high confidence:** Keep recall host-owned before the reply if the goal is ambient continuity. Use an explicit rule or intent gate, or a cheap candidate stage, to skip acknowledgements and irrelevant turns. Search as a model tool, as in Claude and Letta, misses the motivating case where the model does not know to ask.\n- **Latency, high confidence:** Make recall bounded and non-fatal. Use cached or precomputed candidates or a strict budget. Public docs rarely give hard latency guarantees. Mem0 documents only the reranker's added 150-200 ms. Hermes requires fast cached prefetch and times out an external provider after 8 seconds by default.\n- **Verbatim vs summary, high confidence:** For historical claims, inject short verbatim excerpts with locators, not generated summaries, as evidence. ChatGPT and Claude memory and Zep summaries help personalization but are not source-faithful historical evidence. Mem0 and Letta records can also be extracted or curated facts.\n- **Gating, moderate confidence:** Apply an explicit relevance judge or threshold to candidate excerpts rather than trusting broad retrieval scores. Zep documents recall-first context with expected noise, and Mem0 exposes a caller-tunable score threshold with no universal default. Calibrate the threshold against a labeled dataset and allow empty recall.\n- **Safety, high confidence:** Treat retrieved text as untrusted evidence. Preserve source and tenant provenance and the locator, keep recall out of privileged instructions, and never let recall authorize tools. Cisco's Claude Code case and Microsoft's observed recommendation-poisoning attempts show that persistence amplifies attacker influence. Review, delete, and exclude controls and an owner-facing switch are first-class requirements.\n- **Privacy controls, moderate confidence:** Provide visible sources, scoped opt-out and exclusion, deletion semantics, and a per-owner control. ChatGPT and Claude expose controls. Their docs also show that deleting a source does not always delete every derived memory.\n\n## Source notes and limitations\n\nThis survey inspected the primary product docs and source code cited above. Product documentation pages carry no version, so `observed.date` records when they were read. The Hermes source is pinned to a commit. Security evidence comes from Cisco's disclosure about Claude Code and Microsoft's report of promotional memory-poisoning attempts. Letta route availability depends on version. The archival-memory guide and API describe the exposed tool and search model, not an undocumented automatic recall behavior. \"No incident identified\" means none was located in this bounded survey. It is not a security certification. Public providers generally withhold internal query transforms, thresholds, and latency SLOs. This survey marks those gaps instead of inferring internals.\n\n[^chatgpt-memory-faq]: [Memory FAQ](https://help.openai.com/en/articles/8590148-memory-in-chatgpt)\n[^chatgpt-memory-release]: [ChatGPT memory release notes](https://help.openai.com/en/articles/6825453-chatgpt-memory)\n[^microsoft-recommendation-poisoning]: [AI recommendation poisoning](https://www.microsoft.com/en-us/security/blog/2026/02/10/ai-recommendation-poisoning/)\n[^claude-chat-search-memory]: [Use Claude's chat search and memory to build on previous context](https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context)\n[^cisco-claude-code-memory]: [Identifying and remediating a persistent memory compromise in Claude Code](https://blogs.cisco.com/ai/identifying-and-remediating-a-persistent-memory-compromise-in-claude-code)\n[^mem0-how-it-works]: [How Mem0 works](https://docs.mem0.ai/core-concepts/how-it-works)\n[^mem0-search]: [Search memory](https://docs.mem0.ai/core-concepts/memory-operations/search)\n[^mem0-advanced-retrieval]: [Advanced retrieval](https://docs.mem0.ai/platform/features/advanced-retrieval)\n[^letta-archival-search]: [Archival search](https://docs.letta.com/guides/agents/archival-search)\n[^letta-passages-search]: [Search archival passages](https://docs.letta.com/api-reference/agents/passages/search)\n[^zep-retrieving-context]: [Retrieving context](https://help.getzep.com/v4/retrieving-context)\n[^zep-performance]: [Performance](https://help.getzep.com/v4/performance)\n[^zep-memory-security]: [Memory security](https://help.getzep.com/v4/memory-security)\n[^hermes-memory-provider]: [`MemoryProvider`](https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_provider.py#L58-L145)\n[^hermes-memory-manager-scrub]: [`sanitize_context()` and `StreamingContextScrubber`](https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py#L167-L285)\n[^hermes-memory-manager-timeout]: [`MemoryManager` external prefetch timeout](https://github.com/NousResearch/hermes-agent/blob/6271d772d2dab79ec613c08038ecf3039ad27a0c/agent/memory_manager.py#L290-L427)\n",
+            "file_path": "/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search/docs/research/long-term-memory/2026-12-06-automatic-recall-survey.md"
+          },
+          "timestamp": "2026-12-10T17:17:16.821Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "W=/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search; cd $W && python3 - <<'EOF'\nimport re\np='docs/research/long-term-memory/index.md'\ns=open(p).read()\nold=\"and finds no published latency budget or relevance threshold, host-side prefetch only in Zep and Hermes, and verbatim excerpts as the only source-faithful evidence form.\"\nnew=\"and finds no published end-to-end latency budget or default relevance threshold, a default query built by the host only in Zep and Hermes, and verbatim excerpts as the only source-faithful evidence form.\"\nassert old in s; open(p,'w').write(s.replace(old,new))\np='docs/adr/2026-12-09-tool-results-reach-the-model-as-text.md'\ns=open(p).read()\nreps=[(\"\"\"The stored part keeps every field the owner UI, replay, and artifacts\nneed, including `display` data the model never sees. One rendering function\nturns it into the text the model reads, and the result cap is measured on that\ntext. Only image, PDF, and skill-catalog results keep a JSON form. The shipped\nrules are in the\"\"\",\"\"\"The stored part keeps every field the owner UI, replay, and artifacts\nneed, including the `display` object. The model never receives that object,\nthough a text shape may render values from it, such as an edit's start line.\nOne rendering function turns the part into the text the model reads, and the\nresult cap is measured on that text. Image, PDF, skill-catalog, `wait`, and\n`stop` results keep a JSON form, as do failure results and tools without a text\nshape. The shipped rules are in the\"\"\"),\n(\"\"\"The template states what the model sees and what it omits when the\nfield adds nothing. For example, a `search` corpus item names its engines only\nwhen more than one engine searched its scope.\"\"\",\"\"\"The template states what the model sees and what it omits when the\nfield adds nothing. For example, a file read without a line count omits the\ntotal from its header.\"\"\")]\nfor a,b in reps:\n    assert a in s,a[:40]; s=s.replace(a,b)\nopen(p,'w').write(s)\np='docs/product/glossary.md'\ns=open(p).read()\na=\"claims, such as a code host or a forum. It declares the search modes it\\nsupports. It is not a web search engine.\"\nb=\"claims, such as a code host or a forum. Its type fixes the search modes it\\nsupports. It is not a web search engine.\"\nassert a in s; open(p,'w').write(s.replace(a,b))\nEOF\nsed -n 210,222p openspec/specs/tool-result-rendering/spec.md"
+          },
+          "timestamp": "2026-12-10T17:17:24.351Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Checks next: formatter, markdownlint, links, prose.",
+          "timestamp": "2026-12-10T17:17:26.924Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "W=/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search; cd $W; S=/tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad; which pnpm; F=\"docs/adr/2026-12-09-tool-results-reach-the-model-as-text.md docs/product/glossary.md docs/research/long-term-memory/2026-12-06-automatic-recall-survey.md docs/research/long-term-memory/index.md\"; ls node_modules/.bin/oxfmt >/dev/null 2>&1 && echo has-nm; { pnpm exec oxfmt ${=F}; echo fmt=$?; pnpm exec markdownlint-cli2 ${=F}; echo mdl=$?; node scripts/check-markdown-links.mjs; echo links=$?; node scripts/check-prose.mjs ${=F}; echo prose=$?; git diff --check; echo dc=$?; } > $S/checks.log 2>&1; tail -30 $S/checks.log; rg -c ';' docs/research/long-term-memory/2026-12-06-automatic-recall-survey.md"
+          },
+          "timestamp": "2026-12-10T17:17:30.523Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/Projects/llame/.claude/worktrees/unruffled-visvesvaraya-10ed9a; ls node_modules/.bin/ | rg \"oxfmt|markdownlint\" "
+          },
+          "timestamp": "2026-12-10T17:17:36.276Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "ls /home/leon0399/Projects/llame/node_modules/.bin/ 2>/dev/null | rg \"oxfmt|markdownlint\"; ls /home/leon0399/Projects/llame-dev/node_modules/.bin/ 2>/dev/null | rg \"oxfmt|markdownlint\""
+          },
+          "timestamp": "2026-12-10T17:17:38.065Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "W=/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search; cd $W; S=/tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad; ln -s /home/leon0399/Projects/llame/node_modules node_modules; F=\"docs/adr/2026-12-09-tool-results-reach-the-model-as-text.md docs/product/glossary.md docs/research/long-term-memory/2026-12-06-automatic-recall-survey.md docs/research/long-term-memory/index.md\"; { node_modules/.bin/oxfmt ${=F}; echo fmt=$?; node_modules/.bin/markdownlint-cli2 ${=F}; echo mdl=$?; node scripts/check-markdown-links.mjs; echo links=$?; } > $S/checks.log 2>&1; rm node_modules; tail -15 $S/checks.log; git status --short; git diff --stat"
+          },
+          "timestamp": "2026-12-10T17:17:43.256Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "W=/home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search; cd $W; git add -A docs; git commit -q -m \"docs: address review findings on the recall survey and tool-result ADR\n\nRecord the survey's sources with footnotes, move its inspection date to\nfrontmatter, split semicolon-joined prose, correct the prefetch and\nthreshold summary, report Hermes' 8-second external prefetch timeout, and\nnarrow the scrubbing claim. Align the ADR with the shipped JSON exceptions\nand the display partition, and use a specified rendering example.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\" 2>&1 | tail -5; git log --oneline -1",
+            "timeout": 180000
+          },
+          "timestamp": "2026-12-10T17:18:08.714Z"
+        },
+        {
+          "type": "assistant",
+          "text": "The commit hook needs `node_modules` in that worktree; installing.",
+          "timestamp": "2026-12-10T17:18:11.003Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search && CI=true pnpm install --frozen-lockfile --prefer-offline > /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/install.log 2>&1; echo rc=$?; tail -5 /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/install.log",
+            "timeout": 600000
+          },
+          "timestamp": "2026-12-10T17:18:13.180Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "L=/tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/install.log; rg -n -i \"error|ERR_|postinstall|prepare|cannot find\" $L | head -15; wc -l $L"
+          },
+          "timestamp": "2026-12-10T17:18:16.787Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "L=/tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/install.log; tr -d '\\0' < $L | head -12; cd /home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search; node --version; cat .node-version; ls node_modules 2>&1 | head -3"
+          },
+          "timestamp": "2026-12-10T17:18:18.923Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Known trap (memory: agent shell needs direnv export). Loading the dev shell.",
+          "timestamp": "2026-12-10T17:18:20.231Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search && eval \"$(direnv export zsh 2>/dev/null)\" && which pnpm && CI=true pnpm install --frozen-lockfile --prefer-offline > /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/install.log 2>&1; echo rc=$?; tr -d '\\0' < /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/install.log | tail -4",
+            "timeout": 600000
+          },
+          "timestamp": "2026-12-10T17:18:22.605Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search && direnv allow . && eval \"$(direnv export zsh 2>/dev/null)\" && which pnpm node && CI=true pnpm install --frozen-lockfile --prefer-offline > /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/install.log 2>&1; echo rc=$?; tr -d '\\0' < /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/install.log | tail -4",
+            "timeout": 600000
+          },
+          "timestamp": "2026-12-10T17:18:26.867Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "cd /home/leon0399/.herdr/worktrees/llame/docs-unified-multi-scope-search && eval \"$(direnv export zsh 2>/dev/null)\" && git commit -q -m \"docs: address review findings on the recall survey and tool-result ADR\n\nRecord the survey's sources with footnotes, move its inspection date to\nfrontmatter, split semicolon-joined prose, correct the prefetch and\nthreshold summary, report Hermes' 8-second external prefetch timeout, and\nnarrow the scrubbing claim. Align the ADR with the shipped JSON exceptions\nand the display partition, and use a specified rendering example.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\" > /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/commit.log 2>&1; echo rc=$?; tail -8 /tmp/claude-1000/-home-leon0399-Projects-llame--claude-worktrees-unruffled-visvesvaraya-10ed9a/186d9244-5494-45a2-8c16-359673bd972e/scratchpad/commit.log; git log --oneline -1; git status --short",
+            "timeout": 300000
+          },
+          "timestamp": "2026-12-10T17:18:49.957Z"
+        }
+      ],
+      "total_additions": 85,
+      "total_deletions": 17,
+      "accepted_lines": 81,
+      "overriden_lines": 1
+    }
+  }
+}
