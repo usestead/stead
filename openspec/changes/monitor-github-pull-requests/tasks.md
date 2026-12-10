@@ -38,14 +38,14 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 - [ ] 1.4 Move `durationSeconds` bounds into each source, and drop `max(7200)` from the tool schema. Make `apps/api/src/prompts/tools/monitor.md` and `apps/api/src/tools/prompts/monitor-failure.md` state the bounds per source. Verify the resource-monitoring scenario "A Bash duration above its maximum is refused", and verify the rendered tool description in its prompt test.
 - [ ] 1.5 Add `ChatMonitorsController` at `/chats/:chatId/monitors` with `sourceKind`, `staleReason`, `staleSince`, and the last gap fields, and remove the `jobs/monitors` routes (D11). Regenerate OpenAPI and the client, and update the web call sites (`apps/web/lib/services/jobs/queries.ts` and `queries.test.tsx`) and `chat-deliveries.integration.test.ts`. Verify OpenAPI lint, a clean second regeneration, and the web typecheck.
 - [ ] 1.6 Negative isolation: with no Owner identity, `monitors` and `bash_monitor_cursors` return no rows, and Owner B gets `not_found` for Owner A's monitor ID on list and stop. Verify with integration tests in `bash-monitors.integration.test.ts`.
-- [ ] 1.7 Create the changeset. In `docs/product/operator/background-jobs.md`, update the monitor endpoints and replace the rollout with the stop, back up, migrate, start order and its restore-based rollback (design Migration Plan). Verify `pnpm lint:markdown`.
+- [ ] 1.7 Create the changeset. In `docs/product/operator/background-jobs.md`, update the monitor endpoints and replace the rollout with the stop, back up, migrate, start order and its restore-based rollback, naming the full data loss (design Migration Plan). Verify `pnpm lint:markdown`.
 - [ ] 1.8 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and `pnpm --filter api test:integration` for the monitor suites, plus `pnpm format:check` and `git diff --check`.
 
 ## 2. `monitor-github-pull-requests/github-module`
 
 - [ ] 2.1 Create `apps/api/src/github/` and move locator parsing from `web/adapters/github/url.ts` into it with `git mv`. The adapter imports it. Verify that `url.test.ts` passes unchanged in its new place.
 - [ ] 2.2 Add the GitHub client: REST plus GraphQL through `web/transport/http-client`, to `api.github.com` only, with the partial-error rule (D3). Verify with unit tests that a null node and an `errors[].path` entry each count as unobserved, and that the token never reaches another origin.
-- [ ] 2.3 Add per-credential in-memory backoff (D6). Verify with unit tests for `retry-after`, `x-ratelimit-reset`, `x-ratelimit-remaining: 0`, `429`, GraphQL `RATE_LIMITED`, a secondary limit with remaining quota that waits 60 s and not until the primary reset, and the doubling up to the 15 min cap. Also test that a plain `403` starts no wait, and that a `read` during a wait fails the adapter claim as `rate_limit` without a request and falls through.
+- [ ] 2.3 Add per-credential in-memory backoff (D6). Verify with unit tests for `retry-after`, `x-ratelimit-reset`, `x-ratelimit-remaining: 0`, `429`, GraphQL `RATE_LIMITED`, a secondary limit with remaining quota and a bare `429`, which both wait 60 s and not until the primary reset, and the doubling up to the 15 min cap. Also test that a plain `403` starts no wait, and that a `read` during a wait fails the adapter claim as `rate_limit` without a request and falls through.
 - [ ] 2.4 Add the top-level `github: { token? }` config, and make `tools.webAdapters.github` boolean only (D9). Update `stead.config.schema.json`, the loader, and `stead.config.jsonc.example`. Verify every scenario in the `instance-config` delta with config-loader tests, except "Read and monitor use one token", which task 3.2 verifies.
 - [ ] 2.5 Point the web adapter at the module's client, backoff, and credential. Verify that `adapter.test.ts` and `adapter.integration.test.ts` pass with only their fixture config path changed.
 - [ ] 2.6 Update `docs/product/operator/web-adapters.md` for the new key and the rollback step that moves the token back, and amend the changeset with the BREAKING config move. Verify `pnpm lint:markdown`.
@@ -83,7 +83,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
   Record each in the PR body, and do not enable the source in docs until every wake matches the spec.
 
-- [ ] 3.8 Add the accepted risk to `docs/product/threat-model.md` (D10). Add operator documentation for pull request monitoring: config, cadence, cost, and staleness. Add the glossary entries if new terms ship. Amend the changeset. Verify `pnpm lint:markdown`.
+- [ ] 3.8 Add the accepted risk to `docs/product/threat-model.md` (D10). Add operator documentation for pull request monitoring: config, cadence, cost, and staleness. Document the layer 3 rollback. Add the glossary entries if new terms ship. Amend the changeset. Verify `pnpm lint:markdown`.
 - [ ] 3.9 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and the GitHub and monitor integration suites, plus `pnpm format:check` and `git diff --check`.
 
 ## 4. `monitor-github-pull-requests/finalize`
