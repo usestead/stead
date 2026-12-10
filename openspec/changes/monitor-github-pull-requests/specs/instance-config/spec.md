@@ -4,7 +4,7 @@
 
 ### Requirement: A top-level GitHub entry holds the installation token
 
-The optional top-level `github` entry MUST have the shape `{ token? }`. The `token` MUST be a whole-value `{env:...}` or `{path:...}` token. A literal token or an unknown field MUST fail startup. The `github` web adapter and the GitHub monitor source MUST read this one token. The system MUST send it only to `api.github.com`.
+The optional top-level `github` entry MUST have the shape `{ token? }`. The `token` MUST be a whole-value `{env:...}` or `{path:...}` token. A literal token or an unknown field MUST fail startup. The `github` web adapter and the GitHub monitor source MUST read this one token. The system MUST send it only to `api.github.com`. The loader MUST reuse the single-pass interpolation and redaction behavior for this secret field.
 
 #### Scenario: An unknown GitHub field fails boot
 
@@ -90,7 +90,7 @@ field MUST fail startup. The error MUST name the field.
 
 - **WHEN** the file sets `tools.webAdapters: false`
 - **THEN** the system enables no adapter, and a URL that an adapter would claim uses only the generic ladder
-- **AND** the system contacts no adapter origin
+- **AND** a `read` contacts no adapter origin
 
 #### Scenario: True for the whole setting fails boot
 

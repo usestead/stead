@@ -37,7 +37,7 @@
 
 ### Requirement: The Owner can inspect and stop a monitor
 
-Stead MUST show the monitor ID, source, state, expiry, and last successful observation in the Owner's Chat. It MUST name the delay reason when a batch is pending and cannot start another Run. After denial, it MUST show only the monitor ID and a permission stop reason. The Owner can stop a monitor by its ID. Stead MUST suppress its undelivered notices after a stop. A stop MUST NOT change its source. A stop MUST NOT stop a job or consume its settlement notice. Another Chat MUST NOT see the monitor or stop it.
+Stead MUST show the monitor ID, source, state, expiry, and last successful observation in the Owner's Chat. It MUST name the delay reason when a batch is pending and cannot start another Run. After denial, it MUST show only the monitor ID and a permission stop reason. The Owner can stop a monitor by its ID. A stop MUST suppress undelivered notices. It MUST NOT change the source, stop a job, or consume a settlement notice. Another Chat MUST NOT see the monitor or stop it.
 
 #### Scenario: The Owner stops progress notices only
 

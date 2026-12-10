@@ -18,8 +18,8 @@ and the spec grilling on [#2310](https://github.com/usestead/stead/issues/2310#i
   locator picks the source: `job://` goes to Bash, a GitHub PR URL goes to GitHub, and anything
   else returns `invalid_path`.
 - Stead polls GitHub with outbound requests only. It polls every 60 s while the PR is active and
-  every 5 min while it is idle. One poller per credential batches every watched PR into one
-  GraphQL request.
+  every 5 min while it is idle. One poll job per credential observes each watched PR once for all
+  of its watches, in `nodes(ids:)` batches of up to 100.
 - These changes wake the Chat:
   - the first CI failure on the current head;
   - the CI rollup settling;
@@ -31,14 +31,16 @@ and the spec grilling on [#2310](https://github.com/usestead/stead/issues/2310#i
   Everything else is visible when the Chat inspects the PR, without a wake.
 
 - A quota or transient failure never ends a watch. The watch goes stale, and its next wake
-  carries a gap notice. An upstream `404` or `NOT_FOUND` posts one host message on loss and one on
-  restore. Polling continues until expiry.
+  carries a gap notice that says changes in the gap can be missing. Lost upstream access (`404`,
+  `NOT_FOUND`, or a permission `403`) posts one host message on loss and one on restore, and
+  neither starts a Run. Polling continues until expiry.
 - Every monitor gets one common lifecycle record. Each source sets its own duration bounds: Bash
   keeps a 30 min default and a 2 h maximum, and a GitHub watch defaults to 24 h with a 7-day
   maximum. The Owner lists and stops all monitors of a Chat through one API.
 - **BREAKING** (operator config): the GitHub token moves from `tools.webAdapters.github.token` to
   a new top-level `github: { token? }` entry, with no alias. `tools.webAdapters.github` accepts
-  only `true` or `false`. `read` behavior stays the same.
+  only `true` or `false`. During a GitHub rate limit wait, `read` skips the adapter without a
+  request and falls through as `native-file-tools` already requires.
 - **BREAKING** (HTTP API): the monitor endpoints move from `/chats/:chatId/jobs/monitors` to
   `/chats/:chatId/monitors`, because a monitor is no longer a Bash job resource.
 - The threat model adds one accepted risk. An installation GitHub token makes everything it can
@@ -78,6 +80,8 @@ and the spec grilling on [#2310](https://github.com/usestead/stead/issues/2310#i
   by all sources.
 - `instance-config`: adds a top-level `github` entry. `tools.webAdapters.github` loses its
   settings object.
+- `background-jobs`: a monitor access message is a host message that starts no Run.
+- `turn-actions`: a monitor access message does not block Continue or Regenerate.
 
 ## Impact
 
@@ -85,10 +89,13 @@ and the spec grilling on [#2310](https://github.com/usestead/stead/issues/2310#i
   moves onto the common lifecycle table. A new built-in GitHub module owns the parts that
   `read` and `monitor` share: locator parsing, the REST and GraphQL client, backoff, and
   credential selection. This code moves out of `apps/api/src/web/adapters/github/`. The tool schema stops
-  hard-coding `max(7200)`.
+  hard-coding `max(7200)`, and the `monitor` description and failure template name both sources and
+  `pr_closed`.
 - **Database:** a common `monitors` table. Bash cursors and GitHub watermarks are detail tables,
-  both under forced RLS. One installation table keyed by `(credential, PR node id)` holds the
-  shared snapshot and has no Owner column (design.md D4). Existing `bash_monitors` rows migrate.
+  both under forced RLS. Two installation tables hold the shared snapshot and the watch leases.
+  They have no Owner column, and forced RLS admits only the GitHub module's system lane (design.md
+  D4). `bash_monitors` is dropped without a backfill: active Bash monitors and pending monitor
+  notices end at deploy, and their jobs still settle.
 - **API:** monitor endpoints at `/chats/:chatId/monitors`. The generated client regenerates.
 - **Config:** a new top-level `github`. `tools.webAdapters.github.token` is refused at startup.
 - **Docs:** the operator pages for web adapters and monitoring, and the threat model's accepted

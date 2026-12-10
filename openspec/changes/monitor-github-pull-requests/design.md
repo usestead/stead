@@ -62,16 +62,16 @@ The registry is a plain array, not a plugin system, because the source set is fi
 - `stale_reason`, `stale_since`;
 - `batch_id`, `eligible_at`.
 
-It has forced RLS on `owner_user_id`. A partial unique index allows one active `(chat_id, source)`.
+It has forced RLS on `owner_user_id`. A partial unique index allows one active `(chat_id, source_kind, source_key)`, where `source_key` is the job id or the pull request node id, so a rename cannot create a second monitor.
 
 The detail tables reference `monitors(id, chat_id, owner_user_id)` with the same RLS policy:
 
 - `bash_monitor_cursors` holds the job id, byte cursors, and truncation flags, which move out of `bash_monitors`.
-- `github_pull_request_monitors` holds the pull request node id, a `credential_key`, the last disclosed snapshot, the review and comment watermarks (`databaseId`), `failure_reported_head`, `settle_reported_head`, and `access_lost_at`.
+- `github_pull_request_monitors` holds the pull request node id, a `credential_key`, the baseline time, the last disclosed snapshot, the seen review and comment ids, `failure_reported_head`, `settle_reported_head`, `access_lost_at`, and the last gap.
 
 `bash_monitor_wakes` keeps its SQL name and becomes source-neutral in code, because it already counts per Chat.
 
-**Migration.** Monitors last at most 2 h and the product has not launched, so no rows are kept. The migration deletes pending deliveries with producer `monitor`, drops `bash_monitors`, and creates the new tables. This follows the repository's pre-launch rule against preservation backfills. An active Bash monitor at deploy time ends, and its job still settles normally.
+**Migration.** Monitors last at most 2 h and the product has not launched, so no rows are kept. The migration deletes pending deliveries with producer `monitor`, drops `bash_monitors`, and creates the new tables. The delete is a manual data step under the SQL-comment contract in `apps/api/src/db/AGENTS.md`, and it must run in a lane that forced RLS does not hide. This follows the repository's pre-launch rule against preservation backfills. An active Bash monitor at deploy time ends, and its job still settles normally.
 
 Alternative: a sibling `github_pull_request_monitors` that copies every lifecycle column. Leo rejected it in Q6.
 
@@ -83,88 +83,102 @@ The client sends REST and GraphQL calls through the existing `web/transport/http
 
 `credential_key` is `installation` today. With #2273 it becomes the Owner Credential id, so the poller, the snapshot key, and backoff already have a credential dimension.
 
-### D4. Shared observation table and the poller
+### D4. Shared observation store and the poller
 
-The installation table is `github_pull_request_observations`, with primary key `(credential_key, pr_node_id)`. Its columns:
+The shared store has two tables with no Owner column (Q7):
 
-- `owner`, `repo`, `number`;
-- the last snapshot, as JSON;
-- `observed_at`, `next_poll_at`, `watched_until`;
-- the last failure, as a reason plus `since`.
+- `github_pull_request_observations`, keyed by `(credential_key, pr_node_id)`, holds the canonical URL, the last snapshot as JSON with its last 20 review and comment ids, `observed_at`, `next_poll_at`, and the last failure as a reason plus `since`.
+- `github_pull_request_leases`, keyed by `monitor_id`, holds `(credential_key, pr_node_id)` and the monitor's `expires_at`.
 
-It has no Owner column and no RLS. Leo chose this in Q7. It holds only pull request facts that the installation token can read, and the accepted risk (D10) states that every Owner can read those facts anyway.
+Both tables keep enabled and forced RLS with one system-lane policy, as `stored_credentials_system` uses `app.credential_system`. Only the GitHub module sets the transaction-local `app.github_system` marker. A tenant query without the marker reads 0 rows, and #2273 can add an Owner policy later. The rows show which pull requests are monitored and until when, but not by whom.
 
 **Arming.** Arming runs in the tenant transaction:
 
-1. It creates the RLS monitor rows.
-2. It upserts the observation row and sets `watched_until = greatest(watched_until, expires_at)`.
-3. It schedules the watch's own `observe` job with its scope, as the Bash observer does.
+1. It reads the pull request once with GraphQL. That request gives the canonical URL, the node id, and the baseline.
+2. It creates the RLS monitor rows from that baseline. `failure_reported_head` is the head when the rollup fails. `settle_reported_head` is the head when CI is settled.
+3. In the system lane, it upserts the observation row with its fresher snapshot and inserts the lease.
+4. It schedules the monitor's `observe` job, as the Bash observer does.
 
-**Poll tick.** A pg-boss cron runs every minute on an `exclusive` queue, one per `credential_key`. Each tick:
+**Poll job.** Each `credential_key` has one self-rescheduling poll job, a pg-boss `singleton` job keyed by the credential. A pg-boss cron runs every minute and sends the same singleton, which restarts a broken chain. Each run:
 
-1. Selects the due rows: `next_poll_at <= now()` and `watched_until > now()`.
+1. Selects the due rows that have an unexpired lease and an `OPEN` snapshot.
 2. Calls `nodes(ids:)` in chunks of at most 100.
 3. Runs the targeted reads (D5) only for the pull requests whose projection changed.
-4. Writes the snapshots and sets each `next_poll_at` to the tick start plus D5's cadence minus 10 s, so a once-a-minute cron does not skip every other tick.
-5. Deletes the rows past `watched_until`.
+4. Writes the snapshots and failures and sets `next_poll_at` from D5's cadence.
+5. Deletes expired leases, and the observation rows without a lease.
+6. Sends the next run with `startAfter` at the earliest `next_poll_at`.
 
-**Fan-out.** Each watch's `observe` job runs under `runAs(owner)`:
+During a credential wait (D6), the poll job records the reason `rate_limit` on the due rows and sends no request.
 
-1. It reads the observation row and compares the snapshot with its own last disclosed snapshot and watermarks.
-2. It rechecks admission (D7).
-3. It classifies the changes (D5) into its single pending batch.
-4. It reschedules itself at the row's `next_poll_at` plus a short delay.
+**Fan-out.** Each monitor's `observe` job runs under `runAs(owner)` and reschedules itself at half the current cadence, so it never schedules into the past. Each run:
 
-The poller never learns who watches a pull request.
+1. It rechecks admission (D7). A denial stops the monitor and deletes its lease.
+2. It reads the observation row and ignores it when `observed_at` is not after the monitor's own baseline.
+3. It compares the snapshot with its last disclosed snapshot and its seen ids, and classifies the changes (D5) into its single pending batch.
+4. It copies a failure on the row to the monitor's stale state.
 
-Alternative: per-watch rows only, with a batched queue that carries `{owner, watch, node id}`. That option avoids a table without RLS, but Leo chose the shared table.
+A stop, a settlement, or an expiry deletes the lease in the same transaction. The poll job stops polling a pull request within one run of its last lease. The time from observation to disclosure is at most half a cadence.
+
+Alternative: per-monitor rows only, with a batched queue that carries `{owner, monitor, node id}`. Leo chose the shared store.
 
 ### D5. Projection, targeted reads, and classification
 
-The projection and its measured cost are recorded on [#2310](https://github.com/usestead/stead/issues/2310#issuecomment-7597458717). The aliased follow-ups run only when the projection changes:
+The projection and its measured cost are recorded on [#2310](https://github.com/usestead/stead/issues/2310#issuecomment-7597458717). It also selects `url`, so a rename or transfer updates the canonical source. The aliased follow-ups run only when the projection changes:
 
 - **CI** when the rollup changes to `FAILURE` or `ERROR`, or when pending reaches 0: `contexts(first: 100)` with the name, the conclusion, and the details URL of check runs and status contexts.
-- **Activity** when a review or comment count changes, or when the pull request `updatedAt` changes, so a delete plus an add cannot hide a new item: `reviews(last: 20, states: non-PENDING)` and `comments(last: 20)` with `databaseId`, author, URL, and `submittedAt`/`createdAt`.
+- **Activity** when a review or comment count changes, or when the pull request `updatedAt` changes: `reviews(last: 20, states: non-PENDING)` and `comments(last: 20)` with `databaseId`, author, URL, and `submittedAt`/`createdAt`.
 
-The snapshot stores the last 20 ids of each kind. A watch whose watermark falls out of that window reports "and N more" instead of reading further back.
+Each monitor stores the ids that it has seen. A new item is an id in the last 20 that the monitor has not seen, so a draft review submitted late still counts. When more than 20 items arrive between two polls, the notice reports "and N more".
 
-Pending is the sum of the check-run counts for `QUEUED`, `IN_PROGRESS`, `PENDING`, and `WAITING`, plus the status-context counts for `PENDING` and `EXPECTED`.
+Pending is the sum of the check-run counts for `QUEUED`, `IN_PROGRESS`, `PENDING`, and `WAITING`, plus the status-context counts for `PENDING` and `EXPECTED`. Contexts is the total of check runs and status contexts.
 
-| Change               | Rule                                                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------------- |
-| First failure        | rollup in {`FAILURE`, `ERROR`}, with `failure_reported_head != headRefOid`                           |
-| Settle               | pending is 0 and `settle_reported_head != headRefOid`; a pending check clears `settle_reported_head` |
-| Head change          | resets `failure_reported_head`; no notice                                                            |
-| Review or reply      | an id above the watermark                                                                            |
-| Conversation comment | an id above the watermark                                                                            |
-| Conflict             | `mergeable` becomes `CONFLICTING`; `UNKNOWN` keeps the previous value                                |
-| Merge or close       | `state` is no longer `OPEN`; the notice is followed by settlement                                    |
+| Change               | Rule                                                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| First failure        | rollup in {`FAILURE`, `ERROR`}, and `failure_reported_head != headRefOid`                                        |
+| Settle               | contexts > 0, pending is 0, and `settle_reported_head != headRefOid`                                             |
+| Rerun                | pending > 0 and `settle_reported_head == headRefOid`: clears both reported heads; no notice                      |
+| Head change          | no notice; the reported heads no longer match                                                                    |
+| Review or reply      | an unseen review id                                                                                              |
+| Conversation comment | an unseen comment id                                                                                             |
+| Conflict             | `mergeable` becomes `CONFLICTING`; `UNKNOWN` keeps the previous value, and the first known value is the baseline |
+| Merge or close       | `state` is no longer `OPEN`; the notice is followed by settlement                                                |
 
-A rerun that makes a check pending again clears `failure_reported_head` and `settle_reported_head`, so the next failure and the next settlement each wake the Chat. Arming sets both fields from the baseline, so state at start stays quiet.
+A pending check before settlement does not clear `failure_reported_head`, so one failing check among 14 running checks wakes once. A check that registers late after settlement counts as a rerun.
 
-**Cadence.** The cadence is 60 s while pending > 0 or within 10 minutes of a change, and 300 s otherwise. The spec allows 15 s of cron and queue delay on top (75 s and 315 s). At 25 watched pull requests on one credential, the estimate is 60 to 80 points per hour while active and 12 per hour while idle. #2268's ceiling was 180.
+A GraphQL error whose path names a nested field, such as `statusCheckRollup`, keeps that field's previous value and records the failure reason `partial`. An error that names the node, or a null node, is lost access when its type is `NOT_FOUND` or `FORBIDDEN`. Any other error is a transient failure.
+
+**Cadence.** The cadence is 60 s while pending > 0 or within 10 minutes of any projection change, and 300 s otherwise. The spec allows 15 s of queue delay (75 s and 315 s). At 25 monitored pull requests on one credential, the estimate is 60 to 80 points per hour while active and 12 per hour while idle. #2268's ceiling was 180.
 
 ### D6. Backoff in memory, per process and credential
 
-A `403` or `429` response, or a GraphQL rate-limit error, sets `blockedUntil` for that credential. The value comes from `retry-after`, else `x-ratelimit-reset`, else 60 s doubled up to a cap of 15 min. The poller and the web adapter both check `blockedUntil` before every request. A blocked `read` returns a failure that names the reset time.
+A rate limit sets `blockedUntil` for that credential. A rate limit is a `429` answer, or a `403` answer with `retry-after`, with `x-ratelimit-remaining: 0`, or with a secondary-limit message, or a GraphQL `RATE_LIMITED` error. GitHub sends `x-ratelimit-reset` on every answer, so a plain `403` is a permission refusal and starts no wait. The wait lasts until `retry-after`, else `x-ratelimit-reset`, else 60 s doubled up to a cap of 15 min. A `401` records the failure reason `credential`.
+
+The poll job and the web adapter both check `blockedUntil` before every request. During a wait, the `github` adapter claim fails as `rate_limit` without a request. `read` then continues with the next adapter and the generic ladder, as `native-file-tools` already requires.
 
 Each process learns its own limit, which wastes at most one request per process per reset (#2269). There is no budget share or cap. Leo accepted that monitoring can exhaust the token's pool (#2268).
 
 ### D7. Admission
 
-`allowsGithubMonitorSource(context, url)` mirrors `allowsBashMonitorSource`. It uses a standing context in `default` mode, requires `admitPermission` for `monitor`, and requires `admitDerivedCall` for `read` of the pull request URL. It runs at three points:
+`allowsGithubMonitorSource(context, url)` mirrors `allowsBashMonitorSource`. It uses a standing context in `default` mode, requires `admitPermission` for `monitor`, and requires `admitDerivedCall` for `read` of the URL. It runs at these points:
 
-- at arming;
-- in every watch `observe` job, before the snapshot comparison;
+- at arming, for the supplied URL before any GitHub request, and for the canonical URL before the monitor starts;
+- in every `observe` job, for the current canonical URL;
 - at `prepare`, when the Run authors the context item.
 
-A denial stops the monitor and withdraws the pending batch. An upstream `404` or `NOT_FOUND` sets `access_lost_at`, posts one host message, and keeps the watch.
+A denial stops the monitor, deletes its lease, and withdraws the pending batch. Lost access (D5) sets `access_lost_at`, posts one host message, keeps the pending batch, and keeps the monitor at the idle cadence.
 
 ### D8. Notices and host messages
 
-The notice body is a packaged template with an overridable description, as Bash progress uses. It lists the changes in table order, the authors, at most 10 failed check names with a count of the rest, the pull request URL, the head, the observation age, and a gap line when `stale_since` was set. It contains no comment or review text.
+The notice body is a packaged template with an overridable description, as Bash progress uses. It lists:
 
-Lost-access and restored messages are host messages with no Run trigger.
+- the changes in table order and their authors;
+- at most 10 failed checks with their conclusions, and at most 10 reviews and comments, each with a count of the rest;
+- the pull request URL, the head, and the observation age;
+- a gap line when the monitor has an unreported gap, which says that changes in the gap can be missing.
+
+It contains no comment or review text. Check, author, and branch names pass the same delimiter neutralization as Bash excerpts, and each is cut to 100 characters. The monitor keeps its last gap (`gap_reason`, `gap_start`, `gap_end`) after recovery for the inspect view.
+
+Lost-access and restored messages are host messages that hold one monitor context item and start no Run. Stead stores them directly, not as pending deliveries. The `background-jobs` and `turn-actions` deltas let such a carrier exist without breaking Continue and Regenerate.
 
 ### D9. Configuration
 
@@ -174,7 +188,7 @@ The monitor source works when the web adapter switch is `false`, because that sw
 
 ### D10. Threat model entry
 
-One accepted risk covers `read`, `monitor`, and future `search`. An installation GitHub token makes what it reads available to every Owner. `github_pull_request_observations` holds those facts without an Owner column. The risk is accepted for single-Owner installations, and Owner Credentials (#2273) close it. Code search (#2276) cites this entry.
+One accepted risk covers `read`, `monitor`, and future `search`. An installation GitHub token makes what it reads available to every Owner. The shared observation store holds those facts without an Owner column, behind a system-lane RLS policy. The risk is accepted for single-Owner installations, and Owner Credentials (#2273) close it. Code search (#2276) cites this entry.
 
 ### D11. API move
 
@@ -185,7 +199,9 @@ One accepted risk covers `read`, `monitor`, and future `search`. An installation
 - [A reply burst spans two polls] → The batch extends while it waits, and the Chat wake limit makes a second wake at most one minute later. The 16-reply burst on #2235 covered 41 s.
 - [Rerun, reply, and resolve detection is unobserved live] → Layer 3 verifies each wake on a repository that the project controls before the source is enabled.
 - [Monitoring exhausts the shared per-user pool] → Leo accepted this. Backoff keeps the poller under the limit.
-- [A table without an Owner column next to tenant data] → It is the only one, and it holds installation-token facts only. D10 records it. #2273 adds RLS keyed by credential owner.
+- [Two tables without an Owner column next to tenant data] → Forced RLS admits only the GitHub module's system lane, and a negative test proves that a tenant reads 0 rows. D10 records the risk. #2273 adds an Owner policy.
+- [An `EXPECTED` status context that never reports] → The pull request keeps the 60 s cadence until the monitor expires. The monitor bounds the cost to 7 days.
+- [A denial between two `observe` runs] → The poll job can observe once more. It discloses nothing, because disclosure needs admission.
 - [GitHub computes `mergeable` lazily] → `UNKNOWN` keeps the previous value. A conflict can arrive one poll late.
 - [The rollup includes optional checks] → Notices report the aggregate only, never readiness to merge.
 
@@ -193,4 +209,4 @@ One accepted risk covers `read`, `monitor`, and future `search`. An installation
 
 - **Layer 1.** The migration drops `bash_monitors`, creates `monitors` and `bash_monitor_cursors`, and deletes pending `monitor` deliveries. Rollback is a revert plus the reverse migration, and no data is lost beyond the active monitors.
 - **Layer 2.** Operators move `tools.webAdapters.github.token` to `github.token`. Startup fails with that instruction until they do.
-- **Layer 3.** The migration adds `github_pull_request_monitors` and `github_pull_request_observations`, and the poll cron starts with the worker. Rollback is a revert. Watches end, and the observation rows drop with the migration.
+- **Layer 3.** The migration adds `github_pull_request_monitors`, `github_pull_request_observations`, and `github_pull_request_leases`, and the poll cron starts with the worker. Rollback is a revert. Watches end, and the observation rows drop with the migration.

@@ -33,42 +33,46 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 ## 1. `monitor-github-pull-requests/monitor-registry`
 
 - [ ] 1.1 Replace `MONITOR_SOURCE` with the `MONITOR_SOURCES` registry (D1) and route `attach` by `claims(path)`. Verify with a unit test that `job://bash-1` reaches Bash and `https://example.com/x` returns `invalid_path`.
-- [ ] 1.2 Add the `monitors` and `bash_monitor_cursors` tables with forced RLS, and generate the migration that drops `bash_monitors` and deletes pending `monitor` deliveries (D2). Verify that `pnpm db:generate` reports no further changes and that the migration applies on a fresh database and on one that has `bash_monitors` rows.
-- [ ] 1.3 Move inspect, stop, withdraw, archive, the eight-monitor Chat cap, and batch selection onto `monitors`. Verify with the existing `bash-monitors.integration.test.ts` and `bash-monitor-observer.service.test.ts` scenarios, ported to the new tables, with no change to their assertions.
-- [ ] 1.4 Move `durationSeconds` bounds into each source, and drop `max(7200)` from the tool schema. Verify the resource-monitoring scenario "A Bash duration above its maximum is refused".
-- [ ] 1.5 Add `ChatMonitorsController` at `/chats/:chatId/monitors` with `sourceKind`, `staleReason`, and `staleSince`, and remove the `jobs/monitors` routes (D11). Regenerate OpenAPI and the client, and update the web call sites (`apps/web/lib/services/jobs/queries.ts` and its test) and `chat-deliveries.integration.test.ts`. Verify OpenAPI lint, a clean second regeneration, and the web typecheck.
+- [ ] 1.2 Add the `monitors` and `bash_monitor_cursors` tables with forced RLS, and generate the migration that drops `bash_monitors` and deletes pending `monitor` deliveries (D2). The delete is a manual data step under the SQL-comment contract in `apps/api/src/db/AGENTS.md`. Verify that `pnpm db:generate` reports no further changes, and that the migration applies on a fresh database and on one with `bash_monitors` rows. Also verify that no pending `monitor` delivery remains after it runs.
+- [ ] 1.3 Move inspect, stop, withdraw, archive, the eight-monitor Chat cap, and batch selection onto `monitors`. Verify with the existing `bash-monitors.integration.test.ts`, `bash-monitor-observer.service.test.ts`, and `runs/bash-monitor{,-launch,-restart}.integration.test.ts` scenarios, ported to the new tables, with no change to their assertions.
+- [ ] 1.4 Move `durationSeconds` bounds into each source, and drop `max(7200)` from the tool schema. Make `apps/api/src/prompts/tools/monitor.md` and `apps/api/src/tools/prompts/monitor-failure.md` state the bounds per source. Verify the resource-monitoring scenario "A Bash duration above its maximum is refused", and verify the rendered tool description in its prompt test.
+- [ ] 1.5 Add `ChatMonitorsController` at `/chats/:chatId/monitors` with `sourceKind`, `staleReason`, and `staleSince`, and remove the `jobs/monitors` routes (D11). Regenerate OpenAPI and the client, and update the web call sites (`apps/web/lib/services/jobs/queries.ts` and `queries.test.tsx`) and `chat-deliveries.integration.test.ts`. Verify OpenAPI lint, a clean second regeneration, and the web typecheck.
 - [ ] 1.6 Negative isolation: with no Owner identity, `monitors` and `bash_monitor_cursors` return no rows, and Owner B gets `not_found` for Owner A's monitor ID on list and stop. Verify with integration tests in `bash-monitors.integration.test.ts`.
-- [ ] 1.7 Create the changeset and update the operator monitoring text for the new endpoint. Verify `pnpm lint:markdown`.
+- [ ] 1.7 Create the changeset and update the monitor endpoints in `docs/product/operator/background-jobs.md`. Verify `pnpm lint:markdown`.
 - [ ] 1.8 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and `pnpm --filter api test:integration` for the monitor suites, plus `pnpm format:check` and `git diff --check`.
 
 ## 2. `monitor-github-pull-requests/github-module`
 
 - [ ] 2.1 Create `apps/api/src/github/` and move locator parsing from `web/adapters/github/url.ts` into it with `git mv`. The adapter imports it. Verify that `url.test.ts` passes unchanged in its new place.
 - [ ] 2.2 Add the GitHub client: REST plus GraphQL through `web/transport/http-client`, to `api.github.com` only, with the partial-error rule (D3). Verify with unit tests that a null node and an `errors[].path` entry each count as unobserved, and that the token never reaches another origin.
-- [ ] 2.3 Add per-credential in-memory backoff (D6). Verify with unit tests for `retry-after`, `x-ratelimit-reset`, the 60 s fallback doubled to the 15 min cap, and a blocked `read` that fails with the reset time and sends no request.
-- [ ] 2.4 Add the top-level `github: { token? }` config, and make `tools.webAdapters.github` boolean only (D9). Update `stead.config.schema.json`, the loader, and `stead.config.jsonc.example`. Verify every scenario in the `instance-config` delta with config-loader tests.
+- [ ] 2.3 Add per-credential in-memory backoff (D6). Verify with unit tests for `retry-after`, `x-ratelimit-reset`, `x-ratelimit-remaining: 0`, and the 60 s fallback doubled to the 15 min cap. Also test that a plain `403` starts no wait, and that a `read` during a wait fails the adapter claim as `rate_limit` without a request and falls through.
+- [ ] 2.4 Add the top-level `github: { token? }` config, and make `tools.webAdapters.github` boolean only (D9). Update `stead.config.schema.json`, the loader, and `stead.config.jsonc.example`. Verify every scenario in the `instance-config` delta with config-loader tests, except "Read and monitor use one token", which task 3.2 verifies.
 - [ ] 2.5 Point the web adapter at the module's client, backoff, and credential. Verify that `adapter.test.ts` and `adapter.integration.test.ts` pass with only their fixture config path changed.
 - [ ] 2.6 Update `docs/product/operator/web-adapters.md` for the new key, and amend the changeset with the BREAKING config move. Verify `pnpm lint:markdown`.
 - [ ] 2.7 Verify `pnpm --filter api lint`, `typecheck`, and `test:coverage`, plus `pnpm format:check` and `git diff --check`.
 
 ## 3. `monitor-github-pull-requests/pull-request-source`
 
-- [ ] 3.1 Add the `github_pull_request_monitors` table (RLS) and the `github_pull_request_observations` table (no Owner column, D4) with a generated migration. Verify that `pnpm db:generate` reports no further changes.
-- [ ] 3.2 Implement `attach` for pull request URLs: canonical source, `not_found`, `pr_closed`, `unavailable` without a token, the baseline snapshot, and the observation-row upsert. Verify the "starts on a GitHub pull request URL", "needs the GitHub token", "quiet baseline", and "duration bounds" scenarios with unit tests on a fake client.
-- [ ] 3.3 Implement the per-credential poll cron on an `exclusive` queue. It selects due rows, batches `nodes(ids:)` in chunks of at most 100, runs targeted reads on change, and sets the cadence (D4, D5). Verify with an integration test that two Chats on one pull request produce one GraphQL request per tick, and with a unit test for the 60 s and 300 s cadence.
-- [ ] 3.4 Implement the watch `observe` job: admission recheck, comparison with watermarks, classification into one batch, stale and gap state, and lost-access host messages (D5, D7, D8). Verify every wake and non-wake scenario in the `github-pull-request-monitoring` delta with table-driven unit tests.
-- [ ] 3.5 Add the notice template and `prepare` with admission at authoring time. Verify the "bounded data" scenario, and verify that a denial between batch and dispatch authors no context item.
+- [ ] 3.1 Add the `github_pull_request_monitors` table (Owner RLS), and the `github_pull_request_observations` and `github_pull_request_leases` tables (forced RLS with the `app.github_system` policy, D4), with a generated migration. Verify that `pnpm db:generate` reports no further changes, and that a tenant query without the marker reads 0 rows from both shared tables.
+- [ ] 3.2 Implement `attach` for pull request URLs: canonical source, `not_found`, `pr_closed`, `unavailable` without a token, the baseline snapshot, and the observation-row upsert. Add `pr_closed` to `MonitorAttachmentFailure` and the failure template, and give `unavailable` a no-token text. Verify the "starts on a GitHub pull request URL", "needs the GitHub token", "quiet baseline", and "duration bounds" scenarios with unit tests on a fake client. Verify the instance-config scenario "Read and monitor use one token" with an integration test.
+- [ ] 3.3 Implement the per-credential self-rescheduling poll job and its restart cron (D4, D5). It selects due rows with a lease, batches `nodes(ids:)` in chunks of at most 100, runs targeted reads on change, records failures, and sets the cadence. Verify with integration tests that two Chats on one pull request produce one projection request per poll, that a stop or a merge ends polling within one run, and that the gap between polls stays within 75 s and 315 s.
+- [ ] 3.4 Implement the monitor `observe` job: admission recheck, the baseline guard, comparison with seen ids, classification into one batch, stale and gap state, and lost-access host messages (D5, D7, D8). Verify every wake and non-wake scenario in the `github-pull-request-monitoring` delta with table-driven unit tests. Verify with integration tests that a lost-access host message starts no Run, and that the `background-jobs` and `turn-actions` delta scenarios hold.
+- [ ] 3.5 Add the notice template and `prepare` with admission at authoring time. Verify the "bounded data" and "untrusted names" scenarios, and verify that a denial between batch and dispatch authors no context item.
 - [ ] 3.6 Negative tests:
   - A permission rule that rejects the pull request URL refuses arming and sends no request.
   - A rule added later stops the watch and withholds the notice.
   - Owner B cannot list, stop, or receive Owner A's pull request monitor.
   - A shared snapshot reaches each Chat only after that Chat's own admission.
+  - With no Owner identity, `github_pull_request_monitors` and its pending deliveries return no rows.
+  - A Bash monitor and a pull request monitor share one list and the cap of 8 in one Chat.
 
   Verify with integration tests under RLS.
 
 - [ ] 3.7 Live verification on a repository the project controls, with a fine-grained read-only token. Record the observed notice and the GraphQL points used for each of:
   - a failing check;
   - a rerun that fails again;
+  - a check that registers after settlement;
+  - a draft review submitted after a newer reply;
   - a review with several comments;
   - a thread reply;
   - a conversation comment;
