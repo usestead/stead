@@ -86,7 +86,7 @@ describe('createGithubClient', () => {
 
     await client.fetch(`${API}/repos/a/b`, { accept: 'x' });
 
-    expect(fetch.mock.calls[0]?.[1]).toEqual({ accept: 'x' });
+    expect(fetch.mock.calls[0]?.[1]).toEqual({ accept: 'x', errorBody: true });
   });
 
   it('posts a GraphQL query with its variables', async () => {

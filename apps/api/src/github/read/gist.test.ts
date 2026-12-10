@@ -105,7 +105,10 @@ describe('GitHub gist adapter', () => {
     ]);
 
     expect(requests).toStrictEqual([
-      { url: GIST_URL, init: { accept: 'application/vnd.github+json' } },
+      {
+        url: GIST_URL,
+        init: { accept: 'application/vnd.github+json', errorBody: true },
+      },
     ]);
     expect(outcome).toStrictEqual({
       kind: 'rendered',
@@ -181,6 +184,7 @@ describe('GitHub gist adapter', () => {
     expect(requests[0]?.init).toStrictEqual({
       accept: 'application/vnd.github+json',
       authorization: { origin: API_ORIGIN, value: 'Bearer secret-value' },
+      errorBody: true,
     });
   });
 

@@ -22,6 +22,7 @@ const RUN_URL = 'https://github.com/acme/project/actions/runs/70';
 const TOKEN_INIT = {
   accept: 'application/vnd.github+json',
   authorization: { origin: API_ORIGIN, value: 'Bearer secret-value' },
+  errorBody: true,
 };
 
 function job(extra: JsonObject = {}): JsonObject {
@@ -171,7 +172,10 @@ describe('GitHub job adapter', () => {
     );
 
     expect(requests).toStrictEqual([
-      { url: JOB_URL, init: { accept: 'application/vnd.github+json' } },
+      {
+        url: JOB_URL,
+        init: { accept: 'application/vnd.github+json', errorBody: true },
+      },
     ]);
     expect(outcome).toMatchObject({
       kind: 'rendered',

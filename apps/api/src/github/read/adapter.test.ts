@@ -312,6 +312,7 @@ describe('GitHub thread adapter', () => {
     expect(tokenRun.requests[0]?.init).toStrictEqual({
       accept: 'application/vnd.github+json',
       authorization: { origin: API_ORIGIN, value: 'Bearer secret-value' },
+      errorBody: true,
     });
 
     const noTokenRun = scriptedIo(routes);
@@ -321,6 +322,7 @@ describe('GitHub thread adapter', () => {
     );
     expect(noTokenRun.requests[0]?.init).toStrictEqual({
       accept: 'application/vnd.github+json',
+      errorBody: true,
     });
   });
 

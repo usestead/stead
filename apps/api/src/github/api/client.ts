@@ -99,7 +99,7 @@ export function createGithubClient({
 
     if (blockedUntil !== undefined) return waitFailure(blockedUntil);
 
-    const result = await fetch(url, authorized(init, credential, origin));
+    const result = await fetch(url, apiInit(init, credential, origin));
 
     if ('type' in result) backoff.observe(credential.key, result);
     else if (new URL(url).pathname !== GRAPHQL_PATH) {
@@ -135,15 +135,18 @@ export function createGithubClient({
   };
 }
 
-function authorized(
+/** An API request keeps the body of a refusal, because GitHub can name a
+ *  secondary limit only there, and carries the token when one is set. */
+function apiInit(
   init: WebRequestInit | undefined,
   credential: GithubCredential,
   origin: string,
-): WebRequestInit | undefined {
-  if (credential.token === undefined) return init;
+): WebRequestInit {
+  if (credential.token === undefined) return { ...init, errorBody: true };
 
   return {
     ...init,
+    errorBody: true,
     authorization: { origin, value: `Bearer ${credential.token}` },
   };
 }

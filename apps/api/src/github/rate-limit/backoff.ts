@@ -106,9 +106,12 @@ export class GithubBackoff {
   }
 }
 
+/** GitHub's wording for a secondary limit, which a `403` may carry alone. */
+const SECONDARY_LIMIT_MESSAGE = /\bsecondary rate limit/i;
+
 /**
- * A `429`, or a `403` with `retry-after` or no quota left. GitHub sends the
- * reset header on every answer, so a bare `403` is a refusal, not a limit.
+ * A `429`, or a `403` with `retry-after`, no quota left, or a body that names a
+ * secondary limit. Any other `403` is a refusal, not a limit.
  */
 function isRateLimit(failure: WebFetchFailure): boolean {
   if (failure.httpStatus === 429) return true;
@@ -116,7 +119,8 @@ function isRateLimit(failure: WebFetchFailure): boolean {
   return (
     failure.httpStatus === 403 &&
     (failure.rateLimit?.retryAfter !== undefined ||
-      failure.rateLimit?.remaining === '0')
+      failure.rateLimit?.remaining === '0' ||
+      SECONDARY_LIMIT_MESSAGE.test(failure.body ?? ''))
   );
 }
 

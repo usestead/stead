@@ -170,4 +170,27 @@ describe('GithubBackoff', () => {
 
     expect(backoff.blockedUntil(KEY)).toBe(T0 + 60_000);
   });
+  it('waits 60 s for a 403 whose body names a secondary limit', () => {
+    const { backoff } = setup();
+
+    const refusal: WebFetchFailure = {
+      ...failure(403),
+      body: '{"message":"You have exceeded a secondary rate limit."}',
+    };
+
+    expect(backoff.observe(KEY, refusal)).toBe('rate_limit');
+    expect(backoff.blockedUntil(KEY)).toBe(T0 + 60_000);
+  });
+
+  it('starts no wait for a 403 whose body names no limit', () => {
+    const { backoff } = setup();
+
+    const refusal: WebFetchFailure = {
+      ...failure(403),
+      body: '{"message":"Resource not accessible by integration"}',
+    };
+
+    expect(backoff.observe(KEY, refusal)).toBeUndefined();
+    expect(backoff.blockedUntil(KEY)).toBeUndefined();
+  });
 });
