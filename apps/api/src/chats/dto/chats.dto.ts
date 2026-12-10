@@ -8,6 +8,7 @@ import {
   IsBoolean,
   IsDefined,
   IsIn,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -109,6 +110,7 @@ export class UpdateChatDto {
     description: 'Set or remove the Workspace pin at this generation.',
   })
   @ValidateIf((o: UpdateChatDto) => o.workspace !== undefined)
+  @IsObject()
   @ValidateNested()
   @Type(() => WorkspacePinUpdateDto)
   workspace?: WorkspacePinUpdateDto;
@@ -192,8 +194,11 @@ export class CreateMessageDto {
 
   // @IsDefined is required: without it, an omitted `message` is `undefined` and
   // @ValidateNested silently passes, so the handler would deref `input.message.id`.
+  // @IsObject likewise: @ValidateNested validates each element of an array, so
+  // `[]` would pass.
   @ApiProperty({ type: () => CreateMessageBodyDto })
   @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CreateMessageBodyDto)
   message!: CreateMessageBodyDto;
