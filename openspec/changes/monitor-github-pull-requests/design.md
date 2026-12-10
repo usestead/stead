@@ -125,14 +125,14 @@ Alternative: per-monitor rows only, with a batched queue that carries `{owner, m
 
 The projection and its measured cost are recorded on [#2310](https://github.com/usestead/stead/issues/2310#issuecomment-7597458717). It also selects `url`, so a rename or transfer updates the canonical source. The aliased follow-ups run only when the projection changes:
 
-- **CI** when the rollup changes to `FAILURE` or `ERROR`, or when pending reaches 0: `contexts(first: 100)` with the name, the conclusion, and the details URL of check runs and status contexts.
-- **Activity** when a review or comment count changes, or when the pull request `updatedAt` changes: `reviews(last: 20, states: non-PENDING)` and `comments(last: 20)` with `databaseId`, author, URL, and `submittedAt`/`createdAt`.
+- **CI** when the rollup changes to `FAILURE` or `ERROR`, when pending reaches 0, or when the suite stamp changes: `contexts(first: 100)` with the id, the name, the conclusion, and the details URL of check runs and status contexts. The read pages until it has every context, because the failed one can be after the first 100. The 10-check notice limit applies only to display.
+- **Activity** when a review or comment count changes, or when the pull request `updatedAt` changes: `reviews(last: 20, states: non-PENDING)` and `comments(last: 20)` with `databaseId`, author, URL, and `submittedAt`/`createdAt`. The read pages backward until it reaches an item older than the previous observation, so a burst of more than 20 items loses none.
 
-Each monitor stores the ids that it has seen. When more than 20 items arrive between two polls, the notice reports "and N more".
+Each monitor stores the ids that it has seen. The notice lists at most 10 items and counts the rest from the full set of new items.
 
 Pending is the sum of the check-run counts for `QUEUED`, `IN_PROGRESS`, `PENDING`, and `WAITING`, plus the status-context counts for `PENDING` and `EXPECTED`. Contexts is the total of check runs and status contexts.
 
-Each monitor keeps, per head, the ids of the failed checks it reported, whether a failure notice was sent since the last settlement, and the CI signature it reported at settlement. The signature is the rollup plus the counts by state.
+Each monitor keeps, per head, the ids of the failed checks it reported, whether a failure notice was sent since the last settlement, and the CI signature it reported at settlement. The signature is the rollup, the counts by state, and the suite stamp. The suite stamp is the latest `updatedAt` of the head commit's check suites, read by the projection through `commits(last: 1)`. A rerun updates its suite, so a rerun that fails again with identical counts still changes the stamp. The live checks in tasks.md confirm this.
 
 | Change               | Rule                                                                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -159,7 +159,7 @@ A rate limit sets `blockedUntil` for that credential. A rate limit is a `429` an
 
 The poll job and the web adapter both check `blockedUntil` before every request. During a wait, the `github` adapter claim fails as `rate_limit` without a request. `read` then continues with the next adapter and the generic ladder, as `native-file-tools` already requires.
 
-Each process learns its own limit, which wastes at most one request per process per reset (#2269). There is no budget share or cap. Leo accepted that monitoring can exhaust the token's pool (#2268).
+Each process learns its own limit, which wastes at most one request per process per reset (#2269). The spec states this allowance. There is no budget share or cap. Leo accepted that monitoring can exhaust the token's pool (#2268).
 
 ### D7. Admission
 
@@ -211,6 +211,6 @@ One accepted risk covers `read`, `monitor`, and future `search`. An installation
 
 ## Migration Plan
 
-- **Layer 1.** The migration drops `bash_monitors`, creates `monitors` and `bash_monitor_cursors`, and deletes pending `monitor` deliveries. Rollback is a revert plus the reverse migration, and no data is lost beyond the active monitors.
-- **Layer 2.** Operators move `tools.webAdapters.github.token` to `github.token`. Startup fails with that instruction until they do.
+- **Layer 1.** The migration drops `bash_monitors`, creates `monitors` and `bash_monitor_cursors`, and deletes pending `monitor` deliveries. It is a revision boundary: an old worker that settles a Bash job writes to `bash_monitors`. Stop every old API and worker process, apply the migration, then start the new revision. Rollback reverses the order: stop the new revision, apply the reverse migration, then start the old revision. No data is lost beyond the active monitors. `docs/product/operator/background-jobs.md` gets this order.
+- **Layer 2.** Operators move `tools.webAdapters.github.token` to `github.token`. Startup fails with that instruction until they do. A rollback to an earlier release must move the token back, because the earlier schema rejects the top-level `github` key.
 - **Layer 3.** The migration adds `github_pull_request_monitors`, `github_pull_request_observations`, and `github_pull_request_leases`, and the poll cron starts with the worker. Rollback is a revert. Watches end, and the observation rows drop with the migration.

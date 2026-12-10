@@ -226,7 +226,7 @@ A GitHub rate limit, timeout, or server error MUST NOT end the monitor. Stead MU
 
 ### Requirement: Stead waits for the GitHub rate limit reset
 
-A rate limit is a `429` answer, a GraphQL `RATE_LIMITED` error, or a `403` answer with `retry-after`, with `x-ratelimit-remaining: 0`, or with a secondary rate limit message. After a rate limit, Stead MUST NOT send a request with that credential before the reset. Another `403` MUST NOT start a wait. Stead MUST NOT limit monitor requests to a share of the token budget.
+A rate limit is a `429` answer, a GraphQL `RATE_LIMITED` error, or a `403` answer with `retry-after`, with `x-ratelimit-remaining: 0`, or with a secondary rate limit message. After a process sees a rate limit, it MUST NOT send a request with that credential before the reset. Another process can send one request before it sees the limit. Another `403` MUST NOT start a wait. Stead MUST NOT limit monitor requests to a share of the token budget.
 
 #### Scenario: A read during backoff sends no request
 

@@ -38,7 +38,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 - [ ] 1.4 Move `durationSeconds` bounds into each source, and drop `max(7200)` from the tool schema. Make `apps/api/src/prompts/tools/monitor.md` and `apps/api/src/tools/prompts/monitor-failure.md` state the bounds per source. Verify the resource-monitoring scenario "A Bash duration above its maximum is refused", and verify the rendered tool description in its prompt test.
 - [ ] 1.5 Add `ChatMonitorsController` at `/chats/:chatId/monitors` with `sourceKind`, `staleReason`, `staleSince`, and the last gap fields, and remove the `jobs/monitors` routes (D11). Regenerate OpenAPI and the client, and update the web call sites (`apps/web/lib/services/jobs/queries.ts` and `queries.test.tsx`) and `chat-deliveries.integration.test.ts`. Verify OpenAPI lint, a clean second regeneration, and the web typecheck.
 - [ ] 1.6 Negative isolation: with no Owner identity, `monitors` and `bash_monitor_cursors` return no rows, and Owner B gets `not_found` for Owner A's monitor ID on list and stop. Verify with integration tests in `bash-monitors.integration.test.ts`.
-- [ ] 1.7 Create the changeset and update the monitor endpoints in `docs/product/operator/background-jobs.md`. Verify `pnpm lint:markdown`.
+- [ ] 1.7 Create the changeset. In `docs/product/operator/background-jobs.md`, update the monitor endpoints and replace the rollout with the stop, migrate, start order and its rollback (design Migration Plan). Verify `pnpm lint:markdown`.
 - [ ] 1.8 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and `pnpm --filter api test:integration` for the monitor suites, plus `pnpm format:check` and `git diff --check`.
 
 ## 2. `monitor-github-pull-requests/github-module`
@@ -48,7 +48,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 - [ ] 2.3 Add per-credential in-memory backoff (D6). Verify with unit tests for `retry-after`, `x-ratelimit-reset`, `x-ratelimit-remaining: 0`, `429`, GraphQL `RATE_LIMITED`, and the 60 s fallback doubled to the 15 min cap. Also test that a plain `403` starts no wait, and that a `read` during a wait fails the adapter claim as `rate_limit` without a request and falls through.
 - [ ] 2.4 Add the top-level `github: { token? }` config, and make `tools.webAdapters.github` boolean only (D9). Update `stead.config.schema.json`, the loader, and `stead.config.jsonc.example`. Verify every scenario in the `instance-config` delta with config-loader tests, except "Read and monitor use one token", which task 3.2 verifies.
 - [ ] 2.5 Point the web adapter at the module's client, backoff, and credential. Verify that `adapter.test.ts` and `adapter.integration.test.ts` pass with only their fixture config path changed.
-- [ ] 2.6 Update `docs/product/operator/web-adapters.md` for the new key, and amend the changeset with the BREAKING config move. Verify `pnpm lint:markdown`.
+- [ ] 2.6 Update `docs/product/operator/web-adapters.md` for the new key and the rollback step that moves the token back, and amend the changeset with the BREAKING config move. Verify `pnpm lint:markdown`.
 - [ ] 2.7 Verify `pnpm --filter api lint`, `typecheck`, and `test:coverage`, plus `pnpm format:check` and `git diff --check`.
 
 ## 3. `monitor-github-pull-requests/pull-request-source`
@@ -70,7 +70,9 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 - [ ] 3.7 Live verification on a repository the project controls, with a fine-grained read-only token. Record the observed notice and the GraphQL points used for each of:
   - a failing check;
-  - a rerun that fails again;
+  - a rerun that fails again, with identical counts between two idle polls;
+  - a failed check after the first 100 contexts;
+  - more than 20 comments between two polls;
   - a check that registers after settlement;
   - a draft review submitted after a newer reply;
   - a review with several comments;
