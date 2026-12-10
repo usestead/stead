@@ -36,3 +36,6 @@ read_when:
   for one Run.
 - [Mutation recovery](mutation-recovery.md): how `edit`, `write`, and `bash`
   attempts are fenced so a redelivered Run never repeats an effect.
+- [Quiet hours](quiet-hours.md): when the quiet-hours notice covers the web
+  client, what its two actions do, how long Open Stead anyway lasts, and what
+  quiet hours never reach.

@@ -36,7 +36,7 @@ Use `$gh-stack` to create each layer branch and `$openspec-apply-change` for its
 
 Enter `quiet-hours/finalize` with `$gh-stack` before `$openspec-sync-specs` writes.
 
-- [ ] 3.1 Sync the delta requirements after both implementation layers pass their delivery gates, and add the owner reference page `docs/product/reference/quiet-hours.md` with its entry in `docs/product/reference/index.md`. Verify the canonical `quiet-hours` spec matches the delta, and run `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [x] 3.1 Sync the delta requirements after both implementation layers pass their delivery gates, and add the owner reference page `docs/product/reference/quiet-hours.md` with its entry in `docs/product/reference/index.md`. Verify the canonical `quiet-hours` spec matches the delta, and run `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
 - [ ] 3.2 Verify the proposal approval and each published layer's head CI, review completion, and unresolved threads. Record that evidence once, as prose, in the finalize commit and confirm no tracked task remains open.
 
 After the readiness check, use `$openspec-archive-change`. Publish the finalize draft, complete its review gates, and merge only with explicit permission.
