@@ -9,6 +9,7 @@ import {
 } from './configured-credentials';
 import { createModelPromptLoader } from './prompt-loader';
 import { assertValidRaw, readRawConfig } from './loader/parse';
+import { resolveGithubConfig } from './loader/github';
 import { assertWebAdapterNames } from './loader/web-adapters';
 import { assertWebSearchEngineTypes } from './loader/web-search';
 import {
@@ -144,28 +145,22 @@ function buildInstanceConfig(
   const { providers, providersById, models, modelRoles } =
     resolveCatalogAndRoles(raw, env, configPath, credentials);
 
-  // The catalogue resolves first: `tools.search.rerank` and `webSearch.rerank`
-  // name a catalogue id, and that reference is checked while resolving them.
+  // The rerank references name a catalogue id, so the catalogue resolves first.
   const decisionModels = resolveDecisionModels(raw, env, providersById);
+  const sections = resolveSections(raw, env, configPath, credentials);
 
   const { embeddingModels, rerankModels, search, webSearch, tools } =
     resolveSearchSettings(raw, {
       env,
       credentials,
+      github: sections.github,
       providersById,
       models,
       decisionModels,
     });
 
-  const sections = resolveSections(raw, env, configPath, credentials);
-
   return {
-    defaults: resolveDefaults(
-      raw,
-      env,
-      new Set(models.map((model) => model.id)),
-      new Set(modelRoles.map((role) => role.name)),
-    ),
+    defaults: resolveDefaults(raw, env, models, modelRoles),
     ...sections,
     tools: withOfferedTools(raw, tools, { ...sections, webSearch }),
     providers,
@@ -218,6 +213,7 @@ function resolveSections(
   return {
     adminUserIds: resolveAdminUserIds(raw?.adminUserIds, env),
     ...resolveOperationalSections(raw, env, configPath),
+    github: resolveGithubConfig(raw, { env, credentials }),
     mcpServers: resolveMcpServers(raw, { env, credentials }),
   };
 }

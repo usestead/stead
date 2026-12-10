@@ -34,6 +34,7 @@ type ResolvedSearchSettings = Pick<
 type InstanceSearchSettingsInput = {
   readonly env: NodeJS.ProcessEnv;
   readonly credentials: ConfiguredCredentialCollector;
+  readonly github: SteadConfig['github'];
   readonly providersById: ReadonlyMap<string, ProviderConfig>;
   readonly models: ReadonlyArray<SystemModelCatalogEntry>;
   readonly decisionModels: ReadonlyArray<DecisionModelConfig> | undefined;
@@ -44,6 +45,7 @@ export function resolveSearchSettings(
   {
     env,
     credentials,
+    github,
     providersById,
     models,
     decisionModels,
@@ -63,7 +65,13 @@ export function resolveSearchSettings(
     ),
   );
 
-  const tools = resolveToolsConfig(raw, { env, credentials }, decisionModelIds);
+  const tools = resolveToolsConfig(
+    raw,
+    { env, credentials },
+    github,
+    decisionModelIds,
+  );
+
   const embeddingModels = resolveEmbeddingModels(raw, env, providersById);
   const embeddingModelIds = new Set(embeddingModels.map((m) => m.id));
   const search = resolveSearchConfig(raw, env, embeddingModelIds);

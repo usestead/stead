@@ -7,8 +7,7 @@ export type NativeWebAdapterName = NativeWebAdapterConfig['use'];
 
 /** What an operator may give a built-in adapter, once the loader resolved it. */
 export type WebAdapterSettings = {
-  /** A credential: a whole-value interpolation token, joined to the
-   *  redaction set. */
+  /** A credential the loader took from the top-level configuration. */
   readonly token?: string;
   /** Canonical lowercase hostnames without a port. */
   readonly hosts?: ReadonlyArray<string>;
@@ -16,7 +15,6 @@ export type WebAdapterSettings = {
 
 /** The settings an adapter takes, and how the loader parses each. */
 export type WebAdapterSettingKinds = {
-  readonly token?: 'secret';
   readonly hosts?: 'hostnames';
 };
 

@@ -3,13 +3,12 @@
  *
  * A field that holds a secret reaches logs, errors, and model context unless
  * the loader registers it in `ConfiguredCredentialCollector`. Nothing forces
- * the author of a new field to do that, so three tests tie the published
- * schema, the web adapter definitions, and the collector together:
+ * the author of a new field to do that, so two tests tie the published
+ * schema and the collector together:
  *
  * - A: every secret-looking string position of the schema is declared in
  *   `SECRET_POSITIONS`, or reviewed as a non-secret below.
- * - B: every web adapter setting declared `'secret'` reaches the collector.
- * - C: a fixture that fills each declared position with its own marker yields
+ * - B: a fixture that fills each declared position with its own marker yields
  *   a protected set of exactly those markers. The oracle is the fixture, not
  *   the collector's output.
  */
@@ -23,7 +22,6 @@ import { z } from 'zod';
 import { loadInstanceConfig } from './config-loader';
 import { configuredCredentials } from './configured-credentials';
 import { SCHEMA_PATH } from './loader/schema';
-import { webAdapterDefinitions } from '../web/web-adapters';
 
 /**
  * `whole`: the resolved value is the secret. `substitutions`: only the
@@ -43,8 +41,8 @@ const SECRET_POSITIONS: ReadonlyArray<SecretPosition> = [
   { pointer: '/providers/*/headers/*', semantics: 'substitutions' },
   // loader/web-search.ts: onSecret
   { pointer: '/webSearch/engines/*/key', semantics: 'whole' },
-  // loader/web-adapters.ts: addSecret
-  { pointer: '/tools/webAdapters/github/token', semantics: 'whole' },
+  // loader/github.ts: addSecret
+  { pointer: '/github/token', semantics: 'whole' },
   // loader/runtime.ts: onSecret
   { pointer: '/credentialStore/keys/*', semantics: 'whole' },
   // loader/mcp-servers.ts: addSubstitutions
@@ -247,47 +245,7 @@ describe('instance configuration secret positions', () => {
     });
   });
 
-  describe('B: web adapter settings', () => {
-    it('protects every setting an adapter declares secret', () => {
-      const secretSettings = webAdapterDefinitions().flatMap((definition) =>
-        Object.entries(definition.settings)
-          .filter(([, kind]) => kind === 'secret')
-          .map(([setting]) => ({ adapter: definition.name, setting })),
-      );
-
-      expect(secretSettings.length).toBeGreaterThan(0);
-
-      const declared = new Set(SECRET_POSITIONS.map(({ pointer }) => pointer));
-      const unprotected: Array<string> = [];
-
-      for (const { adapter, setting } of secretSettings) {
-        const pointer = `/tools/webAdapters/${adapter}/${setting}`;
-        const marker = markerFor(pointer);
-
-        const config = loadFixture(
-          JSON.stringify({
-            tools: {
-              webAdapters: {
-                [adapter]: { [setting]: '{env:ADAPTER_SECRET}' },
-              },
-            },
-          }),
-          { ADAPTER_SECRET: marker },
-        );
-
-        if (
-          !declared.has(pointer) ||
-          !configuredCredentials(config).includes(marker)
-        ) {
-          unprotected.push(pointer);
-        }
-      }
-
-      expect(unprotected).toEqual([]);
-    });
-  });
-
-  describe('C: the redaction set', () => {
+  describe('B: the redaction set', () => {
     it('holds exactly the marker of every declared position', () => {
       const markers: Array<string> = [];
       const reached = new Set<string>();
@@ -364,16 +322,8 @@ describe('instance configuration secret positions', () => {
             place('/credentialStore/keys/*', `/credentialStore/keys/${i}`),
           ),
         },
-        tools: {
-          webAdapters: {
-            github: {
-              token: place(
-                '/tools/webAdapters/github/token',
-                '/tools/webAdapters/github/token',
-                'token',
-              ),
-            },
-          },
+        github: {
+          token: place('/github/token', '/github/token', 'token'),
         },
         mcpServers: {
           remote: {

@@ -64,7 +64,6 @@ function exhaustive<const Table extends ReadonlyArray<WebAdapterDefinition>>(
 export const BUILT_IN_WEB_ADAPTERS = exhaustive([
   define({
     name: 'github',
-    settings: { token: 'secret' },
     entry: ({ token }) =>
       token === undefined
         ? { id: 'github', use: 'github' }

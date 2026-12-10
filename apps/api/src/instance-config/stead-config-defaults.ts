@@ -74,6 +74,7 @@ export const BUILT_IN_DEFAULTS: SteadConfig = {
     // until features install, and this value is built at module load.
     webAdapters: [],
   },
+  github: {},
   mcpServers: {},
   knowledge: {},
   skills: { directories: [] },

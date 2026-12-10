@@ -12,6 +12,9 @@
   // docs/product/operator/mcp-tools.md
   "mcpServers": {},
 
+  // Optional. The token is sent only to api.github.com and grants instance-wide read access.
+  // "github": { "token": "{env:GITHUB_READ_TOKEN}" },
+
   "defaults": {
     "selector": "{env:DEFAULT_MODEL_ID:-system:openai:gpt-5.4-mini}",
     "titleGenerationSelector": "{env:TITLE_GENERATION_MODEL_ID:-system:openai:gpt-5.4-nano}",
