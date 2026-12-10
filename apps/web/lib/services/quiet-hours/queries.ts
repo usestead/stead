@@ -25,5 +25,8 @@ export function useQuietHoursQuery() {
   return useQuery({
     queryKey: quietHoursQueryKeys.mine(),
     queryFn: fetchQuietHours,
+    // Every return re-reads the window, even inside the default staleTime,
+    // so a window edited on another device applies at the next return.
+    refetchOnWindowFocus: "always",
   });
 }

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
+import { focusManager, QueryClient } from "@tanstack/react-query";
 
 import {
   fetchQuietHours,
@@ -65,5 +66,32 @@ describe("quiet-hours query transport", () => {
     expect(queryClient.getQueryData(quietHoursQueryKeys.mine())).toEqual({
       window: null,
     });
+  });
+
+  it("re-reads the window on return even while the data is fresh", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(body));
+
+    // The app's default: data stays fresh for a minute.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    });
+
+    const updates = () =>
+      queryClient.getQueryState(quietHoursQueryKeys.mine())?.dataUpdateCount;
+
+    const { result, unmount } = renderHook(() => useQuietHoursQuery(), {
+      wrapper: wrapperWithClient(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.isStale).toBe(false);
+    expect(updates()).toBe(1);
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+
+    await waitFor(() => expect(updates()).toBe(2));
+    unmount();
+    focusManager.setFocused(undefined);
   });
 });
