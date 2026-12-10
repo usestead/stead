@@ -21,6 +21,9 @@ import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { ChatsService } from './chats.service';
 import { RUN_CONTROL_CHANNEL } from '../../runs/run-control';
+import { MonitorRegistry } from '../../runs/monitor-registry';
+import { asDouble } from '../../testing/support';
+import type { MonitorSource } from '../../runs/monitor-source';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 const describeIfDb = TEST_DB_URL ? describe : describe.skip;
@@ -159,4 +162,44 @@ describeIfDb('chat deletion — RLS + cascade + run cancel', () => {
       expect(n).toBe(0);
     },
   );
+
+  it('ends every live monitor of a deleted Chat through its source hook', async () => {
+    const chat = await newChat(a);
+    // The common row alone: a Chat with a Machine job needs a Machine to
+    // release it, which this suite does not provide.
+
+    const [monitor] = await tenantDb.runAs(a, (tx) =>
+      tx
+        .insert(schema.monitors)
+        .values({
+          chatId: chat,
+          ownerUserId: a,
+          sourceKind: 'bash',
+          source: 'job://bash-1',
+          sourceKey: crypto.randomUUID(),
+          state: 'active',
+          expiresAt: new Date(Date.now() + 60_000),
+        })
+        .returning({ id: schema.monitors.id }),
+    );
+
+    const end = vi.fn<MonitorSource['end']>().mockResolvedValue();
+
+    const registry = new MonitorRegistry([
+      asDouble<MonitorSource>({ kind: 'bash', end }),
+    ]);
+
+    const service = new ChatsService(
+      tenantDb,
+      noopReindexDispatch(),
+      noopEmbedDispatch(),
+      noopQueryEmbedder(),
+      registry,
+    );
+
+    await expect(service.deleteChat(a, chat)).resolves.toBe(true);
+    expect(end).toHaveBeenCalledWith(expect.anything(), [
+      { id: monitor.id, sourceKind: 'bash', chatId: chat },
+    ]);
+  });
 });

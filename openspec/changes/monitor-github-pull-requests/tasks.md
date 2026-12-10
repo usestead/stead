@@ -39,7 +39,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 - [x] 1.5 Add `ChatMonitorsController` at `/chats/:chatId/monitors` with `sourceKind`, `staleReason`, `staleSince`, and the last gap fields, and remove the `jobs/monitors` routes (D11). Regenerate OpenAPI and the client, and update the web call sites (`apps/web/lib/services/jobs/queries.ts` and `queries.test.tsx`) and `chat-deliveries.integration.test.ts`. Verify OpenAPI lint, a clean second regeneration, and the web typecheck.
 - [x] 1.6 Negative isolation: with no Owner identity, `monitors` and `bash_monitor_cursors` return no rows, and Owner B gets `not_found` for Owner A's monitor ID on list and stop. Verify with integration tests in `bash-monitors.integration.test.ts`.
 - [x] 1.7 Create the changeset. In `docs/product/operator/background-jobs.md`, update the monitor endpoints and replace the rollout with the stop, back up, migrate, start order and its restore-based rollback, naming the full data loss (design Migration Plan). Verify `pnpm lint:markdown`.
-- [x] 1.8 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and `pnpm --filter api test:integration` for the monitor suites, plus `pnpm format:check` and `git diff --check`.
+- [ ] 1.8 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and `pnpm --filter api test:integration` for the monitor suites, plus `pnpm format:check` and `git diff --check`.
 
 ## 2. `monitor-github-pull-requests/github-module`
 
