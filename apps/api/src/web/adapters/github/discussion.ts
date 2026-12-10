@@ -131,11 +131,12 @@ export async function readGithubDiscussion(
 
   if (response === undefined) return { kind: 'failed', failure: 'parse' };
 
-  if (response.errors?.some((error) => error.type === 'RATE_LIMITED')) {
-    options.client.noteGraphqlRateLimit();
+  const rateLimited =
+    response.errors?.some((error) => error.type === 'RATE_LIMITED') ?? false;
 
-    return { kind: 'failed', failure: 'rate_limit' };
-  }
+  options.client.settleGraphql(rateLimited);
+
+  if (rateLimited) return { kind: 'failed', failure: 'rate_limit' };
 
   // A missing or inaccessible discussion arrives as HTTP 200 and a null.
   const discussion = response.data?.repository?.discussion;

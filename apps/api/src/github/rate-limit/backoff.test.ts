@@ -141,4 +141,33 @@ describe('GithubBackoff', () => {
     expect(backoff.observe(KEY, failure(401))).toBe('credential');
     expect(backoff.blockedUntil(KEY)).toBeUndefined();
   });
+  it('keeps an active wait when an earlier request succeeds late', () => {
+    const { backoff } = setup();
+
+    backoff.observe(KEY, failure(429, { retryAfter: '600' }));
+    backoff.succeed(KEY);
+
+    expect(backoff.blockedUntil(KEY)).toBe(T0 + 600_000);
+  });
+
+  it('ends the run of limits on a success after the wait', () => {
+    const { clock, backoff } = setup();
+
+    backoff.observe(KEY, failure(429));
+    clock.now += 60_000;
+    backoff.succeed(KEY);
+    backoff.observe(KEY, failure(429));
+
+    expect(backoff.blockedUntil(KEY)).toBe(clock.now + 60_000);
+  });
+
+  it('doubles once for parallel failures of one limit', () => {
+    const { backoff } = setup();
+
+    backoff.observe(KEY, failure(429));
+    backoff.observe(KEY, failure(429));
+    backoff.observe(KEY, failure(429));
+
+    expect(backoff.blockedUntil(KEY)).toBe(T0 + 60_000);
+  });
 });

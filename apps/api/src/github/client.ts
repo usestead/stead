@@ -9,6 +9,8 @@ import { githubBackoff, type GithubBackoff } from './rate-limit/backoff';
 
 export const GITHUB_API_ORIGIN = 'https://api.github.com';
 
+const GRAPHQL_PATH = '/graphql';
+
 /** The credential key until Owner Credentials exist (#2273). */
 export const INSTALLATION_CREDENTIAL_KEY = 'installation';
 
@@ -38,9 +40,11 @@ export type GithubGraphqlResult =
 export type GithubClient = {
   readonly apiOrigin: string;
   readonly credential: GithubCredential;
-  /** Starts the wait for a GraphQL `RATE_LIMITED` error that the caller read
-   *  itself. */
-  readonly noteGraphqlRateLimit: () => void;
+  /** Settles a GraphQL answer the caller read itself: a `RATE_LIMITED` error
+   *  starts or extends the wait, any other answer ends the run of limits.
+   *  `fetch` leaves GraphQL answers unsettled, because HTTP 200 can carry a
+   *  limit. */
+  readonly settleGraphql: (rateLimited: boolean) => void;
   /** One request. It carries the token to the API origin only, and sends
    *  nothing while the credential waits out a rate limit. */
   readonly fetch: WebAdapterIo['fetch'];
@@ -98,21 +102,25 @@ export function createGithubClient({
     const result = await fetch(url, authorized(init, credential, origin));
 
     if ('type' in result) backoff.observe(credential.key, result);
-    else backoff.succeed(credential.key);
+    else if (new URL(url).pathname !== GRAPHQL_PATH) {
+      backoff.succeed(credential.key);
+    }
 
     return result;
   };
 
-  const noteGraphqlRateLimit = () =>
-    backoff.observe(credential.key, GRAPHQL_RATE_LIMIT);
+  const settleGraphql = (rateLimited: boolean) => {
+    if (rateLimited) backoff.observe(credential.key, GRAPHQL_RATE_LIMIT);
+    else backoff.succeed(credential.key);
+  };
 
   return {
     apiOrigin,
     credential,
-    noteGraphqlRateLimit,
+    settleGraphql,
     fetch: send,
     graphql: async (query, variables = {}) => {
-      const response = await send(`${origin}/graphql`, {
+      const response = await send(`${origin}${GRAPHQL_PATH}`, {
         accept: 'application/vnd.github+json',
         body: {
           contentType: 'application/json',
@@ -122,7 +130,7 @@ export function createGithubClient({
 
       if ('type' in response) return { kind: 'failed', failure: response };
 
-      return readGraphql(response.body, noteGraphqlRateLimit);
+      return readGraphql(response.body, settleGraphql);
     },
   };
 }
@@ -151,7 +159,7 @@ function waitFailure(blockedUntil: number): WebFetchFailure {
 
 function readGraphql(
   body: string,
-  noteRateLimit: () => void,
+  settle: (rateLimited: boolean) => void,
 ): GithubGraphqlResult {
   let parsed: z.infer<typeof graphqlBodySchema>;
 
@@ -169,11 +177,11 @@ function readGraphql(
 
   const errors = parsed.errors ?? [];
 
-  if (errors.some((error) => error.type === 'RATE_LIMITED')) {
-    noteRateLimit();
+  const rateLimited = errors.some((error) => error.type === 'RATE_LIMITED');
 
-    return { kind: 'failed', failure: GRAPHQL_RATE_LIMIT };
-  }
+  settle(rateLimited);
+
+  if (rateLimited) return { kind: 'failed', failure: GRAPHQL_RATE_LIMIT };
 
   if (parsed.data === undefined || parsed.data === null) {
     return {

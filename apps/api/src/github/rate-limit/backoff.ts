@@ -39,8 +39,13 @@ export class GithubBackoff {
     this.states.clear();
   }
 
-  /** A successful request ends the run of repeated rate limits. */
+  /**
+   * A successful request ends the run of repeated rate limits. A success that
+   * lands while a wait is active was sent before the limit, so it keeps the wait.
+   */
   succeed(credentialKey: string): void {
+    if (this.blockedUntil(credentialKey) !== undefined) return;
+
     this.states.delete(credentialKey);
   }
 
@@ -60,7 +65,8 @@ export class GithubBackoff {
 
     const headerWaitMs = this.headerWaitMs(failure);
 
-    if (headerWaitMs === undefined) {
+    // Failures inside an active wait belong to the same limit: double once.
+    if (headerWaitMs === undefined && state.blockedUntil <= this.now()) {
       state.fallbackWaitMs =
         state.fallbackWaitMs === 0
           ? FALLBACK_WAIT_MS

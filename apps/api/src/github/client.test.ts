@@ -137,6 +137,25 @@ describe('createGithubClient', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('doubles the wait for a repeated GraphQL RATE_LIMITED', async () => {
+    const clock = { now: 1_000_000 };
+
+    const limited = json({
+      data: null,
+      errors: [{ type: 'RATE_LIMITED', message: 'x' }],
+    });
+
+    const { client, backoff } = setup([limited, limited], () => clock.now);
+
+    await client.graphql('query { x }');
+    clock.now += 60_000;
+    await client.graphql('query { x }');
+
+    expect(backoff.blockedUntil(INSTALLATION_CREDENTIAL_KEY)).toBe(
+      clock.now + 120_000,
+    );
+  });
+
   it('fails an answer without data', async () => {
     const { client } = setup([json({ errors: [{ type: 'NOT_FOUND' }] })]);
 
