@@ -458,11 +458,7 @@ it as `owner-chat-forks` requires. An owner fork copies a host message as a lite
 
 ### Requirement: A notice starts a Run on an idle Chat
 
-A notice MUST start a Run when the Chat is idle and the job is `succeeded`, `failed`, or
-`timed_out`. A Chat is idle when it has no non-terminal Run, its latest Run is `completed`, and
-it is not archived. The system MUST then store one host message for all pending notices of the
-Chat and start one Run on it. A notice for a `cancelled` or `lost` job MUST NOT start a Run. When a compaction Run completes,
-the system MUST apply this rule to the notices that are pending.
+A job notice MUST start a Run when the Chat is idle and the job is `succeeded`, `failed`, or `timed_out`. The Chat is idle if it has no live Run, its latest Run is `completed`, and it is not archived. Stead MUST store one host message for all pending job notices and start one Run on it. It MUST NOT claim a monitor batch in that transaction. A notice for a `cancelled` or `lost` job MUST NOT start a Run. Stead MUST apply this rule to pending job notices after a compaction Run completes.
 
 #### Scenario: A monitor wakes the Chat at night
 
@@ -483,6 +479,11 @@ the system MUST apply this rule to the notices that are pending.
 
 - **WHEN** a job succeeds while a compaction Run is live, and the compaction Run then completes
 - **THEN** one Run starts on a host message that holds the notice, after the checkpoint
+
+#### Scenario: Settlement does not claim pending progress
+
+- **WHEN** a job settles on an idle Chat while a progress batch is not eligible
+- **THEN** the settlement starts the normal Run and the progress batch stays pending
 
 ### Requirement: A host-started Run is queued atomically
 

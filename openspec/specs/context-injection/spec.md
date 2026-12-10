@@ -366,26 +366,25 @@ A packaged item template MUST receive only its producer payload and view values 
 
 ### Requirement: Co-occurring items have a total author-time order
 
-The system can inject more than one item on the same turn. The path that
-authors items and prepares requests MUST then persist them in a fixed producer precedence
-order. They MUST go before the user text in the user message of the turn:
+The system can inject more than one item on the same turn. The system MUST store these items in the producer order below. It MUST put them before the Owner text in the user message:
 
 1. `interrupted`
 2. `provider-failure`
 3. `job`
-4. `compaction`
-5. `effective-context-change`
-6. `regenerate`
-7. `tool-availability`
-8. `project`
-9. `workspace`
-10. `git`
-11. `instructions`
-12. `skill-catalog`
-13. `skill-activation`
-14. `prompt-imports`
-15. `recency-digest`
-16. `temporal`
+4. `monitor`
+5. `compaction`
+6. `effective-context-change`
+7. `regenerate`
+8. `tool-availability`
+9. `project`
+10. `workspace`
+11. `git`
+12. `instructions`
+13. `skill-catalog`
+14. `skill-activation`
+15. `prompt-imports`
+16. `recency-digest`
+17. `temporal`
 
 When one producer contributes more than one item, the system MUST store those
 items in emission order. A producer added later MUST extend this list
@@ -393,6 +392,7 @@ in the rail specification.
 
 The `interrupted` producer of `run-steering` attaches its item to a delivered message or the host message after an interrupt `/compact`.
 The `job` producer of `background-jobs` attaches items to a delivered message, the user message of a send, or a host message.
+The `monitor` producer of `resource-monitoring` attaches its `notice` item to a delivered message, the user message of a send, or a host message.
 The `compaction` producer attaches its `notice` item to the host message after a step-boundary compaction.
 The `provider-failure` producer of `provider-failures` stores its `notice` item in the reply, directly after the last settled tool part of a failed send.
 
@@ -449,7 +449,7 @@ item at its producer rank, as a first attempt does. When an earlier Run of the u
 #### Scenario: Workspace and skill catalog items share a turn
 
 - **WHEN** one user message accompanies a Workspace state change and an effective skill catalog change
-- **THEN** the `workspace` item comes before the `skill-catalog` item, and both come before the user text
+- **THEN** the `workspace` item comes before the `skill-catalog` item, and both come before the Owner text
 - **AND** replay keeps those stored positions
 
 #### Scenario: Workspace snapshot and root instructions share a turn
@@ -467,14 +467,14 @@ item at its producer rank, as a first attempt does. When an earlier Run of the u
 #### Scenario: Skill activation and prompt imports share a turn
 
 - **WHEN** an explicit skill activation and prompt imports come with one user message
-- **THEN** each `skill-activation` item comes before the `prompt-imports` item, and both come before the user text
+- **THEN** each `skill-activation` item comes before the `prompt-imports` item, and both come before the Owner text
 - **AND** replay keeps those stored positions
 
 #### Scenario: A retry's new item follows the stored items
 
 - **WHEN** an earlier Run attempt stored `instructions` and `skill-catalog` items in its dispatch transaction
 - **AND** a retry of the Run detaches the Workspace binding
-- **THEN** the retry stores its `workspace` detach narration after the stored items and before the user text
+- **THEN** the retry stores its `workspace` detach narration after the stored items and before the Owner text
 - **AND** this exception preserves earlier items despite the lower author-time rank of `workspace`
 - **AND** the stored items keep their positions, and replay keeps the order that results
 
@@ -484,13 +484,13 @@ item at its producer rank, as a first attempt does. When an earlier Run of the u
 - **AND** a retry yields `workspace`, `instructions`, and `temporal` items
 - **THEN** the retry dispatch stores `workspace` and `instructions` before `prompt-imports`
 - **AND** it stores the `temporal` item after it, as a first attempt does
-- **AND** all of them come before the user text
+- **AND** all of them come before the Owner text
 
 #### Scenario: A Regenerate notice follows the stored items
 
 - **WHEN** a turn's first Run stored `temporal` and dispatched
 - **AND** a Regenerate of that turn yields a `regenerate` notice
-- **THEN** the Regenerate dispatch stores the notice after the `temporal` item and before the user text
+- **THEN** the Regenerate dispatch stores the notice after the `temporal` item and before the Owner text
 
 #### Scenario: An interrupted item comes before the owner text
 
@@ -520,6 +520,12 @@ item at its producer rank, as a first attempt does. When an earlier Run of the u
 - **WHEN** initial preparation yields `project`, `workspace`, `git`, and filesystem `instructions` items
 - **THEN** the author-time order is `project`, `workspace`, `git`, then `instructions`
 - **AND** the order creates no override hierarchy between their guidance
+
+#### Scenario: A monitor notice follows a job notice
+
+- **WHEN** a job notice and a monitor notice reach the same message
+- **THEN** the system stores the `job` item before the `monitor` item
+- **AND** replay keeps that order
 
 ### Requirement: Residency determines whether a change re-renders the prompt or appends an item
 
