@@ -58,7 +58,8 @@ function setVisibility(state: "hidden" | "visible") {
     configurable: true,
     get: () => state,
   });
-  document.dispatchEvent(new Event("visibilitychange"));
+  // Bubbles like the browser's event, so TanStack's window listener sees it.
+  document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
 }
 
 const meta = {
@@ -348,5 +349,39 @@ export const SavedWindowReadsClock: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Save window" }));
 
     await expect(await canvas.findByRole("dialog")).toBeVisible();
+  },
+};
+
+/**
+ * A refetch that fails after a good read fails open like a first read: the
+ * cached window no longer shows the notice.
+ *
+ * @summary a failed refetch shows no notice
+ */
+export const FailedRefetch: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Open Stead anyway" }),
+    );
+    quietHours = () => new Response(null, { status: 500 });
+
+    const reads = () =>
+      fetchMock.mock.calls.filter(([input]) =>
+        String(input instanceof Request ? input.url : input).endsWith(
+          "/api/v1/me/quiet-hours",
+        ),
+      ).length;
+
+    const before = reads();
+
+    setVisibility("hidden");
+    setVisibility("visible");
+
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // Let the failed read settle; a notice from the cached window would show by then.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
   },
 };

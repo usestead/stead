@@ -18,12 +18,12 @@ import { QuietHoursNotice, WELLBEING_PATH } from "./quiet-hours-notice";
  * page applies on the next page. It sets no timer, so a window that begins
  * while the owner stays on one visible page waits for the next return. "Open anyway" is state of this
  * page view only: hiding the page clears it, and nothing is stored. A pending
- * or failed read shows no notice, so a failed read cannot lock the owner out.
+ * or failed read, including a failed refetch, shows no notice, so a failed read cannot lock the owner out.
  * The Wellbeing page is exempt, so the owner can always adjust.
  */
 export function QuietHoursGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { data } = useQuietHoursQuery();
+  const { data, isError } = useQuietHoursQuery();
   const [now, setNow] = useState(() => new Date());
   const [openedAnyway, setOpenedAnyway] = useState(false);
 
@@ -55,7 +55,9 @@ export function QuietHoursGate({ children }: { children: React.ReactNode }) {
     setNow(new Date());
   }
 
+  // A failed refetch keeps the last data; fail open on it like a first read.
   const inside =
+    !isError &&
     startMinute !== undefined &&
     endMinute !== undefined &&
     isInsideQuietHours({ startMinute, endMinute }, now);
