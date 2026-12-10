@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
-import { SentryGlobalFilter, SentryModule } from '@sentry/nestjs/setup';
+import { SentryModule } from '@sentry/nestjs/setup';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { CredentialStoreModule } from './credential-store/credential-store.module';
 import { AppController } from './app.controller';
@@ -26,6 +26,7 @@ import { LiveModule } from './live/live.module';
 import { SkillsModule } from './skills/skills.module';
 import { CanonicalSearchActivationService } from './search/canonical-search-activation.service';
 import { PermissionModesModule } from './permission-modes/permission-modes.module';
+import { RedactingExceptionFilter } from './common/redacting-exception.filter';
 
 // Global per-IP request ceiling per minute. Env-tunable for the same reason
 // AUTH_RATE_LIMIT_PER_MINUTE is (auth/constants.ts): the browser e2e harness
@@ -82,8 +83,9 @@ const API_RATE_LIMIT_PER_MINUTE = (() => {
   providers: [
     AppService,
     // Reports unhandled (5xx) errors, then answers as Nest's own filter does;
-    // HttpExceptions are control flow and are not reported.
-    { provide: APP_FILTER, useClass: SentryGlobalFilter },
+    // HttpExceptions are control flow and are not reported. Database errors
+    // are redacted first, so the log and the report hold no owner data.
+    { provide: APP_FILTER, useClass: RedactingExceptionFilter },
     CanonicalSearchActivationService,
     // Guard order matters: rate limiting runs BEFORE session validation, so a
     // flood is rejected without paying the session lookup.
