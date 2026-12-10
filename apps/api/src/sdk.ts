@@ -73,6 +73,13 @@ export {
 export type { Tool, ToolContext, ToolResult } from './tools/types';
 
 export {
+  WEB_SEARCH_ENGINE_POINT,
+  type WebSearchEngineDeps,
+  type WebSearchEngineSettingReader,
+  type WebSearchEngineDefinition,
+} from './tools/web-search';
+
+export {
   WEB_ADAPTER_POINT,
   type WebAdapter,
   type WebAdapterDefinition,

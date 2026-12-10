@@ -5,7 +5,6 @@ import { type ModelMessage, type ToolSet } from 'ai';
 
 import { ProviderFailure } from '../../../../models/provider-failure';
 
-import { type WebSearchEngineConfig } from '../../../../instance-config/web-search-config';
 import {
   type ModelStreamInput,
   type ModelStreamResult,
@@ -18,12 +17,22 @@ import {
   type EngineRequest,
   type RawCitation,
 } from '../../engine';
+import { defineWebSearchEngine } from '../../engine-point';
 import { splitSiteFilters, type SiteFilters } from '../../query';
 
-type HostedConfig = Extract<
-  WebSearchEngineConfig,
-  { readonly type: 'model-hosted' }
->;
+/** The wires whose providers host a web search tool. */
+const HOSTED_WIRES = [
+  'openai-responses',
+  'openai-codex',
+  'anthropic-messages',
+] as const;
+
+type HostedConfig = {
+  /** A `models[].id` with a Responses, Codex, or Messages wire. */
+  readonly model: string;
+  /** That model's wire, resolved at startup. */
+  readonly wire: (typeof HOSTED_WIRES)[number];
+};
 
 type ModelSource = Awaited<ModelStreamResult['sources']>[number];
 
@@ -277,3 +286,26 @@ export function createModelHostedEngine(config: HostedConfig): Engine {
     };
   };
 }
+
+export const MODEL_HOSTED_ENGINE = defineWebSearchEngine({
+  type: 'model-hosted',
+  limits: {},
+  recency: 'recency stated in the hosted request',
+  objective: 'objective stated in the hosted request as a goal',
+  answers: true,
+  mapsSiteToDomainFilter: true,
+  resolve: (settings) => {
+    const model = settings.model('model');
+
+    return {
+      model: model.id,
+      wire:
+        HOSTED_WIRES.find((wire) => wire === model.wire) ??
+        settings.fail(
+          'model',
+          `unsupported model wire "${model.wire ?? 'unknown'}"`,
+        ),
+    };
+  },
+  create: (config) => createModelHostedEngine(config),
+});

@@ -4,7 +4,8 @@ import { type Tool, type ToolContext, type ToolResult } from '../types';
 import {
   WEB_SEARCH_FETCH_LIMIT_DEFAULT,
   type WebSearchConfig,
-  type WebSearchEngineConfig,
+  isAggregateEngine,
+  type WebSearchEngineEntry,
 } from '../../instance-config/web-search-config';
 import { createAggregateEngine } from './aggregate';
 import { type Engine, type EngineLookup, type EngineRequest } from './engine';
@@ -13,7 +14,8 @@ import { splitSiteFilters } from './query';
 import { renderWebSearchText } from './text';
 import { createResultRemoval } from './removal';
 import { spillWebSearchResult } from './artifact';
-import { ENGINE_LIMITS, TOOL_QUERY_MAX } from './limits';
+import { TOOL_QUERY_MAX } from './limits';
+import { webSearchEngine } from './engine-point';
 
 export const webSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(TOOL_QUERY_MAX),
@@ -57,16 +59,13 @@ function buildEngineLookup(config: WebSearchConfig): EngineLookup {
   const entries = new Map(
     config.engines
       .filter(
-        (
-          entry,
-        ): entry is Exclude<WebSearchEngineConfig, { type: 'aggregate' }> =>
-          entry.type !== 'aggregate',
+        (entry): entry is WebSearchEngineEntry => !isAggregateEngine(entry),
       )
       .map((entry) => [entry.id, entry]),
   );
 
   for (const engineConfig of config.engines) {
-    if (engineConfig.type === 'aggregate') continue;
+    if (isAggregateEngine(engineConfig)) continue;
     engines.set(
       engineConfig.id,
       createEngine(engineConfig, { fetch: globalThis.fetch }),
@@ -74,7 +73,7 @@ function buildEngineLookup(config: WebSearchConfig): EngineLookup {
   }
 
   for (const engineConfig of config.engines) {
-    if (engineConfig.type !== 'aggregate') continue;
+    if (!isAggregateEngine(engineConfig)) continue;
 
     const children = engineConfig.engines.map((id) => {
       const childConfig = entries.get(id)!;
@@ -82,7 +81,7 @@ function buildEngineLookup(config: WebSearchConfig): EngineLookup {
       return {
         id,
         timeoutSeconds: childConfig.timeoutSeconds,
-        limits: ENGINE_LIMITS[childConfig.type],
+        limits: webSearchEngine(childConfig.type).limits,
         engine: engines.get(id)!,
       };
     });

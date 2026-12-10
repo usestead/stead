@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { type Engine, type EngineRequest, type RawResult } from '../../engine';
+import { defineWebSearchEngine } from '../../engine-point';
 import { fetchVendorJson, type VendorFetch } from '../../http';
-import { vendorCount } from '../../limits';
+import { type EngineLimits, vendorCount } from '../../limits';
 import { recencyStart, splitSiteFilters } from '../../query';
 
 export const EXA_SEARCH_URL = 'https://api.exa.ai/search';
@@ -42,7 +43,7 @@ function requestBody(request: EngineRequest) {
   return {
     query,
     objective: request.objective ?? query,
-    numResults: vendorCount('exa', request.limit),
+    numResults: vendorCount(EXA_LIMITS, request.limit),
     ...(filters.include.length > 0 && { includeDomains: filters.include }),
     ...(filters.exclude.length > 0 && { excludeDomains: filters.exclude }),
     ...(request.recency !== undefined && {
@@ -51,6 +52,13 @@ function requestBody(request: EngineRequest) {
     contents: { highlights: true },
   };
 }
+
+/** The vendor's bounds, from its API reference. */
+const EXA_LIMITS = {
+  // Exa's pricing lists requests above 25 results as an Enterprise feature,
+  // so the standard tier asks for at most 25 even though its API accepts 100.
+  results: 25,
+} as const satisfies EngineLimits;
 
 /** Create an Exa Search API adapter for one resolved operator engine. */
 export function createExaEngine(
@@ -84,3 +92,14 @@ export function createExaEngine(
       : { kind: 'results', results };
   };
 }
+
+export const EXA_ENGINE = defineWebSearchEngine({
+  type: 'exa',
+  limits: EXA_LIMITS,
+  recency: 'recency applied as a start date',
+  objective: 'objective used for ranking',
+  answers: false,
+  mapsSiteToDomainFilter: true,
+  resolve: (settings) => ({ key: settings.secret('key') }),
+  create: createExaEngine,
+});

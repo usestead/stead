@@ -9,7 +9,7 @@ import { asDouble } from '../../../../testing/support';
 
 import {
   type WebSearchConfig,
-  type WebSearchEngineConfig,
+  type WebSearchEngineEntry,
 } from '../../../../instance-config/web-search-config';
 import {
   type ModelClient,
@@ -40,10 +40,8 @@ vi.mock('node:timers/promises', async (importOriginal) => ({
   setTimeout: () => Promise.resolve(),
 }));
 
-type HostedConfig = Extract<
-  WebSearchEngineConfig,
-  { readonly type: 'model-hosted' }
->;
+type HostedConfig = WebSearchEngineEntry &
+  Parameters<typeof createModelHostedEngine>[0];
 
 type Wire = HostedConfig['wire'];
 

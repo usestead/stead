@@ -1,9 +1,20 @@
 import { z } from 'zod';
-import { type ParallelSearchMode } from '../../../../instance-config/web-search-config';
 import { type Engine, type EngineRequest, type RawResult } from '../../engine';
 import { fetchVendorJson, type VendorFetch } from '../../http';
-import { vendorCount } from '../../limits';
+import { defineWebSearchEngine } from '../../engine-point';
+import { type EngineLimits, vendorCount } from '../../limits';
 import { recencyDate, splitSiteFilters, type SiteFilters } from '../../query';
+
+/** A Parallel search mode; `fast` is the default for agent calls. */
+const PARALLEL_SEARCH_MODES = ['turbo', 'fast', 'basic', 'advanced'] as const;
+
+type ParallelSearchMode = (typeof PARALLEL_SEARCH_MODES)[number];
+
+/** The vendor's bounds, from its API reference. */
+const PARALLEL_LIMITS = {
+  query: { codePoints: 200 },
+  results: 20,
+} as const satisfies EngineLimits;
 
 export const PARALLEL_SEARCH_URL = 'https://api.parallel.ai/v1/search';
 
@@ -89,7 +100,7 @@ function requestBody(
     mode,
     session_id: request.chatId,
     advanced_settings: {
-      max_results: vendorCount('parallel', request.limit),
+      max_results: vendorCount(PARALLEL_LIMITS, request.limit),
       excerpt_settings: { max_chars_per_result: EXCERPT_MAX_CHARS_PER_RESULT },
       ...(Object.keys(sourcePolicy).length > 0 && {
         source_policy: sourcePolicy,
@@ -137,3 +148,17 @@ export function createParallelEngine(
       : { kind: 'empty', ...extra };
   };
 }
+
+export const PARALLEL_ENGINE = defineWebSearchEngine({
+  type: 'parallel',
+  limits: PARALLEL_LIMITS,
+  recency: 'recency applied as a start date',
+  objective: 'objective used for ranking',
+  answers: false,
+  mapsSiteToDomainFilter: true,
+  resolve: (settings) => ({
+    key: settings.secret('key'),
+    mode: settings.literal('mode', PARALLEL_SEARCH_MODES) ?? 'fast',
+  }),
+  create: createParallelEngine,
+});

@@ -1,8 +1,9 @@
 import { parseHTML } from 'linkedom';
 import { z } from 'zod';
 import { type Engine, type EngineRequest, type RawResult } from '../engine';
+import { defineWebSearchEngine } from '../engine-point';
 import { fetchVendorJson, type VendorFetch } from '../http';
-import { vendorCount } from '../limits';
+import { type EngineLimits, vendorCount } from '../limits';
 
 const BRAVE_SEARCH_URL = 'https://api.search.brave.com/res/v1/web/search';
 
@@ -60,6 +61,12 @@ function readResults(payload: BravePayload): ReadonlyArray<RawResult> {
   });
 }
 
+/** The vendor's bounds, from its API reference. */
+const BRAVE_LIMITS = {
+  query: { codePoints: 600, words: 75 },
+  results: 20,
+} as const satisfies EngineLimits;
+
 /** Create a Brave Search API adapter for one resolved operator engine. */
 export function createBraveEngine(
   config: { readonly key: string },
@@ -68,7 +75,10 @@ export function createBraveEngine(
   return async (request: EngineRequest) => {
     const url = new URL(BRAVE_SEARCH_URL);
     url.searchParams.set('q', request.query);
-    url.searchParams.set('count', String(vendorCount('brave', request.limit)));
+    url.searchParams.set(
+      'count',
+      String(vendorCount(BRAVE_LIMITS, request.limit)),
+    );
 
     if (request.recency !== undefined)
       url.searchParams.set('freshness', FRESHNESS_BY_RECENCY[request.recency]);
@@ -99,3 +109,13 @@ export function createBraveEngine(
 }
 
 export { BRAVE_SEARCH_URL, FRESHNESS_BY_RECENCY };
+
+export const BRAVE_ENGINE = defineWebSearchEngine({
+  type: 'brave',
+  limits: BRAVE_LIMITS,
+  recency: 'recency applied as a freshness filter',
+  answers: false,
+  mapsSiteToDomainFilter: false,
+  resolve: (settings) => ({ key: settings.secret('key') }),
+  create: createBraveEngine,
+});

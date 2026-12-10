@@ -5735,6 +5735,23 @@ describe('loadInstanceConfig — configured credential set', () => {
     expect(members).not.toContain('b1g-folder-id');
   });
 
+  it('does not take an interpolated yandex folderId', () => {
+    const members = credentialsOf(
+      `{
+        "webSearch": {
+          "engines": [
+            { "id": "yandex", "type": "yandex", "key": "yandex-canary-9f3a2b7c", "searchType": "com", "folderId": "{env:YANDEX_FOLDER_ID}" }
+          ],
+          "chain": ["yandex"]
+        }
+      }`,
+      { YANDEX_FOLDER_ID: 'b1g-folder-canary-9f3a2b7c' },
+    );
+
+    expect(members).toContain('yandex-canary-9f3a2b7c');
+    expect(members).not.toContain('b1g-folder-canary-9f3a2b7c');
+  });
+
   it('takes a github web adapter token', () => {
     const members = credentialsOf(
       `{ "tools": { "webAdapters": { "github": { "token": "{env:GH_TOKEN}" } } } }`,

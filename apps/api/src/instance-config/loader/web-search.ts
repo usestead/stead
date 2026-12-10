@@ -4,9 +4,23 @@ import type {
   RawWebSearchEngineEntry,
   WebSearchConfig,
   WebSearchEngineConfig,
+  WebSearchEngineEntry,
 } from '../web-search-config';
-import { WEB_SEARCH_FETCH_LIMIT_DEFAULT } from '../web-search-config';
+import {
+  isAggregateEngine,
+  isRawAggregateEngine,
+  WEB_SEARCH_FETCH_LIMIT_DEFAULT,
+} from '../web-search-config';
 import { InstanceConfigError } from '@workspace/config-interpolation';
+import {
+  isRecord,
+  isString,
+  type UnknownRecord,
+} from '@workspace/runtime-safety';
+import {
+  type WebSearchEngineSettingReader,
+  findWebSearchEngine,
+} from '../../tools/web-search';
 import { type SystemModelCatalogEntry } from '../../models/model-catalog';
 import {
   INTERPOLATION_TOKEN_SYNTAX,
@@ -56,8 +70,10 @@ export function resolveWebSearch(
   };
 }
 
+type RawEngineEntry = Exclude<RawWebSearchEngineEntry, { type: 'aggregate' }>;
+
 function resolveWebSearchTimeout(
-  entry: Exclude<RawWebSearchEngineEntry, { type: 'aggregate' }>,
+  entry: RawEngineEntry,
   entryPath: string,
   env: NodeJS.ProcessEnv,
 ): number {
@@ -161,7 +177,7 @@ function resolveWebSearchEngines(
     const entryPath = `webSearch.engines[${entry.id}]`;
     const description = resolveWebSearchDescription(entry, entryPath);
 
-    if (entry.type === 'aggregate')
+    if (isRawAggregateEngine(entry))
       return {
         id: entry.id,
         type: entry.type,
@@ -193,7 +209,7 @@ function assertAggregateChildren(
   const enginesById = new Map(engines.map((engine) => [engine.id, engine]));
 
   for (const engine of engines) {
-    if (engine.type !== 'aggregate') {
+    if (!isAggregateEngine(engine)) {
       continue;
     }
 
@@ -208,7 +224,7 @@ function assertAggregateChildren(
         );
       }
 
-      if (child.type === 'aggregate') {
+      if (isAggregateEngine(child)) {
         throw new InstanceConfigError(
           `${childrenPath}: child "${childId}" must not be an aggregate`,
         );
@@ -217,184 +233,94 @@ function assertAggregateChildren(
   }
 }
 
-function resolveModelHostedEngine(
-  entry: Extract<RawWebSearchEngineEntry, { type: 'model-hosted' }>,
+/**
+ * Fails startup on an engine entry whose `type` no feature registered. Runs
+ * before schema validation, whose closed `type` list could only say "must
+ * match one of", which does not tell the operator that the type is the
+ * problem.
+ */
+export function assertWebSearchEngineTypes(raw: UnknownRecord): void {
+  const section = raw.webSearch;
+  const engines = isRecord(section) ? section.engines : undefined;
+
+  if (!Array.isArray(engines)) return;
+
+  for (const [index, entry] of engines.entries()) {
+    const type: unknown = isRecord(entry) ? entry.type : undefined;
+
+    if (
+      isString(type) &&
+      type !== 'aggregate' &&
+      findWebSearchEngine(type) === undefined
+    ) {
+      throw new InstanceConfigError(
+        `webSearch.engines[${index}].type: unknown engine type "${type}"`,
+      );
+    }
+  }
+}
+
+function settingReader(
+  entry: RawEngineEntry,
   entryPath: string,
-  timeoutSeconds: number,
+  { env, credentials }: LoaderContext,
   modelsById: ReadonlyMap<string, SystemModelCatalogEntry>,
-): WebSearchEngineConfig {
-  const modelPath = `${entryPath}.model`;
-  const model = modelsById.get(entry.model);
+): WebSearchEngineSettingReader {
+  const optional = (setting: string, secret: boolean) =>
+    resolveNullableString({
+      configPath: `${entryPath}.${setting}`,
+      present: entry[setting] !== undefined,
+      raw: entry[setting],
+      env,
+      ...(secret && { onResolved: credentials.onSecret }),
+    }) ?? undefined;
 
-  if (model === undefined) {
-    throw new InstanceConfigError(
-      `${modelPath}: unknown model id "${entry.model}"`,
-    );
-  }
-
-  const wire = model.wire;
-
-  if (
-    wire !== 'openai-responses' &&
-    wire !== 'openai-codex' &&
-    wire !== 'anthropic-messages'
-  ) {
-    throw new InstanceConfigError(
-      `${modelPath}: unsupported model wire "${wire ?? 'unknown'}"`,
-    );
-  }
+  const fail = (setting: string, message: string): never => {
+    throw new InstanceConfigError(`${entryPath}.${setting}: ${message}`);
+  };
 
   return {
-    id: entry.id,
-    type: entry.type,
-    model: entry.model,
-    wire,
-    timeoutSeconds,
+    secret: (setting) =>
+      requireNonBlankString(
+        `${entryPath}.${setting}`,
+        entry[setting],
+        env,
+        credentials.onSecret,
+      ),
+    optionalSecret: (setting) => optional(setting, true),
+    string: (setting) =>
+      requireNonBlankString(`${entryPath}.${setting}`, entry[setting], env),
+    optionalString: (setting) => optional(setting, false),
+    // The schema already holds the value to its allowed set.
+    literal: (setting, allowed) =>
+      allowed.find((candidate) => candidate === entry[setting]),
+    model: (setting) => {
+      const id = entry[setting];
+      const model = isString(id) ? modelsById.get(id) : undefined;
+
+      return model ?? fail(setting, `unknown model id "${String(id)}"`);
+    },
+    fail,
   };
 }
 
 function resolveWebSearchEngine(
-  entry: Exclude<RawWebSearchEngineEntry, { type: 'aggregate' }>,
+  entry: RawEngineEntry,
   entryPath: string,
   timeoutSeconds: number,
-  { env, credentials }: LoaderContext,
+  context: LoaderContext,
   modelsById: ReadonlyMap<string, SystemModelCatalogEntry>,
-): WebSearchEngineConfig {
-  const base = { id: entry.id, timeoutSeconds };
+): WebSearchEngineEntry {
+  // assertWebSearchEngineTypes admitted the type before schema validation.
+  const definition = findWebSearchEngine(entry.type)!;
 
-  if (entry.type === 'model-hosted') {
-    return resolveModelHostedEngine(
-      entry,
-      entryPath,
-      timeoutSeconds,
-      modelsById,
-    );
-  }
-
-  return resolveWebSearchResultEngine(entry, entryPath, base, {
-    env,
-    credentials,
-  });
-}
-
-function resolveWebSearchResultEngine(
-  entry: Exclude<
-    RawWebSearchEngineEntry,
-    { type: 'aggregate' | 'model-hosted' }
-  >,
-  entryPath: string,
-  base: { id: string; timeoutSeconds: number },
-  { env, credentials }: LoaderContext,
-): WebSearchEngineConfig {
-  if (entry.type === 'searxng') {
-    return {
-      ...base,
-      type: entry.type,
-      baseUrl: resolveSearxngBaseUrl(
-        `${entryPath}.baseUrl`,
-        entry.baseUrl,
-        env,
-      ),
-    };
-  }
-
-  if (entry.type === 'exa-mcp') {
-    const key =
-      resolveNullableString({
-        configPath: `${entryPath}.key`,
-        present: entry.key !== undefined,
-        raw: entry.key,
-        env,
-        onResolved: credentials.onSecret,
-      }) ?? undefined;
-
-    return { ...base, type: entry.type, key };
-  }
-
-  if (entry.type === 'duckduckgo' || entry.type === 'parallel-mcp') {
-    return { ...base, type: entry.type };
-  }
-
-  if (entry.type === 'yandex') {
-    return resolveYandexEngine(entry, entryPath, base, { env, credentials });
-  }
-
-  return resolveKeyedEngine(entry, entryPath, base, { env, credentials });
-}
-
-function resolveYandexEngine(
-  entry: Extract<RawWebSearchEngineEntry, { type: 'yandex' }>,
-  entryPath: string,
-  base: { id: string; timeoutSeconds: number },
-  { env, credentials }: LoaderContext,
-): WebSearchEngineConfig {
-  const key = requireNonBlankString(
-    `${entryPath}.key`,
-    entry.key,
-    env,
-    credentials.onSecret,
-  );
-
-  const folderId =
-    resolveNullableString({
-      configPath: `${entryPath}.folderId`,
-      present: entry.folderId !== undefined,
-      raw: entry.folderId,
-      env,
-    }) ?? undefined;
-
+  // The settings come first, so no setting can replace the entry's own fields.
   return {
-    ...base,
+    ...definition.resolve(settingReader(entry, entryPath, context, modelsById)),
+    id: entry.id,
     type: entry.type,
-    key,
-    searchType: entry.searchType,
-    folderId,
+    timeoutSeconds,
   };
-}
-
-function resolveKeyedEngine(
-  entry: Extract<
-    RawWebSearchEngineEntry,
-    { type: 'brave' | 'deepseek' | 'exa' | 'perplexity' | 'parallel' }
-  >,
-  entryPath: string,
-  base: { id: string; timeoutSeconds: number },
-  { env, credentials }: LoaderContext,
-): WebSearchEngineConfig {
-  const key = requireNonBlankString(
-    `${entryPath}.key`,
-    entry.key,
-    env,
-    credentials.onSecret,
-  );
-
-  if (entry.type !== 'parallel') return { ...base, type: entry.type, key };
-
-  return { ...base, type: entry.type, key, mode: entry.mode ?? 'fast' };
-}
-
-function resolveSearxngBaseUrl(
-  configPath: string,
-  raw: string,
-  env: NodeJS.ProcessEnv,
-): string {
-  const resolved = requireNonBlankString(configPath, raw, env);
-  const parsedUrl = URL.parse(resolved);
-
-  if (
-    parsedUrl === null ||
-    (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
-    parsedUrl.username !== '' ||
-    parsedUrl.password !== '' ||
-    parsedUrl.search !== '' ||
-    parsedUrl.hash !== ''
-  ) {
-    throw new InstanceConfigError(
-      `${configPath}: must be an absolute http or https URL without userinfo, query, or fragment`,
-    );
-  }
-
-  return resolved;
 }
 
 function assertWebSearchChain(
