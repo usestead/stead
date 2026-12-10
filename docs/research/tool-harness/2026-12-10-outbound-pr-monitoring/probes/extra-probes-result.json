@@ -1,0 +1,170 @@
+[
+  {
+    "probe": "p1",
+    "status": 200,
+    "etag": "\"3a1685123d7848ae46b79f95e3e567bd5b5268f98fc0d76453e69b57acec2217\"",
+    "link": "<https://api.github.com/repositories/27193779/commits/deaa9d0a32f1b7293d5a89179a795e126102c73b/check-runs?per_page=10&pa",
+    "used": "213",
+    "extra": ""
+  },
+  {
+    "probe": "p2",
+    "status": 200,
+    "etag": "\"cc527f6e147c9782feed7a1e7368f0e91e9c69d62ff89aabc78e6a2df844c8ff\"",
+    "link": "<https://api.github.com/repositories/27193779/commits/deaa9d0a32f1b7293d5a89179a795e126102c73b/check-runs?per_page=10&pa",
+    "used": "214",
+    "extra": ""
+  },
+  {
+    "probe": "p2 with p1 etag",
+    "status": 200,
+    "etag": "\"cc527f6e147c9782feed7a1e7368f0e91e9c69d62ff89aabc78e6a2df844c8ff\"",
+    "link": "<https://api.github.com/repositories/27193779/commits/deaa9d0a32f1b7293d5a89179a795e126102c73b/check-runs?per_page=10&pa",
+    "used": "215",
+    "extra": ""
+  },
+  {
+    "probe": "p2 with p2 etag",
+    "status": 304,
+    "etag": "\"cc527f6e147c9782feed7a1e7368f0e91e9c69d62ff89aabc78e6a2df844c8ff\"",
+    "link": "",
+    "used": "215",
+    "extra": ""
+  },
+  {
+    "probe": "p1 with p2 etag",
+    "status": 200,
+    "etag": "\"3a1685123d7848ae46b79f95e3e567bd5b5268f98fc0d76453e69b57acec2217\"",
+    "link": "<https://api.github.com/repositories/27193779/commits/deaa9d0a32f1b7293d5a89179a795e126102c73b/check-runs?per_page=10&pa",
+    "used": "216",
+    "extra": ""
+  },
+  {
+    "probe": "p1 with p1 etag",
+    "status": 304,
+    "etag": "\"3a1685123d7848ae46b79f95e3e567bd5b5268f98fc0d76453e69b57acec2217\"",
+    "link": "",
+    "used": "216",
+    "extra": ""
+  },
+  {
+    "probe": "stead pull full",
+    "status": 200,
+    "etag": "\"994a3dd9e3bc736f77a82367a4bbe634a3515dbe587f6358f840860db19f3a84\"",
+    "link": "",
+    "used": "217",
+    "extra": ""
+  },
+  {
+    "probe": "stead pull cond 0",
+    "status": 304,
+    "etag": "\"994a3dd9e3bc736f77a82367a4bbe634a3515dbe587f6358f840860db19f3a84\"",
+    "link": "",
+    "used": "217",
+    "extra": ""
+  },
+  {
+    "probe": "stead pull cond 1",
+    "status": 304,
+    "etag": "\"994a3dd9e3bc736f77a82367a4bbe634a3515dbe587f6358f840860db19f3a84\"",
+    "link": "",
+    "used": "217",
+    "extra": ""
+  },
+  {
+    "probe": "stead pull cond 2",
+    "status": 304,
+    "etag": "\"994a3dd9e3bc736f77a82367a4bbe634a3515dbe587f6358f840860db19f3a84\"",
+    "link": "",
+    "used": "217",
+    "extra": ""
+  },
+  {
+    "probe": "REST missing repo",
+    "status": 404,
+    "etag": null,
+    "link": "",
+    "used": "218",
+    "extra": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/pulls/pulls#get-a-pull-request\",\"status\":\"404\"}"
+  },
+  {
+    "probe": "REST bad path",
+    "status": 404,
+    "etag": null,
+    "link": "",
+    "used": null,
+    "extra": "{\r\n  \"message\": \"Not Found\",\r\n  \"documentation_url\": \"https://docs.github.com/rest\",\r\n  \"status\": \"4"
+  },
+  {
+    "probe": "gql partial missing repo",
+    "status": 200,
+    "body": {
+      "data": {
+        "a": {
+          "name": "node"
+        },
+        "b": null,
+        "rateLimit": {
+          "cost": 1
+        }
+      },
+      "errors": [
+        {
+          "type": "NOT_FOUND",
+          "path": ["b"],
+          "locations": [
+            {
+              "line": 1,
+              "column": 49
+            }
+          ],
+          "message": "Could not resolve to a Repository with the name 'usestead/does-not-exist-zz'."
+        }
+      ]
+    }
+  },
+  {
+    "probe": "gql nodes invalid id",
+    "status": 200,
+    "body": {
+      "data": {
+        "nodes": [null, null],
+        "rateLimit": {
+          "cost": 1
+        }
+      },
+      "errors": [
+        {
+          "type": "NOT_FOUND",
+          "path": ["nodes", 0],
+          "locations": [
+            {
+              "line": 1,
+              "column": 2
+            }
+          ],
+          "message": "Could not resolve to a node with the global id of 'MDExOlB1bGxSZXF1ZXN0MQ=='."
+        },
+        {
+          "type": "NOT_FOUND",
+          "path": ["nodes", 1],
+          "locations": [
+            {
+              "line": 1,
+              "column": 2
+            }
+          ],
+          "message": "Could not resolve to a node with the global id of 'bm90LWFuLWlk'"
+        }
+      ]
+    }
+  },
+  {
+    "rl": {
+      "limit": 5000,
+      "used": 218,
+      "remaining": 4782,
+      "reset": 1796927050
+    }
+  }
+]

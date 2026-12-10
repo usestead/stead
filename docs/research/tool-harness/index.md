@@ -25,6 +25,7 @@ and extraction models.
 
 ## Research bundles
 
+- [Outbound pull request monitoring](./2026-12-10-outbound-pr-monitoring/index.md) - Measured conditional REST 304 rates and primary-limit cost, which pull request signals the compact GraphQL projection hides, token-type rate-limit models, failure handling and webhook-free GitHub App registration, as input to #2268.
 - [System One and Jev](./2026-09-23-system-one-jev/index.md) - TypeSafe Jev, OMP's JUDGE role, extractive compaction, community implementations and applicability to Stead.
 - [Question-directed reads](./2026-09-23-question-directed-read/index.md) - Issue #849: Apple LensVLM, interchangeable local and hosted reader models, and explicitly scoped read-only investigation.
 - [Permission classifier cascade](./2026-09-24-permission-classifier-cascade/index.md) - Live Jev experiments across ten Stead application families, plus Claude Code, Codex Guardian and eve permission-classifier comparisons for #778.
