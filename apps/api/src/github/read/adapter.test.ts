@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WebFetchFailure } from '../../transport/http-client';
+import type { WebFetchFailure } from '../../web/web-adapter-kit';
 import { createGithubAdapter } from './adapter';
 import {
   API_ORIGIN,
@@ -9,7 +9,7 @@ import {
   scriptedIo,
   type JsonObject,
   type Reply,
-} from '../../../testing/github-test-io';
+} from '../../testing/github-test-io';
 
 const ISSUE_SOURCE = 'https://github.com/acme/project/issues/12';
 const PULL_SOURCE = 'https://github.com/acme/project/pull/12';

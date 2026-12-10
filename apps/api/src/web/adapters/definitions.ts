@@ -7,7 +7,6 @@ import { createDevtoAdapter } from './devto/adapter';
 import { createDiscourseAdapter } from './discourse/adapter';
 import { DEFAULT_DISCOURSE_HOSTS } from './discourse/hosts';
 import { createDoiAdapter } from './doi/adapter';
-import { createGithubAdapter } from './github/adapter';
 import { createHackernewsAdapter } from './hackernews/adapter';
 import { createHuggingfaceAdapter } from './huggingface/adapter';
 import { createLinkedInAdapter } from './linkedin/adapter';
@@ -52,24 +51,21 @@ function define<Config extends NativeWebAdapterConfig>(spec: {
 }
 
 /**
- * Rejects a table that omits a built-in name. Match order is behavior: a
- * source goes to the first enabled adapter that claims it.
+ * Rejects a table that omits a built-in name, except `github`, which the
+ * github feature contributes. Match order is behavior: a source goes to the
+ * first enabled adapter that claims it.
  */
 function exhaustive<const Table extends ReadonlyArray<WebAdapterDefinition>>(
-  table: [NativeWebAdapterName] extends [Table[number]['name']] ? Table : never,
+  table: [Exclude<NativeWebAdapterName, 'github'>] extends [
+    Table[number]['name'],
+  ]
+    ? Table
+    : never,
 ): Table {
   return table;
 }
 
 export const BUILT_IN_WEB_ADAPTERS = exhaustive([
-  define({
-    name: 'github',
-    entry: ({ token }) =>
-      token === undefined
-        ? { id: 'github', use: 'github' }
-        : { id: 'github', use: 'github', token },
-    create: createGithubAdapter,
-  }),
   define({
     name: 'bluesky',
     entry: () => ({ id: 'bluesky', use: 'bluesky' }),

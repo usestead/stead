@@ -1,10 +1,10 @@
-import type { GithubWebAdapterConfig } from '../../../instance-config/stead-config';
-import type { WebRequestInit } from '../../transport/http-client';
+import type { GithubWebAdapterConfig } from '../../instance-config/stead-config';
 import {
   primaryFailure,
   type WebAdapter,
   type WebAdapterOutcome,
-} from '../contract';
+  type WebRequestInit,
+} from '../../web/web-adapter-kit';
 import {
   PARSE_FAILURE,
   finishRendered,
@@ -35,12 +35,12 @@ import {
   parseGithubUrl,
   type GithubTarget,
   type GithubThreadTarget,
-} from '../../../github/url';
+} from '../api/url';
 import {
   GITHUB_API_ORIGIN,
   INSTALLATION_CREDENTIAL_KEY,
   createGithubClient,
-} from '../../../github/client';
+} from '../api/client';
 import { readGithubCode } from './code';
 import { readGithubDiscussion } from './discussion';
 import { readGithubGist } from './gist';

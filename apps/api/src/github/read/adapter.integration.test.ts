@@ -4,25 +4,25 @@ import { isString } from '@workspace/runtime-safety';
 import { fetch as undiciFetch } from 'undici';
 import { describe, expect, it } from 'vitest';
 
-import { compileToolPermissionMap } from '../../../tools/permissions';
+import { compileToolPermissionMap } from '../../tools/permissions';
 import {
   createAddressAdmission,
   createDerivedAdmission,
-} from '../../admission';
+} from '../../web/admission';
 import {
   createWebFetchSession,
   type ResolveHost,
-} from '../../transport/http-client';
-import type { ToolContext } from '../../../tools/types';
-import type { CompiledPolicy } from '../../../tools/permissions';
-import type { GithubWebAdapterConfig } from '../../../instance-config/stead-config';
+} from '../../web/transport/http-client';
+import type { ToolContext } from '../../tools/types';
+import type { CompiledPolicy } from '../../tools/permissions';
+import type { GithubWebAdapterConfig } from '../../instance-config/stead-config';
 import {
   dispatchWebAdapters,
   type WebAdapterDispatch,
   type WebAdapterIo,
-} from '../contract';
+} from '../../web/adapters/contract';
 import { createGithubAdapter } from './adapter';
-import { bindOwnerRunner } from '../../../db/tenant-db.service';
+import { bindOwnerRunner } from '../../db/tenant-db.service';
 
 type JsonValue =
   | null

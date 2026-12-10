@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WebFetchFailure } from '../../transport/http-client';
+import {
+  type WebAdapterOutcome,
+  type WebFetchFailure,
+} from '../../web/web-adapter-kit';
 import {
   API_ORIGIN,
   config,
@@ -8,9 +11,8 @@ import {
   scriptedIo,
   type JsonObject,
   type Reply,
-} from '../../../testing/github-test-io';
+} from '../../testing/github-test-io';
 import { createGithubAdapter } from './adapter';
-import type { WebAdapterOutcome } from '../contract';
 
 const REPO = `${API_ORIGIN}/repos/acme/project/releases`;
 const HTML = 'https://github.com/acme/project/releases';

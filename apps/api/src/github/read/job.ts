@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { primaryFailure, type WebAdapterOutcome } from '../contract';
+import {
+  primaryFailure,
+  type WebAdapterOutcome,
+} from '../../web/web-adapter-kit';
 import { fencedBlock } from './markdown';
 import { NULLABLE, parseGithub } from './payload';
 import {
@@ -11,8 +14,8 @@ import {
   type GithubReadOptions,
   type GithubRequestContext,
 } from './request';
-import type { GithubClient } from '../../../github/client';
-import type { GithubJobTarget } from '../../../github/url';
+import type { GithubClient } from '../api/client';
+import type { GithubJobTarget } from '../api/url';
 
 /** The failure is at the end of a log, so the end is what a read keeps. */
 const LOG_TAIL_LINES = 400;

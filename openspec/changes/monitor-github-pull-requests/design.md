@@ -11,7 +11,7 @@ The common monitor seam on `master` (4aec0339) works as follows:
 - Inspect and stop sit under the Bash jobs controller at `/chats/:chatId/jobs/monitors`.
 - The `monitor` tool schema hard-codes `durationSeconds` `max(7200)`.
 
-The GitHub web adapter (`apps/api/src/web/adapters/github/`) parses URLs in `url.ts` and makes REST calls through the web-read `io.fetch`. It reads its token from `tools.webAdapters.github.token` (`instance-config/loader/web-adapters.ts`). It has no GraphQL, no ETag handling, and no backoff.
+The GitHub web adapter (`apps/api/src/web/adapters/github/` before this change) parses URLs in `url.ts` and makes REST calls through the web-read `io.fetch`. It reads its token from `tools.webAdapters.github.token` (`instance-config/loader/web-adapters.ts`). It has no GraphQL, no ETag handling, and no backoff.
 
 Measured inputs come from the #2309 study and the probes recorded on [#2310](https://github.com/usestead/stead/issues/2310#issuecomment-7597458717):
 
@@ -81,7 +81,11 @@ Alternative: a sibling `github_pull_request_monitors` that copies every lifecycl
 
 ### D3. Built-in GitHub module
 
-The module lives in `apps/api/src/github/`. It owns locator parsing (moved from `web/adapters/github/url.ts`), the API client, backoff (D6), and credential selection. The web adapter keeps its rendering and imports parsing and requests from the module, so `read` output stays the same. The monitor source lives in the same module.
+The module lives in `apps/api/src/github/` and is one feature, `github` (`github.feature.ts`). It owns locator parsing (`api/url.ts`, moved from `web/adapters/github/url.ts`), the API client (`api/client.ts`), backoff (D6), and credential selection. It also owns the `read` adapter (`read/`), which keeps its rendering, so `read` output stays the same. The monitor source lives in the same module.
+
+The feature MUST contribute the adapter to `WEB_ADAPTER_POINT` through `src/sdk.ts`. The web module MUST NOT import the adapter. The adapter takes the contract helpers from `web/web-adapter-kit.ts`, because `src/sdk.ts` exports only what a contribution needs.
+
+Match order is behavior. `features.ts` MUST list `githubFeature` before `webFeature`, so `github` stays the first built-in adapter. A test MUST prove the order.
 
 The client sends REST and GraphQL calls through the existing `web/transport/http-client` with address pinning, to `api.github.com` only. GraphQL partial errors follow the study's rule: a node is observed only when it is non-null and no `errors[].path` names it.
 

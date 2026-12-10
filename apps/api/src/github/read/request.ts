@@ -1,15 +1,13 @@
-import type { GithubClient } from '../../../github/client';
-import type {
-  WebFetchFailure,
-  WebRequestInit,
-} from '../../transport/http-client';
+import type { GithubClient } from '../api/client';
 import {
   isFatalAdapterFailure,
   omissionNote,
   primaryFailure,
   type WebAdapterIo,
   type WebAdapterOutcome,
-} from '../contract';
+  type WebFetchFailure,
+  type WebRequestInit,
+} from '../../web/web-adapter-kit';
 
 export const PARSE_FAILURE: WebFetchFailure = {
   type: 'parse',

@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
-import type { WebRequestInit } from '../../transport/http-client';
-import { primaryFailure, type WebAdapterOutcome } from '../contract';
+import {
+  primaryFailure,
+  type WebAdapterOutcome,
+  type WebRequestInit,
+} from '../../web/web-adapter-kit';
 import { formatItemBody, formatLabels } from './document';
 import { NULLABLE, USER, parseGithub } from './payload';
 import {
@@ -10,7 +13,7 @@ import {
   type GithubReadOptions,
   type GithubRequestContext,
 } from './request';
-import type { GithubDiscussionTarget } from '../../../github/url';
+import type { GithubDiscussionTarget } from '../api/url';
 
 const COMMENT_PAGE_SIZE = 100;
 

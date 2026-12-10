@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { primaryFailure, type WebAdapterOutcome } from '../contract';
+import {
+  primaryFailure,
+  type WebAdapterOutcome,
+} from '../../web/web-adapter-kit';
 import { fencedBlock } from './markdown';
 import { TEXT, parseGithub } from './payload';
 import {
@@ -9,7 +12,7 @@ import {
   type GithubReadOptions,
   type GithubRequestContext,
 } from './request';
-import type { GithubGistTarget } from '../../../github/url';
+import type { GithubGistTarget } from '../api/url';
 
 const FILE_WIRE = z.object({
   filename: z.string(),

@@ -5,9 +5,9 @@ import type {
   WebFetchFailure,
   WebRequestInit,
   WebResponse,
-} from '../web/web-adapters';
-import type { JsonValue } from '../testing/github-test-io';
-import { GithubBackoff } from './rate-limit/backoff';
+} from '../../web/web-adapters';
+import type { JsonValue } from '../../testing/github-test-io';
+import { GithubBackoff } from '../rate-limit/backoff';
 import {
   createGithubClient,
   INSTALLATION_CREDENTIAL_KEY,

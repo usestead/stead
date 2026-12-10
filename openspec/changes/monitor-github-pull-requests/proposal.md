@@ -87,7 +87,7 @@ and the spec grilling on [#2310](https://github.com/usestead/stead/issues/2310#i
 - **Code:** `apps/api/src/runs/monitor-source.ts` becomes a source registry. `apps/api/src/jobs/bash-monitor*`
   moves onto the common lifecycle table. A new built-in GitHub module owns the parts that
   `read` and `monitor` share: locator parsing, the REST and GraphQL client, backoff, and
-  credential selection. This code moves out of `apps/api/src/web/adapters/github/`. The tool schema stops
+  credential selection. This code moves out of `apps/api/src/web/adapters/github/` into the `github` feature, which registers the `read` adapter itself. The tool schema stops
   hard-coding `max(7200)`, and the `monitor` description and failure template name both sources and
   `pr_closed`.
 - **Database:** a common `monitors` table. Bash cursors and GitHub seen ids and reported heads are detail tables,

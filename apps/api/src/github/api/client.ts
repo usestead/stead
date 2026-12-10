@@ -4,8 +4,8 @@ import type {
   WebAdapterIo,
   WebFetchFailure,
   WebRequestInit,
-} from '../web/web-adapters';
-import { githubBackoff, type GithubBackoff } from './rate-limit/backoff';
+} from '../../web/web-adapters';
+import { githubBackoff, type GithubBackoff } from '../rate-limit/backoff';
 
 export const GITHUB_API_ORIGIN = 'https://api.github.com';
 
