@@ -1,3 +1,4 @@
+import { UnprocessableEntityException } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { type QuietHours } from '../db/schema';
@@ -40,6 +41,15 @@ describe('QuietHoursController', () => {
     await expect(
       controller(undefined).subject.getQuietHours('owner-1'),
     ).resolves.toStrictEqual({ window: null });
+  });
+
+  it('rejects equal bounds with 422 and stores nothing', async () => {
+    const { subject, set } = controller(stored);
+
+    await expect(
+      subject.setQuietHours('owner-1', { startMinute: 420, endMinute: 420 }),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(set).not.toHaveBeenCalled();
   });
 
   it('sets the caller window from the two bounds alone', async () => {

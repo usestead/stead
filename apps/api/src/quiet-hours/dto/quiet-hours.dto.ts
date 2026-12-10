@@ -1,15 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  IsDivisibleBy,
-  IsInt,
-  Max,
-  Min,
-  Validate,
-  ValidatorConstraint,
-  type ValidationArguments,
-  type ValidatorConstraintInterface,
-} from 'class-validator';
-import { isRecord } from '@workspace/runtime-safety';
+import { IsDivisibleBy, IsInt, Max, Min } from 'class-validator';
 
 import { type QuietHours } from '../../db/schema';
 
@@ -18,18 +8,6 @@ const MINUTES_PER_DAY = 1440;
 
 /** Bounds are multiples of this many minutes. */
 const QUIET_HOURS_STEP_MINUTES = 15;
-
-/** The cross-field rule, checked on the request alone: no stored state. */
-@ValidatorConstraint({ name: 'quietHoursBoundsDiffer', async: false })
-class BoundsDifferConstraint implements ValidatorConstraintInterface {
-  validate(endMinute: number, { object }: ValidationArguments): boolean {
-    return !isRecord(object) || object.startMinute !== endMinute;
-  }
-
-  defaultMessage(): string {
-    return 'endMinute must differ from startMinute';
-  }
-}
 
 const boundProperty = (description: string) =>
   ApiProperty({
@@ -43,7 +21,9 @@ const boundProperty = (description: string) =>
 /**
  * PUT /api/v1/me/quiet-hours — replaces the caller's own window. Both bounds are
  * required: the pair is one atomic value with a cross-field rule, so a partial
- * update would validate against stored state.
+ * update would validate against stored state. The schema cannot state that
+ * rule (start differs from end), so the controller answers it with 422, like
+ * the repositories name rule.
  *
  * There is no `userId` field, and there must never be one: the owner comes from
  * the authenticated session.
@@ -63,7 +43,6 @@ export class SetQuietHoursDto {
   @Min(0)
   @Max(MINUTES_PER_DAY - 1)
   @IsDivisibleBy(QUIET_HOURS_STEP_MINUTES)
-  @Validate(BoundsDifferConstraint)
   endMinute!: number;
 }
 

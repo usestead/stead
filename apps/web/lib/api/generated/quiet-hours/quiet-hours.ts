@@ -45,7 +45,7 @@ export const getQuietHours = async (
   return data;
 };
 
-export type setQuietHoursError = void | void | void;
+export type setQuietHoursError = void | void | void | void;
 
 export const getSetQuietHoursUrl = () => {
   return `/api/v1/me/quiet-hours`;

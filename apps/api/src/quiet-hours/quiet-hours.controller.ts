@@ -1,4 +1,12 @@
-import { Body, Controller, Delete, Get, HttpCode, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Put,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
@@ -7,6 +15,7 @@ import {
   ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
+  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/auth-context';
 import {
@@ -40,10 +49,17 @@ export class QuietHoursController {
   @ApiOperation({ operationId: 'setQuietHours' })
   @ApiOkResponse({ type: QuietHoursResponse })
   @ApiUnauthorizedResponse()
+  @ApiUnprocessableEntityResponse({ description: 'The start equals the end.' })
   async setQuietHours(
     @CurrentUser() userId: string,
     @Body() input: SetQuietHoursDto,
   ): Promise<QuietHoursResponse> {
+    if (input.startMinute === input.endMinute) {
+      throw new UnprocessableEntityException(
+        'endMinute must differ from startMinute',
+      );
+    }
+
     return toQuietHoursResponse(
       await this.quietHours.setForOwner(userId, {
         startMinute: input.startMinute,

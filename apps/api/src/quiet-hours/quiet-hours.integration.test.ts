@@ -97,10 +97,24 @@ describe('/api/v1/me/quiet-hours (HTTP)', () => {
     await clear(cookieA).expect(204);
   });
 
+  it('rejects equal bounds with 422 and keeps the stored window', async () => {
+    await put(cookieA, { startMinute: 1380, endMinute: 420 }).expect(200);
+
+    const res = await put(cookieA, { startMinute: 420, endMinute: 420 }).expect(
+      422,
+    );
+
+    expect(JSON.stringify(res.body)).toContain('endMinute');
+    expect((await get(cookieA).expect(200)).body).toEqual({
+      window: { startMinute: 1380, endMinute: 420 },
+    });
+
+    await clear(cookieA).expect(204);
+  });
+
   it.each([
     ['off the grid', { startMinute: 1, endMinute: 420 }, 'startMinute'],
     ['out of range', { startMinute: 1380, endMinute: 1440 }, 'endMinute'],
-    ['equal bounds', { startMinute: 420, endMinute: 420 }, 'endMinute'],
     ['a missing field', { startMinute: 1380 }, 'endMinute'],
   ])('rejects %s and keeps the stored window', async (_, body, field) => {
     await put(cookieA, { startMinute: 1380, endMinute: 420 }).expect(200);

@@ -44,12 +44,6 @@ describe('SetQuietHoursDto', () => {
     );
   });
 
-  it('rejects equal bounds on the end', () => {
-    expect(invalidProperties({ startMinute: 420, endMinute: 420 })).toEqual([
-      'endMinute',
-    ]);
-  });
-
   it('rejects a missing field', () => {
     expect(invalidProperties({ startMinute: 1380 })).toContain('endMinute');
     expect(invalidProperties({ endMinute: 420 })).toContain('startMinute');
