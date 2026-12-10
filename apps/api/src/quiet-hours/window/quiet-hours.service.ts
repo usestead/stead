@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 
-import { quietHours, type QuietHours } from '../db/schema';
-import { TenantDbService } from '../db/tenant-db.service';
+import { quietHours, type QuietHours } from '../../db/schema';
+import { TenantDbService } from '../../db/tenant-db.service';
 
 export type QuietHoursWindowInput = {
   startMinute: number;

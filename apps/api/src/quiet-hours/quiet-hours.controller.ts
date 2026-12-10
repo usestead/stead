@@ -14,7 +14,7 @@ import {
   SetQuietHoursDto,
   toQuietHoursResponse,
 } from './dto/quiet-hours.dto';
-import { QuietHoursService } from './quiet-hours.service';
+import { QuietHoursService } from './window/quiet-hours.service';
 
 // The owner is ALWAYS `@CurrentUser()`: no route parameter, query, or body field
 // names a user, so a caller has nothing to supply that could target someone

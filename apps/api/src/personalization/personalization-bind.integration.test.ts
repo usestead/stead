@@ -27,7 +27,7 @@ import { RunsRepository } from '../runs/runs-repository';
 import { SystemPromptReceiptsRepository } from '../runs/system-prompt-receipts.repository';
 import type { RunWaitService } from '../runs/run-wait.service';
 import { PersonalizationService } from './personalization.service';
-import { QuietHoursService } from '../quiet-hours/quiet-hours.service';
+import { QuietHoursService } from '../quiet-hours/window/quiet-hours.service';
 import { SystemPromptsService } from '../system-prompts/system-prompts.service';
 import { createFakeModelClient } from '../testing/fake-model-client';
 import type { InstanceConfigReader } from '../instance-config/instance-config.service';

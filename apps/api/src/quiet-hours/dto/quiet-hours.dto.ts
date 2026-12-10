@@ -12,10 +12,12 @@ import {
 import { isRecord } from '@workspace/runtime-safety';
 
 import { type QuietHours } from '../../db/schema';
-import {
-  MINUTES_PER_DAY,
-  QUIET_HOURS_STEP_MINUTES,
-} from '../quiet-hours.constants';
+
+/** Minutes in a day; each bound is below it. */
+const MINUTES_PER_DAY = 1440;
+
+/** Bounds are multiples of this many minutes. */
+const QUIET_HOURS_STEP_MINUTES = 15;
 
 /** The cross-field rule, checked on the request alone: no stored state. */
 @ValidatorConstraint({ name: 'quietHoursBoundsDiffer', async: false })

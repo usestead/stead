@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { type QuietHours } from '../db/schema';
 import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { QuietHoursController } from './quiet-hours.controller';
-import { QuietHoursService } from './quiet-hours.service';
+import { QuietHoursService } from './window/quiet-hours.service';
 
 const stored: QuietHours = {
   userId: 'owner-1',
