@@ -2,7 +2,7 @@
 
 Research on cross-chat memory for Stead: the 2026-07-05 landscape run and its
 maintained cross-report, product and system deep dives, and later studies of
-context injection, recency digests, OMP memory and OpenLore.
+context injection, recency digests, OMP memory, OpenLore and automatic recall.
 
 - [2026-07-05 memory-landscape run](./2026-07-05-memory-landscape/index.md) - Multi-agent landscape survey, kept as its cross-report: corrected verdicts, the build plan and later deep dives.
 - [Recency digest: how other systems actually do it](./2026-08-12-recency-digest-prior-art.md) - Compares how ChatGPT, Claude.ai, Claude Code, Letta, Gemini and Open WebUI inject cross-conversation awareness, and finds only ChatGPT injects verbatim bodies, in the section with a published exfiltration exploit.
@@ -16,3 +16,4 @@ context injection, recency digests, OMP memory and OpenLore.
 - [Long-term memory for LLM assistants across chats](./2026-07-05-long-term-memory-for-llm-chatgpt-com.md) - Surveys assistant memory research and argues for a data-first six-layer stack, from immutable event log to user-visible knowledge vault, with scopes as first-class records and decay deferred to a later policy layer.
 - [OpenLore: a governed Markdown server, not a memory system](./2026-09-30-openlore.md) - Reads OpenLore's docs and write-path source and finds no extraction, consolidation or recall injection, so its value to Stead is its governed write path: read-hash compare-and-swap, admission caps and attribution.
 - [Cross-session long-term memory for AI assistants: verified state of the art and an architecture blueprint for Stead](./2026-07-05-cross-session-long-term-memory-claude-ai.md) - Audits MemPalace, the LOCOMO and LongMemEval benchmarks, and open-source memory systems, then recommends a bi-temporal fact layer, decay-aware retrieval and three-store separation for Stead.
+- [Survey: automatic recall in shipped products](./2026-12-06-automatic-recall-survey.md) - Compares how ChatGPT, Claude, Mem0, Letta, Zep and Hermes run recall before a reply, and finds no published end-to-end latency budget or default relevance threshold, a default query built by the host only in Zep and Hermes, and verbatim excerpts as the only source-faithful evidence form.
