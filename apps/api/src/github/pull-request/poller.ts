@@ -433,16 +433,19 @@ async function readActivityItems(
   };
 }
 
-function nextPollAt(snapshot: PullRequestSnapshot, now: Date): Date {
-  if (snapshot.state !== 'OPEN')
-    return new Date(now.getTime() + CLOSED_RETRY_MS);
-
+/** The poll interval of an open pull request (design D5). */
+export function cadenceMs(snapshot: PullRequestSnapshot, now: Date): number {
   const active =
     snapshot.ci.pending > 0 ||
     now.getTime() - new Date(snapshot.changedAt).getTime() < ACTIVE_WINDOW_MS;
 
+  return active ? ACTIVE_CADENCE_MS : IDLE_CADENCE_MS;
+}
+
+function nextPollAt(snapshot: PullRequestSnapshot, now: Date): Date {
   return new Date(
-    now.getTime() + (active ? ACTIVE_CADENCE_MS : IDLE_CADENCE_MS),
+    now.getTime() +
+      (snapshot.state === 'OPEN' ? cadenceMs(snapshot, now) : CLOSED_RETRY_MS),
   );
 }
 

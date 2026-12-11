@@ -14,7 +14,7 @@ const FAILED_CHECK_CONCLUSIONS = [
 
 const FAILED_STATUS_STATES = ['FAILURE', 'ERROR'];
 
-const failedCheckSchema = z.object({
+export const failedCheckSchema = z.object({
   id: z.string(),
   name: z.string(),
   conclusion: z.string(),
@@ -22,7 +22,7 @@ const failedCheckSchema = z.object({
 
 export type FailedCheck = z.infer<typeof failedCheckSchema>;
 
-const itemSchema = z.object({
+export const itemSchema = z.object({
   /** The node id of a review or conversation comment. */
   id: z.string(),
   kind: z.enum(['review', 'comment']),

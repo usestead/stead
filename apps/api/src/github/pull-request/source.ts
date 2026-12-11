@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { and, eq, inArray } from 'drizzle-orm';
 
-import type { Monitor } from '../../db/schema';
+import {
+  chatDeliveries,
+  type ChatDelivery,
+  type Monitor,
+} from '../../db/schema';
 import {
   TenantDbService,
   bindOwnerRunner,
@@ -14,14 +20,19 @@ import {
   type InstanceConfigReader,
 } from '../../instance-config/instance-config.service';
 import { QUEUE, type Queue } from '../../queue/queue';
-import type { MonitorDelayReason } from '../../runs/monitor-run.service';
+import {
+  MonitorRunService,
+  type MonitorDelayReason,
+} from '../../runs/monitor-run.service';
 import type {
   AttachMonitor,
   MonitorBatch,
+  MonitorBatchSelection,
   MonitorInspection,
   MonitorScope,
   MonitorSource,
 } from '../../runs/monitor-source';
+import { MonitorStore } from '../../runs/monitor-store';
 import { TOOL_PERMISSION_POLICY } from '../../tools/permission-policy.module';
 import type { CompiledPolicy } from '../../tools/permissions';
 import type { ToolContext } from '../../tools/types';
@@ -30,7 +41,10 @@ import { createApiFetch } from '../../web/api-fetch';
 import { GITHUB_API_ORIGIN } from '../api/client';
 import { allowsGithubMonitorSource } from './admission';
 import { attachPullRequest } from './attach';
+import { createPullRequestNoticeItem } from './notice';
+import { GithubPullRequestObserver } from './observer';
 import { GithubPullRequestPoller } from './poller';
+import { GITHUB_MONITOR_QUEUE } from './queues';
 import { GithubMonitorStore, SOURCE_KIND, type GithubMonitor } from './store';
 import {
   WorkerProfileService,
@@ -42,7 +56,12 @@ export class GithubPullRequestSource implements MonitorSource {
   @Inject(TOOL_PERMISSION_POLICY)
   private readonly policy!: CompiledPolicy;
 
+  @Inject(ModuleRef)
+  private readonly moduleRef!: ModuleRef;
+
   private readonly poller: GithubPullRequestPoller;
+
+  private readonly observer: GithubPullRequestObserver;
 
   private readonly tenantDb: TenantRunner;
 
@@ -62,6 +81,11 @@ export class GithubPullRequestSource implements MonitorSource {
     database: TenantTransactionExecutor,
   ) {
     this.tenantDb = new TenantDbService(database);
+    this.observer = new GithubPullRequestObserver(
+      this.tenantDb,
+      this.queue,
+      (scope, url) => allowsGithubMonitorSource(this.context(scope), [url]),
+    );
     this.poller = new GithubPullRequestPoller(database, this.queue, {
       token: () => this.config.config.github.token,
       // The poll is ownerless: the instance policy judges its addresses.
@@ -88,13 +112,26 @@ export class GithubPullRequestSource implements MonitorSource {
     );
   }
 
-  /** Registers the poll chain for this process, when its worker profile runs Runs. */
+  /** Registers the poll chain and the monitor jobs, when this process's worker profile runs Runs. */
   async start(): Promise<void> {
     const concurrency = this.profile.concurrencyFor('runs');
 
     if (concurrency === null) return;
 
+    // Resolved here, not injected: the Run service depends on the registry
+    // that holds this source.
+    const runs = this.moduleRef.get(MonitorRunService, { strict: false });
+
     await this.poller.start(concurrency);
+    await this.queue.ensureQueue(GITHUB_MONITOR_QUEUE);
+    await this.queue.consume(
+      GITHUB_MONITOR_QUEUE,
+      (pointer) =>
+        pointer.kind === 'observe'
+          ? this.observer.observe(pointer)
+          : runs.tryIdle(pointer, { monitorId: pointer.id, due: pointer.due }),
+      { pollingIntervalSeconds: 0.5, concurrency: Math.min(concurrency, 16) },
+    );
   }
 
   readonly attach: AttachMonitor = (context, input) =>
@@ -102,12 +139,46 @@ export class GithubPullRequestSource implements MonitorSource {
       token: this.config.config.github.token,
       userAgent: this.config.productUserAgent,
       createFetch: createApiFetch,
-      wake: (tx, key) => this.poller.wake(tx, key),
+      wake: async (tx, monitor) => {
+        await this.observer.arrange(tx, monitor);
+        await this.poller.wake(tx, monitor.credentialKey);
+      },
     });
 
-  /** Bash disclosure of a pull request batch arrives with the observer. */
-  batches(): Promise<Array<MonitorBatch>> {
-    return Promise.resolve([]);
+  /** The pending batches of the Chat whose canonical URL `read` still admits. */
+  async batches(
+    tx: Db,
+    scope: MonitorScope,
+    now: Date,
+    selection?: MonitorBatchSelection,
+  ): Promise<Array<MonitorBatch>> {
+    const store = new GithubMonitorStore(tx);
+    await store.expireDue(scope);
+
+    const eligible = await new MonitorStore(tx, SOURCE_KIND).eligible(
+      scope,
+      now,
+      selection,
+    );
+
+    const rows = await store.byIds(eligible.map(({ id }) => id));
+    const items = await pendingItems(tx, scope, rows);
+    const batches: Array<MonitorBatch> = [];
+
+    for (const row of rows) {
+      const item = row.batchId === null ? undefined : items.get(row.batchId);
+
+      if (item === undefined) continue;
+
+      if (!allowsGithubMonitorSource(this.context(row), [row.source])) {
+        await store.stop(row, 'denied');
+        continue;
+      }
+
+      batches.push(this.deliveryBatch(row, item));
+    }
+
+    return batches;
   }
 
   async inspect(
@@ -143,6 +214,39 @@ export class GithubPullRequestSource implements MonitorSource {
     ended: ReadonlyArray<Pick<Monitor, 'id' | 'sourceKind' | 'chatId'>>,
   ): Promise<void> {
     await new GithubMonitorStore(tx).end(ended);
+  }
+
+  private deliveryBatch(row: GithubMonitor, item: ChatDelivery): MonitorBatch {
+    if (row.eligibleAt === null || row.observedAt === null)
+      throw new Error('Pending pull request batch has no eligibility time');
+
+    const { eligibleAt, observedAt } = row;
+
+    return {
+      monitorId: row.id,
+      source: row.source,
+      delivery: item,
+      eligibleAt,
+      revision: JSON.stringify([row.source, row.pending]),
+      retry: async (tx, due) => {
+        if (due < row.expiresAt)
+          await this.observer.schedule(tx, row, 'deliver', due);
+      },
+      // The commit rechecks admission under the Chat lock before it publishes the item.
+      prepare: (runId) =>
+        Promise.resolve({
+          item: createPullRequestNoticeItem({
+            runId,
+            monitorId: row.id,
+            url: row.source,
+            head: row.disclosed.head,
+            observedAt,
+            now: new Date(),
+            changes: row.pending,
+          }),
+          advance: (tx) => new GithubMonitorStore(tx).advance(row.id),
+        }),
+    };
   }
 
   private context(scope: MonitorScope): ToolContext {
@@ -181,4 +285,29 @@ function inspectMonitor(
     gapStart: row.gapStart,
     gapEnd: row.gapEnd,
   };
+}
+
+async function pendingItems(
+  tx: Db,
+  scope: MonitorScope,
+  rows: ReadonlyArray<GithubMonitor>,
+): Promise<Map<string, ChatDelivery>> {
+  const ids = rows.flatMap(({ batchId }) => batchId ?? []);
+
+  if (!ids.length) return new Map();
+
+  const items = await tx
+    .select()
+    .from(chatDeliveries)
+    .where(
+      and(
+        eq(chatDeliveries.chatId, scope.chatId),
+        eq(chatDeliveries.ownerUserId, scope.ownerUserId),
+        eq(chatDeliveries.producer, 'monitor'),
+        eq(chatDeliveries.state, 'pending'),
+        inArray(chatDeliveries.id, ids),
+      ),
+    );
+
+  return new Map(items.map((item) => [item.id, item]));
 }

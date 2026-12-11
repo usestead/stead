@@ -10,6 +10,7 @@ import {
 } from '../api/client';
 import { parseGithubUrl } from '../api/url';
 import { allowsGithubMonitorSource } from './admission';
+import { baselineCi } from './classify';
 import { readFailedChecks, readPullRequest } from './queries';
 import {
   isFailingRollup,
@@ -20,6 +21,7 @@ import {
   DEFAULT_MONITOR_SECONDS,
   GithubMonitorStore,
   MAX_MONITOR_SECONDS,
+  type GithubMonitor,
 } from './store';
 
 export type AttachDeps = {
@@ -27,7 +29,7 @@ export type AttachDeps = {
   readonly userAgent: string;
   readonly createFetch: typeof createApiFetch;
   /** Starts the credential's poll chain in the arming transaction. */
-  readonly wake: (tx: Db, credentialKey: string) => Promise<void>;
+  readonly wake: (tx: Db, monitor: GithubMonitor) => Promise<void>;
 };
 
 type Baseline =
@@ -90,7 +92,7 @@ export const attachPullRequest = async (
   };
 };
 
-/** Arms the monitor and wakes the poll chain in one owner transaction. */
+/** Arms the monitor, schedules its observation, and wakes the poll chain in one owner transaction. */
 function armMonitor(
   context: ToolContext,
   seconds: number,
@@ -107,8 +109,7 @@ function armMonitor(
       ci: baselineCi(snapshot),
     });
 
-    if (result.state === 'armed')
-      await deps.wake(tx, INSTALLATION_CREDENTIAL_KEY);
+    if (result.state === 'armed') await deps.wake(tx, result.monitor);
 
     // A cancellation while the Chat lock was awaited rolls the arming back.
     context.abortSignal?.throwIfAborted();
@@ -201,15 +202,3 @@ async function readBaseline(
 }
 
 /** The failures already on the head at start are reported, and so is a settled head. */
-function baselineCi(snapshot: PullRequestSnapshot) {
-  const { ci, head, failedChecks } = snapshot;
-
-  return {
-    [head]: {
-      failedReported: failedChecks.map(({ id }) => id),
-      failureNoticed: failedChecks.length > 0,
-      settledSignature:
-        ci.contexts > 0 && ci.pending === 0 ? ci.signature : null,
-    },
-  };
-}
