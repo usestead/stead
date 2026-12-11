@@ -66,6 +66,14 @@ export const bashMonitorJobSchema = z.object({
 });
 export type BashMonitorJob = z.infer<typeof bashMonitorJobSchema>;
 
+export const githubPullRequestPollSchema = z.object({
+  credentialKey: z
+    .string()
+    .min(1)
+    .describe('The credential whose pull requests this run polls.'),
+});
+export type GithubPullRequestPoll = z.infer<typeof githubPullRequestPollSchema>;
+
 export const runsChannel = {
   address: 'runs',
   payload: runJobSchema,
@@ -104,4 +112,10 @@ export const bashMonitorsChannel = {
   address: 'bash-monitors',
   options: { policy: 'stately', retryLimit: 5, retryBackoff: true },
   payload: bashMonitorJobSchema,
+} as const;
+
+export const githubPullRequestPollsChannel = {
+  address: 'github-pull-request-polls',
+  options: { policy: 'stately' },
+  payload: githubPullRequestPollSchema,
 } as const;

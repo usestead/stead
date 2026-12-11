@@ -297,6 +297,45 @@ describeIfDb(
       expect(after.find((s) => s.name === cronQueue.name)).toBeUndefined();
     });
 
+    it('keeps one cron per key on a queue and removes one key alone', async () => {
+      const cronQueue = defineQueue<{ key: string }>({
+        name: `${tag}-keyed-cron`,
+      });
+
+      await queue.ensureQueue(cronQueue);
+      await queue.schedule(cronQueue, '* * * * *', { key: 'a' }, { key: 'a' });
+      await queue.schedule(cronQueue, '* * * * *', { key: 'b' }, { key: 'b' });
+      await queue.schedule(
+        cronQueue,
+        '*/5 * * * *',
+        { key: 'a' },
+        { key: 'a' },
+      );
+
+      const ours = (await pgBoss.boss.getSchedules()).filter(
+        (s) => s.name === cronQueue.name,
+      );
+
+      expect(
+        ours
+          .map(({ key, cron }) => [key, cron])
+          .sort(([left], [right]) => String(left).localeCompare(String(right))),
+      ).toEqual([
+        ['a', '*/5 * * * *'],
+        ['b', '* * * * *'],
+      ]);
+
+      await queue.unschedule(cronQueue, 'a');
+
+      expect(
+        (await pgBoss.boss.getSchedules())
+          .filter((s) => s.name === cronQueue.name)
+          .map(({ key }) => key),
+      ).toEqual(['b']);
+
+      await queue.unschedule(cronQueue, 'b');
+    });
+
     it('re-applies a changed queue policy on ensureQueue (createQueue alone is not an upsert)', async () => {
       const name = `${tag}-reensure`;
       await queue.ensureQueue(

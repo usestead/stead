@@ -158,6 +158,20 @@ channels:
     messages:
       bashMonitorJob:
         $ref: '#/components/messages/bashMonitorJob'
+  githubPullRequestPolls:
+    address: github-pull-request-polls
+    title: GitHub pull request polls
+    description: |
+      One poll chain per GitHub credential. A run observes every leased pull
+      request of that credential that is due, writes the shared snapshots, and
+      sends its own successor. A pg-boss cron sends the same job every minute
+      with the credential as its key, so a broken chain restarts and a parked
+      successor is never duplicated.
+    x-stead-queue:
+      policy: stately
+    messages:
+      githubPullRequestPoll:
+        $ref: '#/components/messages/githubPullRequestPoll'
 operations:
   enqueueBashMonitor:
     action: send
@@ -229,8 +243,28 @@ operations:
     channel:
       $ref: '#/channels/machinesProbe'
     summary: A runs worker contacts every configured Machine and prunes removed ones.
+  scheduleGithubPullRequestPoll:
+    action: send
+    channel:
+      $ref: '#/channels/githubPullRequestPolls'
+    summary: A poll run sends its successor, and pg-boss's cron restarts a broken chain.
+  consumeGithubPullRequestPoll:
+    action: receive
+    channel:
+      $ref: '#/channels/githubPullRequestPolls'
+    summary: A runs worker observes the due pull requests of one credential.
 components:
   messages:
+    githubPullRequestPoll:
+      name: githubPullRequestPoll
+      title: GitHub pull request poll
+      summary: Requests one poll run for one GitHub credential.
+      payload:
+        $ref: '#/components/schemas/GithubPullRequestPoll'
+      examples:
+        - name: installation
+          payload:
+            credentialKey: installation
     bashMonitorJob:
       name: bashMonitorJob
       title: Bash monitor job
@@ -289,6 +323,14 @@ components:
         - name: tick
           payload: {}
   schemas:
+    GithubPullRequestPoll:
+      type: object
+      required: [credentialKey]
+      properties:
+        credentialKey:
+          type: string
+          minLength: 1
+          description: The credential whose pull requests this run polls.
     BashMonitorJob:
       type: object
       required: [id, chatId, ownerUserId, kind, due]

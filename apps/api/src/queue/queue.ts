@@ -160,6 +160,16 @@ export interface QueueOptions {
   expireInSeconds?: number;
 }
 
+export interface ScheduleOptions {
+  /**
+   * Names one schedule of the queue, so a queue can hold a cron per key.
+   * Without it the queue has at most one schedule.
+   */
+  key?: string;
+  /** The dedup key each scheduled job carries; see `EnqueueOptions.singletonKey`. */
+  singletonKey?: string;
+}
+
 export interface ConsumeOptions {
   /** Base poll interval in seconds (engine default when unset). */
   pollingIntervalSeconds?: number;
@@ -260,10 +270,14 @@ export interface Queue {
     queue: QueueDefinition<T>,
     cron: string,
     data?: T,
+    options?: ScheduleOptions,
   ): Promise<void>;
 
-  /** Remove the cron schedule for a queue. */
-  unschedule<T extends object>(queue: QueueDefinition<T>): Promise<void>;
+  /** Remove the cron schedule for a queue, or for one key of it. */
+  unschedule<T extends object>(
+    queue: QueueDefinition<T>,
+    key?: string,
+  ): Promise<void>;
 
   /** Cancel a queued (not yet completed) job. */
   cancel<T extends object>(

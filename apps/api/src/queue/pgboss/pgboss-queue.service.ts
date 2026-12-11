@@ -24,6 +24,7 @@ import {
   type PayloadOf,
   type Queue,
   type QueueDefinition,
+  type ScheduleOptions,
   type QueueOptions,
 } from '../queue';
 
@@ -286,12 +287,16 @@ export class PgBossQueueService implements Queue {
     queue: QueueDefinition<T>,
     cron: string,
     data?: T,
+    options?: ScheduleOptions,
   ): Promise<void> {
-    await this.boss.schedule(queue.name, cron, data);
+    await this.boss.schedule(queue.name, cron, data, options);
   }
 
-  async unschedule<T extends object>(queue: QueueDefinition<T>): Promise<void> {
-    await this.boss.unschedule(queue.name);
+  async unschedule<T extends object>(
+    queue: QueueDefinition<T>,
+    key?: string,
+  ): Promise<void> {
+    await this.boss.unschedule(queue.name, key);
   }
 
   async cancel<T extends object>(

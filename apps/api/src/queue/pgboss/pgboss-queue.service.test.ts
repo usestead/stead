@@ -432,13 +432,30 @@ describe('PgBossQueueService queue operations', () => {
     const queue = defineQueue<{ value: string }>({ name: 'scheduled' });
 
     await service.schedule(queue, '*/5 * * * *', { value: 'scheduled' });
+    await service.schedule(
+      queue,
+      '* * * * *',
+      { value: 'keyed' },
+      { key: 'one', singletonKey: 'one' },
+    );
     await service.unschedule(queue);
+    await service.unschedule(queue, 'one');
     await service.cancel(queue, 'job-1');
 
-    expect(schedule).toHaveBeenCalledWith('scheduled', '*/5 * * * *', {
-      value: 'scheduled',
-    });
-    expect(unschedule).toHaveBeenCalledWith('scheduled');
+    expect(schedule).toHaveBeenCalledWith(
+      'scheduled',
+      '*/5 * * * *',
+      { value: 'scheduled' },
+      undefined,
+    );
+    expect(schedule).toHaveBeenCalledWith(
+      'scheduled',
+      '* * * * *',
+      { value: 'keyed' },
+      { key: 'one', singletonKey: 'one' },
+    );
+    expect(unschedule).toHaveBeenCalledWith('scheduled', undefined);
+    expect(unschedule).toHaveBeenCalledWith('scheduled', 'one');
     expect(cancel).toHaveBeenCalledWith('scheduled', 'job-1');
   });
 
