@@ -1,0 +1,22 @@
+apps/web/app/shell/command-palette.tsx
+  fb69de5936ace7b1 4-6,10-13,17,19,21-27,29-31,34-36,53-57,59-75,89,93-99,101,103,108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "30c86183927dd917feccaa4a9d7ec2333a1289c8",
+  "prompts": {
+    "fb69de5936ace7b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b10ac18-c8e7-5855-b3a2-a69cbbb61947",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "total_additions": 69,
+      "total_deletions": 21,
+      "accepted_lines": 58,
+      "overriden_lines": 1
+    }
+  }
+}
