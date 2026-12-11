@@ -16,6 +16,7 @@ import {
 } from "@/lib/greeting";
 import { hourKeyOf } from "@/lib/local-hour";
 import { useMe } from "@/lib/services/auth/queries";
+import { useTimeZone } from "@/lib/time-zone";
 import { usePersonalizationQuery } from "@/lib/services/personalization/queries";
 
 const subscribeNever = () => () => {};
@@ -77,14 +78,34 @@ function GreetingSubline({ drawn }: { drawn: Greeting | null }) {
   );
 }
 
+/** Rolls that draw a different line than `current`, after a few tries; null
+ *  on a day with one line, which keeps it. */
+function rollsForAnotherLine(
+  date: Date,
+  name: string | null,
+  timeZone: string,
+  current: string | undefined,
+): GreetingRolls | null {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const next = rollGreeting();
+
+    if (drawGreeting(date, name, next, timeZone).text !== current) return next;
+  }
+
+  return null;
+}
+
 /** A greeting above the new-chat composer, drawn once per visit from the
  *  hour's, weekday's or date's lines, sometimes a rare one (`lib/greeting`).
  *  Clicking it draws another. The server renders it from a seed
  *  (`GreetingSeedProvider`); without one, both lines keep their height while
- *  the hour and name resolve, so the composer does not jump. */
+ *  the hour and name resolve, so the composer does not jump. A clock-change
+ *  or Unix-milestone day is counted in the zone the server rendered with
+ *  (`useTimeZone`), so hydration draws the same line. */
 export function NewChatGreeting() {
   const seed = useContext(GreetingSeedContext);
   const hourKey = useLocalHourKey(seed?.hourKey ?? null);
+  const timeZone = useTimeZone();
   const [rolls, setRolls] = useState(() => seed?.rolls ?? rollGreeting());
   const personalization = usePersonalizationQuery();
   const me = useMe();
@@ -94,21 +115,16 @@ export function NewChatGreeting() {
   const date = hourKey === null ? null : dateOfHourKey(hourKey);
 
   const drawn =
-    date === null || !settled ? null : drawGreeting(date, name, rolls);
+    date === null || !settled
+      ? null
+      : drawGreeting(date, name, rolls, timeZone);
 
   const redraw = () => {
     if (date === null) return;
 
-    // A few tries for a different line; a one-line day keeps its line.
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const next = rollGreeting();
+    const next = rollsForAnotherLine(date, name, timeZone, drawn?.text);
 
-      if (drawGreeting(date, name, next).text !== drawn?.text) {
-        setRolls(next);
-
-        return;
-      }
-    }
+    if (next !== null) setRolls(next);
   };
 
   return (

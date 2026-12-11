@@ -51,7 +51,9 @@ export const PREHYDRATION_PIN_SCRIPT = `(() => {
   // target, and showing them would show a window React replaces after
   // hydration, so the server's transcript is emptied as it streams in. The
   // browser hydrates that wrapper without reading its children.
-  if (/^#msg-[1-9]\\d*$/.test(location.hash)) {
+  // The same rule as parseMessageTargetHash: digits, and a safe integer.
+  var target = /^#msg-([1-9]\\d*)$/.exec(location.hash);
+  if (target && Number.isSafeInteger(Number(target[1]))) {
     var empty = function () {
       document.querySelectorAll("[data-held-transcript]").forEach(function (held) {
         if (held.firstChild) held.replaceChildren();

@@ -55,6 +55,31 @@ export function hourKeyInTimeZone(now: Date, timeZone: string): string | null {
     : [clock.year, clock.month, clock.day, clock.hour].join("-");
 }
 
+/**
+ * The day number (see `dayNumberIn`) of the same date one month before `now`
+ * in `timeZone`, clamped to the shorter month's last day, as date-fns'
+ * `subMonths` does. An unknown zone counts in UTC.
+ */
+export function monthAgoDayIn(now: Date, timeZone: string): number {
+  const clock = wallClockIn(now, timeZone) ?? {
+    year: now.getUTCFullYear(),
+    month: now.getUTCMonth(),
+    day: now.getUTCDate(),
+  };
+
+  const lastDayOfPreviousMonth = new Date(
+    Date.UTC(clock.year, clock.month, 0),
+  ).getUTCDate();
+
+  return (
+    Date.UTC(
+      clock.year,
+      clock.month - 1,
+      Math.min(clock.day, lastDayOfPreviousMonth),
+    ) / 86_400_000
+  );
+}
+
 /** Whether this runtime knows `timeZone` as an IANA zone. */
 export function isKnownTimeZone(timeZone: string): boolean {
   return wallClockIn(new Date(0), timeZone) !== null;

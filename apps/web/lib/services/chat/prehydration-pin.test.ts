@@ -101,7 +101,7 @@ describe("PREHYDRATION_PIN_SCRIPT", () => {
     expect(scroller.scrollTop).toBe(100);
   });
 
-  it.each(["#msg-1", "#msg-42"])(
+  it.each(["#msg-1", "#msg-42", "#msg-9007199254740991"])(
     "leaves a %s address to the message target",
     async (hash) => {
       window.history.replaceState(null, "", `/chat/c${hash}`);
@@ -115,7 +115,7 @@ describe("PREHYDRATION_PIN_SCRIPT", () => {
     },
   );
 
-  it.each(["#msg-0", "#msg-x", "#other"])(
+  it.each(["#msg-0", "#msg-x", "#other", "#msg-9007199254740992"])(
     "still pins on a %s address",
     (hash) => {
       window.history.replaceState(null, "", `/chat/c${hash}`);

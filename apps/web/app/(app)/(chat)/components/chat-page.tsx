@@ -103,12 +103,36 @@ type ChatSessionProps = {
 type ChatSessionRender =
   | { kind: "hidden" }
   | { kind: "unavailable" }
+  | { kind: "historyUnavailable"; retry: () => void }
   | {
       kind: "ready";
       // `mountedAfterTargetSend` is added at the JSX site (ChatSession): it is
       // not part of the history/query-probe decisions this function makes.
       contentProps: Omit<ChatSessionContentProps, "mountedAfterTargetSend">;
     };
+
+/** What renders instead of the transcript while history a mount needs has
+ *  not arrived, or null once it has (or when none is needed). */
+function historyWait(
+  targetSeq: number | null,
+  initialChatExists: boolean,
+  historyQuery: ReturnType<typeof useChatSessionState>["historyQuery"],
+): Exclude<ChatSessionRender, { kind: "ready" }> | null {
+  if (historyQuery.data !== undefined) return null;
+
+  if (targetSeq !== null) {
+    return historyQuery.isError ? { kind: "unavailable" } : { kind: "hidden" };
+  }
+
+  // A stored Chat whose history the server could not read (a refused
+  // request) reads it in the browser. Until it has, there is no transcript
+  // to show, and an empty one would read as an empty Chat.
+  if (!initialChatExists) return null;
+
+  return historyQuery.isError
+    ? { kind: "historyUnavailable", retry: () => void historyQuery.refetch() }
+    : { kind: "hidden" };
+}
 
 /** The render decision for one `ChatSession` mount, derived from its state
  *  hook: hidden while an owner-mounted draft recovers, unavailable when a
@@ -132,9 +156,9 @@ function deriveChatSessionRender(
 
   if (!shouldRenderChatOwner(session)) return { kind: "hidden" };
 
-  if (targetSeq !== null && historyQuery.data === undefined) {
-    return historyQuery.isError ? { kind: "unavailable" } : { kind: "hidden" };
-  }
+  const waiting = historyWait(targetSeq, initialChatExists, historyQuery);
+
+  if (waiting !== null) return waiting;
 
   return {
     kind: "ready",
@@ -191,6 +215,9 @@ function ChatSession({
 
   if (render.kind === "unavailable") return <TargetUnavailable />;
 
+  if (render.kind === "historyUnavailable")
+    return <HistoryUnavailable retry={render.retry} />;
+
   return (
     <ChatMarkdownProvider>
       <ChatSessionContent
@@ -198,6 +225,24 @@ function ChatSession({
         mountedAfterTargetSend={mountedAfterTargetSend}
       />
     </ChatMarkdownProvider>
+  );
+}
+
+function HistoryUnavailable({ retry }: { retry: () => void }) {
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-1 items-center px-5 py-12">
+      <Alert variant="destructive">
+        <AlertTitle>Messages unavailable</AlertTitle>
+        <AlertDescription>
+          This chat&apos;s messages could not be loaded.
+        </AlertDescription>
+        <AlertAction>
+          <Button type="button" variant="outline" size="sm" onClick={retry}>
+            Try again
+          </Button>
+        </AlertAction>
+      </Alert>
+    </div>
   );
 }
 

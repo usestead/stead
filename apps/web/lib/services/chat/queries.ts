@@ -7,9 +7,7 @@ import {
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
-import { subMonths, subWeeks } from "date-fns";
-
-import { dayNumberIn } from "../../local-hour";
+import { dayNumberIn, monthAgoDayIn } from "../../local-hour";
 import { useMemo } from "react";
 import { z } from "zod";
 import {
@@ -456,20 +454,21 @@ type GroupedChats = {
  */
 export function groupChatsByTimePeriod(
   chats: Array<ChatResponse>,
-  // The zone whose calendar days decide Today and Yesterday. The chat list
-  // passes the one the server render used too (`useTimeZone`).
+  // The zone whose calendar days decide every group. The chat list passes
+  // the one the server render used too (`useTimeZone`), and while hydrating
+  // the instant the server grouped at, so both renders group alike.
   timeZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  now: Date = new Date(),
 ): GroupedChats {
-  const now = new Date();
   const today = dayNumberIn(now, timeZone);
-  const oneWeekAgo = subWeeks(now, 1);
-  const oneMonthAgo = subMonths(now, 1);
+  const monthAgo = monthAgoDayIn(now, timeZone);
   const initialGroups: GroupedChats = {};
 
   return chats.reduce((groups, chat) => {
     const chatDate = new Date(chat.updatedAt);
 
-    const daysAgo = today - dayNumberIn(chatDate, timeZone);
+    const day = dayNumberIn(chatDate, timeZone);
+    const daysAgo = today - day;
 
     if (daysAgo === 0) {
       if (!groups[ChatGroupPeriod.TODAY]) groups[ChatGroupPeriod.TODAY] = [];
@@ -478,11 +477,11 @@ export function groupChatsByTimePeriod(
       if (!groups[ChatGroupPeriod.YESTERDAY])
         groups[ChatGroupPeriod.YESTERDAY] = [];
       groups[ChatGroupPeriod.YESTERDAY].push(chat);
-    } else if (chatDate > oneWeekAgo) {
+    } else if (daysAgo < 7) {
       if (!groups[ChatGroupPeriod.LAST_WEEK])
         groups[ChatGroupPeriod.LAST_WEEK] = [];
       groups[ChatGroupPeriod.LAST_WEEK].push(chat);
-    } else if (chatDate > oneMonthAgo) {
+    } else if (day > monthAgo) {
       if (!groups[ChatGroupPeriod.LAST_MONTH])
         groups[ChatGroupPeriod.LAST_MONTH] = [];
       groups[ChatGroupPeriod.LAST_MONTH].push(chat);

@@ -15,6 +15,24 @@ import { TimeZoneProvider } from "@/lib/time-zone";
 import { ChatList } from "./(chat)/components/chat-list-sidebar/chat-list";
 import { ChatListShowProvider } from "./(chat)/components/chat-list-view";
 
+/** What the shell reads from the request: the rail state, the owner's zone
+ *  (UTC until the browser has stored it), and when it rendered. */
+async function readShellRequest() {
+  const cookieStore = await cookies();
+  const storedZone = cookieStore.get(TIME_ZONE_COOKIE)?.value;
+
+  return {
+    // The main rail starts collapsed (icon mode); the cookie remembers an
+    // expand.
+    railOpen: cookieStore.get("sidebar_state")?.value === "true",
+    timeZone:
+      storedZone !== undefined && isKnownTimeZone(storedZone)
+        ? storedZone
+        : "UTC",
+    renderedAt: Date.now(),
+  };
+}
+
 /**
  * Every signed-in page: the frame and status bar, the live connection, the
  * command palette, and the main rail with New chat and Search. Chats,
@@ -28,19 +46,10 @@ export default async function SignedInLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // The main rail starts collapsed (icon mode); the cookie remembers an
-  // expand.
-  const cookieStore = await cookies();
-  const railOpen = cookieStore.get("sidebar_state")?.value === "true";
-  const storedZone = cookieStore.get(TIME_ZONE_COOKIE)?.value;
-
-  const timeZone =
-    storedZone !== undefined && isKnownTimeZone(storedZone)
-      ? storedZone
-      : "UTC";
+  const { railOpen, timeZone, renderedAt } = await readShellRequest();
 
   return (
-    <TimeZoneProvider seeded={timeZone}>
+    <TimeZoneProvider seeded={timeZone} now={renderedAt}>
       <PrefetchBoundary prefetch={prefetchShell}>
         <AppShellFrame>
           {/* The shell row fills the height above the status bar; the sidebars

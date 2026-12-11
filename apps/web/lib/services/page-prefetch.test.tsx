@@ -48,14 +48,22 @@ import { prefetchShell } from "./shell/server";
 const OBJECT_ENDPOINT =
   /\/(me|current|personalization|quiet-hours|models|permission-modes|memory)$/;
 
-/** One fake API for both sides: every object body names its endpoint, so a
- *  read cached in another shape or under another key compares unequal. */
+/** One fake API for both sides: every body names the request it answers, so
+ *  a read cached in another shape or under another key compares unequal. */
 const fakeApi: typeof fetch = (input) => {
-  const url = input instanceof Request ? input.url : String(input);
-  const path = new URL(url, "http://api.test").pathname;
+  const url = new URL(
+    input instanceof Request ? input.url : String(input),
+    "http://api.test",
+  );
+
+  // The query string is part of the answer, so a prefetch that drops a
+  // filter its browser query sends compares unequal too.
+  const request = `${url.pathname}${url.search}`;
 
   return Promise.resolve(
-    Response.json(OBJECT_ENDPOINT.test(path) ? { path } : [{ id: path }]),
+    Response.json(
+      OBJECT_ENDPOINT.test(url.pathname) ? { request } : [{ id: request }],
+    ),
   );
 };
 
