@@ -10,14 +10,20 @@ type SentryClient = typeof import("./sentry.client.config");
 let sentry: SentryClient | undefined;
 const earlyErrors: Array<unknown> = [];
 
+// A page whose load stalls keeps collecting; the first few errors are the
+// ones that explain it, and the cap bounds what the page holds.
+const EARLY_ERROR_LIMIT = 20;
+
 if (SENTRY_ENABLED) {
+  const keep = (error: unknown) => {
+    if (earlyErrors.length < EARLY_ERROR_LIMIT) earlyErrors.push(error);
+  };
+
   // A cross-origin or ResizeObserver error carries no error object, only its
   // message.
-  const keepError = (event: ErrorEvent) =>
-    earlyErrors.push(event.error ?? event.message);
+  const keepError = (event: ErrorEvent) => keep(event.error ?? event.message);
 
-  const keepRejection = (event: PromiseRejectionEvent) =>
-    earlyErrors.push(event.reason);
+  const keepRejection = (event: PromiseRejectionEvent) => keep(event.reason);
 
   window.addEventListener("error", keepError);
   window.addEventListener("unhandledrejection", keepRejection);
