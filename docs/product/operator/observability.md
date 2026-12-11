@@ -102,6 +102,14 @@ sent as written; Stead does not put secrets in errors or logs.
 The web app keeps its own SDK defaults, including Session Replay with text
 masked.
 
+The browser loads the Sentry SDK after the page's `load` event, and only when
+the build has a DSN. The web app keeps errors raised before then and reports
+them once the SDK is ready. A page whose `load` event never fires, or whose
+SDK chunk fails to download, reports nothing from the browser; the next page
+load tries again. The page-load span still starts at the navigation, but the
+API requests a page makes before the SDK loads carry no trace headers, so
+they start their own traces instead of joining the page's.
+
 ## Machine daemon
 
 The daemon does not send events or traces to Sentry. It writes diagnostics to

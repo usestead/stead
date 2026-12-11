@@ -8,7 +8,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 
-import { getToolName, isToolUIPart, type ChatStatus, type UIMessage } from "ai";
+import type { ChatStatus, UIMessage } from "ai";
+
+import { getToolName, isToolUIPart } from "@/lib/services/chat/tool-parts";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import {

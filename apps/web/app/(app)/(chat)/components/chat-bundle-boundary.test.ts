@@ -91,6 +91,38 @@ function clientOnlyDynamicImports(source: ts.SourceFile): Array<string> {
   return imports;
 }
 
+/**
+ * Whether a module's text imports or re-exports a value from "ai", which
+ * ships the whole SDK. Type-only forms, whole or per specifier, ship nothing.
+ * Text, not a parse: parsing several hundred files outlasts the test timeout
+ * under coverage. An import or export statement ends at its semicolon.
+ */
+function loadsAiAtRuntime(text: string): boolean {
+  if (/\bimport\s+"ai"/.test(text)) return true;
+
+  for (const match of text.matchAll(
+    /\b(?:import|export)\s+([^;]*?)\s+from\s+"ai"/g,
+  )) {
+    const clause = match[1].trim();
+
+    if (clause.startsWith("type ")) continue;
+
+    const named = /^\{([^}]*)\}$/.exec(clause);
+
+    const typeOnly =
+      named !== null &&
+      named[1]
+        .split(",")
+        .map((specifier) => specifier.trim())
+        .filter(Boolean)
+        .every((specifier) => specifier.startsWith("type "));
+
+    if (!typeOnly) return true;
+  }
+
+  return false;
+}
+
 describe("chat bundle boundary", () => {
   test.each([
     "packages/ui/src/components/ai-elements/message.tsx",
@@ -126,5 +158,43 @@ describe("chat bundle boundary", () => {
 
     expect(staticImports(ready)).not.toEqual(expect.arrayContaining(renderers));
     expect(dynamicImports(ready)).toEqual(expect.arrayContaining(renderers));
+  });
+
+  test("imports only types from the AI SDK", () => {
+    // A runtime import from "ai" brings the whole SDK into the chat page
+    // (`lib/services/chat/tool-parts.ts`).
+    const webRoot = path.join(repoRoot, "apps/web");
+
+    const sources = ["app", "components", "contexts", "hooks", "lib"]
+      .flatMap((directory) =>
+        fs.globSync(`${directory}/**/*.{ts,tsx}`, { cwd: webRoot }),
+      )
+      .filter(
+        (file) =>
+          !/\.(test|stories)\.tsx?$/.test(file) &&
+          !file.includes("test-support"),
+      );
+
+    expect(sources.length).toBeGreaterThan(100);
+    expect(
+      sources.filter((file) =>
+        loadsAiAtRuntime(fs.readFileSync(path.join(webRoot, file), "utf8")),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ['import { getToolName } from "ai";', true],
+    ['import * as ai from "ai";', true],
+    ['export { getToolName, isToolUIPart } from "ai";', true],
+    ['import { type UIMessage, getToolName } from "ai";', true],
+    ['import "ai";', true],
+    ['import type { UIMessage } from "ai";', false],
+    ['import { type UIMessage, type ToolUIPart } from "ai";', false],
+    ['export { type UIMessage } from "ai";', false],
+    ['export type { UIMessage } from "ai";', false],
+    ['import { z } from "zod";', false],
+  ])("reads %j as loading the SDK: %s", (source, loads) => {
+    expect(loadsAiAtRuntime(source)).toBe(loads);
   });
 });
