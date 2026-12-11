@@ -24,7 +24,8 @@
   receives one notice per batch for a failed or settled CI run, a new review
   or comment, a new merge conflict, or a merge or close; a merge or close ends
   the monitor. A rate limit or lost access marks the monitor stale, and the
-  next notice names the gap. Each Chat's `read` admission of the URL is
+  next notice names the gap. Lost access sends the Chat one message that starts
+  no Run, after any live Run ends, and one more when access returns. Each Chat's `read` admission of the URL is
   rechecked before every notice; a rejection stops the monitor and withholds
   its notice. A revision without the pull request source sends no notice for
   existing pull request monitors, so stop them before rolling back.
