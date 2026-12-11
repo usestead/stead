@@ -3,12 +3,14 @@
 // loaded, and not at all without a DSN. Errors raised before then are kept
 // and reported once the SDK is ready.
 
+import { SENTRY_ENABLED } from "@/lib/sentry-enabled";
+
 type SentryClient = typeof import("./sentry.client.config");
 
 let sentry: SentryClient | undefined;
 const earlyErrors: Array<unknown> = [];
 
-if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
+if (SENTRY_ENABLED) {
   // A cross-origin or ResizeObserver error carries no error object, only its
   // message.
   const keepError = (event: ErrorEvent) =>
@@ -20,16 +22,23 @@ if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
   window.addEventListener("error", keepError);
   window.addEventListener("unhandledrejection", keepRejection);
 
+  const release = () => {
+    window.removeEventListener("error", keepError);
+    window.removeEventListener("unhandledrejection", keepRejection);
+    earlyErrors.length = 0;
+  };
+
+  // The SDK installs its own handlers during init. A failed import (a
+  // deploy that replaced the chunk, a dropped connection) leaves this page
+  // unreported, as without a DSN; the next page load tries again.
   const load = () =>
     void import("./sentry.client.config").then((client) => {
-      // The SDK installs its own handlers during init.
-      window.removeEventListener("error", keepError);
-      window.removeEventListener("unhandledrejection", keepRejection);
       sentry = client;
 
       for (const error of earlyErrors) client.captureException(error);
-      earlyErrors.length = 0;
-    });
+
+      release();
+    }, release);
 
   if (document.readyState === "complete") load();
   else window.addEventListener("load", load, { once: true });

@@ -23,10 +23,12 @@ export const metadata: Metadata = {
   title: { default: "Stead", template: "%s · Stead" },
 };
 
-// Only the default face is preloaded. Every other family is a choice in
-// Appearance settings, so its files are fetched when a rule first uses it;
-// preloading all ten cost every page about 850 KB of fonts.
+// No family is preloaded. The default sans face is the system's, so it is
+// never downloaded, and every family here (the default mono face too) is
+// fetched when a rule on the page first uses it. Preloading all ten cost
+// every page about 850 KB of fonts.
 const fontGeist = Geist({
+  preload: false,
   subsets: ["latin"],
   variable: "--font-geist",
   fallback: ["system-ui", "sans-serif"],

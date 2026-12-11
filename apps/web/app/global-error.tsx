@@ -3,6 +3,8 @@
 import NextError from "next/error";
 import { useEffect } from "react";
 
+import { SENTRY_ENABLED } from "@/lib/sentry-enabled";
+
 export default function GlobalError({
   error,
 }: {
@@ -12,9 +14,13 @@ export default function GlobalError({
     // Imported here, not at the top: this boundary is part of every page's
     // first chunk, and the SDK is about 150 KB compressed. The config module
     // initialises the SDK, which may not have loaded yet
-    // (`instrumentation-client.ts`); without a DSN the capture is a no-op.
-    void import("../sentry.client.config").then((sentry) =>
-      sentry.captureException(error),
+    // (`instrumentation-client.ts`). Without a DSN nothing is imported, and a
+    // failed import loses this one report, not the page.
+    if (!SENTRY_ENABLED) return;
+
+    void import("../sentry.client.config").then(
+      (sentry) => sentry.captureException(error),
+      () => {},
     );
   }, [error]);
 

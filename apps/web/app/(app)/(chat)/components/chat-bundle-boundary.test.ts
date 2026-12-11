@@ -145,7 +145,9 @@ describe("chat bundle boundary", () => {
 
     // Text, not a parse: several hundred files would outlast the test timeout
     // under coverage. An import statement ends at its semicolon.
-    const runtimeAiImport = /\bimport\s+(?!type\s)[^;]*?\sfrom\s+"ai"/;
+    // A value re-export ships the SDK as surely as an import does.
+    const runtimeAiImport =
+      /\b(?:import|export)\s+(?!type\s)[^;]*?\sfrom\s+"ai"/;
 
     expect(sources.length).toBeGreaterThan(100);
     expect(

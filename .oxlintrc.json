@@ -66,6 +66,7 @@
           "apps/web/instrumentation-client.ts",
           "apps/web/instrumentation.ts",
           "apps/web/lib/api/url.ts",
+          "apps/web/lib/sentry-enabled.ts",
           "apps/web/sentry.client.config.ts",
           "e2e/support/db-server.ts",
           "e2e/support/fixtures.ts",

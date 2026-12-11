@@ -1,19 +1,39 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import {
+  type ComponentType,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
-import dynamic from "next/dynamic";
+import { toast } from "@workspace/ui/components/sonner";
 
 import { useShortcut } from "@/lib/shortcuts/shortcuts-context";
 
-const loadDialog = () => import("./command-palette-dialog");
+type DialogProps = { open: boolean; setOpen: (open: boolean) => void };
 
-// The dialog (cmdk, chat search, its queries) is fetched apart from the
-// shell: no page needs it to paint.
-const CommandPaletteDialog = dynamic(
-  () => loadDialog().then((module) => module.CommandPaletteDialog),
-  { ssr: false },
-);
+let dialogModule: Promise<ComponentType<DialogProps>> | null = null;
+
+/**
+ * The dialog (cmdk, chat search, its queries) is fetched apart from the
+ * shell: no page needs it to paint. A failed fetch is forgotten, so the next
+ * open fetches again.
+ */
+function loadDialog(): Promise<ComponentType<DialogProps>> {
+  dialogModule ??= import("./command-palette-dialog").then(
+    (module) => module.CommandPaletteDialog,
+    (error: unknown) => {
+      dialogModule = null;
+      throw error;
+    },
+  );
+
+  return dialogModule;
+}
 
 const CommandPaletteContext = createContext<{ open: () => void } | null>(null);
 
@@ -30,11 +50,34 @@ export function useCommandPalette() {
   return ctx;
 }
 
+/** The dialog component once its chunk has loaded, and a way to ask for it.
+ *  The chunk is fetched shortly after the shell mounts, so a first open does
+ *  not wait on the network; a failed fetch shows a toast and is retried by
+ *  the next open. */
+function useDialogComponent() {
+  const [Dialog, setDialog] = useState<ComponentType<DialogProps> | null>(null);
+
+  const request = useCallback(
+    (onFailure: () => void) =>
+      void loadDialog().then(
+        (component) => setDialog(() => component),
+        onFailure,
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    const handle = setTimeout(() => request(() => {}), 2000);
+
+    return () => clearTimeout(handle);
+  }, [request]);
+
+  return { Dialog, request };
+}
+
 /**
  * Owns whether the palette is open and its ⌘K chord. The dialog mounts on the
- * first open and stays mounted, so its query survives a close. Its chunk is
- * fetched shortly after the shell mounts, so that first open does not wait
- * on the network.
+ * first open and stays mounted, so its query survives a close.
  */
 export function CommandPaletteProvider({
   children,
@@ -43,23 +86,26 @@ export function CommandPaletteProvider({
 }) {
   const [open, setOpen] = useState(false);
   const [opened, setOpened] = useState(false);
+  const { Dialog, request } = useDialogComponent();
 
   if (open && !opened) setOpened(true);
 
-  useShortcut("palette.toggle", () => setOpen((current) => !current));
+  const show = useCallback(() => {
+    setOpen(true);
+    request(() => {
+      setOpen(false);
+      toast.error("Search could not load. Try again.");
+    });
+  }, [request]);
 
-  useEffect(() => {
-    const handle = setTimeout(() => void loadDialog(), 2000);
+  useShortcut("palette.toggle", () => (open ? setOpen(false) : show()));
 
-    return () => clearTimeout(handle);
-  }, []);
-
-  const context = useMemo(() => ({ open: () => setOpen(true) }), []);
+  const context = useMemo(() => ({ open: show }), [show]);
 
   return (
     <CommandPaletteContext.Provider value={context}>
       {children}
-      {opened ? <CommandPaletteDialog open={open} setOpen={setOpen} /> : null}
+      {opened && Dialog ? <Dialog open={open} setOpen={setOpen} /> : null}
     </CommandPaletteContext.Provider>
   );
 }
