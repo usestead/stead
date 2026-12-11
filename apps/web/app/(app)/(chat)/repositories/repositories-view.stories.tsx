@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
 import { SidebarProvider } from "@workspace/ui/components/sidebar";
 import type { RepositoryListResponse } from "@/lib/api/generated/models";
-import RepositoriesPage from "./page";
+import { RepositoriesView, RepositoryCatalog } from "./repositories-view";
 import {
   api,
   clearFieldWorktree,
@@ -14,13 +14,16 @@ import {
 
 const meta = {
   title: "Pages/Repositories",
-  component: RepositoriesPage,
+  component: RepositoriesView,
   parameters: { nextjs: { navigation: { pathname: "/repositories" } } },
-  render: () => (
+  // The page passes the catalog behind its server read.
+  args: { catalog: <RepositoryCatalog /> },
+  argTypes: { catalog: { control: false } },
+  render: (args) => (
     <SidebarProvider>
       {/* The column the Chat layout's inset gives every page. */}
       <div className="flex h-svh w-full flex-col overflow-hidden">
-        <RepositoriesPage />
+        <RepositoriesView {...args} />
       </div>
     </SidebarProvider>
   ),
@@ -46,7 +49,7 @@ const meta = {
 
     return routeFetch();
   },
-} satisfies Meta<typeof RepositoriesPage>;
+} satisfies Meta<typeof RepositoriesView>;
 
 export default meta;
 
