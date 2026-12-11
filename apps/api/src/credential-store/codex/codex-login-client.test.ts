@@ -583,6 +583,37 @@ describe('Codex OAuth login flows', () => {
     ).rejects.toThrow('the device code endpoint refused the request');
   });
 
+  it.each([
+    ['an abort that is not a timeout', new DOMException('x', 'AbortError')],
+    [
+      'a non-DOMException error named TimeoutError',
+      Object.assign(new Error('x'), { name: 'TimeoutError' }),
+    ],
+  ])('Reports %s during a device poll as a refusal', async (_name, failure) => {
+    const endpoint: CodexOAuthEndpoint = {
+      issuer: 'https://issuer.example',
+      fetch: () => Promise.reject(failure),
+    };
+
+    await expect(
+      pollCodexDeviceCode(endpoint, pendingDevice, {
+        deadline: Date.now() + 60_000,
+      }),
+    ).rejects.toThrow('the device code endpoint refused the request');
+  });
+
+  it('Reports a timeout of a request that has no deadline as a refusal', async () => {
+    const endpoint: CodexOAuthEndpoint = {
+      issuer: 'https://issuer.example',
+      fetch: () =>
+        Promise.reject(new DOMException('timed out', 'TimeoutError')),
+    };
+
+    await expect(requestCodexDeviceCode(endpoint)).rejects.toThrow(
+      'the device code endpoint refused the request',
+    );
+  });
+
   it('Rejects a device code past its deadline without polling', async () => {
     const fetches: Array<string> = [];
 
