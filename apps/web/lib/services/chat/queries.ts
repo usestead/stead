@@ -7,7 +7,9 @@ import {
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
-import { isToday, isYesterday, subMonths, subWeeks } from "date-fns";
+import { subMonths, subWeeks } from "date-fns";
+
+import { dayNumberIn } from "../../local-hour";
 import { useMemo } from "react";
 import { z } from "zod";
 import {
@@ -454,8 +456,12 @@ type GroupedChats = {
  */
 export function groupChatsByTimePeriod(
   chats: Array<ChatResponse>,
+  // The zone whose calendar days decide Today and Yesterday. The chat list
+  // passes the one the server render used too (`useTimeZone`).
+  timeZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
 ): GroupedChats {
   const now = new Date();
+  const today = dayNumberIn(now, timeZone);
   const oneWeekAgo = subWeeks(now, 1);
   const oneMonthAgo = subMonths(now, 1);
   const initialGroups: GroupedChats = {};
@@ -463,10 +469,12 @@ export function groupChatsByTimePeriod(
   return chats.reduce((groups, chat) => {
     const chatDate = new Date(chat.updatedAt);
 
-    if (isToday(chatDate)) {
+    const daysAgo = today - dayNumberIn(chatDate, timeZone);
+
+    if (daysAgo === 0) {
       if (!groups[ChatGroupPeriod.TODAY]) groups[ChatGroupPeriod.TODAY] = [];
       groups[ChatGroupPeriod.TODAY].push(chat);
-    } else if (isYesterday(chatDate)) {
+    } else if (daysAgo === 1) {
       if (!groups[ChatGroupPeriod.YESTERDAY])
         groups[ChatGroupPeriod.YESTERDAY] = [];
       groups[ChatGroupPeriod.YESTERDAY].push(chat);

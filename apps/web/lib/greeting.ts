@@ -407,6 +407,13 @@ const RARE: ReadonlyArray<Rarity & { lines: ReadonlyArray<string> }> = [
 /** The random draws behind one greeting, each in [0, 1). */
 export type GreetingRolls = { line: number; rarity: number; question: number };
 
+/** Fresh rolls for one draw. */
+export const rollGreeting = (): GreetingRolls => ({
+  line: Math.random(),
+  rarity: Math.random(),
+  question: Math.random(),
+});
+
 export type Greeting = {
   text: string;
   /** Set when a rare line was drawn. */

@@ -100,4 +100,63 @@ describe("PREHYDRATION_PIN_SCRIPT", () => {
     await Promise.resolve();
     expect(scroller.scrollTop).toBe(100);
   });
+
+  it.each(["#msg-1", "#msg-42"])(
+    "leaves a %s address to the message target",
+    async (hash) => {
+      window.history.replaceState(null, "", `/chat/c${hash}`);
+      const scroller = mountScroller();
+      runScript();
+
+      document.body.append(document.createElement("div"));
+      await Promise.resolve();
+      expect(scroller.scrollTop).toBe(0);
+      window.history.replaceState(null, "", "/");
+    },
+  );
+
+  it.each(["#msg-0", "#msg-x", "#other"])(
+    "still pins on a %s address",
+    (hash) => {
+      window.history.replaceState(null, "", `/chat/c${hash}`);
+      const scroller = mountScroller();
+      runScript();
+
+      expect(scroller.scrollTop).toBe(2000);
+      window.history.replaceState(null, "", "/");
+    },
+  );
+
+  it("empties the server transcript on a message-target address, also as it streams in", async () => {
+    window.history.replaceState(null, "", "/chat/c#msg-3");
+    const first = document.createElement("div");
+    first.setAttribute("data-held-transcript", "");
+    first.innerHTML = "<p id='msg-1'>newest window</p>";
+    document.body.append(first);
+    runScript();
+
+    expect(first.childElementCount).toBe(0);
+
+    const later = document.createElement("div");
+    later.setAttribute("data-held-transcript", "");
+    later.innerHTML = "<p id='msg-2'>streamed later</p>";
+    document.body.append(later);
+    await Promise.resolve();
+
+    expect(later.childElementCount).toBe(0);
+    expect(document.querySelector("#msg-1, #msg-2")).toBeNull();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("leaves the server transcript alone on an ordinary address", () => {
+    window.history.replaceState(null, "", "/chat/c");
+    const held = document.createElement("div");
+    held.setAttribute("data-held-transcript", "");
+    held.innerHTML = "<p>newest window</p>";
+    document.body.append(held);
+    runScript();
+
+    expect(held.childElementCount).toBe(1);
+    window.history.replaceState(null, "", "/");
+  });
 });

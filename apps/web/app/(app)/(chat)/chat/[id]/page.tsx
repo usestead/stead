@@ -25,6 +25,7 @@ export default async function Page({ params, searchParams }: PageProps) {
   const draftPhase = draftPhaseFromSearchParam((await searchParams).draft);
 
   let initialMessages: ChatMessagesResponse | null;
+  let rateLimited = false;
 
   try {
     initialMessages =
@@ -32,10 +33,17 @@ export default async function Page({ params, searchParams }: PageProps) {
         ? await fetchInitialChatMessages(id)
         : await fetchDraftChatMessages(id, draftPhase);
   } catch (error) {
+    const status = getApiErrorStatus(error);
+
     // The server can only see the cookie captured when navigation started.
-    if (getApiErrorStatus(error) === 401)
-      return <SessionContinuation key={id} />;
-    throw error;
+    if (status === 401) return <SessionContinuation key={id} />;
+
+    // The server's reads share one rate-limit bucket (the web server's
+    // address). A refused read is not an error page: the browser reads the
+    // history itself.
+    if (status !== 429) throw error;
+    initialMessages = null;
+    rateLimited = true;
   }
 
   const queryClient = new QueryClient();
@@ -52,7 +60,11 @@ export default async function Page({ params, searchParams }: PageProps) {
       <PrehydrationPinScript />
       <ChatPage
         chatId={id}
-        initialChatExists={initialMessages !== null}
+        // A refused read of a sent draft says nothing about whether its
+        // first message landed, so that chat keeps its own recovery.
+        initialChatExists={
+          initialMessages !== null || (rateLimited && draftPhase === null)
+        }
         initialDraftPhase={draftPhase}
       />
     </HydrationBoundary>

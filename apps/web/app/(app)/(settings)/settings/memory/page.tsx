@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { SectionPage } from "@/app/shell/section-rail";
+import { PrefetchBoundary } from "@/lib/api/server-prefetch";
+import { prefetchMemory } from "@/lib/services/page-prefetch";
 
 import { MemorySection } from "../components/memory-section";
 
@@ -11,7 +13,9 @@ export default function MemorySettingsPage() {
       title="Memory"
       description="Choose whether the assistant may use details from your recent chats."
     >
-      <MemorySection />
+      <PrefetchBoundary prefetch={prefetchMemory}>
+        <MemorySection />
+      </PrefetchBoundary>
     </SectionPage>
   );
 }

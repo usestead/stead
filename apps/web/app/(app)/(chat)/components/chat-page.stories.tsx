@@ -467,10 +467,10 @@ type Story = StoryObj<typeof meta>;
 
 /**
  * While the markdown renderer chunks load, an opened chat shows a centered
- * spinner in place of its transcript and keeps the composer disabled — even
- * with its history already fetched, no message bubble is painted yet.
+ * spinner in place of its transcript — even with its history already
+ * fetched, no message bubble is painted yet. The composer does not wait.
  *
- * @summary spinner and a disabled composer while markdown chunks load
+ * @summary spinner beside a usable composer while markdown chunks load
  */
 export const MarkdownLoading: Story = {
   tags: ["ai-generated"],
@@ -483,15 +483,15 @@ export const MarkdownLoading: Story = {
 
     await expect(canvas.queryByText("Hello from history")).toBeNull();
     await expect(canvas.queryByRole("log")).toBeNull();
-    await expect(composer(canvasElement)).toBeDisabled();
+    await expect(composer(canvasElement)).toBeEnabled();
   },
 };
 
 /**
  * Once the chunks load, the spinner gives way to the transcript with the
- * message bodies already in place, and the composer unlocks.
+ * message bodies already in place.
  *
- * @summary history and an enabled composer once markdown is ready
+ * @summary history replaces the spinner once markdown is ready
  */
 export const MarkdownReady: Story = {
   tags: ["ai-generated"],
@@ -548,18 +548,18 @@ export const MarkdownUnavailable: Story = {
 
 /**
  * A fresh draft has no history to wait for and no transcript to hold a
- * spinner: the start screen shows the composer at once but keeps it disabled
- * until the chunks load, so its first message never lands in an empty
- * bubble. Nothing but the greeting's reads is requested from the api.
+ * spinner: the start screen shows a usable composer at once, whether or not
+ * the chunks have loaded. Nothing but the greeting's reads is requested from
+ * the api.
  *
- * @summary a fresh draft's composer unlocks only once markdown is ready
+ * @summary a fresh draft's composer does not wait for markdown
  */
 export const DraftMarkdownLoading: Story = {
   args: { initialChatExists: false, initialDraftPhase: "fresh" },
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await waitFor(() => expect(composer(canvasElement)).toBeDisabled());
+    await waitFor(() => expect(composer(canvasElement)).toBeEnabled());
     await expect(canvas.queryByRole("log")).toBeNull();
 
     (await chunkLoad(1)).resolve(RENDERERS);
@@ -571,8 +571,8 @@ export const DraftMarkdownLoading: Story = {
 
 /**
  * A fresh draft whose chunk import fails shows the same "Messages
- * unavailable" alert as a stored chat, above the start screen's disabled
- * composer; Try again loads the chunks and unlocks the composer.
+ * unavailable" alert as a stored chat, above the start screen's composer;
+ * Try again loads the chunks and clears the alert.
  *
  * @summary a new chat recovers from a failed markdown load
  */
@@ -583,7 +583,6 @@ export const DraftMarkdownUnavailable: Story = {
     (await chunkLoad(1)).reject(new Error("chunk failed"));
 
     await expect(await canvas.findByText("Messages unavailable")).toBeVisible();
-    await expect(composer(canvasElement)).toBeDisabled();
 
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect(canvas.queryByText("Messages unavailable")).toBeNull();
@@ -702,7 +701,9 @@ export const FirstSendKeepsComposerFocus: Story = {
  */
 export const NewChatHomeOpensDraft: Story = {
   parameters: { nextjs: { appDirectory: true, navigation: { pathname: "/" } } },
-  render: () => <NewChatHome />,
+  render: () => (
+    <NewChatHome initialChatId="7f0e2a54-1c3b-4d5e-9f60-a1b2c3d4e5f6" />
+  ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await readyComposer(canvasElement);
@@ -726,7 +727,9 @@ export const NewChatHomeOpensDraft: Story = {
  */
 export const NewChatHomeNewChatStartsClean: Story = {
   parameters: { nextjs: { appDirectory: true, navigation: { pathname: "/" } } },
-  render: () => <NewChatHome />,
+  render: () => (
+    <NewChatHome initialChatId="7f0e2a54-1c3b-4d5e-9f60-a1b2c3d4e5f6" />
+  ),
   play: async ({ canvasElement }) => {
     const input = await readyComposer(canvasElement);
 
@@ -754,7 +757,9 @@ export const NewChatHomeReroutesOtherChat: Story = {
       navigation: { pathname: "/chat/c3a1f1e2-5d6b-4f7a-8c9d-0e1f2a3b4c5d" },
     },
   },
-  render: () => <NewChatHome />,
+  render: () => (
+    <NewChatHome initialChatId="7f0e2a54-1c3b-4d5e-9f60-a1b2c3d4e5f6" />
+  ),
   play: async ({ canvasElement }) => {
     await waitFor(() =>
       expect(getRouter().replace).toHaveBeenCalledWith(`/chat/${CHAT_ID}`),

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimeZone } from "@/lib/time-zone";
 import * as React from "react";
 
 import {
@@ -153,9 +154,11 @@ export function ChatTimeGroups({
    */
   surfaceClassName: string;
 } & ChatRowProps) {
+  const timeZone = useTimeZone();
+
   const groupedChats = React.useMemo(
-    () => groupChatsByTimePeriod(chats),
-    [chats],
+    () => groupChatsByTimePeriod(chats, timeZone),
+    [chats, timeZone],
   );
 
   return (

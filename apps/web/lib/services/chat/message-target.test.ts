@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseMessageTargetHash, useMessageTarget } from "./message-target";
@@ -43,10 +44,10 @@ describe("useMessageTarget", () => {
     vi.restoreAllMocks();
   });
 
-  it("reads the hash after hydration and reacts to one hashchange listener", async () => {
+  it("reads the hash and reacts to one hashchange listener", async () => {
     const addEventListener = vi.spyOn(window, "addEventListener");
     const removeEventListener = vi.spyOn(window, "removeEventListener");
-    const values: Array<number | null | undefined> = [];
+    const values: Array<number | null> = [];
 
     function Probe() {
       values.push(useMessageTarget("chat-1").targetSeq);
@@ -56,7 +57,7 @@ describe("useMessageTarget", () => {
 
     const { unmount } = render(createElement(Probe));
 
-    expect(values[0]).toBeUndefined();
+    expect(values[0]).toBeNull();
     expect(
       addEventListener.mock.calls.filter(([type]) => type === "hashchange"),
     ).toHaveLength(1);
@@ -84,19 +85,12 @@ describe("useMessageTarget", () => {
     ).toHaveLength(1);
   });
 
-  it("resolves no hash to ordinary history after hydration", async () => {
-    const values: Array<number | null | undefined> = [];
-
+  it("renders the latest view on the server, whatever the address", () => {
     function Probe() {
-      values.push(useMessageTarget("chat-1").targetSeq);
-
-      return null;
+      return createElement("i", null, String(useMessageTarget("c").targetSeq));
     }
 
-    render(createElement(Probe));
-
-    expect(values[0]).toBeUndefined();
-    await waitFor(() => expect(values.at(-1)).toBeNull());
+    expect(renderToString(createElement(Probe))).toBe("<i>null</i>");
   });
 
   it("does not carry a prior chat target into a different chat", async () => {

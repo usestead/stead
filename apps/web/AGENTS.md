@@ -68,6 +68,15 @@ to the API's `WEB_ORIGIN`, and run the API with `NODE_ENV=development`.
   only when the client can compute the complete next state; otherwise
   invalidate after success. The optimistic sequence is cancel, snapshot, patch,
   rollback on error, then always invalidate on settle.
+- Data a page shows on arrival is read on the server through
+  `PrefetchBoundary` (`lib/api/server-prefetch.tsx`). Each prefetch uses the
+  key and the result shape of its browser query. Change them together, or
+  the browser refetches and the content fills in late.
+- The chat page renders on the server. Anything it renders must give the same
+  markup during hydration: no `window`, clock, or random value in render.
+  `ChatMarkdownGate` keeps the server's transcript on screen until the
+  renderer chunks load. A Suspense boundary there loses it to any context
+  update.
 - `instrumentation-client.ts` and `lib/api/url.ts` are in every page's first
   chunk. Keep their imports empty. Import only types from `ai`.
 - Unimplemented UI is a visible, disabled placeholder: never hidden, and never

@@ -7,6 +7,10 @@ import { CommandPaletteProvider } from "@/app/shell/command-palette";
 import { QuietHoursGate } from "@/app/shell/quiet-hours-gate";
 import { ActiveRunsProvider } from "@/contexts/active-runs-context";
 import { LiveUpdatesProvider } from "@/contexts/live-updates-context";
+import { PrefetchBoundary } from "@/lib/api/server-prefetch";
+import { isKnownTimeZone, TIME_ZONE_COOKIE } from "@/lib/local-hour";
+import { prefetchShell } from "@/lib/services/shell/server";
+import { TimeZoneProvider } from "@/lib/time-zone";
 
 import { ChatList } from "./(chat)/components/chat-list-sidebar/chat-list";
 import { ChatListShowProvider } from "./(chat)/components/chat-list-view";
@@ -28,25 +32,35 @@ export default async function SignedInLayout({
   // expand.
   const cookieStore = await cookies();
   const railOpen = cookieStore.get("sidebar_state")?.value === "true";
+  const storedZone = cookieStore.get(TIME_ZONE_COOKIE)?.value;
+
+  const timeZone =
+    storedZone !== undefined && isKnownTimeZone(storedZone)
+      ? storedZone
+      : "UTC";
 
   return (
-    <AppShellFrame>
-      {/* The shell row fills the height above the status bar; the sidebars
-          and the inset all fill it. */}
-      <SidebarProvider defaultOpen={railOpen} className="min-h-0 flex-1">
-        <LiveUpdatesProvider>
-          <ActiveRunsProvider>
-            <CommandPaletteProvider>
-              <ChatListShowProvider>
-                <AppSidebar topActions={<AppSidebarActions />}>
-                  <ChatList />
-                </AppSidebar>
-                <QuietHoursGate>{children}</QuietHoursGate>
-              </ChatListShowProvider>
-            </CommandPaletteProvider>
-          </ActiveRunsProvider>
-        </LiveUpdatesProvider>
-      </SidebarProvider>
-    </AppShellFrame>
+    <TimeZoneProvider seeded={timeZone}>
+      <PrefetchBoundary prefetch={prefetchShell}>
+        <AppShellFrame>
+          {/* The shell row fills the height above the status bar; the sidebars
+            and the inset all fill it. */}
+          <SidebarProvider defaultOpen={railOpen} className="min-h-0 flex-1">
+            <LiveUpdatesProvider>
+              <ActiveRunsProvider>
+                <CommandPaletteProvider>
+                  <ChatListShowProvider>
+                    <AppSidebar topActions={<AppSidebarActions />}>
+                      <ChatList />
+                    </AppSidebar>
+                    <QuietHoursGate>{children}</QuietHoursGate>
+                  </ChatListShowProvider>
+                </CommandPaletteProvider>
+              </ActiveRunsProvider>
+            </LiveUpdatesProvider>
+          </SidebarProvider>
+        </AppShellFrame>
+      </PrefetchBoundary>
+    </TimeZoneProvider>
   );
 }

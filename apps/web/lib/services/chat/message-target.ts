@@ -1,20 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
 const MESSAGE_TARGET_HASH = /^#msg-([1-9]\d*)$/;
 
-type MessageTargetState =
-  | { chatId: string; resolved: false }
-  | {
-      chatId: string;
-      resolved: true;
-      targetSeq: number | null;
-      // True when `resolveLatest()` produced this state, i.e. an accepted
-      // target-window send (finished or interrupted) returned the view to
-      // latest; false on any plain hash navigation. The remounted live view
-      // then skips the last-turn restore (#1084): the composer already holds
-      // the selections that send used.
-      resolvedAfterSend: boolean;
-    };
+// An accepted target-window send (finished or interrupted) returned the view
+// to latest while the address still names the message (see `resolveLatest`).
+// It holds for that chat and that hash until the next hash navigation; the
+// remounted live view then skips the last-turn restore (#1084): the composer
+// already holds the selections that send used.
+type LatestOverride = { chatId: string; hash: string };
 
 export function parseMessageTargetHash(hash: string): number | null {
   const match = MESSAGE_TARGET_HASH.exec(hash);
@@ -27,53 +20,49 @@ export function parseMessageTargetHash(hash: string): number | null {
 }
 
 /**
- * Hash fragments are browser-only navigation state. Keep the server/client
- * first render identical, then resolve the current hash after hydration.
+ * Hash fragments are browser-only navigation state, so the server renders
+ * the latest view (`targetSeq: null`) and hydration starts from the same.
+ * A page loaded on a `#msg-N` address switches to that message's window
+ * right after hydration.
  */
 export type MessageTargetControl = {
-  targetSeq: number | null | undefined;
+  targetSeq: number | null;
   // Whether the current resolution came from an accepted target send (see
-  // MessageTargetState) rather than a hash navigation.
+  // LatestOverride) rather than a hash navigation.
   resolvedAfterSend: boolean;
   resolveLatest: () => void;
 };
 
-export function useMessageTarget(chatId: string): MessageTargetControl {
-  const [state, setState] = useState<MessageTargetState>({
-    chatId,
-    resolved: false,
-  });
+const readHash = () => window.location.hash;
+const serverHash = () => "";
 
-  useEffect(() => {
-    const syncHash = () => {
-      setState({
-        chatId,
-        resolved: true,
-        targetSeq: parseMessageTargetHash(window.location.hash),
-        resolvedAfterSend: false,
-      });
+export function useMessageTarget(chatId: string): MessageTargetControl {
+  const [override, setOverride] = useState<LatestOverride | null>(null);
+
+  const subscribe = useCallback((notify: () => void) => {
+    const onHashChange = () => {
+      // A hash navigation is a new navigation, not another resolution.
+      setOverride(null);
+      notify();
     };
 
-    syncHash();
-    window.addEventListener("hashchange", syncHash);
+    window.addEventListener("hashchange", onHashChange);
 
-    return () => window.removeEventListener("hashchange", syncHash);
-  }, [chatId]);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  const hash = useSyncExternalStore(subscribe, readHash, serverHash);
 
   const resolveLatest = useCallback(() => {
-    setState({
-      chatId,
-      resolved: true,
-      targetSeq: null,
-      resolvedAfterSend: true,
-    });
+    setOverride({ chatId, hash: window.location.hash });
   }, [chatId]);
+
+  const resolvedAfterSend =
+    override !== null && override.chatId === chatId && override.hash === hash;
 
   return {
     resolveLatest,
-    targetSeq:
-      state.chatId === chatId && state.resolved ? state.targetSeq : undefined,
-    resolvedAfterSend:
-      state.chatId === chatId && state.resolved && state.resolvedAfterSend,
+    targetSeq: resolvedAfterSend ? null : parseMessageTargetHash(hash),
+    resolvedAfterSend,
   };
 }

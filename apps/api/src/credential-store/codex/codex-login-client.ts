@@ -113,7 +113,6 @@ type CodexPost = {
   readonly refusal: string;
   readonly contentType?: string;
   readonly timeoutMs?: number;
-  readonly timeoutRefusal?: string;
 };
 
 async function postCodex(
@@ -135,40 +134,22 @@ async function postCodex(
         ),
       },
     );
-  } catch (error) {
-    throw new CodexLoginError(
-      failureMessage(error, request.refusal, request.timeoutRefusal),
-    );
+  } catch {
+    throw new CodexLoginError(request.refusal);
   }
-}
-
-function failureMessage(
-  error: unknown,
-  refusal: string,
-  timeoutRefusal: string | undefined,
-): string {
-  if (
-    timeoutRefusal !== undefined &&
-    error instanceof DOMException &&
-    error.name === 'TimeoutError'
-  )
-    return timeoutRefusal;
-
-  return refusal;
 }
 
 async function parseAnswer<T>(
   response: Response,
   schema: z.ZodType<T>,
   refusal: string,
-  timeoutRefusal?: string,
 ): Promise<T> {
   let value: unknown;
 
   try {
     value = JSON.parse(await readBodyText(response));
-  } catch (error) {
-    throw new CodexLoginError(failureMessage(error, refusal, timeoutRefusal));
+  } catch {
+    throw new CodexLoginError(refusal);
   }
 
   const answer = schema.safeParse(value);
@@ -271,7 +252,16 @@ export async function pollCodexDeviceCode(
 
   while (now() < options.deadline) {
     const remaining = options.deadline - now();
-    const answer = await pollDevice(endpoint, device, remaining);
+    let answer: DevicePollAnswer | null;
+
+    try {
+      answer = await pollDevice(endpoint, device, remaining);
+    } catch (error) {
+      if (now() >= options.deadline)
+        throw new CodexLoginError('the device code expired');
+
+      throw error;
+    }
 
     if (now() >= options.deadline)
       throw new CodexLoginError('the device code expired');
@@ -317,7 +307,6 @@ async function sendDevicePoll(
     }),
     refusal: 'the device code endpoint refused the request',
     timeoutMs,
-    timeoutRefusal: 'the device code expired',
   });
 }
 
@@ -329,7 +318,6 @@ async function parseDevicePoll(response: Response): Promise<{
     response,
     devicePollAnswerSchema,
     'the device code answer is incomplete',
-    'the device code expired',
   );
 
   return {
