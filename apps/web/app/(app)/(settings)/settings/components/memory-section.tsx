@@ -75,6 +75,18 @@ function ShareRecentChatsToggle({
   );
 }
 
+/** The section's loading state, also shown while the page reads its data on
+ *  the server. */
+export function MemorySectionLoading() {
+  return (
+    <Card>
+      <CardContent>
+        <Skeleton className="h-16 w-full" />
+      </CardContent>
+    </Card>
+  );
+}
+
 /**
  * MemorySection is the owner's control over whether the assistant is told what
  * else they have been working on. It is deliberately its own card rather than a

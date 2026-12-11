@@ -215,9 +215,11 @@ test.describe("chat start location (browser, full stack)", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/chat/${chat.id}`);
 
-    const detailsToggle = page.getByRole("button", {
-      name: /^(Show|Hide) session details$/,
-    });
+    // The header's toggle. The open panel has a Hide button of its own, after
+    // it in the page.
+    const detailsToggle = page
+      .getByRole("button", { name: /^(Show|Hide) session details$/ })
+      .first();
 
     await expect(detailsToggle).toBeVisible();
 

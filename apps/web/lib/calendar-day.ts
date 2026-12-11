@@ -105,39 +105,80 @@ function dayOfYear(date: Date): number {
   return Math.round((date.getTime() - start.getTime()) / DAY_MS);
 }
 
-/** The local day's clock change, if it has one: the offset at its first and
- *  last hour differ. A smaller offset means the clocks went forward. */
-function clockChange(date: Date): "forward" | "back" | null {
+/** The offset of `timeZone` from UTC at `instant`, in minutes east. */
+function offsetMinutes(instant: number, timeZone: string): number {
+  const name =
+    new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+      .formatToParts(instant)
+      .find((part) => part.type === "timeZoneName")?.value ?? "";
+
+  const match = /([+-])(\d{2}):(\d{2})$/.exec(name);
+
+  if (match === null) return 0;
+
+  const minutes = Number(match[2]) * 60 + Number(match[3]);
+
+  return match[1] === "-" ? -minutes : minutes;
+}
+
+/**
+ * The instant at which a date's day reaches `hour` on the wall clock: in
+ * `timeZone` when one is given, else in this runtime's own zone. The server
+ * renders in the owner's zone this way, so it agrees with their browser.
+ */
+function instantOf(date: Date, hour: number, timeZone?: string): number {
   const y = date.getFullYear();
   const m = date.getMonth();
   const d = date.getDate();
-  const first = new Date(y, m, d, 0).getTimezoneOffset();
-  const last = new Date(y, m, d, 23).getTimezoneOffset();
+
+  if (timeZone === undefined) return new Date(y, m, d, hour).getTime();
+
+  const wall = Date.UTC(y, m, d, hour);
+  const guess = wall - offsetMinutes(wall, timeZone) * 60_000;
+
+  return wall - offsetMinutes(guess, timeZone) * 60_000;
+}
+
+/** The offset at an instant, in minutes east of UTC. */
+function offsetAt(instant: number, timeZone?: string): number {
+  return timeZone === undefined
+    ? -new Date(instant).getTimezoneOffset()
+    : offsetMinutes(instant, timeZone);
+}
+
+/** The day's clock change, if it has one: the offset at its first and last
+ *  hour differ. A larger offset means the clocks went forward. */
+function clockChange(date: Date, timeZone?: string): "forward" | "back" | null {
+  const first = offsetAt(instantOf(date, 0, timeZone), timeZone);
+  const last = offsetAt(instantOf(date, 23, timeZone), timeZone);
 
   if (first === last) return null;
 
-  return last < first ? "forward" : "back";
+  return last > first ? "forward" : "back";
 }
 
 /** A Unix-time round number (a multiple of 100,000,000 seconds) that the
- *  local day passes, if any. */
-function unixMilestone(date: Date): number | null {
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const from = start.getTime() / 1000;
+ *  day passes, if any. */
+function unixMilestone(date: Date, timeZone?: string): number | null {
+  const from = instantOf(date, 0, timeZone) / 1000;
   const next = Math.ceil(from / 1e8) * 1e8;
 
   return next < from + DAY_MS / 1000 ? next : null;
 }
 
-/** The special day a local date is, if any, rarest event first. */
-export function specialDayOf(date: Date): SpecialDay | null {
-  const change = clockChange(date);
+/**
+ * The special day a local date is, if any, rarest event first. The clock
+ * change and the Unix milestone depend on the zone: they are read in
+ * `timeZone` when one is given, else in this runtime's zone.
+ */
+export function specialDayOf(date: Date, timeZone?: string): SpecialDay | null {
+  const change = clockChange(date, timeZone);
 
   if (change !== null) {
     return { id: change === "forward" ? "clocks-forward" : "clocks-back" };
   }
 
-  const milestone = unixMilestone(date);
+  const milestone = unixMilestone(date, timeZone);
 
   if (milestone !== null) return { id: "unix-milestone", milestone };
 

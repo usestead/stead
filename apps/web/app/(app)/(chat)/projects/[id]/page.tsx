@@ -26,8 +26,8 @@ import {
   PinnedChatGroup,
 } from "../../components/transcript/chat-time-groups";
 import { CreateProjectForChatDialog } from "../../components/chat-list-sidebar/project-dialogs";
-import { PageHeader } from "../../components/page-header";
 import { SidebarRowSkeletons } from "../../components/sidebar-row-skeletons";
+import { ProjectPageFrame } from "./project-page-frame";
 import { ProjectDetailsHeader } from "./project-details-header";
 import { ProjectPromptInput } from "./project-prompt-input";
 import { ProjectSidePanel } from "./project-side-panel";
@@ -265,18 +265,14 @@ export default function ProjectPage() {
 
   return (
     <>
-      <PageHeader
+      <ProjectPageFrame
         title={data.loading ? "…" : (data.project?.name ?? "Project not found")}
-      />
-
-      <div className="flex-1 overflow-y-auto px-3 py-6 md:px-5">
-        <div className="mx-auto max-w-6xl">
-          <ProjectPageBody
-            data={data}
-            onRequestNewProject={setNewProjectChatId}
-          />
-        </div>
-      </div>
+      >
+        <ProjectPageBody
+          data={data}
+          onRequestNewProject={setNewProjectChatId}
+        />
+      </ProjectPageFrame>
 
       <CreateProjectForChatDialog
         chatId={newProjectChatId}

@@ -13,6 +13,7 @@ import {
 import { Button } from "@workspace/ui/components/button";
 
 import { useActiveRuns } from "@/contexts/active-runs-context";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { useMessageTarget } from "@/lib/services/chat/message-target";
 import type { ChatLatestRunResponse } from "@/lib/api/generated/models";
 import type { Compaction } from "@/lib/services/chat/history";
@@ -30,6 +31,7 @@ import { useChatPermissionRestore } from "./session/use-chat-engine";
 import { useChatDisplayedSelection } from "./session/use-chat-displayed-selection";
 import {
   ChatMarkdownProvider,
+  ChatMarkdownGate,
   useChatMarkdownReady,
 } from "./session/use-chat-markdown-ready";
 import { ChatTranscript } from "./transcript/chat-transcript";
@@ -72,10 +74,8 @@ export function ChatPage({
   // from being misclassified as a background run completion.
   useEffect(() => registerViewedChat(chatId), [chatId, registerViewedChat]);
 
-  // The server cannot see URL fragments. Keep the first client render equal to
-  // the SSR shell, then mount exactly one history mode after the hash resolves.
-  if (targetSeq === undefined) return null;
-
+  // The server cannot see URL fragments, so it renders the latest view and a
+  // page loaded on a `#msg-N` address remounts on that window after hydration.
   return (
     <ChatSession
       key={`${chatId}:${targetSeq === null ? "latest" : targetSeq}`}
@@ -103,12 +103,36 @@ type ChatSessionProps = {
 type ChatSessionRender =
   | { kind: "hidden" }
   | { kind: "unavailable" }
+  | { kind: "historyUnavailable"; retry: () => void }
   | {
       kind: "ready";
       // `mountedAfterTargetSend` is added at the JSX site (ChatSession): it is
       // not part of the history/query-probe decisions this function makes.
       contentProps: Omit<ChatSessionContentProps, "mountedAfterTargetSend">;
     };
+
+/** What renders instead of the transcript while history a mount needs has
+ *  not arrived, or null once it has (or when none is needed). */
+function historyWait(
+  targetSeq: number | null,
+  initialChatExists: boolean,
+  historyQuery: ReturnType<typeof useChatSessionState>["historyQuery"],
+): Exclude<ChatSessionRender, { kind: "ready" }> | null {
+  if (historyQuery.data !== undefined) return null;
+
+  if (targetSeq !== null) {
+    return historyQuery.isError ? { kind: "unavailable" } : { kind: "hidden" };
+  }
+
+  // A stored Chat whose history the server could not read (a refused
+  // request) reads it in the browser. Until it has, there is no transcript
+  // to show, and an empty one would read as an empty Chat.
+  if (!initialChatExists) return null;
+
+  return historyQuery.isError
+    ? { kind: "historyUnavailable", retry: () => void historyQuery.refetch() }
+    : { kind: "hidden" };
+}
 
 /** The render decision for one `ChatSession` mount, derived from its state
  *  hook: hidden while an owner-mounted draft recovers, unavailable when a
@@ -132,9 +156,9 @@ function deriveChatSessionRender(
 
   if (!shouldRenderChatOwner(session)) return { kind: "hidden" };
 
-  if (targetSeq !== null && historyQuery.data === undefined) {
-    return historyQuery.isError ? { kind: "unavailable" } : { kind: "hidden" };
-  }
+  const waiting = historyWait(targetSeq, initialChatExists, historyQuery);
+
+  if (waiting !== null) return waiting;
 
   return {
     kind: "ready",
@@ -191,6 +215,9 @@ function ChatSession({
 
   if (render.kind === "unavailable") return <TargetUnavailable />;
 
+  if (render.kind === "historyUnavailable")
+    return <HistoryUnavailable retry={render.retry} />;
+
   return (
     <ChatMarkdownProvider>
       <ChatSessionContent
@@ -198,6 +225,24 @@ function ChatSession({
         mountedAfterTargetSend={mountedAfterTargetSend}
       />
     </ChatMarkdownProvider>
+  );
+}
+
+function HistoryUnavailable({ retry }: { retry: () => void }) {
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-1 items-center px-5 py-12">
+      <Alert variant="destructive">
+        <AlertTitle>Messages unavailable</AlertTitle>
+        <AlertDescription>
+          This chat&apos;s messages could not be loaded.
+        </AlertDescription>
+        <AlertAction>
+          <Button type="button" variant="outline" size="sm" onClick={retry}>
+            Try again
+          </Button>
+        </AlertAction>
+      </Alert>
+    </div>
   );
 }
 
@@ -311,26 +356,29 @@ function ChatSessionMain({
   if (markdown.failed)
     return <ChatMarkdownUnavailable retry={markdown.retry} />;
 
-  if (markdown.renderers === null) return <ChatMarkdownLoading />;
-
+  // The transcript is in the server HTML and stays on screen while the
+  // renderer chunks download; a page opened by a client navigation shows the
+  // spinner until then.
   return (
-    <ChatTranscript
-      chatId={chatId}
-      displayMessages={transcript.displayMessages}
-      compaction={compaction}
-      compactionIndex={transcript.compactionIndex}
-      hasOlderMessages={hasOlderMessages}
-      isLoadingOlderMessages={isLoadingOlderMessages}
-      onLoadOlderMessages={onLoadOlderMessages}
-      availableModels={transcript.availableModels}
-      roles={transcript.roles}
-      status={status}
-      latestRun={transcript.latestRun}
-      onFollowUp={transcript.onFollowUp}
-      displayedError={transcript.displayedError}
-      onInspectContext={onInspectContext}
-      targetSeq={targetSeq}
-    />
+    <ChatMarkdownGate loading={<ChatMarkdownLoading />}>
+      <ChatTranscript
+        chatId={chatId}
+        displayMessages={transcript.displayMessages}
+        compaction={compaction}
+        compactionIndex={transcript.compactionIndex}
+        hasOlderMessages={hasOlderMessages}
+        isLoadingOlderMessages={isLoadingOlderMessages}
+        onLoadOlderMessages={onLoadOlderMessages}
+        availableModels={transcript.availableModels}
+        roles={transcript.roles}
+        status={status}
+        latestRun={transcript.latestRun}
+        onFollowUp={transcript.onFollowUp}
+        displayedError={transcript.displayedError}
+        onInspectContext={onInspectContext}
+        targetSeq={targetSeq}
+      />
+    </ChatMarkdownGate>
   );
 }
 
@@ -500,6 +548,10 @@ function ChatSessionBody({
 }: ChatSessionBodyProps) {
   const { status, composer, pending, transcript, dialog } = conversation;
   const archived = useOpenChatArchived(session.chatId);
+  // The composer is in the server HTML, where typing would be lost to
+  // hydration. It does not wait for the markdown chunks: a message sent
+  // before they load shows the transcript's spinner until they do.
+  const hydrated = useHydrated();
 
   const exists =
     session.initialChatExists || transcript.displayMessages.length > 0;
@@ -507,8 +559,7 @@ function ChatSessionBody({
   return (
     <>
       {/* A new chat's start screen has no transcript, but a failed markdown
-          load still needs its alert and Try again: the composer stays
-          disabled until markdown is ready. */}
+          load still needs its alert and Try again. */}
       {(exists || markdown.failed) && (
         <ChatSessionMain
           {...session}
@@ -525,7 +576,7 @@ function ChatSessionBody({
         status={status}
         composer={composer}
         pending={pending}
-        disabled={markdown.renderers === null || archived}
+        disabled={!hydrated || archived}
         start={!exists}
       />
       <ChatSessionDialog dialog={dialog} />
@@ -546,8 +597,8 @@ function ChatSessionContent(props: ChatSessionContentProps) {
       conversation.transcript.displayMessages.length > 0,
   );
 
-  // Always wait for real Streamdown handles — never mount empty bubbles, and
-  // never tear down a draft's first message behind a late spinner.
+  // The transcript waits for real Streamdown handles in `ChatMarkdownGate`,
+  // so no empty bubble is ever mounted.
   return (
     <ChatSessionBody
       {...props}

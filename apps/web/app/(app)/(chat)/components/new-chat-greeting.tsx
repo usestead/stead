@@ -1,36 +1,56 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import {
   drawGreeting,
   greetingName,
+  rollGreeting,
   type Greeting,
   type GreetingRolls,
 } from "@/lib/greeting";
+import { hourKeyOf } from "@/lib/local-hour";
 import { useMe } from "@/lib/services/auth/queries";
+import { useTimeZone } from "@/lib/time-zone";
 import { usePersonalizationQuery } from "@/lib/services/personalization/queries";
 
 const subscribeNever = () => () => {};
 
-/** The browser's local date and hour as `y-m-d-h`, a string so the snapshot
- *  stays equal within the hour; null during SSR, whose clock and zone are
- *  the server's, so the first client render matches the server markup. */
-function useLocalHourKey(): string | null {
-  return useSyncExternalStore(
-    subscribeNever,
-    () => {
-      const now = new Date();
+/**
+ * What the server drew the greeting from, so the first HTML already holds it:
+ * the rolls, and the owner's local hour when their time zone is known (null
+ * on a first visit, before the browser has stored it).
+ */
+export type GreetingSeed = { hourKey: string | null; rolls: GreetingRolls };
 
-      return [
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-        now.getHours(),
-      ].join("-");
-    },
-    () => null,
+const GreetingSeedContext = createContext<GreetingSeed | null>(null);
+
+export function GreetingSeedProvider({
+  seed,
+  children,
+}: {
+  seed: GreetingSeed;
+  children: React.ReactNode;
+}) {
+  return (
+    <GreetingSeedContext.Provider value={seed}>
+      {children}
+    </GreetingSeedContext.Provider>
   );
+}
+
+const readLocalHourKey = () => hourKeyOf(new Date());
+
+/** The browser's local date and hour (`hourKeyOf`). The server render and
+ *  hydration use the seeded hour, or null without one: the server's own
+ *  clock and zone are not the owner's. */
+function useLocalHourKey(seeded: string | null): string | null {
+  return useSyncExternalStore(subscribeNever, readLocalHourKey, () => seeded);
 }
 
 function dateOfHourKey(key: string): Date {
@@ -38,12 +58,6 @@ function dateOfHourKey(key: string): Date {
 
   return new Date(year, month, day, hour);
 }
-
-const newRolls = (): GreetingRolls => ({
-  line: Math.random(),
-  rarity: Math.random(),
-  question: Math.random(),
-});
 
 /** Under the greeting: the rarity of a rare draw, else the question, else
  *  an empty line that keeps the height. Epic and legendary draws shimmer. */
@@ -64,13 +78,35 @@ function GreetingSubline({ drawn }: { drawn: Greeting | null }) {
   );
 }
 
+/** Rolls that draw a different line than `current`, after a few tries; null
+ *  on a day with one line, which keeps it. */
+function rollsForAnotherLine(
+  date: Date,
+  name: string | null,
+  timeZone: string,
+  current: string | undefined,
+): GreetingRolls | null {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const next = rollGreeting();
+
+    if (drawGreeting(date, name, next, timeZone).text !== current) return next;
+  }
+
+  return null;
+}
+
 /** A greeting above the new-chat composer, drawn once per visit from the
  *  hour's, weekday's or date's lines, sometimes a rare one (`lib/greeting`).
- *  Clicking it draws another. Both lines keep their height while the hour
- *  and name resolve, so the composer does not jump. */
+ *  Clicking it draws another. The server renders it from a seed
+ *  (`GreetingSeedProvider`); without one, both lines keep their height while
+ *  the hour and name resolve, so the composer does not jump. A clock-change
+ *  or Unix-milestone day is counted in the zone the server rendered with
+ *  (`useTimeZone`), so hydration draws the same line. */
 export function NewChatGreeting() {
-  const hourKey = useLocalHourKey();
-  const [rolls, setRolls] = useState(newRolls);
+  const seed = useContext(GreetingSeedContext);
+  const hourKey = useLocalHourKey(seed?.hourKey ?? null);
+  const timeZone = useTimeZone();
+  const [rolls, setRolls] = useState(() => seed?.rolls ?? rollGreeting());
   const personalization = usePersonalizationQuery();
   const me = useMe();
   const settled = !personalization.isPending && !me.isPending;
@@ -79,21 +115,16 @@ export function NewChatGreeting() {
   const date = hourKey === null ? null : dateOfHourKey(hourKey);
 
   const drawn =
-    date === null || !settled ? null : drawGreeting(date, name, rolls);
+    date === null || !settled
+      ? null
+      : drawGreeting(date, name, rolls, timeZone);
 
   const redraw = () => {
     if (date === null) return;
 
-    // A few tries for a different line; a one-line day keeps its line.
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const next = newRolls();
+    const next = rollsForAnotherLine(date, name, timeZone, drawn?.text);
 
-      if (drawGreeting(date, name, next).text !== drawn?.text) {
-        setRolls(next);
-
-        return;
-      }
-    }
+    if (next !== null) setRolls(next);
   };
 
   return (

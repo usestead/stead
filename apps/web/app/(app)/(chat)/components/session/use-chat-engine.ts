@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 
 import type { ChatStatus, UIMessage } from "ai";
 
+import { parseMessageTargetHash } from "@/lib/services/chat/message-target";
 import { getToolName, isToolUIPart } from "@/lib/services/chat/tool-parts";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
@@ -120,6 +121,12 @@ export function useChatPermissionRestore({
 
   useEffect(() => {
     if (skipMount || appliedRef.current) return;
+
+    // A hard load of a `#msg-N` address hydrates the latest view first,
+    // because the server cannot see the fragment, then remounts on the
+    // target, whose restore is skipped. Restoring here would leave the last
+    // turn's mode in the target's composer.
+    if (parseMessageTargetHash(window.location.hash) !== null) return;
 
     if (chatMessages.length === 0) return;
 

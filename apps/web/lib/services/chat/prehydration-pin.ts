@@ -10,7 +10,8 @@ export const CHAT_SCROLLER_SELECTOR = '[role="log"] > div';
 
 declare global {
   interface Window {
-    /** Stops the SSR pre-hydration bottom pin (see PREHYDRATION_PIN_SCRIPT). */
+    /** Stops the SSR pre-hydration bottom pin, or on a `#msg-N` address the
+     *  emptying of the server's transcript (see PREHYDRATION_PIN_SCRIPT). */
     __steadChatPinStop?: () => void;
     /**
      * Set when the reader escaped the pre-hydration pin via wheel / touch /
@@ -30,6 +31,10 @@ declare global {
  * root's first child) to the bottom from the first streamed chunk onward,
  * re-pinning on every DOM mutation while the HTML streams in.
  *
+ * A `#msg-N` address skips the pin and empties the server's transcript, which
+ * holds the newest messages, not the target's window (see
+ * `message-target.ts`).
+ *
  * Hand-off, whichever comes first:
  * - ChatLoadOlder's mount layout effect calls `window.__steadChatPinStop`
  *   once React owns scroll positioning;
@@ -41,6 +46,26 @@ declare global {
  *   fights manual scrolling forever.
  */
 export const PREHYDRATION_PIN_SCRIPT = `(() => {
+  // A \`#msg-N\` address opens on that message, but the server rendered
+  // the newest messages. Pinning them would drag the view away from the
+  // target, and showing them would show a window React replaces after
+  // hydration, so the server's transcript is emptied as it streams in. The
+  // browser hydrates that wrapper without reading its children.
+  // The same rule as parseMessageTargetHash: digits, and a safe integer.
+  var target = /^#msg-([1-9]\\d*)$/.exec(location.hash);
+  if (target && Number.isSafeInteger(Number(target[1]))) {
+    var empty = function () {
+      document.querySelectorAll("[data-held-transcript]").forEach(function (held) {
+        if (held.firstChild) held.replaceChildren();
+      });
+    };
+    var emptier = new MutationObserver(empty);
+    emptier.observe(document.documentElement, { childList: true, subtree: true });
+    window.__steadChatPinStop = function () { emptier.disconnect(); };
+    setTimeout(window.__steadChatPinStop, 10000);
+    empty();
+    return;
+  }
   var stopped = false;
   var observer = new MutationObserver(pin);
   var SCROLL_KEYS = {

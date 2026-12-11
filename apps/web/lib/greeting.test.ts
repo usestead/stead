@@ -105,6 +105,35 @@ describe("drawGreeting", () => {
       expect(plainLines(at(3, 29, 10))).toEqual(["Lost an hour of sleep?"]);
       expect(plainLines(at(10, 25, 10))).toEqual(["Enjoy the extra hour"]);
     });
+
+    it("counts the change in a given zone, not the runtime's", () => {
+      // The server renders in UTC; the owner's browser is in New York, whose
+      // clocks go back on 2026-11-01.
+      process.env.TZ = "UTC";
+
+      const lines = (date: Date, timeZone: string) => {
+        const count = greetingLines(date, timeZone).length;
+
+        return Array.from(
+          { length: count },
+          (_, i) =>
+            drawGreeting(date, null, common((i + 0.5) / count), timeZone).text,
+        );
+      };
+
+      expect(lines(at(11, 1, 10), "America/New_York")).toEqual([
+        "Enjoy the extra hour",
+      ]);
+      expect(lines(at(3, 8, 10), "America/New_York")).toEqual([
+        "Lost an hour of sleep?",
+      ]);
+      expect(lines(at(11, 1, 10), "Asia/Tokyo")).not.toContain(
+        "Enjoy the extra hour",
+      );
+      expect(lines(at(11, 2, 10), "America/New_York")).not.toContain(
+        "Enjoy the extra hour",
+      );
+    });
   });
 
   it("draws a rare line by its odds, rarest first", () => {

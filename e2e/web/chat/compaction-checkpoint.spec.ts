@@ -151,6 +151,9 @@ test.describe("compaction checkpoint (worker execution mode)", () => {
 
     const checkpoint = page.getByRole("button", { name: "Context compacted" });
     await expect(checkpoint).toBeVisible({ timeout: 15_000 });
+    // The server's transcript is replaced by the live one once its renderer
+    // loads; `precedes` holds element handles, so take them from the live one.
+    await expect(page.locator("[data-held-transcript]")).toHaveCount(0);
     const triggeringMessage = page.getByText("And what about next steps?");
     await expect(triggeringMessage).toBeVisible();
     // Between the absorbed first answer and the triggering turn.

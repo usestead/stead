@@ -273,8 +273,8 @@ const SPECIALS = new Map<SpecialDayId, Special>([
 ]);
 
 /** The special day a date is, with its lines, if any. */
-function specialDay(date: Date): Special | undefined {
-  const day = specialDayOf(date);
+function specialDay(date: Date, timeZone?: string): Special | undefined {
+  const day = specialDayOf(date, timeZone);
   const found = day === null ? undefined : SPECIALS.get(day.id);
 
   if (day?.milestone === undefined || found === undefined) return found;
@@ -337,9 +337,13 @@ const WEEKDAY_QUESTIONS: ReadonlyArray<ReadonlyArray<string>> = [
   WEEKEND_QUESTIONS,
 ];
 
-/** The lines a greeting is drawn from at a local date and time. */
-export function greetingLines(date: Date): ReadonlyArray<string> {
-  const day = specialDay(date);
+/** The lines a greeting is drawn from at a local date and time, in
+ *  `timeZone` when one is given (see `specialDayOf`). */
+export function greetingLines(
+  date: Date,
+  timeZone?: string,
+): ReadonlyArray<string> {
+  const day = specialDay(date, timeZone);
 
   if (day) return day.lines;
 
@@ -349,9 +353,12 @@ export function greetingLines(date: Date): ReadonlyArray<string> {
 }
 
 /** The questions under a greeting at a local date and time. */
-export function greetingQuestions(date: Date): ReadonlyArray<string> {
+export function greetingQuestions(
+  date: Date,
+  timeZone?: string,
+): ReadonlyArray<string> {
   return (
-    specialDay(date)?.questions ?? [
+    specialDay(date, timeZone)?.questions ?? [
       ...QUESTIONS[slotOf(date.getHours())],
       ...WEEKDAY_QUESTIONS[date.getDay()],
     ]
@@ -407,6 +414,13 @@ const RARE: ReadonlyArray<Rarity & { lines: ReadonlyArray<string> }> = [
 /** The random draws behind one greeting, each in [0, 1). */
 export type GreetingRolls = { line: number; rarity: number; question: number };
 
+/** Fresh rolls for one draw. */
+export const rollGreeting = (): GreetingRolls => ({
+  line: Math.random(),
+  rarity: Math.random(),
+  question: Math.random(),
+});
+
 export type Greeting = {
   text: string;
   /** Set when a rare line was drawn. */
@@ -440,15 +454,16 @@ export function drawGreeting(
   date: Date,
   name: string | null,
   rolls: GreetingRolls,
+  timeZone?: string,
 ): Greeting {
   const rare = RARE.find((tier) => rolls.rarity < 1 / tier.odds);
 
   const line = rare
     ? pick(rare.lines, rolls.line)
-    : pick(greetingLines(date), rolls.line);
+    : pick(greetingLines(date, timeZone), rolls.line);
 
   const named = name !== null && line.includes("{name}");
-  const shout = specialDayOf(date)?.id === "caps-lock";
+  const shout = specialDayOf(date, timeZone)?.id === "caps-lock";
   const cased = (value: string) => (shout ? value.toUpperCase() : value);
   const text = cased(fill(line, name));
 
@@ -459,7 +474,7 @@ export function drawGreeting(
       ? null
       : cased(
           fill(
-            pick(greetingQuestions(date), rolls.question),
+            pick(greetingQuestions(date, timeZone), rolls.question),
             named ? null : name,
           ),
         ),

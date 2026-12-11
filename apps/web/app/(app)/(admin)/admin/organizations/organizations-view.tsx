@@ -21,6 +21,31 @@ export default function OrganizationsPage() {
   const { data: units, isLoading } = useOrgUnitsQuery();
 
   return (
+    <OrganizationsFrame>
+      {isLoading ? <OrgUnitsLoading /> : <OrgUnitsTree units={units ?? []} />}
+    </OrganizationsFrame>
+  );
+}
+
+/** The tree's loading state, also shown while the page reads its data on the
+ *  server. */
+export function OrgUnitsLoading() {
+  return (
+    <div className="flex flex-col gap-2">
+      <Skeleton className="h-9 w-full" />
+      <Skeleton className="h-9 w-full" />
+      <Skeleton className="h-9 w-full" />
+    </div>
+  );
+}
+
+/** The page's intro around its tree. */
+export function OrganizationsFrame({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
     <div className="flex h-full w-full flex-col gap-5.5 overflow-y-auto px-3 py-6 md:px-5">
       <div className="mx-auto w-full max-w-195 space-y-1.5">
         <h1 className="text-2xl font-semibold tracking-tight">Organizations</h1>
@@ -32,17 +57,7 @@ export default function OrganizationsPage() {
         </p>
       </div>
 
-      <div className="mx-auto w-full max-w-195">
-        {isLoading ? (
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-          </div>
-        ) : (
-          <OrgUnitsTree units={units ?? []} />
-        )}
-      </div>
+      <div className="mx-auto w-full max-w-195">{children}</div>
     </div>
   );
 }
