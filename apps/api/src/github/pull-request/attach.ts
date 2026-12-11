@@ -1,8 +1,13 @@
 import type { Db } from '../../db/tenant-db.service';
 import type { AttachMonitor } from '../../runs/monitor-source';
 import type { ToolContext } from '../../tools/types';
+import { createAddressAdmission } from '../../web/admission';
 import type { createApiFetch } from '../../web/api-fetch';
-import { INSTALLATION_CREDENTIAL_KEY, createGithubClient } from '../api/client';
+import {
+  GITHUB_API_ORIGIN,
+  INSTALLATION_CREDENTIAL_KEY,
+  createGithubClient,
+} from '../api/client';
 import { parseGithubUrl } from '../api/url';
 import { allowsGithubMonitorSource } from './admission';
 import { readFailedChecks, readPullRequest } from './queries';
@@ -150,7 +155,9 @@ async function readBaseline(
   deps: AttachDeps,
 ): Promise<Baseline> {
   const session = deps.createFetch({
+    origin: GITHUB_API_ORIGIN,
     userAgent: context.productUserAgent ?? deps.userAgent,
+    admitAddress: createAddressAdmission(context),
     signal: context.abortSignal,
     deadlineMs: context.timeoutMs,
   });

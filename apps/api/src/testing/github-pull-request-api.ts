@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
-import type { createApiFetch } from '../web/api-fetch';
-import type { WebFetchFailure, WebResponse } from '../web/web-adapters';
+import type { ApiFetch } from '../web/api-fetch';
+import type {
+  WebFetchFailure,
+  WebRequestInit,
+  WebResponse,
+} from '../web/web-adapters';
 
 const callSchema = z.object({
   query: z.string(),
@@ -92,14 +96,21 @@ export type ApiReply =
  */
 export function scriptedGithubApi(respond: (call: GraphqlCall) => ApiReply) {
   const calls: Array<GraphqlCall> = [];
+
+  const requests: Array<{
+    url: string;
+    authorization: WebRequestInit['authorization'];
+  }> = [];
+
   let disposed = 0;
 
-  const createFetch: typeof createApiFetch = () => ({
+  const createFetch = (): ApiFetch => ({
     fetch: (url, init) => {
       const body = init?.body?.text ?? '{}';
       const call = callSchema.parse(JSON.parse(body));
 
       calls.push(call);
+      requests.push({ url, authorization: init?.authorization });
 
       const reply = respond(call);
 
@@ -121,6 +132,7 @@ export function scriptedGithubApi(respond: (call: GraphqlCall) => ApiReply) {
   return {
     createFetch,
     calls,
+    requests,
     get disposed() {
       return disposed;
     },

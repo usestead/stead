@@ -10,9 +10,12 @@ import {
   githubPullRequestObservations,
 } from '../../db/schema/monitors';
 import { TenantDbService } from '../../db/tenant-db.service';
+import { MonitorRegistry } from '../../runs/monitor-registry';
+import type { MonitorSource } from '../../runs/monitor-source';
 import {
   pullRequestNode,
   scriptedGithubApi,
+  type NodeOptions,
 } from '../../testing/github-pull-request-api';
 import { GithubPullRequestPoller } from './poller';
 import { projectionSchema, toSnapshot } from './snapshot';
@@ -41,8 +44,14 @@ afterAll(async () => {
   await client.end();
 });
 
-async function armTwoChats() {
-  const credential = `poller-${crypto.randomUUID()}`;
+async function armTwoChats(
+  options: {
+    node?: NodeOptions;
+    changedAgoMs?: number;
+    credential?: string;
+  } = {},
+) {
+  const credential = options.credential ?? `poller-${crypto.randomUUID()}`;
   const ownerUserId = crypto.randomUUID();
   const node = `PR_${crypto.randomUUID()}`;
 
@@ -52,10 +61,8 @@ async function armTwoChats() {
   owners.push(ownerUserId);
 
   const snapshot = toSnapshot(
-    projectionSchema.parse(pullRequestNode({ id: node })),
-    {
-      now: new Date(Date.now() - 120_000),
-    },
+    projectionSchema.parse(pullRequestNode({ ...options.node, id: node })),
+    { now: new Date(Date.now() - (options.changedAgoMs ?? 120_000)) },
   );
 
   const armed = await tenantDb.runAs(ownerUserId, async (tx) => {
@@ -83,12 +90,21 @@ async function armTwoChats() {
   return { ownerUserId, node, credential, monitorIds: armed };
 }
 
-function pollerWith(nodeId: string) {
-  const api = scriptedGithubApi(() => ({
-    data: {
-      nodes: [pullRequestNode({ id: nodeId, mergeable: 'CONFLICTING' })],
-    },
-  }));
+/** Answers every projection with `nodeIds`, each as `node` says. */
+function pollerWith(nodeId: string | Array<string>, node: NodeOptions = {}) {
+  const ids = Array.isArray(nodeId) ? nodeId : [nodeId];
+
+  const api = scriptedGithubApi((call) => {
+    const asked = call.variables['ids'];
+
+    return {
+      data: {
+        nodes: (Array.isArray(asked) ? asked : ids).map((id) =>
+          pullRequestNode({ mergeable: 'CONFLICTING', ...node, id }),
+        ),
+      },
+    };
+  });
 
   const enqueue = vi.fn();
 
@@ -100,7 +116,10 @@ function pollerWith(nodeId: string) {
       consume: vi.fn(),
       schedule: vi.fn(),
     },
-    { token: () => 'secret', userAgent: 'test', createFetch: api.createFetch },
+    {
+      token: () => 'secret',
+      openSession: api.createFetch,
+    },
   );
 
   return { api, enqueue, poller };
@@ -205,5 +224,181 @@ describe('GithubPullRequestPoller', () => {
 
     expect(api.calls).toHaveLength(1);
     expect(await observationOf(node)).toHaveLength(1);
+  });
+});
+
+/** Makes the pull request due now, as if its next poll time had passed. */
+const makeDue = (node: string) =>
+  database.transaction((tx) =>
+    inSystemLane(tx, () =>
+      tx
+        .update(githubPullRequestObservations)
+        .set({ nextPollAt: new Date(Date.now() - 1000) })
+        .where(eq(githubPullRequestObservations.prNodeId, node)),
+    ),
+  );
+
+const projectionsOf = (api: ReturnType<typeof scriptedGithubApi>) =>
+  api.calls.filter(({ query }) => query.includes('nodes('));
+
+/** The time from an observation to the next one it schedules, in ms. */
+async function cadenceOf(node: string): Promise<number> {
+  const [row] = await observationOf(node);
+
+  if (row === undefined)
+    throw new Error('The pull request has no observation.');
+
+  return row.nextPollAt.getTime() - row.observedAt.getTime();
+}
+
+const successorWait = (enqueue: ReturnType<typeof vi.fn>) => {
+  const { startAfter } = z
+    .object({ startAfter: z.date() })
+    .parse(enqueue.mock.calls.at(-1)?.[2]);
+
+  return startAfter.getTime() - Date.now();
+};
+
+describe('GithubPullRequestPoller cadence', () => {
+  it('observes again within 75 s while a check of the head is pending', async () => {
+    const pending: NodeOptions = {
+      mergeable: 'CONFLICTING',
+      rollup: {
+        state: 'FAILURE',
+        checkRuns: [
+          { state: 'FAILURE', count: 1 },
+          { state: 'IN_PROGRESS', count: 14 },
+        ],
+      },
+    };
+
+    const { node, credential } = await armTwoChats({
+      node: pending,
+      changedAgoMs: 3_600_000,
+    });
+
+    const { enqueue, poller } = pollerWith(node, pending);
+
+    await poller.poll(credential);
+
+    expect(await cadenceOf(node)).toBeLessThanOrEqual(75_000);
+    expect(successorWait(enqueue)).toBeLessThanOrEqual(60_500);
+  });
+
+  it('observes again within 75 s for 10 minutes after a change', async () => {
+    const { node, credential } = await armTwoChats({
+      changedAgoMs: 3_600_000,
+    });
+
+    const { poller } = pollerWith(node, { mergeable: 'CONFLICTING' });
+
+    await poller.poll(credential);
+
+    expect(await cadenceOf(node)).toBeLessThanOrEqual(75_000);
+  });
+
+  it('uses the slow cadence, within 315 s, once a settled pull request is quiet for 10 minutes', async () => {
+    const { node, credential } = await armTwoChats({
+      node: { mergeable: 'CONFLICTING' },
+      changedAgoMs: 3_600_000,
+    });
+
+    const { enqueue, poller } = pollerWith(node);
+
+    await poller.poll(credential);
+
+    const cadence = await cadenceOf(node);
+
+    expect(cadence).toBeGreaterThan(75_000);
+    expect(cadence).toBeLessThanOrEqual(315_000);
+    // The chain still runs at least once a minute for pull requests armed later.
+    expect(successorWait(enqueue)).toBeLessThanOrEqual(60_500);
+  });
+
+  it('polls a pull request armed while the chain is parked on its next run', async () => {
+    const credential = `poller-${crypto.randomUUID()}`;
+    const quiet = await armTwoChats({ credential, changedAgoMs: 3_600_000 });
+    const first = pollerWith(quiet.node, { mergeable: 'MERGEABLE' });
+
+    await first.poller.poll(credential);
+
+    const parked = successorWait(first.enqueue);
+    const armed = await armTwoChats({ credential });
+    const next = pollerWith([quiet.node, armed.node]);
+
+    await next.poller.poll(credential);
+
+    expect(parked).toBeLessThanOrEqual(60_500);
+    expect(projectionsOf(next.api)).toHaveLength(1);
+    expect(projectionsOf(next.api)[0]?.variables).toEqual({
+      ids: [armed.node],
+    });
+  });
+});
+
+describe('GithubPullRequestPoller ends polling', () => {
+  const githubEndOnly: MonitorSource = {
+    kind: 'github_pull_request',
+    claims: () => false,
+    attach: () => Promise.reject(new Error('not attached here')),
+    batches: () => Promise.resolve([]),
+    inspect: () => Promise.resolve([]),
+    withdrawn: () => Promise.resolve(),
+    end: (tx, ended) => new GithubMonitorStore(tx).end(ended),
+  };
+
+  it('stops polling a pull request within one run of the archive of its Chats', async () => {
+    const { ownerUserId, node, credential, monitorIds } = await armTwoChats();
+    const registry = new MonitorRegistry([githubEndOnly]);
+
+    await tenantDb.runAs(ownerUserId, async (tx) => {
+      for (const row of await new GithubMonitorStore(tx).byIds(monitorIds))
+        await registry.archive(tx, { chatId: row.chatId, ownerUserId });
+    });
+
+    const { api, poller } = pollerWith(node);
+
+    await poller.poll(credential);
+
+    expect(api.calls).toEqual([]);
+    expect(await observationOf(node)).toEqual([]);
+  });
+
+  it('never observes a merged pull request again', async () => {
+    const { node, credential } = await armTwoChats();
+    const { api, poller } = pollerWith(node, { state: 'MERGED' });
+
+    await poller.poll(credential);
+    await makeDue(node);
+    await poller.poll(credential);
+
+    expect(projectionsOf(api)).toHaveLength(1);
+    expect((await observationOf(node))[0]?.snapshot).toMatchObject({
+      state: 'MERGED',
+    });
+  });
+});
+
+describe('GithubPullRequestPoller.start', () => {
+  it('keys the restart cron by the credential, so a cron tick cannot add a second chain', async () => {
+    const schedule = vi.fn();
+
+    const poller = new GithubPullRequestPoller(
+      database,
+      { enqueue: vi.fn(), ensureQueue: vi.fn(), consume: vi.fn(), schedule },
+      {
+        token: () => undefined,
+        openSession: scriptedGithubApi(() => ({ data: {} })).createFetch,
+      },
+    );
+
+    await poller.start(1);
+
+    expect(schedule).toHaveBeenCalledWith(
+      expect.anything(),
+      '* * * * *',
+      { credentialKey: 'installation' },
+      { key: 'installation', singletonKey: 'installation' },
+    );
   });
 });

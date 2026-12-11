@@ -14,7 +14,7 @@ import {
 
 function clientFor(respond: Parameters<typeof scriptedGithubApi>[0]) {
   const api = scriptedGithubApi(respond);
-  const { fetch } = api.createFetch({ userAgent: 'test' });
+  const { fetch } = api.createFetch();
 
   return {
     api,

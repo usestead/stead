@@ -6,7 +6,7 @@ import {
 } from '../../db/schema';
 import type { Db, TenantTransactionExecutor } from '../../db/tenant-db.service';
 import type { Queue } from '../../queue/queue';
-import type { createApiFetch } from '../../web/api-fetch';
+import type { ApiFetch } from '../../web/api-fetch';
 import type { WebFetchFailure } from '../../web/web-adapters';
 import { createGithubClient, type GithubClient } from '../api/client';
 import { githubBackoff } from '../rate-limit/backoff';
@@ -69,10 +69,9 @@ export class GithubPullRequestPoller {
     private readonly queue: PollQueue,
     private readonly deps: {
       token(): string | undefined;
-      readonly userAgent: string;
-      readonly createFetch: typeof createApiFetch;
+      /** A session to the API origin, under the instance `read` address rejects. */
+      openSession(): ApiFetch;
     },
-    private readonly clock: () => Date = () => new Date(),
   ) {}
 
   async start(concurrency: number): Promise<void> {
@@ -108,14 +107,14 @@ export class GithubPullRequestPoller {
     if (token === undefined) return;
 
     const due = await this.database.transaction((tx) =>
-      inSystemLane(tx, () => this.selectDue(tx, credentialKey, this.clock())),
+      inSystemLane(tx, () => this.selectDue(tx, credentialKey, new Date())),
     );
 
     const outcomes = due.length
       ? await this.observe(credentialKey, token, due)
       : new Map<string, Outcome>();
 
-    const now = this.clock();
+    const now = new Date();
 
     const next = await this.database.transaction((tx) =>
       inSystemLane(tx, async () => {
@@ -177,10 +176,7 @@ export class GithubPullRequestPoller {
         and(
           eq(leases.credentialKey, credentialKey),
           gt(leases.expiresAt, now),
-          or(
-            isNull(observations.nextPollAt),
-            lte(observations.nextPollAt, now),
-          ),
+          isDue(now),
         ),
       );
 
@@ -198,7 +194,7 @@ export class GithubPullRequestPoller {
     token: string,
     due: ReadonlyArray<Due>,
   ): Promise<Map<string, Outcome>> {
-    const session = this.deps.createFetch({ userAgent: this.deps.userAgent });
+    const session = this.deps.openSession();
     const outcomes = new Map<string, Outcome>();
 
     try {
@@ -247,7 +243,7 @@ export class GithubPullRequestPoller {
         reason: node.kind === 'lost_access' ? 'access' : 'transient',
       };
 
-    const now = this.clock();
+    const now = new Date();
 
     const checked = await readChecks(client, entry, {
       kind: 'observed',
@@ -458,4 +454,15 @@ function failureReason(
 
 function isCredentialFailure(failure: WebFetchFailure): boolean {
   return failure.httpStatus === 401;
+}
+
+/** A merged or closed pull request is never observed again. */
+function isDue(now: Date) {
+  return or(
+    isNull(observations.nextPollAt),
+    and(
+      lte(observations.nextPollAt, now),
+      sql`${observations.snapshot}->>'state' = 'OPEN'`,
+    ),
+  );
 }

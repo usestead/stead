@@ -111,7 +111,7 @@ export function readOnlyCeiling(
  * carries no compiled policy, a code error each caller fails closed on.
  */
 export function admitPermission(
-  context: ToolContext,
+  context: Pick<ToolContext, 'permissionPolicy' | 'permissionMode'>,
   decide: (evaluate: EvaluateCall) => PermissionDecision,
 ): PermissionDecision | undefined {
   const policy = context.permissionPolicy;
