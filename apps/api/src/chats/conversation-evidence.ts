@@ -1,6 +1,6 @@
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import { isCompletedAssistantTurn } from './messages/assistant-completion';
-import { isDigestOnlyHostMessage } from './message-eligibility';
+import { isCarrierOnlyHostMessage } from './message-eligibility';
 import { isTextPart } from './context-builder';
 
 /**
@@ -43,7 +43,7 @@ export function isImmutableEvidenceMessage(message: {
   /** `messages.revised_at`, read raw: any recorded value marks a revised row. */
   revisedAt?: unknown;
 }): boolean {
-  if (message.role === 'user') return !isDigestOnlyHostMessage(message);
+  if (message.role === 'user') return !isCarrierOnlyHostMessage(message);
 
   return (
     message.role === 'assistant' &&

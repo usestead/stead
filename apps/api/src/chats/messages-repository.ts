@@ -42,7 +42,7 @@ import {
   type ConversationMessageLookup,
 } from './messages/conversation-message-lookup';
 import { selectEffectiveDigestMessages } from './recency-digest-replay';
-import { digestOnlyHostMessagePredicate } from './message-eligibility';
+import { carrierOnlyHostMessagePredicate } from './message-eligibility';
 import type { ContextItemPart } from './context-item';
 import { messageInsertChunks } from './messages/message-insert-chunks';
 
@@ -125,7 +125,7 @@ export class MessagesRepository {
       eq(messages.chatId, chatId),
       eq(chats.ownerUserId, ownerUserId),
       gt(messages.seq, boundary),
-      sql`(${messages.seq} < ${options.throughSeq} OR ${digestOnlyHostMessagePredicate('messages')})`,
+      sql`(${messages.seq} < ${options.throughSeq} OR ${carrierOnlyHostMessagePredicate('messages')})`,
     ]);
 
     return selectEffectiveDigestMessages(
@@ -152,7 +152,7 @@ export class MessagesRepository {
 
     if (anchorSeq !== undefined) {
       predicates.push(
-        sql`(${lte(messages.seq, anchorSeq)} or (${eq(messages.role, 'checkpoint')} and ${lte(messages.absorbedThroughSeq, anchorSeq)}) or ${digestOnlyHostMessagePredicate('messages')})`,
+        sql`(${lte(messages.seq, anchorSeq)} or (${eq(messages.role, 'checkpoint')} and ${lte(messages.absorbedThroughSeq, anchorSeq)}) or ${carrierOnlyHostMessagePredicate('messages')})`,
       );
     }
 
@@ -359,7 +359,7 @@ export class MessagesRepository {
         and(
           eq(messages.chatId, chats.id),
           inArray(messages.role, ['user', 'assistant']),
-          sql`not ${digestOnlyHostMessagePredicate('messages')}`,
+          sql`not ${carrierOnlyHostMessagePredicate('messages')}`,
           hasVisibleText,
           notRunningReply,
         ),
@@ -420,7 +420,7 @@ export class MessagesRepository {
     const predicates = [
       eq(messages.chatId, chatId),
       eq(chats.visibility, 'public'),
-      sql`not ${digestOnlyHostMessagePredicate('messages')}`,
+      sql`not ${carrierOnlyHostMessagePredicate('messages')}`,
       titleMessageRoles,
     ];
 
@@ -519,7 +519,7 @@ export class MessagesRepository {
           eq(chats.ownerUserId, ownerUserId),
           eq(messages.role, 'user'),
           gt(messages.seq, seq),
-          sql`not ${digestOnlyHostMessagePredicate('messages')}`,
+          sql`not ${carrierOnlyHostMessagePredicate('messages')}`,
         ),
       )
       .limit(1);

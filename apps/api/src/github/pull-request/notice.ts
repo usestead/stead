@@ -154,3 +154,30 @@ export function createPullRequestNoticeItem(input: {
     body: renderNotice(view),
   });
 }
+
+const renderAccess = loadPackagedTemplate<{
+  url: string;
+  lost: boolean;
+  since: string;
+}>(__dirname, 'pull-request-access');
+
+/** The Run-less item for lost or restored access, stored alone in a host carrier. */
+export function createPullRequestAccessItem(input: {
+  readonly runId: string;
+  readonly monitorId: string;
+  readonly url: string;
+  readonly access: 'lost' | 'restored';
+  readonly since: Date;
+}): AuthoredContextItemPart {
+  return createRenderedContextItem({
+    producer: 'monitor',
+    form: 'notice',
+    runId: input.runId,
+    payload: { id: input.monitorId, locator: input.url, access: input.access },
+    body: renderAccess({
+      url: input.url,
+      lost: input.access === 'lost',
+      since: input.since.toISOString(),
+    }),
+  });
+}

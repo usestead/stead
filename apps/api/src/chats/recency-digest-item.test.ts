@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ContextItemPart } from './context-item';
 import type { ChatRow } from './chat-row';
-import { isDigestOnlyHostMessage } from './message-eligibility';
+import { isCarrierOnlyHostMessage } from './message-eligibility';
 import {
   createRecencyDigestItem,
   deriveRecencyDigestState,
@@ -56,13 +56,15 @@ describe('recency digest items', () => {
     const snapshot = item(baseline);
     const host = { role: 'user', senderUserId: null, parts: [snapshot] };
 
-    expect(isDigestOnlyHostMessage(host)).toBe(true);
-    expect(isDigestOnlyHostMessage({ ...host, role: 'assistant' })).toBe(false);
-    expect(isDigestOnlyHostMessage({ ...host, senderUserId: 'owner' })).toBe(
+    expect(isCarrierOnlyHostMessage(host)).toBe(true);
+    expect(isCarrierOnlyHostMessage({ ...host, role: 'assistant' })).toBe(
+      false,
+    );
+    expect(isCarrierOnlyHostMessage({ ...host, senderUserId: 'owner' })).toBe(
       false,
     );
     expect(
-      isDigestOnlyHostMessage({
+      isCarrierOnlyHostMessage({
         ...host,
         parts: [
           {
@@ -73,7 +75,7 @@ describe('recency digest items', () => {
       }),
     ).toBe(false);
     expect(
-      isDigestOnlyHostMessage({
+      isCarrierOnlyHostMessage({
         ...host,
         parts: [snapshot, { type: 'text', text: 'Owner-visible evidence' }],
       }),

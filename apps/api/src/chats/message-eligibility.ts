@@ -2,7 +2,10 @@ import { sql, type SQL } from 'drizzle-orm';
 import { isContextItemPart } from './context-item';
 import { messageJsonb } from './messages/message-json';
 
-function digestContextPartPredicate(part: SQL): SQL {
+/** The `access` values of a monitor's Run-less lost or restored item. */
+const MONITOR_ACCESS: ReadonlyArray<unknown> = ['lost', 'restored'];
+
+function carrierContextPartPredicate(part: SQL): SQL {
   const data = sql`(${part}->'data')`;
 
   return sql`CASE
@@ -15,7 +18,13 @@ function digestContextPartPredicate(part: SQL): SQL {
       AND ${data} ?& ARRAY['payload', 'producer', 'runId', 'v']::text[]
       AND ${data} - ARRAY['form', 'payload', 'producer', 'runId', 'text', 'v']::text[] = '{}'::jsonb
       AND ${data}->'v' = '1'::jsonb
-      AND ${data}->>'producer' = 'recency-digest'
+      AND (
+        ${data}->>'producer' = 'recency-digest'
+        OR (
+          ${data}->>'producer' = 'monitor'
+          AND coalesce(${data}->'payload'->>'access' IN ('lost', 'restored'), false)
+        )
+      )
       AND jsonb_typeof(${data}->'runId') = 'string'
       AND ${data}->>'runId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       AND jsonb_typeof(${data}->'payload') = 'object'
@@ -26,10 +35,12 @@ function digestContextPartPredicate(part: SQL): SQL {
 }
 
 /**
- * A digest snapshot is authored as a host user row, but is not conversation
- * evidence or a turn. Keep the SQL form identical to the strict TS predicate.
+ * A carrier-only host message holds one Run-less context item: a recency
+ * digest snapshot, or a monitor's lost or restored access item. It is authored
+ * as a host user row, but is not conversation evidence or a turn. Keep the SQL
+ * form identical to the strict TS predicate.
  */
-export function digestOnlyHostMessagePredicate(alias: string): SQL {
+export function carrierOnlyHostMessagePredicate(alias: string): SQL {
   const role = sql`${sql.identifier(alias)}.role`;
   const senderUserId = sql`${sql.identifier(alias)}.sender_user_id`;
   const parts = messageJsonb(sql`${sql.identifier(alias)}.parts`);
@@ -40,13 +51,13 @@ export function digestOnlyHostMessagePredicate(alias: string): SQL {
     AND CASE
       WHEN jsonb_typeof(${parts}) = 'array' THEN
         jsonb_array_length(${parts}) = 1
-        AND ${digestContextPartPredicate(sql`(${parts}->0)`)}
+        AND ${carrierContextPartPredicate(sql`(${parts}->0)`)}
       ELSE false
     END
   )`;
 }
 
-export function isDigestOnlyHostMessage(message: {
+export function isCarrierOnlyHostMessage(message: {
   role: string;
   senderUserId?: string | null;
   parts?: ReadonlyArray<unknown>;
@@ -58,7 +69,9 @@ export function isDigestOnlyHostMessage(message: {
     message.senderUserId === null &&
     message.parts?.length === 1 &&
     isContextItemPart(part) &&
-    part.data.producer === 'recency-digest'
+    (part.data.producer === 'recency-digest' ||
+      (part.data.producer === 'monitor' &&
+        MONITOR_ACCESS.includes(part.data.payload['access'])))
   );
 }
 
@@ -85,7 +98,7 @@ export function eligibleMessagePredicate(alias: string): SQL {
   return sql`(
     (
       ${role} = 'user'
-      AND NOT ${digestOnlyHostMessagePredicate(alias)}
+      AND NOT ${carrierOnlyHostMessagePredicate(alias)}
     )
     OR (
       ${role} = 'assistant'

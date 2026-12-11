@@ -1,8 +1,11 @@
+import { MessagesRepository } from '../../chats/messages-repository';
 import type { GithubPullRequestMonitorJob } from '../../queue/generated/queue-protocol';
 import type { Queue } from '../../queue/queue';
 import type { Db, TenantRunner } from '../../db/tenant-db.service';
 import type { MonitorScope } from '../../runs/monitor-source';
+import { RunsRepository } from '../../runs/runs-repository';
 import { classify, type Change } from './classify';
+import { createPullRequestAccessItem } from './notice';
 import { cadenceMs } from './poller';
 import { GITHUB_MONITOR_QUEUE } from './queues';
 import { GithubMonitorStore, type GithubMonitor } from './store';
@@ -96,6 +99,14 @@ export class GithubPullRequestObserver {
       if (opened !== undefined)
         await this.schedule(tx, monitor, 'deliver', opened.eligibleAt);
 
+      await reportAccess(tx, monitor, {
+        lostAt:
+          plan.detail.accessLostAt === undefined
+            ? monitor.accessLostAt
+            : plan.detail.accessLostAt,
+        now,
+      });
+
       if (plan.settles) await store.settle(monitor);
       else if (observeAt > now)
         await this.schedule(tx, monitor, 'observe', observeAt);
@@ -154,6 +165,48 @@ function currentUrl(
       observation.observedAt.getTime() > monitor.observedAt.getTime())
     ? observation.url
     : monitor.source;
+}
+
+/**
+ * Stores a lost or restored access item alone in a host carrier, once per
+ * change. During a live Run it stores nothing, so a later observation stores
+ * it after the Run ends (context-injection delta).
+ */
+async function reportAccess(
+  tx: Db,
+  monitor: GithubMonitor,
+  { lostAt, now }: { lostAt: Date | null; now: Date },
+): Promise<void> {
+  const last = await new GithubMonitorStore(tx).lastAccess(monitor);
+
+  const access =
+    lostAt !== null ? 'lost' : last === 'lost' ? 'restored' : undefined;
+
+  if (access === undefined || access === last) return;
+
+  const runs = new RunsRepository(tx);
+  const scope = [monitor.chatId, monitor.ownerUserId] as const;
+
+  if ((await runs.findActiveByChatId(...scope)) !== undefined) return;
+
+  const latest = await runs.findLatestByChatId(...scope);
+
+  if (latest === undefined) return;
+
+  await new MessagesRepository(tx).create({
+    chatId: monitor.chatId,
+    role: 'user',
+    senderUserId: null,
+    parts: [
+      createPullRequestAccessItem({
+        runId: latest.id,
+        monitorId: monitor.id,
+        url: monitor.source,
+        access,
+        since: lostAt ?? now,
+      }),
+    ],
+  });
 }
 
 function quietPlan(
