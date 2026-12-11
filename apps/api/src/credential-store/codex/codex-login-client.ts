@@ -113,6 +113,7 @@ type CodexPost = {
   readonly refusal: string;
   readonly contentType?: string;
   readonly timeoutMs?: number;
+  readonly timeoutRefusal?: string;
 };
 
 async function postCodex(
@@ -134,7 +135,14 @@ async function postCodex(
         ),
       },
     );
-  } catch {
+  } catch (error) {
+    if (
+      request.timeoutRefusal !== undefined &&
+      error instanceof DOMException &&
+      error.name === 'TimeoutError'
+    )
+      throw new CodexLoginError(request.timeoutRefusal);
+
     throw new CodexLoginError(request.refusal);
   }
 }
@@ -252,16 +260,7 @@ export async function pollCodexDeviceCode(
 
   while (now() < options.deadline) {
     const remaining = options.deadline - now();
-    let answer: DevicePollAnswer | null;
-
-    try {
-      answer = await pollDevice(endpoint, device, remaining);
-    } catch (error) {
-      if (now() >= options.deadline)
-        throw new CodexLoginError('the device code expired');
-
-      throw error;
-    }
+    const answer = await pollDevice(endpoint, device, remaining);
 
     if (now() >= options.deadline)
       throw new CodexLoginError('the device code expired');
@@ -307,6 +306,7 @@ async function sendDevicePoll(
     }),
     refusal: 'the device code endpoint refused the request',
     timeoutMs,
+    timeoutRefusal: 'the device code expired',
   });
 }
 
