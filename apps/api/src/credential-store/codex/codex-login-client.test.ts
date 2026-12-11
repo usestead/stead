@@ -614,6 +614,43 @@ describe('Codex OAuth login flows', () => {
     );
   });
 
+  it.each([
+    [
+      'a body read that times out',
+      new DOMException('timed out', 'TimeoutError'),
+      'the device code expired',
+    ],
+    [
+      'a body read that fails otherwise',
+      new TypeError('connection reset'),
+      'the device code answer is incomplete',
+    ],
+  ])(
+    'Reports %s after the poll headers arrive',
+    async (_name, failure, message) => {
+      const endpoint: CodexOAuthEndpoint = {
+        issuer: 'https://issuer.example',
+        fetch: () =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream({
+                pull(controller) {
+                  controller.error(failure);
+                },
+              }),
+              { status: 200 },
+            ),
+          ),
+      };
+
+      await expect(
+        pollCodexDeviceCode(endpoint, pendingDevice, {
+          deadline: Date.now() + 60_000,
+        }),
+      ).rejects.toThrow(message);
+    },
+  );
+
   it('Rejects a device code past its deadline without polling', async () => {
     const fetches: Array<string> = [];
 

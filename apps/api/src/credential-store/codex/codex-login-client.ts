@@ -136,28 +136,39 @@ async function postCodex(
       },
     );
   } catch (error) {
-    if (
-      request.timeoutRefusal !== undefined &&
-      error instanceof DOMException &&
-      error.name === 'TimeoutError'
-    )
-      throw new CodexLoginError(request.timeoutRefusal);
-
-    throw new CodexLoginError(request.refusal);
+    throw new CodexLoginError(
+      failureMessage(error, request.refusal, request.timeoutRefusal),
+    );
   }
+}
+
+function failureMessage(
+  error: unknown,
+  refusal: string,
+  timeoutRefusal: string | undefined,
+): string {
+  if (
+    timeoutRefusal !== undefined &&
+    error instanceof DOMException &&
+    error.name === 'TimeoutError'
+  )
+    return timeoutRefusal;
+
+  return refusal;
 }
 
 async function parseAnswer<T>(
   response: Response,
   schema: z.ZodType<T>,
   refusal: string,
+  timeoutRefusal?: string,
 ): Promise<T> {
   let value: unknown;
 
   try {
     value = JSON.parse(await readBodyText(response));
-  } catch {
-    throw new CodexLoginError(refusal);
+  } catch (error) {
+    throw new CodexLoginError(failureMessage(error, refusal, timeoutRefusal));
   }
 
   const answer = schema.safeParse(value);
@@ -318,6 +329,7 @@ async function parseDevicePoll(response: Response): Promise<{
     response,
     devicePollAnswerSchema,
     'the device code answer is incomplete',
+    'the device code expired',
   );
 
   return {
