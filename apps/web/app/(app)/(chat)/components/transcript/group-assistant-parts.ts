@@ -1,9 +1,6 @@
-import {
-  isToolUIPart,
-  type DynamicToolUIPart,
-  type ToolUIPart,
-  type UIMessage,
-} from "ai";
+import type { DynamicToolUIPart, ToolUIPart, UIMessage } from "ai";
+
+import { isToolUIPart } from "@/lib/services/chat/tool-parts";
 
 /** A part the walk renders on its own — every part that is not reasoning. */
 export type NonReasoningPart = Exclude<

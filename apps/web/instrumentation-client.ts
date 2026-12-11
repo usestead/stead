@@ -1,40 +1,40 @@
-// This file configures the initialization of Sentry on the client.
-// The added config here will be used whenever a users loads a page in their browser.
-// https://docs.sentry.io/platforms/javascript/guides/nextjs/
+// Runs on every page before React hydrates, so it stays tiny: the Sentry SDK
+// (about 150 KB compressed, with Replay) is imported after the page has
+// loaded, and not at all without a DSN. Errors raised before then are kept
+// and reported once the SDK is ready.
 
-import * as Sentry from "@sentry/nextjs";
+type SentryClient = typeof import("./sentry.client.config");
 
-import { getApiUrl } from "@/lib/api/fetch";
+let sentry: SentryClient | undefined;
+const earlyErrors: Array<unknown> = [];
 
-Sentry.init({
-  // Unset disables reporting.
-  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
-  // The deployment names itself; a production build (`next build`, E2E,
-  // worktrees) is not a production deployment, so NODE_ENV is not used.
-  environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT || "local",
+if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
+  // A cross-origin or ResizeObserver error carries no error object, only its
+  // message.
+  const keepError = (event: ErrorEvent) =>
+    earlyErrors.push(event.error ?? event.message);
 
-  // Add optional integrations for additional features
-  integrations: [
-    Sentry.replayIntegration(),
-    Sentry.consoleLoggingIntegration({ levels: ["log", "error", "warn"] }),
-  ],
+  const keepRejection = (event: PromiseRejectionEvent) =>
+    earlyErrors.push(event.reason);
 
-  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
-  // The API is another origin, so its requests carry the browser's trace
-  // headers only when listed here; the API continues that trace.
-  tracePropagationTargets: [getApiUrl()],
+  window.addEventListener("error", keepError);
+  window.addEventListener("unhandledrejection", keepRejection);
 
-  // Define how likely Replay events are sampled.
-  // This sets the sample rate to be 10%. You may want this to be 100% while
-  // in development and sample at a lower rate in production
-  replaysSessionSampleRate: 0.1,
+  const load = () =>
+    void import("./sentry.client.config").then((client) => {
+      // The SDK installs its own handlers during init.
+      window.removeEventListener("error", keepError);
+      window.removeEventListener("unhandledrejection", keepRejection);
+      sentry = client;
 
-  // Define how likely Replay events are sampled when an error occurs.
-  replaysOnErrorSampleRate: 1.0,
+      for (const error of earlyErrors) client.captureException(error);
+      earlyErrors.length = 0;
+    });
 
-  // Setting this option to true will print useful information to the console while you're setting up Sentry.
-  debug: false,
-});
+  if (document.readyState === "complete") load();
+  else window.addEventListener("load", load, { once: true });
+}
 
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+export function onRouterTransitionStart(href: string, navigationType: string) {
+  sentry?.captureRouterTransitionStart(href, navigationType);
+}

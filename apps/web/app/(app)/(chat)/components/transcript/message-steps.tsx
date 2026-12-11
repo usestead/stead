@@ -14,13 +14,9 @@ import {
   type ToolHeaderState,
 } from "@workspace/ui/components/ai-elements/tool";
 import { latestReasoningHeading } from "@workspace/ui/lib/reasoning-blocks";
-import {
-  getToolName,
-  isToolUIPart,
-  type DynamicToolUIPart,
-  type ToolUIPart,
-  type UIMessage,
-} from "ai";
+import type { DynamicToolUIPart, ToolUIPart, UIMessage } from "ai";
+
+import { getToolName, isToolUIPart } from "@/lib/services/chat/tool-parts";
 import { z } from "zod";
 
 import { dedicatedToolRow } from "./dedicated-tool-row";

@@ -127,4 +127,31 @@ describe("chat bundle boundary", () => {
     expect(staticImports(ready)).not.toEqual(expect.arrayContaining(renderers));
     expect(dynamicImports(ready)).toEqual(expect.arrayContaining(renderers));
   });
+
+  test("imports only types from the AI SDK", () => {
+    // A runtime import from "ai" brings the whole SDK into the chat page
+    // (`lib/services/chat/tool-parts.ts`).
+    const webRoot = path.join(repoRoot, "apps/web");
+
+    const sources = ["app", "components", "contexts", "hooks", "lib"]
+      .flatMap((directory) =>
+        fs.globSync(`${directory}/**/*.{ts,tsx}`, { cwd: webRoot }),
+      )
+      .filter(
+        (file) =>
+          !/\.(test|stories)\.tsx?$/.test(file) &&
+          !file.includes("test-support"),
+      );
+
+    // Text, not a parse: several hundred files would outlast the test timeout
+    // under coverage. An import statement ends at its semicolon.
+    const runtimeAiImport = /\bimport\s+(?!type\s)[^;]*?\sfrom\s+"ai"/;
+
+    expect(sources.length).toBeGreaterThan(100);
+    expect(
+      sources.filter((file) =>
+        runtimeAiImport.test(fs.readFileSync(path.join(webRoot, file), "utf8")),
+      ),
+    ).toEqual([]);
+  });
 });

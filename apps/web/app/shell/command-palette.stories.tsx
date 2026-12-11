@@ -79,6 +79,8 @@ function routeFetch({
 // destination is asserted on this spy.
 const routerPush = fn().mockName("router.push");
 
+const FIRST_OPEN_TIMEOUT_MS = 10_000;
+
 /** The sidebar's Search button stands in for any `useCommandPalette` caller. */
 function Trigger() {
   const palette = useCommandPalette();
@@ -96,8 +98,15 @@ async function openPalette(canvasElement: HTMLElement) {
   await userEvent.click(
     within(canvasElement).getByRole("button", { name: "Search" }),
   );
-  // The dialog portals into document.body, outside the story canvas.
-  const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+
+  // The dialog portals into document.body, outside the story canvas. Its
+  // chunk is fetched on the first open, which the dev server compiles then.
+  const dialog = await screen.findByRole(
+    "dialog",
+    { name: "Command palette" },
+    { timeout: FIRST_OPEN_TIMEOUT_MS },
+  );
+
   await waitFor(() => expect(dialog).toBeVisible());
 
   return within(dialog).getByPlaceholderText<HTMLInputElement>(PLACEHOLDER);
@@ -166,7 +175,11 @@ export const KeyboardShortcut: Story = {
     const modifier = isMac ? "Meta" : "Control";
     await userEvent.keyboard(`{${modifier}>}k{/${modifier}}`);
     await expect(
-      await screen.findByPlaceholderText(PLACEHOLDER),
+      await screen.findByPlaceholderText(
+        PLACEHOLDER,
+        {},
+        { timeout: FIRST_OPEN_TIMEOUT_MS },
+      ),
     ).toBeInTheDocument();
   },
 };

@@ -4,7 +4,9 @@
  * rules are unit-testable and the row only paints what they say.
  */
 
-import { getToolName, isToolUIPart, type ChatStatus, type UIMessage } from "ai";
+import type { ChatStatus, UIMessage } from "ai";
+
+import { getToolName, isToolUIPart } from "@/lib/services/chat/tool-parts";
 
 import type {
   ChatLatestRunResponse,

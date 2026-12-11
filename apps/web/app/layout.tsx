@@ -23,6 +23,9 @@ export const metadata: Metadata = {
   title: { default: "Stead", template: "%s · Stead" },
 };
 
+// Only the default face is preloaded. Every other family is a choice in
+// Appearance settings, so its files are fetched when a rule first uses it;
+// preloading all ten cost every page about 850 KB of fonts.
 const fontGeist = Geist({
   subsets: ["latin"],
   variable: "--font-geist",
@@ -30,6 +33,7 @@ const fontGeist = Geist({
 });
 
 const fontOpenSans = Open_Sans({
+  preload: false,
   subsets: ["latin"],
   variable: "--font-open-sans",
   weight: ["300", "400", "500", "700", "800"],
@@ -39,6 +43,7 @@ const fontOpenSans = Open_Sans({
 });
 
 const fontRoboto = Roboto({
+  preload: false,
   subsets: ["latin"],
   variable: "--font-roboto",
   weight: ["100", "300", "400", "500", "700", "900"],
@@ -48,6 +53,7 @@ const fontRoboto = Roboto({
 });
 
 const fontRobotoCondensed = Roboto_Condensed({
+  preload: false,
   subsets: ["latin"],
   variable: "--font-roboto-condensed",
   weight: ["100", "300", "400", "500", "700", "900"],
@@ -57,6 +63,7 @@ const fontRobotoCondensed = Roboto_Condensed({
 });
 
 const fontOpenDyslexic = localFont({
+  preload: false,
   src: [
     {
       path: "../public/fonts/OpenDyslexic-Regular.woff2",
@@ -85,24 +92,28 @@ const fontOpenDyslexic = localFont({
 });
 
 const fontGeistMono = Geist_Mono({
+  preload: false,
   subsets: ["latin"],
   variable: "--font-geist-mono",
   fallback: ["ui-monospace", "SFMono-Regular", "SF Mono", "Menlo", "monospace"],
 });
 
 const fontFiraCode = Fira_Code({
+  preload: false,
   subsets: ["latin"],
   variable: "--font-fira-code",
   fallback: ["ui-monospace", "SFMono-Regular", "SF Mono", "Menlo", "monospace"],
 });
 
 const fontJetBrainsMono = JetBrains_Mono({
+  preload: false,
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
   fallback: ["ui-monospace", "SFMono-Regular", "SF Mono", "Menlo", "monospace"],
 });
 
 const fontRobotoMono = Roboto_Mono({
+  preload: false,
   subsets: ["latin"],
   variable: "--font-roboto-mono",
   weight: ["100", "300", "400", "500", "700"],
@@ -112,6 +123,7 @@ const fontRobotoMono = Roboto_Mono({
 });
 
 const fontOpenDyslexicMono = localFont({
+  preload: false,
   src: "../public/fonts/OpenDyslexicMono-Regular.otf",
   variable: "--font-open-dyslexic-mono",
   weight: "400",
