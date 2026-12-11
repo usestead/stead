@@ -6,6 +6,7 @@ import {
   scriptedGithubApi,
   type ApiReply,
 } from '../../testing/github-pull-request-api';
+import type { createApiFetch } from '../../web/api-fetch';
 import { attachPullRequest } from './attach';
 
 const URL_OK = 'https://github.com/usestead/stead/pull/7';
@@ -181,5 +182,44 @@ describe('attachPullRequest refusals', () => {
     await attach({ path: URL_OK });
 
     expect(api.disposed).toBe(1);
+  });
+});
+
+describe('attachPullRequest address admission', () => {
+  it('applies read address rejects even when the Run bypasses permissions', async () => {
+    const api = scriptedGithubApi(() => ({ data: {} }));
+
+    const createFetch = vi.fn(
+      (_options: Parameters<typeof createApiFetch>[0]) => api.createFetch(),
+    );
+
+    const context: ToolContext = {
+      ownerDb: bindOwnerRunner({ runAs: vi.fn() }, 'owner'),
+      userId: 'owner',
+      chatId: 'chat',
+      configuredCredentials: [],
+      artifactReadable: true,
+      permissionMode: 'bypass',
+      permissionPolicy: compileToolPermissionMap(
+        {
+          monitor: { allow: true },
+          read: {
+            allow: true,
+            reject: [{ field: 'path', regex: '^http://127\\.' }],
+          },
+        },
+        'github-attach-bypass-test',
+      ),
+    };
+
+    await attachPullRequest(
+      context,
+      { path: URL_OK },
+      { token: 'secret', userAgent: 'test', createFetch, wake: vi.fn() },
+    );
+
+    const [[options]] = createFetch.mock.calls;
+
+    expect(options.admitAddress('127.0.0.1', 'http://127.0.0.1/')).toBe(false);
   });
 });

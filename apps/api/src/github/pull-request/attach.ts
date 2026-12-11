@@ -160,7 +160,10 @@ async function readBaseline(
   const session = deps.createFetch({
     origin: GITHUB_API_ORIGIN,
     userAgent: context.productUserAgent ?? deps.userAgent,
-    admitAddress: createAddressAdmission(context),
+    // A monitor outlives its Run, so its addresses are judged in default mode.
+    admitAddress: createAddressAdmission({
+      permissionPolicy: context.permissionPolicy,
+    }),
     signal: context.abortSignal,
     deadlineMs: context.timeoutMs,
   });
