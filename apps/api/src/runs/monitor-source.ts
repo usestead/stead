@@ -26,14 +26,20 @@ export type MonitorAttachmentFailure =
   | 'limit'
   | 'unavailable'
   | 'permission_denied'
-  | 'source_changed';
+  | 'source_changed'
+  | 'pr_closed';
 
 export type AttachMonitor = (
   context: ToolContext,
   input: { readonly path: string; readonly durationSeconds?: number },
 ) => Promise<
   | Extract<ToolResult, { status: 'success' }>
-  | { status: 'error'; type: MonitorAttachmentFailure }
+  | {
+      status: 'error';
+      type: MonitorAttachmentFailure;
+      /** A refinement of `unavailable`: the source has no credential to use. */
+      reason?: 'no_credential';
+    }
 >;
 
 export type MonitorBatch = {
@@ -80,6 +86,8 @@ export type MonitorInspection =
 
 export interface MonitorSource {
   readonly kind: MonitorSourceKind;
+  /** Registers whatever queue work the source needs, once, at worker start. */
+  start?(): Promise<void>;
   /** True when this source owns the locator, whether or not the locator is valid. */
   claims(path: string): boolean;
   readonly attach: AttachMonitor;

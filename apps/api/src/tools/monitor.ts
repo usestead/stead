@@ -8,7 +8,7 @@ import { type Tool } from './types';
 type MonitorInput = { path: string; durationSeconds?: number };
 
 const renderFailure = loadPackagedTemplate<
-  Record<MonitorAttachmentFailure, boolean>
+  Record<MonitorAttachmentFailure | 'no_credential', boolean>
 >(__dirname, 'monitor-failure');
 
 export const monitorTool: Tool<MonitorInput> = {
@@ -25,6 +25,7 @@ export const monitorTool: Tool<MonitorInput> = {
     if (result?.status === 'success') return result;
 
     const type = result?.type ?? 'unavailable';
+    const noCredential = result?.reason === 'no_credential';
 
     return {
       status: 'error',
@@ -35,9 +36,11 @@ export const monitorTool: Tool<MonitorInput> = {
         not_found: type === 'not_found',
         job_settled: type === 'job_settled',
         limit: type === 'limit',
-        unavailable: type === 'unavailable',
+        unavailable: type === 'unavailable' && !noCredential,
+        no_credential: noCredential,
         permission_denied: type === 'permission_denied',
         source_changed: type === 'source_changed',
+        pr_closed: type === 'pr_closed',
       }),
     };
   },

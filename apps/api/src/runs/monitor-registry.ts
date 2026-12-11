@@ -1,4 +1,9 @@
-import { Inject, Injectable, type Type } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  type OnApplicationBootstrap,
+  type Type,
+} from '@nestjs/common';
 import type { ModuleRef } from '@nestjs/core';
 
 import { contributionsTo } from '../features/registry';
@@ -56,11 +61,16 @@ function isInjectable(
 
 /** Routes a path to its source and runs the operations that sources share. */
 @Injectable()
-export class MonitorRegistry {
+export class MonitorRegistry implements OnApplicationBootstrap {
   constructor(
     @Inject(MONITOR_SOURCES)
     private readonly sources: ReadonlyArray<MonitorSource>,
   ) {}
+
+  /** A source built by `ModuleRef.create` gets no lifecycle hook of its own. */
+  async onApplicationBootstrap(): Promise<void> {
+    for (const source of this.sources) await source.start?.();
+  }
 
   readonly attach: AttachMonitor = (context, input) => {
     const source = this.sources.find((candidate) =>

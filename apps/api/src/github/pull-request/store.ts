@@ -1,0 +1,260 @@
+import { eq, inArray, lt, sql } from 'drizzle-orm';
+
+import {
+  githubPullRequestLeases as leases,
+  githubPullRequestMonitors as details,
+  githubPullRequestObservations as observations,
+  monitors,
+  type Monitor,
+} from '../../db/schema';
+import type { Db } from '../../db/tenant-db.service';
+import type { MonitorScope } from '../../runs/monitor-source';
+import {
+  MAX_MONITORS_PER_CHAT,
+  MonitorStore,
+  type EndedMonitor,
+} from '../../runs/monitor-store';
+import { snapshotSchema, type PullRequestSnapshot } from './snapshot';
+
+export const SOURCE_KIND = 'github_pull_request';
+
+export const DEFAULT_MONITOR_SECONDS = 86_400;
+export const MAX_MONITOR_SECONDS = 604_800;
+
+/** What each head remembers: reported failures, the failure flag, the reported settlement. */
+export type HeadCiState = {
+  readonly failedReported: ReadonlyArray<string>;
+  readonly failureNoticed: boolean;
+  readonly settledSignature: string | null;
+};
+
+export type GithubMonitor = Monitor & {
+  readonly prNodeId: string;
+  readonly credentialKey: string;
+  readonly baselineAt: Date;
+  readonly disclosed: PullRequestSnapshot;
+  readonly accessLostAt: Date | null;
+  readonly gapReason: string | null;
+  readonly gapStart: Date | null;
+  readonly gapEnd: Date | null;
+};
+
+type ArmInput = {
+  readonly scope: MonitorScope;
+  readonly credentialKey: string;
+  readonly snapshot: PullRequestSnapshot;
+  readonly nodeId: string;
+  readonly seconds: number;
+  readonly ci: Readonly<Record<string, HeadCiState>>;
+};
+
+export type ArmResult =
+  | { readonly state: 'armed'; readonly monitor: GithubMonitor }
+  | { readonly state: 'limit' | 'not_found' };
+
+const SYSTEM_ON = sql`select set_config('app.github_system', '1', true)`;
+const SYSTEM_OFF = sql`select set_config('app.github_system', '', true)`;
+
+/**
+ * Runs `operation` with the GitHub system lane open, so the two shared tables
+ * answer, and closes it again. Only this module opens the lane, and never
+ * around a query that reads tenant rows.
+ */
+export async function inSystemLane<T>(
+  tx: Db,
+  operation: () => Promise<T>,
+): Promise<T> {
+  await tx.execute(SYSTEM_ON);
+
+  try {
+    return await operation();
+  } finally {
+    await tx.execute(SYSTEM_OFF);
+  }
+}
+
+/**
+ * Writes the observation only when it is newer than the stored one (D4). The
+ * caller holds the system lane open.
+ */
+export async function writeObservation(
+  tx: Db,
+  value: typeof observations.$inferInsert,
+): Promise<void> {
+  await tx
+    .insert(observations)
+    .values(value)
+    .onConflictDoUpdate({
+      target: [observations.credentialKey, observations.prNodeId],
+      set: {
+        url: value.url,
+        snapshot: value.snapshot,
+        observedAt: value.observedAt,
+        nextPollAt: value.nextPollAt,
+        failureReason: value.failureReason ?? null,
+        failureSince: value.failureSince ?? null,
+      },
+      setWhere: lt(observations.observedAt, value.observedAt),
+    });
+}
+
+/** The lifecycle and detail rows of GitHub pull request monitors. */
+export class GithubMonitorStore {
+  private readonly common: MonitorStore;
+
+  constructor(private readonly tx: Db) {
+    this.common = new MonitorStore(tx, SOURCE_KIND);
+  }
+
+  async arm(input: ArmInput): Promise<ArmResult> {
+    const { scope } = input;
+    const now = await this.common.lockChat(scope);
+
+    if (now === undefined) return { state: 'not_found' };
+    await this.common.expire(scope, now);
+
+    // The cap counts every source's monitors.
+    const active = await new MonitorStore(this.tx).live(scope, now);
+
+    const duplicate = active.find(
+      (row) => row.sourceKind === SOURCE_KIND && row.sourceKey === input.nodeId,
+    );
+
+    if (duplicate !== undefined) {
+      const [monitor] = await this.byIds([duplicate.id]);
+
+      return monitor === undefined
+        ? { state: 'not_found' }
+        : { state: 'armed', monitor };
+    }
+
+    if (active.length >= MAX_MONITORS_PER_CHAT) return { state: 'limit' };
+
+    return { state: 'armed', monitor: await this.insert(input, now) };
+  }
+
+  private async insert(input: ArmInput, now: Date): Promise<GithubMonitor> {
+    const { scope, snapshot } = input;
+    const expiresAt = new Date(now.getTime() + input.seconds * 1000);
+
+    const [row] = await this.tx
+      .insert(monitors)
+      .values({
+        chatId: scope.chatId,
+        ownerUserId: scope.ownerUserId,
+        sourceKind: SOURCE_KIND,
+        source: snapshot.url,
+        sourceKey: input.nodeId,
+        state: 'active',
+        expiresAt,
+        observedAt: now,
+      })
+      .returning({ id: monitors.id });
+
+    await this.tx.insert(details).values({
+      monitorId: row.id,
+      ownerUserId: scope.ownerUserId,
+      chatId: scope.chatId,
+      prNodeId: input.nodeId,
+      credentialKey: input.credentialKey,
+      baselineAt: now,
+      disclosed: snapshot,
+      ci: input.ci,
+    });
+
+    await this.lease(input, { monitorId: row.id, expiresAt, now });
+
+    const [monitor] = await this.byIds([row.id]);
+
+    return monitor;
+  }
+
+  /** Leases the pull request and stores its baseline as the first observation. */
+  private async lease(
+    input: ArmInput,
+    {
+      monitorId,
+      expiresAt,
+      now,
+    }: { monitorId: string; expiresAt: Date; now: Date },
+  ): Promise<void> {
+    const { credentialKey, nodeId, snapshot } = input;
+
+    await inSystemLane(this.tx, async () => {
+      await this.tx
+        .insert(leases)
+        .values({ monitorId, credentialKey, prNodeId: nodeId, expiresAt });
+
+      await writeObservation(this.tx, {
+        credentialKey,
+        prNodeId: nodeId,
+        url: snapshot.url,
+        snapshot,
+        observedAt: now,
+        nextPollAt: now,
+      });
+    });
+  }
+
+  /** The monitors with these ids, in the order given. */
+  async byIds(ids: ReadonlyArray<string>): Promise<Array<GithubMonitor>> {
+    if (!ids.length) return [];
+
+    const rows = await this.tx
+      .select({ common: monitors, detail: details })
+      .from(monitors)
+      .innerJoin(details, eq(details.monitorId, monitors.id))
+      .where(inArray(monitors.id, [...ids]));
+
+    const found = new Map(
+      rows.map(({ common, detail }) => [
+        common.id,
+        {
+          ...common,
+          prNodeId: detail.prNodeId,
+          credentialKey: detail.credentialKey,
+          baselineAt: detail.baselineAt,
+          disclosed: snapshotSchema.parse(detail.disclosed),
+          accessLostAt: detail.accessLostAt,
+          gapReason: detail.gapReason,
+          gapStart: detail.gapStart,
+          gapEnd: detail.gapEnd,
+        },
+      ]),
+    );
+
+    return ids.flatMap((id) => found.get(id) ?? []);
+  }
+
+  async stop(
+    scope: MonitorScope & { readonly id: string },
+    state: 'stopped' | 'denied',
+  ): Promise<boolean> {
+    const stopped = await this.common.stop(scope, state);
+    await this.end(this.common.takeEnded());
+
+    return stopped;
+  }
+
+  /** Every end of a monitor deletes its lease in the transaction that ends it. */
+  async end(ended: ReadonlyArray<EndedMonitor>): Promise<void> {
+    if (!ended.length) return;
+
+    await inSystemLane(this.tx, () =>
+      this.tx.delete(leases).where(
+        inArray(
+          leases.monitorId,
+          ended.map(({ id }) => id),
+        ),
+      ),
+    );
+  }
+
+  /** A withdrawn batch is never reported, so its changes are dropped. */
+  async clearPending(monitorId: string): Promise<void> {
+    await this.tx
+      .update(details)
+      .set({ pending: [] })
+      .where(eq(details.monitorId, monitorId));
+  }
+}
