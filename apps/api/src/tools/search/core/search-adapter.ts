@@ -24,6 +24,13 @@ type SearchAdapterBase = {
   /** Empty string identifies a scheme-less host path, never a parsed scheme. */
   readonly scheme: string;
   readonly modes: ReadonlyArray<SearchAdapterMode>;
+  /** Scope selectors the core admits and translates before adapter refusal. */
+  readonly filters?: ReadonlyArray<{
+    readonly name: string;
+    readonly token: string;
+    readonly costClass: 'local-walk' | 'indexed' | 'remote';
+    apply?(scope: string, value: string): string | undefined;
+  }>;
   /** Notice carried whenever a result contains a passage from this scheme. */
   readonly contentNotice?: string;
   refuse(scope: string, rest: string): GrepToolError | undefined;
@@ -108,3 +115,41 @@ export const SEARCH_ADAPTER_POINT = defineExtensionPoint<SearchAdapter>(
   'search-adapters',
   { validate: assertUniqueSchemes },
 );
+
+export type ParsedSearchScope =
+  | { readonly scope: string }
+  | { readonly error: string };
+
+/** Parse one declared `:name:value` selector before adapter-specific grammar. */
+export function parseSearchScopeFilter(
+  adapter: SearchAdapter,
+  scope: string,
+): ParsedSearchScope {
+  const genericSelector = /:([a-z][a-z0-9_-]*):([^:]+)$/u.exec(scope);
+
+  const dateSelector = genericSelector === null ? /:D(.+)$/u.exec(scope) : null;
+
+  if (genericSelector === null && dateSelector === null) return { scope };
+
+  const token = genericSelector?.[1] ?? 'D';
+  const value = genericSelector?.[2] ?? dateSelector?.[1] ?? '';
+
+  const filter = adapter.filters?.find(
+    (candidate) => candidate.token === token,
+  );
+
+  if (filter === undefined)
+    return {
+      error: `Filter "${token}" is not declared by the ${adapter.scheme || 'host path'} search adapter.`,
+    };
+
+  if (filter.apply === undefined) return { scope };
+
+  const base = genericSelector ? scope.slice(0, genericSelector.index) : scope;
+
+  const expanded = filter.apply(base, value);
+
+  return expanded === undefined
+    ? { error: `Invalid value "${value}" for search filter "${token}".` }
+    : { scope: expanded };
+}

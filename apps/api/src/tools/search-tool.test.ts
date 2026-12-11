@@ -24,6 +24,19 @@ describe('search tool identity', () => {
   it('uses the public search tool id', () => {
     expect(searchTool.id).toBe('search');
   });
+
+  it('renders the registered adapter filter declarations', () => {
+    expect(searchTool.description).toContain('Declared scope filters:');
+    expect(searchTool.description).toContain(
+      '- host paths: :lang:<value> (lang)',
+    );
+    expect(searchTool.description).toContain(
+      '- machine://: :glob:<value> (glob)',
+    );
+    expect(searchTool.description).toContain(
+      '- chat://: :D<date-window> (date)',
+    );
+  });
 });
 
 describe('search input', () => {
