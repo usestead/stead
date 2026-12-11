@@ -1,9 +1,17 @@
-import { contribute, defineFeature, WEB_ADAPTER_POINT } from '../sdk';
+import {
+  contribute,
+  defineFeature,
+  MONITOR_SOURCE_POINT,
+  WEB_ADAPTER_POINT,
+} from '../sdk';
+import { GithubPullRequestSource } from './pull-request/source';
+import { SOURCE_KIND } from './pull-request/store';
 import { createGithubAdapter } from './read/adapter';
 
 /**
- * GitHub: the `github` web adapter `read` fetches github.com URLs through.
- * Without this feature `read` fetches those URLs as plain web pages.
+ * GitHub: the `github` web adapter `read` fetches github.com URLs through, and
+ * the pull request source `monitor` watches them with. Without this feature
+ * `read` fetches those URLs as plain web pages and `monitor` refuses them.
  */
 export const githubFeature = defineFeature({
   id: 'github',
@@ -25,6 +33,10 @@ export const githubFeature = defineFeature({
 
         return createGithubAdapter(config);
       },
+    }),
+    contribute(MONITOR_SOURCE_POINT, {
+      kind: SOURCE_KIND,
+      provider: GithubPullRequestSource,
     }),
   ],
 });
