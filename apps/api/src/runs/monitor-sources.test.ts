@@ -68,6 +68,16 @@ describe('monitor source extension point', () => {
     ]);
   });
 
+  it('refuses a contribution whose provider is not a class', async () => {
+    const { install, createMonitorSources } = await fresh();
+
+    install(['first', asDouble<new () => object>({})]);
+
+    expect(() =>
+      createMonitorSources(asDouble<ModuleRef>({ create: vi.fn() })),
+    ).toThrow('Monitor source "first" has no provider class.');
+  });
+
   it('fails the install on a duplicate kind', async () => {
     const { install } = await fresh();
 
