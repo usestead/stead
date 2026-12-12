@@ -164,6 +164,7 @@ async function readBaseline(
     // A monitor outlives its Run, so its addresses are judged in default mode.
     admitAddress: createAddressAdmission({
       permissionPolicy: context.permissionPolicy,
+      onDerivedDecision: context.onDerivedDecision,
     }),
     signal: context.abortSignal,
     deadlineMs: context.timeoutMs,

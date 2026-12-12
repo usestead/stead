@@ -64,7 +64,7 @@ export class GithubPullRequestObserver {
 
       const observation = await store.observation(monitor);
 
-      if (!this.allows(monitor, observation?.url ?? monitor.source)) {
+      if (!this.allows(monitor, currentUrl(monitor, observation))) {
         await store.stop(monitor, 'denied');
 
         return;
@@ -126,6 +126,22 @@ export class GithubPullRequestObserver {
   }
 }
 
+/**
+ * The canonical URL to judge: the shared row's URL once it was observed after
+ * this monitor's baseline, and the monitor's admitted source before that,
+ * because a row created before a rename keeps the old URL until its next poll.
+ */
+function currentUrl(
+  monitor: GithubMonitor,
+  observation: Observation | undefined,
+): string {
+  return observation !== undefined &&
+    (monitor.observedAt === null ||
+      observation.observedAt.getTime() > monitor.observedAt.getTime())
+    ? observation.url
+    : monitor.source;
+}
+
 function quietPlan(
   now: Date,
   observeInMs: number,
@@ -146,7 +162,8 @@ export function planObservation(
   const { failureReason, failureSince, snapshot } = observation;
 
   if (failureReason !== null && failureReason !== 'partial') {
-    const staleSince = failureSince ?? now;
+    // Stale from the last good observation (the spec's stale time).
+    const staleSince = observation.observedAt;
     const access = failureReason === 'access';
 
     return {
@@ -157,7 +174,7 @@ export function planObservation(
       ),
       detail:
         access && monitor.accessLostAt === null
-          ? { accessLostAt: staleSince }
+          ? { accessLostAt: failureSince ?? now }
           : {},
     };
   }

@@ -34,6 +34,17 @@ export const MAX_MONITOR_SECONDS = 604_800;
 /** How long a new batch waits for more changes before it is eligible. */
 const BATCH_MS = 5000;
 
+/**
+ * The end of a batch's collection window. A window that would reach the
+ * expiry ends at once, because a batch is never delivered at or after its
+ * monitor's expiry.
+ */
+function batchEligibleAt(now: Date, expiresAt: Date): Date {
+  const windowEnd = now.getTime() + BATCH_MS;
+
+  return windowEnd < expiresAt.getTime() ? new Date(windowEnd) : now;
+}
+
 const memorySchema = z.object({
   seen: z.array(z.string()),
   ci: z.record(z.string(), headCiSchema),
@@ -334,9 +345,7 @@ export class GithubMonitorStore {
     const batchId =
       update.wakes && monitor.batchId === null ? randomUUID() : undefined;
 
-    const eligibleAt = new Date(
-      Math.min(update.now.getTime() + BATCH_MS, monitor.expiresAt.getTime()),
-    );
+    const eligibleAt = batchEligibleAt(update.now, monitor.expiresAt);
 
     await this.tx
       .update(monitors)

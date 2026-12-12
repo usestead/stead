@@ -222,4 +222,45 @@ describe('attachPullRequest address admission', () => {
 
     expect(options.admitAddress('127.0.0.1', 'http://127.0.0.1/')).toBe(false);
   });
+
+  it('records a refused address in the Run permission record', async () => {
+    const api = scriptedGithubApi(() => ({ data: {} }));
+
+    const createFetch = vi.fn(
+      (_options: Parameters<typeof createApiFetch>[0]) => api.createFetch(),
+    );
+
+    const onDerivedDecision = vi.fn();
+
+    await attachPullRequest(
+      {
+        ownerDb: bindOwnerRunner({ runAs: vi.fn() }, 'owner'),
+        userId: 'owner',
+        chatId: 'chat',
+        configuredCredentials: [],
+        artifactReadable: true,
+        onDerivedDecision,
+        permissionPolicy: compileToolPermissionMap(
+          {
+            monitor: { allow: true },
+            read: {
+              allow: true,
+              reject: [{ field: 'path', regex: '^http://127\\.' }],
+            },
+          },
+          'github-attach-record-test',
+        ),
+      },
+      { path: URL_OK },
+      { token: 'secret', userAgent: 'test', createFetch, wake: vi.fn() },
+    );
+
+    const [[options]] = createFetch.mock.calls;
+
+    options.admitAddress('127.0.0.1', 'http://127.0.0.1/');
+
+    expect(onDerivedDecision).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'address', url: 'http://127.0.0.1/' }),
+    );
+  });
 });

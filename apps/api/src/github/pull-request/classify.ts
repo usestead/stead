@@ -183,10 +183,12 @@ function newActivity(
   { seen, baselineAt }: MonitorMemory,
   items: ReadonlyArray<ActivityItem>,
 ): Array<ActivityItem> {
+  const seenIds = new Set(seen);
+
   return items
     .filter(
       ({ id, at }) =>
-        !seen.includes(id) && new Date(at).getTime() > baselineAt.getTime(),
+        !seenIds.has(id) && new Date(at).getTime() > baselineAt.getTime(),
     )
     .sort((a, b) => a.at.localeCompare(b.at));
 }

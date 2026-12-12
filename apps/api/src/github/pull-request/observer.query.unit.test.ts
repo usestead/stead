@@ -111,7 +111,7 @@ async function arm(
   const start = options.start ?? snapshotOf();
   const jobs: Array<GithubPullRequestMonitorJob> = [];
   const jobOptions: Array<unknown> = [];
-  let allowed: (scope: MonitorScope) => boolean = () => true;
+  let allowed: (scope: MonitorScope, url: string) => boolean = () => true;
 
   const observer = new GithubPullRequestObserver(
     tenantDb,
@@ -123,7 +123,7 @@ async function arm(
         return Promise.resolve(null);
       },
     },
-    (scope) => allowed(scope),
+    (scope, url) => allowed(scope, url),
   );
 
   const monitorIds = await tenantDb.runAs(ownerUserId, async (tx) => {
@@ -163,13 +163,14 @@ async function arm(
 
   return {
     ownerUserId,
+    credentialKey,
     monitorIds,
     jobs,
     jobOptions,
     load,
     /** Runs one job as the queue would deliver it. */
     run: (job: GithubPullRequestMonitorJob) => observer.observe(job),
-    deny: (rule: (scope: MonitorScope) => boolean) => {
+    deny: (rule: (scope: MonitorScope, url: string) => boolean) => {
       allowed = rule;
     },
     /** Writes the shared snapshot as the poller would, after the arm. */
@@ -379,17 +380,19 @@ describe('GithubPullRequestObserver', () => {
     expect(await armed.lease()).toEqual([]);
   });
 
-  it('marks a rate limit stale, then reports the gap with the next review', async () => {
+  it('marks a rate limit stale from the last good observation, then reports the gap with the next review', async () => {
     const armed = await arm();
+    const lastGood = new Date(Date.now() - 120_000);
     const since = new Date(Date.now() - 60_000);
 
+    await armed.replace(snapshotOf(), lastGood);
     await armed.fail('rate_limit', since);
     await armed.observe();
 
     expect(await armed.load()).toMatchObject({
       state: 'stale',
       staleReason: 'rate_limit',
-      staleSince: since,
+      staleSince: lastGood,
       accessLostAt: null,
     });
 
@@ -406,7 +409,50 @@ describe('GithubPullRequestObserver', () => {
       'activity',
     ]);
     expect(monitor.gapReason).toBe('rate_limit');
-    expect(monitor.gapStart).toEqual(since);
+    expect(monitor.gapStart).toEqual(lastGood);
+  });
+
+  it('makes a batch found close to the expiry eligible at once', async () => {
+    const armed = await arm();
+
+    await tenantDb.runAs(armed.ownerUserId, (tx) =>
+      tx
+        .update(monitors)
+        .set({ expiresAt: new Date(Date.now() + 2000) })
+        .where(eq(monitors.id, armed.monitorIds[0])),
+    );
+    await armed.publish(
+      snapshotOf({}, [reviewAt('r1', new Date(Date.now() + 1000))]),
+    );
+    await armed.observe();
+
+    const monitor = await armed.load();
+
+    expect(monitor.batchId).not.toBeNull();
+    expect(monitor.eligibleAt?.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('judges its own source, not a row URL from before a rename, until the row is observed again', async () => {
+    const armed = await arm();
+    const renamedFrom = 'https://github.com/usestead/old-name/pull/7';
+
+    await database.transaction((tx) =>
+      inSystemLane(tx, () =>
+        tx
+          .update(githubPullRequestObservations)
+          .set({ url: renamedFrom, observedAt: new Date(Date.now() - 60_000) })
+          .where(
+            eq(
+              githubPullRequestObservations.credentialKey,
+              armed.credentialKey,
+            ),
+          ),
+      ),
+    );
+    armed.deny((_scope, url) => url !== renamedFrom);
+    await armed.observe();
+
+    expect((await armed.load()).state).not.toBe('denied');
   });
 
   it('recovers without a change silently and keeps the last gap', async () => {

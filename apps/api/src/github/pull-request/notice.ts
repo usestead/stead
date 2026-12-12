@@ -50,12 +50,16 @@ function safeName(value: string): string {
   );
 }
 
-function checkGroup(head: string, failed: ReadonlyArray<FailedCheck>) {
-  const omitted = Math.max(failed.length - LISTED, 0);
+function checkGroup(
+  head: string,
+  failed: ReadonlyArray<FailedCheck>,
+  limit: number,
+) {
+  const omitted = Math.max(failed.length - limit, 0);
 
   return {
     head: safeName(head),
-    checks: failed.slice(0, LISTED).map(({ name, conclusion }) => ({
+    checks: failed.slice(0, limit).map(({ name, conclusion }) => ({
       name: safeName(name),
       conclusion: safeName(conclusion),
     })),
@@ -81,18 +85,27 @@ function activityView(changes: ReadonlyArray<Change>) {
   };
 }
 
+/** The failure and settlement groups share one budget of listed checks. */
 function ciView(changes: ReadonlyArray<Change>) {
+  let remaining = LISTED;
+
+  const group = (head: string, failed: ReadonlyArray<FailedCheck>) => {
+    const view = checkGroup(head, failed, remaining);
+
+    remaining -= view.checks.length;
+
+    return view;
+  };
+
   return {
     failures: changes.flatMap((change) =>
-      change.kind === 'ci_failure'
-        ? [checkGroup(change.head, change.checks)]
-        : [],
+      change.kind === 'ci_failure' ? [group(change.head, change.checks)] : [],
     ),
     settlements: changes.flatMap((change) =>
       change.kind === 'ci_settled'
         ? [
             {
-              ...checkGroup(change.head, change.checks),
+              ...group(change.head, change.checks),
               rollup: safeName(change.rollup),
             },
           ]
