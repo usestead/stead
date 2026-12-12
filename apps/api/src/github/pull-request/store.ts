@@ -221,7 +221,9 @@ export class GithubMonitorStore {
    * An existing observation is shared with other monitors and may hold items
    * they have not disclosed yet, so arming keeps an open one and keeps the
    * items of a merged or closed one. A closed observation takes the open
-   * baseline, so a reopened pull request is polled again.
+   * baseline, so a reopened pull request is polled again. The baseline's
+   * activity coverage starts when its read started, so the first poll reads
+   * activity posted while the monitor armed.
    */
   private async lease(
     input: ArmInput,
@@ -245,7 +247,7 @@ export class GithubMonitorStore {
           prNodeId: nodeId,
           url: snapshot.url,
           snapshot,
-          observedAt: now,
+          observedAt: input.readAt,
           nextPollAt: now,
         })
         .onConflictDoUpdate({
@@ -253,7 +255,7 @@ export class GithubMonitorStore {
           set: {
             url: snapshot.url,
             snapshot: sql`jsonb_set(excluded.snapshot, '{items}', ${observations.snapshot} -> 'items')`,
-            observedAt: now,
+            observedAt: input.readAt,
             nextPollAt: now,
           },
           setWhere: sql`${observations.snapshot}->>'state' <> 'OPEN'`,

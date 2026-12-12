@@ -397,14 +397,24 @@ async function readChecks(
   };
 }
 
-/** Reads the reviews and comments since the last observation when a count moved. */
+/**
+ * Reads the reviews and comments since the last observation when a count
+ * moved, or when the stored snapshot itself changed after its coverage began,
+ * as a baseline does when activity is posted while a monitor arms.
+ */
 async function readActivityItems(
   client: GithubClient,
   { prNodeId, previous, observedAt }: Due,
   snapshot: PullRequestSnapshot,
   now: Date,
 ): Promise<Outcome> {
-  if (!needsActivityRead(previous, snapshot) || observedAt === null)
+  if (
+    observedAt === null ||
+    !(
+      needsActivityRead(previous, snapshot) ||
+      changedSince(previous, observedAt)
+    )
+  )
     return { kind: 'observed', snapshot };
 
   const read = await Promise.all([
@@ -432,6 +442,13 @@ async function readActivityItems(
     },
   };
 }
+
+const changedSince = (
+  previous: PullRequestSnapshot | undefined,
+  observedAt: Date,
+): boolean =>
+  previous !== undefined &&
+  new Date(previous.updatedAt).getTime() >= observedAt.getTime();
 
 /** The poll interval of an open pull request (design D5). */
 export function cadenceMs(snapshot: PullRequestSnapshot, now: Date): number {

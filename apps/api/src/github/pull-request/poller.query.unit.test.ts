@@ -50,6 +50,7 @@ async function armTwoChats(
     node?: NodeOptions;
     changedAgoMs?: number;
     credential?: string;
+    readAt?: Date;
   } = {},
 ) {
   const credential = options.credential ?? `poller-${crypto.randomUUID()}`;
@@ -79,7 +80,7 @@ async function armTwoChats(
         snapshot,
         nodeId: node,
         seconds: 600,
-        readAt: new Date(),
+        readAt: options.readAt ?? new Date(),
         ci: {},
       });
 
@@ -442,6 +443,50 @@ describe('GithubPullRequestPoller observation time', () => {
     const [row] = await observationOf(node);
 
     expect(row?.observedAt.getTime()).toBeLessThanOrEqual(firstRequestAt ?? 0);
+  });
+});
+
+describe('GithubPullRequestPoller baseline activity', () => {
+  it('reads activity posted while a monitor armed, although the counts are unchanged', async () => {
+    const readAt = new Date(Date.now() - 10_000);
+    const postedAt = new Date(readAt.getTime() + 2000).toISOString();
+    const node = { reviews: 1, updatedAt: postedAt };
+    const { node: id, credential } = await armTwoChats({ node, readAt });
+
+    await makeDue(id);
+    await pollerAnswering(({ variables }) =>
+      'before' in variables
+        ? {
+            data: {
+              node: {
+                reviews: {
+                  pageInfo: { hasPreviousPage: false, startCursor: null },
+                  nodes: [
+                    {
+                      id: 'r-armed',
+                      author: { login: 'octocat' },
+                      url: 'https://github.com/usestead/stead/pull/7#r-armed',
+                      submittedAt: postedAt,
+                    },
+                  ],
+                },
+                comments: {
+                  pageInfo: { hasPreviousPage: false, startCursor: null },
+                  nodes: [],
+                },
+              },
+            },
+          }
+        : { data: { nodes: [pullRequestNode({ ...node, id })] } },
+    ).poller.poll(credential);
+
+    const [row] = await observationOf(id);
+
+    const items = z
+      .object({ items: z.array(z.object({ id: z.string() })) })
+      .parse(row?.snapshot).items;
+
+    expect(items.map((item) => item.id)).toEqual(['r-armed']);
   });
 });
 
