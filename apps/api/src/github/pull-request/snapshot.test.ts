@@ -299,7 +299,8 @@ describe('mergeItems', () => {
 
   it('replaces an item that is read again', () => {
     const first = item('a', '2026-12-11T09:00:00Z');
+    const reread = { ...first, author: 'renamed' };
 
-    expect(mergeItems([first], [first], NOW)).toEqual([first]);
+    expect(mergeItems([first], [reread], NOW)).toEqual([reread]);
   });
 });

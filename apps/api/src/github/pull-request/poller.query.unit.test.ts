@@ -381,6 +381,21 @@ describe('GithubPullRequestPoller ends polling', () => {
       state: 'MERGED',
     });
   });
+
+  it('waits for the lease, not a past deadline, while only a merged pull request is leased', async () => {
+    const { node, credential } = await armTwoChats();
+    const { enqueue, poller } = pollerWith(node, { state: 'MERGED' });
+
+    await poller.poll(credential);
+    await makeDue(node);
+    await poller.poll(credential);
+
+    const { startAfter } = z
+      .object({ startAfter: z.date() })
+      .parse(enqueue.mock.calls.at(-1)?.[2]);
+
+    expect(startAfter.getTime() - Date.now()).toBeGreaterThan(50_000);
+  });
 });
 
 describe('GithubPullRequestPoller.start', () => {
@@ -404,6 +419,28 @@ describe('GithubPullRequestPoller.start', () => {
       { credentialKey: 'installation' },
       { key: 'installation', singletonKey: 'installation' },
     );
+  });
+});
+
+describe('GithubPullRequestPoller observation time', () => {
+  it('stamps the observation with the time before its reads, so the next activity read covers them', async () => {
+    const { node, credential } = await armTwoChats();
+    let firstRequestAt: number | undefined;
+
+    await makeDue(node);
+    await pollerAnswering(() => {
+      firstRequestAt ??= Date.now();
+
+      const until = Date.now() + 5;
+
+      while (Date.now() < until);
+
+      return { data: { nodes: [pullRequestNode({ id: node })] } };
+    }).poller.poll(credential);
+
+    const [row] = await observationOf(node);
+
+    expect(row?.observedAt.getTime()).toBeLessThanOrEqual(firstRequestAt ?? 0);
   });
 });
 
@@ -435,6 +472,35 @@ describe('GithubPullRequestPoller read failures', () => {
     expect(failure.snapshot).not.toBeNull();
     expect(failure.retryInMs).toBeGreaterThan(290_000);
     expect(failure.retryInMs).toBeLessThanOrEqual(300_000);
+  });
+
+  it('records a nested field error as partial and keeps the last snapshot', async () => {
+    const { node, credential } = await armTwoChats();
+    const [before] = await observationOf(node);
+
+    await makeDue(node);
+    await pollerAnswering(() => ({
+      data: { nodes: [pullRequestNode({ id: node, state: 'MERGED' })] },
+      errors: [
+        {
+          type: 'FORBIDDEN',
+          path: [
+            'nodes',
+            0,
+            'commits',
+            'nodes',
+            0,
+            'commit',
+            'statusCheckRollup',
+          ],
+        },
+      ],
+    })).poller.poll(credential);
+
+    const failure = await failureOf(node);
+
+    expect(failure.reason).toBe('partial');
+    expect(failure.snapshot).toEqual(before?.snapshot);
   });
 
   it('keeps the first failure time across repeated transient failures and retries at the fast cadence', async () => {

@@ -38,6 +38,28 @@ describe('readPullRequest', () => {
     ).resolves.toEqual({ kind: 'not_found' });
   });
 
+  it('returns not_found when GitHub names the pull request missing', async () => {
+    const { client } = clientFor(() => ({
+      data: { repository: { pullRequest: null } },
+      errors: [{ type: 'NOT_FOUND', path: ['repository', 'pullRequest'] }],
+    }));
+
+    await expect(
+      readPullRequest(client, { owner: 'a', repo: 'b', number: 1 }),
+    ).resolves.toEqual({ kind: 'not_found' });
+  });
+
+  it('returns partial, not not_found, when another error hides the pull request', async () => {
+    const { client } = clientFor(() => ({
+      data: { repository: { pullRequest: null } },
+      errors: [{ type: 'INTERNAL', path: ['repository', 'pullRequest'] }],
+    }));
+
+    await expect(
+      readPullRequest(client, { owner: 'a', repo: 'b', number: 1 }),
+    ).resolves.toEqual({ kind: 'partial' });
+  });
+
   it('returns the projection', async () => {
     const { client } = clientFor(() => ({
       data: { repository: { pullRequest: pullRequestNode() } },
@@ -74,9 +96,35 @@ describe('readPullRequestNodes', () => {
 
     expect(read.kind === 'ok' && read.value).toEqual([{ kind: 'transient' }]);
   });
+
+  it('reads a nested field error as partial, not as lost access', async () => {
+    const { client } = clientFor(() => ({
+      data: { nodes: [pullRequestNode()] },
+      errors: [
+        {
+          type: 'FORBIDDEN',
+          path: [
+            'nodes',
+            0,
+            'commits',
+            'nodes',
+            0,
+            'commit',
+            'statusCheckRollup',
+          ],
+        },
+      ],
+    }));
+
+    const read = await readPullRequestNodes(client, ['a']);
+
+    expect(read.kind === 'ok' && read.value).toEqual([{ kind: 'partial' }]);
+  });
 });
 
 describe('readFailedChecks', () => {
+  const HEAD = 'a'.repeat(40);
+
   const context = (id: string, conclusion: string) => ({
     __typename: 'CheckRun',
     id,
@@ -91,6 +139,7 @@ describe('readFailedChecks', () => {
           nodes: [
             {
               commit: {
+                oid: HEAD,
                 statusCheckRollup: {
                   contexts: {
                     pageInfo: { hasNextPage: next !== null, endCursor: next },
@@ -106,8 +155,11 @@ describe('readFailedChecks', () => {
   });
 
   it('pages past the first 100 contexts, so a late failure is found', async () => {
-    const { api, client } = clientFor(({ variables }) =>
-      variables['after'] === null
+    const { api, client } = clientFor(({ variables }) => {
+      if (variables['after'] !== null && variables['after'] !== 'cursor-1')
+        throw new Error(`Unexpected cursor ${String(variables['after'])}.`);
+
+      return variables['after'] === null
         ? page(
             Array.from({ length: 100 }, (_, i) =>
               context(`ok-${i}`, 'SUCCESS'),
@@ -125,10 +177,10 @@ describe('readFailedChecks', () => {
               },
             ],
             null,
-          ),
-    );
+          );
+    });
 
-    const read = await readFailedChecks(client, 'PR_node_1');
+    const read = await readFailedChecks(client, 'PR_node_1', HEAD);
 
     expect(read).toEqual({
       kind: 'ok',
@@ -138,6 +190,25 @@ describe('readFailedChecks', () => {
       ],
     });
     expect(api.calls).toHaveLength(2);
+  });
+
+  it('fails a page with a GraphQL error instead of returning a shorter list', async () => {
+    const { client } = clientFor(() => ({
+      ...page([], null),
+      errors: [{ type: 'INTERNAL', path: ['node', 'commits'] }],
+    }));
+
+    await expect(readFailedChecks(client, 'PR_node_1', HEAD)).resolves.toEqual({
+      kind: 'partial',
+    });
+  });
+
+  it('fails a read whose page belongs to another head', async () => {
+    const { client } = clientFor(() => page([context('x', 'FAILURE')], null));
+
+    const read = await readFailedChecks(client, 'PR_node_1', 'b'.repeat(40));
+
+    expect(read.kind).toBe('failed');
   });
 });
 
@@ -154,18 +225,20 @@ describe('readActivity', () => {
       data: {
         node: {
           reviews:
-            variables['before'] === null
-              ? {
-                  pageInfo: { hasPreviousPage: true, startCursor: 'c1' },
-                  nodes: [review('r3', '2026-12-11T09:50:00Z')],
-                }
-              : {
-                  pageInfo: { hasPreviousPage: true, startCursor: 'c0' },
-                  nodes: [
-                    review('r2', '2026-12-11T09:40:00Z'),
-                    review('r1', '2026-12-11T08:00:00Z'),
-                  ],
-                },
+            variables['before'] !== null && variables['before'] !== 'c1'
+              ? null
+              : variables['before'] === null
+                ? {
+                    pageInfo: { hasPreviousPage: true, startCursor: 'c1' },
+                    nodes: [review('r3', '2026-12-11T09:50:00Z')],
+                  }
+                : {
+                    pageInfo: { hasPreviousPage: true, startCursor: 'c0' },
+                    nodes: [
+                      review('r2', '2026-12-11T09:40:00Z'),
+                      review('r1', '2026-12-11T08:00:00Z'),
+                    ],
+                  },
         },
       },
     }));
@@ -298,7 +371,9 @@ describe('read failures and limits', () => {
       data: { node: { commits: { nodes: [] } } },
     }));
 
-    await expect(readFailedChecks(client, 'PR_a')).resolves.toEqual({
+    await expect(
+      readFailedChecks(client, 'PR_a', 'a'.repeat(40)),
+    ).resolves.toEqual({
       kind: 'ok',
       value: [],
     });
@@ -316,16 +391,21 @@ describe('read failures and limits', () => {
     submittedAt: at,
   });
 
-  it('stops at ten pages even while every page is newer than the last observation', async () => {
+  it('reads past ten pages until a page reaches the last observation', async () => {
     let n = 0;
 
     const { api, client } = clientFor(() => {
       n += 1;
 
-      return page([review(`r${n}`, '2026-12-11T09:50:00Z')], {
-        hasPreviousPage: true,
-        startCursor: `c${n}`,
-      });
+      return page(
+        [
+          review(
+            `r${n}`,
+            n < 12 ? '2026-12-11T09:50:00Z' : '2026-12-11T08:00:00Z',
+          ),
+        ],
+        { hasPreviousPage: true, startCursor: `c${n}` },
+      );
     });
 
     const read = await readActivity(
@@ -335,9 +415,23 @@ describe('read failures and limits', () => {
       new Date('2026-12-11T09:00:00Z'),
     );
 
-    expect(api.calls).toHaveLength(10);
-    expect(read.kind === 'ok' && read.value).toHaveLength(10);
+    expect(api.calls).toHaveLength(12);
+    expect(read.kind === 'ok' && read.value).toHaveLength(12);
     expect(read.kind === 'ok' && read.value[0]?.author).toBe('hubot');
+  });
+
+  it('fails a page with a GraphQL error, so a hidden item is not acknowledged', async () => {
+    const { client } = clientFor(() => ({
+      ...page([review('r1', '2026-12-11T09:50:00Z'), null], {
+        hasPreviousPage: false,
+        startCursor: null,
+      }),
+      errors: [{ type: 'INTERNAL', path: ['node', 'reviews', 'nodes', 1] }],
+    }));
+
+    await expect(
+      readActivity(client, 'PR_a', 'review', new Date('2026-12-11T09:00:00Z')),
+    ).resolves.toEqual({ kind: 'partial' });
   });
 
   it('stops at a review submitted exactly at the last observation', async () => {

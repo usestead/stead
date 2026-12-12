@@ -172,6 +172,61 @@ describe('GithubMonitorStore.arm', () => {
     expect(stored?.snapshot).toEqual(polled);
   });
 
+  it('makes a closed observation pollable again when a reopened pull request is armed, keeping its items', async () => {
+    const { ownerUserId, chatId } = await fixture();
+
+    const otherChatId = await tenantDb.runAs(ownerUserId, async (tx) => {
+      const chat = await new ChatsRepository(tx).create({
+        ownerUserId,
+        title: 'After the reopen',
+      });
+
+      return chat.id;
+    });
+
+    const node = `PR_${crypto.randomUUID()}`;
+
+    const item = {
+      id: 'IC_1',
+      kind: 'comment' as const,
+      author: 'reviewer',
+      url: 'https://github.com/usestead/stead/pull/7#issuecomment-1',
+      at: '2026-12-11T09:00:00Z',
+    };
+
+    const later = new Date(Date.now() + 3_600_000);
+
+    await tenantDb.runAs(ownerUserId, (tx) =>
+      arm(tx, ownerUserId, chatId, node),
+    );
+    await tenantDb.runAs(ownerUserId, (tx) =>
+      inSystemLane(tx, () =>
+        writeObservation(tx, {
+          credentialKey: 'installation',
+          prNodeId: node,
+          url: snapshotFor(node).url,
+          snapshot: { ...snapshotFor(node), state: 'CLOSED', items: [item] },
+          observedAt: new Date(),
+          nextPollAt: later,
+        }),
+      ),
+    );
+
+    const [stored] = await tenantDb.runAs(ownerUserId, async (tx) => {
+      await arm(tx, ownerUserId, otherChatId, node);
+
+      return inSystemLane(tx, () =>
+        tx
+          .select()
+          .from(githubPullRequestObservations)
+          .where(eq(githubPullRequestObservations.prNodeId, node)),
+      );
+    });
+
+    expect(stored?.snapshot).toMatchObject({ state: 'OPEN', items: [item] });
+    expect(stored?.nextPollAt.getTime()).toBeLessThan(later.getTime());
+  });
+
   it('counts a pull request monitor against the eight-monitor Chat cap', async () => {
     const { ownerUserId, chatId } = await fixture();
 
@@ -187,9 +242,7 @@ describe('GithubMonitorStore.arm', () => {
       return states;
     });
 
-    expect(results.filter((state) => state === 'armed')).toHaveLength(
-      MAX_MONITORS_PER_CHAT,
-    );
+    expect(results.filter((state) => state === 'armed')).toHaveLength(8);
     expect(results.at(-1)).toBe('limit');
   });
 });

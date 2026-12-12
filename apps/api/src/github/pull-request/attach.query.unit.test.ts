@@ -74,12 +74,13 @@ async function chatContext(): Promise<ToolContext> {
   };
 }
 
-const FAILED_CONTEXTS = {
+const failedContexts = (oid: string) => ({
   node: {
     commits: {
       nodes: [
         {
           commit: {
+            oid,
             statusCheckRollup: {
               contexts: {
                 pageInfo: { hasNextPage: false, endCursor: null },
@@ -104,14 +105,14 @@ const FAILED_CONTEXTS = {
       ],
     },
   },
-};
+});
 
 /** Answers the arming read with `node`, and the CI read with one failed check. */
 function api(node: NodeOptions) {
   return scriptedGithubApi((call: GraphqlCall): ApiReply =>
     call.query.includes('repository(')
       ? { data: { repository: { pullRequest: pullRequestNode(node) } } }
-      : { data: FAILED_CONTEXTS },
+      : { data: failedContexts(node.head ?? 'a'.repeat(40)) },
   );
 }
 
@@ -310,6 +311,26 @@ describe('attachPullRequest arming', () => {
     await expect(
       ciOf({ rollup: { state: 'SUCCESS', checkRuns: [] } }),
     ).resolves.toMatchObject({ settledSignature: null });
+  });
+
+  it('rolls the arming back when the call is cancelled while it arms', async () => {
+    const abort = new AbortController();
+    const context = { ...(await chatContext()), abortSignal: abort.signal };
+
+    await expect(
+      attach(
+        context,
+        api({ id: `PR_${crypto.randomUUID()}` }),
+        { path: PATH },
+        { wake: () => Promise.resolve(abort.abort()) },
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    const monitors = await tenantDb.runAs(context.userId, (tx) =>
+      tx.select().from(githubPullRequestMonitors),
+    );
+
+    expect(monitors).toEqual([]);
   });
 
   it('wakes the poll chain once per armed monitor and not at the Chat cap', async () => {

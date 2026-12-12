@@ -110,6 +110,9 @@ function armMonitor(
     if (result.state === 'armed')
       await deps.wake(tx, INSTALLATION_CREDENTIAL_KEY);
 
+    // A cancellation while the Chat lock was awaited rolls the arming back.
+    context.abortSignal?.throwIfAborted();
+
     return result;
   });
 }
@@ -170,6 +173,8 @@ async function readBaseline(
 
     const read = await readPullRequest(client, target);
 
+    if (read.kind === 'partial') return { kind: 'failed' };
+
     if (read.kind !== 'ok') return read;
 
     const snapshot = toSnapshot(read.value, { now: new Date() });
@@ -178,7 +183,7 @@ async function readBaseline(
     if (snapshot.state !== 'OPEN' || !isFailingRollup(snapshot.ci.rollup))
       return { kind: 'ok', snapshot, nodeId };
 
-    const failed = await readFailedChecks(client, nodeId);
+    const failed = await readFailedChecks(client, nodeId, snapshot.head);
 
     return failed.kind === 'ok'
       ? {

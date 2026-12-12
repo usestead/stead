@@ -52,7 +52,12 @@ type Due = {
 };
 
 /** Why an observation produced no snapshot. */
-export type PollFailure = 'rate_limit' | 'credential' | 'access' | 'transient';
+export type PollFailure =
+  | 'rate_limit'
+  | 'credential'
+  | 'access'
+  | 'partial'
+  | 'transient';
 
 type Outcome =
   | { readonly kind: 'observed'; readonly snapshot: PullRequestSnapshot }
@@ -106,15 +111,17 @@ export class GithubPullRequestPoller {
 
     if (token === undefined) return;
 
+    // Taken before any read, so the next activity read covers every item
+    // that arrives while this poll runs.
+    const now = new Date();
+
     const due = await this.database.transaction((tx) =>
-      inSystemLane(tx, () => this.selectDue(tx, credentialKey, new Date())),
+      inSystemLane(tx, () => this.selectDue(tx, credentialKey, now)),
     );
 
     const outcomes = due.length
       ? await this.observe(credentialKey, token, due)
       : new Map<string, Outcome>();
-
-    const now = new Date();
 
     const next = await this.database.transaction((tx) =>
       inSystemLane(tx, async () => {
@@ -240,7 +247,7 @@ export class GithubPullRequestPoller {
     if (node.kind !== 'ok')
       return {
         kind: 'failed',
-        reason: node.kind === 'lost_access' ? 'access' : 'transient',
+        reason: node.kind === 'lost_access' ? 'access' : node.kind,
       };
 
     const now = new Date();
@@ -326,7 +333,11 @@ export class GithubPullRequestPoller {
   }
 }
 
-/** The earliest next poll among the leased pull requests, or undefined when none is leased. */
+/**
+ * The earliest time a poll has work: the next poll of an open pull request,
+ * or the first lease expiry, which a merged or closed one waits for. Undefined
+ * when no lease remains.
+ */
 async function earliestDue(
   tx: Db,
   credentialKey: string,
@@ -335,7 +346,10 @@ async function earliestDue(
   const [row] = await tx
     .select({
       leased: sql<number>`count(distinct ${leases.prNodeId})::int`,
-      next: min(observations.nextPollAt),
+      next: sql<
+        string | null
+      >`min(${observations.nextPollAt}) filter (where ${observations.snapshot}->>'state' = 'OPEN')`,
+      expiry: min(leases.expiresAt),
       missing: sql<number>`count(distinct ${leases.prNodeId}) filter (where ${observations.prNodeId} is null)::int`,
     })
     .from(leases)
@@ -348,9 +362,15 @@ async function earliestDue(
     )
     .where(eq(leases.credentialKey, credentialKey));
 
-  if (row.leased === 0) return undefined;
+  if (row.leased === 0 || row.expiry === null) return undefined;
 
-  return row.missing > 0 || row.next === null ? now : new Date(row.next);
+  if (row.missing > 0) return now;
+
+  const expiry = new Date(row.expiry);
+
+  return row.next === null || expiry.getTime() < new Date(row.next).getTime()
+    ? expiry
+    : new Date(row.next);
 }
 
 /** Reads the failed checks when the CI block changed. */
@@ -363,7 +383,7 @@ async function readChecks(
 
   if (!needsCiRead(previous, snapshot)) return outcome;
 
-  const failed = await readFailedChecks(client, prNodeId);
+  const failed = await readFailedChecks(client, prNodeId, snapshot.head);
 
   if (failed.kind !== 'ok')
     return {
@@ -442,9 +462,14 @@ function retryAt(
 /** A refused request means the credential is waiting, rejected, or the call failed. */
 function failureReason(
   credentialKey: string,
-  read: Extract<GithubRead<unknown>, { kind: 'failed' | 'not_found' }>,
+  read: Extract<
+    GithubRead<unknown>,
+    { kind: 'failed' | 'not_found' | 'partial' }
+  >,
 ): PollFailure {
   if (read.kind === 'not_found') return 'access';
+
+  if (read.kind === 'partial') return 'partial';
 
   if (githubBackoff.blockedUntil(credentialKey) !== undefined)
     return 'rate_limit';

@@ -190,7 +190,9 @@ export class GithubMonitorStore {
   /**
    * Leases the pull request and stores its baseline as the first observation.
    * An existing observation is shared with other monitors and may hold items
-   * they have not disclosed yet, so arming never replaces it.
+   * they have not disclosed yet, so arming keeps an open one and keeps the
+   * items of a merged or closed one. A closed observation takes the open
+   * baseline, so a reopened pull request is polled again.
    */
   private async lease(
     input: ArmInput,
@@ -217,8 +219,15 @@ export class GithubMonitorStore {
           observedAt: now,
           nextPollAt: now,
         })
-        .onConflictDoNothing({
+        .onConflictDoUpdate({
           target: [observations.credentialKey, observations.prNodeId],
+          set: {
+            url: snapshot.url,
+            snapshot: sql`jsonb_set(excluded.snapshot, '{items}', ${observations.snapshot} -> 'items')`,
+            observedAt: now,
+            nextPollAt: now,
+          },
+          setWhere: sql`${observations.snapshot}->>'state' <> 'OPEN'`,
         });
     });
   }

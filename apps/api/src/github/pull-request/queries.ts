@@ -19,7 +19,6 @@ import {
 const REVIEW_STATES = '[APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]';
 const CONTEXTS_PAGE = 100;
 const ACTIVITY_PAGE = 20;
-const ACTIVITY_PAGES = 10;
 
 const PROJECTION = `
   id url state isDraft mergeable updatedAt headRefOid
@@ -41,7 +40,7 @@ const ARM_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
 const POLL_QUERY = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { ${PROJECTION} } } }`;
 
 const CONTEXTS_QUERY = `query($id: ID!, $after: String) {
-  node(id: $id) { ... on PullRequest { commits(last: 1) { nodes { commit { statusCheckRollup {
+  node(id: $id) { ... on PullRequest { commits(last: 1) { nodes { commit { oid statusCheckRollup {
     contexts(first: ${CONTEXTS_PAGE}, after: $after) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -71,12 +70,17 @@ const ACTIVITY_QUERIES = {
 export type GithubRead<T> =
   | { readonly kind: 'ok'; readonly value: T }
   | { readonly kind: 'failed'; readonly failure: WebFetchFailure }
-  | { readonly kind: 'not_found' };
+  | { readonly kind: 'not_found' }
+  /** A GraphQL error left part of the answer unobserved (D5). */
+  | { readonly kind: 'partial' };
 
 export type NodeRead =
   | { readonly kind: 'ok'; readonly projection: PullRequestProjection }
   | { readonly kind: 'lost_access' }
+  | { readonly kind: 'partial' }
   | { readonly kind: 'transient' };
+
+const LOST_ACCESS_TYPES = new Set(['NOT_FOUND', 'FORBIDDEN']);
 
 const unknownFailure: WebFetchFailure = {
   type: 'parse',
@@ -104,6 +108,15 @@ export async function readPullRequest(
 
   const projection = parsed.data.repository?.pullRequest;
 
+  if (
+    result.errors.some(
+      ({ path, type }) => type === 'NOT_FOUND' && (path?.length ?? 0) <= 2,
+    )
+  )
+    return { kind: 'not_found' };
+
+  if (result.errors.length) return { kind: 'partial' };
+
   if (projection === undefined || projection === null) {
     return { kind: 'not_found' };
   }
@@ -113,8 +126,9 @@ export async function readPullRequest(
 
 /**
  * One projection per node id, in the order of `ids`. A node that the answer
- * does not name is read; a node an error names is lost access when its type
- * says so, and a transient failure otherwise.
+ * does not name is read. An error that names the node is lost access when its
+ * type says so; an error that names a field inside it is partial (D5); any
+ * other unobserved node is a transient failure.
  */
 export async function readPullRequestNodes(
   client: GithubClient,
@@ -142,20 +156,32 @@ function errorOf(
   errors: ReadonlyArray<GithubGraphqlError>,
   index: number,
 ): NodeRead {
-  const lost = errors.some(
-    ({ path, type }) =>
-      path?.[0] === 'nodes' &&
-      path[1] === index &&
-      (type === 'NOT_FOUND' || type === 'FORBIDDEN'),
+  const named = errors.filter(
+    ({ path }) => path?.[0] === 'nodes' && path[1] === index,
   );
 
-  return lost ? { kind: 'lost_access' } : { kind: 'transient' };
+  if (
+    named.some(
+      ({ path, type }) =>
+        path?.length === 2 && type !== undefined && LOST_ACCESS_TYPES.has(type),
+    )
+  )
+    return { kind: 'lost_access' };
+
+  return named.some(({ path }) => (path?.length ?? 0) > 2)
+    ? { kind: 'partial' }
+    : { kind: 'transient' };
 }
 
-/** Every failed check of the current head, paging until the last context. */
+/**
+ * Every failed check of the head `oid`, paging until the last context. A page
+ * of another head, or a page with a GraphQL error, fails the whole read, so an
+ * incomplete list is never committed.
+ */
 export async function readFailedChecks(
   client: GithubClient,
   id: string,
+  oid: string,
 ): Promise<GithubRead<Array<FailedCheck>>> {
   const failed: Array<FailedCheck> = [];
   let after: string | null = null;
@@ -168,9 +194,12 @@ export async function readFailedChecks(
 
     if (result.kind === 'failed') return result;
 
+    if (result.errors.length) return { kind: 'partial' };
+
     const page = parseContexts(result.data);
 
-    if (page === undefined) return { kind: 'failed', failure: unknownFailure };
+    if (page === undefined || (page.oid !== undefined && page.oid !== oid))
+      return { kind: 'failed', failure: unknownFailure };
 
     failed.push(...failedChecksOf(page.contexts));
 
@@ -189,6 +218,7 @@ function parseContexts(data: unknown) {
             nodes: z.array(
               z.object({
                 commit: z.object({
+                  oid: z.string(),
                   statusCheckRollup: z
                     .object({
                       contexts: z.object({
@@ -211,12 +241,14 @@ function parseContexts(data: unknown) {
 
   if (!parsed.success) return undefined;
 
-  const contexts =
-    parsed.data.node?.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+  const commit = parsed.data.node?.commits.nodes[0]?.commit;
+  const contexts = commit?.statusCheckRollup?.contexts;
 
-  if (contexts === undefined) return { contexts: [], next: null };
+  if (contexts === undefined)
+    return { oid: commit?.oid, contexts: [], next: null };
 
   return {
+    oid: commit?.oid,
     contexts: contexts.nodes.flatMap((context) => context ?? []),
     next: contexts.pageInfo.hasNextPage ? contexts.pageInfo.endCursor : null,
   };
@@ -269,7 +301,8 @@ function itemOf(
 /**
  * The reviews and conversation comments of one kind that are newer than
  * `since`, read backward a page at a time. A page that reaches `since` ends the
- * read, because every older page is older still.
+ * read, because every older page is older still. A page with a GraphQL error
+ * fails the read, so a hidden item is never acknowledged.
  */
 export async function readActivity(
   client: GithubClient,
@@ -282,13 +315,15 @@ export async function readActivity(
   const items: Array<ActivityItem> = [];
   let before: string | null = null;
 
-  for (let page = 0; page < ACTIVITY_PAGES; page += 1) {
+  for (;;) {
     const result: GithubGraphqlResult = await client.graphql(query, {
       id,
       before,
     });
 
     if (result.kind === 'failed') return result;
+
+    if (result.errors.length) return { kind: 'partial' };
 
     const parsed = activityPageSchema.safeParse(result.data);
     const connection = parsed.success ? parsed.data.node?.[field] : undefined;
@@ -315,6 +350,4 @@ export async function readActivity(
 
     before = connection.pageInfo.startCursor;
   }
-
-  return { kind: 'ok', value: items };
 }
