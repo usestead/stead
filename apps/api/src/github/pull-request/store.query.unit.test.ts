@@ -10,31 +10,30 @@ import {
   githubPullRequestObservations,
   monitors,
 } from '../../db/schema/monitors';
+import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import { MAX_MONITORS_PER_CHAT } from '../../runs/monitor-store';
 import { projectionSchema, toSnapshot } from './snapshot';
 import { pullRequestNode } from '../../testing/github-pull-request-api';
 import { GithubMonitorStore, inSystemLane, writeObservation } from './store';
 
-const databaseUrl = process.env['TEST_DATABASE_URL'];
-
-if (databaseUrl === undefined)
-  throw new Error('Run this suite with pnpm --filter api test:integration.');
-
+let postgresContainer: Awaited<ReturnType<typeof startMigratedPostgres>>;
 let client: Sql;
 let tenantDb: TenantDbService;
 const owners: Array<string> = [];
 
-beforeAll(() => {
-  client = postgres(databaseUrl, { max: 3 });
+beforeAll(async () => {
+  postgresContainer = await startMigratedPostgres();
+  client = postgres(postgresContainer.url, { max: 3 });
   tenantDb = new TenantDbService(drizzle({ client }));
-});
+}, 300_000);
 
 afterAll(async () => {
   for (const id of owners)
     await tenantDb.runAs(id, (tx) => tx.delete(users).where(eq(users.id, id)));
 
   await client.end();
+  await postgresContainer.stop();
 });
 
 async function createOwner(): Promise<string> {
@@ -235,5 +234,164 @@ describe('writeObservation', () => {
     expect(stored).toHaveLength(1);
     expect(stored[0]?.snapshot).toMatchObject({ head: 'new' });
     expect(stored[0]?.observedAt).toEqual(newer);
+  });
+});
+
+describe('GitHub pull request lane and lifecycle', () => {
+  it('closes the system lane again after its operation', async () => {
+    const { ownerUserId, chatId } = await fixture();
+
+    const seen = await tenantDb.runAs(ownerUserId, async (tx) => {
+      await arm(tx, ownerUserId, chatId, `PR_${crypto.randomUUID()}`);
+
+      const inside = await inSystemLane(tx, () =>
+        tx.select().from(githubPullRequestLeases),
+      );
+
+      return {
+        inside,
+        after: await tx.select().from(githubPullRequestLeases),
+      };
+    });
+
+    expect(seen.inside.length).toBeGreaterThan(0);
+    expect(seen.after).toEqual([]);
+  });
+
+  it('replaces an older observation and clears its failure', async () => {
+    const { ownerUserId } = await fixture();
+    const node = `PR_${crypto.randomUUID()}`;
+    const older = new Date('2026-12-11T09:00:00Z');
+    const newer = new Date('2026-12-11T10:00:00Z');
+
+    const [stored] = await tenantDb.runAs(ownerUserId, (tx) =>
+      inSystemLane(tx, async () => {
+        const base = {
+          credentialKey: 'installation',
+          prNodeId: node,
+          url: 'https://github.com/usestead/stead/pull/7',
+        };
+
+        await writeObservation(tx, {
+          ...base,
+          snapshot: { ...snapshotFor(node), head: 'old' },
+          observedAt: older,
+          nextPollAt: older,
+          failureReason: 'transient',
+          failureSince: older,
+        });
+        await writeObservation(tx, {
+          ...base,
+          snapshot: { ...snapshotFor(node), head: 'new' },
+          observedAt: newer,
+          nextPollAt: newer,
+        });
+
+        return tx
+          .select()
+          .from(githubPullRequestObservations)
+          .where(eq(githubPullRequestObservations.prNodeId, node));
+      }),
+    );
+
+    expect(stored?.snapshot).toMatchObject({ head: 'new' });
+    expect(stored?.nextPollAt).toEqual(newer);
+    expect(stored?.failureReason).toBeNull();
+    expect(stored?.failureSince).toBeNull();
+  });
+
+  it('deletes the lease of a stopped monitor and keeps the lease of a live one', async () => {
+    const { ownerUserId, chatId } = await fixture();
+    const kept = `PR_${crypto.randomUUID()}`;
+    const stopped = `PR_${crypto.randomUUID()}`;
+
+    const leaseNodes = await tenantDb.runAs(ownerUserId, async (tx) => {
+      await arm(tx, ownerUserId, chatId, kept);
+
+      const armed = await arm(tx, ownerUserId, chatId, stopped);
+
+      if (armed.state !== 'armed') throw new Error('The monitor did not arm.');
+
+      const store = new GithubMonitorStore(tx);
+
+      await store.stop(
+        { id: armed.monitor.id, chatId, ownerUserId },
+        'stopped',
+      );
+
+      return inSystemLane(tx, async () =>
+        (await tx.select().from(githubPullRequestLeases))
+          .map(({ prNodeId }) => prNodeId)
+          .filter((node) => node === kept || node === stopped),
+      );
+    });
+
+    expect(leaseNodes).toEqual([kept]);
+  });
+
+  it('drops the pending changes of a withdrawn batch', async () => {
+    const { ownerUserId, chatId } = await fixture();
+
+    const pending = await tenantDb.runAs(ownerUserId, async (tx) => {
+      const armed = await arm(
+        tx,
+        ownerUserId,
+        chatId,
+        `PR_${crypto.randomUUID()}`,
+      );
+
+      if (armed.state !== 'armed') throw new Error('The monitor did not arm.');
+
+      await tx
+        .update(githubPullRequestMonitors)
+        .set({ pending: [{ kind: 'comment' }] })
+        .where(eq(githubPullRequestMonitors.monitorId, armed.monitor.id));
+      await new GithubMonitorStore(tx).clearPending(armed.monitor.id);
+
+      const [detail] = await tx
+        .select()
+        .from(githubPullRequestMonitors)
+        .where(eq(githubPullRequestMonitors.monitorId, armed.monitor.id));
+
+      return detail?.pending;
+    });
+
+    expect(pending).toEqual([]);
+  });
+
+  it('finds no monitor for no ids, and returns monitors in the order asked', async () => {
+    const { ownerUserId, chatId } = await fixture();
+
+    const found = await tenantDb.runAs(ownerUserId, async (tx) => {
+      const first = await arm(
+        tx,
+        ownerUserId,
+        chatId,
+        `PR_${crypto.randomUUID()}`,
+      );
+
+      const second = await arm(
+        tx,
+        ownerUserId,
+        chatId,
+        `PR_${crypto.randomUUID()}`,
+      );
+
+      if (first.state !== 'armed' || second.state !== 'armed')
+        throw new Error('The monitors did not arm.');
+
+      const store = new GithubMonitorStore(tx);
+
+      return {
+        none: await store.byIds([]),
+        ordered: (await store.byIds([second.monitor.id, first.monitor.id])).map(
+          ({ id }) => id,
+        ),
+        expected: [second.monitor.id, first.monitor.id],
+      };
+    });
+
+    expect(found.none).toEqual([]);
+    expect(found.ordered).toEqual(found.expected);
   });
 });

@@ -3,14 +3,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
 import { ChatsRepository } from '../../chats/chats-repository';
 import { users } from '../../db/schema/auth';
 import { githubPullRequestMonitors } from '../../db/schema/monitors';
+import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { TenantDbService, bindOwnerRunner } from '../../db/tenant-db.service';
 import { loadInstanceConfig } from '../../instance-config/config-loader';
+import { MAX_MONITORS_PER_CHAT } from '../../runs/monitor-store';
 import {
   pullRequestNode,
   scriptedGithubApi,
@@ -25,26 +28,25 @@ import type { WebRequestInit } from '../../web/web-adapters';
 import { GITHUB_API_ORIGIN } from '../api/client';
 import { createGithubAdapter } from '../read/adapter';
 import { attachPullRequest } from './attach';
+import { MAX_MONITOR_SECONDS } from './store';
 
-const databaseUrl = process.env['TEST_DATABASE_URL'];
-
-if (databaseUrl === undefined)
-  throw new Error('Run this suite with pnpm --filter api test:integration.');
-
+let postgresContainer: Awaited<ReturnType<typeof startMigratedPostgres>>;
 let client: Sql;
 let tenantDb: TenantDbService;
 const owners: Array<string> = [];
 
-beforeAll(() => {
-  client = postgres(databaseUrl, { max: 3 });
+beforeAll(async () => {
+  postgresContainer = await startMigratedPostgres();
+  client = postgres(postgresContainer.url, { max: 3 });
   tenantDb = new TenantDbService(drizzle({ client }));
-});
+}, 300_000);
 
 afterAll(async () => {
   for (const id of owners)
     await tenantDb.runAs(id, (tx) => tx.delete(users).where(eq(users.id, id)));
 
   await client.end();
+  await postgresContainer.stop();
 });
 
 async function chatContext(): Promise<ToolContext> {
@@ -117,13 +119,13 @@ async function attach(
   context: ToolContext,
   github: ReturnType<typeof api>,
   input: { path: string; durationSeconds?: number },
-  token = 'secret',
+  options: { token?: string; wake?: () => Promise<void> } = {},
 ) {
   return attachPullRequest(context, input, {
-    token,
+    token: options.token ?? 'secret',
     userAgent: 'test',
     createFetch: github.createFetch,
-    wake: () => Promise.resolve(),
+    wake: options.wake ?? (() => Promise.resolve()),
   });
 }
 
@@ -218,6 +220,120 @@ describe('attachPullRequest', () => {
   });
 });
 
+describe('attachPullRequest arming', () => {
+  const PATH = 'https://github.com/usestead/stead/pull/7';
+
+  it.each([1, MAX_MONITOR_SECONDS])(
+    'accepts a duration of %s seconds and expires the monitor after it',
+    async (durationSeconds) => {
+      const before = Date.now();
+
+      const result = await attach(
+        await chatContext(),
+        api({ id: `PR_${crypto.randomUUID()}` }),
+        { path: PATH, durationSeconds },
+      );
+
+      if (result.status !== 'success')
+        throw new Error('The monitor did not start.');
+
+      const lifetime = Date.parse(String(result.expiresAt)) - before;
+
+      expect(lifetime).toBeGreaterThanOrEqual(durationSeconds * 1000 - 1000);
+      expect(lifetime).toBeLessThanOrEqual(durationSeconds * 1000 + 5000);
+    },
+  );
+
+  it('reports the baseline counts and reads a passing head once', async () => {
+    const github = api({
+      id: `PR_${crypto.randomUUID()}`,
+      reviews: 2,
+      comments: 3,
+    });
+
+    const result = await attach(await chatContext(), github, { path: PATH });
+
+    expect(result).toMatchObject({
+      status: 'success',
+      baseline: { state: 'OPEN', ci: 'SUCCESS', reviews: 2, comments: 3 },
+    });
+    expect(github.calls).toHaveLength(1);
+  });
+
+  it('records a settled passing head as settled, and a pending or unchecked head as not', async () => {
+    const context = await chatContext();
+
+    const ciOf = async (node: NodeOptions) => {
+      const head = 'c'.repeat(40);
+
+      const result = await attach(
+        context,
+        api({ ...node, id: `PR_${crypto.randomUUID()}`, head }),
+        { path: PATH },
+      );
+
+      if (result.status !== 'success')
+        throw new Error('The monitor did not start.');
+
+      const [detail] = await detailOf(context, String(result.id));
+
+      return z
+        .record(
+          z.string(),
+          z.object({
+            failedReported: z.array(z.string()),
+            failureNoticed: z.boolean(),
+            settledSignature: z.string().nullable(),
+          }),
+        )
+        .parse(detail?.ci)[head];
+    };
+
+    const settled = await ciOf({});
+
+    expect(settled).toMatchObject({
+      failedReported: [],
+      failureNoticed: false,
+    });
+    expect(settled?.settledSignature).toEqual(expect.any(String));
+    await expect(
+      ciOf({
+        rollup: {
+          state: 'PENDING',
+          checkRuns: [{ state: 'QUEUED', count: 1 }],
+        },
+      }),
+    ).resolves.toMatchObject({ settledSignature: null });
+    await expect(ciOf({ rollup: null })).resolves.toMatchObject({
+      settledSignature: null,
+    });
+    await expect(
+      ciOf({ rollup: { state: 'SUCCESS', checkRuns: [] } }),
+    ).resolves.toMatchObject({ settledSignature: null });
+  });
+
+  it('wakes the poll chain once per armed monitor and not at the Chat cap', async () => {
+    const context = await chatContext();
+    const wake = vi.fn(() => Promise.resolve());
+
+    const states: Array<string> = [];
+
+    for (let index = 0; index <= MAX_MONITORS_PER_CHAT; index += 1) {
+      const result = await attach(
+        context,
+        api({ id: `PR_${crypto.randomUUID()}` }),
+        { path: PATH },
+        { wake },
+      );
+
+      states.push(result.status === 'success' ? 'armed' : result.type);
+    }
+
+    expect(states.at(-1)).toBe('limit');
+    expect(wake).toHaveBeenCalledTimes(MAX_MONITORS_PER_CHAT);
+  });
+});
+
 describe('the GitHub token', () => {
   it('reaches api.github.com, and only it, for both read and monitor', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'stead-github-token-'));
@@ -267,7 +383,7 @@ describe('the GitHub token', () => {
       await chatContext(),
       github,
       { path: 'https://github.com/usestead/stead/pull/7' },
-      config.github.token,
+      { token: config.github.token },
     );
 
     const sent = [...readRequests, ...github.requests];

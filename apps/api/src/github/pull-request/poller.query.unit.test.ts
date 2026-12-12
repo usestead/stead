@@ -9,6 +9,7 @@ import {
   githubPullRequestLeases,
   githubPullRequestObservations,
 } from '../../db/schema/monitors';
+import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { TenantDbService } from '../../db/tenant-db.service';
 import { MonitorRegistry } from '../../runs/monitor-registry';
 import type { MonitorSource } from '../../runs/monitor-source';
@@ -23,27 +24,25 @@ import { GithubPullRequestPoller } from './poller';
 import { projectionSchema, toSnapshot } from './snapshot';
 import { GithubMonitorStore, inSystemLane } from './store';
 
-const databaseUrl = process.env['TEST_DATABASE_URL'];
-
-if (databaseUrl === undefined)
-  throw new Error('Run this suite with pnpm --filter api test:integration.');
-
+let postgresContainer: Awaited<ReturnType<typeof startMigratedPostgres>>;
 let client: Sql;
 let tenantDb: TenantDbService;
 let database: ReturnType<typeof drizzle>;
 const owners: Array<string> = [];
 
-beforeAll(() => {
-  client = postgres(databaseUrl, { max: 3 });
+beforeAll(async () => {
+  postgresContainer = await startMigratedPostgres();
+  client = postgres(postgresContainer.url, { max: 3 });
   database = drizzle({ client });
   tenantDb = new TenantDbService(database);
-});
+}, 300_000);
 
 afterAll(async () => {
   for (const id of owners)
     await tenantDb.runAs(id, (tx) => tx.delete(users).where(eq(users.id, id)));
 
   await client.end();
+  await postgresContainer.stop();
 });
 
 async function armTwoChats(
