@@ -97,11 +97,14 @@ describe("draft admission", () => {
     act(() => result.current[1]("pending"));
     act(() => result.current[2].hide("pending"));
     expect(result.current[0]).toBe("");
-    expect(
-      renderHook(() => usePromptDraft("new", "alice")).result.current[0],
-    ).toBe("pending");
+    const key = "stead:prompt-draft:v1:alice:new";
+    expect(localStorage.getItem(key)).toBe("pending");
     act(() => result.current[2].retire("pending"));
-    expect(localStorage.length).toBe(0);
+    expect(localStorage.getItem(key)).toBeNull();
+
+    const other = renderHook(() => usePromptDraft("new", "alice"));
+    act(() => other.result.current[1]("pending"));
+    expect(result.current[0]).toBe("pending");
   });
 
   it("does not erase another tab's saved text when retiring the fallback", () => {

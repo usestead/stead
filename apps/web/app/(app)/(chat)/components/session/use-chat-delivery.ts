@@ -345,7 +345,7 @@ function restoreFailedSend(input: {
   });
   draft.attachments.restore(sent);
 
-  if (commandText) {
+  if (commandText || getApiErrorStatus(error) === 409) {
     setNotice({
       kind: "error",
       message: error instanceof Error ? error.message : "The command failed.",

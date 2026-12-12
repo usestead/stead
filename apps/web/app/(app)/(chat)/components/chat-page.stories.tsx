@@ -4464,7 +4464,13 @@ export const FailedSendKeepsTextTypedMeanwhile: Story = {
       [SEND_ROUTE]: async () => {
         await typingDone;
 
-        return jsonResponse({ statusCode: 500, message: "Server error" }, 500);
+        return jsonResponse(
+          {
+            message:
+              "The signed-in account changed. Reload Stead before sending.",
+          },
+          409,
+        );
       },
     });
   },
@@ -4479,6 +4485,11 @@ export const FailedSendKeepsTextTypedMeanwhile: Story = {
         "first try\n\ntyped meanwhile",
       ),
     );
+    await expect(
+      within(canvasElement).getByText(
+        "The signed-in account changed. Reload Stead before sending.",
+      ),
+    ).toBeVisible();
   },
 };
 

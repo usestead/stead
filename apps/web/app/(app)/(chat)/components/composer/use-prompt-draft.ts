@@ -94,9 +94,13 @@ class PromptDraft {
 
   /** The disk revision, not the fallback text, is what authorizes removal. */
   readonly retire = (text: string) => {
-    if (this.key !== null && text !== "" && readDraft(this.key) === text) {
-      saveDraft(this.key, "");
-    }
+    const removalFailed =
+      this.key !== null &&
+      text !== "" &&
+      readDraft(this.key) === text &&
+      !saveDraft(this.key, "");
+
+    if (!removalFailed && this.hidden === text) this.hidden = undefined;
 
     if (this.unsaved === text) this.unsaved = undefined;
     this.finishTransfer();

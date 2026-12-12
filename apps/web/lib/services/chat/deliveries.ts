@@ -172,7 +172,12 @@ async function interpretSendResponse(
   response: Response,
 ): Promise<DeliverySendResult> {
   if (!response.ok) {
-    throw new Error(await sendFailureText(response));
+    const message = await sendFailureText(response);
+
+    throw Object.assign(new Error(message), {
+      status: response.status,
+      info: null,
+    });
   }
 
   if (response.status === 202) {
