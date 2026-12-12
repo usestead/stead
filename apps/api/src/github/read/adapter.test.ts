@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WebFetchFailure } from '../../transport/http-client';
+import type { WebFetchFailure } from '../../web/web-adapter-kit';
 import { createGithubAdapter } from './adapter';
 import {
   API_ORIGIN,
@@ -9,7 +9,7 @@ import {
   scriptedIo,
   type JsonObject,
   type Reply,
-} from '../../../testing/github-test-io';
+} from '../../testing/github-test-io';
 
 const ISSUE_SOURCE = 'https://github.com/acme/project/issues/12';
 const PULL_SOURCE = 'https://github.com/acme/project/pull/12';
@@ -312,6 +312,7 @@ describe('GitHub thread adapter', () => {
     expect(tokenRun.requests[0]?.init).toStrictEqual({
       accept: 'application/vnd.github+json',
       authorization: { origin: API_ORIGIN, value: 'Bearer secret-value' },
+      errorBody: true,
     });
 
     const noTokenRun = scriptedIo(routes);
@@ -321,6 +322,7 @@ describe('GitHub thread adapter', () => {
     );
     expect(noTokenRun.requests[0]?.init).toStrictEqual({
       accept: 'application/vnd.github+json',
+      errorBody: true,
     });
   });
 
@@ -371,6 +373,40 @@ describe('GitHub thread adapter', () => {
       failure: 'rate_limit',
       reset: '1970-01-01T00:02:03.000Z',
     });
+  });
+
+  it('fails the claim as rate_limit without a request during a wait', async () => {
+    const limited = scriptedIo(
+      new Map([
+        [
+          `${API_ORIGIN}/repos/acme/project/issues/12`,
+          [
+            {
+              type: 'http_status',
+              message: 'The server answered HTTP 429.',
+              httpStatus: 429,
+              rateLimit: { retryAfter: '600' },
+            },
+          ],
+        ],
+      ]),
+    );
+
+    const adapter = createGithubAdapter(config('secret-value'), {
+      apiOrigin: API_ORIGIN,
+    });
+
+    await expect(
+      adapter.read(new URL(ISSUE_SOURCE), limited.io),
+    ).resolves.toMatchObject({ kind: 'failed', failure: 'rate_limit' });
+
+    const during = scriptedIo(new Map());
+
+    await expect(
+      adapter.read(new URL(ISSUE_SOURCE), during.io),
+    ).resolves.toMatchObject({ kind: 'failed', failure: 'rate_limit' });
+    expect(during.requests).toHaveLength(0);
+    expect(limited.requests).toHaveLength(1);
   });
 
   it('renders partial content and notes a secondary rate limit', async () => {

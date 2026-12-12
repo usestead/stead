@@ -1,5 +1,6 @@
 import type {
   RawBuiltInWebAdapterSettings,
+  SteadConfig,
   RawInstanceConfig,
   RawRewriteDeclaration,
   WebAdapterConfig,
@@ -8,10 +9,7 @@ import {
   builtInWebAdapterNames,
   resolveBuiltInWebAdapters,
 } from '../stead-config-defaults';
-import {
-  InstanceConfigError,
-  WHOLE_VALUE_TOKEN_PATTERN,
-} from '@workspace/config-interpolation';
+import { InstanceConfigError } from '@workspace/config-interpolation';
 import { isRecord, type UnknownRecord } from '@workspace/runtime-safety';
 import { compileRegexMatcher } from '../../tools/permissions';
 import {
@@ -20,11 +18,7 @@ import {
   type WebAdapterSettings,
   webAdapterDefinitions,
 } from '../../web/web-adapters';
-import {
-  INTERPOLATION_TOKEN_SYNTAX,
-  type LoaderContext,
-  resolveInterpolatedWithSubstitutions,
-} from './primitives';
+import { INTERPOLATION_TOKEN_SYNTAX } from './primitives';
 
 type RawWebAdapterEntry =
   | boolean
@@ -32,13 +26,16 @@ type RawWebAdapterEntry =
   | RawRewriteDeclaration
   | undefined;
 
+/** `github` is the one built-in adapter whose token comes from the top level. */
 export function resolveWebAdaptersConfig(
   raw: RawInstanceConfig | undefined,
-  ctx: LoaderContext,
+  github: SteadConfig['github'],
 ): ReadonlyArray<WebAdapterConfig> {
   const value = raw?.tools?.webAdapters;
 
-  if (value === undefined) return resolveBuiltInWebAdapters();
+  if (value === undefined) {
+    return resolveBuiltInWebAdapters({ settings: { github } });
+  }
 
   if (value === false) return [];
 
@@ -59,7 +56,10 @@ export function resolveWebAdaptersConfig(
       settings: Object.fromEntries(
         webAdapterDefinitions().map((definition) => [
           definition.name,
-          resolveSettings(definition, value[definition.name], ctx),
+          {
+            ...resolveSettings(definition, value[definition.name]),
+            ...(definition.name === 'github' && github),
+          },
         ]),
       ),
     }),
@@ -70,18 +70,13 @@ export function resolveWebAdaptersConfig(
 function resolveSettings(
   definition: WebAdapterDefinition,
   entry: RawWebAdapterEntry,
-  ctx: LoaderContext,
 ): WebAdapterSettings {
   if (!isRecord(entry) || 'use' in entry) return {};
 
   const entryPath = `tools.webAdapters.${definition.name}`;
-  const { token, hosts } = entry;
+  const { hosts } = entry;
 
   return {
-    ...(definition.settings.token === 'secret' &&
-      token !== undefined && {
-        token: resolveSecret(token, `${entryPath}.token`, ctx),
-      }),
     ...(definition.settings.hosts === 'hostnames' &&
       hosts !== undefined && {
         hosts: resolveWebAdapterHosts(hosts, entryPath),
@@ -111,6 +106,12 @@ export function assertWebAdapterNames(raw: UnknownRecord): void {
           `${configPath}: ${name} is a built-in adapter name and takes no use; declare your adapter under another name`,
         );
       }
+
+      if (name === 'github' && isRecord(entry)) {
+        throw new InstanceConfigError(
+          `${configPath}: the github adapter takes no settings; set the token as github.token`,
+        );
+      }
     } else if (!isRecord(entry)) {
       throw new InstanceConfigError(
         `${configPath}: ${name} is not a built-in adapter name; declare an adapter with an object that sets use to "rewrite"`,
@@ -138,31 +139,6 @@ function resolveRewriteEntry(
   }
 
   return { id, use: 'rewrite', hosts, pathPattern, target };
-}
-
-function resolveSecret(
-  token: string,
-  configPath: string,
-  { env, credentials }: LoaderContext,
-): string {
-  if (!WHOLE_VALUE_TOKEN_PATTERN.test(token)) {
-    throw new InstanceConfigError(
-      `${configPath}: must be a whole-value {env:}/{path:} token`,
-    );
-  }
-
-  const result = resolveInterpolatedWithSubstitutions(token, configPath, env);
-  const resolved = result.value.trim();
-
-  if (resolved === '') {
-    throw new InstanceConfigError(
-      `${configPath}: must resolve to a nonblank string`,
-    );
-  }
-
-  credentials.addSecret(result);
-
-  return resolved;
 }
 
 function assertAdapterFieldLiteral(value: string, configPath: string): void {

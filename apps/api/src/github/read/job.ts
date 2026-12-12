@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { primaryFailure, type WebAdapterOutcome } from '../contract';
+import {
+  primaryFailure,
+  type WebAdapterOutcome,
+} from '../../web/web-adapter-kit';
 import { fencedBlock } from './markdown';
 import { NULLABLE, parseGithub } from './payload';
 import {
@@ -11,7 +14,8 @@ import {
   type GithubReadOptions,
   type GithubRequestContext,
 } from './request';
-import type { GithubJobTarget } from './url';
+import type { GithubClient } from '../api/client';
+import type { GithubJobTarget } from '../api/url';
 
 /** The failure is at the end of a log, so the end is what a read keeps. */
 const LOG_TAIL_LINES = 400;
@@ -69,7 +73,7 @@ export async function readGithubJob(
   const job = parseGithub(JOB_WIRE, primary.body);
 
   if (job === undefined) return { kind: 'failed', failure: 'parse' };
-  const log = await loadLog(target, context);
+  const log = await loadLog(target, context, options.client);
 
   return finishRendered(renderJob(target, job, log), context);
 }
@@ -77,8 +81,9 @@ export async function readGithubJob(
 async function loadLog(
   target: GithubJobTarget,
   context: GithubRequestContext,
+  client: GithubClient,
 ): Promise<LogTail | undefined> {
-  if (context.init.authorization === undefined) {
+  if (client.credential.token === undefined) {
     context.notes.push('log omitted: token required');
 
     return undefined;

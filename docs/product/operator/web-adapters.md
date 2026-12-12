@@ -16,11 +16,12 @@ of the table below. Rendered documents are in the [reference](../reference/web-a
 Fall-through and notes are in [web locators](../reference/locators/web.md#behavior).
 
 ```jsonc
+"github": { "token": "{env:GITHUB_READ_TOKEN}" },    // the GitHub token, outside tools
 "tools": {
   "webAdapters": {
     "linkedin": false,                                // a built-in, off
     "npm": true,                                      // a built-in, on (the default)
-    "github": { "token": "{env:GITHUB_READ_TOKEN}" }, // a built-in, on, with settings
+    "github": true,                                   // a built-in, on (the default)
     "discourse": { "hosts": ["meta.discourse.org"] }, // replaces the default forum list
     "x": {                                            // not a built-in: a new adapter
       "use": "rewrite",
@@ -36,14 +37,15 @@ off. `true` keeps it on, which is the default. An absent setting or an empty map
 adapter on. Set `"webAdapters": false` to turn off every adapter, built-in or declared. A built-in
 adapter has the id of its name.
 
-Only `github` and `discourse` take a settings object. A settings object turns the adapter on, and an
+Only `discourse` takes a settings object. A settings object turns the adapter on, and an
 empty one keeps its defaults. Every other built-in takes only `true` or `false`.
 
 A name that is not built in declares a new adapter, and `use` states its kind. The only kind a file can
 declare is `rewrite`. Boot rejects `use` on a built-in name, and its message names the key. That makes
 an upgrade that adds a built-in with a name you already declared fail at boot. Boot also rejects `true`
 or `false` under a name that is not built in, which catches a typo such as `linkdin`. The whole
-setting cannot be `true` or an array. Only `github` sends a credential.
+setting cannot be `true` or an array. Only `github` sends a credential, and it comes from the
+top-level [`github.token`](#github).
 
 Most built-ins send every request to the host in the URL. These contact another host, so an
 operator who wants to avoid a third party disables them:
@@ -113,12 +115,23 @@ targets get no headers or credentials. A rewrite wins over a built-in that claim
 
 ## GitHub
 
-`github: { token? }`, or `true` or `false`. `token` must be a whole-value interpolation
-such as `{env:GITHUB_READ_TOKEN}`. It is instance-wide authority: every owner
-can read whatever it can, so use a fine-grained read-only token. It is sent
-only to `api.github.com`. Without one, private repositories, job logs, and
-discussions are unavailable, and reads share GitHub's 60 requests per hour per
-egress IP.
+`tools.webAdapters.github` is `true` or `false`. The token is the top-level
+`github: { token? }`, which this adapter and any other GitHub feature read. `token` must be a
+whole-value interpolation such as `{env:GITHUB_READ_TOKEN}`; a literal fails boot. It is
+instance-wide authority: every owner can read whatever it can, so use a fine-grained read-only
+token. It is sent only to `api.github.com`. Without one, private repositories, job logs, and
+discussions are unavailable, and reads share GitHub's 60 requests per hour per egress IP.
+
+Upgrading from a release that read `tools.webAdapters.github.token`: move the value to
+`github.token`. Boot fails and names `github.token` until you do, and `tools.webAdapters.github`
+then holds `true` or `false`. Rolling back to that release needs the opposite move, because its
+schema rejects the top-level `github` key.
+
+When GitHub limits a request, this process sends no request with the token until the wait ends, and a
+GitHub `read` in the meantime falls through as `rate_limit`. The wait lasts until `retry-after`. When
+the quota is spent, it lasts until `x-ratelimit-reset`. Any other limit, including a secondary limit
+with quota left, waits 60 seconds, doubling on each repeat up to 15 minutes. Each process learns a
+limit itself, so a second process can send one request first. A plain `403` starts no wait.
 
 Claims, on `github.com` unless stated: `/{owner}/{repo}`, `/tree/{ref}[/{path}]`,
 `/blob/{ref}/{path}`, `/commit/{sha}`, `/issues/{n}`, `/pull/{n}`,

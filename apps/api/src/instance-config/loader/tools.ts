@@ -26,7 +26,8 @@ import { resolveWebAdaptersConfig } from './web-adapters';
 
 export function resolveToolsConfig(
   raw: RawInstanceConfig | undefined,
-  { env, credentials }: LoaderContext,
+  { env }: LoaderContext,
+  github: SteadConfig['github'],
   decisionModelIds: ReadonlySet<string>,
 ): Omit<SteadConfig['tools'], 'allowed'> {
   // `tools.nativeExecutorId` is gone (host-as-machine D3): the host is now a
@@ -67,7 +68,7 @@ export function resolveToolsConfig(
     bash: resolveBashBounds(raw, env),
     jobs: resolveJobBounds(raw, env),
     promptFiles: resolveToolPromptFiles(raw),
-    webAdapters: resolveWebAdaptersConfig(raw, { env, credentials }),
+    webAdapters: resolveWebAdaptersConfig(raw, github),
   };
 }
 

@@ -14,7 +14,7 @@ async function fresh() {
     import('./definitions.js'),
   ]);
 
-  const [github, bluesky] = definitions.BUILT_IN_WEB_ADAPTERS;
+  const [bluesky, npm] = definitions.BUILT_IN_WEB_ADAPTERS;
 
   const install = (
     ...contributed: ReadonlyArray<ReadonlyArray<WebAdapterDefinition>>
@@ -31,7 +31,7 @@ async function fresh() {
     );
   };
 
-  return { adapters, github, install, bluesky };
+  return { adapters, features, install, bluesky, npm };
 }
 
 describe('web adapter extension point', () => {
@@ -40,22 +40,52 @@ describe('web adapter extension point', () => {
   });
 
   it('lists adapters in feature order', async () => {
-    const { adapters, github, install, bluesky } = await fresh();
+    const { adapters, install, bluesky, npm } = await fresh();
 
-    install([bluesky], [github]);
+    install([npm], [bluesky]);
 
     expect(adapters.webAdapterDefinitions().map(({ name }) => name)).toEqual([
+      'npm',
       'bluesky',
-      'github',
     ]);
   });
 
   it('fails the install on a duplicate name across features', async () => {
-    const { github, install } = await fresh();
+    const { install, npm } = await fresh();
 
     expect(() => {
-      install([github], [github]);
-    }).toThrow('duplicate name "github"');
+      install([npm], [npm]);
+    }).toThrow('duplicate name "npm"');
+  });
+
+  // Match order is behavior: a source goes to the first enabled adapter that
+  // claims it. The github feature contributes its adapter first.
+  it('installs the built-in adapters with github first', async () => {
+    const { adapters, features } = await fresh();
+    const { BUILT_IN_FEATURES } = await import('../../features.js');
+
+    features.installFeatures(BUILT_IN_FEATURES);
+
+    expect(adapters.webAdapterDefinitions().map(({ name }) => name)).toEqual([
+      'github',
+      'bluesky',
+      'npm',
+      'huggingface',
+      'arxiv',
+      'stackexchange',
+      'crates',
+      'hackernews',
+      'doi',
+      'discourse',
+      'devto',
+      'substack',
+      'osv',
+      'wikipedia',
+      'telegram',
+      'lobsters',
+      'luma',
+      'linkedin',
+    ]);
   });
 
   it('throws from the reader before install', async () => {

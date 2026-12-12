@@ -22,9 +22,12 @@ import { assertSelectorReferencesCatalog } from './model-roles';
 export function resolveDefaults(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
-  modelIds: ReadonlySet<string>,
-  roleNames: ReadonlySet<string>,
+  models: ReadonlyArray<{ readonly id: string }>,
+  modelRoles: ReadonlyArray<{ readonly name: string }>,
 ): SteadConfig['defaults'] {
+  const modelIds = new Set(models.map((model) => model.id));
+  const roleNames = new Set(modelRoles.map((role) => role.name));
+
   const selector = resolveNullableString({
     configPath: 'defaults.selector',
     ...readLeaf(raw, 'defaults', 'selector'),

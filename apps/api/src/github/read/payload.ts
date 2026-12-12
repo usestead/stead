@@ -9,7 +9,7 @@ import type {
   GithubReview,
   GithubReviewComment,
 } from './document';
-import type { GithubThreadTarget } from './url';
+import type { GithubThreadTarget } from '../api/url';
 
 export type GithubPullPrimary = {
   readonly document: Omit<

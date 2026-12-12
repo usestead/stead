@@ -582,6 +582,48 @@ describe('web fetch client', () => {
     );
     expect(deps.fetch).toHaveBeenCalledTimes(1);
   });
+  it('keeps a bounded, redacted error body only for a request that asks', async () => {
+    const answer = () =>
+      serving(
+        new Response(`denied for Bearer adapter-secret ${'x'.repeat(100)}`, {
+          status: 403,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+
+    const init = {
+      authorization: {
+        origin: 'https://docs.example.test',
+        value: 'Bearer adapter-secret',
+      },
+    };
+
+    const kept = await fetchOne(answer(), {}, URL_, {
+      ...init,
+      errorBody: true,
+    });
+
+    const dropped = await fetchOne(answer(), {}, URL_, init);
+
+    expect(kept).toMatchObject({ type: 'http_status', httpStatus: 403 });
+    expect('body' in kept ? kept.body : undefined).toMatch(
+      /^denied for \[redacted\] \[redacted\] x+$/u,
+    );
+    expect(dropped).not.toHaveProperty('body');
+  });
+
+  it('leaves out an error body past the bound', async () => {
+    const result = await fetchOne(
+      serving(new Response('x'.repeat(9000), { status: 403 })),
+      {},
+      URL_,
+      { errorBody: true },
+    );
+
+    expect(result).toMatchObject({ type: 'http_status', httpStatus: 403 });
+    expect(result).not.toHaveProperty('body');
+  });
+
   it('adds status and rate-limit fields only for initialized requests', async () => {
     const generic = await fetchOne(
       serving(

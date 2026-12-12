@@ -2,17 +2,15 @@ import {
   DIRECTORY_TRAVERSAL_BUDGET,
   fileMediaType,
 } from '@workspace/native-file-tools';
-import type {
-  WebFetchFailure,
-  WebRequestInit,
-} from '../../transport/http-client';
-
 import {
   MAX_ADAPTER_DOCUMENT_BYTES,
   primaryFailure,
   type WebAdapterIo,
   type WebAdapterOutcome,
-} from '../contract';
+  type WebFetchFailure,
+  type WebRequestInit,
+} from '../../web/web-adapter-kit';
+
 import {
   PARSE_FAILURE,
   finishRendered,
@@ -46,7 +44,7 @@ import type {
   GithubCommitTarget,
   GithubPathTarget,
   GithubRepositoryTarget,
-} from './url';
+} from '../api/url';
 
 type GithubCodeTarget =
   | GithubRepositoryTarget

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WebFetchFailure } from '../../transport/http-client';
+import {
+  type WebAdapterOutcome,
+  type WebFetchFailure,
+} from '../../web/web-adapter-kit';
 import {
   API_ORIGIN,
   config,
@@ -8,9 +11,8 @@ import {
   scriptedIo,
   type JsonObject,
   type Reply,
-} from '../../../testing/github-test-io';
+} from '../../testing/github-test-io';
 import { createGithubAdapter } from './adapter';
-import type { WebAdapterOutcome } from '../contract';
 
 const REPO = `${API_ORIGIN}/repos/acme/project/releases`;
 const HTML = 'https://github.com/acme/project/releases';
@@ -103,7 +105,7 @@ describe('GitHub release adapter', () => {
     expect(requests).toStrictEqual([
       {
         url: `${REPO}/tags/v1.2.3`,
-        init: { accept: 'application/vnd.github+json' },
+        init: { accept: 'application/vnd.github+json', errorBody: true },
       },
     ]);
     expect(outcome).toStrictEqual({
@@ -256,6 +258,7 @@ describe('GitHub release adapter', () => {
     expect(requests[0]?.init).toStrictEqual({
       accept: 'application/vnd.github+json',
       authorization: { origin: API_ORIGIN, value: 'Bearer secret-value' },
+      errorBody: true,
     });
   });
 

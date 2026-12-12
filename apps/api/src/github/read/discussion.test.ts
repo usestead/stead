@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import type { WebFetchFailure } from '../../transport/http-client';
+import {
+  type WebAdapterOutcome,
+  type WebFetchFailure,
+} from '../../web/web-adapter-kit';
 import {
   API_ORIGIN,
   config,
@@ -10,9 +13,8 @@ import {
   type JsonObject,
   type JsonValue,
   type Reply,
-} from '../../../testing/github-test-io';
+} from '../../testing/github-test-io';
 import { createGithubAdapter } from './adapter';
-import type { WebAdapterOutcome } from '../contract';
 
 const SOURCE = 'https://github.com/acme/project/discussions/5';
 const GRAPHQL_URL = `${API_ORIGIN}/graphql`;

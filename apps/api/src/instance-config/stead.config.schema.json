@@ -887,6 +887,17 @@
       "$ref": "#/$defs/failoverMatrix",
       "description": "Automatic failover policy, keyed by Run origin and failure group. Unset cells are off."
     },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "GitHub access shared by the github web adapter and pull request monitoring. The token is sent only to api.github.com and grants instance-wide read access.",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "Optional GitHub credential. Boot accepts only a whole-value {env:}/{path:} interpolation token."
+        }
+      }
+    },
     "credentialStore": {
       "type": "object",
       "additionalProperties": false,
@@ -1296,17 +1307,7 @@
                 "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,55}$"
               },
               "properties": {
-                "github": {
-                  "type": ["boolean", "object"],
-                  "additionalProperties": false,
-                  "description": "The built-in GitHub adapter, which reads issue and pull request threads from api.github.com. false turns it off, and true or an object turns it on.",
-                  "properties": {
-                    "token": {
-                      "type": "string",
-                      "description": "Optional GitHub credential. Boot accepts only a whole-value {env:}/{path:} interpolation token."
-                    }
-                  }
-                },
+                "github": { "$ref": "#/$defs/builtInWebAdapterSwitch" },
                 "bluesky": { "$ref": "#/$defs/builtInWebAdapterSwitch" },
                 "npm": { "$ref": "#/$defs/builtInWebAdapterSwitch" },
                 "huggingface": { "$ref": "#/$defs/builtInWebAdapterSwitch" },

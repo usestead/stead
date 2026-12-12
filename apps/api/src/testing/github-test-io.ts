@@ -3,6 +3,7 @@ import type {
   WebRequestInit,
   WebResponse,
 } from '../web/transport/http-client';
+import { githubBackoff } from '../github/rate-limit/backoff';
 import type { GithubWebAdapterConfig } from '../instance-config/stead-config';
 
 export type Reply = WebResponse | WebFetchFailure;
@@ -42,6 +43,10 @@ export type ScriptedIo = {
 export const API_ORIGIN = 'http://127.0.0.1:43123';
 
 export function config(token?: string): GithubWebAdapterConfig {
+  // Every test builds its adapter from a fresh config, and a scripted rate
+  // limit must not leave a wait behind for the next one.
+  githubBackoff.reset();
+
   return token === undefined
     ? { id: 'github', use: 'github' }
     : { id: 'github', use: 'github', token };

@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DIRECTORY_TRAVERSAL_BUDGET } from '@workspace/native-file-tools';
 
-import type { WebFetchFailure, WebResponse } from '../../transport/http-client';
-import { MAX_ADAPTER_DOCUMENT_BYTES } from '../contract';
+import {
+  MAX_ADAPTER_DOCUMENT_BYTES,
+  type WebFetchFailure,
+  type WebResponse,
+} from '../../web/web-adapter-kit';
 import { createGithubAdapter } from './adapter';
 import { readGithubCode } from './code';
 import {
@@ -12,7 +15,7 @@ import {
   scriptedIo,
   type JsonObject,
   type Reply,
-} from '../../../testing/github-test-io';
+} from '../../testing/github-test-io';
 import { parseGithubBlob } from './code-payload';
 import { parseFilesPage } from './payload';
 import { requestJson } from './request';

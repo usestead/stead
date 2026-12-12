@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WebFetchFailure } from '../../transport/http-client';
+import {
+  type WebAdapterOutcome,
+  type WebFetchFailure,
+} from '../../web/web-adapter-kit';
 import {
   API_ORIGIN,
   config,
@@ -8,9 +11,8 @@ import {
   scriptedIo,
   type JsonObject,
   type Reply,
-} from '../../../testing/github-test-io';
+} from '../../testing/github-test-io';
 import { createGithubAdapter } from './adapter';
-import type { WebAdapterOutcome } from '../contract';
 
 const SOURCE = 'https://github.com/acme/project/actions/runs/70/job/90';
 const JOB_URL = `${API_ORIGIN}/repos/acme/project/actions/jobs/90`;
@@ -20,6 +22,7 @@ const RUN_URL = 'https://github.com/acme/project/actions/runs/70';
 const TOKEN_INIT = {
   accept: 'application/vnd.github+json',
   authorization: { origin: API_ORIGIN, value: 'Bearer secret-value' },
+  errorBody: true,
 };
 
 function job(extra: JsonObject = {}): JsonObject {
@@ -169,7 +172,10 @@ describe('GitHub job adapter', () => {
     );
 
     expect(requests).toStrictEqual([
-      { url: JOB_URL, init: { accept: 'application/vnd.github+json' } },
+      {
+        url: JOB_URL,
+        init: { accept: 'application/vnd.github+json', errorBody: true },
+      },
     ]);
     expect(outcome).toMatchObject({
       kind: 'rendered',

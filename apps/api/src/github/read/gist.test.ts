@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WebFetchFailure } from '../../transport/http-client';
+import {
+  type WebAdapterOutcome,
+  type WebFetchFailure,
+} from '../../web/web-adapter-kit';
 import {
   API_ORIGIN,
   config,
@@ -8,9 +11,8 @@ import {
   scriptedIo,
   type JsonObject,
   type Reply,
-} from '../../../testing/github-test-io';
+} from '../../testing/github-test-io';
 import { createGithubAdapter } from './adapter';
-import type { WebAdapterOutcome } from '../contract';
 
 const ID = 'c2235dde4a25b46a2e00e168952bd0c0';
 const SOURCE = `https://gist.github.com/octocat/${ID}`;
@@ -103,7 +105,10 @@ describe('GitHub gist adapter', () => {
     ]);
 
     expect(requests).toStrictEqual([
-      { url: GIST_URL, init: { accept: 'application/vnd.github+json' } },
+      {
+        url: GIST_URL,
+        init: { accept: 'application/vnd.github+json', errorBody: true },
+      },
     ]);
     expect(outcome).toStrictEqual({
       kind: 'rendered',
@@ -179,6 +184,7 @@ describe('GitHub gist adapter', () => {
     expect(requests[0]?.init).toStrictEqual({
       accept: 'application/vnd.github+json',
       authorization: { origin: API_ORIGIN, value: 'Bearer secret-value' },
+      errorBody: true,
     });
   });
 

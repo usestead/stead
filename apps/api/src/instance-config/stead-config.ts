@@ -467,8 +467,13 @@ export type RawWebAdapters =
 
 /** The settings a built-in adapter's object form may carry. */
 export type RawBuiltInWebAdapterSettings = {
-  token?: string;
   hosts?: Array<string>;
+};
+
+/** The top-level `github` entry: the one token the web adapter and the
+ *  monitor source share. */
+export type RawGithubConfig = {
+  token?: string;
 };
 
 /**
@@ -522,6 +527,7 @@ export interface RawInstanceConfig extends Record<string, unknown> {
   skills?: RawSkillsConfig;
   machines?: RawMachinesConfig;
   ssh?: RawSshConfig;
+  github?: RawGithubConfig;
   workers?: Record<string, WorkerProfile>;
   providers?: Array<RawProviderEntry>;
   models?: Array<RawModelEntry>;
@@ -730,6 +736,8 @@ export type SteadConfig = {
     /** Enabled web adapters in match order: declared rewrites, then built-ins. Empty only when the file sets `false`. */
     webAdapters: ReadonlyArray<WebAdapterConfig>;
   };
+  /** The GitHub installation token, sent only to api.github.com. */
+  github: { readonly token?: string };
   /** Operator-managed remote Streamable HTTP servers. Default: empty. */
   mcpServers: Readonly<Record<string, McpServerConfig>>;
   /** Optional process-local root for trusted Knowledge Space directories. */

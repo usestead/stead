@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { primaryFailure, type WebAdapterOutcome } from '../contract';
+import {
+  primaryFailure,
+  type WebAdapterOutcome,
+} from '../../web/web-adapter-kit';
 import { formatItemBody } from './document';
 import { NULLABLE, USER, parseGithub } from './payload';
 import {
@@ -10,7 +13,7 @@ import {
   type GithubReadOptions,
   type GithubRequestContext,
 } from './request';
-import type { GithubReleaseListTarget, GithubReleaseTarget } from './url';
+import type { GithubReleaseListTarget, GithubReleaseTarget } from '../api/url';
 
 /** The releases list endpoint's default page, which is all `/releases` reads. */
 const RELEASE_PAGE_SIZE = 30;

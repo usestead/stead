@@ -18,3 +18,9 @@ export type {
 export { DEFAULT_DISCOURSE_HOSTS } from './adapters/discourse/hosts';
 
 export { parseRewriteTarget } from './adapters/rewrite-target';
+
+export type {
+  WebFetchFailure,
+  WebRequestInit,
+  WebResponse,
+} from './transport/http-client';

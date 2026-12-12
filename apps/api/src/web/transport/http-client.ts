@@ -54,6 +54,9 @@ export type WebRequestInit = {
    *  `http_status`, since re-sending a body to a server-chosen target is not
    *  something a read should do. */
   readonly body?: { readonly contentType: string; readonly text: string };
+  /** Keeps a bounded copy of a non-2xx answer's body on the failure, for an
+   *  adapter whose API names a limit only in that body. */
+  readonly errorBody?: boolean;
 };
 
 export type WebFetchFailure = {
@@ -68,6 +71,9 @@ export type WebFetchFailure = {
   /** A refused hop's locator, origin and path only, bounded and stripped;
    *  present on `permission_denied` and nothing else. */
   readonly rejectedUrl?: string;
+  /** A non-2xx answer's whole body when it fits in 8 KiB; present only on an
+   *  `http_status` failure of a request that set `errorBody`. */
+  readonly body?: string;
 };
 
 export type ResolvedAddress = {
@@ -127,6 +133,9 @@ const REDIRECT_STATUSES = [301, 302, 303, 307, 308];
 
 /** The hops one call may follow, across every request it issues (design D7). */
 const MAX_REDIRECTS = 20;
+
+/** The bytes of a non-2xx body an adapter may ask to keep (`errorBody`). */
+const ERROR_BODY_BYTES = 8 * 1024;
 
 /** The accepted text body set (design D8): `text/*`, `application/json`,
  *  `application/xml`, and any `+json`/`+xml` subtype. */
@@ -188,6 +197,14 @@ async function readDocumentResponse(
   init?: WebRequestInit,
 ): Promise<WebResponse | WebFetchFailure> {
   const contentType = contentTypeOf(response.headers.get('content-type'));
+
+  if (!response.ok && init?.errorBody === true) {
+    return redactAuthorization(
+      await statusFailureWithBody(response, deadline, init),
+      init,
+    );
+  }
+
   const refusal = await refusalFor(response, contentType, init);
 
   if (refusal !== undefined) return redactAuthorization(refusal, init);
@@ -377,6 +394,27 @@ function statusFailure(
   return { ...failure, httpStatus: status, rateLimit: rateLimitOf(headers) };
 }
 
+/** A non-2xx failure that also keeps the first bytes of the body. A body that
+ *  cannot be read inside the bound is left out; the status still fails the call. */
+async function statusFailureWithBody(
+  response: UndiciResponse,
+  deadline: FetchDeadline,
+  init: WebRequestInit,
+): Promise<WebFetchFailure> {
+  const failure = statusFailure(response.status, response.headers, init);
+  const read = await readCappedBody(response, deadline, ERROR_BODY_BYTES);
+
+  if (read.kind === 'failure') return failure;
+
+  return {
+    ...failure,
+    body: decodeBody(
+      read.bytes,
+      contentTypeOf(response.headers.get('content-type')),
+    ),
+  };
+}
+
 /** Everything a response is refused for before a byte of its body is read, so
  *  a failure never costs the download it refuses. */
 async function refusalFor(
@@ -484,12 +522,17 @@ function redactAuthorization(
 
   if (value === undefined || value === '') return failure;
   let message = failure.message;
+  let body = failure.body;
 
   for (const part of value.split(/\s+/u)) {
-    if (part !== '') message = message.replaceAll(part, '[redacted]');
+    if (part === '') continue;
+    message = message.replaceAll(part, '[redacted]');
+    body = body?.replaceAll(part, '[redacted]');
   }
 
-  return message === failure.message ? failure : { ...failure, message };
+  return message === failure.message && body === failure.body
+    ? failure
+    : { ...failure, message, ...(body !== undefined && { body }) };
 }
 
 /** Scopes one locator's header bound across its hops and the read of the

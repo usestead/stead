@@ -1459,8 +1459,8 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
     );
   });
 
-  it.each([true, {}])('turns github on without a token for %j', (value) => {
-    configure({ github: value });
+  it('turns github on without a token for true', () => {
+    configure({ github: true });
 
     expect(loadInstanceConfig().tools.webAdapters).toContainEqual({
       id: 'github',
@@ -1468,38 +1468,96 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
     });
   });
 
-  it('resolves a GitHub token from an environment interpolation', () => {
-    process.env.GITHUB_READ_TOKEN = '  github-env-token  ';
-    configure({ github: { token: '{env:GITHUB_READ_TOKEN}' } });
-
-    expect(loadInstanceConfig().tools.webAdapters).toContainEqual({
-      id: 'github',
-      use: 'github',
-      token: 'github-env-token',
-    });
-  });
-
-  it('rejects a literal GitHub token without echoing it', () => {
-    const literalToken = 'literal-github-token';
-    configure({ github: { token: literalToken } });
-
+  it('rejects settings on the github adapter, naming github.token', () => {
+    configure({ github: {} });
     const message = loadError();
-    expect(message).toContain('tools.webAdapters.github.token');
-    expect(message).not.toContain(literalToken);
+    expect(message).toContain('tools.webAdapters.github');
+    expect(message).toContain('github.token');
+    configure({ github: { token: '{env:GITHUB_READ_TOKEN}' } });
+    expect(loadError()).toContain('github.token');
   });
 
-  it('rejects an empty GitHub token resolution', () => {
-    process.env.EMPTY_TOKEN = '';
-    configure({ github: { token: '{env:EMPTY_TOKEN}' } });
+  describe('the top-level github entry', () => {
+    function configureGithub(
+      github: Record<string, string | Array<string>>,
+      webAdapters?: false | Record<string, boolean>,
+    ): void {
+      writeConfig(
+        JSON.stringify({
+          github,
+          ...(webAdapters !== undefined && { tools: { webAdapters } }),
+        }),
+      );
+    }
 
-    expect(loadError()).toContain('tools.webAdapters.github.token');
-  });
+    it.each([undefined, { github: true }])(
+      'gives the github adapter the token with tools.webAdapters %j',
+      (webAdapters) => {
+        process.env.GITHUB_READ_TOKEN = '  github-env-token  ';
+        configureGithub({ token: '{env:GITHUB_READ_TOKEN}' }, webAdapters);
 
-  it('rejects unknown GitHub settings', () => {
-    configure({ github: { headers: {} } });
-    expect(() => loadInstanceConfig()).toThrow(
-      /\/tools\/webAdapters\/github\/headers/,
+        const config = loadInstanceConfig();
+
+        expect(config.github).toStrictEqual({ token: 'github-env-token' });
+        expect(config.tools.webAdapters).toContainEqual({
+          id: 'github',
+          use: 'github',
+          token: 'github-env-token',
+        });
+      },
     );
+
+    it('resolves a path token', () => {
+      const file = path.join(tmpdir(), `github-token-${process.pid}`);
+      writeFileSync(file, 'github-file-token\n');
+      configureGithub({ token: `{path:${file}}` });
+
+      expect(loadInstanceConfig().github).toStrictEqual({
+        token: 'github-file-token',
+      });
+    });
+
+    it('has no token when absent', () => {
+      const config = loadInstanceConfig();
+
+      expect(config.github).toStrictEqual({});
+      expect(config.tools.webAdapters).toContainEqual({
+        id: 'github',
+        use: 'github',
+      });
+    });
+
+    it('rejects a literal token without echoing it', () => {
+      const literalToken = 'literal-github-token';
+      configureGithub({ token: literalToken });
+
+      const message = loadError();
+      expect(message).toContain('github.token');
+      expect(message).not.toContain(literalToken);
+    });
+
+    it('rejects an empty token resolution', () => {
+      process.env.EMPTY_TOKEN = '';
+      configureGithub({ token: '{env:EMPTY_TOKEN}' });
+
+      expect(loadError()).toContain('github.token');
+    });
+
+    it('rejects an unknown field, naming it', () => {
+      configureGithub({ hosts: ['example.com'] });
+
+      expect(() => loadInstanceConfig()).toThrow(/\/github\/hosts/);
+    });
+
+    it('keeps the token while every adapter is off', () => {
+      process.env.GITHUB_READ_TOKEN = 'github-env-token';
+      configureGithub({ token: '{env:GITHUB_READ_TOKEN}' }, false);
+
+      const config = loadInstanceConfig();
+
+      expect(config.github).toStrictEqual({ token: 'github-env-token' });
+      expect(config.tools.webAdapters).toStrictEqual([]);
+    });
   });
 
   it.each([true, {}])(
@@ -1539,7 +1597,7 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
 
   it('declares a rewrite before the enabled built-ins, in file order', () => {
     configure({
-      github: {},
+      github: true,
       x: rewrite({ pathPattern: '^/[^/]+/status/\\d+$' }),
       luma: false,
       mirror: rewrite({ hosts: ['y.com'] }),
@@ -5752,9 +5810,9 @@ describe('loadInstanceConfig — configured credential set', () => {
     expect(members).not.toContain('b1g-folder-canary-9f3a2b7c');
   });
 
-  it('takes a github web adapter token', () => {
+  it('takes the github token', () => {
     const members = credentialsOf(
-      `{ "tools": { "webAdapters": { "github": { "token": "{env:GH_TOKEN}" } } } }`,
+      `{ "github": { "token": "{env:GH_TOKEN}" } }`,
       { GH_TOKEN: 'ghp-canary-9f3a2b7c4d8e' },
     );
 
