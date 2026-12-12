@@ -339,18 +339,15 @@ export class GithubMonitorStore {
         and(
           eq(messages.chatId, monitor.chatId),
           carrierOnlyHostMessagePredicate('messages'),
+          sql`${messages.parts} -> 0 -> 'data' -> 'payload' ->> 'id' = ${monitor.id}`,
         ),
       )
-      .orderBy(desc(messages.seq));
+      .orderBy(desc(messages.seq))
+      .limit(1);
 
-    for (const { parts } of rows) {
-      const carrier = accessCarrierSchema.safeParse(parts);
+    const carrier = accessCarrierSchema.safeParse(rows[0]?.parts);
 
-      if (carrier.success && carrier.data[0].data.payload.id === monitor.id)
-        return carrier.data[0].data.payload.access;
-    }
-
-    return undefined;
+    return carrier.success ? carrier.data[0].data.payload.access : undefined;
   }
 
   /** The shared observation of a monitor's pull request, read in the system lane. */

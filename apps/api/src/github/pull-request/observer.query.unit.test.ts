@@ -37,6 +37,7 @@ import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { TOOL_PERMISSION_POLICY } from '../../tools/permission-policy.module';
 import { compileToolPermissionMap } from '../../tools/permissions';
 import { baselineCi } from './classify';
+import { createPullRequestAccessItem } from './notice';
 import { GithubPullRequestObserver } from './observer';
 import { GITHUB_MONITOR_QUEUE } from './queues';
 import { GithubPullRequestSource } from './source';
@@ -105,6 +106,26 @@ async function newOwner(): Promise<string> {
   owners.push(ownerUserId);
 
   return ownerUserId;
+}
+
+/** The Run ids and delivery ids of the first Chat. */
+async function queued(armed: {
+  ownerUserId: string;
+  turns: Array<{ chatId: string }>;
+}) {
+  const { chatId } = armed.turns[0];
+
+  return tenantDb.runAs(armed.ownerUserId, async (tx) => ({
+    runs: (
+      await tx.select({ id: runs.id }).from(runs).where(eq(runs.chatId, chatId))
+    ).map(({ id }) => id),
+    deliveries: (
+      await tx
+        .select({ id: chatDeliveries.id })
+        .from(chatDeliveries)
+        .where(eq(chatDeliveries.chatId, chatId))
+    ).map(({ id }) => id),
+  }));
 }
 
 /** Arms a monitor of one pull request in each of `chats` Chats of one Owner. */
@@ -747,12 +768,17 @@ describe('GithubPullRequestObserver', () => {
     expect(await armed.carriers()).toEqual([]);
 
     await armed.endTurn();
+
+    const before = await queued(armed);
+
     await armed.observe();
     await armed.observe();
 
     const stored = await armed.carriers();
 
     expect(stored).toHaveLength(1);
+    // A carrier starts no Run and creates no delivery.
+    expect(await queued(armed)).toEqual(before);
     expect(stored[0]).toContain('"access":"lost"');
     expect(stored[0]).toContain('can no longer read');
     expect(await armed.laterTurn()).toBe(false);
@@ -805,13 +831,29 @@ describe('GithubPullRequestObserver', () => {
 
       if (other.state !== 'armed') throw new Error('arm failed');
 
+      // A newer carrier of another monitor in the same Chat.
+      await new MessagesRepository(tx).create({
+        chatId: first.chatId,
+        role: 'user',
+        senderUserId: null,
+        parts: [
+          createPullRequestAccessItem({
+            runId: armed.turns[0].runId,
+            monitorId: other.monitor.id,
+            url: other.monitor.source,
+            access: 'restored',
+            since: new Date(),
+          }),
+        ],
+      });
+
       return {
         first: await store.lastAccess(first),
         other: await store.lastAccess(other.monitor),
       };
     });
 
-    expect(access).toEqual({ first: 'lost', other: undefined });
+    expect(access).toEqual({ first: 'lost', other: 'restored' });
   });
 
   it('stores no access carrier for a rate limit', async () => {
