@@ -118,6 +118,11 @@ consumer. This costs more time for static mutants; the changed-line scope and
 80% gate stay unchanged.
 Do not narrow static-mutant runs with `--testFiles`; restrict mutation ranges
 instead, so module-load activation still runs before related test imports.
+Drizzle table definitions under `apps/api/src/db/schema/` are not mutated.
+Their column and table names are static mutants that rerun the whole unit
+suite each, enough to push one shard past the job limit, and they hold no
+branching a unit test could detect. Migration generation and the RLS
+integration suites check them.
 
 The gate is a level over the changed lines: the score across them must reach
 80%. A changed line that carries no mutant at all — a declaration, a type-only
