@@ -121,8 +121,10 @@ instead, so module-load activation still runs before related test imports.
 Drizzle table definitions under `apps/api/src/db/schema/` are not mutated.
 Their column and table names are static mutants that rerun the whole unit
 suite each, enough to push one shard past the job limit, and they hold no
-branching a unit test could detect. Migration generation and the RLS
-integration suites check them.
+branching a unit test could detect. A wrong column or table name fails any
+integration test that reads or writes the table through Drizzle, because
+Postgres rejects the query; a definition no integration test touches is not
+checked.
 
 The gate is a level over the changed lines: the score across them must reach
 80%. A changed line that carries no mutant at all — a declaration, a type-only
