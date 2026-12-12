@@ -470,7 +470,14 @@ export function planCompactionCheckpoint(input: {
 
   const last = absorb.at(-1);
 
-  return last === undefined ? null : { uptoSeq: last.seq, absorb };
+  // An access carrier is absorbed with turns, but cannot alone make the range eligible.
+  if (
+    last === undefined ||
+    absorb.every((row) => isCarrierOnlyHostMessage(row))
+  )
+    return null;
+
+  return { uptoSeq: last.seq, absorb };
 }
 
 /**

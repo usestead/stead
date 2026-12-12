@@ -365,7 +365,7 @@ describe('planCompactionCheckpoint', () => {
     ).toBeNull();
   });
 
-  it('absorbs a monitor access carrier into the summary', () => {
+  it('absorbs a monitor access carrier with a turn, but never compacts it alone', () => {
     const carrier = {
       ...msg('access'),
       seq: 1,
@@ -385,15 +385,23 @@ describe('planCompactionCheckpoint', () => {
       ],
     };
 
-    const trigger = { ...msg('trigger'), seq: 2 };
+    const answer = { ...msg('answer', 'assistant'), seq: 2 };
+    const trigger = { ...msg('trigger'), seq: 3 };
 
+    expect(
+      planCompactionCheckpoint({
+        rows: [carrier, answer, trigger],
+        boundarySeq: 0,
+        triggeringUserSeq: trigger.seq,
+      }),
+    ).toEqual({ uptoSeq: 2, absorb: [carrier, answer] });
     expect(
       planCompactionCheckpoint({
         rows: [carrier, trigger],
         boundarySeq: 0,
         triggeringUserSeq: trigger.seq,
       }),
-    ).toEqual({ uptoSeq: 1, absorb: [carrier] });
+    ).toBeNull();
   });
 
   it('orders an out-of-order window by sequence before choosing the cutoff', () => {
