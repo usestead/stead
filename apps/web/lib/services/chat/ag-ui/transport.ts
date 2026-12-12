@@ -35,7 +35,7 @@ async function streamEvents(response: Response) {
 export function createChatTransport<TAccepted>(
   prepare: (
     request: ChatRequest,
-  ) => PreparedChatRequest & { accepted: TAccepted },
+  ) => PreparedChatRequest & { accepted: TAccepted; ownerId?: string },
   onAccepted: (request: ChatRequest, accepted: TAccepted) => void,
 ): ChatTransport {
   return {
@@ -48,6 +48,9 @@ export function createChatTransport<TAccepted>(
         headers: {
           "content-type": "application/json",
           accept: "text/event-stream",
+          ...(prepared.ownerId !== undefined && {
+            "x-stead-expected-owner": prepared.ownerId,
+          }),
         },
         body: JSON.stringify(body),
         credentials: "include",

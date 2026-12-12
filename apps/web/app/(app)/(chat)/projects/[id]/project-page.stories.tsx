@@ -78,6 +78,7 @@ const CHECKOUTS_ROUTE = "GET /api/v1/checkouts";
 
 // The composer's location preview: no link, so no working directory resolves
 // and the send creates an unbound chat.
+const OWNER_ROUTE = "GET /auth/v1/me";
 const START_LOCATION_ROUTE = "GET /api/v1/projects/p1/start-location";
 const CREATE_CHAT_ROUTE = "POST /api/v1/chats";
 const PROJECT_UPDATE_ROUTE = "PATCH /api/v1/projects/p1";
@@ -103,6 +104,11 @@ const otherProject: ProjectResponse = {
 };
 
 let fetchMock: Mock<typeof fetch>;
+
+const PROJECT_DRAFT_KEY =
+  "stead:prompt-draft:v1:project-story-owner:project:p1";
+
+let beforeCreateResponse = () => {};
 
 let createChatResponse = {
   status: 201,
@@ -217,6 +223,7 @@ function patchProject(patch: InstructionPatch): Response {
 }
 
 function routeFetch() {
+  localStorage.removeItem(PROJECT_DRAFT_KEY);
   fetchMock = stubFetch();
   fetchMock.mockImplementation(async (input) => {
     const key = routeOf(input);
@@ -242,6 +249,16 @@ function routeFetch() {
 
     if (key === PINS_ROUTE) return jsonResponse([]);
 
+    if (key === OWNER_ROUTE) {
+      return jsonResponse({
+        id: "project-story-owner",
+        name: null,
+        email: null,
+        emailVerified: null,
+        image: null,
+      });
+    }
+
     if (key === PROJECT_LINKS_ROUTE) return jsonResponse([]);
 
     if (key === REPOSITORIES_ROUTE) return jsonResponse([]);
@@ -261,6 +278,8 @@ function routeFetch() {
     }
 
     if (key === CREATE_CHAT_ROUTE) {
+      beforeCreateResponse();
+
       return jsonResponse(createChatResponse.body, createChatResponse.status);
     }
 
@@ -406,6 +425,8 @@ const meta = {
     failProjectsAfterPatch = false;
     failedProjectsReads = 0;
     holdRequests = false;
+    beforeCreateResponse = () => {};
+
     createChatResponse = {
       status: 201,
       body: createdChat("created-1", { status: "unbound" }),
@@ -498,6 +519,16 @@ export const NotFound: Story = {
   },
 };
 
+const PROJECT_PROMPT = "Describe a task or ask a question";
+
+async function readyProjectComposer(canvas: ReturnType<typeof within>) {
+  await waitFor(() =>
+    expect(canvas.getByPlaceholderText(PROJECT_PROMPT)).toBeEnabled(),
+  );
+
+  return canvas.getByPlaceholderText(PROJECT_PROMPT);
+}
+
 /**
  * The route's project heads the content with its name, its description, a
  * pin toggle and its menu, and its chats list, under its own heading, says
@@ -522,9 +553,7 @@ export const NoChats: Story = {
     // already names, so the row offers no project picker; and this project
     // links no repository, so no folder is chosen and a send creates an
     // unbound chat (#1328).
-    await expect(
-      canvas.getByPlaceholderText("Describe a task or ask a question"),
-    ).not.toBeDisabled();
+    await readyProjectComposer(canvas);
     await waitFor(() =>
       expect(
         canvas.getByRole("button", { name: "Send message" }),
@@ -553,6 +582,7 @@ export const NoChats: Story = {
       PINNED_CHATS_ROUTE,
       CHATS_ROUTE,
       PINS_ROUTE,
+      OWNER_ROUTE,
       PROJECT_LINKS_ROUTE,
       CHECKOUTS_ROUTE,
       START_LOCATION_ROUTE,
@@ -908,9 +938,7 @@ export const SendCreatesFiledChat: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    const composer = await canvas.findByPlaceholderText(
-      "Describe a task or ask a question",
-    );
+    const composer = await readyProjectComposer(canvas);
 
     await userEvent.type(composer, "Start here");
     await waitFor(() =>
@@ -949,6 +977,37 @@ export const SendCreatesFiledChat: Story = {
   },
 };
 
+/** @summary Completing a create clears only the submitted Project text. */
+export const SendPreservesANewerProjectDraft: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    beforeCreateResponse = () => {
+      localStorage.setItem(
+        PROJECT_DRAFT_KEY,
+        "other-revision\nText saved by another tab",
+      );
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: PROJECT_DRAFT_KEY }),
+      );
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const input = await readyProjectComposer(canvas);
+
+    const send = canvas.getByRole("button", { name: "Send message" });
+
+    await userEvent.type(input, "Text submitted here");
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    await waitFor(() => expect(routerPush).toHaveBeenCalled());
+    await expect(await readyProjectComposer(canvas)).toHaveValue(
+      "Text saved by another tab",
+    );
+  },
+};
+
 /**
  * A `workspace` failure leaves the chat filed and unbound and stores no
  * message, so the draft stays under the failure sentence, and the resend reuses the same
@@ -970,9 +1029,7 @@ export const SendKeepsDraftOnWorkspaceFailure: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    const composer = await canvas.findByPlaceholderText(
-      "Describe a task or ask a question",
-    );
+    const composer = await readyProjectComposer(canvas);
 
     await userEvent.type(composer, "Fix the base ref");
     await waitFor(() =>
@@ -985,7 +1042,9 @@ export const SendKeepsDraftOnWorkspaceFailure: Story = {
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
       "git refused the path",
     );
-    await expect(composer).toHaveValue("Fix the base ref");
+    await expect(await readyProjectComposer(canvas)).toHaveValue(
+      "Fix the base ref",
+    );
     await expect(routerPush).not.toHaveBeenCalled();
 
     await userEvent.click(canvas.getByRole("button", { name: "Send message" }));

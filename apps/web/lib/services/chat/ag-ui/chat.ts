@@ -114,7 +114,10 @@ export class AgUiChat {
   };
 
   /** Appends the owner's message and streams the Run that answers it. */
-  readonly sendMessage = async (input: SendMessageInput): Promise<void> => {
+  readonly sendMessage = async (
+    input: SendMessageInput,
+    options?: { onAccepted: () => void },
+  ): Promise<void> => {
     this.assertIdle();
     const { text, files = [] } = input;
     const messageId = this.init.generateId();
@@ -133,12 +136,16 @@ export class AgUiChat {
       ],
     });
 
-    const refusal = await this.stream((signal) =>
-      this.init.transport.sendMessages(
+    const refusal = await this.stream(async (signal) => {
+      const events = await this.init.transport.sendMessages(
         this.chatRequest("submit-message", undefined),
         signal,
-      ),
-    );
+      );
+
+      options?.onAccepted();
+
+      return events;
+    });
 
     if (refusal !== undefined) {
       this.set({

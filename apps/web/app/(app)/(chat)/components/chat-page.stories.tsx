@@ -395,10 +395,20 @@ function composer(canvasElement: HTMLElement) {
   );
 }
 
+function clearPromptDrafts() {
+  const prefix = "stead:prompt-draft:v1:user-1:";
+
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(prefix)) localStorage.removeItem(key);
+  }
+}
+
 const meta = {
   component: ChatPage,
   args: { chatId: CHAT_ID, initialChatExists: true, initialDraftPhase: null },
   beforeEach: ({ args, parameters }) => {
+    clearPromptDrafts();
+
     const {
       history = HISTORY,
       hash = "",
@@ -438,6 +448,7 @@ const meta = {
     const restoreViewport = wide ? wideViewport() : () => {};
 
     return () => {
+      clearPromptDrafts();
       restoreViewport();
       restoreChunks();
       restoreFetch();
@@ -720,12 +731,12 @@ export const NewChatHomeOpensDraft: Story = {
 };
 
 /**
- * New chat while already on `/` starts a clean draft: the address does not
- * change, so the request itself discards the unsent text.
+ * Requesting New Chat on `/` resets the session id but keeps its local prompt.
  *
- * @summary New chat on the home page clears the unsent draft
+ * @summary New Chat on the home page restores the browser draft
  */
-export const NewChatHomeNewChatStartsClean: Story = {
+export const NewChatHomeRestoresDraft: Story = {
+  tags: ["ai-generated"],
   parameters: { nextjs: { appDirectory: true, navigation: { pathname: "/" } } },
   render: () => (
     <NewChatHome initialChatId="7f0e2a54-1c3b-4d5e-9f60-a1b2c3d4e5f6" />
@@ -738,7 +749,10 @@ export const NewChatHomeNewChatStartsClean: Story = {
 
     requestNewChat();
 
-    await waitFor(() => expect(composer(canvasElement)).toHaveValue(""));
+    await waitFor(() => expect(composer(canvasElement)).not.toBe(input));
+    const restored = await readyComposer(canvasElement);
+    await expect(restored).toHaveValue("an unsent draft");
+    await userEvent.clear(restored);
   },
 };
 
@@ -970,6 +984,9 @@ export const RefusedSendRestoresTextAndImage: Story = {
       ),
     );
     routeAlso({
+      // A refused first send never created this Chat.
+      [HISTORY_ROUTE]: () =>
+        Promise.resolve(jsonResponse({ message: "Chat not found" }, 404)),
       [SEND_ROUTE]: () =>
         Promise.resolve(jsonResponse({ message: "Send was refused" }, 422)),
     });
@@ -1012,10 +1029,54 @@ export const RefusedSendRestoresTextAndImage: Story = {
     await expect(
       canvas.getByRole("button", { name: "Send message" }),
     ).toBeEnabled();
-    await expect(
-      within(canvas.getByRole("log")).queryByText("Inspect this draft"),
-    ).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("log")).not.toBeInTheDocument();
     // The refusal's reason stays on screen beside the restored draft.
+    await expect(canvas.getByText(/Send was refused/)).toBeVisible();
+  },
+};
+
+/** @summary A refused first send leaves the newer New Chat prompt in place. */
+export const RefusedFirstSendKeepsNewerDraft: Story = {
+  tags: ["ai-generated"],
+  args: { initialChatExists: false, initialDraftPhase: "fresh" },
+  beforeEach: () => {
+    typingDone = new Promise<void>((resolve) => {
+      releaseTyping = resolve;
+    });
+    routeAlso({
+      [HISTORY_ROUTE]: () =>
+        Promise.resolve(jsonResponse({ message: "Chat not found" }, 404)),
+      [SEND_ROUTE]: async () => {
+        await typingDone;
+
+        return jsonResponse({ message: "Send was refused" }, 422);
+      },
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = await readyComposer(canvasElement);
+    await userEvent.type(input, "First prompt");
+    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(sentRoutes()).toContain(SEND_ROUTE));
+    await expect(input).toHaveValue("");
+    expect(localStorage.getItem("stead:prompt-draft:v1:user-1:new")).toMatch(
+      /\nFirst prompt$/,
+    );
+    await userEvent.type(input, "Newer draft{Enter}");
+    await expect(canvas.getByRole("button", { name: "Steer" })).toBeDisabled();
+    expect(sentRoutes().filter((route) => route === SEND_ROUTE)).toHaveLength(
+      1,
+    );
+    releaseTyping();
+    await waitFor(() =>
+      expect(canvas.queryByRole("log")).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(composer(canvasElement)).toHaveValue(
+        "First prompt\n\nNewer draft",
+      ),
+    );
     await expect(canvas.getByText(/Send was refused/)).toBeVisible();
   },
 };
@@ -4409,7 +4470,13 @@ export const FailedSendKeepsTextTypedMeanwhile: Story = {
       [SEND_ROUTE]: async () => {
         await typingDone;
 
-        return jsonResponse({ statusCode: 500, message: "Server error" }, 500);
+        return jsonResponse(
+          {
+            message:
+              "The signed-in account changed. Reload Stead before sending.",
+          },
+          409,
+        );
       },
     });
   },
@@ -4424,6 +4491,11 @@ export const FailedSendKeepsTextTypedMeanwhile: Story = {
         "first try\n\ntyped meanwhile",
       ),
     );
+    await expect(
+      within(canvasElement).getByText(
+        "The signed-in account changed. Reload Stead before sending.",
+      ),
+    ).toBeVisible();
   },
 };
 

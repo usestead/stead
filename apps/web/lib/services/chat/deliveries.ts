@@ -98,6 +98,7 @@ export function updateDeliveries(
 
 export type DeliverySendRequest = {
   chatId: string;
+  ownerId?: string;
   /** Only present when a Run is live. */
   delivery?: DeliveryMode;
   /** A new client message id for every send, so an edit never reuses one. */
@@ -155,7 +156,12 @@ export async function sendDelivery(
   const response = await authAwareFetch(api, {
     method: "POST",
     credentials: "include",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(request.ownerId !== undefined && {
+        "x-stead-expected-owner": request.ownerId,
+      }),
+    },
     body: JSON.stringify({ ...body, delivery: request.delivery }),
   });
 
@@ -166,7 +172,12 @@ async function interpretSendResponse(
   response: Response,
 ): Promise<DeliverySendResult> {
   if (!response.ok) {
-    throw new Error(await sendFailureText(response));
+    const message = await sendFailureText(response);
+
+    throw Object.assign(new Error(message), {
+      status: response.status,
+      info: null,
+    });
   }
 
   if (response.status === 202) {

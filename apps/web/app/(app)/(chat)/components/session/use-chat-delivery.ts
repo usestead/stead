@@ -70,6 +70,10 @@ type DeliveryNotice = {
 /** The composer's draft: what a send takes and an edit fills. */
 type DraftState = {
   input: string;
+  ownerId: string | undefined;
+  draftStorage: {
+    capture: (text: string) => { hide: () => void; retire: () => void };
+  };
   setInput: Dispatch<SetStateAction<string>>;
   attachments: ComposerAttachments;
 };
@@ -249,18 +253,21 @@ async function sendComposed({
 
   const request: DeliverySendRequest = {
     chatId: ctx.chatId,
+    ownerId: draft.ownerId,
     message,
     ...selections,
     delivery: mode,
   };
 
-  draft.setInput("");
+  const submitted = draft.draftStorage.capture(draft.input);
+  submitted.hide();
   draft.attachments.clear();
   setNotice(null);
 
   try {
     const result = await sendDelivery(request);
 
+    submitted.retire();
     onAccepted();
     revokePreviews(sent);
     handleSendResult(ctx, message.id, result, setNotice);
@@ -330,7 +337,7 @@ function restoreFailedSend(input: {
   // goes after it, so the draft never becomes a command's argument; under a
   // newer slash draft it is not restored, so it never becomes one either.
   draft.setInput((current) => {
-    if (current.trim() === "") return message.text;
+    if (current.trim() === "") return draft.input;
 
     if (!commandText) return `${message.text}\n\n${current}`;
 
@@ -338,7 +345,7 @@ function restoreFailedSend(input: {
   });
   draft.attachments.restore(sent);
 
-  if (commandText) {
+  if (commandText || getApiErrorStatus(error) === 409) {
     setNotice({
       kind: "error",
       message: error instanceof Error ? error.message : "The command failed.",

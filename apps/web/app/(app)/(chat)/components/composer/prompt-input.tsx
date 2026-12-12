@@ -11,10 +11,11 @@ import { Button } from "@workspace/ui/components/button";
 import { InputGroupTextarea } from "@workspace/ui/components/input-group";
 import { cn } from "@workspace/ui/lib/utils";
 import { useAutoResizeTextarea } from "@workspace/ui/hooks/use-autoresize-textarea";
-import { Children } from "react";
+import { Children, useEffect } from "react";
 import type {
   ComponentProps,
   HTMLAttributes,
+  RefObject,
   KeyboardEventHandler,
 } from "react";
 
@@ -59,25 +60,24 @@ export type PromptInputTextareaProps = ComponentProps<
   onModEnter?: () => void;
 };
 
-export const PromptInputTextarea = ({
-  onChange,
-  className,
-  placeholder = "Describe a task or ask a question",
-  minHeight = 48,
-  maxHeight = 164,
-  submitBehavior = "enter",
-  onModEnter,
-  ...props
-}: PromptInputTextareaProps) => {
-  const textareaRef = useAutoResizeTextarea({
-    minHeight,
-    maxHeight,
-    value: props.value,
-  });
+function useDesktopFocus(
+  textareaRef: RefObject<HTMLTextAreaElement | null>,
+  autoFocus: boolean | undefined,
+) {
+  useEffect(() => {
+    if (autoFocus && !window.matchMedia("(any-pointer: coarse)").matches) {
+      textareaRef.current?.focus({ preventScroll: true });
+    }
+  }, [autoFocus, textareaRef]);
+}
 
-  const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
+function promptKeyDown(
+  submitBehavior: NonNullable<PromptInputTextareaProps["submitBehavior"]>,
+  onModEnter: PromptInputTextareaProps["onModEnter"],
+): KeyboardEventHandler<HTMLTextAreaElement> {
+  return (e) => {
     // Alt+Enter chords are never the composer's: a recorded shortcut may own one.
-    if (e.key !== "Enter" || e.altKey) return;
+    if (e.key !== "Enter" || e.altKey || e.nativeEvent.isComposing) return;
 
     // Exactly Mod+Enter, the fixed chord it is declared as: with Shift or
     // Alt added the keys may be a recorded shortcut, which the dispatcher
@@ -96,6 +96,26 @@ export const PromptInputTextarea = ({
     e.preventDefault();
     e.currentTarget.form?.requestSubmit();
   };
+}
+
+export const PromptInputTextarea = ({
+  onChange,
+  className,
+  placeholder = "Describe a task or ask a question",
+  minHeight = 48,
+  maxHeight = 164,
+  submitBehavior = "enter",
+  onModEnter,
+  autoFocus,
+  ...props
+}: PromptInputTextareaProps) => {
+  const textareaRef = useAutoResizeTextarea({
+    minHeight,
+    maxHeight,
+    value: props.value,
+  });
+
+  useDesktopFocus(textareaRef, autoFocus);
 
   return (
     // InputGroupTextarea is the design system's chromeless multi-line control:
@@ -110,7 +130,7 @@ export const PromptInputTextarea = ({
       ref={textareaRef}
       className={className}
       onChange={onChange}
-      onKeyDown={handleKeyDown}
+      onKeyDown={promptKeyDown(submitBehavior, onModEnter)}
       {...props}
     />
   );

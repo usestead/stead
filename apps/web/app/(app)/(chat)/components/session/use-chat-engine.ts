@@ -169,8 +169,9 @@ export function prepareChatRequest(
     accepted: RefObject<ComposerSelection | null>;
     picks: RefObject<ComposerPicks>;
     permissionMode: RefObject<PermissionMode>;
+    owner?: RefObject<string | undefined>;
   },
-): PreparedChatRequest & { accepted: AcceptedSendSnapshot } {
+): PreparedChatRequest & { accepted: AcceptedSendSnapshot; ownerId?: string } {
   const send = selections.send.current;
   const picks = selections.picks.current;
 
@@ -185,6 +186,7 @@ export function prepareChatRequest(
       permissionMode: selections.permissionMode.current,
     } satisfies ChatTransportRequestOptions),
     accepted: { selection: selections.accepted.current, picks },
+    ownerId: selections.owner?.current,
   };
 }
 
@@ -210,10 +212,12 @@ function acceptedSendCallback(
 export function useChatSendTransport(
   chatId: string,
   composer: ChatSendSelection,
+  ownerId: string | undefined,
 ) {
   const { getPermissionMode, acceptSend, picks } = useChatContext();
 
   // The id-stable transport reads all request-time values from latest refs.
+  const ownerRef = useLatestRef(ownerId);
   const sendRef = useLatestRef(composer.send);
   const acceptedRef = useLatestRef(composer.accepted);
   const picksRef = useLatestRef(picks);
@@ -233,10 +237,18 @@ export function useChatSendTransport(
             accepted: acceptedRef,
             picks: picksRef,
             permissionMode: selectedPermissionModeRef,
+            owner: ownerRef,
           }),
         onAccepted,
       ),
-    [onAccepted, acceptedRef, picksRef, selectedPermissionModeRef, sendRef],
+    [
+      onAccepted,
+      acceptedRef,
+      ownerRef,
+      picksRef,
+      selectedPermissionModeRef,
+      sendRef,
+    ],
   );
 }
 

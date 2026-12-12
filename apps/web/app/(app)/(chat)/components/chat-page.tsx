@@ -170,6 +170,7 @@ function deriveChatSessionRender(
       hasOlderMessages: historyQuery.hasNextPage,
       isLoadingOlderMessages: historyQuery.isFetchingNextPage,
       initialChatExists,
+      persistedChat: session.kind === "persisted",
       onLoadOlderMessages: () =>
         // cancelRefetch: false — an intersection re-fire while a page is
         // already in flight must join it, not abort and restart it.
@@ -260,6 +261,7 @@ function TargetUnavailable() {
 }
 
 type ChatSessionContentProps = {
+  persistedChat: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
   compaction: Compaction | null;
@@ -410,7 +412,8 @@ function useSessionCreation(
     projectId: draftProjectId,
     composerChatId: chatId,
     input: composer.input,
-    setInput: composer.setInput,
+    ownerId: composer.ownerId,
+    captureDraft: composer.captureDraft,
     attachments: composer.attachments,
     enabled: !exists,
   });
@@ -521,7 +524,7 @@ function ComposerPlacement({
     <div
       className={
         start
-          ? "flex flex-1 flex-col items-center justify-center overflow-y-auto px-3 pb-24 md:px-5"
+          ? "flex flex-1 flex-col items-center justify-center-safe overflow-y-auto px-3 pb-6 md:px-5 md:pb-24"
           : "bg-background z-10 shrink-0 px-3 pb-1.5 md:px-5"
       }
     >
@@ -576,7 +579,7 @@ function ChatSessionBody({
         status={status}
         composer={composer}
         pending={pending}
-        disabled={!hydrated || archived}
+        disabled={!hydrated || archived || composer.ownerId === undefined}
         start={!exists}
       />
       <ChatSessionDialog dialog={dialog} />

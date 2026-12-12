@@ -111,14 +111,22 @@ export function chatAlreadyHoldsMessage(error: unknown): boolean {
   );
 }
 
-export function useCreateChat() {
+export function useCreateChat(ownerId?: string) {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: (request: CreateChatRequest) =>
+  const mutation = useMutation({
+    mutationFn: ({
+      request,
+      expectedOwner,
+    }: {
+      request: CreateChatRequest;
+      expectedOwner: string | undefined;
+    }) =>
       createChatEndpoint(
         request,
-        undefined,
+        expectedOwner === undefined
+          ? undefined
+          : { headers: { "x-stead-expected-owner": expectedOwner } },
         createAuthenticatedBrowserFetch(globalThis.fetch),
       ),
     onSuccess: () => {
@@ -136,4 +144,10 @@ export function useCreateChat() {
       queryClient.invalidateQueries({ queryKey: startLocationQueryKeys.all });
     },
   });
+
+  return {
+    isPending: mutation.isPending,
+    mutateAsync: (request: CreateChatRequest) =>
+      mutation.mutateAsync({ request, expectedOwner: ownerId }),
+  };
 }

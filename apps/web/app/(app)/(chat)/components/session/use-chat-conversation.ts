@@ -1,5 +1,8 @@
 import { useCallback, useState } from "react";
 
+import { useMe } from "@/lib/services/auth/queries";
+import { useConversationPromptDraft } from "../composer/use-prompt-draft";
+
 import type { ChatStatus, FileUIPart, UIMessage } from "ai";
 
 import type { AgUiChatState } from "@/lib/services/chat/ag-ui/use-ag-ui-chat";
@@ -10,10 +13,7 @@ import { compactionBoundaryIndex } from "@/lib/services/chat/compaction";
 import type { ChatLatestRunResponse } from "@/lib/api/generated/models";
 import { modelDisplayName } from "@/lib/services/models/queries";
 import type { FollowUpRunRequest } from "@/lib/services/chat/transport";
-import {
-  useStreamInterruption,
-  type StreamInterruption,
-} from "@/lib/services/chat/stream-repair";
+import { useStreamInterruption } from "@/lib/services/chat/stream-repair";
 import {
   mergeTrustedModelContextParts,
   type Compaction,
@@ -58,7 +58,7 @@ type ChatSubmitHandlersArgs = {
   onSendStarted: () => void;
   onSendFailed: () => void;
   input: string;
-  setInput: (value: string) => void;
+  draftStorage: ReturnType<typeof useConversationPromptDraft>[2];
   setSendError: (error: Error | null) => void;
   attachments: ComposerAttachments;
 };
@@ -73,7 +73,8 @@ function outgoingMessage(text: string, files: Array<FileUIPart>) {
  *  throws; images attached while it was pending stay after the restored ones. */
 async function sendComposed(
   {
-    setInput,
+    draftStorage,
+    input,
     setSendError,
     sendMessage,
     onSendStarted,
@@ -84,7 +85,8 @@ async function sendComposed(
   files: Array<FileUIPart>,
 ) {
   const sent = attachments.items;
-  setInput("");
+  const submitted = draftStorage.capture(input);
+  submitted.hide();
   attachments.clear();
   setSendError(null);
 
@@ -94,13 +96,22 @@ async function sendComposed(
     onSendStarted();
     // First message to a new chat upserts it server-side, then streams (#86). The id is
     // adopted as active in onFinish, once the chat is known to exist.
-    await sendMessage(outgoingMessage(text, files));
+    await sendMessage(outgoingMessage(text, files), {
+      onAccepted: submitted.retire,
+    });
     revokePreviews(sent);
   } catch (error) {
     onSendFailed();
-    setInput(text);
+    const saved = submitted.restore();
+    const message = error instanceof Error ? error.message : String(error);
     attachments.restore(sent);
-    setSendError(error instanceof Error ? error : new Error(String(error)));
+    setSendError(
+      new Error(
+        saved
+          ? message
+          : `${message} The restored draft could not be saved in this browser. Copy it before reloading.`,
+      ),
+    );
   }
 }
 
@@ -129,6 +140,7 @@ function createHandleSubmit(args: ChatSubmitHandlersArgs) {
 }
 
 type UseChatActionsArgs = {
+  draft: ReturnType<typeof draftIdentity>;
   messages: Array<UIMessage>;
   stop: AgUiChatState["stop"];
   sendMessage: AgUiChatState["sendMessage"];
@@ -142,12 +154,14 @@ type UseChatActionsArgs = {
  *  handlers — split out so `useChatConversation` composes only the pieces
  *  of state it owns directly. */
 function useChatActions({
+  draft,
   messages,
   stop,
   onSendFailed,
   ...submit
 }: UseChatActionsArgs) {
-  const [input, setInput] = useState("");
+  const [input, setInput, draftStorage] = useConversationPromptDraft(draft);
+
   const [sendError, setSendError] = useState<Error | null>(null);
   const attachments = useComposerAttachments();
 
@@ -160,7 +174,7 @@ function useChatActions({
   const handleSubmit = createHandleSubmit({
     ...submit,
     input,
-    setInput,
+    draftStorage,
     setSendError,
     attachments,
     onSendFailed: () => {
@@ -172,6 +186,7 @@ function useChatActions({
   return {
     input,
     setInput,
+    draftStorage,
     sendError,
     handleStop: requestStop,
     handleSubmit,
@@ -188,12 +203,14 @@ function useChatSetup(chatId: string) {
   const queryClient = useQueryClient();
   const { trackRun, untrackChat, markChatSeen } = useActiveRuns();
   const selection = useComposerSelection();
-  const transport = useChatSendTransport(chatId, selection);
+  const ownerId = useMe().data?.id;
+  const transport = useChatSendTransport(chatId, selection, ownerId);
   const refresh = useChatRefresh(chatId, queryClient);
 
   return {
     ...selection,
     transport,
+    ownerId,
     ...refresh,
     trackRun,
     untrackChat,
@@ -201,66 +218,13 @@ function useChatSetup(chatId: string) {
   };
 }
 
-type UseChatSideEffectsArgs = {
-  resume: boolean;
-  resumeStream: AgUiChatState["resumeStream"];
-  refreshChatMessages: () => void;
-  chatMessages: Array<UIMessage>;
-  messages: Array<UIMessage>;
-  status: ChatStatus;
-  setMessages: AgUiChatState["setMessages"];
-  chatId: string;
-  trackRun: (runId: string, chatId: string, label: string) => void;
-  markChatSeen: (chatId: string) => void;
-  refreshChatBinding: () => void;
-  latestRun: ChatLatestRunResponse | null;
-  interruption: StreamInterruption | null;
-  awaitedMessageIds: ReadonlyArray<string>;
-  onHandoffAttached: () => void;
-};
-
-/** Every effect the conversation state drives once messages exist: the
- *  resume/history-adoption pair (#261), the interrupted-stream repair (#1284),
- *  and the run-presence pair — composed here, in this order, so their relative
- *  passive-effect scheduling matches a single component's call order. */
-function useChatSideEffects({
-  resume,
-  resumeStream,
-  refreshChatMessages,
-  chatMessages,
-  messages,
-  status,
-  setMessages,
-  chatId,
-  trackRun,
-  markChatSeen,
-  refreshChatBinding,
-  latestRun,
-  interruption,
-  awaitedMessageIds,
-  onHandoffAttached,
-}: UseChatSideEffectsArgs) {
-  useChatHistorySync({
-    resume,
-    resumeStream,
-    refreshChatMessages,
-    chatMessages,
-    messages,
-    status,
-    setMessages,
-    latestRun,
-    interruption,
-    awaitedMessageIds,
-    onHandoffAttached,
-  });
-  useChatPresenceEffects({
-    status,
-    messages,
-    chatId,
-    trackRun,
-    markChatSeen,
-    refreshChatBinding,
-  });
+/** Run history and presence share the same engine snapshot. */
+function useChatSideEffects(
+  args: Parameters<typeof useChatHistorySync>[0] &
+    Parameters<typeof useChatPresenceEffects>[0],
+) {
+  useChatHistorySync(args);
+  useChatPresenceEffects(args);
 }
 
 // Surface conversation compaction as the checkpoint boundary (#57): the
@@ -323,6 +287,7 @@ function deriveChatTranscript(input: ChatTranscriptInput) {
 }
 
 type UseChatEngineStateArgs = {
+  initialChatExists: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
   compaction: Compaction | null;
@@ -366,9 +331,13 @@ function useChatEngineState(args: UseChatEngineStateArgs) {
     latestRun,
   });
 
+  const chatExists =
+    args.initialChatExists || transcript.displayMessages.length > 0;
+
   useChatSideEffects({
     ...setup,
     resume,
+    chatExists,
     resumeStream: engine.resumeStream,
     chatMessages,
     messages: engine.messages,
@@ -405,14 +374,20 @@ type ComposerRunState = {
   nextCandidate: RunNextCandidateSwitch;
 };
 
-/** Pure — no hooks: the `ChatComposer` props derived from setup and
- *  actions. Split out purely to shrink `useChatConversation`'s own line
- *  count. */
-function buildComposerState(
-  setup: ReturnType<typeof useChatSetup>,
-  actions: ReturnType<typeof useChatActions>,
+/** A new Chat has no transcript to display a refused first send. */
+function composerNotice(
   delivery: ReturnType<typeof useChatDelivery>,
+  error: Error | null,
+) {
+  if (!delivery.exists && error)
+    return { kind: "error" as const, message: error.message };
+
+  return delivery.notice;
+}
+
+function composerQuotaState(
   run: ComposerRunState,
+  setup: ReturnType<typeof useChatSetup>,
 ) {
   const { latestRun, nextCandidate } = run;
 
@@ -426,8 +401,24 @@ function buildComposerState(
     quotaNextCandidate: quotaNextCandidate(setup, latestRun),
     pendingNextCandidate: nextCandidate.pending,
     onNextCandidate: nextCandidate.request,
+  };
+}
+
+/** Pure — no hooks: the `ChatComposer` props derived from setup and
+ *  actions. Split out purely to shrink `useChatConversation`'s own line
+ *  count. */
+function buildComposerState(
+  setup: ReturnType<typeof useChatSetup>,
+  actions: ReturnType<typeof useChatActions>,
+  delivery: ReturnType<typeof useChatDelivery>,
+  run: ComposerRunState,
+) {
+  return {
+    ...composerQuotaState(run, setup),
+    ownerId: setup.ownerId,
     input: actions.input,
     setInput: actions.setInput,
+    captureDraft: actions.draftStorage.capture,
     // Only an existing Chat can recognize slash commands. On the draft page
     // even slash-prefixed text stays on the normal create-and-stream path.
     handleSubmit: (event: React.FormEvent<HTMLFormElement>) => {
@@ -448,10 +439,11 @@ function buildComposerState(
     handleStop: delivery.handleStop,
     runActive: delivery.runActive,
     onDeliver: delivery.deliver,
-    notice: delivery.notice,
+    notice: composerNotice(delivery, actions.sendError),
     pendingStop: actions.pendingStop,
     attachments: actions.attachments,
-    modelReadyForSend: setup.modelReadyForSend,
+    modelReadyForSend:
+      setup.modelReadyForSend && (!delivery.runActive || delivery.exists),
     modelSendUnavailableReason: setup.modelSendUnavailableReason,
   };
 }
@@ -499,6 +491,7 @@ export function useFollowUpRun(
 }
 
 export type UseChatConversationArgs = {
+  persistedChat: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
   compaction: Compaction | null;
@@ -534,17 +527,35 @@ function useConversationDelivery(
 ) {
   return useChatDelivery({
     chatId: args.chatId,
-    exists: args.initialChatExists || engineState.displayMessages.length > 0,
+    exists: draftIdentity(args, engineState.engine.messages, setup.ownerId)
+      .accepted,
     status: engineState.engine.status,
     latestRun: args.latestRun,
     messages: engineState.engine.messages,
     input: actions.input,
     setInput: actions.setInput,
+    draftStorage: actions.draftStorage,
+    ownerId: setup.ownerId,
     attachments: actions.attachments,
     modelReadyForSend: setup.modelReadyForSend,
     stop: actions.handleStop,
     handoff: engineState.handoff,
   });
+}
+
+function draftIdentity(
+  args: UseChatConversationArgs,
+  messages: Array<UIMessage>,
+  ownerId: string | undefined,
+) {
+  return {
+    chatId: args.chatId,
+    ownerId,
+    // RUN_STARTED publishes an assistant message before any reply text arrives.
+    accepted:
+      args.persistedChat ||
+      messages.some((message) => message.role === "assistant"),
+  };
 }
 
 /**
@@ -562,6 +573,7 @@ export function useChatConversation(args: UseChatConversationArgs) {
   const engineState = useChatEngineState({ ...args, setup });
 
   const actions = useChatActions({
+    draft: draftIdentity(args, engineState.engine.messages, setup.ownerId),
     messages: engineState.engine.messages,
     stop: engineState.engine.stop,
     sendMessage: engineState.engine.sendMessage,

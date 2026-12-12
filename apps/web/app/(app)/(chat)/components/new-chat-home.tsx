@@ -19,7 +19,7 @@ const usedServerDraftIds = new Set<string>();
  * the address bar to `/chat/:id` without a navigation, so this page stays
  * mounted under it; when the address returns to `/` (New chat, Back), the
  * sent chat is left behind and a new draft starts. New chat while already on
- * `/` starts one too, discarding the unsent text and choices (`requestNewChat`).
+ * `/` starts one too, resetting choices but keeping the local prompt text.
  *
  * History can land this page on another chat's address (Back or Forward to an
  * entry a home send rewrote). That address is routed again so the chat's own
@@ -43,7 +43,6 @@ export function NewChatHome({ initialChatId }: { initialChatId: string }) {
     requests,
   }));
 
-  // TODO(#1997): keep the New chat draft instead of discarding it here.
   if (pathname !== draft.pathname || requests !== draft.requests) {
     setDraft(
       pathname === "/"

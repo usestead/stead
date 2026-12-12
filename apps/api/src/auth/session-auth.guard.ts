@@ -1,5 +1,6 @@
 import {
   CanActivate,
+  ConflictException,
   ExecutionContext,
   Inject,
   Injectable,
@@ -52,6 +53,16 @@ export class SessionAuthGuard implements CanActivate {
 
     if (!session?.userId) {
       throw new UnauthorizedException();
+    }
+
+    // A cached browser view can outlive a session change in another tab.
+    // This header is a precondition, never a source of authenticated identity.
+    const expectedOwner = request.headers['x-stead-expected-owner'];
+
+    if (expectedOwner !== undefined && expectedOwner !== session.userId) {
+      throw new ConflictException(
+        'The signed-in account changed. Reload Stead before sending.',
+      );
     }
 
     request.authContext = new AuthContext(session.userId, session.sessionId);

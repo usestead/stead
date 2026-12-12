@@ -1,3 +1,4 @@
+import type { Viewport } from "next";
 import { cookies } from "next/headers";
 
 import { AppShellFrame } from "@/app/shell/app-shell-frame";
@@ -14,6 +15,8 @@ import { TimeZoneProvider } from "@/lib/time-zone";
 
 import { ChatList } from "./(chat)/components/chat-list-sidebar/chat-list";
 import { ChatListShowProvider } from "./(chat)/components/chat-list-view";
+
+export const viewport: Viewport = { viewportFit: "cover" };
 
 /** What the shell reads from the request: the rail state, the owner's zone
  *  (UTC until the browser has stored it), and when it rendered. */

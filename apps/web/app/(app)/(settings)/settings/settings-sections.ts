@@ -5,6 +5,7 @@ import {
   PaletteIcon,
   ServerIcon,
   SettingsIcon,
+  SmartphoneIcon,
   SparklesIcon,
   UserIcon,
 } from "lucide-react";
@@ -46,6 +47,12 @@ export const SETTINGS_AREA: SectionArea = {
           label: "Keyboard shortcuts",
           icon: KeyboardIcon,
           href: "/settings/shortcuts",
+        },
+        {
+          key: "install",
+          label: "Install Stead",
+          icon: SmartphoneIcon,
+          href: "/settings/install",
         },
         {
           key: "wellbeing",

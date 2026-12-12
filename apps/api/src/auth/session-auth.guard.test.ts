@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
 import * as Sentry from '@sentry/nestjs';
 import {
@@ -94,6 +94,44 @@ describe('SessionAuthGuard', () => {
       ip: '127.0.0.1',
       userAgent: undefined,
     });
+  });
+
+  it('rejects a stale browser owner before attaching authenticated context', async () => {
+    const { guard } = makeGuard(
+      vi.fn().mockResolvedValue({ userId: 'owner-b', sessionId: 'session-b' }),
+    );
+
+    const request = {
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: {
+        cookie: 'stead_session=token-b',
+        'x-stead-expected-owner': 'owner-a',
+      },
+    };
+
+    await expect(
+      guard.canActivate(new ExecutionContextHost([request])),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(request).not.toHaveProperty('authContext');
+  });
+
+  it('accepts a composer request with the authenticated owner as its precondition', async () => {
+    const { guard } = makeGuard(
+      vi.fn().mockResolvedValue({ userId: 'owner-a', sessionId: 'session-a' }),
+    );
+
+    const request = {
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: {
+        cookie: 'stead_session=token-a',
+        'x-stead-expected-owner': 'owner-a',
+      },
+    };
+
+    await expect(
+      guard.canActivate(new ExecutionContextHost([request])),
+    ).resolves.toBe(true);
+    expect(request).toHaveProperty('authContext.userId', 'owner-a');
   });
 
   it('fails closed when the token is missing', async () => {

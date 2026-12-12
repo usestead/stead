@@ -24,6 +24,7 @@ import {
 import { streamingRunId } from "@/lib/services/chat/run-notifications";
 
 type UseChatHistorySyncArgs = {
+  chatExists: boolean;
   resume: boolean;
   resumeStream: AgUiChatState["resumeStream"];
   refreshChatMessages: () => void;
@@ -92,8 +93,35 @@ export function useChatHistorySync(args: UseChatHistorySyncArgs) {
     onAttempt: claimAttachSlot,
   });
 
+  useForegroundRefresh(args, attach);
   useHistoryAdoption(args);
   useHandoffAttach({ ...args, attach });
+}
+
+/** Refresh durable history on wake. An interrupted, settled stream can use the
+ * same attach path as refresh; a live send must keep ownership of its log. */
+function useForegroundRefresh(
+  { chatExists, status, refreshChatMessages }: UseChatHistorySyncArgs,
+  attach: () => void,
+) {
+  useEffect(() => {
+    if (!chatExists) return;
+
+    function refresh() {
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+
+      if (status === "error") attach();
+      else refreshChatMessages();
+    }
+
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
+
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
+    };
+  }, [attach, chatExists, refreshChatMessages, status]);
 }
 
 /** The next segment of a Run that delivered a message: attach once history put
