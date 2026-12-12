@@ -1,5 +1,9 @@
+import { isCarrierOnlyHostMessage } from '../../chats/message-eligibility';
 import type { Change } from './classify';
-import { createPullRequestNoticeItem } from './notice';
+import {
+  createPullRequestAccessItem,
+  createPullRequestNoticeItem,
+} from './notice';
 
 const URL = 'https://github.com/usestead/stead/pull/7';
 
@@ -180,5 +184,71 @@ describe('createPullRequestNoticeItem', () => {
 
     expect(text.match(/^New (review|comment) by/gm)).toHaveLength(10);
     expect(text).not.toContain('more reviews and comments');
+  });
+});
+
+describe('createPullRequestAccessItem', () => {
+  const access = (change: 'lost' | 'restored') =>
+    createPullRequestAccessItem({
+      runId: '00000000-0000-4000-8000-000000000001',
+      monitorId: 'monitor-1',
+      url: URL,
+      access: change,
+      since: new Date('2026-12-01T12:00:00Z'),
+    });
+
+  const carrier = (part: ReturnType<typeof access>) => ({
+    role: 'user',
+    senderUserId: null,
+    parts: [part],
+  });
+
+  it('reports lost access with its start', () => {
+    const item = access('lost');
+
+    expect(item.data.payload).toEqual({
+      id: 'monitor-1',
+      locator: URL,
+      access: 'lost',
+    });
+    expect(item.data.text).toContain(
+      `The GitHub token can no longer read pull request ${URL} (since 2026-12-01T12:00:00.000Z).`,
+    );
+  });
+
+  it('reports restored access', () => {
+    const item = access('restored');
+
+    expect(item.data.payload).toMatchObject({ access: 'restored' });
+    expect(item.data.text).toContain(
+      `The GitHub token can read pull request ${URL} again.`,
+    );
+  });
+
+  it('stores an access item as a carrier, and a change notice not', () => {
+    const lost = access('lost');
+
+    expect(isCarrierOnlyHostMessage(carrier(lost))).toBe(true);
+    expect(isCarrierOnlyHostMessage(carrier(access('restored')))).toBe(true);
+    expect(
+      isCarrierOnlyHostMessage(
+        carrier(
+          createPullRequestNoticeItem({
+            runId: '00000000-0000-4000-8000-000000000001',
+            monitorId: 'monitor-1',
+            url: URL,
+            head: 'abc123',
+            observedAt: new Date(),
+            now: new Date(),
+            changes: [{ kind: 'conflict' }],
+          }),
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      isCarrierOnlyHostMessage(
+        carrier({ ...lost, data: { ...lost.data, producer: 'jobs' } }),
+      ),
+    ).toBe(false);
   });
 });

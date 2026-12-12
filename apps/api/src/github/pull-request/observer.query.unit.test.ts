@@ -782,6 +782,38 @@ describe('GithubPullRequestObserver', () => {
     });
   });
 
+  it('reads only its own access carrier from a shared Chat', async () => {
+    const armed = await arm();
+
+    await armed.endTurn();
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+
+    const first = await armed.load();
+
+    const access = await tenantDb.runAs(armed.ownerUserId, async (tx) => {
+      const store = new GithubMonitorStore(tx);
+
+      const other = await store.arm({
+        scope: { chatId: first.chatId, ownerUserId: armed.ownerUserId },
+        credentialKey: 'installation',
+        snapshot: snapshotOf(),
+        nodeId: `PR_${crypto.randomUUID()}`,
+        seconds: 600,
+        ci: {},
+      });
+
+      if (other.state !== 'armed') throw new Error('arm failed');
+
+      return {
+        first: await store.lastAccess(first),
+        other: await store.lastAccess(other.monitor),
+      };
+    });
+
+    expect(access).toEqual({ first: 'lost', other: undefined });
+  });
+
   it('stores no access carrier for a rate limit', async () => {
     const armed = await arm();
 
