@@ -37,7 +37,7 @@ function saveDraft(key: string, value: string) {
 /** One composer store, with a memory fallback when storage cannot write. */
 class PromptDraft {
   private readonly key: string | null;
-  private unsaved: string | undefined;
+  private unsaved: { revision: string; predecessor: string } | undefined;
   private hidden: string | undefined;
   private authored = "";
   private retireSource: (() => void) | undefined;
@@ -62,7 +62,9 @@ class PromptDraft {
   };
 
   private revision() {
-    return this.unsaved ?? (this.key === null ? "" : readDraft(this.key));
+    return (
+      this.unsaved?.revision ?? (this.key === null ? "" : readDraft(this.key))
+    );
   }
 
   readonly read = () => {
@@ -82,11 +84,12 @@ class PromptDraft {
       return null;
     }
 
-    return { text: draftText(revision), retire: () => this.retire(revision) };
+    return { text: draftText(revision), retire: this.retirement(revision) };
   }
 
   readonly write = (update: SetStateAction<string>) => {
-    const current = this.read();
+    const previous = this.revision();
+    const current = previous === this.hidden ? "" : draftText(previous);
     const value = update instanceof Function ? update(current) : update;
 
     if (update instanceof Function && value === current) return false;
@@ -95,7 +98,9 @@ class PromptDraft {
     this.authored = revision;
     this.hidden = undefined;
     const saved = this.key !== null && saveDraft(this.key, revision);
-    this.unsaved = saved ? undefined : revision;
+    this.unsaved = saved
+      ? undefined
+      : { revision, predecessor: this.unsaved?.predecessor ?? previous };
 
     if (saved) this.finishTransfer();
     this.changed();
@@ -113,7 +118,7 @@ class PromptDraft {
         this.hidden = revision;
         this.changed();
       },
-      retire: () => this.retire(revision),
+      retire: this.retirement(revision),
       restore: () => {
         const newer = this.read();
 
@@ -123,21 +128,34 @@ class PromptDraft {
         } else if (text !== "") {
           this.write(newer === "" ? text : `${text}\n\n${newer}`);
         }
+
+        return this.unsaved === undefined;
       },
     };
   };
 
-  private retire(revision: string | undefined) {
+  private retirement(revision: string | undefined) {
+    const fallback = this.unsaved;
+
+    const saved =
+      fallback && fallback.revision === revision
+        ? fallback.predecessor
+        : revision;
+
+    return () => this.retire(revision, saved);
+  }
+
+  private retire(revision: string | undefined, saved: string | undefined) {
     const removalFailed =
       this.key !== null &&
-      revision !== undefined &&
-      revision !== "" &&
-      readDraft(this.key) === revision &&
+      saved !== undefined &&
+      saved !== "" &&
+      readDraft(this.key) === saved &&
       !saveDraft(this.key, "");
 
     if (!removalFailed && this.hidden === revision) this.hidden = undefined;
 
-    if (this.unsaved === revision) this.unsaved = undefined;
+    if (this.unsaved?.revision === revision) this.unsaved = undefined;
     this.finishTransfer();
     this.changed();
   }

@@ -121,6 +121,25 @@ describe("draft admission", () => {
     expect(draft.result.current[0]).toBe("same text");
   });
 
+  it("retires the saved version superseded by a submitted fallback", () => {
+    const { result } = renderHook(() => usePromptDraft("new", "alice"));
+    act(() => result.current[1]("saved before editing"));
+
+    const storage = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      });
+
+    act(() => result.current[1]("accepted edit"));
+    const submitted = result.current[2].capture("accepted edit");
+    act(submitted.hide);
+    storage.mockRestore();
+    act(submitted.retire);
+    expect(result.current[0]).toBe("");
+    expect(localStorage.getItem("stead:prompt-draft:v1:alice:new")).toBeNull();
+  });
+
   it("does not erase another tab's saved text when retiring the fallback", () => {
     const draft = renderHook(() => usePromptDraft("new", "alice"));
     const other = renderHook(() => usePromptDraft("new", "alice"));

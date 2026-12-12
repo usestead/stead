@@ -102,9 +102,16 @@ async function sendComposed(
     revokePreviews(sent);
   } catch (error) {
     onSendFailed();
-    submitted.restore();
+    const saved = submitted.restore();
+    const message = error instanceof Error ? error.message : String(error);
     attachments.restore(sent);
-    setSendError(error instanceof Error ? error : new Error(String(error)));
+    setSendError(
+      new Error(
+        saved
+          ? message
+          : `${message} The restored draft could not be saved in this browser. Copy it before reloading.`,
+      ),
+    );
   }
 }
 
