@@ -71,6 +71,12 @@ describe('monitor registry migration', () => {
       );
       ALTER TABLE "${schemaName}"."chat_deliveries" ENABLE ROW LEVEL SECURITY;
       ALTER TABLE "${schemaName}"."chat_deliveries" FORCE ROW LEVEL SECURITY;
+      -- Fixture access only: with no UPDATE policy, the data step changes
+      -- nothing unless the migration lifts FORCE around it.
+      CREATE POLICY fixture_insert ON "${schemaName}"."chat_deliveries"
+        FOR INSERT WITH CHECK (true);
+      CREATE POLICY fixture_select ON "${schemaName}"."chat_deliveries"
+        FOR SELECT USING (true);
     `);
   });
 
