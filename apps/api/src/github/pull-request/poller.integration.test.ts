@@ -15,6 +15,8 @@ import type { MonitorSource } from '../../runs/monitor-source';
 import {
   pullRequestNode,
   scriptedGithubApi,
+  type ApiReply,
+  type GraphqlCall,
   type NodeOptions,
 } from '../../testing/github-pull-request-api';
 import { GithubPullRequestPoller } from './poller';
@@ -94,7 +96,7 @@ async function armTwoChats(
 function pollerWith(nodeId: string | Array<string>, node: NodeOptions = {}) {
   const ids = Array.isArray(nodeId) ? nodeId : [nodeId];
 
-  const api = scriptedGithubApi((call) => {
+  return pollerAnswering((call) => {
     const asked = call.variables['ids'];
 
     return {
@@ -105,7 +107,10 @@ function pollerWith(nodeId: string | Array<string>, node: NodeOptions = {}) {
       },
     };
   });
+}
 
+function pollerAnswering(respond: (call: GraphqlCall) => ApiReply) {
+  const api = scriptedGithubApi(respond);
   const enqueue = vi.fn();
 
   const poller = new GithubPullRequestPoller(
@@ -400,5 +405,73 @@ describe('GithubPullRequestPoller.start', () => {
       { credentialKey: 'installation' },
       { key: 'installation', singletonKey: 'installation' },
     );
+  });
+});
+
+describe('GithubPullRequestPoller read failures', () => {
+  const failureOf = async (node: string) => {
+    const [row] = await observationOf(node);
+
+    return {
+      reason: row?.failureReason,
+      since: row?.failureSince?.getTime(),
+      retryInMs: (row?.nextPollAt.getTime() ?? 0) - Date.now(),
+      snapshot: row?.snapshot,
+    };
+  };
+
+  it('records a lost pull request as an access failure and retries it at the slow cadence', async () => {
+    const { node, credential } = await armTwoChats();
+
+    await makeDue(node);
+    await pollerAnswering(() => ({
+      data: { nodes: [null] },
+      errors: [{ type: 'NOT_FOUND', path: ['nodes', 0] }],
+    })).poller.poll(credential);
+
+    const failure = await failureOf(node);
+
+    expect(failure.reason).toBe('access');
+    expect(failure.since).toBeDefined();
+    expect(failure.snapshot).not.toBeNull();
+    expect(failure.retryInMs).toBeGreaterThan(290_000);
+    expect(failure.retryInMs).toBeLessThanOrEqual(300_000);
+  });
+
+  it('keeps the first failure time across repeated transient failures and retries at the fast cadence', async () => {
+    const { node, credential } = await armTwoChats();
+
+    const { poller } = pollerAnswering(() => ({
+      type: 'call_timeout',
+      message: 'The request timed out.',
+    }));
+
+    await makeDue(node);
+    await poller.poll(credential);
+
+    const first = await failureOf(node);
+
+    await makeDue(node);
+    await poller.poll(credential);
+
+    const second = await failureOf(node);
+
+    expect(first.reason).toBe('transient');
+    expect(second.since).toBe(first.since);
+    expect(second.retryInMs).toBeGreaterThan(50_000);
+    expect(second.retryInMs).toBeLessThanOrEqual(60_000);
+  });
+
+  it('records a rejected token as a credential failure', async () => {
+    const { node, credential } = await armTwoChats();
+
+    await makeDue(node);
+    await pollerAnswering(() => ({
+      type: 'http_status',
+      message: 'GitHub answered 401.',
+      httpStatus: 401,
+    })).poller.poll(credential);
+
+    expect((await failureOf(node)).reason).toBe('credential');
   });
 });
