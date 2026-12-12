@@ -461,6 +461,24 @@ describe('GithubPullRequestPoller read failures', () => {
     expect(second.retryInMs).toBeLessThanOrEqual(60_000);
   });
 
+  it('records a rate limit and retries when the GitHub wait ends', async () => {
+    const { node, credential } = await armTwoChats();
+
+    await makeDue(node);
+    await pollerAnswering(() => ({
+      type: 'http_status',
+      message: 'GitHub answered 429.',
+      httpStatus: 429,
+      rateLimit: { retryAfter: '120' },
+    })).poller.poll(credential);
+
+    const failure = await failureOf(node);
+
+    expect(failure.reason).toBe('rate_limit');
+    expect(failure.retryInMs).toBeGreaterThan(110_000);
+    expect(failure.retryInMs).toBeLessThanOrEqual(120_000);
+  });
+
   it('records a rejected token as a credential failure', async () => {
     const { node, credential } = await armTwoChats();
 
