@@ -46,6 +46,7 @@ import { createToolAvailabilityItem } from '../chats/context-item-producers';
 import { buildContext, type StoredMessage } from '../chats/context-builder';
 import { mergeRetainedMedia } from '../media/attempt-media';
 import { createRecencyDigestItem } from '../chats/recency-digest-item';
+import { createRenderedContextItem } from '../chats/context-item-shared';
 import { isRecord, isString } from '@workspace/runtime-safety';
 import type { Message } from '../db/schema';
 
@@ -355,6 +356,45 @@ describe('planCompactionCheckpoint', () => {
 
     const trigger = { ...msg('trigger'), seq: 2 };
 
+    expect(
+      planCompactionCheckpoint({
+        rows: [carrier, trigger],
+        boundarySeq: 0,
+        triggeringUserSeq: trigger.seq,
+      }),
+    ).toBeNull();
+  });
+
+  it('absorbs a monitor access carrier with a turn, but never compacts it alone', () => {
+    const carrier = {
+      ...msg('access'),
+      seq: 1,
+      senderUserId: null,
+      parts: [
+        createRenderedContextItem({
+          producer: 'monitor',
+          form: 'notice',
+          runId: '123e4567-e89b-12d3-a456-426614174000',
+          payload: {
+            id: 'monitor-1',
+            locator: 'https://github.com/usestead/stead/pull/7',
+            access: 'lost',
+          },
+          body: 'The GitHub token can no longer read the pull request.',
+        }),
+      ],
+    };
+
+    const answer = { ...msg('answer', 'assistant'), seq: 2 };
+    const trigger = { ...msg('trigger'), seq: 3 };
+
+    expect(
+      planCompactionCheckpoint({
+        rows: [carrier, answer, trigger],
+        boundarySeq: 0,
+        triggeringUserSeq: trigger.seq,
+      }),
+    ).toEqual({ uptoSeq: 2, absorb: [carrier, answer] });
     expect(
       planCompactionCheckpoint({
         rows: [carrier, trigger],

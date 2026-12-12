@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
@@ -8,9 +8,11 @@ import {
   githubPullRequestLeases as leases,
   githubPullRequestMonitors as details,
   githubPullRequestObservations as observations,
+  messages,
   monitors,
   type Monitor,
 } from '../../db/schema';
+import { carrierOnlyHostMessagePredicate } from '../../chats/message-eligibility';
 import type { Db } from '../../db/tenant-db.service';
 import type { MonitorScope } from '../../runs/monitor-source';
 import {
@@ -27,6 +29,20 @@ import {
 import { snapshotSchema, type PullRequestSnapshot } from './snapshot';
 
 export const SOURCE_KIND = 'github_pull_request';
+
+export type AccessChange = 'lost' | 'restored';
+
+const accessCarrierSchema = z.tuple([
+  z.object({
+    data: z.object({
+      producer: z.literal('monitor'),
+      payload: z.object({
+        id: z.string(),
+        access: z.enum(['lost', 'restored']),
+      }),
+    }),
+  }),
+]);
 
 export const DEFAULT_MONITOR_SECONDS = 86_400;
 export const MAX_MONITOR_SECONDS = 604_800;
@@ -314,6 +330,26 @@ export class GithubMonitorStore {
     return now !== undefined;
   }
 
+  /** The access change of the newest access carrier this monitor stored in its Chat. */
+  async lastAccess(monitor: GithubMonitor): Promise<AccessChange | undefined> {
+    const rows = await this.tx
+      .select({ parts: messages.parts })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.chatId, monitor.chatId),
+          carrierOnlyHostMessagePredicate('messages'),
+          sql`${messages.parts} -> 0 -> 'data' -> 'payload' ->> 'id' = ${monitor.id}`,
+        ),
+      )
+      .orderBy(desc(messages.seq))
+      .limit(1);
+
+    const carrier = accessCarrierSchema.safeParse(rows[0]?.parts);
+
+    return carrier.success ? carrier.data[0].data.payload.access : undefined;
+  }
+
   /** The shared observation of a monitor's pull request, read in the system lane. */
   async observation(monitor: GithubMonitor) {
     const [row] = await inSystemLane(this.tx, () =>
@@ -398,6 +434,14 @@ export class GithubMonitorStore {
       .set({ batchId: null, eligibleAt: null })
       .where(eq(monitors.id, monitorId));
     await this.clearPending(monitorId);
+  }
+
+  /** Access returned and its restored item is stored. */
+  async clearAccessLost(monitorId: string): Promise<void> {
+    await this.tx
+      .update(details)
+      .set({ accessLostAt: null })
+      .where(eq(details.monitorId, monitorId));
   }
 
   /** A withdrawn batch is never reported, so its changes are dropped. */

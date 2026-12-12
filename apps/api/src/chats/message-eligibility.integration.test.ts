@@ -2,11 +2,12 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createRenderedContextItem } from './context-item-shared';
 import { createRecencyDigestItem } from './recency-digest-item';
 import {
-  digestOnlyHostMessagePredicate,
+  carrierOnlyHostMessagePredicate,
   eligibleMessagePredicate,
-  isDigestOnlyHostMessage,
+  isCarrierOnlyHostMessage,
 } from './message-eligibility';
 
 const part = createRecencyDigestItem({
@@ -15,7 +16,40 @@ const part = createRecencyDigestItem({
   body: 'Private historical data',
 });
 
+const access = createRenderedContextItem({
+  producer: 'monitor',
+  form: 'notice',
+  runId: '123e4567-e89b-12d3-a456-426614174000',
+  payload: { id: 'monitor-1', locator: 'job://bash-1', access: 'lost' },
+  body: 'Access was lost.',
+});
+
 const cases = [
+  {
+    name: 'monitor access carrier',
+    sender: null,
+    parts: [access],
+    carrier: true,
+  },
+  {
+    name: 'monitor notice without access',
+    sender: null,
+    parts: [
+      { ...access, data: { ...access.data, payload: { id: 'monitor-1' } } },
+    ],
+    carrier: false,
+  },
+  {
+    name: 'monitor access with an unknown value',
+    sender: null,
+    parts: [
+      {
+        ...access,
+        data: { ...access.data, payload: { id: 'monitor-1', access: 'gone' } },
+      },
+    ],
+    carrier: false,
+  },
   { name: 'strict host carrier', sender: null, parts: [part], carrier: true },
   {
     name: 'owner text with a NUL character',
@@ -97,7 +131,7 @@ const cases = [
   },
 ] as const;
 
-describe('digest host carriers on the stored JSON column', () => {
+describe('carrier-only host messages on the stored JSON column', () => {
   let client: Sql;
 
   beforeAll(() => {
@@ -121,7 +155,7 @@ describe('digest host carriers on the stored JSON column', () => {
         carrier: boolean;
         eligible: boolean;
       }>(sql`
-      select ${digestOnlyHostMessagePredicate('m')} as carrier,
+      select ${carrierOnlyHostMessagePredicate('m')} as carrier,
              ${eligibleMessagePredicate('m')} as eligible
       from (values ('user', ${sender}::text, ${JSON.stringify(parts)}::text::json, null::jsonb, null::timestamptz))
         as m(role, sender_user_id, parts, usage, revised_at)
@@ -129,7 +163,7 @@ describe('digest host carriers on the stored JSON column', () => {
 
       expect(rows[0]).toMatchObject({ carrier, eligible: !carrier });
       expect(
-        isDigestOnlyHostMessage({ role: 'user', senderUserId: sender, parts }),
+        isCarrierOnlyHostMessage({ role: 'user', senderUserId: sender, parts }),
       ).toBe(carrier);
     },
   );

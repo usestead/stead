@@ -60,8 +60,10 @@ commit. It contains no review or comment text, and GitHub names in it are
 untrusted data. Stead polls GitHub with the installation's GitHub token and
 checks `read` permission for the pull request URL, in `default` mode, at the
 start and before each notice. A denial stops the monitor. A GitHub rate limit
-or outage marks the monitor stale without a notice, and the next notice states
-the gap.
+or outage marks the monitor stale without a notice. A notice at recovery states
+the gap; a recovery without a change sends none. Token setup, polling cost, and
+lost access are in
+[GitHub pull request monitors](../../operator/github-pull-requests.md).
 
 ## Bounds
 

@@ -3,13 +3,19 @@ import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { ChatsRepository } from '../../chats/chats-repository';
+import {
+  ChatsRepository,
+  MessagesRepository,
+} from '../../chats/chats-repository';
+import { isCarrierOnlyHostMessage } from '../../chats/message-eligibility';
+import { RunsRepository } from '../../runs/runs-repository';
 import { users } from '../../db/schema/auth';
 import {
   chatDeliveries,
   githubPullRequestLeases,
   githubPullRequestObservations,
   monitors,
+  runs,
 } from '../../db/schema';
 import { TenantDbService } from '../../db/tenant-db.service';
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
@@ -31,6 +37,7 @@ import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { TOOL_PERMISSION_POLICY } from '../../tools/permission-policy.module';
 import { compileToolPermissionMap } from '../../tools/permissions';
 import { baselineCi } from './classify';
+import { createPullRequestAccessItem } from './notice';
 import { GithubPullRequestObserver } from './observer';
 import { GITHUB_MONITOR_QUEUE } from './queues';
 import { GithubPullRequestSource } from './source';
@@ -101,6 +108,26 @@ async function newOwner(): Promise<string> {
   return ownerUserId;
 }
 
+/** The Run ids and delivery ids of the first Chat. */
+async function queued(armed: {
+  ownerUserId: string;
+  turns: Array<{ chatId: string }>;
+}) {
+  const { chatId } = armed.turns[0];
+
+  return tenantDb.runAs(armed.ownerUserId, async (tx) => ({
+    runs: (
+      await tx.select({ id: runs.id }).from(runs).where(eq(runs.chatId, chatId))
+    ).map(({ id }) => id),
+    deliveries: (
+      await tx
+        .select({ id: chatDeliveries.id })
+        .from(chatDeliveries)
+        .where(eq(chatDeliveries.chatId, chatId))
+    ).map(({ id }) => id),
+  }));
+}
+
 /** Arms a monitor of one pull request in each of `chats` Chats of one Owner. */
 async function arm(
   options: {
@@ -116,6 +143,7 @@ async function arm(
   const start = options.start ?? snapshotOf();
   const jobs: Array<GithubPullRequestMonitorJob> = [];
   const jobOptions: Array<unknown> = [];
+  const turns: Array<{ chatId: string; seq: number; runId: string }> = [];
   let allowed: (scope: MonitorScope, url: string) => boolean = () => true;
 
   const observer = new GithubPullRequestObserver(
@@ -138,6 +166,27 @@ async function arm(
       const chat = await new ChatsRepository(tx).create({
         ownerUserId,
         title: `chat ${index}`,
+      });
+
+      // The turn whose Run armed the monitor; it is live until a test ends it.
+      const message = await new MessagesRepository(tx).create({
+        chatId: chat.id,
+        role: 'user',
+        senderUserId: ownerUserId,
+        parts: [{ type: 'text', text: 'watch the pull request' }],
+      });
+
+      turns.push({
+        chatId: chat.id,
+        seq: message.seq,
+        runId: (
+          await new RunsRepository(tx).create({
+            chatId: chat.id,
+            messageId: message.id,
+            userId: ownerUserId,
+            modelId: 'observer-model',
+          })
+        ).id,
       });
 
       const result = await new GithubMonitorStore(tx).arm({
@@ -193,6 +242,35 @@ async function arm(
     credentialKey,
     monitorIds,
     rearm,
+    turns,
+    /** Ends the turn Run of the first Chat, as a failed turn would. */
+    endTurn: () =>
+      tenantDb.runAs(ownerUserId, (tx) =>
+        tx
+          .update(runs)
+          .set({ status: 'failed', finishedAt: new Date() })
+          .where(eq(runs.id, turns[0].runId)),
+      ),
+    /** The access changes of the carriers stored in the first Chat, oldest first. */
+    carriers: () =>
+      tenantDb.runAs(ownerUserId, async (tx) =>
+        (
+          await new MessagesRepository(tx).findByChatId(
+            turns[0].chatId,
+            ownerUserId,
+          )
+        )
+          .filter((message) => isCarrierOnlyHostMessage(message))
+          .map(({ parts }) => JSON.stringify(parts)),
+      ),
+    laterTurn: () =>
+      tenantDb.runAs(ownerUserId, (tx) =>
+        new MessagesRepository(tx).hasLaterUserMessage(
+          turns[0].chatId,
+          ownerUserId,
+          turns[0].seq,
+        ),
+      ),
     jobs,
     jobOptions,
     load,
@@ -678,6 +756,184 @@ describe('GithubPullRequestObserver', () => {
 
     expect(rows.details).toHaveLength(0);
     expect(rows.deliveries).toHaveLength(0);
+  });
+
+  it('stores lost access in a carrier only after the live Run ends, and keeps the turn current', async () => {
+    const armed = await arm();
+    const since = new Date(Date.now() - 1000);
+
+    await armed.fail('access', since);
+    await armed.observe();
+
+    expect(await armed.carriers()).toEqual([]);
+
+    await armed.endTurn();
+
+    const before = await queued(armed);
+
+    await armed.observe();
+    await armed.observe();
+
+    const stored = await armed.carriers();
+
+    expect(stored).toHaveLength(1);
+    // A carrier starts no Run and creates no delivery.
+    expect(await queued(armed)).toEqual(before);
+    expect(stored[0]).toContain('"access":"lost"');
+    expect(stored[0]).toContain('can no longer read');
+    expect(await armed.laterTurn()).toBe(false);
+    expect((await armed.load()).batchId).toBeNull();
+  });
+
+  it('stores one restored carrier when access returns', async () => {
+    const armed = await arm();
+
+    await armed.endTurn();
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+    await armed.publish(snapshotOf());
+    await armed.observe();
+    await armed.observe();
+
+    const stored = await armed.carriers();
+
+    expect(stored.map((parts) => /"access":"(\w+)"/.exec(parts)?.[1])).toEqual([
+      'lost',
+      'restored',
+    ]);
+    expect(await armed.load()).toMatchObject({
+      state: 'active',
+      accessLostAt: null,
+      gapReason: 'access',
+    });
+  });
+
+  it('stores a loss and a return that both happen during a live Run after it ends', async () => {
+    const armed = await arm();
+
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+    await armed.publish(snapshotOf());
+    await armed.observe();
+
+    expect(await armed.carriers()).toEqual([]);
+
+    await armed.endTurn();
+    await armed.observe();
+
+    const stored = await armed.carriers();
+
+    expect(stored.map((parts) => /"access":"(\w+)"/.exec(parts)?.[1])).toEqual([
+      'lost',
+      'restored',
+    ]);
+    expect((await armed.load()).accessLostAt).toBeNull();
+  });
+
+  it('stores the access items a live Run deferred after the monitor settles and that Run ends', async () => {
+    const armed = await arm();
+
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+    await armed.publish(snapshotOf({ state: 'MERGED' }));
+    await armed.observe();
+
+    expect((await armed.load()).state).toBe('settled');
+    expect(await armed.carriers()).toEqual([]);
+
+    await armed.endTurn();
+    await armed.observe();
+
+    const stored = await armed.carriers();
+
+    expect(stored.map((parts) => /"access":"(\w+)"/.exec(parts)?.[1])).toEqual([
+      'lost',
+      'restored',
+    ]);
+    expect(await armed.load()).toMatchObject({
+      state: 'settled',
+      accessLostAt: null,
+    });
+    expect(await armed.lease()).toEqual([]);
+  });
+
+  it('stores no deferred access item from a settled monitor whose read now rejects', async () => {
+    const armed = await arm();
+
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+    await armed.publish(snapshotOf({ state: 'MERGED' }));
+    await armed.observe();
+    await armed.endTurn();
+    armed.deny(() => false);
+    await armed.observe();
+
+    expect(await armed.carriers()).toEqual([]);
+    expect(await armed.load()).toMatchObject({
+      state: 'denied',
+      observeAt: null,
+    });
+  });
+
+  it('reads only its own access carrier from a shared Chat', async () => {
+    const armed = await arm();
+
+    await armed.endTurn();
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+
+    const first = await armed.load();
+
+    const access = await tenantDb.runAs(armed.ownerUserId, async (tx) => {
+      const store = new GithubMonitorStore(tx);
+
+      const other = await store.arm({
+        scope: { chatId: first.chatId, ownerUserId: armed.ownerUserId },
+        credentialKey: 'installation',
+        snapshot: snapshotOf(),
+        nodeId: `PR_${crypto.randomUUID()}`,
+        seconds: 600,
+        readAt: new Date(),
+        ci: {},
+      });
+
+      if (other.state !== 'armed') throw new Error('arm failed');
+
+      // A newer carrier of another monitor in the same Chat.
+      await new MessagesRepository(tx).create({
+        chatId: first.chatId,
+        role: 'user',
+        senderUserId: null,
+        parts: [
+          createPullRequestAccessItem({
+            runId: armed.turns[0].runId,
+            monitorId: other.monitor.id,
+            url: other.monitor.source,
+            access: 'restored',
+            since: new Date(),
+          }),
+        ],
+      });
+
+      return {
+        first: await store.lastAccess(first),
+        other: await store.lastAccess(other.monitor),
+      };
+    });
+
+    expect(access).toEqual({ first: 'lost', other: 'restored' });
+  });
+
+  it('stores no access carrier for a rate limit', async () => {
+    const armed = await arm();
+
+    await armed.endTurn();
+    await armed.fail('rate_limit', new Date(Date.now() - 1000));
+    await armed.observe();
+    await armed.publish(snapshotOf());
+    await armed.observe();
+
+    expect(await armed.carriers()).toEqual([]);
   });
 
   it('shares one list and the cap of 8 with Bash monitors', async () => {

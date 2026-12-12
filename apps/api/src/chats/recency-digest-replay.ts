@@ -1,6 +1,6 @@
 import type { Message } from '../db/schema';
 import type { ContextCheckpoint, StoredMessage } from './context-builder';
-import { isDigestOnlyHostMessage } from './message-eligibility';
+import { isCarrierOnlyHostMessage } from './message-eligibility';
 import { isContextItemPart } from './context-item';
 import {
   readDigestPayload,
@@ -19,7 +19,7 @@ type DigestCarrier = {
 export function digestCarrierPayload(
   message: DigestCarrier,
 ): DigestPayload | undefined {
-  if (!isDigestOnlyHostMessage(message)) return undefined;
+  if (!isCarrierOnlyHostMessage(message)) return undefined;
 
   const [part] = message.parts ?? [];
 

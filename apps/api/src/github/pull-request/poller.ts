@@ -9,7 +9,7 @@ import type { Queue } from '../../queue/queue';
 import type { ApiFetch } from '../../web/api-fetch';
 import type { WebFetchFailure } from '../../web/web-adapters';
 import { createGithubClient, type GithubClient } from '../api/client';
-import { githubBackoff } from '../rate-limit/backoff';
+import { githubBackoff, isRateLimit } from '../rate-limit/backoff';
 import {
   readActivity,
   readFailedChecks,
@@ -491,8 +491,17 @@ function failureReason(
 
   if (read.kind === 'partial') return 'partial';
 
-  if (githubBackoff.blockedUntil(credentialKey) !== undefined)
+  // A limit whose wait has already ended is still a limit.
+  if (
+    githubBackoff.blockedUntil(credentialKey) !== undefined ||
+    isRateLimit(read.failure)
+  )
     return 'rate_limit';
+
+  const status = read.failure.httpStatus;
+
+  // A 403 that was a rate limit returned above; any other 403 or 404 is lost access.
+  if (status === 403 || status === 404) return 'access';
 
   return isCredentialFailure(read.failure) ? 'credential' : 'transient';
 }

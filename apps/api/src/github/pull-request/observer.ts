@@ -1,8 +1,11 @@
+import { MessagesRepository } from '../../chats/messages-repository';
 import type { GithubPullRequestMonitorJob } from '../../queue/generated/queue-protocol';
 import type { Queue } from '../../queue/queue';
 import type { Db, TenantRunner } from '../../db/tenant-db.service';
 import type { MonitorScope } from '../../runs/monitor-source';
+import { RunsRepository } from '../../runs/runs-repository';
 import { classify, type Change } from './classify';
+import { createPullRequestAccessItem } from './notice';
 import { cadenceMs } from './poller';
 import { GITHUB_MONITOR_QUEUE } from './queues';
 import { GithubMonitorStore, type GithubMonitor } from './store';
@@ -27,7 +30,12 @@ const ACCESS_OBSERVE_MS = 150_000;
 /** The last comparison runs this long before expiry, so a change recorded late in the life still counts. */
 const FINAL_OBSERVE_LEAD_MS = 1000;
 
-const LIVE_STATES: ReadonlyArray<GithubMonitor['state']> = ['active', 'stale'];
+/** A settled monitor still observes while it owes access items. */
+const OBSERVED_STATES: ReadonlyArray<GithubMonitor['state']> = [
+  'active',
+  'stale',
+  'settled',
+];
 
 /**
  * The fan-out side of design D4: each monitor compares the shared snapshot of
@@ -63,30 +71,27 @@ export class GithubPullRequestObserver {
 
       const [monitor] = await store.byIds([pointer.id]);
 
-      if (
-        monitor === undefined ||
-        !LIVE_STATES.includes(monitor.state) ||
-        monitor.observeAt?.getTime() !== pointer.due
-      )
+      if (monitor === undefined || monitor.observeAt?.getTime() !== pointer.due)
         return;
+
+      if (!OBSERVED_STATES.includes(monitor.state)) return;
 
       const observation = await store.observation(monitor);
 
+      // Design D7: every observe job, a settled one included, is admitted first.
       if (!this.allows(monitor, currentUrl(monitor, observation))) {
         await store.stop(monitor, 'denied');
 
         return;
       }
 
+      if (monitor.state === 'settled')
+        return this.reportDeferredAccess(tx, monitor);
+
       const now = new Date();
       const plan = planObservation(monitor, observation, now);
 
-      const observeAt = new Date(
-        Math.min(
-          now.getTime() + plan.observeInMs,
-          monitor.expiresAt.getTime() - FINAL_OBSERVE_LEAD_MS,
-        ),
-      );
+      const observeAt = nextObserveAt(monitor, now, plan.observeInMs);
 
       const opened = await store.record(monitor, {
         ...plan,
@@ -96,10 +101,51 @@ export class GithubPullRequestObserver {
       if (opened !== undefined)
         await this.schedule(tx, monitor, 'deliver', opened.eligibleAt);
 
-      if (plan.settles) await store.settle(monitor);
-      else if (observeAt > now)
+      const deferred = await reportAccess(tx, monitor, {
+        lostAt:
+          plan.detail.accessLostAt === undefined
+            ? monitor.accessLostAt
+            : plan.detail.accessLostAt,
+        // A good observation, now or in an earlier run deferred by a live
+        // Run, left the monitor active: access returned.
+        restored: (plan.common.state ?? monitor.state) === 'active',
+        now,
+      });
+
+      if (plan.settles) {
+        await store.settle(monitor);
+
+        // A settled monitor observes nothing, but its access items still wait
+        // for the live Run to end (context-injection delta).
+        if (deferred) await this.scheduleObserve(tx, monitor, observeAt);
+      } else if (observeAt > now)
         await this.schedule(tx, monitor, 'observe', observeAt);
     });
+  }
+
+  /** Stores the access items a live Run deferred before the monitor settled. */
+  private async reportDeferredAccess(
+    tx: Db,
+    monitor: GithubMonitor,
+  ): Promise<void> {
+    const now = new Date();
+
+    const deferred = await reportAccess(tx, monitor, {
+      lostAt: monitor.accessLostAt,
+      // Settling read the pull request; it restored access unless it left the
+      // monitor stale (a partial read).
+      restored: monitor.staleReason === null,
+      now,
+    });
+
+    const observeAt = nextObserveAt(
+      monitor,
+      now,
+      cadenceMs(monitor.disclosed, now) / 2,
+    );
+
+    if (deferred && observeAt > now)
+      await this.scheduleObserve(tx, monitor, observeAt);
   }
 
   async schedule(
@@ -154,6 +200,75 @@ function currentUrl(
       observation.observedAt.getTime() > monitor.observedAt.getTime())
     ? observation.url
     : monitor.source;
+}
+
+/**
+ * Stores a lost and then a restored access item, each alone in a host
+ * carrier, once per change. The monitor keeps `accessLostAt` until the
+ * restored item is stored, so a loss and return during a live Run are both
+ * stored after the Run ends (context-injection delta). Returns whether a
+ * live Run deferred them.
+ */
+async function reportAccess(
+  tx: Db,
+  monitor: GithubMonitor,
+  {
+    lostAt,
+    restored,
+    now,
+  }: { lostAt: Date | null; restored: boolean; now: Date },
+): Promise<boolean> {
+  if (lostAt === null) return false;
+
+  const runs = new RunsRepository(tx);
+  const scope = [monitor.chatId, monitor.ownerUserId] as const;
+
+  if ((await runs.findActiveByChatId(...scope)) !== undefined) return true;
+
+  const latest = await runs.findLatestByChatId(...scope);
+
+  if (latest === undefined) return false;
+
+  const store = new GithubMonitorStore(tx);
+
+  const carry = (access: 'lost' | 'restored', since: Date) =>
+    new MessagesRepository(tx).create({
+      chatId: monitor.chatId,
+      role: 'user',
+      senderUserId: null,
+      parts: [
+        createPullRequestAccessItem({
+          runId: latest.id,
+          monitorId: monitor.id,
+          url: monitor.source,
+          access,
+          since,
+        }),
+      ],
+    });
+
+  if ((await store.lastAccess(monitor)) !== 'lost') await carry('lost', lostAt);
+
+  if (!restored) return false;
+
+  await carry('restored', now);
+  await store.clearAccessLost(monitor.id);
+
+  return false;
+}
+
+/** The next comparison, with a last one just before expiry. */
+function nextObserveAt(
+  monitor: GithubMonitor,
+  now: Date,
+  observeInMs: number,
+): Date {
+  return new Date(
+    Math.min(
+      now.getTime() + observeInMs,
+      monitor.expiresAt.getTime() - FINAL_OBSERVE_LEAD_MS,
+    ),
+  );
 }
 
 function quietPlan(
@@ -242,7 +357,6 @@ function changePlan(
       ci: result.ci,
       seenItemIds: result.seen,
       pending,
-      accessLostAt: null,
       ...gapFields(gap),
     },
     wakes: result.changes.length > 0,

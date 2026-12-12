@@ -11,25 +11,28 @@ master <- monitor-github-pull-requests/proposal
        <- monitor-github-pull-requests/github-module
        <- monitor-github-pull-requests/pull-request-source
        <- monitor-github-pull-requests/pull-request-notify
+       <- monitor-github-pull-requests/pull-request-access
        <- monitor-github-pull-requests/finalize
 ```
 
-| Layer | Branch                  | Parent                  | Owns                                                                                                                                                      |                       Authored estimate | Closes              |
-| ----- | ----------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------: | ------------------- |
-| 1     | `…/monitor-registry`    | `…/proposal`            | Source registry, common `monitors` table, per-source durations, and the `/chats/:chatId/monitors` API, with Bash behavior unchanged (D1, D2, D11)         |                                  ~1,600 | none (`Refs #2310`) |
-| 2     | `…/github-module`       | `…/monitor-registry`    | GitHub module extraction, the client and backoff, and the move of the top-level `github` config, with `read` output unchanged (D3, D6, D9)                | ~1,200, mostly moves (rename detection) | none (`Refs #2310`) |
-| 3a    | `…/pull-request-source` | `…/github-module`       | The monitor tables, `attach`, the observation store, the poller, and the client queries, with no source class yet (D4, D5)                                |                                  ~2,400 | none (`Refs #2310`) |
-| 3b    | `…/pull-request-notify` | `…/pull-request-source` | The source class and its contribution, the `observe` job, classification, notices, `prepare`, the threat-model entry, and operator docs (D5, D7, D8, D10) |                                  ~2,000 | `Closes #2310`      |
-| F     | `…/finalize`            | `…/pull-request-notify` | Spec sync, task records, and archive                                                                                                                      |                             ~0 authored | none                |
+| Layer | Branch                  | Parent                  | Owns                                                                                                                                              |                       Authored estimate | Closes              |
+| ----- | ----------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------: | ------------------- |
+| 1     | `…/monitor-registry`    | `…/proposal`            | Source registry, common `monitors` table, per-source durations, and the `/chats/:chatId/monitors` API, with Bash behavior unchanged (D1, D2, D11) |                                  ~1,600 | none (`Refs #2310`) |
+| 2     | `…/github-module`       | `…/monitor-registry`    | GitHub module extraction, the client and backoff, and the move of the top-level `github` config, with `read` output unchanged (D3, D6, D9)        | ~1,200, mostly moves (rename detection) | none (`Refs #2310`) |
+| 3a    | `…/pull-request-source` | `…/github-module`       | The monitor tables, `attach`, the observation store, the poller, and the client queries, with no source class yet (D4, D5)                        |                                  ~2,400 | none (`Refs #2310`) |
+| 3b    | `…/pull-request-notify` | `…/pull-request-source` | The source class and its contribution, the `observe` job, classification, notices, `prepare`, and the threat-model entry (D5, D7, D8, D10)        |                                  ~2,500 | none (`Refs #2310`) |
+| 3c    | `…/pull-request-access` | `…/pull-request-notify` | The lost-access carrier, the API gap test, the operator page, and live verification (D8, `context-injection` delta)                               |                                    ~800 | `Closes #2310`      |
+| F     | `…/finalize`            | `…/pull-request-access` | Spec sync, task records, and archive                                                                                                              |                             ~0 authored | none                |
 
 The issue has no cutover sub-issues (Q9). The layers stay one linear stack, because each depends on the one below it. Each layer merges alone and leaves `master` working:
 
 - after layer 1, Bash monitors work through the registry;
 - after layer 2, `read` uses the moved token;
 - after layer 3a, the tables, `attach`, and the poller exist, but no source class wires them and no feature contributes one, so `monitor` still returns `invalid_path` for a pull request URL;
-- after layer 3b, pull request monitoring ships.
+- after layer 3b, pull request notices ship, and lost access is recorded on the monitor without a Chat message;
+- after layer 3c, lost and restored access reach the Chat, and pull request monitoring ships.
 
-Layer 3 measured about 4,400 authored lines, so it is split at the poller boundary. Layer 3b is stacked on 3a, not parallel, because the `observe` job reads the observation rows and monitor details that 3a writes.
+Layer 3 measured about 4,400 authored lines, so it is split at the poller boundary. Layer 3b is stacked on 3a, not parallel, because the `observe` job reads the observation rows and monitor details that 3a writes. Layer 3b measured about 2,500 authored lines, so the access carrier, the API gap test, the operator page, and live verification move to 3c, stacked on 3b because the carrier follows the access state its `observe` job writes.
 
 Create, publish, and rebase each layer with `$gh-stack`. Implement each layer with `$openspec-apply-change`. Each layer that ships product behavior amends `.changeset/monitor-github-pull-requests.md`. Layer 1 creates it.
 
@@ -64,8 +67,8 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 ### 3b. `monitor-github-pull-requests/pull-request-notify`
 
-- [ ] 3.4 Contribute the source to `MONITOR_SOURCE_POINT` from `github.feature.ts`, and implement the monitor `observe` job: admission recheck, the baseline guard, comparison with seen ids, classification into one batch, stale and gap state, and lost-access `access` items (D5, D7, D8). Verify every wake and non-wake scenario in the `github-pull-request-monitoring` delta with table-driven unit tests. Verify with integration tests that an access carrier starts no Run, waits for a live Run to end, and keeps Continue and Regenerate admitted, as the `context-injection` delta requires. Verify with an API test that the last gap stays visible after a silent recovery.
-- [ ] 3.5 Add the notice template and `prepare` with admission at authoring time. Verify the "bounded data" and "untrusted names" scenarios, and verify that a denial between batch and dispatch authors no context item.
+- [x] 3.4 Contribute the source to `MONITOR_SOURCE_POINT` from `github.feature.ts`, and implement the monitor `observe` job: admission recheck, the baseline guard, comparison with seen ids, classification into one batch, stale and gap state, and the lost-access time (D5, D7, D8). Verify every wake and non-wake scenario in the `github-pull-request-monitoring` delta with table-driven unit tests.
+- [x] 3.5 Add the notice template and `prepare` with admission at authoring time. Verify the "bounded data" and "untrusted names" scenarios, and verify that a denial between batch and dispatch authors no context item.
 - [x] 3.6 Negative tests:
   - A permission rule that rejects the pull request URL refuses arming and sends no request.
   - A rule added later stops the watch and withholds the notice.
@@ -76,7 +79,13 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
   Verify with integration tests under RLS.
 
-- [ ] 3.7 Live verification on a repository the project controls, with a fine-grained read-only token. Record the observed notice and the GraphQL points used for each of:
+- [ ] 3.9 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and the GitHub and monitor integration suites, plus `pnpm format:check` and `git diff --check`.
+
+### 3c. `monitor-github-pull-requests/pull-request-access`
+
+- [x] 3.10 Store each lost and restored `access` item alone in a host carrier that follows the digest-only carrier rules, in the SQL and TypeScript predicates of `chats/message-eligibility.ts`, and only while the Chat has no live Run. Verify with integration tests that an access carrier starts no Run, waits for a live Run to end, is stored once per change, and keeps Continue and Regenerate admitted, as the `context-injection` delta requires.
+- [x] 3.11 Verify with an API test that the last gap stays visible after a silent recovery.
+- [x] 3.7 Live verification on a repository the project controls, with a fine-grained read-only token. Record the observed notice and the GraphQL points used for each of:
   - a failing check;
   - a rerun that fails again, with identical counts between two idle polls;
   - a failed check after the first 100 contexts;
@@ -91,8 +100,9 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
   Record each in the PR body, and do not enable the source in docs until every wake matches the spec.
 
-- [ ] 3.8 Add the accepted risk to `docs/product/threat-model.md` (D10). Add operator documentation for pull request monitoring: config, cadence, cost, and staleness. Document the layer 3 rollback. Add the glossary entries if new terms ship. Amend the changeset. Verify `pnpm lint:markdown`.
-- [ ] 3.9 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and the GitHub and monitor integration suites, plus `pnpm format:check` and `git diff --check`.
+  Done on the private sandbox `leon0399/stead-monitor-sandbox` with the local `gh` OAuth token instead of a fine-grained read-only token. Every case matched; the results are in the #2320 body.
+
+- [x] 3.8 Add the accepted risk to `docs/product/threat-model.md` (D10). Add operator documentation for pull request monitoring: config, cadence, cost, and staleness. Document the layer 3 rollback. Add the glossary entries if new terms ship. Amend the changeset. Verify `pnpm lint:markdown`.
 
 ## 4. `monitor-github-pull-requests/finalize`
 
