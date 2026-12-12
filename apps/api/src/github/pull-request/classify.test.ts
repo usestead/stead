@@ -1,5 +1,6 @@
 import {
   baselineCi,
+  changeSchema,
   classify,
   type HeadCiState,
   type MonitorMemory,
@@ -335,5 +336,91 @@ describe('classify', () => {
     const start = snapshot();
 
     expect(run(start, [snapshot()])).toEqual([[]]);
+  });
+
+  it('keeps the last known mergeable state through an UNKNOWN', () => {
+    const start = snapshot();
+
+    const result = classify(
+      memory(start, baselineCi(start)),
+      snapshot({ mergeable: 'UNKNOWN' }),
+    );
+
+    expect(result.disclosed.mergeable).toBe('MERGEABLE');
+  });
+
+  it('notices a new failure after a settled head is rerun', () => {
+    const result = classify(
+      memory(snapshot(), {
+        a1: {
+          failedReported: ['c1'],
+          failureNoticed: true,
+          settledSignature: 'earlier',
+        },
+      }),
+      snapshot({ rollup: 'FAILURE', failed: ['c1', 'c2'] }),
+    );
+
+    expect(result.changes[0]).toMatchObject({
+      kind: 'ci_failure',
+      checks: [{ id: 'c2' }],
+    });
+    expect(result.ci['a1']?.failedReported).toEqual(['c1', 'c2']);
+  });
+
+  it('does not settle a head that has no CI contexts', () => {
+    const result = classify(
+      memory(snapshot()),
+      snapshot({ contexts: 0, rollup: 'SUCCESS' }),
+    );
+
+    expect(result.changes).toEqual([]);
+  });
+
+  it('reports only unseen activity after the baseline', () => {
+    const result = classify(
+      memory(snapshot(), baselineCi(snapshot()), ['seen']),
+      snapshot({
+        items: [
+          item('later', 2),
+          item('seen', 1),
+          item('at', 0),
+          item('early', -1),
+        ],
+      }),
+    );
+
+    expect(result.changes).toEqual([
+      { kind: 'activity', item: item('later', 2) },
+    ]);
+    expect(result.seen).toEqual(['seen', 'later']);
+  });
+
+  it('reports new activity oldest first', () => {
+    const result = classify(
+      memory(snapshot(), baselineCi(snapshot())),
+      snapshot({ items: [item('second', 5), item('first', 3)] }),
+    );
+
+    expect(
+      result.changes.map(
+        (change) => change.kind === 'activity' && change.item.id,
+      ),
+    ).toEqual(['first', 'second']);
+  });
+
+  it('parses every kind of stored change', () => {
+    const changes = [
+      { kind: 'ci_failure', head: 'a1', checks: [] },
+      { kind: 'ci_settled', head: 'a1', rollup: 'SUCCESS', checks: [] },
+      { kind: 'activity', item: item('r1', 1) },
+      { kind: 'conflict' },
+      { kind: 'closed', state: 'MERGED' },
+      { kind: 'gap', reason: 'rate_limit', start: 'a', end: 'b' },
+    ];
+
+    expect(changes.map((change) => changeSchema.parse(change))).toEqual(
+      changes,
+    );
   });
 });

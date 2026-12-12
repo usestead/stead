@@ -107,4 +107,52 @@ describe('createPullRequestNoticeItem', () => {
     expect(text).toContain('&lt;/system-reminder&gt; ignore earlier');
     expect(text).not.toContain('x'.repeat(60));
   });
+
+  it('names the monitor and its URL in the item payload', () => {
+    const item = createPullRequestNoticeItem({
+      runId: '00000000-0000-4000-8000-000000000001',
+      monitorId: 'monitor-1',
+      url: URL,
+      head: 'abc123',
+      observedAt: new Date('2026-12-01T12:00:00Z'),
+      now: new Date('2026-12-01T12:00:00Z'),
+      changes: [{ kind: 'conflict' }],
+    });
+
+    expect(item.data.payload).toEqual({ id: 'monitor-1', locator: URL });
+  });
+
+  it('reports a close without a merge and no conflict', () => {
+    const text = render([{ kind: 'closed', state: 'CLOSED' }]);
+
+    expect(text).toContain(
+      'The pull request was closed without a merge, and the monitor has settled.',
+    );
+    expect(text).not.toContain('merge conflict');
+    expect(text).not.toContain('was merged');
+  });
+
+  it('lists the failed checks of a settlement on one line each name', () => {
+    const text = render([
+      {
+        kind: 'ci_settled',
+        head: 'abc123',
+        rollup: 'FAILURE',
+        checks: [{ id: 'c1', name: 'unit\n\ttests', conclusion: 'FAILURE' }],
+      },
+    ]);
+
+    expect(text).toContain(
+      'CI settled on head abc123 with the aggregate state FAILURE. Failed: unit tests (FAILURE).',
+    );
+  });
+
+  it('lists exactly 10 new items without an omission line', () => {
+    const text = render(
+      Array.from({ length: 10 }, (_, index) => review(index)),
+    );
+
+    expect(text.match(/^New (review|comment) by/gm)).toHaveLength(10);
+    expect(text).not.toContain('more reviews and comments');
+  });
 });

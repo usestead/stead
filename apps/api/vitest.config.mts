@@ -53,6 +53,7 @@ const unitTest = {
     'src/chats/chat-read.query.unit.test.ts',
     'src/db/schema/bash-monitors.query.unit.test.ts',
     'src/github/pull-request/attach.query.unit.test.ts',
+    'src/github/pull-request/observer.query.unit.test.ts',
     'src/github/pull-request/poller.query.unit.test.ts',
     'src/github/pull-request/store.query.unit.test.ts',
     // Runs its own migrated PostgreSQL Testcontainer; only Stryker's mutation
@@ -157,6 +158,7 @@ export default defineConfig({
                 'src/chats/chat-read.query.unit.test.ts',
                 'src/db/schema/bash-monitors.query.unit.test.ts',
                 'src/github/pull-request/attach.query.unit.test.ts',
+                'src/github/pull-request/observer.query.unit.test.ts',
                 'src/github/pull-request/poller.query.unit.test.ts',
                 'src/github/pull-request/store.query.unit.test.ts',
                 'evals/**/*.test.ts',
