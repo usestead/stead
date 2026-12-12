@@ -27,18 +27,19 @@ export function ProjectPromptInput({
   initial?: StartLocationPrefill | null;
 }) {
   const composerChatId = `project:${projectId}`;
-  const [input, setInput] = usePromptDraft(composerChatId, useMe().data?.id);
+  const ownerId = useMe().data?.id;
+  const [input, setInput] = usePromptDraft(composerChatId, ownerId);
   const attachments = useComposerAttachments();
   // A new Chat's composer: the catalog default, never the last opened Chat's
   // stored selection.
   useDraftChatSelection(composerChatId);
 
+  const draft = { input, ownerId, setInput, attachments };
+
   const creation = useChatCreation({
     projectId,
     composerChatId,
-    input,
-    setInput,
-    attachments,
+    ...draft,
     initial,
   });
 
@@ -52,7 +53,7 @@ export function ProjectPromptInput({
       onInputChange={setInput}
       status="ready"
       onStop={() => {}}
-      disabled={creation.pending}
+      disabled={creation.pending || ownerId === undefined}
       attachments={attachments}
       project={{
         projects: [],

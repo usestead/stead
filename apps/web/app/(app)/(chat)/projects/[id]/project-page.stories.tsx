@@ -105,6 +105,11 @@ const otherProject: ProjectResponse = {
 
 let fetchMock: Mock<typeof fetch>;
 
+const PROJECT_DRAFT_KEY =
+  "stead:prompt-draft:v1:project-story-owner:project:p1";
+
+let beforeCreateResponse = () => {};
+
 let createChatResponse = {
   status: 201,
   body: createdChat("created-1", { status: "unbound" }),
@@ -218,9 +223,7 @@ function patchProject(patch: InstructionPatch): Response {
 }
 
 function routeFetch() {
-  localStorage.removeItem(
-    "stead:prompt-draft:v1:project-story-owner:project:p1",
-  );
+  localStorage.removeItem(PROJECT_DRAFT_KEY);
   fetchMock = stubFetch();
   fetchMock.mockImplementation(async (input) => {
     const key = routeOf(input);
@@ -275,6 +278,8 @@ function routeFetch() {
     }
 
     if (key === CREATE_CHAT_ROUTE) {
+      beforeCreateResponse();
+
       return jsonResponse(createChatResponse.body, createChatResponse.status);
     }
 
@@ -420,6 +425,8 @@ const meta = {
     failProjectsAfterPatch = false;
     failedProjectsReads = 0;
     holdRequests = false;
+    beforeCreateResponse = () => {};
+
     createChatResponse = {
       status: 201,
       body: createdChat("created-1", { status: "unbound" }),
@@ -961,6 +968,35 @@ export const SendCreatesFiledChat: Story = {
         canvas.getByPlaceholderText("Describe a task or ask a question"),
       ).toHaveValue(""),
     );
+  },
+};
+
+/** @summary Completing a create clears only the submitted Project text. */
+export const SendPreservesANewerProjectDraft: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    beforeCreateResponse = () => {
+      localStorage.setItem(PROJECT_DRAFT_KEY, "Text saved by another tab");
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: PROJECT_DRAFT_KEY }),
+      );
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const input = canvas.getByPlaceholderText(
+      "Describe a task or ask a question",
+    );
+
+    const send = canvas.getByRole("button", { name: "Send message" });
+
+    await waitFor(() => expect(input).toBeEnabled());
+    await userEvent.type(input, "Text submitted here");
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    await waitFor(() => expect(getRouter().push).toHaveBeenCalled());
+    await expect(input).toHaveValue("Text saved by another tab");
   },
 };
 

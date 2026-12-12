@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import * as React from "react";
 
 import type { FileUIPart } from "ai";
@@ -138,6 +139,7 @@ type SubmitArgs = {
     chatId: string,
     accepted: ChatModelSelectionResponse | null,
     picks: ComposerSelections["picks"],
+    acceptedDraft: boolean,
   ) => void;
 };
 
@@ -155,6 +157,7 @@ async function sendCreate(
         response.chat.id,
         args.selections.accepted,
         args.selections.picks,
+        true,
       );
 
       return;
@@ -171,11 +174,15 @@ async function sendCreate(
       chatId,
     );
   } catch (error) {
-    // The Chat exists and already holds this draft's message, so the earlier
-    // request did reach the server: the draft is filed, and a second send would
-    // duplicate it.
+    // The Chat contains a message, but the conflict cannot confirm it matches
+    // the text in this attempt. Open the Chat and keep the draft.
     if (chatAlreadyHoldsMessage(error)) {
-      args.onSent(chatId, args.selections.accepted, args.selections.picks);
+      args.onSent(
+        chatId,
+        args.selections.accepted,
+        args.selections.picks,
+        false,
+      );
 
       return;
     }
@@ -224,7 +231,8 @@ type ChatCreationArgs = {
   /** The composer's settings id, for the permission mode until a chat exists. */
   composerChatId: string;
   input: string;
-  setInput: (value: string) => void;
+  ownerId: string | undefined;
+  setInput: Dispatch<SetStateAction<string>>;
   attachments: ComposerAttachments;
   /** The deep link's or entry point's pre-fill. */
   initial?: StartLocationPrefill | null;
@@ -295,11 +303,14 @@ function useOpenCreatedChat(args: ChatCreationArgs, forget: () => void) {
     chatId: string,
     accepted: ChatModelSelectionResponse | null,
     picks: ComposerSelections["picks"],
+    acceptedDraft: boolean,
   ) => {
     const sent = args.attachments.items;
     acceptSend(accepted, picks);
     forget();
-    args.setInput("");
+
+    if (acceptedDraft)
+      args.setInput((latest) => (latest === args.input ? "" : latest));
     args.attachments.clear();
     revokePreviews(sent);
     router.push(`/chat/${chatId}`);
@@ -314,7 +325,7 @@ function useOpenCreatedChat(args: ChatCreationArgs, forget: () => void) {
  * project, so another project starts anew.
  */
 export function useChatCreation(args: ChatCreationArgs): ChatCreation {
-  const createChat = useCreateChat();
+  const createChat = useCreateChat(args.ownerId);
   const selections = useComposerSelections(args.composerChatId);
   const attempt = useCreationAttempt(args.projectId);
   const openCreated = useOpenCreatedChat(args, attempt.forget);

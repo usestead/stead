@@ -412,6 +412,7 @@ function useSessionCreation(
     projectId: draftProjectId,
     composerChatId: chatId,
     input: composer.input,
+    ownerId: composer.ownerId,
     setInput: composer.setInput,
     attachments: composer.attachments,
     enabled: !exists,
@@ -578,7 +579,7 @@ function ChatSessionBody({
         status={status}
         composer={composer}
         pending={pending}
-        disabled={!hydrated || archived}
+        disabled={!hydrated || archived || composer.ownerId === undefined}
         start={!exists}
       />
       <ChatSessionDialog dialog={dialog} />

@@ -18,10 +18,7 @@ import { compactionBoundaryIndex } from "@/lib/services/chat/compaction";
 import type { ChatLatestRunResponse } from "@/lib/api/generated/models";
 import { modelDisplayName } from "@/lib/services/models/queries";
 import type { FollowUpRunRequest } from "@/lib/services/chat/transport";
-import {
-  useStreamInterruption,
-  type StreamInterruption,
-} from "@/lib/services/chat/stream-repair";
+import { useStreamInterruption } from "@/lib/services/chat/stream-repair";
 import {
   mergeTrustedModelContextParts,
   type Compaction,
@@ -137,7 +134,7 @@ function createHandleSubmit(args: ChatSubmitHandlersArgs) {
 }
 
 type UseChatActionsArgs = {
-  draft: { chatId: string; accepted: boolean };
+  draft: ReturnType<typeof draftIdentity>;
   messages: Array<UIMessage>;
   stop: AgUiChatState["stop"];
   sendMessage: AgUiChatState["sendMessage"];
@@ -160,7 +157,7 @@ function useChatActions({
   const [input, setInput] = useConversationPromptDraft(
     draft.chatId,
     draft.accepted,
-    useMe().data?.id,
+    draft.ownerId,
   );
 
   const [sendError, setSendError] = useState<Error | null>(null);
@@ -203,12 +200,14 @@ function useChatSetup(chatId: string) {
   const queryClient = useQueryClient();
   const { trackRun, untrackChat, markChatSeen } = useActiveRuns();
   const selection = useComposerSelection();
-  const transport = useChatSendTransport(chatId, selection);
+  const ownerId = useMe().data?.id;
+  const transport = useChatSendTransport(chatId, selection, ownerId);
   const refresh = useChatRefresh(chatId, queryClient);
 
   return {
     ...selection,
     transport,
+    ownerId,
     ...refresh,
     trackRun,
     untrackChat,
@@ -216,48 +215,13 @@ function useChatSetup(chatId: string) {
   };
 }
 
-type UseChatSideEffectsArgs = {
-  resume: boolean;
-  chatExists: boolean;
-  resumeStream: AgUiChatState["resumeStream"];
-  refreshChatMessages: () => void;
-  chatMessages: Array<UIMessage>;
-  messages: Array<UIMessage>;
-  status: ChatStatus;
-  setMessages: AgUiChatState["setMessages"];
-  chatId: string;
-  trackRun: (runId: string, chatId: string, label: string) => void;
-  markChatSeen: (chatId: string) => void;
-  refreshChatBinding: () => void;
-  latestRun: ChatLatestRunResponse | null;
-  interruption: StreamInterruption | null;
-  awaitedMessageIds: ReadonlyArray<string>;
-  onHandoffAttached: () => void;
-};
-
-/** Every effect the conversation state drives once messages exist: the
- *  resume/history-adoption pair (#261), the interrupted-stream repair (#1284),
- *  and the run-presence pair — composed here, in this order, so their relative
- *  passive-effect scheduling matches a single component's call order. */
-function useChatSideEffects(args: UseChatSideEffectsArgs) {
-  const {
-    status,
-    messages,
-    chatId,
-    trackRun,
-    markChatSeen,
-    refreshChatBinding,
-  } = args;
-
+/** Run history and presence share the same engine snapshot. */
+function useChatSideEffects(
+  args: Parameters<typeof useChatHistorySync>[0] &
+    Parameters<typeof useChatPresenceEffects>[0],
+) {
   useChatHistorySync(args);
-  useChatPresenceEffects({
-    status,
-    messages,
-    chatId,
-    trackRun,
-    markChatSeen,
-    refreshChatBinding,
-  });
+  useChatPresenceEffects(args);
 }
 
 // Surface conversation compaction as the checkpoint boundary (#57): the
@@ -418,14 +382,9 @@ function composerNotice(
   return delivery.notice;
 }
 
-/** Pure — no hooks: the `ChatComposer` props derived from setup and
- *  actions. Split out purely to shrink `useChatConversation`'s own line
- *  count. */
-function buildComposerState(
-  setup: ReturnType<typeof useChatSetup>,
-  actions: ReturnType<typeof useChatActions>,
-  delivery: ReturnType<typeof useChatDelivery>,
+function composerQuotaState(
   run: ComposerRunState,
+  setup: ReturnType<typeof useChatSetup>,
 ) {
   const { latestRun, nextCandidate } = run;
 
@@ -439,6 +398,21 @@ function buildComposerState(
     quotaNextCandidate: quotaNextCandidate(setup, latestRun),
     pendingNextCandidate: nextCandidate.pending,
     onNextCandidate: nextCandidate.request,
+  };
+}
+
+/** Pure — no hooks: the `ChatComposer` props derived from setup and
+ *  actions. Split out purely to shrink `useChatConversation`'s own line
+ *  count. */
+function buildComposerState(
+  setup: ReturnType<typeof useChatSetup>,
+  actions: ReturnType<typeof useChatActions>,
+  delivery: ReturnType<typeof useChatDelivery>,
+  run: ComposerRunState,
+) {
+  return {
+    ...composerQuotaState(run, setup),
+    ownerId: setup.ownerId,
     input: actions.input,
     setInput: actions.setInput,
     // Only an existing Chat can recognize slash commands. On the draft page
@@ -564,9 +538,11 @@ function useConversationDelivery(
 function draftIdentity(
   args: UseChatConversationArgs,
   messages: Array<UIMessage>,
+  ownerId: string | undefined,
 ) {
   return {
     chatId: args.chatId,
+    ownerId,
     // RUN_STARTED publishes an assistant message before any reply text arrives.
     accepted:
       args.persistedChat ||
@@ -589,7 +565,7 @@ export function useChatConversation(args: UseChatConversationArgs) {
   const engineState = useChatEngineState({ ...args, setup });
 
   const actions = useChatActions({
-    draft: draftIdentity(args, engineState.engine.messages),
+    draft: draftIdentity(args, engineState.engine.messages, setup.ownerId),
     messages: engineState.engine.messages,
     stop: engineState.engine.stop,
     sendMessage: engineState.engine.sendMessage,

@@ -110,6 +110,23 @@ describe("useConversationPromptDraft", () => {
     ).toBe("");
   });
 
+  it("retains the saved New Chat text when the destination write fails", () => {
+    const { result, rerender } = renderHook(
+      (accepted: boolean) => useConversationPromptDraft("a", accepted, "alice"),
+      { initialProps: false },
+    );
+
+    act(() => result.current[1]("my durable prompt"));
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    rerender(true);
+    expect(result.current[0]).toBe("my durable prompt");
+    expect(
+      renderHook(() => usePromptDraft("new", "alice")).result.current[0],
+    ).toBe("my durable prompt");
+  });
+
   it("does not consume another New Chat draft while opening a Chat", () => {
     const { result } = renderHook(() => usePromptDraft("new", "alice"));
     act(() => result.current[1]("unrelated New Chat draft"));

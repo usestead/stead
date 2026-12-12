@@ -105,7 +105,7 @@ describe("createSubmitHandler", () => {
     expect(sent).toEqual([retained, retained]);
   });
 
-  it("treats a Chat that already holds the draft's message as sent", async () => {
+  it("opens a Chat that already holds a message without clearing the current draft", async () => {
     const { handler, onSent, onFailure } = handlerFor({
       retryChatId: CHAT_ID,
       mutateAsync: () =>
@@ -128,6 +128,7 @@ describe("createSubmitHandler", () => {
           selectorRevision: 1,
           effortRevision: 0,
         }),
+        false,
       ),
     );
     expect(onFailure).not.toHaveBeenCalledWith(expect.any(String));

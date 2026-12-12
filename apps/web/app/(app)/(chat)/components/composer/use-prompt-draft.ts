@@ -44,11 +44,17 @@ function createDraft(scope: string, ownerId: string | undefined) {
   }
 
   function write(update: SetStateAction<string>) {
-    const value = update instanceof Function ? update(read()) : update;
+    const current = read();
+    const value = update instanceof Function ? update(current) : update;
+
+    if (update instanceof Function && value === current) return false;
     authored = value;
-    unsaved = key !== null && saveDraft(key, value) ? undefined : value;
+    const saved = key !== null && saveDraft(key, value);
+    unsaved = saved ? undefined : value;
     // Native storage events reach other tabs, but not this document.
     window.dispatchEvent(new StorageEvent("storage", { key }));
+
+    return saved;
   }
 
   const readAuthored = () => (read() === authored ? authored : "");
@@ -88,8 +94,9 @@ export function useConversationPromptDraft(
     const pending = fresh.readAuthored();
 
     if (pending === "") return;
-    chat.write(pending);
-    fresh.write("");
+
+    if (chat.write(pending))
+      fresh.write((latest) => (latest === pending ? "" : latest));
   }, [accepted, fresh, chat]);
 
   return useStoredDraft(accepted ? chat : fresh);

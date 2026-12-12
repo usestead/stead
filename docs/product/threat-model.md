@@ -87,6 +87,8 @@ and model arguments never select the acting user or tenant scope.
   owner's ID. Signing out hides those drafts in the app but does not erase
   them. Anyone who can inspect that browser profile or run scripts on the
   Stead origin can read them. Clear site data to erase drafts on a shared device.
+  New Chat submissions name the owner ID that the composer used to load the
+  draft. The API rejects the submission if its authenticated owner differs.
 - Session lists expose creation and activity metadata only to the authenticated
   owner. IP addresses and User-Agent values are evidence for the owner.
 - Password changes require the authenticated cookie and current local password.

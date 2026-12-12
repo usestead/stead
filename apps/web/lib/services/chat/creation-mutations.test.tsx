@@ -16,7 +16,7 @@ import {
   vi,
   type Mock,
 } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 
 import { checkoutQueryKeys } from "../checkouts/queries";
 import { projectQueryKeys } from "../project/queries";
@@ -55,14 +55,15 @@ describe("useCreateChat", () => {
     const queryClient = newTestQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
-    const { result } = renderHook(() => useCreateChat(), {
+    const { result } = renderHook(() => useCreateChat("owner-a"), {
       wrapper: wrapperWithClient(queryClient),
     });
 
-    result.current.mutate({ id: "chat-1" });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await act(() => result.current.mutateAsync({ id: "chat-1" }));
     expect(requestFromCall(fetchMock).method).toBe("POST");
+    expect(
+      requestFromCall(fetchMock).headers.get("x-stead-expected-owner"),
+    ).toBe("owner-a");
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: chatQueryKeys.lists(),
     });

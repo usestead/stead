@@ -1,5 +1,6 @@
 ---
 "web": minor
+"api": patch
 ---
 
 - Install Stead from the Home Screen, with the GitHub organization avatar as its icon. The signed-in shell respects phone safe areas and the keyboard, and Chats are easier to reach in the mobile drawer.
