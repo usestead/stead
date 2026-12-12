@@ -14,7 +14,7 @@ import { attachBashMonitor } from '../../jobs/bash-registry/bash-monitor-admissi
 import { localMachineConnector } from '../../testing/local-machine';
 import { compileToolPermissionMap } from '../../tools/permissions';
 import { type ToolContext } from '../../tools/types';
-import { bindOwnerRunner } from '../tenant-db.service';
+import { bindOwnerRunner, type Db } from '../tenant-db.service';
 import {
   BashMonitorStore,
   eligibleMonitorBatches,
@@ -23,6 +23,11 @@ import type { MonitorSource } from '../../runs/monitor-source';
 import { asDouble } from '../../testing/support';
 import { MonitorRegistry } from '../../runs/monitor-registry';
 import { MonitorStore } from '../../runs/monitor-store';
+import { BashMonitorSource } from '../../jobs/bash-registry/bash-monitor-source';
+import {
+  bashMonitorEnd,
+  endBashMonitors,
+} from '../../jobs/bash-registry/bash-monitor-end';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { newChatJob } from '../../testing/chat-job-rows';
 import { TenantDbService } from '../tenant-db.service';
@@ -33,6 +38,8 @@ import {
   updateBashMonitors,
 } from '../../testing/bash-monitor-rows';
 import { users } from './auth';
+import { chats } from './chats';
+import type { Monitor } from './monitors';
 import { chatDeliveries } from './chat-deliveries';
 import { BashMonitorObserver } from '../../jobs/bash-monitor-observer.service';
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
@@ -704,7 +711,7 @@ describe('Bash monitor persistence', () => {
 
     await expect(
       tenantDb.runAs(job.ownerUserId, async (tx) => {
-        const withdrawn = await new MonitorStore(tx).withdraw(
+        const withdrawn = await new MonitorStore(tx, endBashMonitors).withdraw(
           second,
           successorId,
         );
@@ -823,7 +830,7 @@ describe('Bash monitor persistence', () => {
         const scope = { chatId: monitor.chatId, ownerUserId: otherOwner };
 
         return {
-          listed: await new MonitorStore(tx).list(scope),
+          listed: await new MonitorRegistry([]).list(tx, scope),
           stopped: await new MonitorRegistry([]).stop(tx, scope, id),
           stoppedElsewhere: await new MonitorRegistry([]).stop(
             tx,
@@ -892,6 +899,153 @@ describe('Bash monitor persistence', () => {
       { id: archived.id, sourceKind: 'bash', chatId: job.chatId },
     ]);
     expect(end).toHaveBeenCalledTimes(3);
+  });
+
+  describe('the Bash end hook, outside the registry', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    async function armed() {
+      const { job } = await fixture();
+
+      const monitor = await tenantDb.runAs(job.ownerUserId, async (tx) => {
+        const reserved = await new BashMonitorStore(tx).reserve(job);
+
+        if (reserved.state !== 'armed') throw new Error(reserved.state);
+
+        return reserved.monitor;
+      });
+
+      return {
+        job,
+        monitor,
+        run: <T>(work: (tx: Db) => Promise<T>) =>
+          tenantDb.runAs(job.ownerUserId, work),
+      };
+    }
+
+    const endedOnce = (
+      hook: { mock: { calls: Array<Array<unknown>> } },
+      id: string,
+      chatId: string,
+    ) => {
+      expect(hook.mock.calls.map(([, ended]) => ended)).toEqual([
+        [{ id, sourceKind: 'bash', chatId }],
+      ]);
+    };
+
+    it('fires once when a record finds the monitor expired', async () => {
+      const { job, monitor, run } = await armed();
+
+      await run((tx) =>
+        updateBashMonitors(tx, { id: monitor.id }, { expiresAt: new Date(0) }),
+      );
+
+      const hook = vi.spyOn(bashMonitorEnd, 'end');
+
+      await expect(
+        run((tx) => new BashMonitorStore(tx).record(monitor, undefined)),
+      ).resolves.toBeUndefined();
+      endedOnce(hook, monitor.id, job.chatId);
+    });
+
+    it('fires once when arming a replacement expires the old monitor', async () => {
+      const { job, monitor, run } = await armed();
+
+      await run((tx) =>
+        updateBashMonitors(tx, { id: monitor.id }, { expiresAt: new Date(0) }),
+      );
+
+      const hook = vi.spyOn(bashMonitorEnd, 'end');
+
+      await run((tx) => new BashMonitorStore(tx).reserve(job));
+      endedOnce(hook, monitor.id, job.chatId);
+    });
+
+    it('fires once when an inspection denies the monitor', async () => {
+      const { job, monitor, run } = await armed();
+      const hook = vi.spyOn(bashMonitorEnd, 'end');
+
+      const source = new BashMonitorSource(
+        asDouble<ConstructorParameters<typeof BashMonitorSource>[0]>({
+          allowsSource: () => false,
+        }),
+      );
+
+      await expect(
+        run((tx) =>
+          source.inspect(
+            tx,
+            [asDouble<Monitor>({ ...monitor, chatId: job.chatId })],
+            new Date(),
+            null,
+          ),
+        ),
+      ).resolves.toEqual([{ id: monitor.id, state: 'denied' }]);
+      endedOnce(hook, monitor.id, job.chatId);
+    });
+
+    it('fires once when the job settles', async () => {
+      const { job, monitor, run } = await armed();
+      const hook = vi.spyOn(bashMonitorEnd, 'end');
+
+      await run((tx) => new BashMonitorStore(tx).settleSource(job));
+      endedOnce(hook, monitor.id, job.chatId);
+    });
+
+    it('fires once when a sample finds the job settled', async () => {
+      const { job, monitor, run } = await armed();
+
+      const sampled = await run(async (tx) => {
+        await updateBashMonitors(
+          tx,
+          { id: monitor.id },
+          { state: 'active', observeAt: new Date(Date.now() - 1000) },
+        );
+
+        const [row] = await selectBashMonitors(tx, [monitor.id]);
+
+        return row;
+      });
+
+      const hook = vi.spyOn(bashMonitorEnd, 'end');
+
+      await run((tx) => new BashMonitorStore(tx).record(sampled, 'settled'));
+      endedOnce(hook, monitor.id, job.chatId);
+    });
+
+    it('fires once when the Chat is archived under the lock', async () => {
+      const { job, monitor, run } = await armed();
+
+      await run((tx) =>
+        tx
+          .update(chats)
+          .set({ archivedAt: new Date() })
+          .where(eq(chats.id, job.chatId)),
+      );
+
+      const hook = vi.spyOn(bashMonitorEnd, 'end');
+
+      await expect(
+        run((tx) => new BashMonitorStore(tx).prepareAttach(job)),
+      ).resolves.toEqual({ state: 'not_found' });
+      endedOnce(hook, monitor.id, job.chatId);
+    });
+
+    it('fires once when its running job is deleted', async () => {
+      const { job, monitor, run } = await armed();
+      const hook = vi.spyOn(bashMonitorEnd, 'end');
+
+      await run((tx) =>
+        new ChatJobsRepository(tx).deleteRunning(
+          job.chatId,
+          job.ownerUserId,
+          job.id,
+        ),
+      );
+      endedOnce(hook, monitor.id, job.chatId);
+    });
   });
 
   it('counts monitors of every source toward the Chat cap of eight', async () => {

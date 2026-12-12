@@ -1,4 +1,5 @@
 import { defineExtensionPoint } from '../features/extension-point';
+import type { MonitorSource } from './monitor-source';
 
 /**
  * One monitor source a feature contributes. `provider` is the Nest provider
@@ -9,7 +10,7 @@ import { defineExtensionPoint } from '../features/extension-point';
 export type MonitorSourceContribution = {
   /** The `monitors.source_kind` value this source owns. */
   readonly kind: string;
-  readonly provider: new (...args: Array<never>) => object;
+  readonly provider: new (...args: Array<never>) => MonitorSource;
 };
 
 export const MONITOR_SOURCE_POINT =

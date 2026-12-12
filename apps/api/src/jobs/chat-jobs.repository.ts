@@ -14,6 +14,7 @@ import {
   type ChatJobStopper,
 } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
+import { endBashMonitors } from './bash-registry/bash-monitor-end';
 
 export type NewChatJob = {
   readonly id?: string;
@@ -279,16 +280,24 @@ export class ChatJobsRepository {
 
     // The cursors cascade from the job, but the common monitor row does not.
     if (deleted !== undefined)
-      await this.db
-        .delete(monitors)
-        .where(
-          and(
-            eq(monitors.chatId, chatId),
-            eq(monitors.ownerUserId, ownerUserId),
-            eq(monitors.sourceKind, 'bash'),
-            eq(monitors.sourceKey, jobId),
-          ),
-        );
+      await endBashMonitors(
+        this.db,
+        await this.db
+          .delete(monitors)
+          .where(
+            and(
+              eq(monitors.chatId, chatId),
+              eq(monitors.ownerUserId, ownerUserId),
+              eq(monitors.sourceKind, 'bash'),
+              eq(monitors.sourceKey, jobId),
+            ),
+          )
+          .returning({
+            id: monitors.id,
+            sourceKind: monitors.sourceKind,
+            chatId: monitors.chatId,
+          }),
+      );
   }
 
   async requestStop(

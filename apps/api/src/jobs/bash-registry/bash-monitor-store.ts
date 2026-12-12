@@ -26,6 +26,7 @@ import {
   MonitorStore,
 } from '../../runs/monitor-store';
 import { ChatJobsRepository } from '../chat-jobs.repository';
+import { endBashMonitors } from './bash-monitor-end';
 import { formatJobLocator } from '../job-locator';
 
 export const DEFAULT_MONITOR_SECONDS = 1800;
@@ -34,6 +35,12 @@ const OBSERVE_INTERVAL_MS = 2000;
 const STALE_INTERVAL_MS = 10_000;
 const BATCH_MS = 5000;
 const OBSERVABLE = ['active', 'stale'] as const;
+
+const ENDED_COLUMNS = {
+  id: monitors.id,
+  sourceKind: monitors.sourceKind,
+  chatId: monitors.chatId,
+};
 
 type Scope = Pick<ChatJob, 'chatId' | 'ownerUserId'>;
 
@@ -90,7 +97,7 @@ export class BashMonitorStore {
   private readonly common: MonitorStore;
 
   constructor(private readonly tx: Db) {
-    this.common = new MonitorStore(tx, 'bash');
+    this.common = new MonitorStore(tx, endBashMonitors, 'bash');
   }
 
   /** A watched launch calls this in the transaction that creates its job. */
@@ -160,16 +167,19 @@ export class BashMonitorStore {
     if (now === undefined) return;
     await this.common.expire(job, now);
 
-    await this.tx
-      .update(monitors)
-      .set({ state: 'settled', observeAt: null })
-      .where(
-        and(
-          inChat(job),
-          eq(monitors.sourceKey, job.id),
-          inArray(monitors.state, LIVE),
-        ),
-      );
+    await this.common.end(
+      await this.tx
+        .update(monitors)
+        .set({ state: 'settled', observeAt: null })
+        .where(
+          and(
+            inChat(job),
+            eq(monitors.sourceKey, job.id),
+            inArray(monitors.state, LIVE),
+          ),
+        )
+        .returning(ENDED_COLUMNS),
+    );
   }
 
   async confirmLaunch(
@@ -232,6 +242,15 @@ export class BashMonitorStore {
         : nextObservation(row, sample, now);
 
     const [updated] = await this.patch(monitored(row), next);
+
+    if (updated?.state === 'settled')
+      await this.common.end([
+        {
+          id: updated.id,
+          sourceKind: updated.sourceKind,
+          chatId: updated.chatId,
+        },
+      ]);
 
     return (
       updated && {
@@ -317,7 +336,10 @@ export class BashMonitorStore {
     if (refusal !== undefined) return refusal;
 
     // The cap counts every source's monitors.
-    const active = await new MonitorStore(this.tx).live(job, now);
+    const active = await new MonitorStore(this.tx, endBashMonitors).live(
+      job,
+      now,
+    );
 
     const duplicate = active.find(
       (row) => row.sourceKind === 'bash' && row.sourceKey === job.id,

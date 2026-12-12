@@ -145,101 +145,69 @@ describe('MonitorRegistry.inspect', () => {
   });
 });
 
-describe('MonitorRegistry lifecycle', () => {
+describe('MonitorRegistry.end', () => {
   const ended: EndedMonitor = {
     id: 'm-1',
     sourceKind: 'bash',
     chatId: 'chat-1',
   };
 
-  function lifecycle() {
+  it('gives a source only the monitors it owns', async () => {
     const end = vi.fn().mockResolvedValue(undefined);
-    const withdrawn = vi.fn().mockResolvedValue(undefined);
 
-    const registry = new MonitorRegistry([
-      asDouble<MonitorSource>({ kind: 'bash', end, withdrawn }),
-    ]);
-
-    vi.spyOn(MonitorStore.prototype, 'takeEnded').mockReturnValue([
+    await new MonitorRegistry([
+      asDouble<MonitorSource>({ kind: 'bash', end }),
+    ]).end(tx, [
       ended,
       asDouble<EndedMonitor>({ id: 'x', sourceKind: 'other' }),
     ]);
 
-    return { registry, end, withdrawn };
-  }
+    expect(end).toHaveBeenCalledExactlyOnceWith(tx, [ended]);
+  });
+
+  it('calls no source that owns none of them', async () => {
+    const end = vi.fn();
+
+    await new MonitorRegistry([
+      asDouble<MonitorSource>({ kind: 'bash', end }),
+    ]).end(tx, [asDouble<EndedMonitor>({ id: 'x', sourceKind: 'other' })]);
+
+    expect(end).not.toHaveBeenCalled();
+  });
+});
+
+describe('MonitorRegistry.withdraw', () => {
+  const batch = { monitorId: 'm-1', deliveryId: 'd-1' };
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('stop retires the monitor and tells its source, only its own', async () => {
-    const { registry, end } = lifecycle();
-
-    const stop = vi
-      .spyOn(MonitorStore.prototype, 'stop')
-      .mockResolvedValue(true);
-
-    await expect(registry.stop(tx, scope, 'm-1')).resolves.toBe(true);
-    expect(stop).toHaveBeenCalledWith({ ...scope, id: 'm-1' }, 'stopped');
-    expect(end).toHaveBeenCalledExactlyOnceWith(tx, [ended]);
-  });
-
-  it('stop reports false when nothing was retired, and calls no source', async () => {
-    const { registry, end } = lifecycle();
-
-    vi.spyOn(MonitorStore.prototype, 'stop').mockResolvedValue(false);
-    vi.spyOn(MonitorStore.prototype, 'takeEnded').mockReturnValue([]);
-
-    await expect(registry.stop(tx, scope, 'm-1')).resolves.toBe(false);
-    expect(end).not.toHaveBeenCalled();
-  });
-
-  it('expireDue expires the Chat monitors and tells their sources', async () => {
-    const { registry, end } = lifecycle();
-
-    const expireDue = vi
-      .spyOn(MonitorStore.prototype, 'expireDue')
-      .mockResolvedValue();
-
-    await registry.expireDue(tx, scope);
-    expect(expireDue).toHaveBeenCalledExactlyOnceWith(scope);
-    expect(end).toHaveBeenCalledExactlyOnceWith(tx, [ended]);
-  });
-
-  it('archive stops the Chat monitors and tells their sources', async () => {
-    const { registry, end } = lifecycle();
-
-    const archive = vi
-      .spyOn(MonitorStore.prototype, 'archive')
-      .mockResolvedValue();
-
-    await registry.archive(tx, scope);
-    expect(archive).toHaveBeenCalledExactlyOnceWith(scope);
-    expect(end).toHaveBeenCalledExactlyOnceWith(tx, [ended]);
-  });
-
-  it('withdraw clears the batch, then lets the owning source skip its bytes', async () => {
-    const { registry, end, withdrawn } = lifecycle();
+  it('lets the owning source skip its bytes once the batch is withdrawn', async () => {
+    const withdrawn = vi.fn().mockResolvedValue(undefined);
 
     const withdraw = vi
       .spyOn(MonitorStore.prototype, 'withdraw')
       .mockResolvedValue(asDouble<Monitor>({ id: 'm-1', sourceKind: 'bash' }));
 
     await expect(
-      registry.withdraw(tx, scope, { monitorId: 'm-1', deliveryId: 'd-1' }),
+      new MonitorRegistry([
+        asDouble<MonitorSource>({ kind: 'bash', withdrawn }),
+      ]).withdraw(tx, scope, batch),
     ).resolves.toBe(true);
     expect(withdraw).toHaveBeenCalledWith({ ...scope, id: 'm-1' }, 'd-1');
-    expect(end).toHaveBeenCalledOnce();
     expect(withdrawn).toHaveBeenCalledExactlyOnceWith(tx, 'm-1');
   });
 
-  it('withdraw reports false and skips nothing when no batch matched', async () => {
-    const { registry, withdrawn } = lifecycle();
+  it('reports false and skips nothing when no batch matched', async () => {
+    const withdrawn = vi.fn();
 
     vi.spyOn(MonitorStore.prototype, 'withdraw').mockResolvedValue(undefined);
 
     await expect(
-      registry.withdraw(tx, scope, { monitorId: 'm-1', deliveryId: 'd-1' }),
+      new MonitorRegistry([
+        asDouble<MonitorSource>({ kind: 'bash', withdrawn }),
+      ]).withdraw(tx, scope, batch),
     ).resolves.toBe(false);
     expect(withdrawn).not.toHaveBeenCalled();
   });

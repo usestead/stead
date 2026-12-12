@@ -19,7 +19,9 @@ import type {
   MonitorScope,
   MonitorSource,
 } from '../../runs/monitor-source';
+import type { EndedMonitor } from '../../runs/monitor-store';
 import { BashMonitorObserver } from '../bash-monitor-observer.service';
+import { bashMonitorEnd } from './bash-monitor-end';
 import { BashMonitorStore } from './bash-monitor-store';
 import { attachBashMonitor } from './bash-monitor-admission';
 import { ChatJobsRepository } from '../chat-jobs.repository';
@@ -109,8 +111,9 @@ export class BashMonitorSource implements MonitorSource {
     return new BashMonitorStore(tx).skipReported(monitorId);
   }
 
-  /** Bash keeps nothing outside its monitor rows and cursors. */
-  async end(): Promise<void> {}
+  end(tx: Db, ended: ReadonlyArray<EndedMonitor>): Promise<void> {
+    return bashMonitorEnd.end(tx, ended);
+  }
 
   private deliveryBatch({
     row,

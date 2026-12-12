@@ -6,7 +6,6 @@ import type { Chat, Monitor } from '../db/schema';
 import type { Db, TenantRunner } from '../db/tenant-db.service';
 import { asDouble } from '../testing/support';
 import { MonitorService } from './monitor.service';
-import { MonitorStore } from './monitor-store';
 
 const scope = { chatId: 'chat-1', ownerUserId: 'user-1' };
 const chat = asDouble<Chat>({ id: 'chat-1', ownerUserId: 'user-1' });
@@ -20,6 +19,7 @@ function setup() {
   const registry = {
     expireDue: vi.fn().mockResolvedValue(undefined),
     inspect: vi.fn().mockResolvedValue([{ id: 'm-1', state: 'denied' }]),
+    list: vi.fn().mockResolvedValue([]),
     stop: vi.fn().mockResolvedValue(true),
   };
 
@@ -63,7 +63,7 @@ describe('MonitorService.inspect', () => {
     const { service, registry, runs } = setup();
 
     vi.spyOn(ChatsRepository.prototype, 'lock').mockResolvedValue(chat);
-    vi.spyOn(MonitorStore.prototype, 'list').mockResolvedValue([]);
+    registry.list.mockResolvedValue([]);
 
     await expect(service.inspect(scope)).resolves.toEqual([]);
     expect(registry.expireDue).toHaveBeenCalledWith(db, scope);
@@ -77,7 +77,7 @@ describe('MonitorService.inspect', () => {
     const rows = [row(null), row(past)];
 
     vi.spyOn(ChatsRepository.prototype, 'lock').mockResolvedValue(chat);
-    vi.spyOn(MonitorStore.prototype, 'list').mockResolvedValue(rows);
+    registry.list.mockResolvedValue(rows);
 
     await expect(service.inspect(scope)).resolves.toEqual([
       { id: 'm-1', state: 'denied' },
@@ -103,9 +103,7 @@ describe('MonitorService.inspect', () => {
     const { service, registry, runs } = setup();
 
     vi.spyOn(ChatsRepository.prototype, 'lock').mockResolvedValue(chat);
-    vi.spyOn(MonitorStore.prototype, 'list').mockResolvedValue([
-      row(eligibleAt),
-    ]);
+    registry.list.mockResolvedValue([row(eligibleAt)]);
 
     await service.inspect(scope);
     expect(runs.inspectionDelay).not.toHaveBeenCalled();

@@ -5,7 +5,6 @@ import { TenantDbService, type TenantRunner } from '../db/tenant-db.service';
 import { MonitorRegistry } from './monitor-registry';
 import { MonitorRunService } from './monitor-run.service';
 import type { MonitorInspection, MonitorScope } from './monitor-source';
-import { MonitorStore } from './monitor-store';
 
 /** The Owner's inspect and stop over every source's monitors. */
 @Injectable()
@@ -16,7 +15,7 @@ export class MonitorService {
     @Inject(MonitorRegistry)
     private readonly registry: Pick<
       MonitorRegistry,
-      'expireDue' | 'inspect' | 'stop'
+      'expireDue' | 'inspect' | 'list' | 'stop'
     >,
     @Inject(MonitorRunService)
     private readonly runs: Pick<MonitorRunService, 'inspectionDelay'>,
@@ -33,7 +32,7 @@ export class MonitorService {
 
       await this.registry.expireDue(tx, scope);
 
-      const rows = await new MonitorStore(tx).list(scope);
+      const rows = await this.registry.list(tx, scope);
 
       if (!rows.length) return [];
 

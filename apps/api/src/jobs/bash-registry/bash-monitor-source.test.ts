@@ -4,6 +4,7 @@ import type { BashMonitor, ChatDelivery, ChatJob } from '../../db/schema';
 import type { Db } from '../../db/tenant-db.service';
 import { asDouble } from '../../testing/support';
 import type { BashMonitorObserver } from '../bash-monitor-observer.service';
+import { bashMonitorEnd } from './bash-monitor-end';
 import { BashMonitorSource } from './bash-monitor-source';
 import { BashMonitorStore } from './bash-monitor-store';
 
@@ -84,8 +85,15 @@ describe('BashMonitorSource identity', () => {
     expect(source.claims('/tmp/job://x')).toBe(false);
   });
 
-  it('keeps nothing to clean up when a monitor ends', async () => {
-    await expect(setup().source.end()).resolves.toBeUndefined();
+  it('hands an ended monitor to the shared Bash end hook', async () => {
+    const hook = vi.spyOn(bashMonitorEnd, 'end');
+
+    const ended = [
+      { id: 'monitor-1', sourceKind: 'bash' as const, chatId: 'c' },
+    ];
+
+    await setup().source.end(tx, ended);
+    expect(hook).toHaveBeenCalledExactlyOnceWith(tx, ended);
   });
 });
 

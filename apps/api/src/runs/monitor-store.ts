@@ -28,22 +28,27 @@ export type EndedMonitor = Pick<Monitor, 'id' | 'sourceKind' | 'chatId'>;
 
 type MonitorKey = MonitorScope & { readonly id: string };
 
+/** Runs inside the transaction that ended the monitors, once per transition. */
+export type MonitorEndSink = (
+  tx: Db,
+  ended: ReadonlyArray<EndedMonitor>,
+) => Promise<void>;
+
 /**
  * The lifecycle operations every source shares, over `monitors`. Pass a kind to
- * leave other sources' rows alone. Each retired monitor is recorded so the
- * caller can call its source's `end` hook in the same transaction.
+ * leave other sources' rows alone. Every retired monitor reaches `onEnded` in
+ * the same transaction, so no caller can forget to release a source's state.
  */
 export class MonitorStore {
-  private readonly ended: Array<EndedMonitor> = [];
-
   constructor(
     private readonly tx: Db,
+    private readonly onEnded: MonitorEndSink,
     private readonly kind?: MonitorSourceKind,
   ) {}
 
-  /** Returns and clears the monitors that ended through this store. */
-  takeEnded(): Array<EndedMonitor> {
-    return this.ended.splice(0);
+  /** Reports monitors that ended without being retired, such as by settling. */
+  async end(ended: ReadonlyArray<EndedMonitor>): Promise<void> {
+    if (ended.length) await this.onEnded(this.tx, ended);
   }
 
   async lockChat(scope: MonitorScope): Promise<Date | undefined> {
@@ -189,7 +194,7 @@ export class MonitorStore {
 
     if (!stopped.length) return false;
 
-    this.ended.push(...stopped);
+    await this.end(stopped);
 
     await this.tx
       .update(chatDeliveries)

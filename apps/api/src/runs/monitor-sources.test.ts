@@ -3,10 +3,22 @@ import type { ModuleRef } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asDouble } from '../testing/support';
+import type { MonitorSource } from './monitor-source';
 
-class FirstSource {}
+class FirstSource {
+  readonly kind = 'first';
+}
 
-class SecondSource {}
+class SecondSource {
+  readonly kind = 'second';
+}
+
+class MisnamedSource {
+  readonly kind = 'other';
+}
+
+const providerOf = (provider: new () => object) =>
+  asDouble<Type<MonitorSource>>(provider);
 
 // The setup file installs the built-ins, so each test loads fresh modules.
 async function fresh() {
@@ -28,7 +40,7 @@ async function fresh() {
           contributes: [
             point.contribute(contribution.MONITOR_SOURCE_POINT, {
               kind,
-              provider,
+              provider: providerOf(provider),
             }),
           ],
         }),
@@ -66,6 +78,22 @@ describe('monitor source extension point', () => {
       FirstSource,
       SecondSource,
     ]);
+  });
+
+  it('fails the startup when a source is not of its contributed kind', async () => {
+    const { install, createMonitorSources } = await fresh();
+
+    install(['first', MisnamedSource]);
+
+    await expect(
+      createMonitorSources(
+        asDouble<ModuleRef>({
+          create: <T>(provider: Type<T>) => Promise.resolve(new provider()),
+        }),
+      ),
+    ).rejects.toThrow(
+      'Monitor source "first" builds a source of kind "other".',
+    );
   });
 
   it('refuses a contribution whose provider is not a class', async () => {

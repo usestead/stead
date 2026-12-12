@@ -19,12 +19,13 @@ import {
   type MonitorSourceContribution,
 } from './monitor-source-point';
 import type { MonitorDelayReason } from './monitor-run.service';
-import { MonitorStore } from './monitor-store';
+import { MonitorStore, type MonitorEndSink } from './monitor-store';
 
 /**
  * Builds each contributed source in contribution order, with the dependencies
  * of the module that owns `ModuleRef`. Read at provider construction, after
- * the process entry installed the features.
+ * the process entry installed the features. A source whose `kind` differs from
+ * its contribution fails the startup, because routing reads `source.kind`.
  */
 export function createMonitorSources(
   moduleRef: ModuleRef,
@@ -34,11 +35,19 @@ export function createMonitorSources(
       if (!isInjectable(provider))
         throw new Error(`Monitor source "${kind}" has no provider class.`);
 
-      return moduleRef.create(provider);
+      return moduleRef.create(provider).then((source) => {
+        if (source.kind !== kind)
+          throw new Error(
+            `Monitor source "${kind}" builds a source of kind "${source.kind}".`,
+          );
+
+        return source;
+      });
     }),
   );
 }
 
+/** `ModuleRef.create` takes Nest's `Type`, which the SDK cannot import. */
 function isInjectable(
   provider: MonitorSourceContribution['provider'],
 ): provider is Type<MonitorSource> {
@@ -102,25 +111,17 @@ export class MonitorRegistry {
   }
 
   async stop(tx: Db, scope: MonitorScope, id: string): Promise<boolean> {
-    const store = new MonitorStore(tx);
-    const stopped = await store.stop({ ...scope, id }, 'stopped');
-    await this.end(tx, store);
-
-    return stopped;
+    return new MonitorStore(tx, this.end).stop({ ...scope, id }, 'stopped');
   }
 
   /** Expires every due monitor of the Chat. */
   async expireDue(tx: Db, scope: MonitorScope): Promise<void> {
-    const store = new MonitorStore(tx);
-    await store.expireDue(scope);
-    await this.end(tx, store);
+    await new MonitorStore(tx, this.end).expireDue(scope);
   }
 
   /** The caller owns the Chat lock. Archive and Chat deletion both end every live monitor. */
   async archive(tx: Db, scope: MonitorScope): Promise<void> {
-    const store = new MonitorStore(tx);
-    await store.archive(scope);
-    await this.end(tx, store);
+    await new MonitorStore(tx, this.end).archive(scope);
   }
 
   async withdraw(
@@ -128,14 +129,10 @@ export class MonitorRegistry {
     scope: MonitorScope,
     batch: { readonly monitorId: string; readonly deliveryId: string },
   ): Promise<boolean> {
-    const store = new MonitorStore(tx);
-
-    const withdrawn = await store.withdraw(
+    const withdrawn = await new MonitorStore(tx, this.end).withdraw(
       { ...scope, id: batch.monitorId },
       batch.deliveryId,
     );
-
-    await this.end(tx, store);
 
     if (withdrawn === undefined) return false;
 
@@ -146,13 +143,16 @@ export class MonitorRegistry {
     return true;
   }
 
-  private async end(tx: Db, store: MonitorStore): Promise<void> {
-    const ended = store.takeEnded();
-
+  /** The sink of every store this registry opens: each source gets its own ended monitors. */
+  readonly end: MonitorEndSink = async (tx, ended) => {
     for (const source of this.sources) {
       const own = ended.filter(({ sourceKind }) => sourceKind === source.kind);
 
       if (own.length) await source.end(tx, own);
     }
+  };
+
+  list(tx: Db, scope: MonitorScope): Promise<Array<Monitor>> {
+    return new MonitorStore(tx, this.end).list(scope);
   }
 }
