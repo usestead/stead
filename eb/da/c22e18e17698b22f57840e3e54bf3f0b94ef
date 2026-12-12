@@ -1,0 +1,53 @@
+apps/web/lib/services/chat/message-text.test.ts
+  3a88fdddf55af30e 1-29
+apps/api/src/chats/regenerate-repo.integration.spec.ts
+  3a88fdddf55af30e 1-176
+apps/api/src/chats/chat-loop.service.ts
+  3a88fdddf55af30e 2,11,70-229,363-365,367,369-388,395,400,408-425,427-428,431-434,437-445,449,452-455,466,468,471-472,477,479,481,484
+CHANGELOG.md
+  3a88fdddf55af30e 5-6
+apps/web/lib/services/chat/transport.ts
+  3a88fdddf55af30e 16-19,34,36-80
+e2e/chat/edit-message.spec.ts
+  3a88fdddf55af30e 1-67
+apps/web/lib/services/chat/transport.test.ts
+  3a88fdddf55af30e 10-14,34,40-45,51-93
+apps/api/src/chats/chats.controller.spec.ts
+  3a88fdddf55af30e 78,347-350,352-379,381-394
+apps/web/lib/services/chat/message-text.ts
+  3a88fdddf55af30e 1-13
+apps/web/app/(chat)/components/message-editor.tsx
+  3a88fdddf55af30e 1-53
+apps/api/src/chats/chats-repository.ts
+  3a88fdddf55af30e 577-644
+apps/api/src/chats/dto/chats.dto.ts
+  3a88fdddf55af30e 149-179
+apps/web/app/(chat)/components/chat-page.tsx
+  3a88fdddf55af30e 10-11,42,52,57,204-205,208,256-283,355-364,377-379,387-391,394-396,400-409,411-439
+apps/api/src/chats/chats.controller.ts
+  3a88fdddf55af30e 51,257-333
+apps/api/scripts/rls-test.sh
+  3a88fdddf55af30e 96-101
+apps/api/src/chats/edit-user-message.integration.spec.ts
+  3a88fdddf55af30e 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "ebdac22e18e17698b22f57840e3e54bf3f0b94ef",
+  "prompts": {
+    "3a88fdddf55af30e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83a60a51-0d4b-4b8c-9079-6168f260f470",
+        "model": "claude-fable-5"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 1232,
+      "total_deletions": 158,
+      "accepted_lines": 1143,
+      "overriden_lines": 2
+    }
+  }
+}
