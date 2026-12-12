@@ -1,0 +1,25 @@
+apps/api/src/github/pull-request/observer.ts
+  27e91b778bf57d01 33-34,36-37,77,81,88-89
+apps/api/src/github/pull-request/observer.query.unit.test.ts
+  27e91b778bf57d01 860-877
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "d385684017955cfc97ac400f06544686f7e4928f",
+  "prompts": {
+    "27e91b778bf57d01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b60c91a5-5faa-42a2-b0f5-30439e9ff27d",
+        "model": "unknown"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 29,
+      "total_deletions": 5,
+      "accepted_lines": 27,
+      "overriden_lines": 0
+    }
+  }
+}
