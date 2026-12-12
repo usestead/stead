@@ -4,6 +4,7 @@
     "src/**/*.ts",
     "!src/**/*.test.ts",
     "!src/testing/**",
+    "!src/db/schema/**",
     "!src/mcp/mcp-runtime.module.ts"
   ],
   "testRunner": "vitest",
