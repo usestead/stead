@@ -290,9 +290,7 @@ function routeFetch() {
 
 /** "METHOD /path?query" of every request sent so far, in order. */
 function sentRoutes() {
-  return fetchMock.mock.calls
-    .map(([input, init]) => routeOf(input, init))
-    .filter((route) => route !== OWNER_ROUTE);
+  return fetchMock.mock.calls.map(([input, init]) => routeOf(input, init));
 }
 
 /**
@@ -569,6 +567,7 @@ export const NoChats: Story = {
       PINNED_CHATS_ROUTE,
       CHATS_ROUTE,
       PINS_ROUTE,
+      OWNER_ROUTE,
       PROJECT_LINKS_ROUTE,
       CHECKOUTS_ROUTE,
       START_LOCATION_ROUTE,
