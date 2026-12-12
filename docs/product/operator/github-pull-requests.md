@@ -67,9 +67,10 @@ to 4.5 minutes after GitHub recorded it.
 
 ## Staleness
 
-- A rate limit or a failed poll marks the monitor `stale` with a reason and a
-  time. The process sends no request with the token until GitHub's wait ends.
-  When polling recovers, the next notice names the gap, and
+- A rate limit or a failed poll marks the monitor `stale` with a reason and
+  the time of the last good observation. The process sends no request with the
+  token until GitHub's wait ends. When polling recovers with a change, its
+  notice names the gap. A recovery without a change sends nothing, and
   `GET /api/v1/chats/:chatId/monitors` keeps the last gap (`gapReason`,
   `gapStart`, `gapEnd`) after recovery.
 - Lost access (a `404`, `NOT_FOUND`, `FORBIDDEN`, or a `403` that is not a rate
