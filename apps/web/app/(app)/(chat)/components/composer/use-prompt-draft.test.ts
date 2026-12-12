@@ -3,7 +3,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { usePromptDraft } from "./use-prompt-draft";
+import { useConversationPromptDraft, usePromptDraft } from "./use-prompt-draft";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -88,5 +88,37 @@ describe("usePromptDraft", () => {
     const { result } = renderHook(() => usePromptDraft("new", "alice"));
     act(() => result.current[1]("keep typing"));
     expect(result.current[0]).toBe("keep typing");
+  });
+});
+
+describe("useConversationPromptDraft", () => {
+  it("moves text typed during admission into the accepted Chat only", () => {
+    const { result, rerender } = renderHook(
+      (accepted: boolean) => useConversationPromptDraft("a", accepted, "alice"),
+      { initialProps: false },
+    );
+
+    act(() => result.current[1]("prompt after my send"));
+
+    rerender(true);
+    expect(result.current[0]).toBe("prompt after my send");
+    expect(
+      renderHook(() => usePromptDraft("chat:a", "alice")).result.current[0],
+    ).toBe("prompt after my send");
+    expect(
+      renderHook(() => usePromptDraft("new", "alice")).result.current[0],
+    ).toBe("");
+  });
+
+  it("does not consume another New Chat draft while opening a Chat", () => {
+    const { result } = renderHook(() => usePromptDraft("new", "alice"));
+    act(() => result.current[1]("unrelated New Chat draft"));
+
+    const opened = renderHook(() =>
+      useConversationPromptDraft("a", true, "alice"),
+    );
+
+    expect(opened.result.current[0]).toBe("");
+    expect(result.current[0]).toBe("unrelated New Chat draft");
   });
 });

@@ -1035,6 +1035,42 @@ export const RefusedSendRestoresTextAndImage: Story = {
   },
 };
 
+/** @summary A refused first send leaves the newer New Chat prompt in place. */
+export const RefusedFirstSendKeepsNewerDraft: Story = {
+  tags: ["ai-generated"],
+  args: { initialChatExists: false, initialDraftPhase: "fresh" },
+  beforeEach: () => {
+    typingDone = new Promise<void>((resolve) => {
+      releaseTyping = resolve;
+    });
+    routeAlso({
+      [HISTORY_ROUTE]: () =>
+        Promise.resolve(jsonResponse({ message: "Chat not found" }, 404)),
+      [SEND_ROUTE]: async () => {
+        await typingDone;
+
+        return jsonResponse({ message: "Send was refused" }, 422);
+      },
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = await readyComposer(canvasElement);
+    await userEvent.type(input, "First prompt");
+    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(sentRoutes()).toContain(SEND_ROUTE));
+    await userEvent.type(input, "Newer draft");
+    releaseTyping();
+    await waitFor(() =>
+      expect(canvas.queryByRole("log")).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(composer(canvasElement)).toHaveValue("Newer draft"),
+    );
+    await expect(canvas.getByText(/Send was refused/)).toBeVisible();
+  },
+};
+
 /** Serves a two-model catalog whose default is GPT-5.4 mini. */
 function serveTwoModelCatalog(gpt54: AvailableModel = GPT_5_4) {
   useModelsQuery.mockReturnValue({

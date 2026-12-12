@@ -170,6 +170,7 @@ function deriveChatSessionRender(
       hasOlderMessages: historyQuery.hasNextPage,
       isLoadingOlderMessages: historyQuery.isFetchingNextPage,
       initialChatExists,
+      persistedChat: session.kind === "persisted",
       onLoadOlderMessages: () =>
         // cancelRefetch: false — an intersection re-fire while a page is
         // already in flight must join it, not abort and restart it.
@@ -260,6 +261,7 @@ function TargetUnavailable() {
 }
 
 type ChatSessionContentProps = {
+  persistedChat: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
   compaction: Compaction | null;

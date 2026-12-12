@@ -1,4 +1,9 @@
-import { useMemo, useSyncExternalStore, type SetStateAction } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useSyncExternalStore,
+  type SetStateAction,
+} from "react";
 
 const emptyDraft = () => "";
 
@@ -25,6 +30,7 @@ function createDraft(scope: string, ownerId: string | undefined) {
   const key = ownerId ? `stead:prompt-draft:v1:${ownerId}:${scope}` : null;
   // Storage can be blocked or full. Keep editing in memory in that case.
   let unsaved: string | undefined;
+  let authored = "";
   const read = () => unsaved ?? (key === null ? "" : readDraft(key));
 
   function subscribe(listener: () => void) {
@@ -39,18 +45,52 @@ function createDraft(scope: string, ownerId: string | undefined) {
 
   function write(update: SetStateAction<string>) {
     const value = update instanceof Function ? update(read()) : update;
+    authored = value;
     unsaved = key !== null && saveDraft(key, value) ? undefined : value;
     // Native storage events reach other tabs, but not this document.
     window.dispatchEvent(new StorageEvent("storage", { key }));
   }
 
-  return { read, subscribe, write };
+  const readAuthored = () => (read() === authored ? authored : "");
+
+  return { read, readAuthored, subscribe, write };
 }
 
 /** A browser-local prompt, never loaded without an authenticated owner. */
 export function usePromptDraft(scope: string, ownerId: string | undefined) {
   const draft = useMemo(() => createDraft(scope, ownerId), [scope, ownerId]);
+
+  return useStoredDraft(draft);
+}
+
+function useStoredDraft(draft: ReturnType<typeof createDraft>) {
   const text = useSyncExternalStore(draft.subscribe, draft.read, emptyDraft);
 
   return [text, draft.write] as const;
+}
+
+/** Before the first Run is admitted, the optimistic turn does not own a Chat draft. */
+export function useConversationPromptDraft(
+  chatId: string,
+  accepted: boolean,
+  ownerId: string | undefined,
+) {
+  const { fresh, chat } = useMemo(
+    () => ({
+      fresh: createDraft("new", ownerId),
+      chat: createDraft(`chat:${chatId}`, ownerId),
+    }),
+    [chatId, ownerId],
+  );
+
+  useLayoutEffect(() => {
+    if (!accepted || chat.read() !== "") return;
+    const pending = fresh.readAuthored();
+
+    if (pending === "") return;
+    chat.write(pending);
+    fresh.write("");
+  }, [accepted, fresh, chat]);
+
+  return useStoredDraft(accepted ? chat : fresh);
 }

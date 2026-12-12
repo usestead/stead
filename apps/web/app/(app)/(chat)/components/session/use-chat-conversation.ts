@@ -6,7 +6,7 @@ import {
 } from "react";
 
 import { useMe } from "@/lib/services/auth/queries";
-import { usePromptDraft } from "../composer/use-prompt-draft";
+import { useConversationPromptDraft } from "../composer/use-prompt-draft";
 
 import type { ChatStatus, FileUIPart, UIMessage } from "ai";
 
@@ -137,7 +137,7 @@ function createHandleSubmit(args: ChatSubmitHandlersArgs) {
 }
 
 type UseChatActionsArgs = {
-  draftScope: string;
+  draft: { chatId: string; accepted: boolean };
   messages: Array<UIMessage>;
   stop: AgUiChatState["stop"];
   sendMessage: AgUiChatState["sendMessage"];
@@ -151,13 +151,18 @@ type UseChatActionsArgs = {
  *  handlers — split out so `useChatConversation` composes only the pieces
  *  of state it owns directly. */
 function useChatActions({
-  draftScope,
+  draft,
   messages,
   stop,
   onSendFailed,
   ...submit
 }: UseChatActionsArgs) {
-  const [input, setInput] = usePromptDraft(draftScope, useMe().data?.id);
+  const [input, setInput] = useConversationPromptDraft(
+    draft.chatId,
+    draft.accepted,
+    useMe().data?.id,
+  );
+
   const [sendError, setSendError] = useState<Error | null>(null);
   const attachments = useComposerAttachments();
 
@@ -507,6 +512,7 @@ export function useFollowUpRun(
 }
 
 export type UseChatConversationArgs = {
+  persistedChat: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
   compaction: Compaction | null;
@@ -555,6 +561,19 @@ function useConversationDelivery(
   });
 }
 
+function draftIdentity(
+  args: UseChatConversationArgs,
+  messages: Array<UIMessage>,
+) {
+  return {
+    chatId: args.chatId,
+    // RUN_STARTED publishes an assistant message before any reply text arrives.
+    accepted:
+      args.persistedChat ||
+      messages.some((message) => message.role === "assistant"),
+  };
+}
+
 /**
  * Owns every piece of state `ChatSessionContent` needs: the model
  * selection, the send transport, the chat engine itself, history
@@ -570,7 +589,7 @@ export function useChatConversation(args: UseChatConversationArgs) {
   const engineState = useChatEngineState({ ...args, setup });
 
   const actions = useChatActions({
-    draftScope: engineState.chatExists ? `chat:${chatId}` : "new",
+    draft: draftIdentity(args, engineState.engine.messages),
     messages: engineState.engine.messages,
     stop: engineState.engine.stop,
     sendMessage: engineState.engine.sendMessage,
