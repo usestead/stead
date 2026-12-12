@@ -101,10 +101,9 @@ export function createGithubClient({
 
     const result = await fetch(url, apiInit(init, credential, origin));
 
-    if ('type' in result) backoff.observe(credential.key, result);
-    else if (new URL(url).pathname !== GRAPHQL_PATH) {
-      backoff.succeed(credential.key);
-    }
+    if ('type' in result) return observed(backoff, credential.key, result);
+
+    if (new URL(url).pathname !== GRAPHQL_PATH) backoff.succeed(credential.key);
 
     return result;
   };
@@ -148,6 +147,36 @@ function apiInit(
     ...init,
     errorBody: true,
     authorization: { origin, value: `Bearer ${credential.token}` },
+  };
+}
+
+/**
+ * Records a failed request with the backoff. A `403` that only its body names
+ * as a secondary limit carries no header the adapter contract reads, so it
+ * gains the wait as `retry-after` and fails as a rate limit, not a refusal.
+ */
+function observed(
+  backoff: GithubBackoff,
+  credentialKey: string,
+  failure: WebFetchFailure,
+): WebFetchFailure {
+  const { rateLimit } = failure;
+
+  if (
+    backoff.observe(credentialKey, failure) !== 'rate_limit' ||
+    failure.httpStatus !== 403 ||
+    rateLimit?.retryAfter !== undefined ||
+    rateLimit?.remaining === '0'
+  ) {
+    return failure;
+  }
+
+  const blockedUntil = backoff.blockedUntil(credentialKey) ?? Date.now();
+  const seconds = Math.max(Math.ceil((blockedUntil - Date.now()) / 1000), 0);
+
+  return {
+    ...failure,
+    rateLimit: { ...rateLimit, retryAfter: String(seconds) },
   };
 }
 

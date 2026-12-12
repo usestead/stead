@@ -71,7 +71,7 @@ export type WebFetchFailure = {
   /** A refused hop's locator, origin and path only, bounded and stripped;
    *  present on `permission_denied` and nothing else. */
   readonly rejectedUrl?: string;
-  /** The first bytes of a non-2xx answer's body; present only on an
+  /** A non-2xx answer's whole body when it fits in 8 KiB; present only on an
    *  `http_status` failure of a request that set `errorBody`. */
   readonly body?: string;
 };

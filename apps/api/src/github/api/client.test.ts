@@ -7,6 +7,7 @@ import type {
   WebResponse,
 } from '../../web/web-adapters';
 import type { JsonValue } from '../../testing/github-test-io';
+import { classifyFetchFailure } from '../../web/adapters/contract';
 import { GithubBackoff } from '../rate-limit/backoff';
 import {
   createGithubClient,
@@ -120,6 +121,37 @@ describe('createGithubClient', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(blocked).toMatchObject({ httpStatus: 429 });
     expect(graphql).toMatchObject({ kind: 'failed' });
+  });
+
+  it('fails a 403 that names a secondary limit only in its body as a rate limit', async () => {
+    const secondary: WebFetchFailure = {
+      type: 'http_status',
+      message: 'The server answered HTTP 403.',
+      httpStatus: 403,
+      rateLimit: { remaining: '4000' },
+      body: '{"message":"You have exceeded a secondary rate limit."}',
+    };
+
+    const refusal: WebFetchFailure = {
+      ...secondary,
+      body: '{"message":"Resource not accessible by integration"}',
+    };
+
+    const limited = await setup([secondary], Date.now).client.fetch(
+      `${API}/repos/a/b`,
+    );
+
+    const refused = await setup([refusal], Date.now).client.fetch(
+      `${API}/repos/a/b`,
+    );
+
+    if (!('type' in limited) || !('type' in refused)) {
+      throw new Error('expected failures');
+    }
+
+    expect(classifyFetchFailure(limited)).toBe('rate_limit');
+    expect(limited.rateLimit?.retryAfter).toBe('60');
+    expect(classifyFetchFailure(refused)).toBe('status');
   });
 
   it('starts a wait on GraphQL RATE_LIMITED', async () => {
