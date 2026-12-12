@@ -436,6 +436,14 @@ export class GithubMonitorStore {
     await this.clearPending(monitorId);
   }
 
+  /** Access returned and its restored item is stored. */
+  async clearAccessLost(monitorId: string): Promise<void> {
+    await this.tx
+      .update(details)
+      .set({ accessLostAt: null })
+      .where(eq(details.monitorId, monitorId));
+  }
+
   /** A withdrawn batch is never reported, so its changes are dropped. */
   async clearPending(monitorId: string): Promise<void> {
     await this.tx

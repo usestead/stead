@@ -223,6 +223,8 @@ describe('createPullRequestAccessItem', () => {
     expect(item.data.text).toContain(
       `The GitHub token can read pull request ${URL} again.`,
     );
+    // A recovery without a change sends no notice, so none is promised.
+    expect(item.data.text).not.toContain('next notice');
   });
 
   it('stores an access item as a carrier, and a change notice not', () => {

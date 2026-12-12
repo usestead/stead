@@ -46,6 +46,7 @@ import { createToolAvailabilityItem } from '../chats/context-item-producers';
 import { buildContext, type StoredMessage } from '../chats/context-builder';
 import { mergeRetainedMedia } from '../media/attempt-media';
 import { createRecencyDigestItem } from '../chats/recency-digest-item';
+import { createRenderedContextItem } from '../chats/context-item-shared';
 import { isRecord, isString } from '@workspace/runtime-safety';
 import type { Message } from '../db/schema';
 
@@ -362,6 +363,37 @@ describe('planCompactionCheckpoint', () => {
         triggeringUserSeq: trigger.seq,
       }),
     ).toBeNull();
+  });
+
+  it('absorbs a monitor access carrier into the summary', () => {
+    const carrier = {
+      ...msg('access'),
+      seq: 1,
+      senderUserId: null,
+      parts: [
+        createRenderedContextItem({
+          producer: 'monitor',
+          form: 'notice',
+          runId: '123e4567-e89b-12d3-a456-426614174000',
+          payload: {
+            id: 'monitor-1',
+            locator: 'https://github.com/usestead/stead/pull/7',
+            access: 'lost',
+          },
+          body: 'The GitHub token can no longer read the pull request.',
+        }),
+      ],
+    };
+
+    const trigger = { ...msg('trigger'), seq: 2 };
+
+    expect(
+      planCompactionCheckpoint({
+        rows: [carrier, trigger],
+        boundarySeq: 0,
+        triggeringUserSeq: trigger.seq,
+      }),
+    ).toEqual({ uptoSeq: 1, absorb: [carrier] });
   });
 
   it('orders an out-of-order window by sequence before choosing the cutoff', () => {

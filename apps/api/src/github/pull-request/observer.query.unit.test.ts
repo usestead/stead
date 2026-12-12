@@ -808,6 +808,29 @@ describe('GithubPullRequestObserver', () => {
     });
   });
 
+  it('stores a loss and a return that both happen during a live Run after it ends', async () => {
+    const armed = await arm();
+
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+    await armed.publish(snapshotOf());
+    await armed.observe();
+
+    expect(await armed.carriers()).toEqual([]);
+
+    await armed.endTurn();
+    await armed.publish(snapshotOf());
+    await armed.observe();
+
+    const stored = await armed.carriers();
+
+    expect(stored.map((parts) => /"access":"(\w+)"/.exec(parts)?.[1])).toEqual([
+      'lost',
+      'restored',
+    ]);
+    expect((await armed.load()).accessLostAt).toBeNull();
+  });
+
   it('reads only its own access carrier from a shared Chat', async () => {
     const armed = await arm();
 

@@ -32,6 +32,7 @@ import {
 import type { Message, ModelToolDeclaration } from '../db/schema';
 import { PDF_PAGE_TOKENS, type MediaSizing } from '../media/epoch-admission';
 import { projectSizedText } from '../models/step-composer';
+import { isContextItemPart } from '../chats/context-item';
 import { isCarrierOnlyHostMessage } from '../chats/message-eligibility';
 
 /**
@@ -430,6 +431,21 @@ export interface CompactionPlan {
 }
 
 /**
+ * A digest carrier is re-established by its checkpoint companion, so the
+ * summary skips it. A monitor access carrier is an event, which the summary
+ * absorbs like any other row.
+ */
+function isDigestCarrier(row: StoredMessage): boolean {
+  const [part] = row.parts;
+
+  return (
+    isCarrierOnlyHostMessage(row) &&
+    isContextItemPart(part) &&
+    part.data.producer === 'recency-digest'
+  );
+}
+
+/**
  * What one pre-step publication absorbs (design D4): every user/assistant row
  * between the active checkpoint's boundary and the triggering user message,
  * which is never itself absorbed. An empty range publishes nothing — a retry
@@ -446,7 +462,7 @@ export function planCompactionCheckpoint(input: {
     .filter(
       (row) =>
         (row.role === 'user' || row.role === 'assistant') &&
-        !isCarrierOnlyHostMessage(row) &&
+        !isDigestCarrier(row) &&
         row.seq > input.boundarySeq &&
         row.seq < input.triggeringUserSeq,
     )

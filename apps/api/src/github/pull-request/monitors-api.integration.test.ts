@@ -132,12 +132,17 @@ describe('GET /chats/:chatId/monitors for a pull request', () => {
     };
 
     const since = new Date(Date.now() - 60_000);
+    const lastGood = new Date(since.getTime() - 60_000);
 
     await tenantDb.runAs(ownerUserId, (tx) =>
       inSystemLane(tx, () =>
         tx
           .update(githubPullRequestObservations)
-          .set({ failureReason: 'rate_limit', failureSince: since })
+          .set({
+            failureReason: 'rate_limit',
+            failureSince: since,
+            observedAt: lastGood,
+          })
           .where(eq(githubPullRequestObservations.prNodeId, prNodeId)),
       ),
     );
@@ -169,7 +174,8 @@ describe('GET /chats/:chatId/monitors for a pull request', () => {
           sourceKind: 'github_pull_request',
           staleReason: null,
           gapReason: 'rate_limit',
-          gapStart: since.toISOString(),
+          // The gap starts at the last good observation, not the failure.
+          gapStart: lastGood.toISOString(),
         },
       ],
     });

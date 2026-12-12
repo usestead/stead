@@ -104,6 +104,8 @@ export class GithubPullRequestObserver {
           plan.detail.accessLostAt === undefined
             ? monitor.accessLostAt
             : plan.detail.accessLostAt,
+        // Only a newer good observation proves that access returned.
+        restored: plan.common.state === 'active',
         now,
       });
 
@@ -168,21 +170,21 @@ function currentUrl(
 }
 
 /**
- * Stores a lost or restored access item alone in a host carrier, once per
- * change. During a live Run it stores nothing, so a later observation stores
- * it after the Run ends (context-injection delta).
+ * Stores a lost and then a restored access item, each alone in a host
+ * carrier, once per change. The monitor keeps `accessLostAt` until the
+ * restored item is stored, so a loss and return during a live Run are both
+ * stored after the Run ends (context-injection delta).
  */
 async function reportAccess(
   tx: Db,
   monitor: GithubMonitor,
-  { lostAt, now }: { lostAt: Date | null; now: Date },
+  {
+    lostAt,
+    restored,
+    now,
+  }: { lostAt: Date | null; restored: boolean; now: Date },
 ): Promise<void> {
-  const last = await new GithubMonitorStore(tx).lastAccess(monitor);
-
-  const access =
-    lostAt !== null ? 'lost' : last === 'lost' ? 'restored' : undefined;
-
-  if (access === undefined || access === last) return;
+  if (lostAt === null) return;
 
   const runs = new RunsRepository(tx);
   const scope = [monitor.chatId, monitor.ownerUserId] as const;
@@ -193,20 +195,30 @@ async function reportAccess(
 
   if (latest === undefined) return;
 
-  await new MessagesRepository(tx).create({
-    chatId: monitor.chatId,
-    role: 'user',
-    senderUserId: null,
-    parts: [
-      createPullRequestAccessItem({
-        runId: latest.id,
-        monitorId: monitor.id,
-        url: monitor.source,
-        access,
-        since: lostAt ?? now,
-      }),
-    ],
-  });
+  const store = new GithubMonitorStore(tx);
+
+  const carry = (access: 'lost' | 'restored', since: Date) =>
+    new MessagesRepository(tx).create({
+      chatId: monitor.chatId,
+      role: 'user',
+      senderUserId: null,
+      parts: [
+        createPullRequestAccessItem({
+          runId: latest.id,
+          monitorId: monitor.id,
+          url: monitor.source,
+          access,
+          since,
+        }),
+      ],
+    });
+
+  if ((await store.lastAccess(monitor)) !== 'lost') await carry('lost', lostAt);
+
+  if (!restored) return;
+
+  await carry('restored', now);
+  await store.clearAccessLost(monitor.id);
 }
 
 function quietPlan(
@@ -295,7 +307,6 @@ function changePlan(
       ci: result.ci,
       seenItemIds: result.seen,
       pending,
-      accessLostAt: null,
       ...gapFields(gap),
     },
     wakes: result.changes.length > 0,
