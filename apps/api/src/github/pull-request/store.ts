@@ -12,7 +12,7 @@ import type { MonitorScope } from '../../runs/monitor-source';
 import {
   MAX_MONITORS_PER_CHAT,
   MonitorStore,
-  type EndedMonitor,
+  type MonitorEndSink,
 } from '../../runs/monitor-store';
 import { snapshotSchema, type PullRequestSnapshot } from './snapshot';
 
@@ -98,12 +98,27 @@ export async function writeObservation(
     });
 }
 
+/**
+ * The end sink of every GitHub store: each ended monitor's lease goes in the
+ * transaction that ends it, so the poller stops reading a pull request no
+ * monitor watches.
+ */
+export const endGithubMonitors: MonitorEndSink = (tx, ended) =>
+  inSystemLane(tx, async () => {
+    await tx.delete(leases).where(
+      inArray(
+        leases.monitorId,
+        ended.map(({ id }) => id),
+      ),
+    );
+  });
+
 /** The lifecycle and detail rows of GitHub pull request monitors. */
 export class GithubMonitorStore {
   private readonly common: MonitorStore;
 
   constructor(private readonly tx: Db) {
-    this.common = new MonitorStore(tx, SOURCE_KIND);
+    this.common = new MonitorStore(tx, endGithubMonitors, SOURCE_KIND);
   }
 
   async arm(input: ArmInput): Promise<ArmResult> {
@@ -114,7 +129,10 @@ export class GithubMonitorStore {
     await this.common.expire(scope, now);
 
     // The cap counts every source's monitors.
-    const active = await new MonitorStore(this.tx).live(scope, now);
+    const active = await new MonitorStore(this.tx, endGithubMonitors).live(
+      scope,
+      now,
+    );
 
     const duplicate = active.find(
       (row) => row.sourceKind === SOURCE_KIND && row.sourceKey === input.nodeId,
@@ -230,24 +248,7 @@ export class GithubMonitorStore {
     scope: MonitorScope & { readonly id: string },
     state: 'stopped' | 'denied',
   ): Promise<boolean> {
-    const stopped = await this.common.stop(scope, state);
-    await this.end(this.common.takeEnded());
-
-    return stopped;
-  }
-
-  /** Every end of a monitor deletes its lease in the transaction that ends it. */
-  async end(ended: ReadonlyArray<EndedMonitor>): Promise<void> {
-    if (!ended.length) return;
-
-    await inSystemLane(this.tx, () =>
-      this.tx.delete(leases).where(
-        inArray(
-          leases.monitorId,
-          ended.map(({ id }) => id),
-        ),
-      ),
-    );
+    return this.common.stop(scope, state);
   }
 
   /** A withdrawn batch is never reported, so its changes are dropped. */

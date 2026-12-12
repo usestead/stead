@@ -22,7 +22,7 @@ import {
 } from '../../testing/github-pull-request-api';
 import { GithubPullRequestPoller } from './poller';
 import { projectionSchema, toSnapshot } from './snapshot';
-import { GithubMonitorStore, inSystemLane } from './store';
+import { GithubMonitorStore, endGithubMonitors, inSystemLane } from './store';
 
 let postgresContainer: Awaited<ReturnType<typeof startMigratedPostgres>>;
 let client: Sql;
@@ -348,7 +348,7 @@ describe('GithubPullRequestPoller ends polling', () => {
     batches: () => Promise.resolve([]),
     inspect: () => Promise.resolve([]),
     withdrawn: () => Promise.resolve(),
-    end: (tx, ended) => new GithubMonitorStore(tx).end(ended),
+    end: endGithubMonitors,
   };
 
   it('stops polling a pull request within one run of the archive of its Chats', async () => {
