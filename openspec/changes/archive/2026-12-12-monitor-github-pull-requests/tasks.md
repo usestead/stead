@@ -85,7 +85,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 - [x] 3.9 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, and the GitHub and monitor integration suites, plus `pnpm format:check` and `git diff --check`.
 
-  Ticked in finalize, not in its own layer, so the stack needs no further restack. CI on the layer 3 heads `fe416f9ef1` (#2318), `2d36299621` (#2319) and `8453d54f16` (#2320) is the evidence.
+  Ticked in finalize, not in its own layer, so the stack needs no further restack. CI on the layer 3 heads `cf9b50c536` (#2318), `bf8e877f4c` (#2319) and `d385684017` (#2320) is the evidence.
 
 ### 3c. `monitor-github-pull-requests/pull-request-access`
 
@@ -114,13 +114,13 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 - [x] 4.1 Enter `monitor-github-pull-requests/finalize` with `$gh-stack` from the top of the stack before `$openspec-sync-specs` writes anything. Verify with `gh stack view --json`.
 
-  The branch starts at the layer 3c head `8453d54f16` and was created with `git switch -c` before the sync wrote anything. The local `gh-stack` record lives in another worktree and does not list layers 3a to 3c, so the stack is linked on GitHub with `gh stack link`.
+  The branch was created from the layer 3c head `8453d54f16`, rebased onto each later 3c head (now `d385684017`), and created with `git switch -c` before the sync wrote anything. The local `gh-stack` record lives in another worktree and does not list layers 3a to 3c, so the stack is linked on GitHub with `gh stack link`.
 
 - [x] 4.2 Sync the delta specs into `openspec/specs` with `$openspec-sync-specs`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
 - [x] 4.3 Confirm that every earlier task is checked in its own layer, and that `#2310` closed through layer 3. Verify that `openspec status --change monitor-github-pull-requests` is complete.
 
   `#2310` closes through #2320, whose body carries `Closes #2310`. Tasks 1.8, 2.7 and 3.9 are ticked here, with CI on each layer head as the evidence.
 
-Readiness evidence, read from GitHub on 2026-12-12: the proposal #2311 was approved at `d3a470ee`. Each implementation PR is ready for review, its head CI rollup is SUCCESS, and it has no unresolved review thread: #2312 at `93def21246`, #2313 at `c4dd939e05`, #2318 at `fe416f9ef1`, #2319 at `2d36299621` and #2320 at `8453d54f16`. Cancelled checks on #2319 and #2320 belong to superseded duplicate runs.
+Readiness evidence, read from GitHub on 2026-12-12: the proposal #2311 was approved at `d3a470ee`. Each implementation PR is ready for review, its head CI rollup is SUCCESS, and it has no unresolved review thread: #2312 at `93def21246`, #2313 at `c4dd939e05`, #2318 at `cf9b50c536`, #2319 at `bf8e877f4c` and #2320 at `d385684017`. Cancelled checks belong to superseded duplicate runs.
 
 Archive movement follows readiness: move the change with `$openspec-archive-change`. Then publish the finalize draft, self-review it, and complete the review and CI loop under `CONTRIBUTING.md`. Merge only with Leo's explicit permission.
