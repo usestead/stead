@@ -199,6 +199,23 @@ describe('MonitorRegistry.withdraw', () => {
     expect(withdrawn).toHaveBeenCalledExactlyOnceWith(tx, 'm-1');
   });
 
+  it('tells only the source that owns the withdrawn monitor', async () => {
+    const other = vi.fn();
+    const owner = vi.fn().mockResolvedValue(undefined);
+
+    vi.spyOn(MonitorStore.prototype, 'withdraw').mockResolvedValue(
+      asDouble<Monitor>({ id: 'm-1', sourceKind: 'bash' }),
+    );
+
+    await new MonitorRegistry([
+      asDouble<MonitorSource>({ kind: 'other', withdrawn: other }),
+      asDouble<MonitorSource>({ kind: 'bash', withdrawn: owner }),
+    ]).withdraw(tx, scope, batch);
+
+    expect(owner).toHaveBeenCalledOnce();
+    expect(other).not.toHaveBeenCalled();
+  });
+
   it('reports false and skips nothing when no batch matched', async () => {
     const withdrawn = vi.fn();
 

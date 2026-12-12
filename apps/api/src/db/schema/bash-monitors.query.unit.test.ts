@@ -1,4 +1,11 @@
-import { eq } from 'drizzle-orm';
+import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+
+import {
+  PostgreSqlContainer,
+  type StartedPostgreSqlContainer,
+} from '@testcontainers/postgresql';
+import { eq, sql } from 'drizzle-orm';
 import { create } from '@bufbuild/protobuf';
 import { createClient, createRouterTransport } from '@connectrpc/connect';
 import { JobSchema, JobService, JobState } from '@workspace/machine-protocol';
@@ -14,6 +21,7 @@ import { attachBashMonitor } from '../../jobs/bash-registry/bash-monitor-admissi
 import { localMachineConnector } from '../../testing/local-machine';
 import { compileToolPermissionMap } from '../../tools/permissions';
 import { type ToolContext } from '../../tools/types';
+import { migrateDatabase } from '../migrate';
 import { bindOwnerRunner, type Db } from '../tenant-db.service';
 import {
   BashMonitorStore,
@@ -33,6 +41,7 @@ import { newChatJob } from '../../testing/chat-job-rows';
 import { TenantDbService } from '../tenant-db.service';
 import { bashMonitorCursors, monitors, monitorWakes } from './monitors';
 import {
+  type BashMonitorSeed,
   insertBashMonitors,
   selectBashMonitors,
   updateBashMonitors,
@@ -44,33 +53,102 @@ import { chatDeliveries } from './chat-deliveries';
 import { BashMonitorObserver } from '../../jobs/bash-monitor-observer.service';
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 
-const databaseUrl = process.env['TEST_DATABASE_URL'];
+async function readSqlFixture(stagedName: string, sourcePath: string) {
+  const stagedDirectory = process.env.STEAD_STRYKER_SQL_FIXTURE_DIR;
 
-if (databaseUrl === undefined)
-  throw new Error('Run this suite with pnpm --filter api test:integration.');
+  if (stagedDirectory)
+    return readFile(path.resolve(stagedDirectory, stagedName), 'utf8');
 
+  return readFile(
+    path.resolve(process.cwd(), 'src/db/schema', sourcePath),
+    'utf8',
+  );
+}
+
+let container: StartedPostgreSqlContainer;
 let client: Sql;
 let tenantDb: TenantDbService;
-const owners: Array<string> = [];
 
-beforeAll(() => {
-  client = postgres(databaseUrl, { max: 3 });
-  tenantDb = new TenantDbService(drizzle({ client }));
-});
+beforeAll(async () => {
+  container = await new PostgreSqlContainer(
+    'pgvector/pgvector:pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f',
+  ).start();
 
-afterAll(async () => {
-  for (const id of owners) {
-    await tenantDb.runAs(id, (tx) => tx.delete(users).where(eq(users.id, id)));
+  const containerUri = container.getConnectionUri();
+  const clusterAdmin = postgres(containerUri, { max: 1 });
+
+  try {
+    await clusterAdmin.unsafe(
+      `CREATE ROLE app LOGIN PASSWORD 'app' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`,
+    );
+    await clusterAdmin.unsafe(
+      `CREATE ROLE app_rls WITH NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE`,
+    );
+    await clusterAdmin.unsafe(`CREATE DATABASE stead_test OWNER app`);
+  } finally {
+    await clusterAdmin.end();
   }
 
-  await client.end();
+  const databaseUri = new URL(containerUri);
+  databaseUri.pathname = '/stead_test';
+  const superuser = postgres(databaseUri.href, { max: 1 });
+
+  try {
+    await superuser.unsafe(
+      await readSqlFixture(
+        '03-vector-extension.sql',
+        '../../../../../docker/postgres/initdb/03-vector-extension.sql',
+      ),
+    );
+    await superuser.unsafe(`ALTER SCHEMA public OWNER TO app`);
+  } finally {
+    await superuser.end();
+  }
+
+  const appUrl = new URL(databaseUri.href);
+  appUrl.username = 'app';
+  appUrl.password = 'app';
+
+  const migrator = postgres(appUrl.href, { max: 1 });
+
+  try {
+    await migrateDatabase(
+      migrator,
+      path.resolve(process.cwd(), 'src/db/migrations'),
+    );
+  } finally {
+    await migrator.end();
+  }
+
+  const ownerFixup = postgres(databaseUri.href, { max: 1 });
+
+  try {
+    await ownerFixup.unsafe(
+      await readSqlFixture(
+        'rls-function-owner.sql',
+        '../../../../../docker/postgres/rls-function-owner.sql',
+      ),
+    );
+  } finally {
+    await ownerFixup.end();
+  }
+
+  client = postgres(appUrl.href, { max: 4 });
+  tenantDb = new TenantDbService(drizzle({ client }));
+}, 300_000);
+
+afterAll(async () => {
+  try {
+    await client?.end();
+  } finally {
+    await container?.stop();
+  }
 });
 
 async function createOwner(): Promise<string> {
   const id = crypto.randomUUID();
 
   await tenantDb.runAs(id, (tx) => tx.insert(users).values({ id }));
-  owners.push(id);
 
   return id;
 }
@@ -1118,6 +1196,661 @@ describe('Bash monitor persistence', () => {
       const [replacement] = await insertBashMonitors(tx, later);
 
       expect(replacement).toMatchObject({ id: later.id, state: 'active' });
+    });
+  });
+});
+
+describe('Bash monitor lifecycle behaviour', () => {
+  async function seeded(change: Partial<BashMonitorSeed> = {}) {
+    const { job } = await fixture();
+    const past = new Date(Date.now() - 1000);
+
+    const [row] = await tenantDb.runAs(job.ownerUserId, (tx) =>
+      insertBashMonitors(tx, {
+        chatId: job.chatId,
+        ownerUserId: job.ownerUserId,
+        jobId: job.id,
+        state: 'active',
+        expiresAt: new Date(Date.now() + 600_000),
+        observeAt: past,
+        stdoutObserved: 10,
+        stderrObserved: 10,
+        ...change,
+      }),
+    );
+
+    const run = <T>(work: (store: BashMonitorStore, tx: Db) => Promise<T>) =>
+      tenantDb.runAs(job.ownerUserId, (tx) =>
+        work(new BashMonitorStore(tx), tx),
+      );
+
+    return { job, row, run };
+  }
+
+  const position = (stdout: number, stderr: number) => ({
+    stdout,
+    stderr,
+    stdoutTruncated: false,
+    stderrTruncated: false,
+  });
+
+  describe('retiring monitors', () => {
+    it('withdraws only the pending monitor deliveries of the retired monitors', async () => {
+      const { job, row, run } = await seeded();
+      const base = { chatId: job.chatId, ownerUserId: job.ownerUserId };
+
+      const ids = {
+        pending: crypto.randomUUID(),
+        sent: crypto.randomUUID(),
+        foreign: crypto.randomUUID(),
+        elsewhere: crypto.randomUUID(),
+      };
+
+      await run((_store, tx) =>
+        tx.insert(chatDeliveries).values([
+          {
+            ...base,
+            id: ids.pending,
+            producer: 'monitor',
+            senderRef: row.id,
+            mode: 'notice',
+            settings: null,
+            parts: [],
+          },
+          {
+            ...base,
+            id: ids.sent,
+            producer: 'monitor',
+            senderRef: row.id,
+            mode: 'notice',
+            state: 'withdrawn',
+            updatedAt: new Date(0),
+            settings: null,
+            parts: [],
+          },
+          {
+            ...base,
+            id: ids.foreign,
+            producer: 'job',
+            senderRef: row.id,
+            mode: 'notice',
+            settings: { selector: 'model', permissionMode: 'default' },
+            parts: [],
+          },
+          {
+            ...base,
+            id: ids.elsewhere,
+            producer: 'monitor',
+            senderRef: crypto.randomUUID(),
+            mode: 'notice',
+            settings: null,
+            parts: [],
+          },
+        ]),
+      );
+
+      await expect(run((store) => store.stop(row, 'stopped'))).resolves.toBe(
+        true,
+      );
+
+      const rows = await run(async (_store, tx) =>
+        Object.fromEntries(
+          (await tx.select().from(chatDeliveries)).map((delivery) => [
+            delivery.id,
+            delivery,
+          ]),
+        ),
+      );
+
+      expect(rows[ids.pending]?.state).toBe('withdrawn');
+      expect(rows[ids.pending]?.updatedAt.getTime()).toBeGreaterThan(0);
+      expect(rows[ids.sent]?.updatedAt.getTime()).toBe(0);
+      expect(rows[ids.foreign]?.state).toBe('pending');
+      expect(rows[ids.elsewhere]?.state).toBe('pending');
+      expect(await run((store) => store.find(row))).toMatchObject({
+        state: 'stopped',
+        observeAt: null,
+        batchId: null,
+        eligibleAt: null,
+      });
+    });
+
+    it('expires only the monitors that are due, and stops the rest on archive', async () => {
+      const { job, row, run } = await seeded();
+
+      await run((store) => store.expireDue(job));
+      expect(await run((store) => store.find(row))).toMatchObject({
+        state: 'active',
+      });
+      await run((store) => store.archive(job));
+      expect(await run((store) => store.find(row))).toMatchObject({
+        state: 'stopped',
+      });
+
+      const due = await seeded({ expiresAt: new Date(Date.now() - 1000) });
+
+      await due.run((store) => store.expireDue(due.job));
+      expect(await due.run((store) => store.find(due.row))).toMatchObject({
+        state: 'expired',
+      });
+    });
+
+    it('does nothing for a Chat that does not exist', async () => {
+      const { job, row, run } = await seeded();
+      const missing = { ...job, chatId: crypto.randomUUID() };
+
+      await expect(
+        run((store) => store.expireDue(missing)),
+      ).resolves.toBeUndefined();
+      await expect(
+        run((store) => store.settleSource(missing)),
+      ).resolves.toBeUndefined();
+      await expect(
+        run((store) => store.confirmLaunch(missing, row.id)),
+      ).resolves.toBeUndefined();
+      await expect(
+        run((store) =>
+          store.record({ ...row, chatId: missing.chatId }, undefined),
+        ),
+      ).resolves.toBeUndefined();
+      await expect(run((store) => store.reserve(missing))).resolves.toEqual({
+        state: 'not_found',
+      });
+      await expect(
+        run((_store, tx) =>
+          new MonitorStore(tx, endBashMonitors).withdraw(
+            { ...row, chatId: missing.chatId },
+            'batch',
+          ),
+        ),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('selecting eligible batches', () => {
+    it('narrows to one monitor, and to the ready ones unless unready are included', async () => {
+      const { job, row, run } = await seeded({
+        eligibleAt: new Date(Date.now() - 1000),
+        batchId: crypto.randomUUID(),
+      });
+
+      const extra = (seq: number, eligibleAt: Date) =>
+        run(async (_store, tx) => {
+          const other = await new ChatJobsRepository(tx).insert(
+            newChatJob({
+              chatId: job.chatId,
+              ownerUserId: job.ownerUserId,
+              seq,
+            }),
+          );
+
+          const [monitor] = await insertBashMonitors(tx, {
+            chatId: job.chatId,
+            ownerUserId: job.ownerUserId,
+            jobId: other.id,
+            state: 'active',
+            expiresAt: new Date(Date.now() + 600_000),
+            eligibleAt,
+            batchId: crypto.randomUUID(),
+          });
+
+          return monitor;
+        });
+
+      const other = await extra(2, new Date(Date.now() - 500));
+      const future = await extra(3, new Date(Date.now() + 60_000));
+      const now = new Date();
+
+      const ids = (rows: ReadonlyArray<{ id: string }>) =>
+        rows.map(({ id }) => id);
+
+      await expect(
+        run(async (store) => ids(await store.eligible(job, now))),
+      ).resolves.toEqual([row.id, other.id]);
+      await expect(
+        run(async (store) =>
+          ids(await store.eligible(job, now, { monitorId: other.id })),
+        ),
+      ).resolves.toEqual([other.id]);
+      await expect(
+        run(async (store) =>
+          ids(await store.eligible(job, now, { includeUnready: true })),
+        ),
+      ).resolves.toEqual([row.id, other.id, future.id]);
+    });
+  });
+
+  describe('recording an observation', () => {
+    it('opens a batch on first growth, with the window cut at the deadline', async () => {
+      const { run, row } = await seeded();
+      const before = Date.now();
+      const grown = await run((store) => store.record(row, position(12, 10)));
+
+      expect(grown).toMatchObject({
+        createdBatch: true,
+        row: { state: 'active', stdoutObserved: 12, stderrObserved: 10 },
+      });
+      expect(grown?.row.batchId).not.toBeNull();
+      expect(grown?.row.eligibleAt?.getTime()).toBeGreaterThanOrEqual(
+        before + 4000,
+      );
+      expect(grown?.row.eligibleAt?.getTime()).toBeLessThan(before + 20_000);
+    });
+
+    it('opens a batch on stderr growth alone', async () => {
+      const { run, row } = await seeded();
+
+      await expect(
+        run((store) => store.record(row, position(10, 11))),
+      ).resolves.toMatchObject({ createdBatch: true });
+    });
+
+    it('makes a batch eligible at once when the monitor expires inside the window', async () => {
+      const { run, row } = await seeded({
+        expiresAt: new Date(Date.now() + 2000),
+      });
+
+      const grown = await run((store) => store.record(row, position(11, 10)));
+      const eligible = grown?.row.eligibleAt?.getTime() ?? Infinity;
+
+      expect(eligible).toBeLessThan(Date.now() + 1000);
+      expect(grown?.row.batchId).not.toBeNull();
+    });
+
+    it('keeps the batch it already has and reports no new one', async () => {
+      const { run, row } = await seeded({
+        batchId: crypto.randomUUID(),
+        eligibleAt: new Date(Date.now() + 1000),
+      });
+
+      const grown = await run((store) => store.record(row, position(30, 10)));
+
+      expect(grown).toMatchObject({
+        createdBatch: false,
+        row: { batchId: row.batchId },
+      });
+    });
+
+    it('goes stale when the sample is missing or smaller than what was observed', async () => {
+      const missing = await seeded();
+      const smallerOut = await seeded();
+      const smallerErr = await seeded();
+      const same = await seeded();
+
+      await expect(
+        missing.run((store) => store.record(missing.row, undefined)),
+      ).resolves.toMatchObject({ row: { state: 'stale' } });
+      await expect(
+        smallerOut.run((store) =>
+          store.record(smallerOut.row, position(9, 10)),
+        ),
+      ).resolves.toMatchObject({ row: { state: 'stale' } });
+      await expect(
+        smallerErr.run((store) =>
+          store.record(smallerErr.row, position(10, 9)),
+        ),
+      ).resolves.toMatchObject({ row: { state: 'stale' } });
+      await expect(
+        same.run((store) => store.record(same.row, position(10, 10))),
+      ).resolves.toMatchObject({
+        createdBatch: false,
+        row: { state: 'active', batchId: null },
+      });
+    });
+
+    it('settles the monitor when the job is no longer running', async () => {
+      const { run, row, job } = await seeded();
+
+      await run((_store, tx) =>
+        new ChatJobsRepository(tx).requestStop(
+          job.chatId,
+          job.ownerUserId,
+          job.id,
+          'owner',
+        ),
+      );
+      await run((_store, tx) =>
+        tx.execute(
+          sql`update chat_jobs set state = 'failed' where id = ${job.id}::uuid`,
+        ),
+      );
+
+      await expect(
+        run((store) => store.record(row, position(50, 10))),
+      ).resolves.toMatchObject({ row: { state: 'settled', observeAt: null } });
+    });
+
+    it('ignores a stale sample', async () => {
+      const notDue = await seeded({ observeAt: new Date(Date.now() + 60_000) });
+      const none = await seeded({ observeAt: null });
+      const stopped = await seeded({ state: 'stopped' });
+      const moved = await seeded();
+      const expired = await seeded({ expiresAt: new Date(Date.now() - 1000) });
+      const exact = await seeded();
+
+      await expect(
+        notDue.run((store) => store.record(notDue.row, position(11, 10))),
+      ).resolves.toBeUndefined();
+      await expect(
+        none.run((store) => store.record(none.row, position(11, 10))),
+      ).resolves.toBeUndefined();
+      await expect(
+        stopped.run((store) => store.record(stopped.row, position(11, 10))),
+      ).resolves.toBeUndefined();
+      await expect(
+        expired.run((store) => store.record(expired.row, position(11, 10))),
+      ).resolves.toBeUndefined();
+      await moved.run((_store, tx) =>
+        updateBashMonitors(
+          tx,
+          { id: moved.row.id },
+          { observeAt: new Date(Date.now() - 500) },
+        ),
+      );
+      await expect(
+        moved.run((store) => store.record(moved.row, position(11, 10))),
+      ).resolves.toBeUndefined();
+      await expect(
+        exact.run((store) => store.record(exact.row, position(11, 10))),
+      ).resolves.toMatchObject({ createdBatch: true });
+    });
+  });
+
+  describe('advancing a batch', () => {
+    it('refuses a monitor with no batch', async () => {
+      const { run, row } = await seeded();
+
+      await expect(
+        run((store) => store.advanceBatch(row, { stdout: 10, stderr: 10 })),
+      ).rejects.toThrow('without a pending batch');
+    });
+
+    it('does nothing when the batch was replaced', async () => {
+      const { run, row } = await seeded({
+        batchId: crypto.randomUUID(),
+        eligibleAt: new Date(Date.now() + 1000),
+      });
+
+      await expect(
+        run((store) =>
+          store.advanceBatch(
+            { ...row, batchId: crypto.randomUUID() },
+            { stdout: 10, stderr: 10 },
+          ),
+        ),
+      ).resolves.toBeUndefined();
+    });
+
+    it('clears the batch when nothing grew past it, and starts a new one when stdout or stderr did', async () => {
+      const eligibleAt = new Date(Date.now() + 1000);
+      const quiet = await seeded({ batchId: crypto.randomUUID(), eligibleAt });
+      const out = await seeded({ batchId: crypto.randomUUID(), eligibleAt });
+      const err = await seeded({ batchId: crypto.randomUUID(), eligibleAt });
+
+      await expect(
+        quiet.run((store) =>
+          store.advanceBatch(quiet.row, { stdout: 10, stderr: 10 }),
+        ),
+      ).resolves.toBeUndefined();
+      expect(await quiet.run((store) => store.find(quiet.row))).toMatchObject({
+        batchId: null,
+        eligibleAt: null,
+      });
+
+      for (const [watch, grown] of [
+        [out, { stdout: 15, stderr: 10 }],
+        [err, { stdout: 10, stderr: 15 }],
+      ] as const) {
+        await watch.run((_store, tx) =>
+          updateBashMonitors(
+            tx,
+            { id: watch.row.id },
+            {
+              stdoutObserved: grown.stdout,
+              stderrObserved: grown.stderr,
+            },
+          ),
+        );
+
+        const advanced = await watch.run((store) =>
+          store.advanceBatch(watch.row, { stdout: 10, stderr: 10 }),
+        );
+
+        expect(advanced?.batchId).not.toBeNull();
+        expect(advanced?.batchId).not.toBe(watch.row.batchId);
+        expect(advanced?.eligibleAt?.getTime()).toBe(eligibleAt.getTime());
+      }
+    });
+  });
+
+  describe('finding monitors to reconcile', () => {
+    it('finds a starting monitor and an overdue unexpired one, and no other', async () => {
+      const starting = await seeded({ state: 'starting', observeAt: null });
+
+      const overdue = await seeded({
+        observeAt: new Date(Date.now() - 60_000),
+      });
+
+      const recent = await seeded({ observeAt: new Date(Date.now() - 5000) });
+
+      const lapsed = await seeded({
+        observeAt: new Date(Date.now() - 60_000),
+        expiresAt: new Date(Date.now() - 1000),
+      });
+
+      const stopped = await seeded({
+        state: 'stopped',
+        observeAt: new Date(Date.now() - 60_000),
+      });
+
+      const found = (watch: typeof starting) =>
+        watch.run((store) => store.reconcilableForJob(watch.job));
+
+      expect(await found(starting)).toMatchObject({ id: starting.row.id });
+      expect(await found(overdue)).toMatchObject({ id: overdue.row.id });
+      expect(await found(recent)).toBeUndefined();
+      expect(await found(lapsed)).toBeUndefined();
+      expect(await found(stopped)).toBeUndefined();
+    });
+  });
+
+  describe('arming a monitor', () => {
+    it('reuses a live monitor of the job and schedules the first look from the deadline', async () => {
+      const { job, run } = await seeded({ state: 'stopped' });
+
+      const armed = await run((store) => store.reserve(job));
+
+      if (armed.state !== 'armed') throw new Error(armed.state);
+      await expect(run((store) => store.reserve(job))).resolves.toMatchObject({
+        state: 'armed',
+        monitor: { id: armed.monitor.id },
+      });
+      expect(armed.monitor).toMatchObject({
+        state: 'starting',
+        source: 'job://bash-1',
+      });
+    });
+
+    it('looks again after half a second per second of lifetime, up to the usual interval', async () => {
+      const short = await seeded({ state: 'stopped' });
+      const long = await seeded({ state: 'stopped' });
+
+      const baseline = {
+        ...position(0, 0),
+        daemonInstanceId: short.job.daemonInstanceId,
+        daemonJobId: short.job.daemonJobId,
+        previousId: short.row.id,
+      };
+
+      const first = await short.run((store) =>
+        store.attach(short.job, baseline, 2),
+      );
+
+      const second = await long.run((store) =>
+        store.attach(
+          long.job,
+          {
+            ...baseline,
+            daemonInstanceId: long.job.daemonInstanceId,
+            daemonJobId: long.job.daemonJobId,
+            previousId: long.row.id,
+          },
+          600,
+        ),
+      );
+
+      if (first.state !== 'armed' || second.state !== 'armed')
+        throw new Error(`${first.state} ${second.state}`);
+
+      const gap = (monitor: typeof first.monitor) =>
+        (monitor.observeAt?.getTime() ?? 0) -
+        (monitor.observedAt?.getTime() ?? 0);
+
+      expect(gap(first.monitor)).toBe(1000);
+      expect(gap(second.monitor)).toBe(2000);
+    });
+
+    it('refuses a baseline of another daemon job or of a replaced monitor, and an unknown job', async () => {
+      const { job, row, run } = await seeded({ state: 'stopped' });
+
+      const baseline = {
+        ...position(0, 0),
+        daemonInstanceId: job.daemonInstanceId,
+        daemonJobId: job.daemonJobId,
+        previousId: row.id,
+      };
+
+      await expect(
+        run((store) =>
+          store.attach(job, { ...baseline, daemonInstanceId: 'other' }, 60),
+        ),
+      ).resolves.toEqual({ state: 'not_found' });
+      await expect(
+        run((store) =>
+          store.attach(job, { ...baseline, daemonJobId: 'other' }, 60),
+        ),
+      ).resolves.toEqual({ state: 'not_found' });
+      await expect(
+        run((store) =>
+          store.attach(job, { ...baseline, previousId: null }, 60),
+        ),
+      ).resolves.toEqual({ state: 'source_changed' });
+      await expect(
+        run((store) => store.attach(job, baseline, 60)),
+      ).resolves.toMatchObject({ state: 'armed' });
+      await expect(
+        run((store) => store.reserve({ ...job, id: crypto.randomUUID() })),
+      ).resolves.toEqual({ state: 'not_found' });
+    });
+  });
+
+  describe('inspecting monitors', () => {
+    const sourceOf = (allowed: boolean) =>
+      new BashMonitorSource(
+        asDouble<ConstructorParameters<typeof BashMonitorSource>[0]>({
+          allowsSource: () => allowed,
+        }),
+      );
+
+    it('describes an allowed monitor with its job, deadline and delay', async () => {
+      const ready = await seeded();
+
+      const waiting = await seeded({
+        eligibleAt: new Date(Date.now() + 60_000),
+        batchId: crypto.randomUUID(),
+      });
+
+      const due = await seeded({
+        eligibleAt: new Date(Date.now() - 1000),
+        batchId: crypto.randomUUID(),
+      });
+
+      const inspect = (
+        watch: typeof ready,
+        delay: 'awaiting_quota' | null = null,
+      ) =>
+        watch.run((_store, tx) =>
+          sourceOf(true).inspect(tx, [watch.row], new Date(), delay),
+        );
+
+      await expect(inspect(ready, 'awaiting_quota')).resolves.toEqual([
+        expect.objectContaining({
+          id: ready.row.id,
+          sourceKind: 'bash',
+          state: 'active',
+          jobId: ready.job.id,
+          source: 'job://bash-1',
+          delayReason: null,
+        }),
+      ]);
+      await expect(inspect(waiting, 'awaiting_quota')).resolves.toEqual([
+        expect.objectContaining({ delayReason: 'batch_window' }),
+      ]);
+      await expect(inspect(due, 'awaiting_quota')).resolves.toEqual([
+        expect.objectContaining({ delayReason: 'awaiting_quota' }),
+      ]);
+    });
+
+    it('denies and retires a monitor the policy no longer allows, once', async () => {
+      const watch = await seeded();
+
+      await expect(
+        watch.run((_store, tx) =>
+          sourceOf(false).inspect(tx, [watch.row], new Date(), null),
+        ),
+      ).resolves.toEqual([{ id: watch.row.id, state: 'denied' }]);
+      expect(await watch.run((store) => store.find(watch.row))).toMatchObject({
+        state: 'denied',
+      });
+    });
+
+    it('reports an already denied monitor without retiring it again', async () => {
+      const watch = await seeded({ state: 'denied' });
+      const before = await watch.run((store) => store.find(watch.row));
+
+      await expect(
+        watch.run((_store, tx) =>
+          sourceOf(true).inspect(tx, [watch.row], new Date(), null),
+        ),
+      ).resolves.toEqual([{ id: watch.row.id, state: 'denied' }]);
+      expect(await watch.run((store) => store.find(watch.row))).toEqual(before);
+    });
+
+    it('skips a monitor whose job is gone', async () => {
+      const watch = await seeded();
+
+      await watch.run((_store, tx) =>
+        tx.execute(
+          sql`update chat_jobs set delivery = 'foreground' where id = ${watch.job.id}::uuid`,
+        ),
+      );
+      await expect(
+        watch.run((_store, tx) =>
+          sourceOf(true).inspect(tx, [watch.row], new Date(), null),
+        ),
+      ).resolves.toEqual([]);
+    });
+  });
+
+  describe('retiring a job', () => {
+    it('keeps the monitor rows of a job that was not deleted', async () => {
+      const { job, row, run } = await seeded();
+
+      await run((_store, tx) =>
+        tx.execute(
+          sql`update chat_jobs set state = 'failed' where id = ${job.id}::uuid`,
+        ),
+      );
+      await run((_store, tx) =>
+        new ChatJobsRepository(tx).deleteRunning(
+          job.chatId,
+          job.ownerUserId,
+          job.id,
+        ),
+      );
+      expect(await run((store) => store.find(row))).toMatchObject({
+        id: row.id,
+      });
     });
   });
 });
