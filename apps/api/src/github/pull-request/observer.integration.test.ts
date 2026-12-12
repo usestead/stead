@@ -29,7 +29,12 @@ import {
   type ActivityItem,
   type PullRequestSnapshot,
 } from './snapshot';
-import { GithubMonitorStore, inSystemLane, writeObservation } from './store';
+import {
+  GithubMonitorStore,
+  endGithubMonitors,
+  inSystemLane,
+  writeObservation,
+} from './store';
 
 const databaseUrl = process.env['TEST_DATABASE_URL'];
 
@@ -406,7 +411,10 @@ describe('GithubPullRequestObserver', () => {
 
     const seen = await tenantDb.runAs(other, async (tx) => ({
       monitors: await new GithubMonitorStore(tx).byIds(armed.monitorIds),
-      list: await new MonitorStore(tx).list({ chatId, ownerUserId: other }),
+      list: await new MonitorStore(tx, endGithubMonitors).list({
+        chatId,
+        ownerUserId: other,
+      }),
       stopped: await new GithubMonitorStore(tx).stop(
         { id: armed.monitorIds[0], chatId, ownerUserId: other },
         'stopped',
@@ -482,7 +490,7 @@ describe('GithubPullRequestObserver', () => {
 
       return {
         state: next.state,
-        listed: await new MonitorStore(tx).list(scope),
+        listed: await new MonitorStore(tx, endGithubMonitors).list(scope),
       };
     });
 

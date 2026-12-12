@@ -295,7 +295,6 @@ export class GithubMonitorStore {
     const now = await this.common.lockChat(scope);
 
     if (now !== undefined) await this.common.expire(scope, now);
-    await this.end(this.common.takeEnded());
 
     return now !== undefined;
   }
@@ -376,7 +375,7 @@ export class GithubMonitorStore {
       .update(monitors)
       .set({ state: 'settled', observeAt: null })
       .where(eq(monitors.id, monitor.id));
-    await this.end([monitor]);
+    await this.common.end([monitor]);
   }
 
   /** Clears the delivered batch of a monitor. */

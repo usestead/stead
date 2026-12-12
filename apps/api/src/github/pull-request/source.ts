@@ -45,7 +45,12 @@ import { createPullRequestNoticeItem } from './notice';
 import { GithubPullRequestObserver } from './observer';
 import { GithubPullRequestPoller } from './poller';
 import { GITHUB_MONITOR_QUEUE } from './queues';
-import { GithubMonitorStore, SOURCE_KIND, type GithubMonitor } from './store';
+import {
+  GithubMonitorStore,
+  SOURCE_KIND,
+  endGithubMonitors,
+  type GithubMonitor,
+} from './store';
 import {
   WorkerProfileService,
   type WorkerConcurrencyResolver,
@@ -155,11 +160,11 @@ export class GithubPullRequestSource implements MonitorSource {
     const store = new GithubMonitorStore(tx);
     await store.expireDue(scope);
 
-    const eligible = await new MonitorStore(tx, SOURCE_KIND).eligible(
-      scope,
-      now,
-      selection,
-    );
+    const eligible = await new MonitorStore(
+      tx,
+      endGithubMonitors,
+      SOURCE_KIND,
+    ).eligible(scope, now, selection);
 
     const rows = await store.byIds(eligible.map(({ id }) => id));
     const items = await pendingItems(tx, scope, rows);
@@ -213,7 +218,7 @@ export class GithubPullRequestSource implements MonitorSource {
     tx: Db,
     ended: ReadonlyArray<Pick<Monitor, 'id' | 'sourceKind' | 'chatId'>>,
   ): Promise<void> {
-    await new GithubMonitorStore(tx).end(ended);
+    await endGithubMonitors(tx, ended);
   }
 
   private deliveryBatch(row: GithubMonitor, item: ChatDelivery): MonitorBatch {
