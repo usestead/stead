@@ -1,0 +1,31 @@
+docs/product/operator/github-pull-requests.md
+  27e91b778bf57d01 1-53,55-81
+apps/api/src/github/pull-request/observer.integration.test.ts
+  27e91b778bf57d01 1-4,11-16,18-20,23-37,44-109,111-116,118-133,155-183,213-229,240-321,335-434,436-470,475-493,578-587,589-606,608-615,617-619
+apps/api/src/github/pull-request/notice.ts
+  27e91b778bf57d01 1-67,69-70,86,89-93,95-98,104-128,131-143
+apps/api/src/github/pull-request/observer.ts
+  27e91b778bf57d01 2-5,7,9-26,30-87,96-115,121-139,190-196,198-201,204-205,210-211,214-222,236,238-250,253-259,261-266,273-275,277-297
+apps/api/src/github/pull-request/monitors-api.integration.test.ts
+  27e91b778bf57d01 1-12,14-39,48-52,55-164,167-173,176-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "13a9f5eac7cbadd4f57d077c0939285704d2d20e",
+  "prompts": {
+    "27e91b778bf57d01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b60c91a5-5faa-42a2-b0f5-30439e9ff27d",
+        "model": "unknown"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 991,
+      "overriden_lines": 0
+    }
+  }
+}
