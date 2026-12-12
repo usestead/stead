@@ -4,6 +4,7 @@ import type { ToolContext } from '../../tools/types';
 import {
   pullRequestNode,
   scriptedGithubApi,
+  type ApiReply,
 } from '../../testing/github-pull-request-api';
 import { attachPullRequest } from './attach';
 
@@ -12,16 +13,21 @@ const URL_OK = 'https://github.com/usestead/stead/pull/7';
 function setup(options: {
   token?: string | undefined;
   allowed?: boolean;
+  policy?: Parameters<typeof compileToolPermissionMap>[0];
   node?: Parameters<typeof pullRequestNode>[0] | null;
+  reply?: ApiReply;
 }) {
-  const api = scriptedGithubApi(() => ({
-    data: {
-      repository: {
-        pullRequest:
-          options.node === null ? null : pullRequestNode(options.node),
+  const api = scriptedGithubApi(
+    () =>
+      options.reply ?? {
+        data: {
+          repository: {
+            pullRequest:
+              options.node === null ? null : pullRequestNode(options.node),
+          },
+        },
       },
-    },
-  }));
+  );
 
   const run = vi.fn();
   const wake = vi.fn();
@@ -33,9 +39,10 @@ function setup(options: {
     configuredCredentials: [],
     artifactReadable: true,
     permissionPolicy: compileToolPermissionMap(
-      options.allowed === false
-        ? {}
-        : { monitor: { allow: true }, read: { allow: true } },
+      options.policy ??
+        (options.allowed === false
+          ? {}
+          : { monitor: { allow: true }, read: { allow: true } }),
       'github-attach-test',
     ),
   };
@@ -108,6 +115,51 @@ describe('attachPullRequest refusals', () => {
       status: 'error',
       type: 'not_found',
     });
+  });
+
+  it('reports unavailable when GitHub fails the read', async () => {
+    const { attach, run } = setup({
+      reply: { type: 'call_timeout', message: 'The request timed out.' },
+    });
+
+    await expect(attach({ path: URL_OK })).resolves.toEqual({
+      status: 'error',
+      type: 'unavailable',
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('refuses a pull request whose canonical URL the policy rejects', async () => {
+    const { attach, run } = setup({
+      node: { url: 'https://github.com/usestead/stead/pull/7' },
+      policy: {
+        monitor: { allow: true },
+        read: {
+          allow: true,
+          reject: [
+            {
+              field: 'path',
+              literal: 'https://github.com/usestead/stead/pull/7',
+            },
+          ],
+        },
+      },
+    });
+
+    await expect(
+      attach({ path: 'https://github.com/Usestead/Stead/pull/7' }),
+    ).resolves.toEqual({ status: 'error', type: 'permission_denied' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('reads no check list for a closed pull request whose head failed', async () => {
+    const { api, attach } = setup({
+      node: { state: 'CLOSED', rollup: { state: 'FAILURE' } },
+    });
+
+    await attach({ path: URL_OK });
+
+    expect(api.calls).toHaveLength(1);
   });
 
   it.each(['MERGED', 'CLOSED'] as const)(
