@@ -857,6 +857,24 @@ describe('GithubPullRequestObserver', () => {
     expect(await armed.lease()).toEqual([]);
   });
 
+  it('stores no deferred access item from a settled monitor whose read now rejects', async () => {
+    const armed = await arm();
+
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+    await armed.publish(snapshotOf({ state: 'MERGED' }));
+    await armed.observe();
+    await armed.endTurn();
+    armed.deny(() => false);
+    await armed.observe();
+
+    expect(await armed.carriers()).toEqual([]);
+    expect(await armed.load()).toMatchObject({
+      state: 'denied',
+      observeAt: null,
+    });
+  });
+
   it('reads only its own access carrier from a shared Chat', async () => {
     const armed = await arm();
 

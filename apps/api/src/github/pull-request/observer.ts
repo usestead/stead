@@ -30,7 +30,12 @@ const ACCESS_OBSERVE_MS = 150_000;
 /** The last comparison runs this long before expiry, so a change recorded late in the life still counts. */
 const FINAL_OBSERVE_LEAD_MS = 1000;
 
-const LIVE_STATES: ReadonlyArray<GithubMonitor['state']> = ['active', 'stale'];
+/** A settled monitor still observes while it owes access items. */
+const OBSERVED_STATES: ReadonlyArray<GithubMonitor['state']> = [
+  'active',
+  'stale',
+  'settled',
+];
 
 /**
  * The fan-out side of design D4: each monitor compares the shared snapshot of
@@ -69,18 +74,19 @@ export class GithubPullRequestObserver {
       if (monitor === undefined || monitor.observeAt?.getTime() !== pointer.due)
         return;
 
-      if (monitor.state === 'settled')
-        return this.reportDeferredAccess(tx, monitor);
-
-      if (!LIVE_STATES.includes(monitor.state)) return;
+      if (!OBSERVED_STATES.includes(monitor.state)) return;
 
       const observation = await store.observation(monitor);
 
+      // Design D7: every observe job, a settled one included, is admitted first.
       if (!this.allows(monitor, currentUrl(monitor, observation))) {
         await store.stop(monitor, 'denied');
 
         return;
       }
+
+      if (monitor.state === 'settled')
+        return this.reportDeferredAccess(tx, monitor);
 
       const now = new Date();
       const plan = planObservation(monitor, observation, now);
