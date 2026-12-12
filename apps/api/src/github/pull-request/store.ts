@@ -187,7 +187,11 @@ export class GithubMonitorStore {
     return monitor;
   }
 
-  /** Leases the pull request and stores its baseline as the first observation. */
+  /**
+   * Leases the pull request and stores its baseline as the first observation.
+   * An existing observation is shared with other monitors and may hold items
+   * they have not disclosed yet, so arming never replaces it.
+   */
   private async lease(
     input: ArmInput,
     {
@@ -203,14 +207,19 @@ export class GithubMonitorStore {
         .insert(leases)
         .values({ monitorId, credentialKey, prNodeId: nodeId, expiresAt });
 
-      await writeObservation(this.tx, {
-        credentialKey,
-        prNodeId: nodeId,
-        url: snapshot.url,
-        snapshot,
-        observedAt: now,
-        nextPollAt: now,
-      });
+      await this.tx
+        .insert(observations)
+        .values({
+          credentialKey,
+          prNodeId: nodeId,
+          url: snapshot.url,
+          snapshot,
+          observedAt: now,
+          nextPollAt: now,
+        })
+        .onConflictDoNothing({
+          target: [observations.credentialKey, observations.prNodeId],
+        });
     });
   }
 

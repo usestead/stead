@@ -113,6 +113,65 @@ describe('GithubMonitorStore.arm', () => {
     expect(lanes.observations).toHaveLength(1);
   });
 
+  it('keeps the shared observation and its undisclosed items when another monitor arms', async () => {
+    const { ownerUserId, chatId } = await fixture();
+
+    const otherChatId = await tenantDb.runAs(ownerUserId, async (tx) => {
+      const chat = await new ChatsRepository(tx).create({
+        ownerUserId,
+        title: 'Second watcher',
+      });
+
+      return chat.id;
+    });
+
+    const node = `PR_${crypto.randomUUID()}`;
+
+    const polled = {
+      ...snapshotFor(node),
+      head: 'polled',
+      changedAt: '2026-12-11T09:00:00.000Z',
+      items: [
+        {
+          id: 'PRR_1',
+          kind: 'review' as const,
+          author: 'reviewer',
+          url: 'https://github.com/usestead/stead/pull/7#pullrequestreview-1',
+          at: '2026-12-11T09:00:00Z',
+        },
+      ],
+    };
+
+    await tenantDb.runAs(ownerUserId, (tx) =>
+      arm(tx, ownerUserId, chatId, node),
+    );
+    await tenantDb.runAs(ownerUserId, (tx) =>
+      inSystemLane(tx, () =>
+        writeObservation(tx, {
+          credentialKey: 'installation',
+          prNodeId: node,
+          url: polled.url,
+          snapshot: polled,
+          observedAt: new Date(),
+          nextPollAt: new Date(),
+        }),
+      ),
+    );
+
+    const [stored] = await tenantDb.runAs(ownerUserId, async (tx) => {
+      await arm(tx, ownerUserId, otherChatId, node);
+
+      return inSystemLane(tx, () =>
+        tx
+          .select()
+          .from(githubPullRequestObservations)
+          .where(eq(githubPullRequestObservations.prNodeId, node)),
+      );
+    });
+
+    expect(stored?.snapshot).toEqual(polled);
+  });
+
   it('counts a pull request monitor against the eight-monitor Chat cap', async () => {
     const { ownerUserId, chatId } = await fixture();
 
