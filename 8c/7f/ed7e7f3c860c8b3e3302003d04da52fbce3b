@@ -1,0 +1,23 @@
+apps/api/src/db/monitor-registry-migration.integration.test.ts
+  27e91b778bf57d01 1-89,91-146,148-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "8c7fed7e7f3c860c8b3e3302003d04da52fbce3b",
+  "prompts": {
+    "27e91b778bf57d01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b60c91a5-5faa-42a2-b0f5-30439e9ff27d",
+        "model": "unknown"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 156,
+      "total_deletions": 0,
+      "accepted_lines": 160,
+      "overriden_lines": 1
+    }
+  }
+}
