@@ -27,6 +27,16 @@ type Story = StoryObj<typeof meta>;
  */
 export const FitsTouchViewport: Story = {
   tags: ["ai-generated"],
+  args: {
+    children: (
+      <div
+        data-new-chat-composer
+        className="flex flex-1 flex-col justify-center"
+      >
+        <textarea aria-label="Draft" className="shrink-0" />
+      </div>
+    ),
+  },
   beforeEach: () => {
     const matchMedia = window.matchMedia.bind(window);
 
@@ -48,7 +58,18 @@ export const FitsTouchViewport: Story = {
     if (!viewport || !shell)
       throw new Error("Expected a shell with a visual viewport");
 
+    const input = canvasElement.querySelector("textarea");
+
+    const placement = input?.parentElement;
+
+    if (!input || !placement) throw new Error("Expected a composer field");
+
+    const layout = vi
+      .spyOn(document.documentElement, "clientHeight", "get")
+      .mockReturnValue(800);
+
     const height = vi.spyOn(viewport, "height", "get").mockReturnValue(360);
+    const top = vi.spyOn(viewport, "offsetTop", "get").mockReturnValue(120);
     const scale = vi.spyOn(viewport, "scale", "get").mockReturnValue(1);
 
     try {
@@ -56,13 +77,28 @@ export const FitsTouchViewport: Story = {
       await waitFor(() =>
         expect(shell.getBoundingClientRect().height).toBe(360),
       );
+      await expect(shell.getBoundingClientRect().bottom).toBe(480);
+      await expect(input.getBoundingClientRect().bottom).toBeLessThan(450);
+      input.focus({ preventScroll: true });
+
+      const gap =
+        placement.getBoundingClientRect().bottom -
+        input.getBoundingClientRect().bottom;
+
+      await expect(gap).toBeLessThanOrEqual(6);
+      top.mockReturnValue(180);
+      viewport.dispatchEvent(new Event("scroll"));
+      await expect(shell.getBoundingClientRect().bottom).toBe(540);
       scale.mockReturnValue(2);
       viewport.dispatchEvent(new Event("resize"));
       await expect(
         shell.style.getPropertyValue("--stead-viewport-height"),
       ).toBe("");
+      await expect(shell).not.toHaveAttribute("data-fit-viewport");
     } finally {
       scale.mockRestore();
+      top.mockRestore();
+      layout.mockRestore();
       height.mockRestore();
     }
   },

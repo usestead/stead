@@ -228,3 +228,31 @@ export const PhoneSheetClosesOnLink: Story = {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   },
 };
+
+/** @summary Phone navigation scrolls clear of the account footer. */
+export const PhoneNavigationClearsFooter: Story = {
+  tags: ["ai-generated"],
+  render: PhoneSheetClosesOnLink.render,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Toggle Sidebar" }),
+    );
+    const drawer = within(await screen.findByRole("dialog"));
+    const admin = await drawer.findByRole("link", { name: "Administration" });
+    const projects = drawer.getByRole("link", { name: "Projects" });
+    const scroll = scrollingAncestor(projects);
+    const footer = drawer.getByRole("button", { name: /Ada Lovelace/ });
+    const footerTop = footer.getBoundingClientRect().top;
+
+    scroll.scrollTop = scroll.scrollHeight;
+
+    await expect(scroll).toContainElement(admin);
+    await expect(projects.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      footerTop,
+    );
+    await expect(admin.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      footerTop,
+    );
+    await expect(footer.getBoundingClientRect().top).toBe(footerTop);
+  },
+};
