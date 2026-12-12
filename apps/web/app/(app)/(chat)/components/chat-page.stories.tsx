@@ -1060,16 +1060,22 @@ export const RefusedFirstSendKeepsNewerDraft: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(sentRoutes()).toContain(SEND_ROUTE));
     await expect(input).toHaveValue("");
-    expect(localStorage.getItem("stead:prompt-draft:v1:user-1:new")).toBe(
-      "First prompt",
+    expect(localStorage.getItem("stead:prompt-draft:v1:user-1:new")).toMatch(
+      /\nFirst prompt$/,
     );
-    await userEvent.type(input, "Newer draft");
+    await userEvent.type(input, "Newer draft{Enter}");
+    await expect(canvas.getByRole("button", { name: "Steer" })).toBeDisabled();
+    expect(sentRoutes().filter((route) => route === SEND_ROUTE)).toHaveLength(
+      1,
+    );
     releaseTyping();
     await waitFor(() =>
       expect(canvas.queryByRole("log")).not.toBeInTheDocument(),
     );
     await waitFor(() =>
-      expect(composer(canvasElement)).toHaveValue("Newer draft"),
+      expect(composer(canvasElement)).toHaveValue(
+        "First prompt\n\nNewer draft",
+      ),
     );
     await expect(canvas.getByText(/Send was refused/)).toBeVisible();
   },

@@ -72,8 +72,7 @@ type DraftState = {
   input: string;
   ownerId: string | undefined;
   draftStorage: {
-    hide: (submitted: string) => void;
-    retire: (submitted: string) => void;
+    capture: (text: string) => { hide: () => void; retire: () => void };
   };
   setInput: Dispatch<SetStateAction<string>>;
   attachments: ComposerAttachments;
@@ -260,14 +259,15 @@ async function sendComposed({
     delivery: mode,
   };
 
-  draft.draftStorage.hide(draft.input);
+  const submitted = draft.draftStorage.capture(draft.input);
+  submitted.hide();
   draft.attachments.clear();
   setNotice(null);
 
   try {
     const result = await sendDelivery(request);
 
-    draft.draftStorage.retire(draft.input);
+    submitted.retire();
     onAccepted();
     revokePreviews(sent);
     handleSendResult(ctx, message.id, result, setNotice);

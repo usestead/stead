@@ -231,7 +231,7 @@ type ChatCreationArgs = {
   composerChatId: string;
   input: string;
   ownerId: string | undefined;
-  retireDraft: (submitted: string) => void;
+  captureDraft: (text: string) => { retire: () => void };
   attachments: ComposerAttachments;
   /** The deep link's or entry point's pre-fill. */
   initial?: StartLocationPrefill | null;
@@ -298,20 +298,24 @@ function useOpenCreatedChat(args: ChatCreationArgs, forget: () => void) {
   const router = useRouter();
   const { acceptSend } = useChatContext();
 
-  return (
-    chatId: string,
-    accepted: ChatModelSelectionResponse | null,
-    picks: ComposerSelections["picks"],
-    acceptedDraft: boolean,
-  ) => {
-    const sent = args.attachments.items;
-    acceptSend(accepted, picks);
-    forget();
+  return () => {
+    const { retire } = args.captureDraft(args.input);
 
-    if (acceptedDraft) args.retireDraft(args.input);
-    args.attachments.clear();
-    revokePreviews(sent);
-    router.push(`/chat/${chatId}`);
+    return (
+      chatId: string,
+      accepted: ChatModelSelectionResponse | null,
+      picks: ComposerSelections["picks"],
+      acceptedDraft: boolean,
+    ) => {
+      const sent = args.attachments.items;
+      acceptSend(accepted, picks);
+      forget();
+
+      if (acceptedDraft) retire();
+      args.attachments.clear();
+      revokePreviews(sent);
+      router.push(`/chat/${chatId}`);
+    };
   };
 }
 
@@ -354,7 +358,7 @@ export function useChatCreation(args: ChatCreationArgs): ChatCreation {
         attempt.retain(retryKey, chatId);
         attempt.failWorkspace(workspace);
       },
-      onSent: openCreated,
+      onSent: openCreated(),
     })(event);
 
   return {

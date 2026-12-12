@@ -413,7 +413,7 @@ function useSessionCreation(
     composerChatId: chatId,
     input: composer.input,
     ownerId: composer.ownerId,
-    retireDraft: composer.retireDraft,
+    captureDraft: composer.captureDraft,
     attachments: composer.attachments,
     enabled: !exists,
   });

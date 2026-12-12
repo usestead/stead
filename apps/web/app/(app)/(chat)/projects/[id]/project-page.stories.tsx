@@ -982,7 +982,10 @@ export const SendPreservesANewerProjectDraft: Story = {
   tags: ["ai-generated"],
   beforeEach: () => {
     beforeCreateResponse = () => {
-      localStorage.setItem(PROJECT_DRAFT_KEY, "Text saved by another tab");
+      localStorage.setItem(
+        PROJECT_DRAFT_KEY,
+        "other-revision\nText saved by another tab",
+      );
       window.dispatchEvent(
         new StorageEvent("storage", { key: PROJECT_DRAFT_KEY }),
       );

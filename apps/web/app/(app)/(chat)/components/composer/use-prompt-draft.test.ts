@@ -95,16 +95,30 @@ describe("draft admission", () => {
   it("keeps submitted text on disk until the server accepts it", () => {
     const { result } = renderHook(() => usePromptDraft("new", "alice"));
     act(() => result.current[1]("pending"));
-    act(() => result.current[2].hide("pending"));
+    const submitted = result.current[2].capture("pending");
+    act(submitted.hide);
     expect(result.current[0]).toBe("");
     const key = "stead:prompt-draft:v1:alice:new";
-    expect(localStorage.getItem(key)).toBe("pending");
-    act(() => result.current[2].retire("pending"));
+    expect(localStorage.getItem(key)).toMatch(/\npending$/);
+    act(submitted.retire);
     expect(localStorage.getItem(key)).toBeNull();
 
     const other = renderHook(() => usePromptDraft("new", "alice"));
     act(() => other.result.current[1]("pending"));
     expect(result.current[0]).toBe("pending");
+  });
+
+  it("keeps a second write with identical text when the first is accepted", () => {
+    const draft = renderHook(() => usePromptDraft("new", "alice"));
+    const other = renderHook(() => usePromptDraft("new", "alice"));
+
+    act(() => draft.result.current[1]("same text"));
+    const submitted = draft.result.current[2].capture("same text");
+    act(submitted.hide);
+    act(() => other.result.current[1]("same text"));
+    expect(draft.result.current[0]).toBe("same text");
+    act(submitted.retire);
+    expect(draft.result.current[0]).toBe("same text");
   });
 
   it("does not erase another tab's saved text when retiring the fallback", () => {
@@ -120,7 +134,7 @@ describe("draft admission", () => {
     act(() => draft.result.current[1]("only in memory"));
     storage.mockRestore();
     act(() => other.result.current[1]("durable newer text"));
-    act(() => draft.result.current[2].retire("only in memory"));
+    act(draft.result.current[2].capture("only in memory").retire);
     expect(other.result.current[0]).toBe("durable newer text");
     expect(draft.result.current[0]).toBe("durable newer text");
   });
@@ -182,7 +196,7 @@ describe("useConversationPromptDraft", () => {
     rerender(true);
     expect(result.current[0]).toBe("retained prompt");
     storage.mockRestore();
-    act(() => result.current[2].retire("retained prompt"));
+    act(result.current[2].capture("retained prompt").retire);
     expect(
       renderHook(() => usePromptDraft("new", "alice")).result.current[0],
     ).toBe("");

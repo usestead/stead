@@ -35,7 +35,7 @@ export function ProjectPromptInput(props: ProjectPromptInputProps) {
     composerChatId,
     input,
     ownerId,
-    retireDraft: draftStorage.retire,
+    captureDraft: draftStorage.capture,
     attachments,
     initial,
   });

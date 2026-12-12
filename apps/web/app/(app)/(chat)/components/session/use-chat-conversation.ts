@@ -85,7 +85,8 @@ async function sendComposed(
   files: Array<FileUIPart>,
 ) {
   const sent = attachments.items;
-  draftStorage.hide(input);
+  const submitted = draftStorage.capture(input);
+  submitted.hide();
   attachments.clear();
   setSendError(null);
 
@@ -96,12 +97,12 @@ async function sendComposed(
     // First message to a new chat upserts it server-side, then streams (#86). The id is
     // adopted as active in onFinish, once the chat is known to exist.
     await sendMessage(outgoingMessage(text, files), {
-      onAccepted: () => draftStorage.retire(input),
+      onAccepted: submitted.retire,
     });
     revokePreviews(sent);
   } catch (error) {
     onSendFailed();
-    draftStorage.restore(input);
+    submitted.restore();
     attachments.restore(sent);
     setSendError(error instanceof Error ? error : new Error(String(error)));
   }
@@ -342,7 +343,7 @@ function useChatEngineState(args: UseChatEngineStateArgs) {
     onHandoffAttached: handoff.settle,
   });
 
-  return { engine, handoff, chatExists, ...transcript };
+  return { engine, handoff, ...transcript };
 }
 
 /** The quota wait's next candidate, named for the action, or null when no role
@@ -410,7 +411,7 @@ function buildComposerState(
     ownerId: setup.ownerId,
     input: actions.input,
     setInput: actions.setInput,
-    retireDraft: actions.draftStorage.retire,
+    captureDraft: actions.draftStorage.capture,
     // Only an existing Chat can recognize slash commands. On the draft page
     // even slash-prefixed text stays on the normal create-and-stream path.
     handleSubmit: (event: React.FormEvent<HTMLFormElement>) => {
@@ -434,7 +435,8 @@ function buildComposerState(
     notice: composerNotice(delivery, actions.sendError),
     pendingStop: actions.pendingStop,
     attachments: actions.attachments,
-    modelReadyForSend: setup.modelReadyForSend,
+    modelReadyForSend:
+      setup.modelReadyForSend && (!delivery.runActive || delivery.exists),
     modelSendUnavailableReason: setup.modelSendUnavailableReason,
   };
 }
@@ -518,7 +520,8 @@ function useConversationDelivery(
 ) {
   return useChatDelivery({
     chatId: args.chatId,
-    exists: engineState.chatExists,
+    exists: draftIdentity(args, engineState.engine.messages, setup.ownerId)
+      .accepted,
     status: engineState.engine.status,
     latestRun: args.latestRun,
     messages: engineState.engine.messages,

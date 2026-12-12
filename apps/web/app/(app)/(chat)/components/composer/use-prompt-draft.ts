@@ -5,6 +5,14 @@ import {
   type SetStateAction,
 } from "react";
 
+import { safeRandomUUID } from "@/lib/uuid";
+
+function draftText(record: string) {
+  const separator = record.indexOf("\n");
+
+  return separator === -1 ? "" : record.slice(separator + 1);
+}
+
 const emptyDraft = () => "";
 
 function readDraft(key: string) {
@@ -53,25 +61,41 @@ class PromptDraft {
     return () => window.removeEventListener("storage", changed);
   };
 
-  readonly read = () => {
-    const current =
-      this.unsaved ?? (this.key === null ? "" : readDraft(this.key));
+  private revision() {
+    return this.unsaved ?? (this.key === null ? "" : readDraft(this.key));
+  }
 
-    return current === this.hidden ? "" : current;
+  readonly read = () => {
+    const revision = this.revision();
+
+    return revision === this.hidden ? "" : draftText(revision);
   };
 
-  readonly readAuthored = () =>
-    this.read() === this.authored ? this.authored : "";
+  authoredDraft() {
+    const revision = this.authored;
+
+    if (
+      revision === "" ||
+      this.revision() !== revision ||
+      this.hidden === revision
+    ) {
+      return null;
+    }
+
+    return { text: draftText(revision), retire: () => this.retire(revision) };
+  }
 
   readonly write = (update: SetStateAction<string>) => {
     const current = this.read();
     const value = update instanceof Function ? update(current) : update;
 
     if (update instanceof Function && value === current) return false;
-    this.authored = value;
+
+    const revision = value === "" ? "" : `${safeRandomUUID()}\n${value}`;
+    this.authored = revision;
     this.hidden = undefined;
-    const saved = this.key !== null && saveDraft(this.key, value);
-    this.unsaved = saved ? undefined : value;
+    const saved = this.key !== null && saveDraft(this.key, revision);
+    this.unsaved = saved ? undefined : revision;
 
     if (saved) this.finishTransfer();
     this.changed();
@@ -79,33 +103,44 @@ class PromptDraft {
     return saved;
   };
 
-  /** A send frees the composer, but the submitted text stays on disk until admission. */
-  readonly hide = (text: string) => {
-    this.hidden = text;
-    this.changed();
+  /** A completion owns the submitted revision, not every draft with that text. */
+  readonly capture = (text: string) => {
+    const current = this.revision();
+    const revision = draftText(current) === text ? current : undefined;
+
+    return {
+      hide: () => {
+        this.hidden = revision;
+        this.changed();
+      },
+      retire: () => this.retire(revision),
+      restore: () => {
+        const newer = this.read();
+
+        if (revision !== undefined && this.revision() === revision) {
+          this.hidden = undefined;
+          this.changed();
+        } else if (text !== "") {
+          this.write(newer === "" ? text : `${text}\n\n${newer}`);
+        }
+      },
+    };
   };
 
-  readonly restore = (submitted: string) => {
-    this.hidden = undefined;
-
-    if (this.read() === "") this.write(submitted);
-    else this.changed();
-  };
-
-  /** The disk revision, not the fallback text, is what authorizes removal. */
-  readonly retire = (text: string) => {
+  private retire(revision: string | undefined) {
     const removalFailed =
       this.key !== null &&
-      text !== "" &&
-      readDraft(this.key) === text &&
+      revision !== undefined &&
+      revision !== "" &&
+      readDraft(this.key) === revision &&
       !saveDraft(this.key, "");
 
-    if (!removalFailed && this.hidden === text) this.hidden = undefined;
+    if (!removalFailed && this.hidden === revision) this.hidden = undefined;
 
-    if (this.unsaved === text) this.unsaved = undefined;
+    if (this.unsaved === revision) this.unsaved = undefined;
     this.finishTransfer();
     this.changed();
-  };
+  }
 
   retainSource(retire: () => void) {
     this.retireSource = retire;
@@ -153,12 +188,12 @@ export function useConversationPromptDraft({
 
   useLayoutEffect(() => {
     if (!accepted || chat.read() !== "") return;
-    const pending = fresh.readAuthored();
+    const pending = fresh.authoredDraft();
 
-    if (pending === "") return;
+    if (pending === null) return;
 
-    if (chat.write(pending)) fresh.retire(pending);
-    else chat.retainSource(() => fresh.retire(pending));
+    if (chat.write(pending.text)) pending.retire();
+    else chat.retainSource(pending.retire);
   }, [accepted, fresh, chat]);
 
   return useStoredDraft(accepted ? chat : fresh);
