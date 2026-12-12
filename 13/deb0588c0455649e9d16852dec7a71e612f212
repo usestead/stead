@@ -1,0 +1,27 @@
+apps/api/src/github/pull-request/observer.ts
+  27e91b778bf57d01 170
+apps/api/src/github/pull-request/monitors-api.integration.test.ts
+  27e91b778bf57d01 1-12,14-39,48-52,55-139,141-164,167-171,173,176-177
+docs/product/operator/github-pull-requests.md
+  27e91b778bf57d01 1-25,27-39,41-53,55-59,62-64,68-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "13deb0588c0455649e9d16852dec7a71e612f212",
+  "prompts": {
+    "27e91b778bf57d01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b60c91a5-5faa-42a2-b0f5-30439e9ff27d",
+        "model": "unknown"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 234,
+      "overriden_lines": 0
+    }
+  }
+}
