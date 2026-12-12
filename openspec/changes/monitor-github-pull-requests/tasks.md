@@ -85,7 +85,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 - [x] 3.10 Store each lost and restored `access` item alone in a host carrier that follows the digest-only carrier rules, in the SQL and TypeScript predicates of `chats/message-eligibility.ts`, and only while the Chat has no live Run. Verify with integration tests that an access carrier starts no Run, waits for a live Run to end, is stored once per change, and keeps Continue and Regenerate admitted, as the `context-injection` delta requires.
 - [x] 3.11 Verify with an API test that the last gap stays visible after a silent recovery.
-- [ ] 3.7 Live verification on a repository the project controls, with a fine-grained read-only token. Record the observed notice and the GraphQL points used for each of:
+- [x] 3.7 Live verification on a repository the project controls, with a fine-grained read-only token. Record the observed notice and the GraphQL points used for each of:
   - a failing check;
   - a rerun that fails again, with identical counts between two idle polls;
   - a failed check after the first 100 contexts;
@@ -99,6 +99,8 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
   - a close.
 
   Record each in the PR body, and do not enable the source in docs until every wake matches the spec.
+
+  Done on the private sandbox `leon0399/stead-monitor-sandbox` with the local `gh` OAuth token instead of a fine-grained read-only token. Every case matched; the results are in the #2320 body.
 
 - [x] 3.8 Add the accepted risk to `docs/product/threat-model.md` (D10). Add operator documentation for pull request monitoring: config, cadence, cost, and staleness. Document the layer 3 rollback. Add the glossary entries if new terms ship. Amend the changeset. Verify `pnpm lint:markdown`.
 

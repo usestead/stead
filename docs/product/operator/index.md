@@ -29,8 +29,7 @@ you enable host tools, Machines, or Workspace MCP for several users.
 - [Background jobs](background-jobs.md): host async commands, lifetime and
   output limits, owner stop controls, and Machine daemon shutdown.
 - [GitHub pull request monitors](github-pull-requests.md): the token and
-  permissions, poll cadence and cost, staleness, and rollback. Not enabled
-  until live verification passes.
+  permissions, poll cadence and cost, staleness, and rollback.
 - [Repositories](repositories.md): the owner's repository catalog, checkout
   registration, worktree entry and its guarded removal, the host access
   policy it obeys, and row-only deletion.

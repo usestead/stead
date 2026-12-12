@@ -10,9 +10,6 @@ behavior:
 
 # GitHub pull request monitors
 
-Status: not enabled. Live verification on a controlled repository has not
-passed yet, so do not rely on these notices until a release says it has.
-
 A `monitor` call on a `https://github.com/{owner}/{repo}/pull/{n}` URL watches
 that pull request for its Chat. The Chat receives one notice per batch for a
 failed or settled CI run, a new review or comment, a new merge conflict, or a
@@ -23,7 +20,6 @@ merge or close. A merge or close settles the monitor.
 ```jsonc
 "github": { "token": "{env:GITHUB_READ_TOKEN}" },
 "tools": {
-  "allowed": ["monitor", "read"],
   "permissions": {
     "monitor": { "allow": true },
     "read": { "allow": true }
@@ -37,7 +33,10 @@ merge or close. A merge or close settles the monitor.
   installation token reads for every owner
   ([threat model](../threat-model.md#accepted-risks)).
 - The monitor and a `read` of the pull request URL must both be allowed in
-  `default` mode. A one-Run `bypass` does not carry over to a monitor. A rule
+  `default` mode. `read` is offered only when `machines.default` names a
+  Machine ([Machines](machines.md)); without it, `monitor` on a pull request
+  URL returns `permission_denied`. A supplied `tools.permissions` map is the
+  whole policy, so keep the groups of the other tools you use. A one-Run `bypass` does not carry over to a monitor. A rule
   that later rejects the URL stops the monitor and withholds its notice.
 - GitHub API requests follow the `read` address rules and never leave
   `api.github.com`.
@@ -57,8 +56,14 @@ changed pull request's checks and activity in further requests.
 
 Each monitor compares the shared snapshot at half that interval, so a change
 reaches its Chat within about one poll plus 5 seconds of batching. Two Chats on
-one pull request share one request. The GraphQL point cost per poll has not
-been measured yet.
+one pull request share one request.
+
+Every GraphQL request costs 1 point. A poll that finds no change costs 1 point.
+A changed pull request costs 2 to 5 points: the poll plus a page of checks, of
+reviews, or of comments, each page of up to 100 checks or 20 items one more
+point. Measured on a controlled repository, polls ran about 61 s apart while a
+check was pending and 300 s apart when idle, and a change reached its Chat 45 s
+to 4.5 minutes after GitHub recorded it.
 
 ## Staleness
 
