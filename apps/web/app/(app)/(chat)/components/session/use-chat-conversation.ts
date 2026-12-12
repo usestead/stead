@@ -1,9 +1,4 @@
-import {
-  useCallback,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useCallback, useState } from "react";
 
 import { useMe } from "@/lib/services/auth/queries";
 import { useConversationPromptDraft } from "../composer/use-prompt-draft";
@@ -63,7 +58,7 @@ type ChatSubmitHandlersArgs = {
   onSendStarted: () => void;
   onSendFailed: () => void;
   input: string;
-  setInput: Dispatch<SetStateAction<string>>;
+  draftStorage: ReturnType<typeof useConversationPromptDraft>[2];
   setSendError: (error: Error | null) => void;
   attachments: ComposerAttachments;
 };
@@ -78,7 +73,8 @@ function outgoingMessage(text: string, files: Array<FileUIPart>) {
  *  throws; images attached while it was pending stay after the restored ones. */
 async function sendComposed(
   {
-    setInput,
+    draftStorage,
+    input,
     setSendError,
     sendMessage,
     onSendStarted,
@@ -89,7 +85,7 @@ async function sendComposed(
   files: Array<FileUIPart>,
 ) {
   const sent = attachments.items;
-  setInput("");
+  draftStorage.hide(input);
   attachments.clear();
   setSendError(null);
 
@@ -99,11 +95,13 @@ async function sendComposed(
     onSendStarted();
     // First message to a new chat upserts it server-side, then streams (#86). The id is
     // adopted as active in onFinish, once the chat is known to exist.
-    await sendMessage(outgoingMessage(text, files));
+    await sendMessage(outgoingMessage(text, files), {
+      onAccepted: () => draftStorage.retire(input),
+    });
     revokePreviews(sent);
   } catch (error) {
     onSendFailed();
-    setInput((latest) => latest || text);
+    draftStorage.restore(input);
     attachments.restore(sent);
     setSendError(error instanceof Error ? error : new Error(String(error)));
   }
@@ -154,11 +152,7 @@ function useChatActions({
   onSendFailed,
   ...submit
 }: UseChatActionsArgs) {
-  const [input, setInput] = useConversationPromptDraft(
-    draft.chatId,
-    draft.accepted,
-    draft.ownerId,
-  );
+  const [input, setInput, draftStorage] = useConversationPromptDraft(draft);
 
   const [sendError, setSendError] = useState<Error | null>(null);
   const attachments = useComposerAttachments();
@@ -172,7 +166,7 @@ function useChatActions({
   const handleSubmit = createHandleSubmit({
     ...submit,
     input,
-    setInput,
+    draftStorage,
     setSendError,
     attachments,
     onSendFailed: () => {
@@ -184,6 +178,7 @@ function useChatActions({
   return {
     input,
     setInput,
+    draftStorage,
     sendError,
     handleStop: requestStop,
     handleSubmit,
@@ -415,6 +410,7 @@ function buildComposerState(
     ownerId: setup.ownerId,
     input: actions.input,
     setInput: actions.setInput,
+    retireDraft: actions.draftStorage.retire,
     // Only an existing Chat can recognize slash commands. On the draft page
     // even slash-prefixed text stays on the normal create-and-stream path.
     handleSubmit: (event: React.FormEvent<HTMLFormElement>) => {
@@ -528,6 +524,8 @@ function useConversationDelivery(
     messages: engineState.engine.messages,
     input: actions.input,
     setInput: actions.setInput,
+    draftStorage: actions.draftStorage,
+    ownerId: setup.ownerId,
     attachments: actions.attachments,
     modelReadyForSend: setup.modelReadyForSend,
     stop: actions.handleStop,

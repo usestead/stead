@@ -9,43 +9,38 @@ import { usePromptDraft } from "../../components/composer/use-prompt-draft";
 import { useComposerAttachments } from "../../components/composer/use-composer-attachments";
 import { useDraftChatSelection } from "../../components/session/use-chat-displayed-selection";
 
-/**
- * The project page's prompt input: the new-chat page's own composer — input,
- * attachments, permission mode, model and effort — filed into this project,
- * which the chip beside `+` names and the page does not let it change. The
- * send creates the chat in the project, bound to the location the row under
- * the input shows when the project has a repository (design D10, #1328).
- */
-export function ProjectPromptInput({
-  projectId,
-  projectName,
-  initial = null,
-}: {
+type ProjectPromptInputProps = {
   projectId: string;
   projectName: string;
   /** The deep link's or entry point's pre-fill; the page keys the composer by it. */
   initial?: StartLocationPrefill | null;
-}) {
+};
+
+/** A new Chat composer whose Project cannot be changed. */
+export function ProjectPromptInput(props: ProjectPromptInputProps) {
+  const { projectId, projectName, initial = null } = props;
   const composerChatId = `project:${projectId}`;
   const ownerId = useMe().data?.id;
-  const [input, setInput] = usePromptDraft(composerChatId, ownerId);
-  const attachments = useComposerAttachments();
-  // A new Chat's composer: the catalog default, never the last opened Chat's
-  // stored selection.
-  useDraftChatSelection(composerChatId);
 
-  const draft = { input, ownerId, setInput, attachments };
+  const [input, setInput, draftStorage] = usePromptDraft(
+    composerChatId,
+    ownerId,
+  );
+
+  const attachments = useComposerAttachments();
+  useDraftChatSelection(composerChatId);
 
   const creation = useChatCreation({
     projectId,
     composerChatId,
-    ...draft,
+    input,
+    ownerId,
+    retireDraft: draftStorage.retire,
+    attachments,
     initial,
   });
 
   return (
-    // The create supplies the send, its failure, the location, and the
-    // model's readiness.
     <ChatComposerBody
       {...creation}
       chatId={composerChatId}

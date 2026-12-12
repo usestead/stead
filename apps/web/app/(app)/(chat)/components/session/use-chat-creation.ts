@@ -1,4 +1,3 @@
-import type { Dispatch, SetStateAction } from "react";
 import * as React from "react";
 
 import type { FileUIPart } from "ai";
@@ -232,7 +231,7 @@ type ChatCreationArgs = {
   composerChatId: string;
   input: string;
   ownerId: string | undefined;
-  setInput: Dispatch<SetStateAction<string>>;
+  retireDraft: (submitted: string) => void;
   attachments: ComposerAttachments;
   /** The deep link's or entry point's pre-fill. */
   initial?: StartLocationPrefill | null;
@@ -309,8 +308,7 @@ function useOpenCreatedChat(args: ChatCreationArgs, forget: () => void) {
     acceptSend(accepted, picks);
     forget();
 
-    if (acceptedDraft)
-      args.setInput((latest) => (latest === args.input ? "" : latest));
+    if (acceptedDraft) args.retireDraft(args.input);
     args.attachments.clear();
     revokePreviews(sent);
     router.push(`/chat/${chatId}`);

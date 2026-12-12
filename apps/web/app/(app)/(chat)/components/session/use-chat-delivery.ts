@@ -70,6 +70,11 @@ type DeliveryNotice = {
 /** The composer's draft: what a send takes and an edit fills. */
 type DraftState = {
   input: string;
+  ownerId: string | undefined;
+  draftStorage: {
+    hide: (submitted: string) => void;
+    retire: (submitted: string) => void;
+  };
   setInput: Dispatch<SetStateAction<string>>;
   attachments: ComposerAttachments;
 };
@@ -249,18 +254,20 @@ async function sendComposed({
 
   const request: DeliverySendRequest = {
     chatId: ctx.chatId,
+    ownerId: draft.ownerId,
     message,
     ...selections,
     delivery: mode,
   };
 
-  draft.setInput("");
+  draft.draftStorage.hide(draft.input);
   draft.attachments.clear();
   setNotice(null);
 
   try {
     const result = await sendDelivery(request);
 
+    draft.draftStorage.retire(draft.input);
     onAccepted();
     revokePreviews(sent);
     handleSendResult(ctx, message.id, result, setNotice);
@@ -330,7 +337,7 @@ function restoreFailedSend(input: {
   // goes after it, so the draft never becomes a command's argument; under a
   // newer slash draft it is not restored, so it never becomes one either.
   draft.setInput((current) => {
-    if (current.trim() === "") return message.text;
+    if (current.trim() === "") return draft.input;
 
     if (!commandText) return `${message.text}\n\n${current}`;
 

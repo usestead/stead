@@ -91,10 +91,43 @@ describe("usePromptDraft", () => {
   });
 });
 
+describe("draft admission", () => {
+  it("keeps submitted text on disk until the server accepts it", () => {
+    const { result } = renderHook(() => usePromptDraft("new", "alice"));
+    act(() => result.current[1]("pending"));
+    act(() => result.current[2].hide("pending"));
+    expect(result.current[0]).toBe("");
+    expect(
+      renderHook(() => usePromptDraft("new", "alice")).result.current[0],
+    ).toBe("pending");
+    act(() => result.current[2].retire("pending"));
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("does not erase another tab's saved text when retiring the fallback", () => {
+    const draft = renderHook(() => usePromptDraft("new", "alice"));
+    const other = renderHook(() => usePromptDraft("new", "alice"));
+
+    const storage = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      });
+
+    act(() => draft.result.current[1]("only in memory"));
+    storage.mockRestore();
+    act(() => other.result.current[1]("durable newer text"));
+    act(() => draft.result.current[2].retire("only in memory"));
+    expect(other.result.current[0]).toBe("durable newer text");
+    expect(draft.result.current[0]).toBe("durable newer text");
+  });
+});
+
 describe("useConversationPromptDraft", () => {
   it("moves text typed during admission into the accepted Chat only", () => {
     const { result, rerender } = renderHook(
-      (accepted: boolean) => useConversationPromptDraft("a", accepted, "alice"),
+      (accepted: boolean) =>
+        useConversationPromptDraft({ chatId: "a", accepted, ownerId: "alice" }),
       { initialProps: false },
     );
 
@@ -112,7 +145,8 @@ describe("useConversationPromptDraft", () => {
 
   it("retains the saved New Chat text when the destination write fails", () => {
     const { result, rerender } = renderHook(
-      (accepted: boolean) => useConversationPromptDraft("a", accepted, "alice"),
+      (accepted: boolean) =>
+        useConversationPromptDraft({ chatId: "a", accepted, ownerId: "alice" }),
       { initialProps: false },
     );
 
@@ -127,12 +161,40 @@ describe("useConversationPromptDraft", () => {
     ).toBe("my durable prompt");
   });
 
+  it("retires the retained source after the accepted Chat sends it", () => {
+    const { result, rerender } = renderHook(
+      (accepted: boolean) =>
+        useConversationPromptDraft({ chatId: "a", accepted, ownerId: "alice" }),
+      { initialProps: false },
+    );
+
+    act(() => result.current[1]("retained prompt"));
+
+    const storage = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      });
+
+    rerender(true);
+    expect(result.current[0]).toBe("retained prompt");
+    storage.mockRestore();
+    act(() => result.current[2].retire("retained prompt"));
+    expect(
+      renderHook(() => usePromptDraft("new", "alice")).result.current[0],
+    ).toBe("");
+  });
+
   it("does not consume another New Chat draft while opening a Chat", () => {
     const { result } = renderHook(() => usePromptDraft("new", "alice"));
     act(() => result.current[1]("unrelated New Chat draft"));
 
     const opened = renderHook(() =>
-      useConversationPromptDraft("a", true, "alice"),
+      useConversationPromptDraft({
+        chatId: "a",
+        accepted: true,
+        ownerId: "alice",
+      }),
     );
 
     expect(opened.result.current[0]).toBe("");

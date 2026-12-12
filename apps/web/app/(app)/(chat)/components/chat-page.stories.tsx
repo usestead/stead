@@ -1059,6 +1059,10 @@ export const RefusedFirstSendKeepsNewerDraft: Story = {
     await userEvent.type(input, "First prompt");
     await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(sentRoutes()).toContain(SEND_ROUTE));
+    await expect(input).toHaveValue("");
+    expect(localStorage.getItem("stead:prompt-draft:v1:user-1:new")).toBe(
+      "First prompt",
+    );
     await userEvent.type(input, "Newer draft");
     releaseTyping();
     await waitFor(() =>

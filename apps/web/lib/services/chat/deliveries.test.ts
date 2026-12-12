@@ -109,10 +109,15 @@ describe("sendDelivery", () => {
     const pending = item("m2", "steer");
     fetchMock.mockResolvedValue(jsonResponse(pending, 202));
 
-    await expect(sendDelivery(REQUEST)).resolves.toEqual({
+    await expect(
+      sendDelivery({ ...REQUEST, ownerId: "draft-owner" }),
+    ).resolves.toEqual({
       kind: "pending",
       item: pending,
     });
+    expect(
+      requestFromCall(fetchMock).headers.get("x-stead-expected-owner"),
+    ).toBe("draft-owner");
 
     const request = requestFromCall(fetchMock);
     expect(request.method).toBe("POST");
