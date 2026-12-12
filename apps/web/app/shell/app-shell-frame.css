@@ -46,7 +46,10 @@ body:has([data-mobile-shell]) [data-slot="sheet-content"] {
   &[data-side="left"],
   &[data-side="right"] {
     top: env(safe-area-inset-top);
-    bottom: env(safe-area-inset-bottom);
+    bottom: var(
+      --stead-side-sheet-bottom,
+      var(--stead-safe-area-bottom, env(safe-area-inset-bottom))
+    );
     height: auto;
   }
 
@@ -73,6 +76,6 @@ body:has([data-mobile-shell]) [data-slot="sheet-content"] {
 
 /* Paint the drawer to the display edge, but keep its controls in the safe area. */
 body:has([data-mobile-shell]) [data-slot="sidebar"][data-mobile="true"] {
-  bottom: 0;
+  --stead-side-sheet-bottom: 0px;
   padding-bottom: var(--stead-safe-area-bottom, env(safe-area-inset-bottom));
 }
