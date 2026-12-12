@@ -830,6 +830,33 @@ describe('GithubPullRequestObserver', () => {
     expect((await armed.load()).accessLostAt).toBeNull();
   });
 
+  it('stores the access items a live Run deferred after the monitor settles and that Run ends', async () => {
+    const armed = await arm();
+
+    await armed.fail('access', new Date(Date.now() - 1000));
+    await armed.observe();
+    await armed.publish(snapshotOf({ state: 'MERGED' }));
+    await armed.observe();
+
+    expect((await armed.load()).state).toBe('settled');
+    expect(await armed.carriers()).toEqual([]);
+
+    await armed.endTurn();
+    await armed.observe();
+
+    const stored = await armed.carriers();
+
+    expect(stored.map((parts) => /"access":"(\w+)"/.exec(parts)?.[1])).toEqual([
+      'lost',
+      'restored',
+    ]);
+    expect(await armed.load()).toMatchObject({
+      state: 'settled',
+      accessLostAt: null,
+    });
+    expect(await armed.lease()).toEqual([]);
+  });
+
   it('reads only its own access carrier from a shared Chat', async () => {
     const armed = await arm();
 

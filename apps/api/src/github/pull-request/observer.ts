@@ -66,12 +66,13 @@ export class GithubPullRequestObserver {
 
       const [monitor] = await store.byIds([pointer.id]);
 
-      if (
-        monitor === undefined ||
-        !LIVE_STATES.includes(monitor.state) ||
-        monitor.observeAt?.getTime() !== pointer.due
-      )
+      if (monitor === undefined || monitor.observeAt?.getTime() !== pointer.due)
         return;
+
+      if (monitor.state === 'settled')
+        return this.reportDeferredAccess(tx, monitor);
+
+      if (!LIVE_STATES.includes(monitor.state)) return;
 
       const observation = await store.observation(monitor);
 
@@ -94,7 +95,7 @@ export class GithubPullRequestObserver {
       if (opened !== undefined)
         await this.schedule(tx, monitor, 'deliver', opened.eligibleAt);
 
-      await reportAccess(tx, monitor, {
+      const deferred = await reportAccess(tx, monitor, {
         lostAt:
           plan.detail.accessLostAt === undefined
             ? monitor.accessLostAt
@@ -105,10 +106,40 @@ export class GithubPullRequestObserver {
         now,
       });
 
-      if (plan.settles) await store.settle(monitor);
-      else if (observeAt > now)
+      if (plan.settles) {
+        await store.settle(monitor);
+
+        // A settled monitor observes nothing, but its access items still wait
+        // for the live Run to end (context-injection delta).
+        if (deferred) await this.scheduleObserve(tx, monitor, observeAt);
+      } else if (observeAt > now)
         await this.schedule(tx, monitor, 'observe', observeAt);
     });
+  }
+
+  /** Stores the access items a live Run deferred before the monitor settled. */
+  private async reportDeferredAccess(
+    tx: Db,
+    monitor: GithubMonitor,
+  ): Promise<void> {
+    const now = new Date();
+
+    const deferred = await reportAccess(tx, monitor, {
+      lostAt: monitor.accessLostAt,
+      // Settling read the pull request; it restored access unless it left the
+      // monitor stale (a partial read).
+      restored: monitor.staleReason === null,
+      now,
+    });
+
+    const observeAt = nextObserveAt(
+      monitor,
+      now,
+      cadenceMs(monitor.disclosed, now) / 2,
+    );
+
+    if (deferred && observeAt > now)
+      await this.scheduleObserve(tx, monitor, observeAt);
   }
 
   async schedule(
@@ -169,7 +200,8 @@ function currentUrl(
  * Stores a lost and then a restored access item, each alone in a host
  * carrier, once per change. The monitor keeps `accessLostAt` until the
  * restored item is stored, so a loss and return during a live Run are both
- * stored after the Run ends (context-injection delta).
+ * stored after the Run ends (context-injection delta). Returns whether a
+ * live Run deferred them.
  */
 async function reportAccess(
   tx: Db,
@@ -179,17 +211,17 @@ async function reportAccess(
     restored,
     now,
   }: { lostAt: Date | null; restored: boolean; now: Date },
-): Promise<void> {
-  if (lostAt === null) return;
+): Promise<boolean> {
+  if (lostAt === null) return false;
 
   const runs = new RunsRepository(tx);
   const scope = [monitor.chatId, monitor.ownerUserId] as const;
 
-  if ((await runs.findActiveByChatId(...scope)) !== undefined) return;
+  if ((await runs.findActiveByChatId(...scope)) !== undefined) return true;
 
   const latest = await runs.findLatestByChatId(...scope);
 
-  if (latest === undefined) return;
+  if (latest === undefined) return false;
 
   const store = new GithubMonitorStore(tx);
 
@@ -211,10 +243,12 @@ async function reportAccess(
 
   if ((await store.lastAccess(monitor)) !== 'lost') await carry('lost', lostAt);
 
-  if (!restored) return;
+  if (!restored) return false;
 
   await carry('restored', now);
   await store.clearAccessLost(monitor.id);
+
+  return false;
 }
 
 /** The next comparison, with a last one just before expiry. */
