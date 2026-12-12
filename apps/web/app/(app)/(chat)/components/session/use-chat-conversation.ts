@@ -402,6 +402,17 @@ type ComposerRunState = {
   nextCandidate: RunNextCandidateSwitch;
 };
 
+/** A new Chat has no transcript to display a refused first send. */
+function composerNotice(
+  delivery: ReturnType<typeof useChatDelivery>,
+  error: Error | null,
+) {
+  if (!delivery.exists && error)
+    return { kind: "error" as const, message: error.message };
+
+  return delivery.notice;
+}
+
 /** Pure — no hooks: the `ChatComposer` props derived from setup and
  *  actions. Split out purely to shrink `useChatConversation`'s own line
  *  count. */
@@ -445,7 +456,7 @@ function buildComposerState(
     handleStop: delivery.handleStop,
     runActive: delivery.runActive,
     onDeliver: delivery.deliver,
-    notice: delivery.notice,
+    notice: composerNotice(delivery, actions.sendError),
     pendingStop: actions.pendingStop,
     attachments: actions.attachments,
     modelReadyForSend: setup.modelReadyForSend,

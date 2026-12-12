@@ -984,6 +984,9 @@ export const RefusedSendRestoresTextAndImage: Story = {
       ),
     );
     routeAlso({
+      // A refused first send never created this Chat.
+      [HISTORY_ROUTE]: () =>
+        Promise.resolve(jsonResponse({ message: "Chat not found" }, 404)),
       [SEND_ROUTE]: () =>
         Promise.resolve(jsonResponse({ message: "Send was refused" }, 422)),
     });
@@ -1026,9 +1029,7 @@ export const RefusedSendRestoresTextAndImage: Story = {
     await expect(
       canvas.getByRole("button", { name: "Send message" }),
     ).toBeEnabled();
-    await expect(
-      within(canvas.getByRole("log")).queryByText("Inspect this draft"),
-    ).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("log")).not.toBeInTheDocument();
     // The refusal's reason stays on screen beside the restored draft.
     await expect(canvas.getByText(/Send was refused/)).toBeVisible();
   },

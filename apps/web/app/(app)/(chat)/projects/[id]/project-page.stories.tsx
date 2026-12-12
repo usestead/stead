@@ -78,6 +78,7 @@ const CHECKOUTS_ROUTE = "GET /api/v1/checkouts";
 
 // The composer's location preview: no link, so no working directory resolves
 // and the send creates an unbound chat.
+const OWNER_ROUTE = "GET /auth/v1/me";
 const START_LOCATION_ROUTE = "GET /api/v1/projects/p1/start-location";
 const CREATE_CHAT_ROUTE = "POST /api/v1/chats";
 const PROJECT_UPDATE_ROUTE = "PATCH /api/v1/projects/p1";
@@ -217,6 +218,9 @@ function patchProject(patch: InstructionPatch): Response {
 }
 
 function routeFetch() {
+  localStorage.removeItem(
+    "stead:prompt-draft:v1:project-story-owner:project:p1",
+  );
   fetchMock = stubFetch();
   fetchMock.mockImplementation(async (input) => {
     const key = routeOf(input);
@@ -241,6 +245,16 @@ function routeFetch() {
     }
 
     if (key === PINS_ROUTE) return jsonResponse([]);
+
+    if (key === OWNER_ROUTE) {
+      return jsonResponse({
+        id: "project-story-owner",
+        name: null,
+        email: null,
+        emailVerified: null,
+        image: null,
+      });
+    }
 
     if (key === PROJECT_LINKS_ROUTE) return jsonResponse([]);
 
@@ -276,7 +290,9 @@ function routeFetch() {
 
 /** "METHOD /path?query" of every request sent so far, in order. */
 function sentRoutes() {
-  return fetchMock.mock.calls.map(([input, init]) => routeOf(input, init));
+  return fetchMock.mock.calls
+    .map(([input, init]) => routeOf(input, init))
+    .filter((route) => route !== OWNER_ROUTE);
 }
 
 /**
