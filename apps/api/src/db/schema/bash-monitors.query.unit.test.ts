@@ -1130,7 +1130,7 @@ describe('Bash monitor persistence', () => {
     const { job, monitor } = await fixture();
 
     const refused = await tenantDb.runAs(job.ownerUserId, async (tx) => {
-      for (let index = 0; index < 8; index += 1)
+      for (let index = 0; index < 7; index += 1)
         await tx.insert(monitors).values({
           chatId: job.chatId,
           ownerUserId: job.ownerUserId,
@@ -1140,6 +1140,14 @@ describe('Bash monitor persistence', () => {
           state: 'active',
           expiresAt: monitor.expiresAt,
         });
+      // A kind outside the closed type, so a Bash-only count would admit this.
+      await tx.execute(sql`
+        insert into monitors
+          (chat_id, owner_user_id, source_kind, source, source_key, state, expires_at)
+        values
+          (${job.chatId}, ${job.ownerUserId}, 'other', 'other://7', 'other-7',
+           'active', ${monitor.expiresAt})
+      `);
 
       return new BashMonitorStore(tx).reserve(job);
     });
