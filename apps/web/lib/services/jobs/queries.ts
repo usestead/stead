@@ -10,10 +10,10 @@ import { useOptionalLiveUpdates } from "@/contexts/live-updates-context";
 import { getApiErrorStatus, readApiFailure } from "../../api/errors";
 import {
   listChatJobs,
-  listChatJobMonitors,
+  listChatMonitors,
   readChatJobOutput,
   stopChatJob,
-  stopChatJobMonitor,
+  stopChatMonitor,
 } from "../../api/generated/chats/chats";
 import { ChangeChatJobDtoState } from "../../api/generated/models";
 import type { ChatJobResponse } from "../../api/generated/models";
@@ -59,14 +59,13 @@ export function useChatJobs(chatId: string, enabled: boolean) {
   });
 }
 
-const monitorQueryKey = (chatId: string) =>
-  ["chat-job-monitors", chatId] as const;
+const monitorQueryKey = (chatId: string) => ["chat-monitors", chatId] as const;
 
-export function useChatJobMonitors(chatId: string, enabled: boolean) {
+export function useChatMonitors(chatId: string, enabled: boolean) {
   return useQuery({
     queryKey: monitorQueryKey(chatId),
     queryFn: ({ queryKey: [, id], signal }) =>
-      listChatJobMonitors(
+      listChatMonitors(
         id,
         { signal },
         createAuthenticatedBrowserFetch(globalThis.fetch),
@@ -76,12 +75,12 @@ export function useChatJobMonitors(chatId: string, enabled: boolean) {
   });
 }
 
-export function useStopChatJobMonitor() {
+export function useStopChatMonitor() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({ chatId, id }: { chatId: string; id: string }) =>
-      stopChatJobMonitor(
+      stopChatMonitor(
         chatId,
         id,
         undefined,

@@ -3,35 +3,44 @@ import {
   and,
   desc,
   eq,
+  getTableColumns,
   gt,
   inArray,
-  isNotNull,
   lte,
   or,
   sql,
   type SQL,
 } from 'drizzle-orm';
 
-import { ChatsRepository } from '../../chats/chats-repository';
 import {
-  bashMonitors,
-  chatDeliveries,
+  bashMonitorCursors as cursors,
+  monitors,
   type BashMonitor,
   type ChatJob,
 } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 import type { MonitorBatchSelection } from '../../runs/monitor-source';
+import {
+  LIVE_MONITOR_STATES as LIVE,
+  MAX_MONITORS_PER_CHAT,
+  MonitorStore,
+} from '../../runs/monitor-store';
 import { ChatJobsRepository } from '../chat-jobs.repository';
+import { endBashMonitors } from './bash-monitor-end';
+import { formatJobLocator } from '../job-locator';
 
 export const DEFAULT_MONITOR_SECONDS = 1800;
 export const MAX_MONITOR_SECONDS = 7200;
-const MAX_MONITORS_PER_CHAT = 8;
 const OBSERVE_INTERVAL_MS = 2000;
 const STALE_INTERVAL_MS = 10_000;
 const BATCH_MS = 5000;
-const LIVE = ['starting', 'active', 'stale'] as const;
 const OBSERVABLE = ['active', 'stale'] as const;
-const DELIVERABLE = ['active', 'stale', 'settled'] as const;
+
+const ENDED_COLUMNS = {
+  id: monitors.id,
+  sourceKind: monitors.sourceKind,
+  chatId: monitors.chatId,
+};
 
 type Scope = Pick<ChatJob, 'chatId' | 'ownerUserId'>;
 
@@ -60,13 +69,36 @@ type Preflight =
   | ArmResult
   | { readonly state: 'sample'; readonly previousId: string | null };
 
+const bashColumns = {
+  ...getTableColumns(monitors),
+  jobId: cursors.jobId,
+  stdoutBaseline: cursors.stdoutBaseline,
+  stderrBaseline: cursors.stderrBaseline,
+  stdoutObserved: cursors.stdoutObserved,
+  stderrObserved: cursors.stderrObserved,
+  stdoutReported: cursors.stdoutReported,
+  stderrReported: cursors.stderrReported,
+  stdoutTruncated: cursors.stdoutTruncated,
+  stderrTruncated: cursors.stderrTruncated,
+};
+
+type BashPatch = {
+  readonly common?: Partial<typeof monitors.$inferInsert>;
+  readonly cursor?: Partial<typeof cursors.$inferInsert>;
+};
+
 /**
  * Owns transitions over persisted positions. Daemon I/O stays outside the Chat
  * lock. A commit rechecks the source and fences on the original monitor and due
  * observation, so delayed I/O cannot revive it or overwrite a newer sample.
+ * Lifecycle operations come from the common `MonitorStore`, scoped to Bash.
  */
 export class BashMonitorStore {
-  constructor(private readonly tx: Db) {}
+  private readonly common: MonitorStore;
+
+  constructor(private readonly tx: Db) {
+    this.common = new MonitorStore(tx, endBashMonitors, 'bash');
+  }
 
   /** A watched launch calls this in the transaction that creates its job. */
   reserve(job: ChatJob): Promise<ArmResult> {
@@ -83,10 +115,10 @@ export class BashMonitorStore {
   }
 
   async prepareAttach(job: ChatJob): Promise<Preflight> {
-    const now = await this.lockChat(job);
+    const now = await this.common.lockChat(job);
 
     if (now === undefined) return { state: 'not_found' };
-    await this.expire(job, now);
+    await this.common.expire(job, now);
 
     const latest = await this.latestForJob(job);
 
@@ -97,73 +129,67 @@ export class BashMonitorStore {
   }
 
   private async latestForJob(job: ChatJob): Promise<BashMonitor | undefined> {
-    const [row] = await this.tx
-      .select()
-      .from(bashMonitors)
-      .where(and(inChat(job), eq(bashMonitors.jobId, job.id)))
-      .orderBy(desc(bashMonitors.createdAt), desc(bashMonitors.id))
+    const [row] = await this.select(and(inChat(job), eq(cursors.jobId, job.id)))
+      .orderBy(desc(monitors.createdAt), desc(monitors.id))
       .limit(1);
 
     return row;
   }
 
   async find(key: MonitorKey): Promise<BashMonitor | undefined> {
-    const [row] = await this.tx
-      .select()
-      .from(bashMonitors)
-      .where(monitored(key));
+    const [row] = await this.select(monitored(key));
 
     return row;
   }
 
   async reconcilableForJob(job: ChatJob): Promise<BashMonitor | undefined> {
-    const [row] = await this.tx
-      .select()
-      .from(bashMonitors)
-      .where(
-        and(
-          inChat(job),
-          eq(bashMonitors.jobId, job.id),
-          or(
-            eq(bashMonitors.state, 'starting'),
-            and(
-              inArray(bashMonitors.state, OBSERVABLE),
-              gt(bashMonitors.expiresAt, sql`now()`),
-              lte(bashMonitors.observeAt, sql`now() - interval '30 seconds'`),
-            ),
+    const [row] = await this.select(
+      and(
+        inChat(job),
+        eq(cursors.jobId, job.id),
+        or(
+          eq(monitors.state, 'starting'),
+          and(
+            inArray(monitors.state, OBSERVABLE),
+            gt(monitors.expiresAt, sql`now()`),
+            lte(monitors.observeAt, sql`now() - interval '30 seconds'`),
           ),
         ),
-      );
+      ),
+    );
 
     return row;
   }
 
   async settleSource(job: ChatJob): Promise<void> {
-    const now = await this.lockChat(job);
+    const now = await this.common.lockChat(job);
 
     if (now === undefined) return;
-    await this.expire(job, now);
+    await this.common.expire(job, now);
 
-    await this.tx
-      .update(bashMonitors)
-      .set({ state: 'settled', observeAt: null })
-      .where(
-        and(
-          inChat(job),
-          eq(bashMonitors.jobId, job.id),
-          inArray(bashMonitors.state, LIVE),
-        ),
-      );
+    await this.common.end(
+      await this.tx
+        .update(monitors)
+        .set({ state: 'settled', observeAt: null })
+        .where(
+          and(
+            inChat(job),
+            eq(monitors.sourceKey, job.id),
+            inArray(monitors.state, LIVE),
+          ),
+        )
+        .returning(ENDED_COLUMNS),
+    );
   }
 
   async confirmLaunch(
     job: ChatJob,
     monitorId: string,
   ): Promise<BashMonitor | undefined> {
-    const now = await this.lockChat(job);
+    const now = await this.common.lockChat(job);
 
     if (now === undefined) return undefined;
-    await this.expire(job, now);
+    await this.common.expire(job, now);
 
     const bound = await new ChatJobsRepository(this.tx).findById(
       job.chatId,
@@ -178,17 +204,14 @@ export class BashMonitorStore {
     )
       return undefined;
 
-    const [row] = await this.tx
-      .update(bashMonitors)
-      .set({ state: 'active', observeAt: now, observedAt: now })
-      .where(
-        and(
-          monitored({ ...job, id: monitorId }),
-          eq(bashMonitors.jobId, job.id),
-          eq(bashMonitors.state, 'starting'),
-        ),
-      )
-      .returning();
+    const [row] = await this.patch(
+      and(
+        monitored({ ...job, id: monitorId }),
+        eq(monitors.sourceKey, job.id),
+        eq(monitors.state, 'starting'),
+      ),
+      { common: { state: 'active', observeAt: now, observedAt: now } },
+    );
 
     return row;
   }
@@ -197,10 +220,10 @@ export class BashMonitorStore {
     sampled: BashMonitor,
     sample: BashMonitorPosition | 'settled' | undefined,
   ): Promise<{ row: BashMonitor; createdBatch: boolean } | undefined> {
-    const now = await this.lockChat(sampled);
+    const now = await this.common.lockChat(sampled);
 
     if (now === undefined) return undefined;
-    await this.expire(sampled, now);
+    await this.common.expire(sampled, now);
 
     const row = await this.find(sampled);
 
@@ -215,14 +238,19 @@ export class BashMonitorStore {
 
     const next =
       job?.state !== 'running' || sample === 'settled'
-        ? { state: 'settled' as const, observeAt: null }
+        ? { common: { state: 'settled' as const, observeAt: null } }
         : nextObservation(row, sample, now);
 
-    const [updated] = await this.tx
-      .update(bashMonitors)
-      .set(next)
-      .where(monitored(row))
-      .returning();
+    const [updated] = await this.patch(monitored(row), next);
+
+    if (updated?.state === 'settled')
+      await this.common.end([
+        {
+          id: updated.id,
+          sourceKind: updated.sourceKind,
+          chatId: updated.chatId,
+        },
+      ]);
 
     return (
       updated && {
@@ -232,30 +260,21 @@ export class BashMonitorStore {
     );
   }
 
-  async stop(key: MonitorKey, state: 'stopped' | 'denied'): Promise<boolean> {
-    const now = await this.lockChat(key);
+  stop(key: MonitorKey, state: 'stopped' | 'denied'): Promise<boolean> {
+    return this.common.stop(key, state);
+  }
 
-    if (now === undefined) return false;
-    await this.expire(key, now);
-
-    return this.retire(key, state, eq(bashMonitors.id, key.id));
+  expireDue(scope: Scope): Promise<void> {
+    return this.common.expireDue(scope);
   }
 
   /** The caller already owns the Chat row lock in the archive transaction. */
-  async archive(scope: Scope): Promise<void> {
-    await this.retire(scope, 'stopped');
+  archive(scope: Scope): Promise<void> {
+    return this.common.archive(scope);
   }
 
-  list(scope: Scope): Promise<Array<BashMonitor>> {
-    return this.tx
-      .selectDistinctOn([bashMonitors.jobId])
-      .from(bashMonitors)
-      .where(inChat(scope))
-      .orderBy(
-        bashMonitors.jobId,
-        desc(bashMonitors.createdAt),
-        desc(bashMonitors.id),
-      );
+  async list(scope: Scope): Promise<Array<BashMonitor>> {
+    return this.byIds((await this.common.list(scope)).map(({ id }) => id));
   }
 
   /** New observations can extend a prepared batch, but cannot undo its prefix. */
@@ -266,41 +285,38 @@ export class BashMonitorStore {
     if (row.batchId === null)
       throw new Error('Cannot advance a Bash monitor without a pending batch');
 
-    const grew = sql`(${bashMonitors.stdoutObserved} > ${row.stdoutObserved} or ${bashMonitors.stderrObserved} > ${row.stderrObserved})`;
+    // The run commit holds the Chat lock, so this read cannot go stale.
+    const [current] = await this.select(monitored(row));
 
-    const [remaining] = await this.tx
-      .update(bashMonitors)
-      .set({
-        batchId: sql`case when ${grew} then ${randomUUID()}::uuid end`,
-        eligibleAt: sql`case when ${grew} then ${bashMonitors.eligibleAt} end`,
+    if (current?.batchId !== row.batchId) return undefined;
+
+    const grew =
+      current.stdoutObserved > row.stdoutObserved ||
+      current.stderrObserved > row.stderrObserved;
+
+    const [remaining] = await this.patch(monitored(row), {
+      common: {
+        batchId: grew ? randomUUID() : null,
+        eligibleAt: grew ? current.eligibleAt : null,
+      },
+      cursor: {
         stdoutReported: reported.stdout,
         stderrReported: reported.stderr,
-      })
-      .where(and(monitored(row), eq(bashMonitors.batchId, row.batchId)))
-      .returning();
+      },
+    });
 
     return remaining?.batchId == null ? undefined : remaining;
   }
 
-  /** The old batch cannot be withdrawn twice or affect a later batch. */
-  async withdraw(key: MonitorKey, batchId: string): Promise<boolean> {
-    const now = await this.lockChat(key);
-
-    if (now === undefined) return false;
-    await this.expire(key, now);
-
-    const [withdrawn] = await this.tx
-      .update(bashMonitors)
+  /** A withdrawn batch is not reported, so its bytes are never disclosed. */
+  async skipReported(monitorId: string): Promise<void> {
+    await this.tx
+      .update(cursors)
       .set({
-        batchId: null,
-        eligibleAt: null,
-        stdoutReported: sql`${bashMonitors.stdoutObserved}`,
-        stderrReported: sql`${bashMonitors.stderrObserved}`,
+        stdoutReported: sql`${cursors.stdoutObserved}`,
+        stderrReported: sql`${cursors.stderrObserved}`,
       })
-      .where(and(monitored(key), eq(bashMonitors.batchId, batchId)))
-      .returning({ id: bashMonitors.id });
-
-    return withdrawn !== undefined;
+      .where(eq(cursors.monitorId, monitorId));
   }
 
   private async arm(
@@ -309,12 +325,51 @@ export class BashMonitorStore {
     baseline?: AttachBaseline,
     signal?: AbortSignal,
   ): Promise<ArmResult> {
-    const now = await this.lockChat(job);
+    const now = await this.common.lockChat(job);
     signal?.throwIfAborted();
 
     if (now === undefined) return { state: 'not_found' };
-    await this.expire(job, now);
+    await this.common.expire(job, now);
 
+    const refusal = await this.refuseUnbound(job, baseline);
+
+    if (refusal !== undefined) return refusal;
+
+    // The cap counts every source's monitors.
+    const active = await new MonitorStore(this.tx, endBashMonitors).live(
+      job,
+      now,
+    );
+
+    const duplicate = active.find(
+      (row) => row.sourceKind === 'bash' && row.sourceKey === job.id,
+    );
+
+    if (duplicate !== undefined) {
+      const monitor = await this.find(duplicate);
+
+      return monitor === undefined
+        ? { state: 'not_found' }
+        : { state: 'armed', monitor };
+    }
+
+    if (active.length >= MAX_MONITORS_PER_CHAT) return { state: 'limit' };
+
+    if (baseline !== undefined) {
+      const latest = await this.latestForJob(job);
+
+      if ((latest?.id ?? null) !== baseline.previousId)
+        return { state: 'source_changed' };
+    }
+
+    return this.insert(job, { now, seconds, baseline });
+  }
+
+  /** The job must still be the running Bash job that the baseline sampled. */
+  private async refuseUnbound(
+    job: ChatJob,
+    baseline?: AttachBaseline,
+  ): Promise<ArmResult | undefined> {
     const bound = await new ChatJobsRepository(this.tx).findById(
       job.chatId,
       job.ownerUserId,
@@ -332,26 +387,7 @@ export class BashMonitorStore {
     )
       return { state: 'not_found' };
 
-    const active = await this.tx
-      .select()
-      .from(bashMonitors)
-      .where(and(inChat(job), inArray(bashMonitors.state, LIVE)))
-      .limit(MAX_MONITORS_PER_CHAT);
-
-    const duplicate = active.find((row) => row.jobId === job.id);
-
-    if (duplicate !== undefined) return { state: 'armed', monitor: duplicate };
-
-    if (active.length >= MAX_MONITORS_PER_CHAT) return { state: 'limit' };
-
-    if (baseline !== undefined) {
-      const latest = await this.latestForJob(job);
-
-      if ((latest?.id ?? null) !== baseline.previousId)
-        return { state: 'source_changed' };
-    }
-
-    return this.insert(job, { now, seconds, baseline });
+    return undefined;
   }
 
   private async insert(
@@ -365,105 +401,91 @@ export class BashMonitorStore {
     // The Chat lock serializes arms. Keep replacement order on a clock step.
     const nextCreatedAt = this.tx
       .select({
-        afterPrevious: sql`max(${bashMonitors.createdAt}) + interval '1 microsecond'`,
+        afterPrevious: sql`max(${monitors.createdAt}) + interval '1 microsecond'`,
       })
-      .from(bashMonitors)
-      .where(and(inChat(job), eq(bashMonitors.jobId, job.id)));
+      .from(monitors)
+      .where(and(inChat(job), eq(monitors.sourceKey, job.id)));
 
     const [monitor] = await this.tx
-      .insert(bashMonitors)
+      .insert(monitors)
       .values({
         chatId: job.chatId,
         ownerUserId: job.ownerUserId,
-        jobId: job.id,
+        sourceKind: 'bash',
+        source: formatJobLocator('bash', job.seq),
+        sourceKey: job.id,
         state: baseline === undefined ? 'starting' : 'active',
         createdAt: sql`greatest(clock_timestamp(), (${nextCreatedAt}))`,
         expiresAt: after(now, seconds * 1000),
         ...(baseline !== undefined && {
           observeAt: after(now, Math.min(OBSERVE_INTERVAL_MS, 500 * seconds)),
           observedAt: now,
-          stdoutBaseline: baseline.stdout,
-          stdoutObserved: baseline.stdout,
-          stdoutReported: baseline.stdout,
-          stdoutTruncated: baseline.stdoutTruncated,
-          stderrBaseline: baseline.stderr,
-          stderrObserved: baseline.stderr,
-          stderrReported: baseline.stderr,
-          stderrTruncated: baseline.stderrTruncated,
         }),
       })
-      .returning();
+      .returning({ id: monitors.id });
 
-    return { state: 'armed', monitor };
+    await this.tx.insert(cursors).values(cursorRow(monitor.id, job, baseline));
+
+    const [row] = await this.byIds([monitor.id]);
+
+    return { state: 'armed', monitor: row };
   }
 
-  async expireDue(scope: Scope): Promise<void> {
-    const now = await this.lockChat(scope);
+  /** Use only under the Chat lock and after checking current standing policy. */
+  async eligible(
+    scope: Scope,
+    now: Date,
+    selection?: MonitorBatchSelection,
+  ): Promise<Array<BashMonitor>> {
+    const rows = await this.common.eligible(scope, now, selection);
 
-    if (now !== undefined) await this.expire(scope, now);
+    return this.byIds(rows.map(({ id }) => id));
   }
 
-  private async lockChat(scope: Scope): Promise<Date | undefined> {
-    const chats = new ChatsRepository(this.tx);
-    const chat = await chats.lock(scope.chatId, scope.ownerUserId);
+  private select(where: SQL | undefined) {
+    return this.tx
+      .select(bashColumns)
+      .from(monitors)
+      .innerJoin(cursors, eq(cursors.monitorId, monitors.id))
+      .where(where);
+  }
 
-    if (chat === undefined) return undefined;
+  /** Reads the rows back in the order of the ids. */
+  async byIds(ids: Array<string>): Promise<Array<BashMonitor>> {
+    if (!ids.length) return [];
 
-    if (chat.archivedAt !== null) {
-      await this.archive(scope);
-
-      return undefined;
-    }
-
-    // A transaction may have waited for the Chat lock past the deadline.
-    const [clock] = await this.tx.execute<{ now: Date }>(
-      sql`select clock_timestamp() as now`,
-      'objects',
+    const rows = new Map(
+      (await this.select(inArray(monitors.id, ids))).map((row) => [
+        row.id,
+        row,
+      ]),
     );
 
-    return new Date(clock.now);
+    return ids.flatMap((id) => rows.get(id) ?? []);
   }
 
-  private async expire(scope: Scope, now: Date): Promise<void> {
-    await this.retire(scope, 'expired', lte(bashMonitors.expiresAt, now));
-  }
+  /** Applies one change to the common row and the cursors, and reads the result. */
+  private async patch(
+    where: SQL | undefined,
+    { common, cursor }: BashPatch,
+  ): Promise<Array<BashMonitor>> {
+    const ids = (
+      common === undefined
+        ? await this.tx.select({ id: monitors.id }).from(monitors).where(where)
+        : await this.tx
+            .update(monitors)
+            .set(common)
+            .where(where)
+            .returning({ id: monitors.id })
+    ).map(({ id }) => id);
 
-  private async retire(
-    scope: Scope,
-    state: 'stopped' | 'denied' | 'expired',
-    match?: SQL,
-  ): Promise<boolean> {
-    const stopped = await this.tx
-      .update(bashMonitors)
-      .set({ state, observeAt: null, batchId: null, eligibleAt: null })
-      .where(
-        and(
-          inChat(scope),
-          inArray(bashMonitors.state, [...LIVE, 'settled']),
-          match,
-        ),
-      )
-      .returning({ id: bashMonitors.id });
+    if (ids.length && cursor !== undefined)
+      await this.tx
+        .update(cursors)
+        .set(cursor)
+        .where(inArray(cursors.monitorId, ids));
 
-    if (!stopped.length) return false;
-
-    await this.tx
-      .update(chatDeliveries)
-      .set({ state: 'withdrawn', updatedAt: new Date() })
-      .where(
-        and(
-          eq(chatDeliveries.chatId, scope.chatId),
-          eq(chatDeliveries.ownerUserId, scope.ownerUserId),
-          eq(chatDeliveries.producer, 'monitor'),
-          eq(chatDeliveries.state, 'pending'),
-          inArray(
-            chatDeliveries.senderRef,
-            stopped.map(({ id }) => id),
-          ),
-        ),
-      );
-
-    return true;
+    return this.byIds(ids);
   }
 }
 
@@ -474,36 +496,22 @@ export function eligibleMonitorBatches(
   now: Date,
   selection?: MonitorBatchSelection,
 ): Promise<Array<BashMonitor>> {
-  return tx
-    .select()
-    .from(bashMonitors)
-    .where(
-      and(
-        inChat(scope),
-        selection?.monitorId === undefined
-          ? undefined
-          : eq(bashMonitors.id, selection.monitorId),
-        inArray(bashMonitors.state, DELIVERABLE),
-        gt(bashMonitors.expiresAt, now),
-        selection?.includeUnready
-          ? isNotNull(bashMonitors.eligibleAt)
-          : lte(bashMonitors.eligibleAt, now),
-      ),
-    )
-    .orderBy(bashMonitors.eligibleAt, bashMonitors.id);
+  return new BashMonitorStore(tx).eligible(scope, now, selection);
 }
 
 function nextObservation(
   row: BashMonitor,
   sample: BashMonitorPosition | undefined,
   now: Date,
-): Partial<typeof bashMonitors.$inferInsert> {
+): BashPatch {
   if (
     sample === undefined ||
     sample.stdout < row.stdoutObserved ||
     sample.stderr < row.stderrObserved
   )
-    return { state: 'stale', observeAt: after(now, STALE_INTERVAL_MS) };
+    return {
+      common: { state: 'stale', observeAt: after(now, STALE_INTERVAL_MS) },
+    };
 
   const grew =
     sample.stdout > row.stdoutObserved || sample.stderr > row.stderrObserved;
@@ -511,18 +519,22 @@ function nextObservation(
   const firstGrowth = grew && row.batchId === null;
 
   return {
-    state: 'active',
-    observeAt: after(now, OBSERVE_INTERVAL_MS),
-    observedAt: now,
-    stdoutObserved: sample.stdout,
-    stderrObserved: sample.stderr,
-    stdoutTruncated: sample.stdoutTruncated,
-    stderrTruncated: sample.stderrTruncated,
-    ...(firstGrowth && {
-      batchId: randomUUID(),
-      eligibleAt:
-        after(now, BATCH_MS) < row.expiresAt ? after(now, BATCH_MS) : now,
-    }),
+    common: {
+      state: 'active',
+      observeAt: after(now, OBSERVE_INTERVAL_MS),
+      observedAt: now,
+      ...(firstGrowth && {
+        batchId: randomUUID(),
+        eligibleAt:
+          after(now, BATCH_MS) < row.expiresAt ? after(now, BATCH_MS) : now,
+      }),
+    },
+    cursor: {
+      stdoutObserved: sample.stdout,
+      stderrObserved: sample.stderr,
+      stdoutTruncated: sample.stdoutTruncated,
+      stderrTruncated: sample.stderrTruncated,
+    },
   };
 }
 
@@ -546,15 +558,39 @@ function sameObservation(
 
 function inChat(scope: Scope) {
   return and(
-    eq(bashMonitors.chatId, scope.chatId),
-    eq(bashMonitors.ownerUserId, scope.ownerUserId),
+    eq(monitors.chatId, scope.chatId),
+    eq(monitors.ownerUserId, scope.ownerUserId),
+    eq(monitors.sourceKind, 'bash'),
   );
 }
 
 function monitored(key: MonitorKey) {
-  return and(inChat(key), eq(bashMonitors.id, key.id));
+  return and(inChat(key), eq(monitors.id, key.id));
 }
 
 function after(time: Date, ms: number): Date {
   return new Date(time.getTime() + ms);
+}
+
+function cursorRow(
+  monitorId: string,
+  job: ChatJob,
+  baseline?: AttachBaseline,
+): typeof cursors.$inferInsert {
+  return {
+    monitorId,
+    chatId: job.chatId,
+    ownerUserId: job.ownerUserId,
+    jobId: job.id,
+    ...(baseline !== undefined && {
+      stdoutBaseline: baseline.stdout,
+      stdoutObserved: baseline.stdout,
+      stdoutReported: baseline.stdout,
+      stdoutTruncated: baseline.stdoutTruncated,
+      stderrBaseline: baseline.stderr,
+      stderrObserved: baseline.stderr,
+      stderrReported: baseline.stderr,
+      stderrTruncated: baseline.stderrTruncated,
+    }),
+  };
 }

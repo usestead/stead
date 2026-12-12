@@ -20,7 +20,11 @@ import { z } from 'zod';
 
 import { AppModule } from '../app.module';
 import { configureApp } from '../app.setup';
-import { bashMonitors, chatDeliveries, chatJobs } from '../db/schema';
+import { chatDeliveries, chatJobs } from '../db/schema';
+import {
+  insertBashMonitors,
+  selectBashMonitors,
+} from '../testing/bash-monitor-rows';
 import { pgErrorCode } from '../db/pg-error';
 import { TenantDbService } from '../db/tenant-db.service';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
@@ -932,19 +936,16 @@ describe('chat deliveries — the queue mode', () => {
 
         const batchId = crypto.randomUUID();
 
-        const [watch] = await tx
-          .insert(bashMonitors)
-          .values({
-            chatId,
-            ownerUserId: userAId,
-            jobId: job.id,
-            state: 'active',
-            expiresAt: new Date(Date.now() + 60_000),
-            stdoutObserved: 10,
-            batchId,
-            eligibleAt: new Date(),
-          })
-          .returning();
+        const [watch] = await insertBashMonitors(tx, {
+          chatId,
+          ownerUserId: userAId,
+          jobId: job.id,
+          state: 'active',
+          expiresAt: new Date(Date.now() + 60_000),
+          stdoutObserved: 10,
+          batchId,
+          eligibleAt: new Date(),
+        });
 
         await tx.insert(chatDeliveries).values({
           id: batchId,
@@ -983,10 +984,7 @@ describe('chat deliveries — the queue mode', () => {
       ]);
 
       const state = await tenantDb.runAs(userAId, async (tx) => ({
-        watches: await tx
-          .select()
-          .from(bashMonitors)
-          .where(eq(bashMonitors.id, watch.id)),
+        watches: await selectBashMonitors(tx, [watch.id]),
         job: await new ChatJobsRepository(tx).findById(chatId, userAId, job.id),
       }));
 
@@ -1006,7 +1004,7 @@ describe('chat deliveries — the queue mode', () => {
 
       const base = `/api/v1/chats/${chatId}`;
       const pending = `${base}/deliveries/${batchId}`;
-      const stop = `${base}/jobs/monitors/${watch.id}`;
+      const stop = `${base}/monitors/${watch.id}`;
 
       const foreign = await request(http)
         .delete(pending)
@@ -1016,6 +1014,14 @@ describe('chat deliveries — the queue mode', () => {
       expect(
         (await request(http).delete(stop).set('Cookie', cookieB)).status,
       ).toBe(404);
+
+      const foreignList = await request(http)
+        .get(`${base}/monitors`)
+        .set('Cookie', cookieB);
+
+      expect(foreignList.status).toBe(404);
+      expect(JSON.stringify(foreignList.body)).not.toContain(watch.id);
+      expect(JSON.stringify(foreignList.body)).not.toContain(job.id);
 
       const withdrawn = await request(http)
         .delete(pending)
@@ -1033,9 +1039,7 @@ describe('chat deliveries — the queue mode', () => {
       ).toBe(409);
 
       const readWatch = () =>
-        tenantDb.runAs(userAId, (tx) =>
-          tx.select().from(bashMonitors).where(eq(bashMonitors.id, watch.id)),
-        );
+        tenantDb.runAs(userAId, (tx) => selectBashMonitors(tx, [watch.id]));
 
       expect(await readWatch()).toMatchObject([
         { state: 'active', batchId: null, stdoutReported: 10 },
@@ -1045,16 +1049,13 @@ describe('chat deliveries — the queue mode', () => {
       ).toBe(204);
 
       const newer = await tenantDb.runAs(userAId, async (tx) => {
-        const [replacement] = await tx
-          .insert(bashMonitors)
-          .values({
-            chatId,
-            ownerUserId: userAId,
-            jobId: job.id,
-            state: 'active',
-            expiresAt: watch.expiresAt,
-          })
-          .returning();
+        const [replacement] = await insertBashMonitors(tx, {
+          chatId,
+          ownerUserId: userAId,
+          jobId: job.id,
+          state: 'active',
+          expiresAt: watch.expiresAt,
+        });
 
         return replacement;
       });
@@ -1064,7 +1065,7 @@ describe('chat deliveries — the queue mode', () => {
       ).toBe(404);
       expect(
         await tenantDb.runAs(userAId, (tx) =>
-          tx.select().from(bashMonitors).where(eq(bashMonitors.id, newer.id)),
+          selectBashMonitors(tx, [newer.id]),
         ),
       ).toMatchObject([{ state: 'active' }]);
       expect(

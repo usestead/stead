@@ -1,6 +1,6 @@
 export * from './auth';
 
-export * from './bash-monitors';
+export * from './monitors';
 
 export * from './chat-creation-records';
 

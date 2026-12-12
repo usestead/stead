@@ -1,14 +1,14 @@
 import {
-  useChatJobMonitors,
-  useStopChatJobMonitor,
+  useChatMonitors,
+  useStopChatMonitor,
 } from "@/lib/services/jobs/queries";
 import { SidebarMenuItem } from "@workspace/ui/components/sidebar";
 import { Button } from "@workspace/ui/components/button";
-import type { ChatJobMonitorResponse } from "@/lib/api/generated/models";
+import type { ChatMonitorResponse } from "@/lib/api/generated/models";
 import { JobsLoadError } from "./job-display";
 
 export type MonitorControls = {
-  items: ReadonlyArray<ChatJobMonitorResponse>;
+  items: ReadonlyArray<ChatMonitorResponse>;
   stop: (id: string) => void;
   stopping?: string;
   failed?: string;
@@ -24,7 +24,7 @@ const LABEL = {
   stopped: "Monitor stopped",
   expired: "Monitor expired",
   denied: "Monitor stopped: source access denied",
-} satisfies Record<ChatJobMonitorResponse["state"], string>;
+} satisfies Record<ChatMonitorResponse["state"], string>;
 
 const DELAY = {
   batch_window: "Collecting output",
@@ -33,7 +33,7 @@ const DELAY = {
   awaiting_quota: "Run is waiting for quota",
   wake_limit: "Waiting for the Chat wake limit",
   run_unavailable: "No eligible Run",
-} satisfies Record<NonNullable<ChatJobMonitorResponse["delayReason"]>, string>;
+} satisfies Record<NonNullable<ChatMonitorResponse["delayReason"]>, string>;
 
 function MonitorTime({ label, value }: { label: string; value: string }) {
   return (
@@ -48,7 +48,7 @@ export function JobMonitorDetails({
   monitor,
   controls,
 }: {
-  monitor?: ChatJobMonitorResponse;
+  monitor?: ChatMonitorResponse;
   controls?: MonitorControls;
 }) {
   if (!monitor) return null;
@@ -89,7 +89,7 @@ function MonitorFacts({
   monitor,
   failed,
 }: {
-  monitor: ChatJobMonitorResponse;
+  monitor: ChatMonitorResponse;
   failed: boolean;
 }) {
   const {
@@ -148,8 +148,8 @@ export function useMonitorControls(
   chatId: string,
   enabled: boolean,
 ): MonitorControls {
-  const monitors = useChatJobMonitors(chatId, enabled);
-  const stopMonitor = useStopChatJobMonitor();
+  const monitors = useChatMonitors(chatId, enabled);
+  const stopMonitor = useStopChatMonitor();
 
   const stopId =
     stopMonitor.variables?.chatId === chatId

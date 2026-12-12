@@ -1,0 +1,993 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c43def09-8ce3-4eff-815e-a0c871b5d341",
+  "prevIds": [
+    "488d7579-1725-4bb1-9a2f-8b34eecc246d",
+    "10737f0e-fa02-46f8-a6b2-19e2bf546771"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "bash_monitor_cursors"],
+      "writes": [
+        "s|tbl|public.bash_monitor_cursors",
+        "n|tbl|public.bash_monitor_cursors",
+        "e|tbl|public.bash_monitor_cursors",
+        "n|rel|public.bash_monitor_cursors",
+        "n|type|public.bash_monitor_cursors",
+        "n|rel|public.bash_monitor_cursors_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "monitors"],
+      "writes": [
+        "s|tbl|public.monitors",
+        "n|tbl|public.monitors",
+        "e|tbl|public.monitors",
+        "n|rel|public.monitors",
+        "n|type|public.monitors",
+        "n|rel|public.monitors_pkey",
+        "n|rel|public.monitors_id_chat_owner_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "drop_policy",
+      "statementTarget": ["table", "public", "bash_monitors"],
+      "writes": [
+        "s|pol|public.bash_monitors.bash_monitors_owner",
+        "n|pol|public.bash_monitors.bash_monitors_owner",
+        "e|pol|public.bash_monitors.bash_monitors_owner"
+      ],
+      "reads": ["n|tbl|public.bash_monitors", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_table",
+      "statementTarget": ["table", "public", "bash_monitors"],
+      "writes": [
+        "s|tbl|public.bash_monitors",
+        "n|tbl|public.bash_monitors",
+        "e|tbl|public.bash_monitors",
+        "n|rel|public.bash_monitors",
+        "n|type|public.bash_monitors"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "monitors",
+        "monitors_one_active_source_idx"
+      ],
+      "writes": [
+        "s|idx|public.monitors_one_active_source_idx",
+        "n|idx|public.monitors_one_active_source_idx",
+        "e|idx|public.monitors_one_active_source_idx",
+        "n|rel|public.monitors_one_active_source_idx"
+      ],
+      "reads": [
+        "n|tbl|public.monitors",
+        "n|sch|public",
+        "n|col|public.monitors.chat_id",
+        "n|col|public.monitors.source_kind",
+        "n|col|public.monitors.source_key"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "monitors", "monitors_chat_idx"],
+      "writes": [
+        "s|idx|public.monitors_chat_idx",
+        "n|idx|public.monitors_chat_idx",
+        "e|idx|public.monitors_chat_idx",
+        "n|rel|public.monitors_chat_idx"
+      ],
+      "reads": [
+        "n|tbl|public.monitors",
+        "n|sch|public",
+        "n|col|public.monitors.chat_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "monitors",
+        "monitors_observe_idx"
+      ],
+      "writes": [
+        "s|idx|public.monitors_observe_idx",
+        "n|idx|public.monitors_observe_idx",
+        "e|idx|public.monitors_observe_idx",
+        "n|rel|public.monitors_observe_idx"
+      ],
+      "reads": [
+        "n|tbl|public.monitors",
+        "n|sch|public",
+        "n|col|public.monitors.observe_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "bash_monitor_cursors"],
+      "writes": [
+        "s|fk|public.bash_monitor_cursors.bash_monitor_cursors_monitor_fk",
+        "n|fk|public.bash_monitor_cursors.bash_monitor_cursors_monitor_fk",
+        "e|fk|public.bash_monitor_cursors.bash_monitor_cursors_monitor_fk",
+        "n|con|public.bash_monitor_cursors.bash_monitor_cursors_monitor_fk"
+      ],
+      "reads": [
+        "n|tbl|public.bash_monitor_cursors",
+        "n|sch|public",
+        "n|tbl|public.monitors",
+        "n|sch|public",
+        "n|col|public.bash_monitor_cursors.monitor_id",
+        "n|col|public.bash_monitor_cursors.chat_id",
+        "n|col|public.bash_monitor_cursors.owner_user_id",
+        "n|col|public.monitors.id",
+        "n|col|public.monitors.chat_id",
+        "n|col|public.monitors.owner_user_id",
+        "e|uniqueness|public.monitors.chat_id.id.owner_user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "bash_monitor_cursors"],
+      "writes": [
+        "s|fk|public.bash_monitor_cursors.bash_monitor_cursors_job_chat_owner_fk",
+        "n|fk|public.bash_monitor_cursors.bash_monitor_cursors_job_chat_owner_fk",
+        "e|fk|public.bash_monitor_cursors.bash_monitor_cursors_job_chat_owner_fk",
+        "n|con|public.bash_monitor_cursors.bash_monitor_cursors_job_chat_owner_fk"
+      ],
+      "reads": [
+        "n|tbl|public.bash_monitor_cursors",
+        "n|sch|public",
+        "n|tbl|public.chat_jobs",
+        "n|sch|public",
+        "n|col|public.bash_monitor_cursors.job_id",
+        "n|col|public.bash_monitor_cursors.chat_id",
+        "n|col|public.bash_monitor_cursors.owner_user_id",
+        "n|col|public.chat_jobs.id",
+        "n|col|public.chat_jobs.chat_id",
+        "n|col|public.chat_jobs.owner_user_id",
+        "e|uniqueness|public.chat_jobs.chat_id.id.owner_user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "monitors"],
+      "writes": [
+        "s|fk|public.monitors.monitors_chat_owner_fk",
+        "n|fk|public.monitors.monitors_chat_owner_fk",
+        "e|fk|public.monitors.monitors_chat_owner_fk",
+        "n|con|public.monitors.monitors_chat_owner_fk"
+      ],
+      "reads": [
+        "n|tbl|public.monitors",
+        "n|sch|public",
+        "n|tbl|public.chats",
+        "n|sch|public",
+        "n|col|public.monitors.chat_id",
+        "n|col|public.monitors.owner_user_id",
+        "n|col|public.chats.id",
+        "n|col|public.chats.owner_user_id",
+        "e|uniqueness|public.chats.id.owner_user_id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "bash_monitor_cursors"],
+      "writes": [
+        "s|pol|public.bash_monitor_cursors.bash_monitor_cursors_owner",
+        "n|pol|public.bash_monitor_cursors.bash_monitor_cursors_owner",
+        "e|pol|public.bash_monitor_cursors.bash_monitor_cursors_owner"
+      ],
+      "reads": [
+        "n|tbl|public.bash_monitor_cursors",
+        "n|sch|public",
+        "e|rls|public.bash_monitor_cursors"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "monitors"],
+      "writes": [
+        "s|pol|public.monitors.monitors_owner",
+        "n|pol|public.monitors.monitors_owner",
+        "e|pol|public.monitors.monitors_owner"
+      ],
+      "reads": [
+        "n|tbl|public.monitors",
+        "n|sch|public",
+        "e|rls|public.monitors"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "bash_monitor_cursors",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "monitors",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "monitor_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "job_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "stdout_baseline",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "stderr_baseline",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "stdout_observed",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "stderr_observed",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "stdout_reported",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "stderr_reported",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "stdout_truncated",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "stderr_truncated",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "source_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "source",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "source_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "state",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "observed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "observe_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "stale_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "stale_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "batch_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "eligible_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "monitors_one_active_source_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "source_kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "source_key",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"state\" in ('starting', 'active', 'stale')",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "monitors_chat_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "monitors_observe_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "observe_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"observe_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "bash_monitor_cursors_monitor_fk",
+        "nameExplicit": true,
+        "columns": ["monitor_id", "chat_id", "owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "monitors",
+        "columnsTo": ["id", "chat_id", "owner_user_id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "bash_monitor_cursors_job_chat_owner_fk",
+        "nameExplicit": true,
+        "columns": ["job_id", "chat_id", "owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "chat_jobs",
+        "columnsTo": ["id", "chat_id", "owner_user_id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "monitors_chat_owner_fk",
+        "nameExplicit": true,
+        "columns": ["chat_id", "owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "chats",
+        "columnsTo": ["id", "owner_user_id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "bash_monitor_cursors_pkey",
+        "columns": ["monitor_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "monitors_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "monitors_id_chat_owner_unique",
+        "nameExplicit": true,
+        "columns": ["id", "chat_id", "owner_user_id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "bash_monitor_cursors_cursor_order",
+        "value": "0 <= \"stdout_baseline\"\n        and \"stdout_baseline\" <= \"stdout_reported\"\n        and \"stdout_reported\" <= \"stdout_observed\"\n        and 0 <= \"stderr_baseline\"\n        and \"stderr_baseline\" <= \"stderr_reported\"\n        and \"stderr_reported\" <= \"stderr_observed\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "monitors_batch_identity_and_deadline",
+        "value": "(\"batch_id\" is null) = (\"eligible_at\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bash_monitor_cursors",
+        "name": "bash_monitor_cursors_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "owner_user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "monitors",
+        "name": "monitors_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "owner_user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "tables\u0000[\"public\",\"bash_monitors\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"owner_user_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"chat_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"job_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"state\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"created_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"expires_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"observed_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"observe_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"stdout_baseline\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"stderr_baseline\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"stdout_observed\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"stderr_observed\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"stdout_reported\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"stderr_reported\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"stdout_truncated\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"stderr_truncated\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"batch_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"bash_monitors\",\"eligible_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"bash_monitors_one_active_source_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"bash_monitors_chat_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"bash_monitors_observe_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"bash_monitors\",\"bash_monitors_job_chat_owner_fk\"]"
+    },
+    {
+      "op": "drop",
+      "key": "pks\u0000[\"public\",\"bash_monitors\",\"bash_monitors_pkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"bash_monitors\",\"bash_monitors_cursor_order\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"bash_monitors\",\"bash_monitors_batch_identity_and_deadline\"]"
+    },
+    {
+      "op": "drop",
+      "key": "policies\u0000[\"public\",\"bash_monitors\",\"bash_monitors_owner\"]"
+    }
+  ]
+}

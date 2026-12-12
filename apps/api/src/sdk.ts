@@ -27,6 +27,11 @@ export type {
   ParsedLocator,
 } from './locators/locator-spelling';
 
+export {
+  MONITOR_SOURCE_POINT,
+  type MonitorSourceContribution,
+} from './runs/monitor-source-point';
+
 export { PROMPT_SECTION_POINT } from './prompts/prompt-section';
 
 export type {

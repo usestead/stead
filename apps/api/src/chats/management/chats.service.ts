@@ -1,4 +1,4 @@
-import { MONITOR_SOURCE, type MonitorSource } from '../../runs/monitor-source';
+import { MonitorRegistry } from '../../runs/monitor-registry';
 import {
   ConflictException,
   HttpException,
@@ -7,7 +7,12 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { type Chat, type Message, type Run } from '../../db/schema';
+import {
+  type Chat,
+  type ChatJob,
+  type Message,
+  type Run,
+} from '../../db/schema';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import { MachineConnector } from '../../machines/machine-connector.service';
 import {
@@ -80,8 +85,8 @@ export class ChatsService {
     private readonly embedDispatch: ChatEmbedDispatcher,
     @Inject(ChatSearchQueryEmbedder)
     private readonly queryEmbedder: QueryEmbedderPort,
-    @Inject(MONITOR_SOURCE)
-    private readonly monitors: Pick<MonitorSource, 'archive'>,
+    @Inject(MonitorRegistry)
+    private readonly monitors: Pick<MonitorRegistry, 'archive'>,
     @Optional()
     @Inject(MachineConnector)
     private readonly machines?: MachineConnector,
@@ -461,6 +466,20 @@ export class ChatsService {
 
     return forked;
   }
+  /** The monitor rows cascade away with the Chat, so each source ends them first. */
+  private async finishDeletion(
+    tx: Db,
+    userId: string,
+    chatId: string,
+    jobs: ReadonlyArray<ChatJob>,
+  ): Promise<boolean> {
+    if (!(await new ChatsRepository(tx).lock(chatId, userId))) return false;
+
+    await this.monitors.archive(tx, { chatId, ownerUserId: userId });
+
+    return finishChatDeletion(tx, userId, chatId, jobs);
+  }
+
   async deleteChat(userId: string, chatId: string): Promise<boolean> {
     const jobs = await retryRunTransaction(() =>
       this.tenantDb.runAs(userId, (tx) =>
@@ -482,7 +501,7 @@ export class ChatsService {
 
     return retryRunTransaction(() =>
       this.tenantDb.runAs(userId, (tx) =>
-        finishChatDeletion(tx, userId, chatId, jobs),
+        this.finishDeletion(tx, userId, chatId, jobs),
       ),
     );
   }

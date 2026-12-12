@@ -19,7 +19,7 @@ import {
 import { chatQueryKeys } from "../chat/queries";
 
 import { useChatDeliveries } from "../chat/deliveries";
-import { useStopChatJobMonitor, useStopChatJobs } from "./queries";
+import { useStopChatMonitor, useStopChatJobs } from "./queries";
 import { jsonResponse, stubFetch } from "../../test-support/fetch-stub";
 
 let fetchMock: Mock<typeof fetch>;
@@ -64,7 +64,7 @@ it("refreshes composer notices after stopping a monitor without live updates", a
   fetchMock.mockImplementation(async (input) => {
     const url = input instanceof Request ? input.url : String(input);
 
-    if (url.endsWith("/jobs/monitors/monitor-1")) {
+    if (url.endsWith("/monitors/monitor-1")) {
       stopped = true;
 
       return new Response(null, { status: 204 });
@@ -81,7 +81,7 @@ it("refreshes composer notices after stopping a monitor without live updates", a
   });
 
   const { result } = renderJobsHook(() => ({
-    stop: useStopChatJobMonitor(),
+    stop: useStopChatMonitor(),
     pending: useChatDeliveries("chat-1", true),
   }));
 
@@ -100,7 +100,7 @@ it("resumes an offline monitor stop in the original Chat after navigation", asyn
   try {
     const { result, rerender, queryClient } = renderJobsHook(
       ({ chatId }) => {
-        const mutation = useStopChatJobMonitor();
+        const mutation = useStopChatMonitor();
 
         return {
           ...mutation,
@@ -121,9 +121,9 @@ it("resumes an offline monitor stop in the original Chat after navigation", asyn
     expect(fetchMock).toHaveBeenCalledOnce();
     const [input] = fetchMock.mock.calls[0]!;
     const url = input instanceof Request ? input.url : String(input);
-    expect(url).toMatch(/\/chats\/chat-1\/jobs\/monitors\/monitor-1$/);
+    expect(url).toMatch(/\/chats\/chat-1\/monitors\/monitor-1$/);
     expect(invalidate.mock.calls).toEqual([
-      [{ queryKey: ["chat-job-monitors", "chat-1"] }],
+      [{ queryKey: ["chat-monitors", "chat-1"] }],
       [{ queryKey: chatQueryKeys.deliveries("chat-1") }],
     ]);
   } finally {

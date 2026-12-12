@@ -17,7 +17,7 @@ export const monitorTool: Tool<MonitorInput> = {
   classification: 'read_only',
   inputSchema: z.strictObject({
     path: z.string().min(1),
-    durationSeconds: z.number().int().min(1).max(7200).optional(),
+    durationSeconds: z.number().int().min(1).optional(),
   }),
   async execute(context, input) {
     const result = await context.attachMonitor?.(context, input);

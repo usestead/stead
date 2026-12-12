@@ -38,7 +38,11 @@ Measured inputs come from the #2309 study and the probes recorded on [#2310](htt
 
 ### D1. Source registry replaces the single `MONITOR_SOURCE`
 
-`MONITOR_SOURCES` provides an ordered list. Each source has a `kind`, `claims(path): boolean`, `attach`, and `prepare` for its own batches. `monitor` takes the first source that claims the path and returns `invalid_path` when no source claims it.
+A feature MUST register its source with `contribute(MONITOR_SOURCE_POINT, { kind, provider })` in its `*.feature.ts`. `provider` is the Nest class of the source. The point MUST reject a duplicate `kind` at install.
+
+The Run worker MUST build `MONITOR_SOURCES` from the installed contributions, in contribution order, with `ModuleRef.create`. Core code MUST NOT name or import a source class. The first source that claims a path wins, so contribution order is claim order.
+
+Each source has a `kind`, `claims(path): boolean`, `attach`, and `prepare` for its own batches. `monitor` takes the first source that claims the path and returns `invalid_path` when no source claims it.
 
 These operations work on the common table (D2) and stay out of the sources:
 
@@ -50,7 +54,7 @@ These operations work on the common table (D2) and stay out of the sources:
 - the wake allowance;
 - batch selection.
 
-The registry is a plain array, not a plugin system, because the source set is fixed in code. Alternative: one `MonitorSource` per locator scheme behind a router. That is one more layer with nothing to gain.
+The registry is a plain array that the SDK point fills. Alternative: a `MONITOR_SOURCES` list that the Run worker module names by hand. That makes core name every source, so the SDK point replaces it. Alternative: one `MonitorSource` per locator scheme behind a router. That is one more layer with nothing to gain.
 
 ### D2. Common `monitors` table plus per-source detail
 
@@ -71,7 +75,7 @@ The detail tables reference `monitors(id, chat_id, owner_user_id)` with the same
 
 `bash_monitor_wakes` keeps its SQL name and becomes source-neutral in code, because it already counts per Chat.
 
-**Migration.** Monitors last at most 2 h and the product has not launched, so no rows are kept. The migration deletes pending deliveries with producer `monitor`, drops `bash_monitors`, and creates the new tables. The delete is a manual data step under the SQL-comment contract in `apps/api/src/db/AGENTS.md`, and it must run in a lane that forced RLS does not hide. This follows the repository's pre-launch rule against preservation backfills. An active Bash monitor at deploy time ends, and its job still settles normally.
+**Migration.** Monitors last at most 2 h and the product has not launched, so no rows are kept. The migration withdraws pending deliveries with producer `monitor`, drops `bash_monitors`, and creates the new tables. It withdraws rather than deletes because a delivery assigned to a wake Run is what marks that Run as monitor-only; a surviving wake Run then still completes without a model request, and a job notice still does not attach to it. The withdrawal is a manual data step under the SQL-comment contract in `apps/api/src/db/AGENTS.md`, and it must run in a lane that forced RLS does not hide. This follows the repository's pre-launch rule against preservation backfills. An active Bash monitor at deploy time ends, and its job still settles normally.
 
 Alternative: a sibling `github_pull_request_monitors` that copies every lifecycle column. Leo rejected it in Q6.
 
@@ -211,6 +215,6 @@ One accepted risk covers `read`, `monitor`, and future `search`. An installation
 
 ## Migration Plan
 
-- **Layer 1.** The migration drops `bash_monitors`, creates `monitors` and `bash_monitor_cursors`, and deletes pending `monitor` deliveries. It is a revision boundary: an old worker that settles a Bash job writes to `bash_monitors`. Stop every old API and worker process, apply the migration, then start the new revision. The migrator runs forward only, so rollback is a restore of the database backup taken just before the migration, then a start of the old revision. The restore loses every write after the backup: new Chats, new messages and Runs in existing Chats, and any other owner data. Prefer a forward fix when the new revision is merely faulty. `docs/product/operator/background-jobs.md` gets this order.
+- **Layer 1.** The migration drops `bash_monitors`, creates `monitors` and `bash_monitor_cursors`, and withdraws pending `monitor` deliveries. It is a revision boundary: an old worker that settles a Bash job writes to `bash_monitors`. Stop every old API and worker process, apply the migration, then start the new revision. The migrator runs forward only, so rollback is a restore of the database backup taken just before the migration, then a start of the old revision. The restore loses every write after the backup: new Chats, new messages and Runs in existing Chats, and any other owner data. Prefer a forward fix when the new revision is merely faulty. `docs/product/operator/background-jobs.md` gets this order.
 - **Layer 2.** Operators move `tools.webAdapters.github.token` to `github.token`. Startup fails with that instruction until they do. A rollback to an earlier release must move the token back, because the earlier schema rejects the top-level `github` key.
 - **Layer 3.** The migration adds `github_pull_request_monitors`, `github_pull_request_observations`, and `github_pull_request_leases`, and the poll cron starts with the worker. The migration is additive, but the earlier migrator rejects its ledger entry, so a code revert alone cannot start. Rollback uses the layer 1 procedure: stop, restore the pre-migration backup with the same data loss, then start the old revision. A forward fix that disables the source is preferred.

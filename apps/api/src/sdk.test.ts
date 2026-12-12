@@ -26,6 +26,8 @@ const SDK_EXPORTS = [
   'LocatorIdentity',
   'LocatorReader',
   'MachineGrepScope',
+  'MONITOR_SOURCE_POINT',
+  'MonitorSourceContribution',
   'NativeCall',
   'PROMPT_SECTION_POINT',
   'ParsedLocator',

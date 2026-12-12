@@ -1,9 +1,17 @@
 import type { AuthoredContextItemPart } from '../chats/context-item';
-import type { ChatDelivery } from '../db/schema';
+import type {
+  ChatDelivery,
+  Monitor,
+  MonitorSourceKind,
+  MonitorState,
+} from '../db/schema';
 import type { Db } from '../db/tenant-db.service';
+import type { MonitorDelayReason } from './monitor-run.service';
+import type { EndedMonitor } from './monitor-store';
 import type { ToolContext, ToolResult } from '../tools/types';
 
-export const MONITOR_SOURCE = Symbol('MONITOR_SOURCE');
+/** The ordered list of `MonitorSource`s. The first that claims a path attaches it. */
+export const MONITOR_SOURCES = Symbol('MONITOR_SOURCES');
 
 export type MonitorScope = {
   readonly chatId: string;
@@ -48,7 +56,32 @@ export type MonitorBatchSelection = {
   readonly monitorId?: string;
 };
 
+/** The Owner's view of one monitor. After denial only the id and state remain. */
+export type MonitorInspection =
+  | { id: string; state: 'denied' }
+  | {
+      id: string;
+      sourceKind: MonitorSourceKind;
+      state: Exclude<MonitorState, 'denied'>;
+      source: string;
+      expiresAt: Date;
+      observedAt: Date | null;
+      delayReason: MonitorDelayReason | null;
+      staleReason: string | null;
+      staleSince: Date | null;
+      gapReason: string | null;
+      gapStart: Date | null;
+      gapEnd: Date | null;
+      /** Bash only. */
+      jobId?: string;
+      stdoutTruncated?: boolean;
+      stderrTruncated?: boolean;
+    };
+
 export interface MonitorSource {
+  readonly kind: MonitorSourceKind;
+  /** True when this source owns the locator, whether or not the locator is valid. */
+  claims(path: string): boolean;
   readonly attach: AttachMonitor;
   /** Under the Chat lock, recheck current authority before returning pending batches. */
   batches(
@@ -57,10 +90,15 @@ export interface MonitorSource {
     now: Date,
     selection?: MonitorBatchSelection,
   ): Promise<Array<MonitorBatch>>;
-  withdraw(
+  /** Views of its own monitors, in the order given. Recheck current authority. */
+  inspect(
     tx: Db,
-    scope: MonitorScope,
-    batch: { readonly monitorId: string; readonly deliveryId: string },
-  ): Promise<boolean>;
-  archive(tx: Db, scope: MonitorScope): Promise<void>;
+    monitors: ReadonlyArray<Monitor>,
+    now: Date,
+    delay: MonitorDelayReason | null,
+  ): Promise<Array<MonitorInspection>>;
+  /** Called after a withdrawal clears the batch of one of its monitors. */
+  withdrawn(tx: Db, monitorId: string): Promise<void>;
+  /** Called, in the same transaction, for each of its monitors on every end. */
+  end(tx: Db, ended: ReadonlyArray<EndedMonitor>): Promise<void>;
 }

@@ -97,7 +97,7 @@ const RESUME_ROUTE = `GET /api/v1/chats/${CHAT_ID}/stream`;
 const SEND_ROUTE = `POST /api/v1/chats/${CHAT_ID}/messages`;
 const DELIVERIES_ROUTE = `GET /api/v1/chats/${CHAT_ID}/deliveries`;
 const JOBS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/jobs`;
-const MONITORS_ROUTE = `${JOBS_ROUTE}/monitors`;
+const MONITORS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/monitors`;
 
 // The server page seeds an opened chat's history into the query cache, so the
 // browser only probes for a run to resume (204: none) and re-reads history

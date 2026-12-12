@@ -17,6 +17,7 @@ import { PendingChatDeliveries } from './pending-chat-deliveries';
 import { ChatDeliveriesController } from './chat-deliveries.controller';
 import { ChatDeliveriesService } from './deliveries/chat-deliveries.service';
 import { ChatJobsController } from './chat-jobs.controller';
+import { ChatMonitorsController } from './chat-monitors.controller';
 import { ChatJobsService } from './inspection/chat-jobs.service';
 import { ChatCreationLock } from './creation/chat-creation-lock';
 import { ChatCreationController } from './chat-creation.controller';
@@ -54,6 +55,7 @@ import { SharedChatsController } from './shared-chats.controller';
     ChatsController,
     ChatDeliveriesController,
     ChatJobsController,
+    ChatMonitorsController,
     ChatCreationController,
     ChatGitStateController,
     MeRunsController,

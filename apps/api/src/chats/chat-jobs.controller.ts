@@ -1,9 +1,7 @@
 import {
   Body,
   Controller,
-  Delete,
   Get,
-  HttpCode,
   Inject,
   Param,
   ParseUUIDPipe,
@@ -15,7 +13,6 @@ import {
   ApiConflictResponse,
   ApiCookieAuth,
   ApiExtraModels,
-  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -24,7 +21,6 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 
-import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { CurrentUser } from '../auth/auth-context';
 import { ChatJobsService } from './inspection/chat-jobs.service';
 import {
@@ -33,7 +29,6 @@ import {
   ChangeChatJobDto,
   type ChatJobOutputResponse,
   ChatJobResponse,
-  ChatJobMonitorsResponse,
   ChatJobsResponse,
   toChatJobResponse,
 } from './dto/chat-jobs.dto';
@@ -46,8 +41,6 @@ export class ChatJobsController {
   constructor(
     @Inject(ChatJobsService)
     private readonly jobs: Pick<ChatJobsService, 'list' | 'stop' | 'output'>,
-    @Inject(BashMonitorService)
-    private readonly monitors: Pick<BashMonitorService, 'inspect' | 'stop'>,
   ) {}
 
   @Get()
@@ -67,41 +60,6 @@ export class ChatJobsController {
     const items = await this.jobs.list(chatId, userId);
 
     return { items: items.map(toChatJobResponse) };
-  }
-
-  @Get('monitors')
-  @ApiOperation({ operationId: 'listChatJobMonitors' })
-  @ApiParam({ name: 'chatId', format: 'uuid' })
-  @ApiOkResponse({ type: ChatJobMonitorsResponse })
-  @ApiBadRequestResponse({ description: 'Malformed chat id' })
-  @ApiNotFoundResponse({ description: 'Chat not found or not owned' })
-  @ApiUnauthorizedResponse()
-  async listChatJobMonitors(
-    @CurrentUser() userId: string,
-    @Param('chatId', ParseUUIDPipe) chatId: string,
-  ): Promise<ChatJobMonitorsResponse> {
-    return {
-      items: await this.monitors.inspect({ chatId, ownerUserId: userId }),
-    };
-  }
-
-  @Delete('monitors/:monitorId')
-  @HttpCode(204)
-  @ApiOperation({ operationId: 'stopChatJobMonitor' })
-  @ApiParam({ name: 'chatId', format: 'uuid' })
-  @ApiParam({ name: 'monitorId', format: 'uuid' })
-  @ApiNoContentResponse({
-    description: 'The monitor stopped. Its Bash job was not stopped.',
-  })
-  @ApiBadRequestResponse({ description: 'Malformed id' })
-  @ApiNotFoundResponse({ description: 'Active monitor not found in this Chat' })
-  @ApiUnauthorizedResponse()
-  async stopChatJobMonitor(
-    @CurrentUser() userId: string,
-    @Param('chatId', ParseUUIDPipe) chatId: string,
-    @Param('monitorId', ParseUUIDPipe) monitorId: string,
-  ): Promise<void> {
-    await this.monitors.stop({ chatId, ownerUserId: userId }, monitorId);
   }
 
   @Get(':jobId/output')

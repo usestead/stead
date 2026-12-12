@@ -28,12 +28,11 @@ import {
   nextMonitorWakeAt,
 } from './job-notices/monitor-wake-allowance';
 import { JobNoticeRunService } from './job-notice-run.service';
+import { MonitorRegistry } from './monitor-registry';
 import {
-  MONITOR_SOURCE,
   type AttachMonitor,
   type MonitorBatch,
   type MonitorScope,
-  type MonitorSource,
 } from './monitor-source';
 import { isTerminalRunStatus } from './run-status';
 import { RunsRepository } from './runs-repository';
@@ -67,8 +66,8 @@ export class MonitorRunService {
   constructor(
     @Inject(TenantDbService)
     private readonly tenantDb: TenantRunner,
-    @Inject(MONITOR_SOURCE)
-    private readonly source: Pick<MonitorSource, 'attach' | 'batches'>,
+    @Inject(MonitorRegistry)
+    private readonly source: Pick<MonitorRegistry, 'attach' | 'batches'>,
     @Inject(JobNoticeRunService)
     private readonly hostRuns: Pick<
       JobNoticeRunService,

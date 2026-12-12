@@ -312,17 +312,20 @@ describe('ChatsService message windows, updates and forks', () => {
       undefined,
     );
 
+    const archive = vi.fn();
+
     return {
       service: new ChatsService(
         tenantDb,
         noopReindexDispatch(),
         noopEmbedDispatch(),
         noopQueryEmbedder(),
-        { archive: vi.fn() },
+        { archive },
         machines,
       ),
       runAs,
       db,
+      archive,
     };
   }
 
@@ -1170,6 +1173,63 @@ describe('ChatsService message windows, updates and forks', () => {
       expect(listJobs).not.toHaveBeenCalled();
       expect(deleteById).not.toHaveBeenCalled();
       expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('ends the Chat monitors under the Chat lock before deleting it', async () => {
+      vi.spyOn(
+        RunsRepository.prototype,
+        'findActiveByChatId',
+      ).mockResolvedValue(undefined);
+
+      const order: Array<string> = [];
+
+      vi.spyOn(ChatsRepository.prototype, 'deleteById').mockImplementation(
+        () => {
+          order.push('delete');
+
+          return Promise.resolve(true);
+        },
+      );
+
+      const { service, archive } = makeService();
+
+      archive.mockImplementation(() => {
+        order.push('archive');
+
+        return Promise.resolve();
+      });
+
+      await expect(service.deleteChat(ownerUserId, chat.id)).resolves.toBe(
+        true,
+      );
+
+      expect(archive).toHaveBeenCalledOnce();
+      expect(archive.mock.calls[0]?.[1]).toEqual({
+        chatId: chat.id,
+        ownerUserId,
+      });
+      expect(order).toEqual(['archive', 'delete']);
+    });
+
+    it('ends no monitors when the Chat is gone by the final lock', async () => {
+      vi.spyOn(
+        RunsRepository.prototype,
+        'findActiveByChatId',
+      ).mockResolvedValue(undefined);
+
+      vi.spyOn(ChatsRepository.prototype, 'lock')
+        .mockResolvedValueOnce(chat)
+        .mockResolvedValue(undefined);
+
+      const deleteById = vi.spyOn(ChatsRepository.prototype, 'deleteById');
+      const { service, archive } = makeService();
+
+      await expect(service.deleteChat(ownerUserId, chat.id)).resolves.toBe(
+        false,
+      );
+
+      expect(archive).not.toHaveBeenCalled();
+      expect(deleteById).not.toHaveBeenCalled();
     });
 
     it('keeps the Chat when a running Machine cannot be reached', async () => {
