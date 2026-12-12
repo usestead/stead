@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { parsePathScheme } from '@workspace/native-file-tools';
 import {
   createMonitorNoticeItem,
   type MonitorStreamExcerpt,
@@ -25,7 +26,7 @@ import { bashMonitorEnd } from './bash-monitor-end';
 import { BashMonitorStore } from './bash-monitor-store';
 import { attachBashMonitor } from './bash-monitor-admission';
 import { ChatJobsRepository } from '../chat-jobs.repository';
-import { formatJobLocator } from '../job-locator';
+import { formatJobLocator, JOB_SCHEME } from '../job-locator';
 
 @Injectable()
 export class BashMonitorSource implements MonitorSource {
@@ -45,7 +46,7 @@ export class BashMonitorSource implements MonitorSource {
   readonly kind = 'bash';
 
   claims(path: string): boolean {
-    return path.startsWith('job://');
+    return parsePathScheme(path)?.scheme === JOB_SCHEME;
   }
 
   readonly attach: AttachMonitor = async (context, input) => {

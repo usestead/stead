@@ -81,6 +81,7 @@ describe('BashMonitorSource identity', () => {
 
     expect(source.kind).toBe('bash');
     expect(source.claims('job://bash-1')).toBe(true);
+    expect(source.claims('JOB://bash-1')).toBe(true);
     expect(source.claims('artifact://bash-1')).toBe(false);
     expect(source.claims('/tmp/job://x')).toBe(false);
   });
