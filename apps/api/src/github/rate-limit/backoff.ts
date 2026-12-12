@@ -66,11 +66,12 @@ export class GithubBackoff {
     const headerWaitMs = this.headerWaitMs(failure);
 
     // Failures inside an active wait belong to the same limit: double once.
-    if (headerWaitMs === undefined && state.blockedUntil <= this.now()) {
-      state.fallbackWaitMs =
-        state.fallbackWaitMs === 0
-          ? FALLBACK_WAIT_MS
-          : Math.min(state.fallbackWaitMs * 2, MAX_WAIT_MS);
+    // A first fallback still starts inside a shorter header wait.
+    if (headerWaitMs === undefined) {
+      if (state.fallbackWaitMs === 0) state.fallbackWaitMs = FALLBACK_WAIT_MS;
+      else if (state.blockedUntil <= this.now()) {
+        state.fallbackWaitMs = Math.min(state.fallbackWaitMs * 2, MAX_WAIT_MS);
+      }
     }
 
     state.blockedUntil = Math.max(
@@ -88,7 +89,7 @@ export class GithubBackoff {
     const { retryAfter, remaining, reset } = failure.rateLimit ?? {};
 
     const seconds =
-      retryAfter === undefined ? undefined : positiveNumber(retryAfter);
+      retryAfter === undefined ? undefined : nonNegativeSeconds(retryAfter);
 
     if (seconds !== undefined) {
       return Math.min(seconds * 1000, MAX_HEADER_WAIT_MS);
@@ -122,6 +123,11 @@ function isRateLimit(failure: WebFetchFailure): boolean {
       failure.rateLimit?.remaining === '0' ||
       SECONDARY_LIMIT_MESSAGE.test(failure.body ?? ''))
   );
+}
+
+/** RFC 9110 delay-seconds: a non-negative integer, so `0` means no wait. */
+function nonNegativeSeconds(value: string): number | undefined {
+  return /^\d+$/u.test(value.trim()) ? Number(value) : undefined;
 }
 
 function positiveNumber(value: string): number | undefined {

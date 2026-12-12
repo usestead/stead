@@ -182,6 +182,24 @@ describe('GithubBackoff', () => {
     expect(backoff.blockedUntil(KEY)).toBe(T0 + 60_000);
   });
 
+  it('starts the 60 s fallback for a secondary limit inside a shorter header wait', () => {
+    const { backoff } = setup();
+
+    backoff.observe(KEY, failure(429, { retryAfter: '1' }));
+    backoff.observe(KEY, failure(429));
+
+    expect(backoff.blockedUntil(KEY)).toBe(T0 + 60_000);
+  });
+
+  it('waits nothing for retry-after 0, not the 60 s fallback', () => {
+    const { backoff } = setup();
+
+    expect(backoff.observe(KEY, failure(429, { retryAfter: '0' }))).toBe(
+      'rate_limit',
+    );
+    expect(backoff.blockedUntil(KEY)).toBeUndefined();
+  });
+
   it('starts no wait for a 403 whose body names no limit', () => {
     const { backoff } = setup();
 
