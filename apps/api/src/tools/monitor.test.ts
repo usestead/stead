@@ -186,6 +186,30 @@ describe('monitor tool admission', () => {
     });
   });
 
+  it('tells a missing GitHub token apart from an unavailable baseline', async () => {
+    const { value } = context(true);
+
+    await expect(
+      monitorTool.execute(
+        {
+          ...value,
+          attachMonitor: () =>
+            Promise.resolve({
+              status: 'error',
+              type: 'unavailable',
+              reason: 'no_credential',
+            }),
+        },
+        { path: 'https://github.com/usestead/stead/pull/7' },
+      ),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'unavailable',
+      message:
+        'A GitHub pull request monitor needs a configured GitHub token, and this installation has none.',
+    });
+  });
+
   it('denies a read-only Run without a monitor permission group', async () => {
     const { value, monitor } = context(false);
     await expect(runTool(monitorTool, input, value, 5)).resolves.toMatchObject({
