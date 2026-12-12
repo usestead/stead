@@ -93,18 +93,12 @@ describe('monitor tool admission', () => {
   );
 
   it.each([
-    [
-      'invalid_path',
-      'Supply a bare job://bash-N locator from this Chat, or the URL of one GitHub pull request, https://github.com/OWNER/REPO/pull/N.',
-    ],
+    ['invalid_path', 'Supply a bare job://bash-N locator from this Chat.'],
     [
       'invalid_duration',
-      'A Bash job monitor takes a duration from 1 through 7200 seconds. A GitHub pull request monitor takes a duration from 1 through 604800 seconds.',
+      'A Bash job monitor takes a duration from 1 through 7200 seconds.',
     ],
-    [
-      'not_found',
-      'No matching background Bash job in this Chat, or GitHub pull request, is available.',
-    ],
+    ['not_found', 'No matching background Bash job is available in this Chat.'],
     ['job_settled', 'That Bash job has already settled.'],
     ['limit', 'This Chat already has eight active monitors.'],
     ['unavailable', 'A live capture baseline is unavailable.'],
