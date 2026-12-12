@@ -522,6 +522,7 @@ function ComposerPlacement({
 }: ComponentProps<typeof ChatComposer> & { start: boolean }) {
   return (
     <div
+      data-new-chat-composer={start ? "" : undefined}
       className={
         start
           ? "flex flex-1 flex-col items-center justify-center-safe overflow-y-auto px-3 pb-6 md:px-5 md:pb-24"

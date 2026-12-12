@@ -143,19 +143,22 @@ export function AppSidebar({
           <AppSidebarPinned />
 
           {isMobile && children}
-          {isMobile && <AppSidebarNav />}
+          {isMobile && (
+            <>
+              <AppSidebarNav />
+              <CurrentUserAdministrationEntry />
+            </>
+          )}
         </SidebarContent>
 
-        {/* Administration's own bottom-pinned group (AppShell.dc.html) — OUTSIDE
-          the scrollable SidebarContent, directly above the user footer, not
-          among the main nav items and not in the user menu. */}
-        <CurrentUserAdministrationEntry />
+        {/* On desktop only, Administration stays pinned above the footer. */}
+        {!isMobile && <CurrentUserAdministrationEntry />}
 
         {/* AppShell.dc.html separates the admin group from the profile block
           (border-top on the user footer). */}
-        <SidebarSeparator className="mx-0" />
+        <SidebarSeparator className="mx-0 shrink-0" />
 
-        <SidebarFooter>
+        <SidebarFooter className="shrink-0">
           <AppSidebarUser />
         </SidebarFooter>
       </div>

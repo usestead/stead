@@ -4,6 +4,19 @@
     env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* Safari can pan the visual viewport to a focused field independently of
+   its resize. Keep the Chat's scroll container inside the visible frame. */
+[data-fit-viewport] {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--stead-viewport-top, 0px);
+}
+
+[data-soft-keyboard] [data-new-chat-composer]:focus-within {
+  justify-content: safe end;
+  padding-bottom: 0.375rem;
+}
+
 [data-mobile-shell] [data-slot="sidebar-container"] {
   top: env(safe-area-inset-top);
   bottom: calc(var(--sidebar-bottom, 0px) + env(safe-area-inset-bottom));
