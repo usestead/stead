@@ -1405,16 +1405,13 @@ Each key of the object is an adapter name. A key that is a built-in name configu
 that is not a built-in name declares a new adapter.
 
 The value of a built-in key MUST be `false`, `true`, or a settings object. The value `false` turns the
-adapter off. The value `true` and a settings object turn it on. Only `github` and `discourse` accept a
-settings object. A settings object on another built-in adapter MUST fail startup.
+adapter off. The value `true` and a settings object turn it on. Only `discourse` accepts a settings object. A settings object on another built-in adapter MUST fail startup.
 
 A built-in key MUST NOT carry `use`. Such a key MUST fail startup. The error MUST name the key and say
 that it is a built-in adapter name.
 
-The `github` settings object MUST have the shape `{ token? }`. A `token` MUST be a whole-value
-`{env:...}` or `{path:...}` interpolation token. A literal `token` MUST fail startup, because a literal
-cannot receive redaction. The loader MUST reuse the single-pass interpolation and redaction behavior for
-secret fields.
+The `github` adapter MUST read its token from the top-level `github` entry. A settings object on
+`tools.webAdapters.github` MUST fail startup, and the error MUST name `github.token`.
 
 The `discourse` settings object MUST have the shape `{ hosts? }`. A `hosts` value MUST be a non-empty
 array of canonical lowercase hostnames without a port. It MUST replace the default forum list. Without
@@ -1462,7 +1459,7 @@ field MUST fail startup. The error MUST name the field.
 
 - **WHEN** the file sets `tools.webAdapters: false`
 - **THEN** the system enables no adapter, and a URL that an adapter would claim uses only the generic ladder
-- **AND** the system contacts no adapter origin
+- **AND** a `read` contacts no adapter origin
 
 #### Scenario: True for the whole setting fails boot
 
@@ -1477,9 +1474,9 @@ field MUST fail startup. The error MUST name the field.
 
 #### Scenario: True or an empty object keeps a built-in adapter on
 
-- **WHEN** the file sets `tools.webAdapters.npm` to `true`, and `github` and `discourse` to `{}`
+- **WHEN** the file sets `tools.webAdapters.npm` and `github` to `true`, and `discourse` to `{}`
 - **THEN** the system enables all 18 built-in adapters, in code order
-- **AND** the `github` adapter has no token, and the `discourse` adapter uses its default forum list
+- **AND** the `discourse` adapter uses its default forum list
 
 #### Scenario: Settings object on a built-in adapter without settings fails boot
 
@@ -1529,14 +1526,20 @@ field MUST fail startup. The error MUST name the field.
 
 #### Scenario: GitHub token uses existing secret interpolation
 
-- **WHEN** `tools.webAdapters.github.token` is `{env:GITHUB_READ_TOKEN}` or `{path:/run/secrets/github-token}`
+- **WHEN** `github.token` is `{env:GITHUB_READ_TOKEN}` or `{path:/run/secrets/github-token}`
 - **THEN** startup resolves the token through the interpolation resolver
-- **AND** the system writes the resolved value to no log, error, diagnostic, or model-visible adapter note
+- **AND** the system writes the resolved value to no log, error, diagnostic, or model-visible note
 
 #### Scenario: Literal GitHub token is rejected
 
-- **WHEN** `tools.webAdapters.github.token` is a literal, not an `{env:...}` or `{path:...}` token
-- **THEN** startup fails, and the error names the token field, because the literal cannot receive secret redaction
+- **WHEN** `github.token` is a literal, not an `{env:...}` or `{path:...}` token
+- **THEN** startup fails, and the error names `github.token`
+- **AND** the system issues no GitHub request
+
+#### Scenario: The old GitHub token path fails boot
+
+- **WHEN** `tools.webAdapters.github` is `{ "token": "{env:GITHUB_READ_TOKEN}" }`
+- **THEN** startup fails, and the error names `tools.webAdapters.github` and `github.token`
 - **AND** the system issues no GitHub request
 
 #### Scenario: Discourse hosts replace the default list
@@ -2354,3 +2357,19 @@ Startup MUST fail on a `tools.grep` object and name `tools.search` as its replac
 
 - **WHEN** `tools.permissions` holds a `search_conversations` group with a whole-tool allow
 - **THEN** startup succeeds and no `search_conversations` tool is offered or callable
+
+### Requirement: A top-level GitHub entry holds the installation token
+
+The optional top-level `github` entry MUST have the shape `{ token? }`. The `token` MUST be a whole-value `{env:...}` or `{path:...}` token. A literal token or an unknown field MUST fail startup. The `github` web adapter and the GitHub monitor source MUST read this one token. The system MUST send it only to `api.github.com`. The loader MUST reuse the single-pass interpolation and redaction behavior for this secret field.
+
+#### Scenario: An unknown GitHub field fails boot
+
+- **WHEN** the `github` entry has a `hosts` field
+- **THEN** startup fails, and the error names `github.hosts`
+- **AND** the system issues no GitHub request
+
+#### Scenario: Read and monitor use one token
+
+- **WHEN** `github.token` is set and `tools.webAdapters.github` is absent
+- **THEN** a `read` of a GitHub URL and a GitHub pull request monitor both send that token to `api.github.com`
+- **AND** neither sends the token to another origin

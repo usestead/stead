@@ -106,8 +106,11 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 ## 4. `monitor-github-pull-requests/finalize`
 
-- [ ] 4.1 Enter `monitor-github-pull-requests/finalize` with `$gh-stack` from the top of the stack before `$openspec-sync-specs` writes anything. Verify with `gh stack view --json`.
-- [ ] 4.2 Sync the delta specs into `openspec/specs` with `$openspec-sync-specs`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [x] 4.1 Enter `monitor-github-pull-requests/finalize` with `$gh-stack` from the top of the stack before `$openspec-sync-specs` writes anything. Verify with `gh stack view --json`.
+
+  The branch starts at the layer 3c head `8453d54f16` and was created with `git switch -c` before the sync wrote anything. The local `gh-stack` record lives in another worktree and does not list layers 3a to 3c, so the stack is linked on GitHub with `gh stack link`.
+
+- [x] 4.2 Sync the delta specs into `openspec/specs` with `$openspec-sync-specs`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
 - [ ] 4.3 Confirm that every earlier task is checked in its own layer, and that `#2310` closed through layer 3. Verify that `openspec status --change monitor-github-pull-requests` is complete.
 
 Archive movement follows readiness: move the change with `$openspec-archive-change`. Then publish the finalize draft, self-review it, and complete the review and CI loop under `CONTRIBUTING.md`. Merge only with Leo's explicit permission.

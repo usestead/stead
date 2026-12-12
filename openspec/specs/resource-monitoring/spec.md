@@ -8,7 +8,7 @@ A monitor observes changes to a source in one Chat. It gives the Chat bounded pr
 
 ### Requirement: A monitor starts on a live job locator
 
-`monitor({ path, durationSeconds? })` MUST accept a bare locator for a Bash background job in the current Chat. It MUST refuse other sources and job output selectors. It MUST return `not_found` for a job outside that Chat. It MUST return `job_settled` for an admitted, settled job. A successful start MUST return a monitor ID, its canonical source, its expiry, and its initial observation. It MUST NOT create a notice for that observation.
+`monitor({ path, durationSeconds? })` MUST accept a bare locator for a Bash background job in the current Chat. It MUST refuse job output selectors. It MUST return `not_found` for a job outside that Chat. It MUST return `job_settled` for an admitted, settled job. A successful start MUST return a monitor ID, its canonical source, its expiry, and its initial observation. It MUST NOT create a notice for that observation.
 
 #### Scenario: An existing output is the baseline
 
@@ -64,7 +64,7 @@ Stead MUST keep a monitor after its creating Run ends and after a worker restart
 
 ### Requirement: The Owner can inspect and stop a monitor
 
-Stead MUST show the monitor ID, source, state, expiry, and last successful observation in the Owner's Chat. It MUST name the delay reason when a batch is pending and cannot start another Run. After denial, it MUST show only the monitor ID and a permission stop reason. The Owner can stop a monitor by its ID. Stead MUST suppress its undelivered notices after a stop. A stop MUST NOT stop the job or consume its settlement notice. Another Chat MUST NOT see the monitor or stop it.
+Stead MUST show the monitor ID, source, state, expiry, and last successful observation in the Owner's Chat. It MUST name the delay reason when a batch is pending and cannot start another Run. After denial, it MUST show only the monitor ID and a permission stop reason. The Owner can stop a monitor by its ID. A stop MUST suppress undelivered notices. It MUST NOT change the source, stop a job, or consume a settlement notice. Another Chat MUST NOT see the monitor or stop it.
 
 #### Scenario: The Owner stops progress notices only
 
@@ -80,13 +80,19 @@ Stead MUST show the monitor ID, source, state, expiry, and last successful obser
 
 ### Requirement: Monitor lifetime and count have limits
 
-Stead MUST use a default duration of 1,800 seconds. It MUST refuse a duration outside 1 to 7,200 seconds or a new monitor when eight active monitors exist in that Chat. A monitor MUST end at expiry, or sooner on stop, archive, loss of access, or source settlement. Stead MUST NOT extend its expiry. Expiry MUST suppress its undelivered notices.
+Each source MUST set a default duration and a maximum duration. A Bash monitor MUST use a default of 1,800 seconds and a maximum of 7,200 seconds. Stead MUST refuse a duration below 1 second or above the source maximum. It MUST refuse a new monitor when eight active monitors of any source exist in that Chat. A monitor MUST end at expiry, or sooner on stop, archive, confirmed denial, or source settlement. Stead MUST NOT extend its expiry. Expiry MUST suppress its undelivered notices.
 
 #### Scenario: Expiry does not stop or renew the source
 
 - **WHEN** a monitor expires while its job is active
 - **THEN** Stead stops its observations and suppresses its undelivered notices
 - **AND** the job stays active
+
+#### Scenario: A Bash duration above its maximum is refused
+
+- **WHEN** a Run starts a monitor for `job://bash-4` with `durationSeconds` 7,201
+- **THEN** Stead returns `invalid_duration`
+- **AND** Stead creates no monitor
 
 ### Requirement: Standard permissions admit the monitor tool
 
@@ -254,3 +260,19 @@ For a monitor-triggered Run, Stead MUST use current Chat model and effort settin
 
 - **WHEN** the last Run that the Owner started used `bypass`
 - **THEN** a new monitor-triggered Run uses `default`
+
+### Requirement: The locator selects the monitor source
+
+`monitor({ path })` MUST select its source from the locator. A `job://` locator MUST select the Bash source. A GitHub pull request URL MUST select the GitHub source. Stead MUST return `invalid_path` for a locator that no source accepts. Every source MUST use the same monitor ID, state, expiry, and notice delivery.
+
+#### Scenario: An unclaimed locator is refused
+
+- **WHEN** a Run calls `monitor` with `https://example.com/status`
+- **THEN** Stead returns `invalid_path`
+- **AND** Stead creates no monitor
+
+#### Scenario: Two sources share one Chat
+
+- **WHEN** a Chat has a Bash monitor and a GitHub pull request monitor
+- **THEN** the Owner sees both monitors in one list
+- **AND** both count toward the same Chat limit
