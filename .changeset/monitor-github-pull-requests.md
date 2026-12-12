@@ -18,3 +18,13 @@
   Rolling back to an earlier release moves it back. After a GitHub rate limit,
   the process sends no request with the token until the wait ends, and `read`
   falls through meanwhile.
+- The `monitor` tool accepts a GitHub pull request URL and needs
+  `github.token`. One poll per token reads every watched pull request every
+  60 seconds while its CI runs, and every 300 seconds otherwise. A Chat
+  receives one notice per batch for a failed or settled CI run, a new review
+  or comment, a new merge conflict, or a merge or close; a merge or close ends
+  the monitor. A rate limit or lost access marks the monitor stale, and the
+  next notice names the gap. Each Chat's `read` admission of the URL is
+  rechecked before every notice; a rejection stops the monitor and withholds
+  its notice. A revision without the pull request source sends no notice for
+  existing pull request monitors, so stop them before rolling back.

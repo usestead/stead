@@ -74,6 +74,23 @@ export const githubPullRequestPollSchema = z.object({
 });
 export type GithubPullRequestPoll = z.infer<typeof githubPullRequestPollSchema>;
 
+export const githubPullRequestMonitorJobSchema = z.object({
+  id: z.string().uuid(),
+  chatId: z.string().uuid(),
+  ownerUserId: z.string().min(1),
+  kind: z.enum(['observe', 'deliver']),
+  due: z
+    .number()
+    .int()
+    .gte(1)
+    .describe(
+      'The due time as Unix milliseconds, which fences stale requests.',
+    ),
+});
+export type GithubPullRequestMonitorJob = z.infer<
+  typeof githubPullRequestMonitorJobSchema
+>;
+
 export const runsChannel = {
   address: 'runs',
   payload: runJobSchema,
@@ -118,4 +135,10 @@ export const githubPullRequestPollsChannel = {
   address: 'github-pull-request-polls',
   options: { policy: 'stately' },
   payload: githubPullRequestPollSchema,
+} as const;
+
+export const githubPullRequestMonitorsChannel = {
+  address: 'github-pull-request-monitors',
+  options: { policy: 'stately', retryLimit: 5, retryBackoff: true },
+  payload: githubPullRequestMonitorJobSchema,
 } as const;

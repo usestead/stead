@@ -298,6 +298,15 @@ the detail.
   network access.
 - **No interactive approval ships.** A permission group allows or rejects. It
   never asks the owner.
+- **The installation GitHub token reads for every owner.** `read` and
+  `monitor` send the one `github.token` for every owner, so any owner reaches
+  what that token can read, private repositories included. The shared
+  pull request observations and poll leases hold those facts without an owner
+  column. Forced RLS admits only the GitHub system lane to them, and each
+  Chat sees a snapshot only after its own `read` admission of the URL. Run a
+  single-owner installation, or a token limited to repositories every owner
+  may read, until owner Credentials replace the installation token
+  ([#2273](https://github.com/usestead/stead/issues/2273)).
 
 ## Combined risks
 

@@ -10,6 +10,7 @@ import {
 } from '../api/client';
 import { parseGithubUrl } from '../api/url';
 import { allowsGithubMonitorSource } from './admission';
+import { baselineCi } from './classify';
 import { readFailedChecks, readPullRequest } from './queries';
 import {
   isFailingRollup,
@@ -20,6 +21,7 @@ import {
   DEFAULT_MONITOR_SECONDS,
   GithubMonitorStore,
   MAX_MONITOR_SECONDS,
+  type GithubMonitor,
 } from './store';
 
 export type AttachDeps = {
@@ -27,7 +29,7 @@ export type AttachDeps = {
   readonly userAgent: string;
   readonly createFetch: typeof createApiFetch;
   /** Starts the credential's poll chain in the arming transaction. */
-  readonly wake: (tx: Db, credentialKey: string) => Promise<void>;
+  readonly wake: (tx: Db, monitor: GithubMonitor) => Promise<void>;
 };
 
 type Baseline =
@@ -35,6 +37,8 @@ type Baseline =
       readonly kind: 'ok';
       readonly snapshot: PullRequestSnapshot;
       readonly nodeId: string;
+      /** When the read started: activity after it may be missing from the baseline. */
+      readonly readAt: Date;
     }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'failed' };
@@ -90,11 +94,11 @@ export const attachPullRequest = async (
   };
 };
 
-/** Arms the monitor and wakes the poll chain in one owner transaction. */
+/** Arms the monitor, schedules its observation, and wakes the poll chain in one owner transaction. */
 function armMonitor(
   context: ToolContext,
   seconds: number,
-  { snapshot, nodeId }: Extract<Baseline, { kind: 'ok' }>,
+  { snapshot, nodeId, readAt }: Extract<Baseline, { kind: 'ok' }>,
   deps: AttachDeps,
 ) {
   return context.ownerDb.run(async (tx) => {
@@ -104,11 +108,11 @@ function armMonitor(
       snapshot,
       nodeId,
       seconds,
+      readAt,
       ci: baselineCi(snapshot),
     });
 
-    if (result.state === 'armed')
-      await deps.wake(tx, INSTALLATION_CREDENTIAL_KEY);
+    if (result.state === 'armed') await deps.wake(tx, result.monitor);
 
     // A cancellation while the Chat lock was awaited rolls the arming back.
     context.abortSignal?.throwIfAborted();
@@ -157,10 +161,16 @@ async function readBaseline(
   { target, token }: Request,
   deps: AttachDeps,
 ): Promise<Baseline> {
+  const readAt = new Date();
+
   const session = deps.createFetch({
     origin: GITHUB_API_ORIGIN,
     userAgent: context.productUserAgent ?? deps.userAgent,
-    admitAddress: createAddressAdmission(context),
+    // A monitor outlives its Run, so its addresses are judged in default mode.
+    admitAddress: createAddressAdmission({
+      permissionPolicy: context.permissionPolicy,
+      onDerivedDecision: context.onDerivedDecision,
+    }),
     signal: context.abortSignal,
     deadlineMs: context.timeoutMs,
   });
@@ -178,19 +188,15 @@ async function readBaseline(
     if (read.kind !== 'ok') return read;
 
     const snapshot = toSnapshot(read.value, { now: new Date() });
-    const nodeId = read.value.id;
+    const ok = { kind: 'ok', snapshot, nodeId: read.value.id, readAt } as const;
 
     if (snapshot.state !== 'OPEN' || !isFailingRollup(snapshot.ci.rollup))
-      return { kind: 'ok', snapshot, nodeId };
+      return ok;
 
-    const failed = await readFailedChecks(client, nodeId, snapshot.head);
+    const failed = await readFailedChecks(client, ok.nodeId, snapshot.head);
 
     return failed.kind === 'ok'
-      ? {
-          kind: 'ok',
-          snapshot: { ...snapshot, failedChecks: failed.value },
-          nodeId,
-        }
+      ? { ...ok, snapshot: { ...snapshot, failedChecks: failed.value } }
       : { kind: 'failed' };
   } finally {
     session.dispose();
@@ -198,15 +204,3 @@ async function readBaseline(
 }
 
 /** The failures already on the head at start are reported, and so is a settled head. */
-function baselineCi(snapshot: PullRequestSnapshot) {
-  const { ci, head, failedChecks } = snapshot;
-
-  return {
-    [head]: {
-      failedReported: failedChecks.map(({ id }) => id),
-      failureNoticed: failedChecks.length > 0,
-      settledSignature:
-        ci.contexts > 0 && ci.pending === 0 ? ci.signature : null,
-    },
-  };
-}

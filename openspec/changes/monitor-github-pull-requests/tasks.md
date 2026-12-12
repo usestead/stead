@@ -66,7 +66,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 - [ ] 3.4 Contribute the source to `MONITOR_SOURCE_POINT` from `github.feature.ts`, and implement the monitor `observe` job: admission recheck, the baseline guard, comparison with seen ids, classification into one batch, stale and gap state, and lost-access `access` items (D5, D7, D8). Verify every wake and non-wake scenario in the `github-pull-request-monitoring` delta with table-driven unit tests. Verify with integration tests that an access carrier starts no Run, waits for a live Run to end, and keeps Continue and Regenerate admitted, as the `context-injection` delta requires. Verify with an API test that the last gap stays visible after a silent recovery.
 - [ ] 3.5 Add the notice template and `prepare` with admission at authoring time. Verify the "bounded data" and "untrusted names" scenarios, and verify that a denial between batch and dispatch authors no context item.
-- [ ] 3.6 Negative tests:
+- [x] 3.6 Negative tests:
   - A permission rule that rejects the pull request URL refuses arming and sends no request.
   - A rule added later stops the watch and withholds the notice.
   - Owner B cannot list, stop, or receive Owner A's pull request monitor.

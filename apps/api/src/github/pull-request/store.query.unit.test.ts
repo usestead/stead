@@ -57,6 +57,7 @@ async function arm(tx: Db, ownerUserId: string, chatId: string, node: string) {
     snapshot: snapshotFor(node),
     nodeId: node,
     seconds: 600,
+    readAt: new Date(),
     ci: {},
   });
 }

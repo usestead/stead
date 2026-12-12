@@ -1,6 +1,10 @@
-import { eq, inArray, lt, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { z } from 'zod';
 
 import {
+  chatDeliveries,
   githubPullRequestLeases as leases,
   githubPullRequestMonitors as details,
   githubPullRequestObservations as observations,
@@ -14,6 +18,12 @@ import {
   MonitorStore,
   type MonitorEndSink,
 } from '../../runs/monitor-store';
+import {
+  changeSchema,
+  headCiSchema,
+  type Change,
+  type HeadCiState,
+} from './classify';
 import { snapshotSchema, type PullRequestSnapshot } from './snapshot';
 
 export const SOURCE_KIND = 'github_pull_request';
@@ -21,18 +31,35 @@ export const SOURCE_KIND = 'github_pull_request';
 export const DEFAULT_MONITOR_SECONDS = 86_400;
 export const MAX_MONITOR_SECONDS = 604_800;
 
-/** What each head remembers: reported failures, the failure flag, the reported settlement. */
-export type HeadCiState = {
-  readonly failedReported: ReadonlyArray<string>;
-  readonly failureNoticed: boolean;
-  readonly settledSignature: string | null;
-};
+/** How long a new batch waits for more changes before it is eligible. */
+const BATCH_MS = 5000;
+
+/**
+ * The end of a batch's collection window. A window that would reach the
+ * expiry ends at once, because a batch is never delivered at or after its
+ * monitor's expiry.
+ */
+function batchEligibleAt(now: Date, expiresAt: Date): Date {
+  const windowEnd = now.getTime() + BATCH_MS;
+
+  return windowEnd < expiresAt.getTime() ? new Date(windowEnd) : now;
+}
+
+const memorySchema = z.object({
+  seen: z.array(z.string()),
+  ci: z.record(z.string(), headCiSchema),
+  pending: z.array(changeSchema),
+});
 
 export type GithubMonitor = Monitor & {
   readonly prNodeId: string;
   readonly credentialKey: string;
   readonly baselineAt: Date;
   readonly disclosed: PullRequestSnapshot;
+  readonly seen: ReadonlyArray<string>;
+  readonly ci: Readonly<Record<string, HeadCiState>>;
+  /** The changes of the pending batch, in the order they were classified. */
+  readonly pending: ReadonlyArray<Change>;
   readonly accessLostAt: Date | null;
   readonly gapReason: string | null;
   readonly gapStart: Date | null;
@@ -45,6 +72,8 @@ type ArmInput = {
   readonly snapshot: PullRequestSnapshot;
   readonly nodeId: string;
   readonly seconds: number;
+  /** When the baseline read started: later activity is new. */
+  readonly readAt: Date;
   readonly ci: Readonly<Record<string, HeadCiState>>;
 };
 
@@ -175,7 +204,7 @@ export class GithubMonitorStore {
       chatId: scope.chatId,
       prNodeId: input.nodeId,
       credentialKey: input.credentialKey,
-      baselineAt: now,
+      baselineAt: input.readAt,
       disclosed: snapshot,
       ci: input.ci,
     });
@@ -192,7 +221,9 @@ export class GithubMonitorStore {
    * An existing observation is shared with other monitors and may hold items
    * they have not disclosed yet, so arming keeps an open one and keeps the
    * items of a merged or closed one. A closed observation takes the open
-   * baseline, so a reopened pull request is polled again.
+   * baseline, so a reopened pull request is polled again. The baseline's
+   * activity coverage starts when its read started, so the first poll reads
+   * activity posted while the monitor armed.
    */
   private async lease(
     input: ArmInput,
@@ -216,7 +247,7 @@ export class GithubMonitorStore {
           prNodeId: nodeId,
           url: snapshot.url,
           snapshot,
-          observedAt: now,
+          observedAt: input.readAt,
           nextPollAt: now,
         })
         .onConflictDoUpdate({
@@ -224,7 +255,7 @@ export class GithubMonitorStore {
           set: {
             url: snapshot.url,
             snapshot: sql`jsonb_set(excluded.snapshot, '{items}', ${observations.snapshot} -> 'items')`,
-            observedAt: now,
+            observedAt: input.readAt,
             nextPollAt: now,
           },
           setWhere: sql`${observations.snapshot}->>'state' <> 'OPEN'`,
@@ -251,6 +282,11 @@ export class GithubMonitorStore {
           credentialKey: detail.credentialKey,
           baselineAt: detail.baselineAt,
           disclosed: snapshotSchema.parse(detail.disclosed),
+          ...memorySchema.parse({
+            seen: detail.seenItemIds,
+            ci: detail.ci,
+            pending: detail.pending,
+          }),
           accessLostAt: detail.accessLostAt,
           gapReason: detail.gapReason,
           gapStart: detail.gapStart,
@@ -267,6 +303,101 @@ export class GithubMonitorStore {
     state: 'stopped' | 'denied',
   ): Promise<boolean> {
     return this.common.stop(scope, state);
+  }
+
+  /** Locks the Chat, expires its due monitors, and ends their leases. */
+  async expireDue(scope: MonitorScope): Promise<boolean> {
+    const now = await this.common.lockChat(scope);
+
+    if (now !== undefined) await this.common.expire(scope, now);
+
+    return now !== undefined;
+  }
+
+  /** The shared observation of a monitor's pull request, read in the system lane. */
+  async observation(monitor: GithubMonitor) {
+    const [row] = await inSystemLane(this.tx, () =>
+      this.tx
+        .select()
+        .from(observations)
+        .where(
+          and(
+            eq(observations.credentialKey, monitor.credentialKey),
+            eq(observations.prNodeId, monitor.prNodeId),
+          ),
+        ),
+    );
+
+    return row === undefined
+      ? undefined
+      : { ...row, snapshot: snapshotSchema.parse(row.snapshot) };
+  }
+
+  /**
+   * Stores one compared observation. Returns the new batch id when the
+   * changes opened a batch, so the caller stores its delivery and wake.
+   */
+  async record(
+    monitor: GithubMonitor,
+    update: {
+      readonly common: Partial<typeof monitors.$inferInsert>;
+      readonly detail: Partial<typeof details.$inferInsert>;
+      readonly wakes: boolean;
+      readonly now: Date;
+    },
+  ): Promise<{ batchId: string; eligibleAt: Date } | undefined> {
+    const batchId =
+      update.wakes && monitor.batchId === null ? randomUUID() : undefined;
+
+    const eligibleAt = batchEligibleAt(update.now, monitor.expiresAt);
+
+    await this.tx
+      .update(monitors)
+      .set(
+        batchId === undefined
+          ? update.common
+          : { ...update.common, batchId, eligibleAt },
+      )
+      .where(eq(monitors.id, monitor.id));
+
+    if (Object.keys(update.detail).length > 0)
+      await this.tx
+        .update(details)
+        .set(update.detail)
+        .where(eq(details.monitorId, monitor.id));
+
+    if (batchId === undefined) return undefined;
+
+    await this.tx.insert(chatDeliveries).values({
+      id: batchId,
+      chatId: monitor.chatId,
+      ownerUserId: monitor.ownerUserId,
+      producer: 'monitor',
+      senderRef: monitor.id,
+      mode: 'notice',
+      parts: [],
+      settings: null,
+    });
+
+    return { batchId, eligibleAt };
+  }
+
+  /** A merged or closed pull request settles its monitor and ends its lease. */
+  async settle(monitor: GithubMonitor): Promise<void> {
+    await this.tx
+      .update(monitors)
+      .set({ state: 'settled', observeAt: null })
+      .where(eq(monitors.id, monitor.id));
+    await this.common.end([monitor]);
+  }
+
+  /** Clears the delivered batch of a monitor. */
+  async advance(monitorId: string): Promise<void> {
+    await this.tx
+      .update(monitors)
+      .set({ batchId: null, eligibleAt: null })
+      .where(eq(monitors.id, monitorId));
+    await this.clearPending(monitorId);
   }
 
   /** A withdrawn batch is never reported, so its changes are dropped. */

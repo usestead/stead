@@ -172,6 +172,21 @@ channels:
     messages:
       githubPullRequestPoll:
         $ref: '#/components/messages/githubPullRequestPoll'
+  githubPullRequestMonitors:
+    address: github-pull-request-monitors
+    title: GitHub pull request monitors
+    description: |
+      Due requests for one pull request monitor. A request names the Owner,
+      Chat, monitor, kind and due time only. Workers reload the shared snapshot
+      and permissions under the Owner's scope. A superseded or duplicate
+      request has no effect.
+    x-stead-queue:
+      policy: stately
+      retryLimit: 5
+      retryBackoff: true
+    messages:
+      githubPullRequestMonitorJob:
+        $ref: '#/components/messages/githubPullRequestMonitorJob'
 operations:
   enqueueBashMonitor:
     action: send
@@ -253,8 +268,32 @@ operations:
     channel:
       $ref: '#/channels/githubPullRequestPolls'
     summary: A runs worker observes the due pull requests of one credential.
+  enqueueGithubPullRequestMonitor:
+    action: send
+    channel:
+      $ref: '#/channels/githubPullRequestMonitors'
+    summary: An arm or an observation schedules the monitor's next observation or delivery.
+  consumeGithubPullRequestMonitor:
+    action: receive
+    channel:
+      $ref: '#/channels/githubPullRequestMonitors'
+    summary: A runs worker compares a monitor with its snapshot, or tries to deliver its batch.
 components:
   messages:
+    githubPullRequestMonitorJob:
+      name: githubPullRequestMonitorJob
+      title: GitHub pull request monitor job
+      summary: Requests an observation or a notice delivery for one pull request monitor.
+      payload:
+        $ref: '#/components/schemas/GithubPullRequestMonitorJob'
+      examples:
+        - name: observe
+          payload:
+            id: 3c1f9a2e-8b4d-4e6a-9f10-2d7c5b8e1a43
+            chatId: 0b7e6c1a-3f52-4d8e-9a41-6c2d5e8f1b37
+            ownerUserId: usr_8Jq2mXv4Kp
+            kind: observe
+            due: 1796859000000
     githubPullRequestPoll:
       name: githubPullRequestPoll
       title: GitHub pull request poll
@@ -331,6 +370,26 @@ components:
           type: string
           minLength: 1
           description: The credential whose pull requests this run polls.
+    GithubPullRequestMonitorJob:
+      type: object
+      required: [id, chatId, ownerUserId, kind, due]
+      properties:
+        id:
+          type: string
+          format: uuid
+        chatId:
+          type: string
+          format: uuid
+        ownerUserId:
+          type: string
+          minLength: 1
+        kind:
+          type: string
+          enum: [observe, deliver]
+        due:
+          type: integer
+          minimum: 1
+          description: The due time as Unix milliseconds, which fences stale requests.
     BashMonitorJob:
       type: object
       required: [id, chatId, ownerUserId, kind, due]
