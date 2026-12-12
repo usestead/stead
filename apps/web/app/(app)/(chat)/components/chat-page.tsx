@@ -510,8 +510,9 @@ function ChatSessionComposer({
 }
 
 /** Where the composer sits: on a page with nothing sent yet, a centred
- *  column with the greeting above it, held a little above the middle where
- *  the eye lands; otherwise docked under the transcript. Both are one element
+ *  column with the greeting above it on desktop, docked on phones so focus
+ *  does not reposition it. In an existing Chat it docks below the transcript.
+ *  Both are one element
  *  tree with different classes, so the first send (start to docked) and a
  *  refused one (back again) never remount the composer: the input keeps its
  *  focus and its state. */
@@ -522,10 +523,9 @@ function ComposerPlacement({
 }: ComponentProps<typeof ChatComposer> & { start: boolean }) {
   return (
     <div
-      data-new-chat-composer={start ? "" : undefined}
       className={
         start
-          ? "flex flex-1 flex-col items-center justify-center-safe overflow-y-auto px-3 pb-6 md:px-5 md:pb-24"
+          ? "flex flex-1 flex-col items-center justify-end-safe overflow-y-auto px-3 pb-1.5 md:justify-center-safe md:px-5 md:pb-24"
           : "bg-background z-10 shrink-0 px-3 pb-1.5 md:px-5"
       }
     >

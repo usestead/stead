@@ -29,10 +29,8 @@ export const FitsTouchViewport: Story = {
   tags: ["ai-generated"],
   args: {
     children: (
-      <div
-        data-new-chat-composer
-        className="flex flex-1 flex-col justify-center"
-      >
+      <div className="flex flex-1 flex-col">
+        <div className="flex-1" />
         <textarea aria-label="Draft" className="shrink-0" />
       </div>
     ),
@@ -60,9 +58,9 @@ export const FitsTouchViewport: Story = {
 
     const input = canvasElement.querySelector("textarea");
 
-    const placement = input?.parentElement;
+    if (!input) throw new Error("Expected a composer field");
 
-    if (!input || !placement) throw new Error("Expected a composer field");
+    shell.style.setProperty("--stead-safe-area-bottom", "34px");
 
     const layout = vi
       .spyOn(document.documentElement, "clientHeight", "get")
@@ -78,17 +76,22 @@ export const FitsTouchViewport: Story = {
         expect(shell.getBoundingClientRect().height).toBe(360),
       );
       await expect(shell.getBoundingClientRect().bottom).toBe(480);
-      await expect(input.getBoundingClientRect().bottom).toBeLessThan(450);
-      input.focus({ preventScroll: true });
-
-      const gap =
-        placement.getBoundingClientRect().bottom -
-        input.getBoundingClientRect().bottom;
-
-      await expect(gap).toBeLessThanOrEqual(6);
+      await expect(getComputedStyle(shell).paddingBottom).toBe("0px");
+      await expect(getComputedStyle(shell).transitionProperty).toContain(
+        "height",
+      );
       top.mockReturnValue(180);
       viewport.dispatchEvent(new Event("scroll"));
-      await expect(shell.getBoundingClientRect().bottom).toBe(540);
+      await waitFor(() =>
+        expect(shell.getBoundingClientRect().bottom).toBe(540),
+      );
+      height.mockReturnValue(800);
+      top.mockReturnValue(0);
+      viewport.dispatchEvent(new Event("resize"));
+      await waitFor(() =>
+        expect(shell.getBoundingClientRect().bottom).toBe(800),
+      );
+      await expect(getComputedStyle(shell).paddingBottom).toBe("34px");
       scale.mockReturnValue(2);
       viewport.dispatchEvent(new Event("resize"));
       await expect(
@@ -96,6 +99,7 @@ export const FitsTouchViewport: Story = {
       ).toBe("");
       await expect(shell).not.toHaveAttribute("data-fit-viewport");
     } finally {
+      shell.style.removeProperty("--stead-safe-area-bottom");
       scale.mockRestore();
       top.mockRestore();
       layout.mockRestore();
