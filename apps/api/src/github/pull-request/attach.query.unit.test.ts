@@ -333,6 +333,30 @@ describe('attachPullRequest arming', () => {
     expect(monitors).toEqual([]);
   });
 
+  it('treats activity after the start of the baseline read as new', async () => {
+    const context = await chatContext();
+    let answeredAt = new Date(0);
+
+    const github = scriptedGithubApi((call: GraphqlCall): ApiReply => {
+      answeredAt = new Date();
+
+      return call.query.includes('repository(')
+        ? { data: { repository: { pullRequest: pullRequestNode({}) } } }
+        : { data: failedContexts('a'.repeat(40)) };
+    });
+
+    const result = await attach(context, github, { path: PATH });
+
+    if (result.status !== 'success')
+      throw new Error('The monitor did not start.');
+
+    const [detail] = await detailOf(context, String(result.id));
+
+    expect(detail.baselineAt.getTime()).toBeLessThanOrEqual(
+      answeredAt.getTime(),
+    );
+  });
+
   it('wakes the poll chain once per armed monitor and not at the Chat cap', async () => {
     const context = await chatContext();
     const wake = vi.fn(() => Promise.resolve());

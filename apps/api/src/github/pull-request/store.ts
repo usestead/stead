@@ -72,6 +72,8 @@ type ArmInput = {
   readonly snapshot: PullRequestSnapshot;
   readonly nodeId: string;
   readonly seconds: number;
+  /** When the baseline read started: later activity is new. */
+  readonly readAt: Date;
   readonly ci: Readonly<Record<string, HeadCiState>>;
 };
 
@@ -202,7 +204,7 @@ export class GithubMonitorStore {
       chatId: scope.chatId,
       prNodeId: input.nodeId,
       credentialKey: input.credentialKey,
-      baselineAt: now,
+      baselineAt: input.readAt,
       disclosed: snapshot,
       ci: input.ci,
     });

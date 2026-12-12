@@ -103,7 +103,12 @@ async function newOwner(): Promise<string> {
 
 /** Arms a monitor of one pull request in each of `chats` Chats of one Owner. */
 async function arm(
-  options: { chats?: number; start?: PullRequestSnapshot } = {},
+  options: {
+    chats?: number;
+    start?: PullRequestSnapshot;
+    seconds?: number;
+    readAt?: Date;
+  } = {},
 ) {
   const ownerUserId = await newOwner();
   const credentialKey = `observer-${crypto.randomUUID()}`;
@@ -140,7 +145,8 @@ async function arm(
         credentialKey,
         snapshot: start,
         nodeId: node,
-        seconds: 3600,
+        seconds: options.seconds ?? 3600,
+        readAt: options.readAt ?? new Date(),
         ci: baselineCi(start),
       });
 
@@ -161,10 +167,32 @@ async function arm(
     return row;
   };
 
+  /** Arms the same pull request again in the Chat of the first monitor. */
+  const rearm = async () => {
+    const { chatId } = await load();
+
+    await tenantDb.runAs(ownerUserId, async (tx) => {
+      const result = await new GithubMonitorStore(tx).arm({
+        scope: { chatId, ownerUserId },
+        credentialKey,
+        snapshot: start,
+        nodeId: node,
+        seconds: 3600,
+        readAt: new Date(),
+        ci: baselineCi(start),
+      });
+
+      if (result.state !== 'armed') throw new Error('arm failed');
+
+      await observer.arrange(tx, result.monitor);
+    });
+  };
+
   return {
     ownerUserId,
     credentialKey,
     monitorIds,
+    rearm,
     jobs,
     jobOptions,
     load,
@@ -280,6 +308,61 @@ describe('GithubPullRequestObserver', () => {
     expect(armed.jobOptions[0]).toMatchObject({
       startAfter: new Date(first.due),
       singletonKey: `${first.id}:observe:${first.due}`,
+    });
+  });
+
+  it('keeps the first observation of a monitor that is armed again', async () => {
+    const armed = await arm();
+    const [first] = armed.jobs;
+
+    await armed.rearm();
+
+    expect((await armed.load()).observeAt?.getTime()).toBe(first.due);
+    expect(armed.jobs).toEqual([first]);
+  });
+
+  it('compares once more just before expiry', async () => {
+    const armed = await arm({ seconds: 20 });
+
+    await armed.publish(snapshotOf());
+    await armed.observe();
+
+    const { expiresAt } = await armed.load();
+
+    expect(armed.jobs.at(-1)).toMatchObject({
+      kind: 'observe',
+      due: expiresAt.getTime() - 1000,
+    });
+  });
+
+  it('announces a review made after the baseline read started', async () => {
+    const readAt = new Date(Date.now() - 5000);
+    const armed = await arm({ readAt });
+    const review = reviewAt('r1', new Date(readAt.getTime() + 1000));
+
+    await armed.publish(snapshotOf({}, [review]));
+    await armed.observe();
+
+    expect((await armed.load()).pending).toEqual([
+      { kind: 'activity', item: review },
+    ]);
+  });
+
+  it('keeps a stale monitor stale when a partial read leaves the last snapshot', async () => {
+    const armed = await arm();
+    const review = reviewAt('r1', new Date(Date.now() + 1000));
+
+    await armed.publish(snapshotOf({}, [review]));
+    await armed.fail('rate_limit', new Date());
+    await armed.observe();
+    await armed.fail('partial', new Date());
+    await armed.observe();
+
+    expect(await armed.load()).toMatchObject({
+      state: 'stale',
+      staleReason: 'rate_limit',
+      gapStart: null,
+      pending: [{ kind: 'activity', item: review }],
     });
   });
 
@@ -621,6 +704,7 @@ describe('GithubPullRequestObserver', () => {
         snapshot: snapshotOf(),
         nodeId: `PR_${crypto.randomUUID()}`,
         seconds: 600,
+        readAt: new Date(),
         ci: {},
       });
 

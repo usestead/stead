@@ -37,6 +37,8 @@ type Baseline =
       readonly kind: 'ok';
       readonly snapshot: PullRequestSnapshot;
       readonly nodeId: string;
+      /** When the read started: activity after it may be missing from the baseline. */
+      readonly readAt: Date;
     }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'failed' };
@@ -96,7 +98,7 @@ export const attachPullRequest = async (
 function armMonitor(
   context: ToolContext,
   seconds: number,
-  { snapshot, nodeId }: Extract<Baseline, { kind: 'ok' }>,
+  { snapshot, nodeId, readAt }: Extract<Baseline, { kind: 'ok' }>,
   deps: AttachDeps,
 ) {
   return context.ownerDb.run(async (tx) => {
@@ -106,6 +108,7 @@ function armMonitor(
       snapshot,
       nodeId,
       seconds,
+      readAt,
       ci: baselineCi(snapshot),
     });
 
@@ -158,6 +161,8 @@ async function readBaseline(
   { target, token }: Request,
   deps: AttachDeps,
 ): Promise<Baseline> {
+  const readAt = new Date();
+
   const session = deps.createFetch({
     origin: GITHUB_API_ORIGIN,
     userAgent: context.productUserAgent ?? deps.userAgent,
@@ -183,19 +188,15 @@ async function readBaseline(
     if (read.kind !== 'ok') return read;
 
     const snapshot = toSnapshot(read.value, { now: new Date() });
-    const nodeId = read.value.id;
+    const ok = { kind: 'ok', snapshot, nodeId: read.value.id, readAt } as const;
 
     if (snapshot.state !== 'OPEN' || !isFailingRollup(snapshot.ci.rollup))
-      return { kind: 'ok', snapshot, nodeId };
+      return ok;
 
-    const failed = await readFailedChecks(client, nodeId, snapshot.head);
+    const failed = await readFailedChecks(client, ok.nodeId, snapshot.head);
 
     return failed.kind === 'ok'
-      ? {
-          kind: 'ok',
-          snapshot: { ...snapshot, failedChecks: failed.value },
-          nodeId,
-        }
+      ? { ...ok, snapshot: { ...snapshot, failedChecks: failed.value } }
       : { kind: 'failed' };
   } finally {
     session.dispose();

@@ -79,6 +79,7 @@ async function armTwoChats(
         snapshot,
         nodeId: node,
         seconds: 600,
+        readAt: new Date(),
         ci: {},
       });
 

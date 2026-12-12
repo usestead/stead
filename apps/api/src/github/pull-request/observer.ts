@@ -24,6 +24,9 @@ const FIRST_OBSERVE_MS = 15_000;
 /** Lost access keeps the idle cadence of 300 s, so the monitor observes at half of it. */
 const ACCESS_OBSERVE_MS = 150_000;
 
+/** The last comparison runs this long before expiry, so a change recorded late in the life still counts. */
+const FINAL_OBSERVE_LEAD_MS = 1000;
+
 const LIVE_STATES: ReadonlyArray<GithubMonitor['state']> = ['active', 'stale'];
 
 /**
@@ -38,8 +41,13 @@ export class GithubPullRequestObserver {
     private readonly allows: (scope: MonitorScope, url: string) => boolean,
   ) {}
 
-  /** Schedules the first observation of a monitor in its arming transaction. */
+  /**
+   * Schedules the first observation of a monitor in its arming transaction. A
+   * monitor armed again keeps its schedule, so re-arming cannot postpone it.
+   */
   async arrange(tx: Db, monitor: GithubMonitor): Promise<void> {
+    if (monitor.observeAt !== null) return;
+
     await this.scheduleObserve(
       tx,
       monitor,
@@ -72,7 +80,13 @@ export class GithubPullRequestObserver {
 
       const now = new Date();
       const plan = planObservation(monitor, observation, now);
-      const observeAt = new Date(now.getTime() + plan.observeInMs);
+
+      const observeAt = new Date(
+        Math.min(
+          now.getTime() + plan.observeInMs,
+          monitor.expiresAt.getTime() - FINAL_OBSERVE_LEAD_MS,
+        ),
+      );
 
       const opened = await store.record(monitor, {
         ...plan,
@@ -83,7 +97,7 @@ export class GithubPullRequestObserver {
         await this.schedule(tx, monitor, 'deliver', opened.eligibleAt);
 
       if (plan.settles) await store.settle(monitor);
-      else if (observeAt < monitor.expiresAt)
+      else if (observeAt > now)
         await this.schedule(tx, monitor, 'observe', observeAt);
     });
   }
@@ -189,16 +203,21 @@ export function planObservation(
   return changePlan(monitor, observation, now);
 }
 
-/** Compares a newer snapshot with what the monitor disclosed and adds its changes to the batch. */
+/**
+ * Compares a newer snapshot with what the monitor disclosed and adds its
+ * changes to the batch. A partial read keeps the last snapshot, so it can be
+ * compared, but only a successful poll ends a stale state and its gap.
+ */
 function changePlan(
   monitor: GithubMonitor,
-  { snapshot, observedAt, url }: Observation,
+  { snapshot, observedAt, url, failureReason }: Observation,
   now: Date,
 ): Plan {
   const { disclosed, ci, seen, baselineAt } = monitor;
   const result = classify({ disclosed, ci, seen, baselineAt }, snapshot);
 
-  const gap = recoveredGap(monitor, observedAt);
+  const recovered = failureReason === null;
+  const gap = recovered ? recoveredGap(monitor, observedAt) : undefined;
   const reported = result.changes.length > 0 || monitor.batchId !== null;
 
   const pending: Array<Change> = [
@@ -208,13 +227,16 @@ function changePlan(
   ];
 
   return {
-    common: {
-      state: 'active',
-      staleReason: null,
-      staleSince: null,
-      observedAt,
-      source: url,
-    },
+    common:
+      recovered || monitor.state !== 'stale'
+        ? {
+            state: 'active',
+            staleReason: null,
+            staleSince: null,
+            observedAt,
+            source: url,
+          }
+        : { observedAt, source: url },
     detail: {
       disclosed: result.disclosed,
       ci: result.ci,

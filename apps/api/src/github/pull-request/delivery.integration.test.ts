@@ -116,6 +116,7 @@ describe('pull request notices in the Run worker', () => {
         snapshot: start,
         nodeId,
         seconds: 600,
+        readAt: new Date(),
         ci: baselineCi(start),
       });
 
