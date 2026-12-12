@@ -603,4 +603,34 @@ describe('GithubPullRequestPoller read failures', () => {
 
     expect((await failureOf(node)).reason).toBe('credential');
   });
+
+  it('keeps a 403 rate limit a rate limit, not lost access', async () => {
+    const { node, credential } = await armTwoChats();
+
+    await makeDue(node);
+    await pollerAnswering(() => ({
+      type: 'http_status',
+      message: 'GitHub answered 403.',
+      httpStatus: 403,
+      rateLimit: { retryAfter: '120' },
+    })).poller.poll(credential);
+
+    expect((await failureOf(node)).reason).toBe('rate_limit');
+  });
+
+  it.each([403, 404])(
+    'records lost access for an HTTP %i that is not a rate limit',
+    async (httpStatus) => {
+      const { node, credential } = await armTwoChats();
+
+      await makeDue(node);
+      await pollerAnswering(() => ({
+        type: 'http_status',
+        message: `GitHub answered ${httpStatus}.`,
+        httpStatus,
+      })).poller.poll(credential);
+
+      expect((await failureOf(node)).reason).toBe('access');
+    },
+  );
 });

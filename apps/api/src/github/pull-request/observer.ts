@@ -84,12 +84,7 @@ export class GithubPullRequestObserver {
       const now = new Date();
       const plan = planObservation(monitor, observation, now);
 
-      const observeAt = new Date(
-        Math.min(
-          now.getTime() + plan.observeInMs,
-          monitor.expiresAt.getTime() - FINAL_OBSERVE_LEAD_MS,
-        ),
-      );
+      const observeAt = nextObserveAt(monitor, now, plan.observeInMs);
 
       const opened = await store.record(monitor, {
         ...plan,
@@ -104,8 +99,9 @@ export class GithubPullRequestObserver {
           plan.detail.accessLostAt === undefined
             ? monitor.accessLostAt
             : plan.detail.accessLostAt,
-        // Only a newer good observation proves that access returned.
-        restored: plan.common.state === 'active',
+        // A good observation, now or in an earlier run deferred by a live
+        // Run, left the monitor active: access returned.
+        restored: (plan.common.state ?? monitor.state) === 'active',
         now,
       });
 
@@ -219,6 +215,20 @@ async function reportAccess(
 
   await carry('restored', now);
   await store.clearAccessLost(monitor.id);
+}
+
+/** The next comparison, with a last one just before expiry. */
+function nextObserveAt(
+  monitor: GithubMonitor,
+  now: Date,
+  observeInMs: number,
+): Date {
+  return new Date(
+    Math.min(
+      now.getTime() + observeInMs,
+      monitor.expiresAt.getTime() - FINAL_OBSERVE_LEAD_MS,
+    ),
+  );
 }
 
 function quietPlan(

@@ -494,6 +494,11 @@ function failureReason(
   if (githubBackoff.blockedUntil(credentialKey) !== undefined)
     return 'rate_limit';
 
+  const status = read.failure.httpStatus;
+
+  // A 403 that was a rate limit returned above; any other 403 or 404 is lost access.
+  if (status === 403 || status === 404) return 'access';
+
   return isCredentialFailure(read.failure) ? 'credential' : 'transient';
 }
 

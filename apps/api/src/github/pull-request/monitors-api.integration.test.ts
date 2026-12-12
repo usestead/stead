@@ -112,6 +112,7 @@ describe('GET /chats/:chatId/monitors for a pull request', () => {
         snapshot,
         nodeId: prNodeId,
         seconds: 600,
+        readAt: new Date(),
         ci: baselineCi(snapshot),
       });
 

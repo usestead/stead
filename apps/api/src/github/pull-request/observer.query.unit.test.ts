@@ -819,7 +819,6 @@ describe('GithubPullRequestObserver', () => {
     expect(await armed.carriers()).toEqual([]);
 
     await armed.endTurn();
-    await armed.publish(snapshotOf());
     await armed.observe();
 
     const stored = await armed.carriers();
@@ -849,6 +848,7 @@ describe('GithubPullRequestObserver', () => {
         snapshot: snapshotOf(),
         nodeId: `PR_${crypto.randomUUID()}`,
         seconds: 600,
+        readAt: new Date(),
         ci: {},
       });
 
