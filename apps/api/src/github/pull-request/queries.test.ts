@@ -214,3 +214,160 @@ describe('readActivity', () => {
     expect(read.kind === 'ok' && read.value[0]?.author).toBe('ghost');
   });
 });
+
+describe('query documents', () => {
+  const emptyActivity = (field: string) => ({
+    data: {
+      node: {
+        [field]: {
+          pageInfo: { hasPreviousPage: false, startCursor: null },
+          nodes: [],
+        },
+      },
+    },
+  });
+
+  it('selects the pull request by repository and number, and nodes by id', async () => {
+    const { api, client } = clientFor(({ variables }) =>
+      'ids' in variables
+        ? { data: { nodes: [pullRequestNode()] } }
+        : { data: { repository: { pullRequest: pullRequestNode() } } },
+    );
+
+    await readPullRequest(client, { owner: 'a', repo: 'b', number: 7 });
+    await readPullRequestNodes(client, ['PR_a']);
+
+    expect(api.calls[0]?.query).toContain(
+      'repository(owner: $owner, name: $repo) { pullRequest(number: $number)',
+    );
+    expect(api.calls[0]?.variables).toEqual({
+      owner: 'a',
+      repo: 'b',
+      number: 7,
+    });
+    expect(api.calls[1]?.query).toContain('nodes(ids: $ids)');
+    expect(api.calls[1]?.variables).toEqual({ ids: ['PR_a'] });
+  });
+
+  it('reads only submitted review states, and comments by creation time', async () => {
+    const { api, client } = clientFor(({ query }) =>
+      emptyActivity(query.includes('reviews(') ? 'reviews' : 'comments'),
+    );
+
+    await readActivity(client, 'PR_a', 'review', new Date(0));
+    await readActivity(client, 'PR_a', 'comment', new Date(0));
+
+    const [reviews, comments] = api.calls.map(({ query }) => query);
+
+    expect(reviews).toContain(
+      'reviews(last: 20, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED], before: $before)',
+    );
+    expect(reviews).toContain('submittedAt');
+    expect(comments).toContain('comments(last: 20, before: $before)');
+    expect(comments).toContain('createdAt');
+  });
+});
+
+describe('read failures and limits', () => {
+  it('reports an answer of the wrong shape as a parse failure', async () => {
+    const { client } = clientFor(() => ({ data: { repository: 'nope' } }));
+
+    const read = await readPullRequest(client, {
+      owner: 'a',
+      repo: 'b',
+      number: 1,
+    });
+
+    expect(read.kind === 'failed' && read.failure.type).toBe('parse');
+    expect(read.kind === 'failed' && read.failure.message).not.toBe('');
+  });
+
+  it('treats a forbidden node as lost access', async () => {
+    const { client } = clientFor(() => ({
+      data: { nodes: [null] },
+      errors: [{ type: 'FORBIDDEN', path: ['nodes', 0] }],
+    }));
+
+    const read = await readPullRequestNodes(client, ['a']);
+
+    expect(read.kind === 'ok' && read.value).toEqual([{ kind: 'lost_access' }]);
+  });
+
+  it('finds no failed check on a pull request without a commit', async () => {
+    const { client } = clientFor(() => ({
+      data: { node: { commits: { nodes: [] } } },
+    }));
+
+    await expect(readFailedChecks(client, 'PR_a')).resolves.toEqual({
+      kind: 'ok',
+      value: [],
+    });
+  });
+
+  const page = (
+    nodes: Array<unknown>,
+    pageInfo: { hasPreviousPage: boolean; startCursor: string | null },
+  ) => ({ data: { node: { reviews: { pageInfo, nodes } } } });
+
+  const review = (id: string, at: string) => ({
+    id,
+    author: { login: 'hubot' },
+    url: `https://github.com/usestead/stead/pull/7#${id}`,
+    submittedAt: at,
+  });
+
+  it('stops at ten pages even while every page is newer than the last observation', async () => {
+    let n = 0;
+
+    const { api, client } = clientFor(() => {
+      n += 1;
+
+      return page([review(`r${n}`, '2026-12-11T09:50:00Z')], {
+        hasPreviousPage: true,
+        startCursor: `c${n}`,
+      });
+    });
+
+    const read = await readActivity(
+      client,
+      'PR_a',
+      'review',
+      new Date('2026-12-11T09:00:00Z'),
+    );
+
+    expect(api.calls).toHaveLength(10);
+    expect(read.kind === 'ok' && read.value).toHaveLength(10);
+    expect(read.kind === 'ok' && read.value[0]?.author).toBe('hubot');
+  });
+
+  it('stops at a review submitted exactly at the last observation', async () => {
+    const { api, client } = clientFor(() =>
+      page([review('r1', '2026-12-11T09:00:00Z')], {
+        hasPreviousPage: true,
+        startCursor: 'c1',
+      }),
+    );
+
+    await readActivity(
+      client,
+      'PR_a',
+      'review',
+      new Date('2026-12-11T09:00:00Z'),
+    );
+
+    expect(api.calls).toHaveLength(1);
+  });
+
+  it('stops when GitHub names no cursor for the previous page', async () => {
+    const { api, client } = clientFor(() =>
+      page([review('r1', '2026-12-11T09:50:00Z')], {
+        hasPreviousPage: true,
+        startCursor: null,
+      }),
+    );
+
+    await readActivity(client, 'PR_a', 'review', new Date(0));
+
+    expect(api.calls).toHaveLength(1);
+  });
+});
