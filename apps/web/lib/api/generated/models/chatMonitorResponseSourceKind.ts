@@ -11,4 +11,5 @@ export type ChatMonitorResponseSourceKind =
 
 export const ChatMonitorResponseSourceKind = {
   bash: "bash",
+  github_pull_request: "github_pull_request",
 } as const;
