@@ -1,11 +1,11 @@
 "use client";
 
-import * as React from "react";
-
+import { useMe } from "@/lib/services/auth/queries";
 import type { StartLocationPrefill } from "@/lib/services/project/start-location-link";
 
 import { ChatComposerBody } from "../../components/composer/chat-composer";
 import { useChatCreation } from "../../components/session/use-chat-creation";
+import { usePromptDraft } from "../../components/composer/use-prompt-draft";
 import { useComposerAttachments } from "../../components/composer/use-composer-attachments";
 import { useDraftChatSelection } from "../../components/session/use-chat-displayed-selection";
 
@@ -27,7 +27,7 @@ export function ProjectPromptInput({
   initial?: StartLocationPrefill | null;
 }) {
   const composerChatId = `project:${projectId}`;
-  const [input, setInput] = React.useState("");
+  const [input, setInput] = usePromptDraft(composerChatId, useMe().data?.id);
   const attachments = useComposerAttachments();
   // A new Chat's composer: the catalog default, never the last opened Chat's
   // stored selection.

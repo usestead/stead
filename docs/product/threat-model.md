@@ -83,6 +83,10 @@ and model arguments never select the acting user or tenant scope.
   history can show content delivered before revocation. Neither a restored view
   nor a stale sidebar grants new API access after the cutover. See
   [Administration access](operator/administration.md) for deployment order.
+- Stead keeps unsent prompt text in browser storage under the authenticated
+  owner's ID. Signing out hides those drafts in the app but does not erase
+  them. Anyone who can inspect that browser profile or run scripts on the
+  Stead origin can read them. Clear site data to erase drafts on a shared device.
 - Session lists expose creation and activity metadata only to the authenticated
   owner. IP addresses and User-Agent values are evidence for the owner.
 - Password changes require the authenticated cookie and current local password.

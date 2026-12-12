@@ -8,7 +8,7 @@ import {
   Roboto_Condensed,
   Roboto_Mono,
 } from "next/font/google";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 
 import "@workspace/ui/globals.css";
@@ -21,6 +21,15 @@ import { getFontCssVariables } from "@/lib/appearance/font/service";
 // title from the chat (ChatHeader).
 export const metadata: Metadata = {
   title: { default: "Stead", template: "%s · Stead" },
+  appleWebApp: { capable: true, title: "Stead" },
+  icons: { apple: { url: "/icons/stead-180.png", sizes: "180x180" } },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+  ],
 };
 
 // No family is preloaded. The default sans face is the system's, so it is

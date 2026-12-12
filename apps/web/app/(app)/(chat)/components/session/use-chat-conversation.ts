@@ -1,4 +1,12 @@
-import { useCallback, useState } from "react";
+import {
+  useCallback,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+
+import { useMe } from "@/lib/services/auth/queries";
+import { usePromptDraft } from "../composer/use-prompt-draft";
 
 import type { ChatStatus, FileUIPart, UIMessage } from "ai";
 
@@ -58,7 +66,7 @@ type ChatSubmitHandlersArgs = {
   onSendStarted: () => void;
   onSendFailed: () => void;
   input: string;
-  setInput: (value: string) => void;
+  setInput: Dispatch<SetStateAction<string>>;
   setSendError: (error: Error | null) => void;
   attachments: ComposerAttachments;
 };
@@ -98,7 +106,7 @@ async function sendComposed(
     revokePreviews(sent);
   } catch (error) {
     onSendFailed();
-    setInput(text);
+    setInput((latest) => latest || text);
     attachments.restore(sent);
     setSendError(error instanceof Error ? error : new Error(String(error)));
   }
@@ -129,6 +137,7 @@ function createHandleSubmit(args: ChatSubmitHandlersArgs) {
 }
 
 type UseChatActionsArgs = {
+  draftScope: string;
   messages: Array<UIMessage>;
   stop: AgUiChatState["stop"];
   sendMessage: AgUiChatState["sendMessage"];
@@ -142,12 +151,13 @@ type UseChatActionsArgs = {
  *  handlers — split out so `useChatConversation` composes only the pieces
  *  of state it owns directly. */
 function useChatActions({
+  draftScope,
   messages,
   stop,
   onSendFailed,
   ...submit
 }: UseChatActionsArgs) {
-  const [input, setInput] = useState("");
+  const [input, setInput] = usePromptDraft(draftScope, useMe().data?.id);
   const [sendError, setSendError] = useState<Error | null>(null);
   const attachments = useComposerAttachments();
 
@@ -203,6 +213,7 @@ function useChatSetup(chatId: string) {
 
 type UseChatSideEffectsArgs = {
   resume: boolean;
+  chatExists: boolean;
   resumeStream: AgUiChatState["resumeStream"];
   refreshChatMessages: () => void;
   chatMessages: Array<UIMessage>;
@@ -223,36 +234,17 @@ type UseChatSideEffectsArgs = {
  *  resume/history-adoption pair (#261), the interrupted-stream repair (#1284),
  *  and the run-presence pair — composed here, in this order, so their relative
  *  passive-effect scheduling matches a single component's call order. */
-function useChatSideEffects({
-  resume,
-  resumeStream,
-  refreshChatMessages,
-  chatMessages,
-  messages,
-  status,
-  setMessages,
-  chatId,
-  trackRun,
-  markChatSeen,
-  refreshChatBinding,
-  latestRun,
-  interruption,
-  awaitedMessageIds,
-  onHandoffAttached,
-}: UseChatSideEffectsArgs) {
-  useChatHistorySync({
-    resume,
-    resumeStream,
-    refreshChatMessages,
-    chatMessages,
-    messages,
+function useChatSideEffects(args: UseChatSideEffectsArgs) {
+  const {
     status,
-    setMessages,
-    latestRun,
-    interruption,
-    awaitedMessageIds,
-    onHandoffAttached,
-  });
+    messages,
+    chatId,
+    trackRun,
+    markChatSeen,
+    refreshChatBinding,
+  } = args;
+
+  useChatHistorySync(args);
   useChatPresenceEffects({
     status,
     messages,
@@ -323,6 +315,7 @@ function deriveChatTranscript(input: ChatTranscriptInput) {
 }
 
 type UseChatEngineStateArgs = {
+  initialChatExists: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
   compaction: Compaction | null;
@@ -366,9 +359,13 @@ function useChatEngineState(args: UseChatEngineStateArgs) {
     latestRun,
   });
 
+  const chatExists =
+    args.initialChatExists || transcript.displayMessages.length > 0;
+
   useChatSideEffects({
     ...setup,
     resume,
+    chatExists,
     resumeStream: engine.resumeStream,
     chatMessages,
     messages: engine.messages,
@@ -381,7 +378,7 @@ function useChatEngineState(args: UseChatEngineStateArgs) {
     onHandoffAttached: handoff.settle,
   });
 
-  return { engine, handoff, ...transcript };
+  return { engine, handoff, chatExists, ...transcript };
 }
 
 /** The quota wait's next candidate, named for the action, or null when no role
@@ -534,7 +531,7 @@ function useConversationDelivery(
 ) {
   return useChatDelivery({
     chatId: args.chatId,
-    exists: args.initialChatExists || engineState.displayMessages.length > 0,
+    exists: engineState.chatExists,
     status: engineState.engine.status,
     latestRun: args.latestRun,
     messages: engineState.engine.messages,
@@ -562,6 +559,7 @@ export function useChatConversation(args: UseChatConversationArgs) {
   const engineState = useChatEngineState({ ...args, setup });
 
   const actions = useChatActions({
+    draftScope: engineState.chatExists ? `chat:${chatId}` : "new",
     messages: engineState.engine.messages,
     stop: engineState.engine.stop,
     sendMessage: engineState.engine.sendMessage,

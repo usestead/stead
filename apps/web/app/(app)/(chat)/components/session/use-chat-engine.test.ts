@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 
 import type { PermissionModesResponse } from "@/lib/services/permission-modes/queries";
 
@@ -90,6 +90,7 @@ function historySyncProps(
   overrides: Partial<HistorySyncProps> = {},
 ): HistorySyncProps {
   return {
+    chatExists: true,
     resume: false,
     resumeStream: vi.fn(async () => {}),
     refreshChatMessages: vi.fn(),
@@ -112,6 +113,38 @@ function renderHistorySync(initialProps: HistorySyncProps) {
 }
 
 describe("useChatHistorySync", () => {
+  it("reattaches a failed stream when the device comes back online", async () => {
+    const props = historySyncProps();
+    renderHistorySync(props);
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(props.resumeStream).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(props.refreshChatMessages).toHaveBeenCalledOnce(),
+    );
+  });
+
+  it("refreshes durable history without restarting a live stream", () => {
+    const props = historySyncProps({ status: "streaming" });
+    renderHistorySync(props);
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(props.refreshChatMessages).toHaveBeenCalledOnce();
+    expect(props.resumeStream).not.toHaveBeenCalled();
+  });
+
+  it("does not refresh an unsent Chat on reconnect", () => {
+    const props = historySyncProps({ chatExists: false });
+    renderHistorySync(props);
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(props.refreshChatMessages).not.toHaveBeenCalled();
+    expect(props.resumeStream).not.toHaveBeenCalled();
+  });
+
   it("probes the run log once per mount when the page asks to resume", async () => {
     const props = historySyncProps({ resume: true });
     const { rerender } = renderHistorySync(props);

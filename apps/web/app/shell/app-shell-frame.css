@@ -1,0 +1,49 @@
+[data-mobile-shell] {
+  height: var(--stead-viewport-height, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+[data-mobile-shell] [data-slot="sidebar-container"] {
+  top: env(safe-area-inset-top);
+  bottom: calc(var(--sidebar-bottom, 0px) + env(safe-area-inset-bottom));
+}
+
+[data-mobile-shell] [data-slot="sidebar-container"][data-side="left"] {
+  margin-left: env(safe-area-inset-left);
+}
+
+[data-mobile-shell] [data-slot="sidebar-container"][data-side="right"] {
+  margin-right: env(safe-area-inset-right);
+}
+
+/* These panels portal outside the frame. Keep the shell's safe edges there too. */
+body:has([data-mobile-shell]) [data-slot="sidebar"][data-mobile="true"],
+body:has([data-mobile-shell]) [data-slot="sheet-content"] {
+  &[data-side="left"],
+  &[data-side="right"] {
+    top: env(safe-area-inset-top);
+    bottom: env(safe-area-inset-bottom);
+    height: auto;
+  }
+
+  &[data-side="left"] {
+    left: env(safe-area-inset-left);
+  }
+  &[data-side="right"] {
+    right: env(safe-area-inset-right);
+  }
+
+  &[data-side="bottom"],
+  &[data-side="top"] {
+    left: env(safe-area-inset-left);
+    right: env(safe-area-inset-right);
+  }
+
+  &[data-side="bottom"] {
+    bottom: env(safe-area-inset-bottom);
+  }
+  &[data-side="top"] {
+    top: env(safe-area-inset-top);
+  }
+}

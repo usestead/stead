@@ -135,21 +135,15 @@ export function AppSidebar({
         <AppSidebarTopBar isMobile={isMobile} topActions={topActions} />
 
         <SidebarContent>
-          <AppSidebarNav />
+          {!isMobile && <AppSidebarNav />}
 
           {/* The rail's mixed chats+projects "Pinned" section (AppShell.dc.html),
             between the nav and the bottom-pinned admin entry. Hides itself when
             the caller has no pins, so it adds no chrome for a fresh account. */}
           <AppSidebarPinned />
 
-          {/* Route-group-specific mobile fallback content (e.g. the chat list,
-            desktop-only otherwise) — never rendered when the caller has none. */}
-          {isMobile && children && (
-            <>
-              <SidebarSeparator className="mx-0" />
-              {children}
-            </>
-          )}
+          {isMobile && children}
+          {isMobile && <AppSidebarNav />}
         </SidebarContent>
 
         {/* Administration's own bottom-pinned group (AppShell.dc.html) — OUTSIDE

@@ -395,10 +395,20 @@ function composer(canvasElement: HTMLElement) {
   );
 }
 
+function clearPromptDrafts() {
+  const prefix = "stead:prompt-draft:v1:user-1:";
+
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(prefix)) localStorage.removeItem(key);
+  }
+}
+
 const meta = {
   component: ChatPage,
   args: { chatId: CHAT_ID, initialChatExists: true, initialDraftPhase: null },
   beforeEach: ({ args, parameters }) => {
+    clearPromptDrafts();
+
     const {
       history = HISTORY,
       hash = "",
@@ -438,6 +448,7 @@ const meta = {
     const restoreViewport = wide ? wideViewport() : () => {};
 
     return () => {
+      clearPromptDrafts();
       restoreViewport();
       restoreChunks();
       restoreFetch();
@@ -720,12 +731,12 @@ export const NewChatHomeOpensDraft: Story = {
 };
 
 /**
- * New chat while already on `/` starts a clean draft: the address does not
- * change, so the request itself discards the unsent text.
+ * Requesting New Chat on `/` resets the session id but keeps its local prompt.
  *
- * @summary New chat on the home page clears the unsent draft
+ * @summary New Chat on the home page restores the browser draft
  */
-export const NewChatHomeNewChatStartsClean: Story = {
+export const NewChatHomeRestoresDraft: Story = {
+  tags: ["ai-generated"],
   parameters: { nextjs: { appDirectory: true, navigation: { pathname: "/" } } },
   render: () => (
     <NewChatHome initialChatId="7f0e2a54-1c3b-4d5e-9f60-a1b2c3d4e5f6" />
@@ -738,7 +749,10 @@ export const NewChatHomeNewChatStartsClean: Story = {
 
     requestNewChat();
 
-    await waitFor(() => expect(composer(canvasElement)).toHaveValue(""));
+    await waitFor(() => expect(composer(canvasElement)).not.toBe(input));
+    const restored = await readyComposer(canvasElement);
+    await expect(restored).toHaveValue("an unsent draft");
+    await userEvent.clear(restored);
   },
 };
 

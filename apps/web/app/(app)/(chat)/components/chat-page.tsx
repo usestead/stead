@@ -521,7 +521,7 @@ function ComposerPlacement({
     <div
       className={
         start
-          ? "flex flex-1 flex-col items-center justify-center overflow-y-auto px-3 pb-24 md:px-5"
+          ? "flex flex-1 flex-col items-center justify-center-safe overflow-y-auto px-3 pb-6 md:px-5 md:pb-24"
           : "bg-background z-10 shrink-0 px-3 pb-1.5 md:px-5"
       }
     >
