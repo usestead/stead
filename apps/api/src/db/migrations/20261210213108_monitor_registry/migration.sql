@@ -1,17 +1,21 @@
 -- Manual steps over the generated DDL (monitor registry, design D2). Forward-only;
 -- a rollback restores the database backup taken just before this migration.
 --
--- 1. Pending `monitor` deliveries are deleted. The generator cannot emit a data
---    delete. Monitors last at most 2 h and the product has not launched, so no
---    monitor rows survive: `bash_monitors` is dropped without a copy, and a
---    pending delivery that names a dropped monitor would never be delivered.
+-- 1. Pending `monitor` deliveries are withdrawn. The generator cannot emit a
+--    data update. Monitors last at most 2 h and the product has not launched,
+--    so no monitor rows survive: `bash_monitors` is dropped without a copy, and
+--    a pending delivery that names a dropped monitor would never be delivered.
+--    The rows are withdrawn rather than deleted because a delivery assigned to
+--    a wake Run (`run_id`, `delivered_message_id`) is what marks that Run as
+--    monitor-only. Without it a surviving wake Run could reach the model with
+--    no admitted notice, and a Bash job notice could attach to it.
 --    The migration runs as the table owner without an Owner identity, so forced
---    row-level security would hide every row from the delete. FORCE is lifted
+--    row-level security would hide every row from the update. FORCE is lifted
 --    for that one statement and restored; regeneration must keep both lines.
 -- 2. Drizzle emits ENABLE but not FORCE. FORCE is appended for both new tables
 --    so even the application table owner requires the current Owner identity.
 ALTER TABLE "chat_deliveries" NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
-DELETE FROM "chat_deliveries" WHERE "producer" = 'monitor' AND "state" = 'pending';--> statement-breakpoint
+UPDATE "chat_deliveries" SET "state" = 'withdrawn', "updated_at" = now() WHERE "producer" = 'monitor' AND "state" = 'pending';--> statement-breakpoint
 ALTER TABLE "chat_deliveries" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "bash_monitor_cursors" (
 	"monitor_id" uuid PRIMARY KEY,
