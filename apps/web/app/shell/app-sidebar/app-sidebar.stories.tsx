@@ -9,6 +9,7 @@ import type { PinnedItem } from "@/lib/services/pins/types";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import { MobileViewport } from "@/lib/test-support/mobile-viewport";
 import { AppSidebar, SidebarProvider } from "./index";
+import "../app-shell-frame.css";
 
 const ME: PublicUserResponse & { canAccessAdministration: boolean } = {
   canAccessAdministration: true,
@@ -232,12 +233,27 @@ export const PhoneSheetClosesOnLink: Story = {
 /** @summary Phone navigation scrolls clear of the account footer. */
 export const PhoneNavigationClearsFooter: Story = {
   tags: ["ai-generated"],
-  render: PhoneSheetClosesOnLink.render,
+  beforeEach: () => {
+    document.body.style.setProperty("--stead-safe-area-bottom", "34px");
+
+    return () => document.body.style.removeProperty("--stead-safe-area-bottom");
+  },
+  render: (args) => (
+    <div data-mobile-shell>
+      <MobileViewport active>
+        <SidebarProvider>
+          <SidebarTrigger />
+          <AppSidebar {...args} />
+        </SidebarProvider>
+      </MobileViewport>
+    </div>
+  ),
   play: async ({ canvasElement }) => {
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: "Toggle Sidebar" }),
     );
-    const drawer = within(await screen.findByRole("dialog"));
+    const panel = await screen.findByRole("dialog");
+    const drawer = within(panel);
     const admin = await drawer.findByRole("link", { name: "Administration" });
     const projects = drawer.getByRole("link", { name: "Projects" });
     const scroll = scrollingAncestor(projects);
@@ -247,6 +263,8 @@ export const PhoneNavigationClearsFooter: Story = {
     scroll.scrollTop = scroll.scrollHeight;
 
     await expect(scroll).toContainElement(admin);
+    await expect(panel.getBoundingClientRect().bottom).toBe(window.innerHeight);
+    await expect(getComputedStyle(panel).paddingBottom).toBe("34px");
     await expect(projects.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       footerTop,
     );
