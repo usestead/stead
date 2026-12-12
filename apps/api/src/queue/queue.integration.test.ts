@@ -32,6 +32,7 @@ import {
   type Queue,
   type QueueDefinition,
 } from './queue';
+import { GITHUB_POLL_QUEUE } from '../github/pull-request/queues';
 import { waitFor } from '../testing/support';
 import { isRecord } from '@workspace/runtime-safety';
 
@@ -295,6 +296,92 @@ describeIfDb(
       await queue.unschedule(cronQueue);
       const after = await pgBoss.boss.getSchedules();
       expect(after.find((s) => s.name === cronQueue.name)).toBeUndefined();
+    });
+
+    it('keeps one cron per key on a queue and removes one key alone', async () => {
+      const cronQueue = defineQueue<{ key: string }>({
+        name: `${tag}-keyed-cron`,
+      });
+
+      await queue.ensureQueue(cronQueue);
+      await queue.schedule(cronQueue, '* * * * *', { key: 'a' }, { key: 'a' });
+      await queue.schedule(cronQueue, '* * * * *', { key: 'b' }, { key: 'b' });
+      await queue.schedule(
+        cronQueue,
+        '*/5 * * * *',
+        { key: 'a' },
+        { key: 'a' },
+      );
+
+      const ours = (await pgBoss.boss.getSchedules()).filter(
+        (s) => s.name === cronQueue.name,
+      );
+
+      expect(
+        ours
+          .map(({ key, cron }) => [key, cron])
+          .sort(([left], [right]) => String(left).localeCompare(String(right))),
+      ).toEqual([
+        ['a', '*/5 * * * *'],
+        ['b', '* * * * *'],
+      ]);
+
+      await queue.unschedule(cronQueue, 'a');
+
+      expect(
+        (await pgBoss.boss.getSchedules())
+          .filter((s) => s.name === cronQueue.name)
+          .map(({ key }) => key),
+      ).toEqual(['b']);
+
+      await queue.unschedule(cronQueue, 'b');
+    });
+
+    it('leaves one GitHub poll chain per credential across many cron ticks', async () => {
+      const credentialKey = `${tag}-credential`;
+
+      await queue.ensureQueue(GITHUB_POLL_QUEUE);
+
+      // The parked successor of the last run, and then N cron ticks for its key.
+      const parked = await queue.enqueue(
+        GITHUB_POLL_QUEUE,
+        { credentialKey },
+        {
+          singletonKey: credentialKey,
+          startAfter: new Date(Date.now() + 60_000),
+        },
+      );
+
+      const ticks = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          queue.enqueue(
+            GITHUB_POLL_QUEUE,
+            { credentialKey },
+            { singletonKey: credentialKey },
+          ),
+        ),
+      );
+
+      for (let tick = 0; tick < 3; tick += 1)
+        await queue.schedule(
+          GITHUB_POLL_QUEUE,
+          '* * * * *',
+          { credentialKey },
+          { key: credentialKey, singletonKey: credentialKey },
+        );
+
+      const schedules = (await pgBoss.boss.getSchedules()).filter(
+        ({ name, key }) =>
+          name === GITHUB_POLL_QUEUE.name && key === credentialKey,
+      );
+
+      expect(parked).toEqual(expect.any(String));
+      expect(ticks).toEqual([null, null, null, null, null]);
+      expect(schedules).toHaveLength(1);
+
+      await queue.unschedule(GITHUB_POLL_QUEUE, credentialKey);
+
+      if (parked !== null) await queue.cancel(GITHUB_POLL_QUEUE, parked);
     });
 
     it('re-applies a changed queue policy on ensureQueue (createQueue alone is not an upsert)', async () => {

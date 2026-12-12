@@ -10,23 +10,26 @@ master <- monitor-github-pull-requests/proposal
        <- monitor-github-pull-requests/monitor-registry
        <- monitor-github-pull-requests/github-module
        <- monitor-github-pull-requests/pull-request-source
+       <- monitor-github-pull-requests/pull-request-notify
        <- monitor-github-pull-requests/finalize
 ```
 
-| Layer | Branch                  | Parent                  | Owns                                                                                                                                                |                       Authored estimate | Closes              |
-| ----- | ----------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------: | ------------------- |
-| 1     | `…/monitor-registry`    | `…/proposal`            | Source registry, common `monitors` table, per-source durations, and the `/chats/:chatId/monitors` API, with Bash behavior unchanged (D1, D2, D11)   |                                  ~1,600 | none (`Refs #2310`) |
-| 2     | `…/github-module`       | `…/monitor-registry`    | GitHub module extraction, the client and backoff, and the move of the top-level `github` config, with `read` output unchanged (D3, D6, D9)          | ~1,200, mostly moves (rename detection) | none (`Refs #2310`) |
-| 3     | `…/pull-request-source` | `…/github-module`       | The pull request source, the observation table and poller, classification, notices, the threat-model entry, and operator docs (D4, D5, D7, D8, D10) |                                  ~2,000 | `Closes #2310`      |
-| F     | `…/finalize`            | `…/pull-request-source` | Spec sync, task records, and archive                                                                                                                |                             ~0 authored | none                |
+| Layer | Branch                  | Parent                  | Owns                                                                                                                                                      |                       Authored estimate | Closes              |
+| ----- | ----------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------: | ------------------- |
+| 1     | `…/monitor-registry`    | `…/proposal`            | Source registry, common `monitors` table, per-source durations, and the `/chats/:chatId/monitors` API, with Bash behavior unchanged (D1, D2, D11)         |                                  ~1,600 | none (`Refs #2310`) |
+| 2     | `…/github-module`       | `…/monitor-registry`    | GitHub module extraction, the client and backoff, and the move of the top-level `github` config, with `read` output unchanged (D3, D6, D9)                | ~1,200, mostly moves (rename detection) | none (`Refs #2310`) |
+| 3a    | `…/pull-request-source` | `…/github-module`       | The monitor tables, `attach`, the observation store, the poller, and the client queries, with no source class yet (D4, D5)                                |                                  ~2,400 | none (`Refs #2310`) |
+| 3b    | `…/pull-request-notify` | `…/pull-request-source` | The source class and its contribution, the `observe` job, classification, notices, `prepare`, the threat-model entry, and operator docs (D5, D7, D8, D10) |                                  ~2,000 | `Closes #2310`      |
+| F     | `…/finalize`            | `…/pull-request-notify` | Spec sync, task records, and archive                                                                                                                      |                             ~0 authored | none                |
 
 The issue has no cutover sub-issues (Q9). The layers stay one linear stack, because each depends on the one below it. Each layer merges alone and leaves `master` working:
 
 - after layer 1, Bash monitors work through the registry;
 - after layer 2, `read` uses the moved token;
-- after layer 3, pull request monitoring ships.
+- after layer 3a, the tables, `attach`, and the poller exist, but no source class wires them and no feature contributes one, so `monitor` still returns `invalid_path` for a pull request URL;
+- after layer 3b, pull request monitoring ships.
 
-If layer 3 measures well over 2,000 authored lines, split it at the poller boundary. The lower part has the observation table, the poller, and the client queries. The upper part has the source, classification, and notices. Re-estimate before you publish.
+Layer 3 measured about 4,400 authored lines, so it is split at the poller boundary. Layer 3b is stacked on 3a, not parallel, because the `observe` job reads the observation rows and monitor details that 3a writes.
 
 Create, publish, and rebase each layer with `$gh-stack`. Implement each layer with `$openspec-apply-change`. Each layer that ships product behavior amends `.changeset/monitor-github-pull-requests.md`. Layer 1 creates it.
 
@@ -51,12 +54,17 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 - [x] 2.6 Update `docs/product/operator/web-adapters.md` for the new key and the rollback step that moves the token back, and amend the changeset with the BREAKING config move. Verify `pnpm lint:markdown`.
 - [ ] 2.7 Verify `pnpm --filter api lint`, `typecheck`, and `test:coverage`, plus `pnpm format:check` and `git diff --check`.
 
-## 3. `monitor-github-pull-requests/pull-request-source`
+## 3. Pull request source
 
-- [ ] 3.1 Add the `github_pull_request_monitors` table (Owner RLS), and the `github_pull_request_observations` and `github_pull_request_leases` tables (forced RLS with the `app.github_system` policy, D4), with a generated migration. Verify that `pnpm db:generate` reports no further changes, and that a tenant query without the marker reads 0 rows from both shared tables.
-- [ ] 3.2 Implement `attach` for pull request URLs: canonical source, `not_found`, `pr_closed`, `unavailable` without a token, the baseline snapshot, and the observation-row upsert. Add `pr_closed` to `MonitorAttachmentFailure` and the failure template, and give `unavailable` a no-token text. Verify the "starts on a GitHub pull request URL", "needs the GitHub token", "quiet baseline", and "duration bounds" scenarios with unit tests on a fake client. Verify the instance-config scenario "Read and monitor use one token" with an integration test.
-- [ ] 3.3 Implement the per-credential `stately` poll chain, its keyed restart cron (extend the `schedule()` wrapper with a key), and lease-driven selection (D4, D5). It selects due rows with a lease, batches `nodes(ids:)` in chunks of at most 100, runs targeted reads on change, records failures, and sets the cadence. Verify with integration tests that two Chats on one pull request produce one projection request per poll, that a stop, an archive, or a merge ends polling within one run, and that the gap between polls stays within 75 s and 315 s. Also verify that N cron ticks leave one chain, that a new monitor on a pending pull request is polled within 75 s, that a lease without a row is recreated, and that an older poll write does not replace a newer snapshot.
-- [ ] 3.4 Implement the monitor `observe` job: admission recheck, the baseline guard, comparison with seen ids, classification into one batch, stale and gap state, and lost-access `access` items (D5, D7, D8). Verify every wake and non-wake scenario in the `github-pull-request-monitoring` delta with table-driven unit tests. Verify with integration tests that an access carrier starts no Run, waits for a live Run to end, and keeps Continue and Regenerate admitted, as the `context-injection` delta requires. Verify with an API test that the last gap stays visible after a silent recovery.
+### 3a. `monitor-github-pull-requests/pull-request-source`
+
+- [x] 3.1 Add the `github_pull_request_monitors` table (Owner RLS), and the `github_pull_request_observations` and `github_pull_request_leases` tables (forced RLS with the `app.github_system` policy, D4), with a generated migration. Verify that `pnpm db:generate` reports no further changes, and that a tenant query without the marker reads 0 rows from both shared tables.
+- [x] 3.2 Implement `attach` for pull request URLs: canonical source, `not_found`, `pr_closed`, `unavailable` without a token, the baseline snapshot, and the observation-row upsert. Add `pr_closed` to `MonitorAttachmentFailure` and the failure template, and give `unavailable` a no-token text. Verify the "starts on a GitHub pull request URL", "needs the GitHub token", "quiet baseline", and "duration bounds" scenarios with unit tests on a fake client. The "Unknown mergeability at start is not a conflict" scenario needs classification, so task 3.4 verifies it. Verify the instance-config scenario "Read and monitor use one token" with an integration test.
+- [x] 3.3 Implement the per-credential `stately` poll chain, its keyed restart cron (extend the `schedule()` wrapper with a key), and lease-driven selection (D4, D5). It selects due rows with a lease, batches `nodes(ids:)` in chunks of at most 100, runs targeted reads on change, records failures, and sets the cadence. Verify with integration tests that two Chats on one pull request produce one projection request per poll, that a stop, an archive, or a merge ends polling within one run, and that the gap between polls stays within 75 s and 315 s. Also verify that N cron ticks leave one chain, that a new monitor on a pending pull request is polled within 75 s, that a lease without a row is recreated, and that an older poll write does not replace a newer snapshot.
+
+### 3b. `monitor-github-pull-requests/pull-request-notify`
+
+- [ ] 3.4 Contribute the source to `MONITOR_SOURCE_POINT` from `github.feature.ts`, and implement the monitor `observe` job: admission recheck, the baseline guard, comparison with seen ids, classification into one batch, stale and gap state, and lost-access `access` items (D5, D7, D8). Verify every wake and non-wake scenario in the `github-pull-request-monitoring` delta with table-driven unit tests. Verify with integration tests that an access carrier starts no Run, waits for a live Run to end, and keeps Continue and Regenerate admitted, as the `context-injection` delta requires. Verify with an API test that the last gap stays visible after a silent recovery.
 - [ ] 3.5 Add the notice template and `prepare` with admission at authoring time. Verify the "bounded data" and "untrusted names" scenarios, and verify that a denial between batch and dispatch authors no context item.
 - [ ] 3.6 Negative tests:
   - A permission rule that rejects the pull request URL refuses arming and sends no request.

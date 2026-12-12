@@ -104,8 +104,10 @@ Both tables keep enabled and forced RLS with one system-lane policy, as `stored_
 
 1. It reads the pull request once with GraphQL, with the projection, the CI contexts, and the activity window. That request gives the canonical URL, the node id, and the baseline.
 2. It creates the RLS monitor rows from that baseline. The failed checks of the head are reported failures. The current CI state is reported settlement when CI is settled. The baseline time filters activity (D5).
-3. In the system lane, it inserts the lease and upserts the observation row. Every write to that row is monotonic: it applies only when its `observed_at` is newer.
+3. In the system lane, it inserts the lease and inserts the observation row when none exists. An existing row is shared with other monitors and can hold items they have not disclosed, so attach never replaces it. Every poller write to that row is monotonic: it applies only when its `observed_at` is newer.
 4. It schedules the monitor's `observe` job, as the Bash observer does, and sends the credential's poll job.
+
+Step 1 runs before the tenant transaction, as the Bash source reads the Machine daemon before it does. A transaction that took the Chat lock would otherwise hold it across a GitHub request of up to 30 s. The transaction of steps 2 to 4 takes the Chat lock and rechecks the Chat cap and the duplicate monitor for the node id, so two concurrent starts for one pull request still return one monitor.
 
 **Poll job.** Each `credential_key` has one poll chain: a pg-boss `stately` queue with `singletonKey = credential_key`, which holds at most one queued and one active job per key. A pg-boss cron runs every minute and sends the same key, so a broken chain restarts and a parked successor is never duplicated. The queue `schedule()` wrapper gains a key option for this. Each run:
 

@@ -59,6 +59,7 @@
           "apps/api/src/main.ts",
           "apps/api/src/mcp/mcp-stdio-test-fixture.mjs",
           "apps/api/src/queue/queue.module.ts",
+          "apps/api/src/testing/migrated-postgres.ts",
           "apps/api/src/testing/worker-harness.ts",
           "apps/api/vitest.integration.global-setup.mts",
           "apps/api/vitest.integration.setup.ts",

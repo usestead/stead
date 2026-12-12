@@ -6874,7 +6874,7 @@
           },
           "sourceKind": {
             "type": "string",
-            "enum": ["bash"]
+            "enum": ["bash", "github_pull_request"]
           },
           "jobId": {
             "type": "string",

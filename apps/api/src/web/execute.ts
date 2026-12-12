@@ -67,7 +67,7 @@ export type WebReadExecutor = (
   call: WebReadCall,
 ) => Promise<ToolResult>;
 
-const resolveHost: ResolveHost = async (hostname) => {
+export const resolveHost: ResolveHost = async (hostname) => {
   const addresses = await dns.lookup(hostname, {
     all: true,
     order: 'verbatim',

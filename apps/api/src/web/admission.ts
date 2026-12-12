@@ -30,7 +30,7 @@ const PROJECT_DERIVED_LOCATOR = (_field: string, value: string): string =>
  * `undefined` means no compiled policy, as for every other admission.
  */
 export function evaluateWebLocatorRead(
-  context: ToolContext,
+  context: Pick<ToolContext, 'permissionPolicy' | 'permissionMode'>,
   url: string,
 ): PermissionDecision | undefined {
   const options = { toolId: 'read', args: { path: url } };
@@ -51,7 +51,12 @@ export function evaluateWebLocatorRead(
  * (design D3). A missing compiled policy cannot attribute an address decision
  * and therefore fails closed without reporting one.
  */
-export function createAddressAdmission(context: ToolContext): AdmitAddress {
+export function createAddressAdmission(
+  context: Pick<
+    ToolContext,
+    'permissionPolicy' | 'permissionMode' | 'onDerivedDecision'
+  >,
+): AdmitAddress {
   const report = context.onDerivedDecision;
   const reportedRefusals = new Set<string>();
 
