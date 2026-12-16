@@ -4,50 +4,49 @@
 
 ### Requirement: Trusted in-Run tool additions are admitted and made unavailable with Workspace state
 
-Only a trusted harness action entering a Workspace SHALL add tool declarations to the active
-attempt; model output or an untrusted tool source SHALL NOT add declarations directly. Each
-addition SHALL pass the same source admission, offer, safety-classification, and
-schema-admission checks as declarations composed at attempt start, and each invocation SHALL
-independently pass the executing process's `tools.permissions` policy. An admitted addition SHALL
-become callable beginning with the next model step in that Run. The active attempt's model-facing
-declaration map and executable binding SHALL be updated in place. The declaration key SHALL never
-be removed from that attempt during the Run. A Workspace exit, switch, or detach SHALL make the
-corresponding executor unavailable while retaining its declaration; a later request for that id
-SHALL be refused as unavailable, recorded as a non-fatal tool refusal, and SHALL NOT execute or
-substitute a changed contract. Adding tools SHALL NOT reset, increase, or bypass the configured
-tool-step cap.
+Stead MUST add tool declarations to the active attempt only for a trusted harness action that
+enters a Workspace. Model output and an untrusted tool source MUST NOT add declarations directly. Each
+addition MUST pass the same source admission, offer, safety-classification, and schema-admission
+checks as the declarations that the attempt composes at its start. Each call MUST pass the
+`tools.permissions` policy of the process that executes it. An admitted addition MUST become
+callable from the next model step in that Run. Stead MUST update the model-facing declaration map
+and the executable binding of the active attempt in place. Stead MUST NOT remove the declaration
+key from that attempt during the Run. A Workspace exit, switch, or detach MUST make the executor
+unavailable and MUST keep its declaration. Stead MUST refuse a later request for that id as
+unavailable. It MUST record a non-fatal tool refusal, and it MUST NOT execute or substitute a
+changed contract. An addition MUST NOT reset, increase, or bypass the configured tool-step cap.
 
-If an entering Workspace server's id is byte-equal to an operator server id whose tools are already
-declared in the active attempt, the Workspace server SHALL contribute no tools to that attempt. The
-entry result SHALL identify those tools as "shadows from the next Run"; the operator declarations
-SHALL retain their executors for the rest of that attempt. From the next attempt that composes the
-live binding, including a retry attempt of the same Run, the started Workspace server SHALL shadow
-the operator server under the same tool ids and exact-id permission groups.
+If the id of an entering Workspace server is byte-equal to an operator server id whose tools the
+active attempt already declares, the Workspace server MUST contribute no tools to that attempt.
+The entry result MUST identify those tools as "shadows from the next Run". The operator
+declarations MUST keep their executors for the rest of that attempt. From the next attempt that
+composes the live binding, a retry attempt of the same Run included, the started Workspace server
+MUST shadow the operator server under the same tool ids and exact-id permission groups.
 
-If a Workspace server's id differs from an operator server id only by ASCII case, the Workspace
-server SHALL be reported unavailable with reason "case-only collision with an operator server",
-SHALL contribute no tools, and SHALL leave the operator tools unaffected.
+If the id of a Workspace server differs from an operator server id only by ASCII case, Stead MUST
+report the Workspace server unavailable with the reason "case-only collision with an operator
+server". It MUST contribute no tools, and the operator tools MUST stay as they are.
 
-If a Workspace server's id equals an owner-declared server id in any ASCII case, the Workspace server
-SHALL be reported unavailable with the reason `name_collision`, SHALL contribute no tools, and SHALL
-leave the declared tools unaffected. If the operator adds a server whose id equals a declared server id
-in any ASCII case, the declared server SHALL be unavailable with the reason `name_collision` at its next
-client start, and the operator server SHALL keep its tools.
+If the id of a Workspace server equals an owner-declared server id in any ASCII case, Stead MUST
+report the Workspace server unavailable with the reason `name_collision`. It MUST contribute no
+tools, and the declared tools MUST stay as they are. If the operator adds a server whose id equals
+a declared server id in any ASCII case, the declared server MUST be unavailable with the reason
+`name_collision` at its next client start. The operator server MUST keep its tools.
 
-When a trusted Workspace action re-adds an id already present in the active attempt, including after
-exit then re-entry or a switch between roots defining that id, the new executor SHALL be bound only
-when the newly admitted declaration is identical to the retained declaration as compared in memory;
-nothing SHALL be persisted for that comparison. If the declarations differ, that id SHALL have no
-executor in this attempt and the entry result SHALL report it as "available from the next Run".
-Declarations SHALL never be replaced or removed within the attempt.
+A trusted Workspace action can add an id again that the active attempt already holds, for example
+after an exit and a new entry, or after a switch between roots that define that id. Stead MUST
+bind the new executor only when the new admitted declaration is identical to the kept declaration,
+as compared in memory. Stead MUST persist nothing for that comparison. If the declarations differ,
+that id MUST have no executor in this attempt. The entry result MUST then report it as "available
+from the next Run". Stead MUST NOT replace or remove a declaration within the attempt.
 
-Tool availability SHALL be resolved at runtime rather than declared as a scheduling-time
-restriction. At the start of each attempt, the Run SHALL compose current Workspace tools from the
-live binding, and each active step SHALL use its current in-memory declarations. Added declarations
-SHALL exist only in the active attempt's memory; nothing about them SHALL be persisted as a Run
-record. A subsequent attempt for a Chat that remains entered, including a retry of the same Run,
-SHALL resolve current Workspace declarations from the live binding at its start, independent of
-prior attempt or Run state.
+Stead MUST find tool availability at runtime. It MUST NOT declare it as a restriction at
+scheduling time. At the start of each attempt, the Run MUST compose the current Workspace tools
+from the live binding. Each active step MUST use its current declarations in memory. Added
+declarations MUST exist only in the memory of the active attempt. Stead MUST NOT persist them as a
+Run record. A later attempt for a Chat that stays entered, a retry of the same Run included, MUST
+find the current Workspace declarations from the live binding at its start. It MUST NOT depend on
+the state of an earlier attempt or Run.
 
 #### Scenario: Workspace entry makes an admitted tool callable on the next step
 

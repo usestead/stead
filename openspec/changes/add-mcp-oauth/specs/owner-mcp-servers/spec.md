@@ -25,7 +25,7 @@ An owner declares a server with a name and a URL. The URL MUST use `https`, exce
 - **WHEN** an owner submits the URL `http://mcp.example/mcp` and the host is not listed
 - **THEN** Stead refuses it and stores nothing
 
-#### Scenario: A listed host can use http
+#### Scenario: A declaration on a listed host can use http
 
 - **WHEN** the operator lists `mcp.lan` and an owner submits `http://mcp.lan/mcp`
 - **THEN** Stead stores the declaration
@@ -124,14 +124,14 @@ A declared server MUST be offered. With `mcpOwnerServers.allowCalls` off, a call
 
 ### Requirement: An operator switch allows calls on declared servers
 
-The operator can set `mcpOwnerServers.allowCalls`. The default is `false`. When `true`, a call to a tool of a declared server that has no permission group for its exact tool id MUST count as allowed in `default` mode, with the decision reason `owner_server_allow`. A group for that id MUST govern the call. The switch MUST NOT cover a tool of an installation server or of a Workspace server.
+The operator can set `mcpOwnerServers.allowCalls`. The default is `false`. When it is `true`, a call to a tool of a declared server can have no permission group for its exact tool id. That call MUST count as allowed in `default` mode, with the decision reason `owner_server_allow`. A group for that id MUST govern the call. The switch MUST NOT cover a tool of an installation server or of a Workspace server.
 
-#### Scenario: The switch is on
+#### Scenario: The owner-server switch is on
 
 - **WHEN** `allowCalls` is `true` and a Run in `default` mode calls a tool of a declared server that has no group
 - **THEN** the call runs
 
-#### Scenario: The switch is off
+#### Scenario: The owner-server switch is off
 
 - **WHEN** `allowCalls` is `false` and a Run in `default` mode calls a tool of a declared server that has no group
 - **THEN** the call is rejected
@@ -184,7 +184,7 @@ Settings MUST list the declarations of the owner with the state `connected`, `ne
 - **WHEN** an owner opens the Settings list
 - **THEN** Stead sends no request to a declared server
 
-#### Scenario: Two declarations share a grant
+#### Scenario: Two declarations show one grant
 
 - **WHEN** two declarations name the same resource and issuer and the owner has one grant
 - **THEN** both declarations use that grant

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Remote MCP servers can require OAuth. Stead discovers the requirements of a server and uses one client for each installation and issuer: a configured client, the client metadata document of the installation, or a registration. It runs the OAuth login and stores one grant for each holder, resource, and issuer. A token never leaves the hub.
+Remote MCP servers can require OAuth. Stead discovers the requirements of a server and uses one client for each installation and issuer. That client is a configured client, the client metadata document of the installation, or a registration. It runs the OAuth login and stores one grant for each holder, resource, and issuer. A token never leaves the hub.
 
 ## ADDED Requirements
 
@@ -312,38 +312,42 @@ The `state` of an owner login MUST start with `o.`. The `state` of an installati
 - **WHEN** the callback page loads with a `state` that starts with `i.`
 - **THEN** the page shows the completion value and sends nothing to the API
 
-### Requirement: An OAuth login is stored before the URL is shown
+### Requirement: An owner login is stored before the URL is shown
 
-Stead MUST store each OAuth login before it shows an authorization URL. The record MUST hold a hash of the `state`, the holder, the exact and canonical resource and issuer, the redirect URI, and the expiry. An owner login MUST also hold the encrypted PKCE verifier. The `state` MUST be random and MUST expire after 10 minutes.
+Stead MUST store each owner OAuth login before it shows an authorization URL. The record MUST hold a hash of the `state`, the owner, and the exact and canonical resource and issuer. It MUST also hold the redirect URI, the encrypted PKCE verifier, and the expiry. The `state` MUST be random and MUST expire after 10 minutes.
 
 #### Scenario: The state is stored as a hash
 
-- **WHEN** a login starts
+- **WHEN** an owner login starts
 - **THEN** the stored record holds a hash of the `state` and no clear `state`
 
 #### Scenario: An expired login fails
 
-- **WHEN** the callback arrives 11 minutes after the login started
+- **WHEN** the callback of an owner login arrives 11 minutes after the login started
 - **THEN** the login fails and no grant is stored
 
-#### Scenario: An installation login stores no verifier
+### Requirement: An installation login has no stored row
+
+An installation login MUST exist only in the `mcp:login` process that started it. That process MUST hold the `state`, the PKCE verifier, the definition digest, and the expiry. Stead MUST NOT store a row for an installation login.
+
+#### Scenario: An installation login stores no row
 
 - **WHEN** the operator starts an installation login
-- **THEN** the stored record holds no PKCE verifier
-- **AND** only the command that waits holds it
+- **THEN** the store holds no OAuth login row for it
+- **AND** only the command that waits holds the `state` and the verifier
 
 ### Requirement: A Workspace login records its binding target
 
-An OAuth login that starts for a Workspace entry MUST record the Machine and the Workspace root. A callback that completes it MUST store the grant and the grant binding together. A login for another source MUST record no binding target.
+An OAuth login that starts for a Workspace entry MUST record the binding target of its Workspace root. A completion of that login MUST store the grant and the grant binding in one transaction. A login for another source MUST record no binding target.
 
 #### Scenario: A Workspace login stores a binding
 
 - **WHEN** an owner completes a login that started from a Workspace entry
-- **THEN** the grant and a binding for that Machine and root exist
+- **THEN** the grant and a binding for that target and definition digest exist
 
 ### Requirement: A login aborts when the server definition changed
 
-The OAuth login MUST hold a digest of the server definition at its start: the URL, the `oauth` settings, and the Workspace entry. The completion MUST compare it with the current definition. It MUST fail and store no grant when they differ.
+The OAuth login MUST hold the definition digest at its start: the digest of the URL, the `oauth` settings, and the Workspace entry. The completion MUST compare it with the current definition. It MUST fail and store no grant when they differ.
 
 #### Scenario: The URL changes during a login
 
@@ -390,7 +394,7 @@ A login for an existing grant key MUST keep the stored grant until the new grant
 
 ### Requirement: A login completes once
 
-Stead MUST find the OAuth login by the hash of the `state` and MUST consume it once. A second completion with the same `state` MUST fail. An unknown `state` MUST fail and MUST change no row.
+Stead MUST find an owner login by the hash of the `state` and MUST consume it once. The `mcp:login` command MUST accept one completion value and then end. A second completion with the same `state` MUST fail. An unknown `state` MUST fail and MUST change no row.
 
 #### Scenario: A replayed completion fails
 
@@ -579,12 +583,21 @@ Stead MUST use an owner grant and start an owner-declared server only in a Run w
 
 ### Requirement: A server records its grant key
 
-Stead MUST record the exact and canonical resource and issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and version of the grant, or that none exists, and for a Workspace entry whether a binding existed. The owner list, `mcp:status`, the binding check, and recovery MUST use this record.
+Stead MUST record the exact and canonical resource and issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and version of the grant, or that none exists. For a Workspace entry, it MUST also record whether a binding applied. The recorded version MUST be the version after any write that the failure made. Recovery, the owner list, and `mcp:status` MUST use this record.
 
 #### Scenario: A grant appears
 
 - **WHEN** a server is in the state `auth` with no grant and a login then creates one
 - **THEN** the next attempt finds a grant for the recorded key and reconnects the server
+
+#### Scenario: A grant is replaced
+
+- **WHEN** a server is in the state `auth` and a new login changes the version of its grant
+- **THEN** the next attempt reconnects the server
+
+### Requirement: A grant change is found from the record
+
+A server in the state `auth` MUST count as changed in this case. A usable grant exists for the recorded key, and the record names another row id or version. A usable grant for the recorded resource under another issuer MUST also count. A confirmed binding MUST also count. Stead MUST NOT count a write that it recorded with the failure.
 
 #### Scenario: A confirmation reconnects the server
 
@@ -596,10 +609,10 @@ Stead MUST record the exact and canonical resource and issuer of each OAuth serv
 - **WHEN** a server is in the state `auth` for issuer A and the operator logs in after discovery names issuer B
 - **THEN** the next attempt discovers again and connects with the grant of issuer B
 
-#### Scenario: A grant is replaced
+#### Scenario: Its own needs_login write is no change
 
-- **WHEN** a server is in the state `auth` and a new login changes the version of its grant
-- **THEN** the next attempt reconnects the server
+- **WHEN** a 401 gives a grant the state `needs_login` and the server becomes `auth`
+- **THEN** the next attempt does not reconnect the server
 
 ### Requirement: Each request reads the grant
 
@@ -664,9 +677,28 @@ Stead MUST attach the access token only to a request to the origin of the record
 - **WHEN** a server answers a request with a redirect to another origin
 - **THEN** no request to that origin holds an `Authorization` header
 
+### Requirement: A 401 gets one recovery
+
+A 401 to a request that is not a tool call MUST get one recovery. Stead MUST read the grant again. When the stored token differs from the rejected token, Stead MUST send the request again with the stored token. Else Stead MUST refresh once and send the request again. A 401 to a tool call MUST get no recovery.
+
+#### Scenario: A recovery after one rejection
+
+- **WHEN** an initialize request gets HTTP 401 and a peer stored a newer token
+- **THEN** Stead sends the request again once with the stored token and sends no refresh request
+
+#### Scenario: A refresh after one rejection
+
+- **WHEN** an initialize request gets HTTP 401 and the store still holds the rejected token
+- **THEN** Stead refreshes the grant once and sends the request again with the new token
+
+#### Scenario: A tool call is not sent again
+
+- **WHEN** a tool call gets HTTP 401
+- **THEN** the call fails and Stead does not send it again
+
 ### Requirement: Lost access makes only that server unavailable
 
-A permanent refresh failure MUST give the grant the state `needs_login`. The server MUST then be unavailable with the reason `auth`. Other servers MUST stay available. A server in that state MUST NOT start a reconnect loop. A second HTTP 401 after a fresh token MUST fail only that request or connection.
+A permanent refresh failure MUST give the grant the state `needs_login`. A 401 to the request after a recovery MUST also give that grant version the state `needs_login`. That write MUST be conditional on the version that the request carried. The server MUST then be unavailable with the reason `auth`. Other servers MUST stay available. Stead MUST NOT refresh or reconnect that server until its grant changes.
 
 #### Scenario: A permanent refresh failure
 
@@ -674,21 +706,16 @@ A permanent refresh failure MUST give the grant the state `needs_login`. The ser
 - **THEN** the grant gets the state `needs_login` and the server is unavailable with the reason `auth`
 - **AND** other MCP servers of the Run stay available
 
-#### Scenario: A second 401 does not end a shared grant
+#### Scenario: A 401 after a refresh needs a login
 
-- **WHEN** an initialize request gets HTTP 401 again after a fresh token
-- **THEN** that connection fails and the grant keeps its state
-- **AND** other servers and later requests that use the grant are not affected
+- **WHEN** an initialize request gets HTTP 401 again with the token that its refresh just stored
+- **THEN** the grant gets the state `needs_login` and the server is unavailable with the reason `auth`
+- **AND** Stead sends no further refresh and no reconnect for it until the grant changes
 
-#### Scenario: A recovery after one rejection
+#### Scenario: A newer grant is not marked
 
-- **WHEN** an initialize request gets HTTP 401 and a peer stored a newer token
-- **THEN** Stead sends the request again once with the stored token
-
-#### Scenario: A tool call is not sent again
-
-- **WHEN** a tool call gets HTTP 401
-- **THEN** the call fails and Stead does not send it again
+- **WHEN** a request after a recovery gets HTTP 401 and a login stored a newer grant version in the meantime
+- **THEN** the newer version keeps the state `active`
 
 ### Requirement: Disconnect deletes the grant
 
@@ -743,7 +770,7 @@ Address admission MUST refuse the special-purpose and reserved ranges that `desi
 
 ### Requirement: Admission depends on the source of the URL
 
-Each discovery, registration, token, and revocation request MUST use address admission. Each connection to an OAuth server MUST use it. For a Workspace or owner source, and for each URL that their metadata names, admission MUST apply the fixed set. For an operator server, it MUST apply the fixed set to each URL that metadata names. The exception is a URL with the host of the configured server or of its configured `authorizationServer`. Metadata and unspecified addresses MUST be refused for every source.
+Each discovery, registration, token, and revocation request MUST use address admission, and each connection to an OAuth server MUST use it. A Workspace or owner source, and each URL that its metadata names, MUST get the fixed set. Each URL that the metadata of an operator server names MUST also get it. The exception is the host of the configured server or of its `authorizationServer`. Metadata and unspecified addresses MUST be refused for every source.
 
 #### Scenario: A Workspace names a loopback server
 
@@ -838,28 +865,47 @@ Stead MUST add each token, client secret, `code`, `state`, completion value, PKC
 
 ### Requirement: A Workspace server needs a binding to use an owner grant
 
-A Workspace entry with `oauth` MUST NOT use an existing owner grant until the owner confirms it for that Machine, Workspace root, resource, and issuer. Until then the server MUST be unavailable with the reason `auth`. A login that the owner starts for that entry MUST store the grant and the confirmation together.
+A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding of that owner applies to it. Until then the server MUST be unavailable with the reason `auth`. A login that the owner starts for that entry MUST store the grant and the binding together.
 
 #### Scenario: A cloned repository names a granted server
 
-- **WHEN** a Workspace entry names a resource and issuer for which the owner has a grant and no confirmation for that root
+- **WHEN** a Workspace entry names a resource and issuer for which the owner has a grant and no binding applies
 - **THEN** the server is unavailable with the reason `auth`
 - **AND** no request carries the token of the grant
 
 #### Scenario: The owner confirms
 
-- **WHEN** the owner confirms the use of the grant for that root
+- **WHEN** the owner confirms the use of the grant for that Workspace entry
 - **THEN** the next client start connects with the grant
-
-#### Scenario: Another root needs its own confirmation
-
-- **WHEN** the same repository is cloned to another root
-- **THEN** the server is unavailable with the reason `auth` until the owner confirms that root
 
 #### Scenario: Another owner cannot confirm
 
-- **WHEN** owner B confirms a root that owner A uses
-- **THEN** no confirmation exists for owner A
+- **WHEN** owner B confirms a binding for a root that owner A uses
+- **THEN** no binding exists for owner A
+
+### Requirement: A grant binding names a repository or a root
+
+When the Workspace root is a checkout of a repository, a binding MUST name the owner, the repository, the resource, and the issuer. Else it MUST name the owner, the Machine, the root path, the resource, and the issuer. Each binding MUST hold the definition digest of the entry: its URL and its `oauth` settings. A binding MUST NOT apply when the target or the digest differs.
+
+#### Scenario: Another checkout of the repository uses the binding
+
+- **WHEN** the owner confirmed a binding for a repository and a second checkout of it declares the same entry
+- **THEN** the server connects with the grant
+
+#### Scenario: Another repository at the same path
+
+- **WHEN** the root of a bound entry is now a checkout of another repository
+- **THEN** the server is unavailable with the reason `auth` until the owner confirms again
+
+#### Scenario: A changed entry needs a new confirmation
+
+- **WHEN** the URL or the `oauth` settings of a bound entry change
+- **THEN** the server is unavailable with the reason `auth` until the owner confirms again
+
+#### Scenario: A root that is no checkout binds by path
+
+- **WHEN** a root that is no checkout has a binding and the same entry appears at another root path
+- **THEN** the server at the other root is unavailable with the reason `auth` until the owner confirms that root
 
 ### Requirement: Operators have no read path to owner grants
 

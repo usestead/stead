@@ -28,7 +28,7 @@ The store MUST hold at most one MCP grant for each holder, resource, and issuer.
 
 ### Requirement: An MCP grant payload records its origin
 
-The encrypted payload of an MCP grant MUST hold the exact `resource` and `issuer` strings, the token endpoint, the client id, and the token endpoint authentication method of the login. It MUST hold the access token and, when issued, the refresh token. The row key MUST NOT depend on these exact strings.
+The encrypted payload of an MCP grant MUST hold the exact `resource` and `issuer` strings and the token endpoint. It MUST also hold the client id and the token endpoint authentication method of the login. It MUST hold the access token and, when issued, the refresh token. The row key MUST NOT depend on these exact strings.
 
 #### Scenario: The payload records the client
 
@@ -96,9 +96,9 @@ The rotate command `credential:rotate-keys` MUST re-encrypt each owner grant und
 - **WHEN** the operator runs `credential:status` while owner grants exist
 - **THEN** the output holds no owner grant
 
-### Requirement: OAuth logins use the lane of their holder
+### Requirement: OAuth login rows belong to one owner
 
-An OAuth login row with an owner MUST be visible only under the identity of that owner, with enabled and forced row-level security. A login row with no owner MUST be an installation row in the system lane. A transaction with no identity MUST see no owner login.
+Each OAuth login row MUST have an owner. A row MUST be visible only under the identity of that owner, with enabled and forced row-level security. A transaction with no identity MUST see no login row. An installation login MUST have no row.
 
 #### Scenario: Another owner reads a login
 
@@ -109,6 +109,11 @@ An OAuth login row with an owner MUST be visible only under the identity of that
 
 - **WHEN** owner B tries to delete the login row of owner A
 - **THEN** the statement changes no row
+
+#### Scenario: No identity sees no login
+
+- **WHEN** a transaction with no identity reads the OAuth login table
+- **THEN** it sees no row
 
 ## MODIFIED Requirements
 

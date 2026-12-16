@@ -10,7 +10,7 @@ Each group MUST contain only optional `allow` and `reject`. Each MUST be `true` 
 
 The value of a whole `tools.permissions` entry can be the literal `false`. That value MUST fully deny the tool and keep no group. A group whose `reject` is `true` MUST also fully deny the tool. A fully denied tool is not offered, as `instance-config` defines. It MUST be uncallable in every permission mode, including `bypass`.
 
-When `mcpOwnerServers.allowCalls` is `true` and no permission group exists for the exact tool id of an owner-declared MCP server tool, a call to it MUST count as having a whole-tool allow in `default` mode. The decision reason is `owner_server_allow`. A group for that exact id MUST govern the call, and no implicit allow applies. The implicit allow MUST NOT apply to a tool of an installation server or of a Workspace server.
+This exception applies when `mcpOwnerServers.allowCalls` is `true` and no permission group exists for the exact tool id of an owner-declared MCP server tool. A call to that tool MUST then count as a whole-tool allow in `default` mode. The decision reason is `owner_server_allow`. A group for that exact id MUST govern the call, and no implicit allow applies. The implicit allow MUST NOT apply to a tool of an installation server or of a Workspace server.
 
 #### Scenario: A false permission value fully denies the tool
 
@@ -62,7 +62,7 @@ When `mcpOwnerServers.allowCalls` is `true` and no permission group exists for t
 
 ### Requirement: Any matching reject vetoes all matching allows
 
-The evaluator SHALL reject a call when any reject matches. Otherwise it SHALL allow a call when a whole-tool allow or at least one field allow matches. Otherwise it SHALL reject. Reordering clauses SHALL NOT change the decision. A whole-tool reject SHALL veto all narrower allows. Independent allow clauses SHALL be alternatives, not a conjunction. An absent permission group SHALL reject even when the tool is offered. The one exception is the implicit allow of an owner-declared MCP server tool that `Permission groups are matched by exact tool identity at call time` defines.
+The evaluator MUST reject a call when any reject matches. Else it MUST allow a call when a whole-tool allow or at least one field allow matches. Else it MUST reject. A new order of clauses MUST NOT change the decision. A whole-tool reject MUST veto all narrower allows. Independent allow clauses MUST be alternatives, not a conjunction. An absent permission group MUST reject the call, also when the tool is offered. The one exception is the implicit allow of an owner-declared MCP server tool. "Permission groups are matched by exact tool identity at call time" defines it.
 
 #### Scenario: Compound text containing a rejected command
 
