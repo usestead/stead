@@ -8,7 +8,7 @@ An owner declares remote MCP servers in Settings. Each declaration is available 
 
 ### Requirement: An owner declares remote servers
 
-An owner MUST declare a server with a name and an `https` URL. The owner can turn `oauth` on. A declaration MUST NOT have a command, an argument, an environment, or a header. Stead MUST refuse a name that is not a valid server id.
+An owner declares a server with a name and an `https` URL. The owner can turn `oauth` on. A declaration MUST NOT have a command, an argument, or an environment. Stead MUST refuse a name that is not a valid server id. `mcp-oauth` states the header rule.
 
 #### Scenario: A valid declaration is saved
 
@@ -41,7 +41,7 @@ The table of declarations MUST have enabled and forced row-level security with a
 
 ### Requirement: A declaration is available in every Chat of its owner
 
-Stead MUST start the declared servers of an owner at the start of each Run of that owner. This rule MUST apply with or without a Workspace. A `read-only` attempt MUST NOT start them. Another owner's Chat MUST NOT receive them.
+Stead MUST start the declared servers of an owner at the start of each Run whose origin is `owner` or `agent`. This rule MUST apply with or without a Workspace. A `read-only` attempt MUST NOT start them. Another owner's Chat MUST NOT receive them.
 
 #### Scenario: A Chat with no Workspace
 
@@ -53,6 +53,11 @@ Stead MUST start the declared servers of an owner at the start of each Run of th
 - **WHEN** the owner starts a Run whose mode is `read-only`
 - **THEN** Stead starts no declared server and offers no tool of it
 
+#### Scenario: Another origin starts no declared server
+
+- **WHEN** a Run has an origin that is neither `owner` nor `agent`
+- **THEN** Stead starts no declared server for it
+
 #### Scenario: Another owner gets no declared server
 
 - **WHEN** owner B starts a Run while owner A has declared `docs`
@@ -60,12 +65,18 @@ Stead MUST start the declared servers of an owner at the start of each Run of th
 
 ### Requirement: A declared server needs its own name
 
-Stead MUST refuse a declared name that equals an operator server id in any ASCII case. An operator server MUST keep its tools and its permission groups. A declared name MUST be unique for its owner.
+Stead MUST refuse a declared name that equals an operator server id in any ASCII case. An operator server MUST keep its tools and its permission groups. A declared name MUST be unique for its owner. A Workspace server with the id of a declared server MUST be unavailable with the reason `name_collision`.
 
 #### Scenario: A name collides with an operator server
 
 - **WHEN** an operator server is named `web` and an owner saves a declaration named `WEB`
 - **THEN** Stead refuses the declaration
+
+#### Scenario: A Workspace server cannot take a declared id
+
+- **WHEN** an owner declares `docs` and a Workspace entry is also named `docs`
+- **THEN** the Workspace entry is unavailable with the reason `name_collision`
+- **AND** the tools of the declared `docs` keep their ids and permission groups
 
 ### Requirement: Declared servers follow the offer and permission gates
 
@@ -83,7 +94,7 @@ A declared server MUST be offered. With `mcpOwnerServers.allowCalls` off, a call
 
 ### Requirement: An operator switch allows calls on declared servers
 
-The operator MUST set `mcpOwnerServers.allowCalls`. The default MUST be `false`. When `true`, a call to a tool of a declared server MUST count as allowed in `default` mode. A reject clause that matches the call MUST still reject it. The switch MUST NOT cover a tool of an installation server or of a Workspace server.
+The operator can set `mcpOwnerServers.allowCalls`. The default is `false`. When `true`, a call to a tool of a declared server MUST count as allowed in `default` mode, with the decision reason `owner_server_allow`. A reject clause that matches the call MUST still reject it. The switch MUST NOT cover a tool of an installation server or of a Workspace server.
 
 #### Scenario: The switch is on
 
@@ -112,7 +123,7 @@ The operator MUST set `mcpOwnerServers.allowCalls`. The default MUST be `false`.
 
 ### Requirement: Settings lists declarations and grants
 
-Settings MUST list the declarations of the owner with the state `connected` or `needs login`. It MUST list the grants of the owner apart from the declarations. The state MUST come from the grant row, with no connection to the server. Connect, Disconnect, and Delete MUST act on the owner's own rows only.
+Settings MUST list the declarations of the owner with the state `connected`, `needs_login`, or `no grant`. It MUST list the grants of the owner apart from the declarations. The state MUST come from the grant that the recorded key of the declaration names, with no connection to the server. Connect, Disconnect, and Delete MUST act on the owner's own rows only.
 
 #### Scenario: A list opens no connection
 
@@ -127,5 +138,5 @@ Settings MUST list the declarations of the owner with the state `connected` or `
 #### Scenario: Disconnect makes servers need a login
 
 - **WHEN** an owner disconnects a grant that two declarations use
-- **THEN** both declarations show `needs login`
+- **THEN** both declarations show `no grant`
 - **AND** each is unavailable with the reason `auth` in the next Run

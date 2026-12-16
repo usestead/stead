@@ -6,7 +6,7 @@ A remote MCP server that requires OAuth cannot be used from Stead today. The onl
 refresh, and a login has no place to run. Hosted MCP servers are moving to OAuth, so owners and operators are locked out of them
 ([#1844](https://github.com/usestead/stead/issues/1844), [#2335](https://github.com/usestead/stead/issues/2335)).
 
-Decisions are settled in the [Owner-scoped MCP map](https://github.com/usestead/stead/issues/2290) (Leo, 2026-12-16) and the
+Decisions are settled in the [owner-scoped MCP map](https://github.com/usestead/stead/issues/2290) (Leo, 2026-12-16) and the
 tickets it links: [#1860](https://github.com/usestead/stead/issues/1860) (client library, client identity, callback),
 [#1851](https://github.com/usestead/stead/issues/1851) (operator login from the installation CLI),
 [#1850](https://github.com/usestead/stead/issues/1850) (grant bound to resource and issuer),
@@ -22,7 +22,8 @@ One change, four stacked implementation layers (`tasks.md` gives branches and si
 1. **Operator OAuth, in two layers.** An operator-declared remote server can turn `oauth` on. The operator logs in once with
    `mcp:login <server>`. Stead stores one installation grant, refreshes it, and every owner's Run uses it. The first layer
    ships the shared pieces: the row key for grants, the stored client registration for each issuer, the address guard, and the
-   login attempt, callback, and CLI. The second layer ships the refresher, the fetch wrapper, and the `auth` reason.
+   OAuth login, callback, and CLI, with an `oauth` server reporting `auth`. The second layer ships the refresher, the fetch
+   wrapper, and the connection.
 2. **Owner grant and remote Workspace servers.** An owner grant, keyed by `(owner, resource, issuer)`, lives on the owner
    lane. A Workspace entry with `oauth` is read and resolved by its Machine, but the hub opens the connection, so no token
    reaches a Machine. The entry result tells the owner when a server needs a login and offers Connect.
@@ -32,7 +33,7 @@ One change, four stacked implementation layers (`tasks.md` gives branches and si
 Every scope supports OAuth, uses dynamic client registration when the server offers it, and lets an explicit client in operator
 configuration win. Login always returns to the installation origin.
 
-Added behavior beyond the briefs, each flagged for Leo in `design.md`:
+Added behavior beyond the briefs, each decided by Leo on 2026-12-16 (`design.md`):
 
 - A fixed address guard for OAuth requests and for Workspace and owner-declared servers, with an operator host list (D5). The shipped "guarded fetch"
   bounds bodies and refuses redirects; it does not judge addresses.
@@ -43,17 +44,19 @@ Added behavior beyond the briefs, each flagged for Leo in `design.md`:
 
 ### New Capabilities
 
-- `mcp-oauth`: discovery, client registration, login attempt, callback, grants, refresh, lost access, disconnect, address
+- `mcp-oauth`: discovery, client registration, OAuth login, callback, grants, refresh, lost access, disconnect, address
   admission, secrecy, and grant binding for OAuth MCP servers.
-- `owner-mcp-servers`: owner-declared remote servers, their isolation, availability in every Chat, and the Settings list.
+- `owner-mcp-servers`: Owner-declared remote servers, their isolation, availability in every Chat, and the Settings list.
 
 ### Modified Capabilities
 
-- `mcp-tools`: the `auth` reason and its recovery, hub-opened Workspace entries, the entry result, and the owner-server id rule.
-  Added requirements only; they take precedence over the reconnect rules for OAuth servers.
+- `mcp-tools`: three requirements are modified in full (reconnect, offer gate, Workspace configuration) and four are added
+  (the `auth` state, recovery without a restart, hub-opened Workspace entries, the entry result).
 - `credential-store`: MCP grant and client registration rows, the owner lane and its key rules, and the associated data of an
   MCP row (one modified requirement).
 - `remote-machines`: the Machine no longer opens a Workspace entry that turns `oauth` on (one modified requirement).
+- `tool-call-permissions`: the implicit allow of the owner-server switch, with the decision reason `owner_server_allow`
+  (one modified requirement).
 
 `credential-refresh` is unchanged. Its requirements apply to MCP grants by reference from `mcp-oauth`, and the refresher is
 generalized, not forked.
@@ -62,27 +65,27 @@ generalized, not forked.
 
 - API: `apps/api/src/mcp/` (OAuth modules, fetch wrapper, runtime reason `auth`), `apps/api/src/credential-store/` (row key,
   cipher, refresher, CLI commands, owner lane), `apps/api/src/db/schema/` (three migrations), instance configuration
-  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/sdk` from the existing catalog.
+  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpownerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/sdk` from the existing catalog.
 - Machine wire and daemon: `packages/machine-protocol`, `crates/machine-protocol`, `crates/machine-mcp`,
   `packages/mcp-workspace` (layer 3).
 - Web: a callback page (layer 1), the entry-result Connect action (layer 3), a Settings section (layer 4).
 - Docs: operator MCP page, reference page, threat model, glossary (new terms in the layer that ships them), changeset.
-- Security: new Credential holder (owner), new hub egress for Workspace and owner URLs, new Owner-lane tables. Threats and tests are
+- Security: new Credential holder (owner), new hub egress for Workspace and owner URLs, new owner-lane tables. Threats and tests are
   in `design.md` and `tasks.md`.
 
 ## Non-goals
 
-Stdio OAuth, Owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers, CIMD,
+Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers, CIMD,
 step-up, device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run.
 
 ## Assumptions
 
-- Field names (`oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
+- Field names (`oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpownerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
 - The Machine daemon and the hub ship from one tree; there is no version negotiation for the new wire fields.
 - Pre-launch rules apply: no compatibility paths. The live instance holds Codex rows; layer 1 does not rewrite them.
 
 ## Open questions
 
-Leo decided the blocking items on 2026-12-16: OQ1 (grant binding), OQ2 (operator switch `mcpOwnerServers.allowCalls`, off by
+Leo decided the blocking items on 2026-12-16: OQ1 (grant binding), OQ2 (operator switch `mcpownerServers.allowCalls`, off by
 default), OQ4 (refuse by default plus the operator list `mcpOAuth.privateHosts`), and OQ10 (four implementation layers).
 `design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.

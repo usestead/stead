@@ -4,22 +4,36 @@
 
 ### Requirement: An MCP grant has one row for each holder, resource, and issuer
 
-The store MUST hold at most one MCP grant for each holder, resource, and issuer. The holder is the installation or one owner. Stead MUST write `resource` and `issuer` in one canonical form. A second grant for the same key MUST fail and change no row.
+The store MUST hold at most one MCP grant for each holder, resource, and issuer. The holder is the installation or one owner. Stead MUST key a grant by one canonical form of `resource` and `issuer`. A login for an existing key MUST update that row under the row-version rule.
 
-#### Scenario: A second installation grant fails
+#### Scenario: A direct second insert fails
 
 - **WHEN** a transaction inserts a second installation grant with the same resource and issuer
 - **THEN** the database refuses the insert
 
+#### Scenario: A login updates the existing row
+
+- **WHEN** the operator logs in again for an existing installation grant
+- **THEN** the store updates that row and holds no second row
+
 #### Scenario: Two spellings are one key
 
 - **WHEN** a login stores a grant for `https://Example.com:443/mcp/` and another login uses `https://example.com/mcp`
-- **THEN** the second login replaces the grant of the first, and the store holds one row
+- **THEN** the second login updates the grant of the first, and the store holds one row
 
 #### Scenario: Two owners hold separate grants
 
 - **WHEN** two owners log in to the same resource and issuer
 - **THEN** the store holds two rows, one for each owner
+
+### Requirement: An MCP grant payload records its origin
+
+The encrypted payload of an MCP grant MUST hold the exact `resource` and `issuer` strings, the token endpoint, and the client id of the login. It MUST hold the access token and, when issued, the refresh token. The row key MUST NOT depend on these exact strings.
+
+#### Scenario: The payload records the client
+
+- **WHEN** a login completes with a registered client
+- **THEN** the stored payload holds the client id and the token endpoint of that login
 
 ### Requirement: An MCP client registration is an installation row for each issuer
 

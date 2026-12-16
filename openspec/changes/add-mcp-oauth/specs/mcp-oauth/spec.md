@@ -2,36 +2,83 @@
 
 ## Purpose
 
-Remote MCP servers can require OAuth. Stead discovers the requirements of a server and registers one client for each issuer. It runs the login and stores one grant for each holder, resource, and issuer. A token never leaves the hub.
+Remote MCP servers can require OAuth. Stead discovers the requirements of a server and registers one client for each issuer. It runs the OAuth login and stores one grant for each holder, resource, and issuer. A token never leaves the hub.
 
 ## ADDED Requirements
 
 ### Requirement: A remote entry turns OAuth on with oauth
 
-A remote MCP server entry MUST turn OAuth on with the field `oauth`. The value MUST be `true` or an object with an optional `scope` string. An entry with `oauth` MUST NOT set a header named `Authorization`. A stdio entry MUST NOT set `oauth`.
+A remote MCP server entry MUST turn OAuth on with the field `oauth`. The value MUST be `true` or an object with an optional `scope` string. A stdio entry MUST NOT set `oauth`.
 
 #### Scenario: An operator entry turns OAuth on
 
 - **WHEN** `mcpServers.docs` is a remote entry with `"oauth": true`
 - **THEN** startup succeeds and the server uses a grant
 
-#### Scenario: A static Authorization header conflicts
-
-- **WHEN** `mcpServers.docs` sets `oauth` and a header named `authorization`
-- **THEN** startup fails and names the `headers` path of `docs`
-
 #### Scenario: A stdio entry cannot set oauth
 
 - **WHEN** `mcpServers.local` has a `command` and sets `oauth`
 - **THEN** startup fails and names the `oauth` path of `local`
 
-### Requirement: Stead discovers the authorization requirements of a server
+### Requirement: Headers of an OAuth entry follow one rule
 
-Stead MUST read the protected resource metadata of the server and the metadata of its authorization server. The `issuer` in the metadata MUST equal the issuer that Stead used to fetch it. Stead MUST refuse an authorization server whose `code_challenge_methods_supported` is absent or does not list `S256`.
+An operator entry with `oauth` MUST NOT carry a header named `Authorization`, in any letter case. A Workspace entry or an owner declaration with `oauth` MUST NOT carry any header. Stead MUST make an entry that breaks this rule unavailable.
+
+#### Scenario: A static Authorization header conflicts
+
+- **WHEN** `mcpServers.docs` sets `oauth` and a header named `authorization`
+- **THEN** startup fails and names the `headers` path of `docs`
+
+#### Scenario: A Workspace entry has a header
+
+- **WHEN** a Workspace entry sets `oauth` and any header
+- **THEN** that server is unavailable with a diagnostic that names the conflict
+
+### Requirement: Every OAuth URL uses https
+
+The URL of an OAuth server and each URL that Stead takes from its metadata MUST use `https`. A URL with `http` is valid only when its host is listed in `mcpOAuth.privateHosts`. This rule MUST apply to every source.
+
+#### Scenario: An http server URL is refused
+
+- **WHEN** a Workspace entry with `oauth` names `http://mcp.example/mcp` and the host is not listed
+- **THEN** the server is unavailable and Stead sends no request
+
+#### Scenario: A listed host can use http
+
+- **WHEN** the operator lists `mcp.lan` and an operator entry with `oauth` names `http://mcp.lan/mcp`
+- **THEN** Stead uses that URL
+
+#### Scenario: Metadata names an http endpoint
+
+- **WHEN** the metadata of a server names an `http` token endpoint on a host that is not listed
+- **THEN** the login fails and Stead sends no request to that endpoint
+
+### Requirement: Discovery fails closed
+
+Stead MUST read the protected resource metadata of the server. The `resource` of that metadata MUST cover the server URL. Stead MUST use the first listed authorization server. Stead MUST NOT use the server origin as a fallback when the metadata is absent, refused, or invalid.
+
+#### Scenario: No resource metadata
+
+- **WHEN** the server publishes no protected resource metadata
+- **THEN** the server is unavailable and Stead starts no registration or authorization
+
+#### Scenario: The resource does not cover the server
+
+- **WHEN** the metadata names a `resource` that does not cover the server URL
+- **THEN** the login fails and Stead does not use the server URL as the resource
+
+#### Scenario: The metadata request is refused
+
+- **WHEN** admission refuses the request for the protected resource metadata
+- **THEN** the server is unavailable and Stead does not try the server origin
+
+### Requirement: Stead checks the authorization server metadata
+
+The `issuer` in the metadata of the authorization server MUST equal, as an exact string, the authorization server that Stead used to fetch it. The metadata MUST list `S256` in `code_challenge_methods_supported`. Stead MUST refuse a server that breaks either rule.
 
 #### Scenario: A metadata issuer that differs is refused
 
-- **WHEN** the metadata fetched for issuer `https://auth.example` names the issuer `https://other.example`
+- **WHEN** the metadata fetched for issuer `https://auth.example` names the issuer `https://auth.example/`
 - **THEN** the login fails and no client registration or authorization URL is made
 
 #### Scenario: A server without PKCE support is refused
@@ -39,19 +86,25 @@ Stead MUST read the protected resource metadata of the server and the metadata o
 - **WHEN** the metadata has no `code_challenge_methods_supported`
 - **THEN** the login fails with guidance that the authorization server does not support `S256`
 
-#### Scenario: A server without resource metadata uses its origin
+### Requirement: A grant key uses canonical forms and the payload keeps exact strings
 
-- **WHEN** the server publishes no protected resource metadata
-- **THEN** Stead uses the origin of the server as the authorization server
+Stead MUST key a grant by the canonical forms of the `resource` and the `issuer`. The grant and the OAuth login MUST also hold both exact strings. Stead MUST send the exact strings on the wire and MUST compare `iss` and the metadata issuer as exact strings.
+
+#### Scenario: Two spellings are one key
+
+- **WHEN** the metadata names the issuer `https://Auth.example:443` and an earlier login used `https://auth.example`
+- **THEN** both logins use one grant key
+- **AND** each request carries the exact string of its own metadata
+
+#### Scenario: Another issuer is another key
+
+- **WHEN** the metadata of a server later names a different issuer
+- **THEN** Stead looks up the grant for the new key and finds none
+- **AND** the grant of the old key stays until its holder disconnects it
 
 ### Requirement: Every token request names the resource
 
-Stead MUST send the `resource` parameter in the authorization request, in the code exchange, and in each refresh. The value MUST be the `resource` of the resource metadata when it covers the server URL. Otherwise the value MUST be the canonical server URL.
-
-#### Scenario: A server without resource metadata still gets a resource
-
-- **WHEN** a login runs against a server that publishes no resource metadata
-- **THEN** the authorization request and the code exchange carry the canonical server URL as `resource`
+Stead MUST send the `resource` parameter in the authorization request, in the code exchange, and in each refresh. The value MUST be the `resource` of the protected resource metadata.
 
 #### Scenario: A refresh keeps the resource
 
@@ -79,14 +132,24 @@ Stead MUST hold one client for each installation and issuer. The operator flow a
 - **THEN** the login fails with guidance to configure a client for that issuer
 - **AND** no login loop starts
 
+#### Scenario: The issuer rejects the stored client
+
+- **WHEN** a token request returns `invalid_client` for a registered client
+- **THEN** Stead deletes the stored registration and fails that login with guidance to log in again
+
 ### Requirement: A stored registration follows the redirect URI
 
-Stead MUST store the redirect URI with each registered client. When the current redirect URI differs, Stead MUST register a new client. A configured client with another registered redirect URI MUST fail with guidance for the operator.
+Stead MUST store the redirect URI with each registered client. When the current redirect URI differs, Stead MUST register a new client. A grant that was issued to a replaced client MUST get the state `needs_login`. A configured client with another registered redirect URI MUST fail with guidance for the operator.
 
 #### Scenario: The web origin changes
 
 - **WHEN** an installation changes its first `WEB_ORIGIN` entry after a registration
 - **THEN** the next login registers a new client with the new redirect URI
+
+#### Scenario: A grant of the old client needs a login
+
+- **WHEN** Stead replaces a registered client and a grant holds the old client id
+- **THEN** the grant gets the state `needs_login` and Stead sends no refresh with the old client id
 
 ### Requirement: The redirect URI is on the installation origin
 
@@ -97,23 +160,32 @@ The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/ca
 - **WHEN** the browser reaches the callback page with a valid `code` and `state`
 - **THEN** the page sends them to the API and shows the result
 
-### Requirement: A login attempt is stored before the URL is shown
+### Requirement: An OAuth login is stored before the URL is shown
 
-Stead MUST store each login attempt before it shows an authorization URL. The record MUST hold a hash of the `state`, the holder, the issuer, the resource, the redirect URI, and the expiry. It MUST hold the encrypted PKCE verifier. The `state` MUST be random and MUST expire after 10 minutes.
+Stead MUST store each OAuth login before it shows an authorization URL. The record MUST hold a hash of the `state`, the holder, the exact and canonical resource and issuer, the redirect URI, and the expiry. It MUST hold the encrypted PKCE verifier. The `state` MUST be random and MUST expire after 10 minutes.
 
 #### Scenario: The state is stored as a hash
 
 - **WHEN** a login starts
-- **THEN** the stored attempt holds a hash of the `state` and no clear `state`
+- **THEN** the stored record holds a hash of the `state` and no clear `state`
 
-#### Scenario: An expired attempt fails
+#### Scenario: An expired login fails
 
-- **WHEN** the callback arrives 11 minutes after the attempt started
+- **WHEN** the callback arrives 11 minutes after the login started
 - **THEN** the login fails and no grant is stored
 
-### Requirement: The callback consumes the attempt once
+### Requirement: A Workspace login records its binding target
 
-The callback MUST find the attempt by the hash of the `state` and MUST consume it once. A second callback with the same `state` MUST fail. An unknown `state` MUST fail and MUST change no row.
+An OAuth login that starts for a Workspace entry MUST record the Machine and the Workspace root. A callback that completes it MUST store the grant and the grant binding together. A login for another source MUST record no binding target.
+
+#### Scenario: A Workspace login stores a binding
+
+- **WHEN** an owner completes a login that started from a Workspace entry
+- **THEN** the grant and a binding for that Machine and root exist
+
+### Requirement: The callback consumes the login once
+
+The callback MUST find the OAuth login by the hash of the `state` and MUST consume it once. A second callback with the same `state` MUST fail. An unknown `state` MUST fail and MUST change no row.
 
 #### Scenario: A replayed callback fails
 
@@ -122,7 +194,7 @@ The callback MUST find the attempt by the hash of the `state` and MUST consume i
 
 ### Requirement: The callback checks the issuer
 
-The callback MUST compare a present `iss` with the recorded issuer before it sends the code. It MUST refuse an absent `iss` when the issuer metadata sets `authorization_response_iss_parameter_supported`. It MUST send the recorded `resource`, redirect URI, and verifier.
+The callback MUST compare a present `iss` with the recorded issuer as exact strings before it sends the code. It MUST refuse an absent `iss` when the metadata sets `authorization_response_iss_parameter_supported`. It MUST send the recorded `resource`, redirect URI, and verifier.
 
 #### Scenario: A different issuer is refused
 
@@ -136,32 +208,37 @@ The callback MUST compare a present `iss` with the recorded issuer before it sen
 
 ### Requirement: An owner callback needs the session of the owner
 
-A callback for an owner attempt MUST carry a session of the owner who started it. Stead MUST take the owner from that session. Stead MUST NOT take the owner from `state` or from another request field. A callback for an installation attempt MUST NOT need a session.
+A callback for an owner login MUST carry a session of the owner who started it. Stead MUST take the owner from that session. Stead MUST NOT take the owner from `state` or from another request field. A callback for an installation login does not need a session.
 
-#### Scenario: Another user completes an owner attempt
+#### Scenario: Another user completes an owner login
 
-- **WHEN** owner B sends the callback of an attempt that owner A started
-- **THEN** the callback fails and the attempt is consumed
+- **WHEN** owner B sends the callback of a login that owner A started
+- **THEN** the callback fails and the login is consumed
 - **AND** neither owner has a new grant
 
-#### Scenario: No session on an owner attempt
+#### Scenario: No session on an owner login
 
-- **WHEN** a callback for an owner attempt carries no session
+- **WHEN** a callback for an owner login carries no session
 - **THEN** the callback fails and stores no grant
 
-#### Scenario: An installation attempt needs no session
+#### Scenario: An installation login needs no session
 
 - **WHEN** the operator completes a login that the installation command started, in a browser with no session
 - **THEN** the callback stores the installation grant
 
-### Requirement: The authorization URL names the server and the issuer
+### Requirement: The authorization URL names the server, the resource, and the issuer
 
-Stead MUST show the server name and the issuer host beside each authorization URL. Stead MUST show the URL only to the owner who requested it or to the operator command. A tool result and a Workspace entry result MUST NOT hold an authorization URL.
+Stead MUST show the server name, the origin of the resource, and the issuer host with each authorization URL. The resource origin is the host that receives the token. Stead MUST flag the URL when the two hosts differ and neither is a subdomain of the other. Stead MUST show the URL only to the owner who requested it or to the operator command.
 
-#### Scenario: The owner sees the server and issuer
+#### Scenario: The owner sees the origins
 
 - **WHEN** an owner selects Connect for the server `docs`
-- **THEN** the response names `docs` and the issuer host with the URL
+- **THEN** the response names `docs`, the origin of the resource, and the issuer host with the URL
+
+#### Scenario: The hosts differ
+
+- **WHEN** the resource host is `mcp.example` and the issuer host is `login.other.example`
+- **THEN** the response flags that the hosts differ
 
 #### Scenario: The entry result holds no URL
 
@@ -171,7 +248,7 @@ Stead MUST show the server name and the issuer host beside each authorization UR
 
 ### Requirement: The operator logs in from the installation command
 
-The operator MUST log in with `mcp:login <server>` on a host of the installation. The command MUST name a server entry that has `oauth` on. It MUST start no HTTP server and no queue consumer. It MUST show the URL and wait for the callback of the API process that serves the installation.
+The operator MUST log in with `mcp:login <server>` on a host of the installation. The command MUST name an operator entry that has `oauth` on. It MUST start no HTTP server and no queue consumer. It MUST show the URL and wait for the callback of the API process that serves the installation.
 
 #### Scenario: Login for an unknown server fails
 
@@ -183,11 +260,40 @@ The operator MUST log in with `mcp:login <server>` on a host of the installation
 - **WHEN** the operator runs `mcp:login docs`
 - **THEN** the process opens no HTTP port and claims no queue job
 
+### Requirement: The operator reads grant state with mcp:status
+
+The command `mcp:status` MUST list each operator entry that has `oauth` on with the state `connected`, `needs_login`, or `no grant`. It MUST discover the grant key of each entry. It MUST show the issuer and the expiry time. It MUST show no token, client secret, or `state`. It MUST fail with the key id when a stored grant needs a removed key.
+
+#### Scenario: Status shows states only
+
+- **WHEN** the operator runs `mcp:status` with one grant and one entry that has no grant
+- **THEN** the output shows `connected` for the first and `no grant` for the second
+- **AND** the output holds no token
+
+#### Scenario: A removed key
+
+- **WHEN** a stored grant has the key id of a key that the operator removed
+- **THEN** `mcp:status` fails and names that key id
+
+### Requirement: The operator log names the login command
+
+When an operator server enters the state `auth`, Stead MUST write one log line that names the server and the command `mcp:login <server>`. Stead MUST write it again only at the next state change. The line MUST NOT hold a URL or a token.
+
+#### Scenario: A server needs a login
+
+- **WHEN** an operator server with `oauth` on has no grant at startup
+- **THEN** the log has one line that names the server and `mcp:login docs`
+
+#### Scenario: No repeat per turn
+
+- **WHEN** ten turns start while that server stays in the state `auth`
+- **THEN** Stead writes no further line for it
+
 ### Requirement: An installation server uses the installation grant
 
 An MCP server in operator configuration MUST use the installation grant of its resource and issuer. It MUST NOT use an owner grant. A server with no installation grant MUST NOT block startup.
 
-#### Scenario: owners share the operator grant
+#### Scenario: Owners share the operator grant
 
 - **WHEN** two owners run tools of an operator server that has an installation grant
 - **THEN** both calls carry the access token of that grant
@@ -217,23 +323,46 @@ A server that a Workspace or an owner declares MUST use the grant of the owner w
 - **THEN** the server is unavailable with the reason `auth`
 - **AND** no request carries the installation token
 
-### Requirement: A Run reads the grant at each request
+### Requirement: Owner grants serve only Runs of an owner origin
 
-Each request to an OAuth server MUST read the grant from the store. A new login MUST apply to the next request. Stead MUST NOT keep a token for a Run, a client, or a process. A schedule and a monitor MUST NOT use an owner grant.
+Stead MUST use an owner grant and start an owner-declared server only in a Run whose origin is `owner` or `agent`. This includes a job-notice Run that takes such an origin. A Run with another origin MUST NOT use an owner grant.
+
+#### Scenario: A job-notice Run inherits the origin
+
+- **WHEN** a job-notice Run takes the origin `owner`
+- **THEN** it can use the owner grants of that owner
+
+#### Scenario: Another origin gets no owner grant
+
+- **WHEN** a Run has an origin that is neither `owner` nor `agent`
+- **THEN** it starts no owner-declared server and uses no owner grant
+
+### Requirement: A server records its grant key
+
+Stead MUST record the exact and canonical resource and issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and version of the grant, or that none exists. The owner list, `mcp:status`, the binding check, and recovery MUST use this record.
+
+#### Scenario: A grant appears
+
+- **WHEN** a server is in the state `auth` with no grant and a login then creates one
+- **THEN** the next attempt finds a grant for the recorded key and reconnects the server
+
+#### Scenario: A grant is replaced
+
+- **WHEN** a server is in the state `auth` and a new login changes the version of its grant
+- **THEN** the next attempt reconnects the server
+
+### Requirement: Each request reads the grant
+
+Each request to an OAuth server MUST read the grant from the store. A new login MUST apply to the next request. Stead MUST NOT keep a token for a Run, a client, or a process.
 
 #### Scenario: A login applies to the next request
 
 - **WHEN** the operator logs in again between two requests of one Run
 - **THEN** the second request carries the new token
 
-#### Scenario: A monitor does not use a grant
-
-- **WHEN** a monitor of an owner runs and the owner has a grant for a server
-- **THEN** the monitor makes no request with that grant
-
 ### Requirement: Stead refreshes a grant under the refresh rules
 
-Stead MUST refresh a grant by the rules of `credential-refresh`. One process exchanges a token at a time. Stead records the exchange start first and never sends a possibly sent token again. Stead MUST NOT let an MCP client library refresh a token.
+Stead MUST refresh a grant by the rules of `credential-refresh`. One process exchanges a token at a time. Stead records the exchange start first and never sends a possibly sent token again. Stead MUST NOT let an MCP client library refresh a token. A refresh MUST use the token endpoint and the client id that the grant records.
 
 #### Scenario: Two processes need a refresh together
 
@@ -244,17 +373,23 @@ Stead MUST refresh a grant by the rules of `credential-refresh`. One process exc
 
 - **WHEN** a refresh request is sent and the token endpoint answers with HTTP 503
 - **THEN** Stead does not send that refresh token again
-- **AND** the grant version gets the state `needs login`
+- **AND** the grant gets the state `needs_login`
 
 ### Requirement: Lost access makes only that server unavailable
 
-A permanent refresh failure MUST give the grant the state `needs login`. A second HTTP 401 after a fresh token MUST do the same. The server MUST then be unavailable with the reason `auth`. Other servers MUST stay available. A grant in that state MUST NOT start a reconnect loop.
+A permanent refresh failure MUST give the grant the state `needs_login`. The server MUST then be unavailable with the reason `auth`. Other servers MUST stay available. A server in that state MUST NOT start a reconnect loop. A second HTTP 401 after a fresh token MUST fail only that request or connection.
 
 #### Scenario: A permanent refresh failure
 
 - **WHEN** the token endpoint answers a refresh request with `invalid_grant`
-- **THEN** the grant gets the state `needs login` and the server is unavailable with the reason `auth`
+- **THEN** the grant gets the state `needs_login` and the server is unavailable with the reason `auth`
 - **AND** other MCP servers of the Run stay available
+
+#### Scenario: A second 401 does not end a shared grant
+
+- **WHEN** an initialize request gets HTTP 401 again after a fresh token
+- **THEN** that connection fails and the grant keeps its state
+- **AND** other servers and later requests that use the grant are not affected
 
 #### Scenario: A recovery after one rejection
 
@@ -281,13 +416,27 @@ Disconnect MUST delete the grant row under the row-version rule. It MUST ask the
 - **THEN** the refresh result does not create a row
 - **AND** the next request fails as `auth`
 
-### Requirement: OAuth requests use address admission
+### Requirement: Admission refuses a fixed set of addresses
 
-Each discovery, registration, token, and revocation request MUST use address admission. Each connection to a server that a Workspace or an owner declares MUST use it too. For those sources, and for each URL that their metadata names, Stead MUST refuse loopback, private, link-local, unspecified, and metadata addresses. Stead MUST NOT follow a redirect to an address that it did not judge.
+Address admission MUST refuse loopback, private (RFC 1918), unique local, link-local, carrier-grade NAT, unspecified, multicast, and documentation addresses. It MUST refuse IPv4-mapped and IPv4-compatible forms of these. It MUST refuse cloud metadata addresses. Stead MUST NOT follow a redirect to an address that it did not judge.
+
+#### Scenario: A mapped loopback is refused
+
+- **WHEN** a host resolves to `::ffff:127.0.0.1`
+- **THEN** admission refuses it
+
+#### Scenario: A redirect is judged
+
+- **WHEN** a response redirects to a private address that the operator did not list
+- **THEN** Stead sends no request to that address
+
+### Requirement: Admission depends on the source of the URL
+
+Each discovery, registration, token, and revocation request MUST use address admission. Each connection to an OAuth server MUST use it. For a Workspace or owner source, and for each URL that their metadata names, admission MUST apply the fixed set. For an operator server, it MUST apply the fixed set to each URL that metadata names. The exception is a URL with the host of the configured server. Metadata and unspecified addresses MUST be refused for every source.
 
 #### Scenario: A Workspace names a loopback server
 
-- **WHEN** a Workspace entry with `oauth` names `http://127.0.0.1:8080/mcp` and the operator lists no such host
+- **WHEN** a Workspace entry with `oauth` names `https://127.0.0.1:8080/mcp` and the operator lists no such host
 - **THEN** the server is unavailable and Stead sends no request to that address
 
 #### Scenario: Metadata names an internal token endpoint
@@ -300,9 +449,19 @@ Each discovery, registration, token, and revocation request MUST use address adm
 - **WHEN** an operator server with `oauth` has a private address
 - **THEN** Stead connects to it, as for an operator server without `oauth`
 
+#### Scenario: An operator server names another private host
+
+- **WHEN** the metadata of an operator server names a token endpoint on another private host that the operator did not list
+- **THEN** the login fails and Stead sends no request to that host
+
+#### Scenario: A metadata address is refused for an operator server
+
+- **WHEN** an operator entry names `https://169.254.169.254/mcp`
+- **THEN** the server is unavailable and Stead sends no request to that address
+
 ### Requirement: The operator can list hosts that admission accepts
 
-The operator MUST list exempt hosts in `mcpOAuth.privateHosts`. Each entry MUST be an exact host name or IP literal, with an optional port. Stead MUST NOT accept a range. Stead MUST pin each connection to the addresses that it resolved for that request. A Workspace file, an owner declaration, and server metadata MUST NOT change the list.
+The operator can list exempt hosts in `mcpOAuth.privateHosts`. Each entry MUST be an exact host name or IP literal, with an optional port. Stead MUST NOT accept a range. Stead MUST pin each connection to the addresses that it resolved for that request. A Workspace file, an owner declaration, and server metadata MUST NOT change the list.
 
 #### Scenario: A listed private host works
 

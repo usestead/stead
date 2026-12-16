@@ -4,7 +4,7 @@
 
 ### Requirement: An OAuth server without a usable grant is unavailable as auth
 
-A server with `oauth` on and no usable grant MUST be unavailable with the reason `auth`. Stead MUST withdraw its tools. Stead MUST NOT start a reconnect loop for it. For an OAuth server, this rule MUST take precedence over each reconnect rule of this capability.
+A server with `oauth` on and no usable grant MUST be unavailable with the reason `auth`. Stead MUST withdraw its tools. Stead MUST NOT schedule a reconnect for it.
 
 #### Scenario: A server with no login is withdrawn
 
@@ -15,11 +15,11 @@ A server with `oauth` on and no usable grant MUST be unavailable with the reason
 #### Scenario: No reconnect timer runs
 
 - **WHEN** a server is unavailable with the reason `auth`
-- **THEN** Stead sends no request to that server until the grant changes
+- **THEN** Stead sends no request to that server until its grant changes
 
 ### Requirement: A login applies without a restart
 
-At each attempt start, Stead MUST compare the grant version of each server in the state `auth` with the version recorded at the failure. When the grant is new or changed, Stead MUST connect that server again. A turn MUST NOT wait for a server of the shared runtime.
+At each attempt start, Stead MUST compare the recorded grant of each server in the state `auth` with the stored grant. A grant that now exists, or has another row id or version, MUST connect that server again. A Workspace or owner client set MUST finish this before it composes tools. The shared runtime MUST NOT make the turn wait.
 
 #### Scenario: A Workspace server connects after a login
 
@@ -33,18 +33,13 @@ At each attempt start, Stead MUST compare the grant version of each server in th
 
 ### Requirement: The hub opens a Workspace entry that turns OAuth on
 
-For a remote Workspace entry with `oauth`, the Machine MUST resolve the declaration and report its URL. The hub MUST open the connection. The entry MUST NOT have static headers. An entry with both MUST be unavailable. A URL that the hub cannot reach MUST make the server unavailable.
+For a remote Workspace entry with `oauth`, the Machine MUST resolve the declaration and report its URL. The hub MUST open the connection. A URL that the hub cannot reach MUST make the server unavailable.
 
 #### Scenario: The hub connects with the grant
 
 - **WHEN** a Workspace on a Machine declares a remote entry with `oauth` and the owner has a usable grant
 - **THEN** the hub connects to the resolved URL
 - **AND** the Machine receives no `mcp.open` request for that entry
-
-#### Scenario: Headers and oauth conflict
-
-- **WHEN** a Workspace entry sets `oauth` and a header
-- **THEN** that server is unavailable with a diagnostic that names the conflict
 
 #### Scenario: Another entry still runs on the Machine
 
@@ -65,12 +60,268 @@ A Workspace entry result MUST report each server in the state `auth` with that r
 - **WHEN** the owner selects Connect for that server
 - **THEN** the response holds an authorization URL for that owner only
 
-### Requirement: A Workspace server cannot take an owner-declared id
+## MODIFIED Requirements
 
-When an owner-declared server and a Workspace server have the same id, the Workspace server MUST be unavailable with the reason `collision with an owner server`. The owner-declared server MUST stay available.
+### Requirement: Disconnect withdraws tools and reconnect requires fresh discovery
 
-#### Scenario: A repository names a server like an owner server
+When an MCP client disconnects, Stead MUST atomically withdraw every tool from that server before it schedules a reconnect. Reconnect attempts MUST run in the background and stay single-flight. They MUST reset the attempt counter only after initialization and complete discovery and admission succeed.
 
-- **WHEN** an owner declares `docs` and a Workspace entry is also named `docs`
-- **THEN** the Workspace entry is unavailable with the reason `collision with an owner server`
-- **AND** the tools of the owner's `docs` server keep their ids and permission groups
+For a remote transport, reconnect MUST use AWS Full Jitter. For zero-based failure attempt `n`, Stead MUST sample uniformly from zero through `min(5 minutes, 1 second * 2^n)`. Attempts MUST continue indefinitely while the server stays configured. The exception is a server in the state `auth`, which has no reconnect timer. For a local stdio transport, attempts MUST be bounded as "stdio launch failures retry a bounded number of times" specifies. An unbounded loop there respawns a child process instead of reopening a socket. The most common cause is a configuration error that no retry resolves.
+
+A worker attempt that sees the server unavailable or reconnecting MUST use that runtime state at once. It MUST NOT wait for a reconnect. It MUST NOT start one, except that a changed grant starts one background reconnect for a server in the state `auth`. Reconnection MUST create a fresh client and session. It MUST publish no tool until complete fresh discovery and admission succeed. A timer or cached declaration MUST NOT re-advertise a stale tool.
+
+Every per-server asynchronous operation and callback MUST be fenced by the current lifecycle generation and the exact client identity. A callback from an older client or generation MUST NOT publish or withdraw the current catalog. It MUST NOT close the current client, change current lifecycle state, or schedule reconnect or state work. It can release only resources that it captured from its own stale generation. Runtime shutdown is terminal. It MUST invalidate every current generation and client identity before cancellation and close begin. After shutdown starts, no callback can publish or withdraw a catalog or change lifecycle state. No callback can schedule reconnect or refresh work, even if it captured the formerly current generation.
+
+While ready, each instance-managed server MUST undergo complete discovery periodically in the background. The base interval is one hour with an independent jitter of ±20% for each server, process, and cycle. This gives a delay of 48 to 72 minutes. A stdio server that has settled as unavailable MUST also be scheduled on that same periodic occasion, with the same interval and jitter. Its tick attempts recovery, which is a fresh child process and complete discovery. It does not refresh a catalog that the server no longer has. This interval MUST NOT be operator-configurable in this capability.
+
+A new turn MUST perform no MCP network I/O. It MUST bind the latest atomically published catalog at once, even if a refresh is in flight. A successful refresh MUST publish only after complete pagination and admission. Declaration additions, removals, and drift become visible to the next turn after that atomic publication. A discovery failure MUST withdraw the affected server at once. It MUST NOT retain a catalog that is known to have failed.
+
+Within an attempt, source-declaration equality and executor and lifecycle checks MUST stay in memory. A new queue attempt MUST resolve fresh and MUST NOT restore a declaration from the database. An attempt that fails before it dispatches a model request MUST NOT create an availability comparison baseline.
+
+#### Scenario: Disconnect withdraws the server catalog
+
+- **WHEN** a connected MCP transport closes
+- **THEN** all tools from that server are immediately absent from newly prepared worker catalogs
+- **AND** unrelated tools remain available
+
+#### Scenario: Reconnect publishes only fresh declarations
+
+- **WHEN** a reconnect initializes successfully
+- **THEN** no tool becomes available again until fresh complete discovery and admission succeeds
+
+#### Scenario: Stale lifecycle callbacks cannot clobber recovery
+
+- **WHEN** an old client's refresh completion or transport-close callback arrives after a newer generation is ready
+- **THEN** the callback releases only its captured old resources
+- **AND** the newer client, catalog, timers, and ready state remain unchanged
+
+#### Scenario: Reconnect backoff follows Full Jitter
+
+- **WHEN** reconnect attempt `n` is scheduled after failure
+- **THEN** its delay is sampled uniformly between zero and `min(5 minutes, 1 second * 2^n)`
+- **AND** a successful initialization without successful complete discovery does not reset `n`
+
+#### Scenario: Known outage does not delay a turn
+
+- **WHEN** a new turn binds while a configured server is unavailable or reconnecting
+- **THEN** the turn immediately records the affected eligible tools as unavailable
+- **AND** it neither waits for nor starts a reconnect attempt
+
+#### Scenario: An auth server has no reconnect timer
+
+- **WHEN** a server settles in the state `auth` because its grant is missing
+- **THEN** Stead schedules no reconnect for it
+
+#### Scenario: A changed grant starts one background reconnect
+
+- **WHEN** a new turn binds while a server in the state `auth` has a changed grant
+- **THEN** the turn starts one background reconnect and does not wait for it
+
+#### Scenario: Ready server refresh does not delay a turn
+
+- **WHEN** a new turn binds while background discovery is in flight for a ready server
+- **THEN** the turn immediately uses the last completely published catalog
+- **AND** the refresh result applies atomically only to later turns
+
+#### Scenario: Silent catalog change is observed in the background
+
+- **WHEN** a ready server changes its tool catalog without disconnecting
+- **THEN** the next successful periodic discovery after an independently jittered 48–72 minute delay atomically publishes the admitted change
+- **AND** the first later turn compares and discloses the resulting availability transition
+
+#### Scenario: Declaration drift withdraws only the tool
+
+- **WHEN** an MCP tool's live declaration no longer canonically matches the source declaration retained in the currently executing attempt
+- **THEN** that tool call settles as unavailable rather than executing a different contract
+- **AND** the mismatch does not fail the entire Run or affect sibling tools
+
+#### Scenario: Clean shutdown closes clients
+
+- **WHEN** the API or dedicated worker shuts down
+- **THEN** reconnect work is cancelled, catalogs are withdrawn, and every live MCP client is closed within a bounded shutdown path
+- **AND** late callbacks release only captured resources and cannot publish, change state, or schedule work
+
+### Requirement: MCP eligibility and execution authorization are separate
+
+MCP annotations, descriptions, and server claims MUST NOT grant execution authority or safety classification. An MCP tool is eligible for advertisement only when it is offered. A tool is offered in one of three cases. Its server is configured in `mcpServers` (operator-sourced tools only). An owner declared its server. Or `tools.permissions` keys its exact id or its server namespace. A `false` value in the `tools.permissions` entry of an exact id MUST make the tool not offered, also under an offered namespace. A whole-tool reject MUST do the same.
+
+Offering determines eligibility only. It MUST NOT authorize a call or attest that an operation is read-only. Each call MUST execute only when `tools.permissions` authorizes that exact tool id. A missing permission group or a rejecting permission MUST prevent the call. `owner-mcp-servers` states the one exception for owner-declared servers. A tool that is not offered MUST be neither advertised nor disclosed to the model. It MUST be uncallable in every permission mode.
+
+These gates MUST apply to every MCP transport and source, including Workspace servers. Every `tools.permissions` evaluation in this capability governs an attempt whose effective permission mode is `default`. An attempt whose effective mode is `bypass` admits the call without evaluating any `tools.permissions` group, as `tool-call-permissions` defines. Offer eligibility applies unchanged.
+
+#### Scenario: MCP annotation does not grant authority
+
+- **WHEN** a server annotation describes a tool as read-only but the tool is not offered
+- **THEN** the tool is neither advertised nor executable
+
+#### Scenario: Offer eligibility alone does not authorize a call
+
+- **WHEN** a valid discovered tool is offered but no `tools.permissions` group authorizes its call
+- **THEN** the tool may be eligible for advertisement
+- **AND** its call is rejected
+
+#### Scenario: Offer and permission authorize a call
+
+- **WHEN** a safely admitted tool is offered and an applicable `tools.permissions` group accepts its call
+- **THEN** the tool is eligible for the Run toolset and the call may execute
+
+#### Scenario: A configured server offers its namespace
+
+- **WHEN** the file configures `mcpServers` entry `web` and a safely admitted tool's canonical id matches `mcp__web__*`
+- **THEN** that exact id is eligible without another configuration change
+- **AND** each call still requires an accepting `tools.permissions` group
+
+#### Scenario: An owner-declared server is offered
+
+- **WHEN** an owner declares the server `docs` and a safely admitted tool of it has the id `mcp__docs__fetch`
+- **THEN** that tool is eligible for the Runs of that owner without a `tools.permissions` key
+- **AND** each call still needs an accepting group, unless the operator switch of `owner-mcp-servers` allows it
+
+#### Scenario: A configured server does not offer a Workspace server of the same id
+
+- **WHEN** the file configures `mcpServers` entry `web`, `tools.permissions` has no `mcp__web__` key, and a Workspace server `web` supplies `mcp__web__x`
+- **THEN** that Workspace tool MUST NOT be offered
+- **AND** an exact `mcp__web__x` or `mcp__web__*` key in `tools.permissions` offers it
+
+#### Scenario: A permission key opts in an undeclared server
+
+- **WHEN** `tools.permissions` contains `mcp__playwright__*` and a Workspace-declared server `playwright` supplies a safely admitted tool
+- **THEN** the tool is eligible for the Run toolset
+- **AND** each call still requires an accepting `tools.permissions` group
+
+#### Scenario: A false permission value hides one MCP tool
+
+- **WHEN** `mcp__web__*` is offered and `tools.permissions` sets `mcp__web__delete` to `false`
+- **THEN** `mcp__web__delete` is neither advertised nor executable, also in `bypass` mode
+- **AND** other `web` tools remain eligible
+
+#### Scenario: Future tool inherits namespace eligibility, not authorization
+
+- **WHEN** a server later introduces another safely admitted tool whose exact id matches an offered namespace
+- **THEN** the tool becomes eligible without a configuration change
+- **AND** no call executes unless `tools.permissions` authorizes that exact id
+
+#### Scenario: Remote claims cannot bypass either gate
+
+- **WHEN** an MCP server declares or implies read-only, write, send, delete, execute, financial, or administrative behavior
+- **THEN** that claim does not change offer eligibility or permission authorization
+- **AND** a missing or rejecting gate prevents the call
+
+#### Scenario: Write-capable tools use the same gates
+
+- **WHEN** a safely admitted write-capable MCP tool is offered and its call is accepted by `tools.permissions`
+- **THEN** the call may execute without Stead claiming that the operation is read-only or independently verifying its effects
+
+### Requirement: Workspace MCP configuration is portable and protects interpolated values
+
+A bound Workspace MUST load its MCP server entries from `<root>/.mcp.json` and `<root>/.stead/mcp.json`. An entry in `<root>/.stead/mcp.json` MUST replace an entry with the same name in `<root>/.mcp.json`. Workspace entries MUST use the portable named-server shape. An entry with `command` and no `type` MUST be read as stdio. `type: "http"` or `type: "streamable-http"` MUST select the remote Streamable HTTP transport. A stdio entry can supply ordered `args`, `env`, and `cwd`. A remote entry MUST supply its URL. It can supply headers, and it can turn `oauth` on as `mcp-oauth` defines.
+
+A stdio entry with no `cwd` MUST use the Workspace root, and a relative `cwd` MUST resolve from that root. The environment of a Workspace stdio child MUST be built as for an operator stdio server: the declared `env` values of the entry, after interpolation, over the fixed MCP base environment allowlist. The child MUST NOT inherit other variables of the environment that starts it.
+
+Workspace server string values MUST support `${VAR}`, `${VAR:-default}`, `{env:…}`, and `{path:…}` interpolation. These tokens MUST resolve from the environment and filesystem of the Machine daemon of the Workspace, the host Machine included. A relative `{path:LOCATION}` MUST resolve from the Workspace root, and an absolute location MUST resolve as written. `${VAR:-default}` MUST use the literal default when `VAR` is unset or empty. Interpolation MUST be single-pass and not recursive: the system MUST NOT scan a resolved value again for tokens.
+
+An unset variable without a default, or a file that cannot be read, MUST make the affected server unavailable. Its diagnostic MUST name the variable or the file location but never the resolved value. Command and argument fields MUST pass as literal text. A shell MUST NOT interpret them. A token can read the environment of the Machine daemon and pass a selected value to a Workspace server. That is an accepted risk of entry into an audited Workspace.
+
+Every non-empty resolved interpolation value MUST join the protected-value set of that Workspace server. A literal that is only the `:-default` fallback in a stdio `command`, `args`, or `env` field, or in a remote `headers` entry, is the exception. A remote `headers` substitution MUST join in its trimmed form, as the HTTP runtime sends it. The non-empty trimmed whole value of a Workspace remote `Authorization`, `Proxy-Authorization`, or `Cookie` header MUST also join the protected-value set, whether literal or interpolated. Header names match ASCII case-insensitively. Each resolved part of the URL of an entry with `oauth` MUST also join the protected-value set.
+
+Literal stdio `command`, `args`, and `env` text, and literal text of another remote header, MUST NOT join the protected-value set only because it is literal. The system MUST redact protected values before they can appear in the declarations, call arguments, results, diagnostics, entry result, receipts, persisted errors, or model-facing content of that server. This guarantee covers the traffic of that server and output from it. Another tool that reads the same source separately is outside this guarantee.
+
+A malformed Workspace MCP file, an invalid server name or entry, an unsupported transport, or an interpolation that cannot resolve MUST NOT fail Workspace entry. The system MUST report each affected Workspace MCP server as unavailable, and it MUST contribute no callable tools.
+
+#### Scenario: Workspace-local config overrides the portable config
+
+- **WHEN** `<root>/.mcp.json` and `<root>/.stead/mcp.json` both define a server with the same name
+- **THEN** the `.stead/mcp.json` entry is used for that server
+- **AND** entries with different names from both files remain available to the Workspace
+
+#### Scenario: Portable stdio and remote entries load
+
+- **WHEN** a Workspace MCP entry has `command` but no `type`, or has `type: "http"` or `type: "streamable-http"`
+- **THEN** it is interpreted as stdio or Streamable HTTP respectively
+- **AND** a stdio server with omitted `cwd` runs from the Workspace root
+
+#### Scenario: A remote entry turns OAuth on
+
+- **WHEN** a Workspace entry has `type: "http"`, a URL, and `"oauth": true`
+- **THEN** it loads as a remote entry that uses an owner grant
+
+#### Scenario: Relative stdio cwd resolves from the Workspace root
+
+- **WHEN** a Workspace stdio entry declares a relative `cwd`
+- **THEN** the child process uses that path resolved from the Workspace root
+
+#### Scenario: Relative {path:} interpolation resolves from the Workspace root
+
+- **WHEN** a Workspace MCP field contains `{path:secrets/token}` and `<root>/secrets/token` exists
+- **THEN** the token reads that file relative to the Workspace root
+
+#### Scenario: Workspace interpolation can read Stead's process environment
+
+- **WHEN** a Workspace MCP field contains `${STEAD_ONLY}` or `{env:STEAD_ONLY}` and the Machine daemon of the Workspace defines that variable
+- **THEN** its value is used for that field
+- **AND** for a Workspace on the host Machine, a variable that only the worker process defines is unset
+
+#### Scenario: Unreferenced ambient variable is not inherited
+
+- **WHEN** Stead's environment defines `STEAD_AMBIENT_ONLY` and no Workspace MCP field references or declares it
+- **THEN** a Workspace stdio child does not receive `STEAD_AMBIENT_ONLY` in its environment
+
+#### Scenario: Interpolated values are protected and redacted
+
+- **WHEN** a Workspace MCP field resolves a non-empty value using `${VAR}`, `${VAR:-default}` from a set variable, `{env:…}`, or `{path:…}`
+- **THEN** the resolved value is protected for that Workspace server
+- **AND** no protected value reaches that server's declarations, traffic, diagnostics, entry result, receipts, or model-facing content
+
+#### Scenario: Unresolvable Workspace interpolation leaves the server unavailable
+
+- **WHEN** a server field contains an unset `${MISSING}` or `{env:MISSING}` without a default, or a `{path:LOCATION}` whose file cannot be read
+- **THEN** Workspace entry succeeds
+- **AND** the affected server is reported unavailable with no callable tools
+- **AND** the diagnostic names `MISSING` or `LOCATION` without printing the resolved value
+
+#### Scenario: Workspace interpolation is single-pass
+
+- **WHEN** `OUTER` resolves to the literal text `${INNER}` and a field contains `${OUTER}`
+- **THEN** the field contains the literal `${INNER}`
+- **AND** that value is not interpolated again
+
+#### Scenario: Fallback literal is not protected solely by interpolation
+
+- **WHEN** `${MISSING:-literal-default}` supplies a fallback in a Workspace stdio `command`, `args`, or `env` field
+- **THEN** `literal-default` is not added to the protected-value set solely because it was a fallback
+
+#### Scenario: Literal stdio configuration text is not protected
+
+- **WHEN** a Workspace stdio `command`, `args`, or `env` field contains non-empty literal text
+- **THEN** that text is not added to the protected-value set solely because it is literal
+- **AND** traffic and results containing that text are neither refused nor redacted solely because of that literal
+
+#### Scenario: Literal Workspace Authorization header is redacted
+
+- **WHEN** a Workspace remote server has a non-empty literal `Authorization` header and echoes that header value in a result
+- **THEN** the header value is protected for that Workspace server
+- **AND** the echoed value is redacted before it reaches diagnostics, receipts, persisted errors, or model-facing content
+
+#### Scenario: Literal Workspace non-credential header is not protected
+
+- **WHEN** a Workspace remote server has a literal non-credential header such as `X-MCP-Readonly: true`
+- **THEN** that value is not added to the Workspace server's protected-value set
+- **AND** results containing it are neither refused nor redacted solely because of that literal
+
+#### Scenario: Workspace commands and arguments are not shell-interpreted
+
+- **WHEN** a Workspace command or argument contains shell metacharacters
+- **THEN** the child process receives the literal text
+- **AND** no shell evaluates it
+
+#### Scenario: Unsupported Workspace transport leaves entry successful
+
+- **WHEN** a Workspace MCP entry declares a transport other than stdio, `http`, or `streamable-http`
+- **THEN** Workspace entry succeeds
+- **AND** that server is reported unavailable with no callable tools
+
+#### Scenario: Malformed Workspace MCP configuration leaves entry successful
+
+- **WHEN** a Workspace MCP file is malformed or contains an invalid server name or entry
+- **THEN** Workspace entry succeeds
+- **AND** each affected server is reported unavailable rather than partially admitted
