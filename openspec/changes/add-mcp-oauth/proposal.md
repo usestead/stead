@@ -1,0 +1,91 @@
+# Proposal
+
+## Why
+
+A remote MCP server that requires OAuth cannot be used from Stead today. The only credential is a static header, which cannot
+refresh, and a login has no place to run. Hosted MCP servers are moving to OAuth, so owners and operators are locked out of them
+([#1844](https://github.com/usestead/stead/issues/1844), [#2335](https://github.com/usestead/stead/issues/2335)).
+
+Decisions are settled in the [Owner-scoped MCP map](https://github.com/usestead/stead/issues/2290) (Leo, 2026-12-16) and the
+tickets it links: [#1860](https://github.com/usestead/stead/issues/1860) (client library, client identity, callback),
+[#1851](https://github.com/usestead/stead/issues/1851) (operator login from the installation CLI),
+[#1850](https://github.com/usestead/stead/issues/1850) (grant bound to resource and issuer),
+[#1849](https://github.com/usestead/stead/issues/1849) and [#2005](https://github.com/usestead/stead/issues/2005) (refresh),
+[#2293](https://github.com/usestead/stead/issues/2293) (one client for each installation and issuer), and
+[#2273](https://github.com/usestead/stead/issues/2273#issuecomment-7772901696) (owner Credential lane). Research:
+[MCP OAuth on a self-hosted installation](../../../docs/research/credentials/2026-11-20-mcp-oauth-self-hosted.md).
+
+## What Changes
+
+One change, three stacked implementation layers (`tasks.md` gives branches and sizes):
+
+1. **Operator OAuth.** An operator-declared remote server can turn `oauth` on. The operator logs in once with
+   `mcp:login <server>`. Stead stores one installation grant, refreshes it, and every owner's Run uses it. The same layer fixes
+   the shared pieces: the row key for grants, the stored client registration for each issuer, the login attempt and callback, and
+   the `auth` reason for a server that needs a login.
+2. **Owner grant and remote Workspace servers.** An owner grant, keyed by `(owner, resource, issuer)`, lives on the owner
+   lane. A Workspace entry with `oauth` is read and resolved by its Machine, but the hub opens the connection, so no token
+   reaches a Machine. The entry result tells the owner when a server needs a login and offers Connect.
+3. **Owner-declared remote servers.** An owner declares remote servers in Settings. They are available in every Chat of that
+   owner and use the same grant.
+
+Every scope supports OAuth, uses dynamic client registration when the server offers it, and lets an explicit client in operator
+configuration win. Login always returns to the installation origin.
+
+Added behavior beyond the briefs, each flagged for Leo in `design.md`:
+
+- A fixed address guard for OAuth requests and for Workspace and owner-declared servers (D5). The shipped "guarded fetch"
+  bounds bodies and refuses redirects; it does not judge addresses.
+- A grant binding that makes an owner confirm the first use of a standing grant by a Workspace entry (D8, OQ1).
+- The first-layer size estimate is over the review budget (`tasks.md`).
+
+## Capabilities
+
+### New Capabilities
+
+- `mcp-oauth`: discovery, client registration, login attempt, callback, grants, refresh, lost access, disconnect, address
+  admission, secrecy, and grant binding for OAuth MCP servers.
+- `owner-mcp-servers`: owner-declared remote servers, their isolation, availability in every Chat, and the Settings list.
+
+### Modified Capabilities
+
+- `mcp-tools`: the `auth` reason and its recovery, hub-opened Workspace entries, the entry result, and the owner-server id rule.
+  Added requirements only; they take precedence over the reconnect rules for OAuth servers.
+- `credential-store`: MCP grant and client registration rows, the owner lane and its key rules, and the associated data of an
+  MCP row (one modified requirement).
+- `remote-machines`: the Machine no longer opens a Workspace entry that turns `oauth` on (one modified requirement).
+
+`credential-refresh` is unchanged. Its requirements apply to MCP grants by reference from `mcp-oauth`, and the refresher is
+generalized, not forked.
+
+## Impact
+
+- API: `apps/api/src/mcp/` (OAuth modules, fetch wrapper, runtime reason `auth`), `apps/api/src/credential-store/` (row key,
+  cipher, refresher, CLI commands, owner lane), `apps/api/src/db/schema/` (three migrations), instance configuration
+  (`mcpServers.*.oauth`, `mcpOAuth.clients`), a new direct dependency `@modelcontextprotocol/sdk` from the existing catalog.
+- Machine wire and daemon: `packages/machine-protocol`, `crates/machine-protocol`, `crates/machine-mcp`,
+  `packages/mcp-workspace` (layer 2).
+- Web: a callback page (layer 1), the entry-result Connect action (layer 2), a Settings section (layer 3).
+- Docs: operator MCP page, reference page, threat model, glossary (new terms in the layer that ships them), changeset.
+- Security: new Credential holder (owner), new hub egress for Workspace and owner URLs, new Owner-lane tables. Threats and tests are
+  in `design.md` and `tasks.md`.
+
+## Non-goals
+
+Stdio OAuth, Owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers, CIMD,
+step-up, device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run.
+
+## Assumptions
+
+- Field names (`oauth`, `mcpOAuth.clients`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
+- The Machine daemon and the hub ship from one tree; there is no version negotiation for the new wire fields.
+- Pre-launch rules apply: no compatibility paths. The live instance holds Codex rows; layer 1 does not rewrite them.
+
+## Open questions
+
+`design.md` lists ten. Three change specs or tasks and need Leo before approval:
+
+- **OQ1.** Grant binding for Workspace entries (specs encode it) or accept the confused-deputy risk.
+- **OQ2.** Eligibility and call authorization of owner-declared tools. The specs keep today's gates, which means no
+  owner-declared tool runs in `default` mode until the operator writes a group for the owner's chosen name.
+- **OQ4.** Whether Workspace and owner OAuth servers on a private network need an operator allowlist.

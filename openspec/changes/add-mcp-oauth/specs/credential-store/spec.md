@@ -1,0 +1,102 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: An MCP grant has one row for each holder, resource, and issuer
+
+The store MUST hold at most one MCP grant for each holder, resource, and issuer. The holder is the installation or one owner. Stead MUST write `resource` and `issuer` in one canonical form. A second grant for the same key MUST fail and change no row.
+
+#### Scenario: A second installation grant fails
+
+- **WHEN** a transaction inserts a second installation grant with the same resource and issuer
+- **THEN** the database refuses the insert
+
+#### Scenario: Two spellings are one key
+
+- **WHEN** a login stores a grant for `https://Example.com:443/mcp/` and another login uses `https://example.com/mcp`
+- **THEN** the second login replaces the grant of the first, and the store holds one row
+
+#### Scenario: Two owners hold separate grants
+
+- **WHEN** two owners log in to the same resource and issuer
+- **THEN** the store holds two rows, one for each owner
+
+### Requirement: An MCP client registration is an installation row for each issuer
+
+The store MUST hold at most one registered client for each issuer. The row MUST have no owner and no resource. Only the system context MUST read or write it. A registration MUST NOT appear in `credential:status`.
+
+#### Scenario: An owner cannot read the registration
+
+- **WHEN** a transaction with the identity of an owner reads the client registration of an issuer
+- **THEN** it sees no row
+
+### Requirement: Owner grants are visible only to their owner
+
+An owner grant MUST be visible only in a transaction with the identity of that owner. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner grant. The system context MUST NOT use an owner grant, except for the key check and the rotation of keys.
+
+#### Scenario: Another owner reads a grant
+
+- **WHEN** owner B reads the Credential table
+- **THEN** B sees no grant of owner A
+
+#### Scenario: Another owner changes or deletes a grant
+
+- **WHEN** owner B updates or deletes a row that holds a grant of owner A
+- **THEN** the statement changes no row
+
+#### Scenario: Another owner inserts a grant for A
+
+- **WHEN** owner B inserts a row whose owner is owner A
+- **THEN** the database refuses the insert
+
+#### Scenario: No identity sees no grant
+
+- **WHEN** a transaction with no identity and no system marker reads the table
+- **THEN** it sees no owner grant
+
+### Requirement: Key checks and rotation include owner grants
+
+The startup key check MUST read the key id of each owner grant. The rotate command MUST re-encrypt each owner grant under the row-version rule. No other command MUST decrypt an owner grant. `credential:status` MUST NOT list an owner grant.
+
+#### Scenario: A removed key stops startup
+
+- **WHEN** an owner grant has the key id of a key that the operator removed
+- **THEN** startup fails and names that key id
+
+#### Scenario: Rotation moves an owner grant
+
+- **WHEN** the operator runs `credential:rotate-keys` with a new first key
+- **THEN** each owner grant has the key id of the new key
+
+## MODIFIED Requirements
+
+### Requirement: A stored Credential is encrypted and bound to its row
+
+Stead MUST encrypt the secret payload with AES-256-GCM and a new random 96-bit nonce before it writes a row. The row MUST keep the key id and the payload format version beside the ciphertext. The associated data MUST hold the row id, the owner, the name, the service, the kind, and the format version. For an MCP row it MUST also hold the resource and the issuer. A ciphertext copied to another row MUST NOT decrypt.
+
+#### Scenario: A database dump holds no secret
+
+- **WHEN** a dump of the Credential table is read without the Credential keys
+- **THEN** it shows the names, kinds, services, states, and expiry times
+- **AND** it holds no token, key, or account id as plain text
+
+#### Scenario: A copied ciphertext does not decrypt
+
+- **WHEN** a test copies the ciphertext, key id, and format version of an installation Credential into an owner row
+- **THEN** decryption of the owner row fails
+- **AND** no plain text of the payload is returned or logged
+
+#### Scenario: A swap of two names does not decrypt
+
+- **WHEN** a test swaps the names of two stored `api-key` Credentials in the table
+- **THEN** decryption of both rows fails, and no request sends the key of one Credential for the other
+
+#### Scenario: A changed ciphertext does not decrypt
+
+- **WHEN** one byte of a stored ciphertext or its authentication tag changes
+- **THEN** decryption fails, and the request that needs the Credential fails as `auth`
+
+#### Scenario: A grant moved to another resource does not decrypt
+
+- **WHEN** a test changes the resource or the issuer of an MCP grant row
+- **THEN** decryption of that row fails

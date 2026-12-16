@@ -1,0 +1,97 @@
+# Spec Delta
+
+## Purpose
+
+An owner declares remote MCP servers in Settings. Each declaration is available in every Chat of that owner and uses the grant of that owner.
+
+## ADDED Requirements
+
+### Requirement: An owner declares remote servers
+
+An owner MUST declare a server with a name and an `https` URL. The owner can turn `oauth` on. A declaration MUST NOT have a command, an argument, an environment, or a header. Stead MUST refuse a name that is not a valid server id.
+
+#### Scenario: A valid declaration is saved
+
+- **WHEN** an owner saves the name `docs`, the URL `https://mcp.example/mcp`, and `oauth` on
+- **THEN** the declaration is stored for that owner
+
+#### Scenario: A stdio declaration is refused
+
+- **WHEN** an owner submits a declaration with a `command`
+- **THEN** Stead refuses it and stores nothing
+
+#### Scenario: An http URL is refused
+
+- **WHEN** an owner submits the URL `http://mcp.example/mcp`
+- **THEN** Stead refuses it and stores nothing
+
+### Requirement: Declarations are visible only to their owner
+
+The table of declarations MUST have enabled and forced row-level security with an owner policy. A transaction with no identity MUST see no row. One owner MUST NOT read, change, or delete a declaration of another owner.
+
+#### Scenario: Another owner lists declarations
+
+- **WHEN** owner B lists declarations and owner A has declared `docs`
+- **THEN** the list of owner B has no `docs`
+
+#### Scenario: Another owner deletes a declaration
+
+- **WHEN** owner B deletes the declaration `docs` of owner A
+- **THEN** the declaration of A stays
+
+### Requirement: A declaration is available in every Chat of its owner
+
+Stead MUST start the declared servers of an owner at the start of each Run of that owner. This rule MUST apply with or without a Workspace. A `read-only` attempt MUST NOT start them. Another owner's Chat MUST NOT receive them.
+
+#### Scenario: A Chat with no Workspace
+
+- **WHEN** an owner with a declared and connected server starts a Run in a Chat with no Workspace
+- **THEN** the tools of that server are available to the Run
+
+#### Scenario: A read-only attempt starts no server
+
+- **WHEN** the owner starts a Run whose mode is `read-only`
+- **THEN** Stead starts no declared server and offers no tool of it
+
+#### Scenario: Another owner gets no declared server
+
+- **WHEN** owner B starts a Run while owner A has declared `docs`
+- **THEN** the Run of B holds no tool of `docs`
+
+### Requirement: A declared server needs its own name
+
+Stead MUST refuse a declared name that equals an operator server id in any ASCII case. An operator server MUST keep its tools and its permission groups. A declared name MUST be unique for its owner.
+
+#### Scenario: A name collides with an operator server
+
+- **WHEN** an operator server is named `web` and an owner saves a declaration named `WEB`
+- **THEN** Stead refuses the declaration
+
+### Requirement: Declared servers follow the offer and permission gates
+
+A declared server MUST be offered. A call to its tool MUST still pass `tools.permissions` or the `bypass` mode. A declaration MUST NOT grant execution authority.
+
+#### Scenario: A call without a permission group
+
+- **WHEN** a Run in `default` mode calls a tool of a declared server and no group allows it
+- **THEN** the call is rejected
+
+### Requirement: Settings lists declarations and grants
+
+Settings MUST list the declarations of the owner with the state `connected` or `needs login`. It MUST list the grants of the owner apart from the declarations. The state MUST come from the grant row, with no connection to the server. Connect, Disconnect, and Delete MUST act on the owner's own rows only.
+
+#### Scenario: A list opens no connection
+
+- **WHEN** an owner opens the Settings list
+- **THEN** Stead sends no request to a declared server
+
+#### Scenario: Delete keeps the grant
+
+- **WHEN** an owner deletes a declaration whose grant another declaration uses
+- **THEN** the grant stays and the other declaration stays connected
+
+#### Scenario: Disconnect makes servers need a login
+
+- **WHEN** an owner disconnects a grant that two declarations use
+- **THEN** both declarations show `needs login`
+- **AND** each is unavailable with the reason `auth` in the next Run
