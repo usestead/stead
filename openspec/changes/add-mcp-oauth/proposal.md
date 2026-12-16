@@ -17,12 +17,12 @@ tickets it links: [#1860](https://github.com/usestead/stead/issues/1860) (client
 
 ## What Changes
 
-One change, three stacked implementation layers (`tasks.md` gives branches and sizes):
+One change, four stacked implementation layers (`tasks.md` gives branches and sizes):
 
-1. **Operator OAuth.** An operator-declared remote server can turn `oauth` on. The operator logs in once with
-   `mcp:login <server>`. Stead stores one installation grant, refreshes it, and every owner's Run uses it. The same layer fixes
-   the shared pieces: the row key for grants, the stored client registration for each issuer, the login attempt and callback, and
-   the `auth` reason for a server that needs a login.
+1. **Operator OAuth, in two layers.** An operator-declared remote server can turn `oauth` on. The operator logs in once with
+   `mcp:login <server>`. Stead stores one installation grant, refreshes it, and every owner's Run uses it. The first layer
+   ships the shared pieces: the row key for grants, the stored client registration for each issuer, the address guard, and the
+   login attempt, callback, and CLI. The second layer ships the refresher, the fetch wrapper, and the `auth` reason.
 2. **Owner grant and remote Workspace servers.** An owner grant, keyed by `(owner, resource, issuer)`, lives on the owner
    lane. A Workspace entry with `oauth` is read and resolved by its Machine, but the hub opens the connection, so no token
    reaches a Machine. The entry result tells the owner when a server needs a login and offers Connect.
@@ -34,10 +34,10 @@ configuration win. Login always returns to the installation origin.
 
 Added behavior beyond the briefs, each flagged for Leo in `design.md`:
 
-- A fixed address guard for OAuth requests and for Workspace and owner-declared servers (D5). The shipped "guarded fetch"
+- A fixed address guard for OAuth requests and for Workspace and owner-declared servers, with an operator host list (D5). The shipped "guarded fetch"
   bounds bodies and refuses redirects; it does not judge addresses.
 - A grant binding that makes an owner confirm the first use of a standing grant by a Workspace entry (D8, OQ1).
-- The first-layer size estimate is over the review budget (`tasks.md`).
+- An operator switch for calls on owner-declared servers, off by default (D9).
 
 ## Capabilities
 
@@ -62,10 +62,10 @@ generalized, not forked.
 
 - API: `apps/api/src/mcp/` (OAuth modules, fetch wrapper, runtime reason `auth`), `apps/api/src/credential-store/` (row key,
   cipher, refresher, CLI commands, owner lane), `apps/api/src/db/schema/` (three migrations), instance configuration
-  (`mcpServers.*.oauth`, `mcpOAuth.clients`), a new direct dependency `@modelcontextprotocol/sdk` from the existing catalog.
+  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/sdk` from the existing catalog.
 - Machine wire and daemon: `packages/machine-protocol`, `crates/machine-protocol`, `crates/machine-mcp`,
-  `packages/mcp-workspace` (layer 2).
-- Web: a callback page (layer 1), the entry-result Connect action (layer 2), a Settings section (layer 3).
+  `packages/mcp-workspace` (layer 3).
+- Web: a callback page (layer 1), the entry-result Connect action (layer 3), a Settings section (layer 4).
 - Docs: operator MCP page, reference page, threat model, glossary (new terms in the layer that ships them), changeset.
 - Security: new Credential holder (owner), new hub egress for Workspace and owner URLs, new Owner-lane tables. Threats and tests are
   in `design.md` and `tasks.md`.
@@ -77,15 +77,12 @@ step-up, device grant, static headers on owner-declared servers, and any use of 
 
 ## Assumptions
 
-- Field names (`oauth`, `mcpOAuth.clients`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
+- Field names (`oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
 - The Machine daemon and the hub ship from one tree; there is no version negotiation for the new wire fields.
 - Pre-launch rules apply: no compatibility paths. The live instance holds Codex rows; layer 1 does not rewrite them.
 
 ## Open questions
 
-`design.md` lists ten. Three change specs or tasks and need Leo before approval:
-
-- **OQ1.** Grant binding for Workspace entries (specs encode it) or accept the confused-deputy risk.
-- **OQ2.** Eligibility and call authorization of owner-declared tools. The specs keep today's gates, which means no
-  owner-declared tool runs in `default` mode until the operator writes a group for the owner's chosen name.
-- **OQ4.** Whether Workspace and owner OAuth servers on a private network need an operator allowlist.
+Leo decided the blocking items on 2026-12-16: OQ1 (grant binding), OQ2 (operator switch `mcpOwnerServers.allowCalls`, off by
+default), OQ4 (refuse by default plus the operator list `mcpOAuth.privateHosts`), and OQ10 (four implementation layers).
+`design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.

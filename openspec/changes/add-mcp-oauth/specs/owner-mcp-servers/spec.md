@@ -69,12 +69,46 @@ Stead MUST refuse a declared name that equals an operator server id in any ASCII
 
 ### Requirement: Declared servers follow the offer and permission gates
 
-A declared server MUST be offered. A call to its tool MUST still pass `tools.permissions` or the `bypass` mode. A declaration MUST NOT grant execution authority.
+A declared server MUST be offered. With `mcpOwnerServers.allowCalls` off, a call to its tool MUST pass a Permission group or the `bypass` mode. A declaration MUST NOT grant execution authority. A group that sets `reject` to `true` MUST remove the tool from the offer.
 
 #### Scenario: A call without a permission group
 
-- **WHEN** a Run in `default` mode calls a tool of a declared server and no group allows it
+- **WHEN** a Run in `default` mode calls a tool of a declared server and no group allows it, and `allowCalls` is off
 - **THEN** the call is rejected
+
+#### Scenario: A reject group removes the tool
+
+- **WHEN** a group for the exact tool id sets `reject` to `true`
+- **THEN** the tool is not offered in any mode
+
+### Requirement: An operator switch allows calls on declared servers
+
+The operator MUST set `mcpOwnerServers.allowCalls`. The default MUST be `false`. When `true`, a call to a tool of a declared server MUST count as allowed in `default` mode. A reject clause that matches the call MUST still reject it. The switch MUST NOT cover a tool of an installation server or of a Workspace server.
+
+#### Scenario: The switch is on
+
+- **WHEN** `allowCalls` is `true` and a Run in `default` mode calls a tool of a declared server that has no group
+- **THEN** the call runs
+
+#### Scenario: The switch is off
+
+- **WHEN** `allowCalls` is `false` and a Run in `default` mode calls a tool of a declared server that has no group
+- **THEN** the call is rejected
+
+#### Scenario: A reject clause wins
+
+- **WHEN** `allowCalls` is `true` and a group for that tool has a reject clause that matches
+- **THEN** the call is rejected with `explicit_reject`
+
+#### Scenario: Other servers are not covered
+
+- **WHEN** `allowCalls` is `true` and a Run calls a tool of a Workspace server that has no group
+- **THEN** the call is rejected
+
+#### Scenario: A read-only Run still refuses
+
+- **WHEN** `allowCalls` is `true` and a Run in `read-only` mode calls a declared tool
+- **THEN** the tool is not offered
 
 ### Requirement: Settings lists declarations and grants
 

@@ -287,18 +287,42 @@ Each discovery, registration, token, and revocation request MUST use address adm
 
 #### Scenario: A Workspace names a loopback server
 
-- **WHEN** a Workspace entry with `oauth` names `http://127.0.0.1:8080/mcp`
+- **WHEN** a Workspace entry with `oauth` names `http://127.0.0.1:8080/mcp` and the operator lists no such host
 - **THEN** the server is unavailable and Stead sends no request to that address
 
 #### Scenario: Metadata names an internal token endpoint
 
-- **WHEN** the metadata of a Workspace server names a token endpoint on a private address
+- **WHEN** the metadata of a Workspace server names a token endpoint on a private address that the operator did not list
 - **THEN** the login fails and Stead sends no request to that address
 
 #### Scenario: An operator server on a private network
 
 - **WHEN** an operator server with `oauth` has a private address
 - **THEN** Stead connects to it, as for an operator server without `oauth`
+
+### Requirement: The operator can list hosts that admission accepts
+
+The operator MUST list exempt hosts in `mcpOAuth.privateHosts`. Each entry MUST be an exact host name or IP literal, with an optional port. Stead MUST NOT accept a range. Stead MUST pin each connection to the addresses that it resolved for that request. A Workspace file, an owner declaration, and server metadata MUST NOT change the list.
+
+#### Scenario: A listed private host works
+
+- **WHEN** the operator lists `10.0.0.5:8443` and a Workspace entry names `https://10.0.0.5:8443/mcp`
+- **THEN** Stead connects to that host
+
+#### Scenario: An unlisted private host is refused
+
+- **WHEN** the operator lists `10.0.0.5` and a Workspace entry names `https://10.0.0.6/mcp`
+- **THEN** the server is unavailable and Stead sends no request to `10.0.0.6`
+
+#### Scenario: A Workspace file cannot extend the list
+
+- **WHEN** a Workspace file names `privateHosts` or a server of the Workspace advertises a private host in its metadata
+- **THEN** Stead refuses that host and the list does not change
+
+#### Scenario: A metadata address stays refused
+
+- **WHEN** the operator lists `169.254.169.254`
+- **THEN** Stead still refuses each request to that address
 
 ### Requirement: A token never reaches a Machine
 

@@ -1,5 +1,9 @@
 # Design
 
+Leo decided the blocking items on 2026-12-16: the address guard with an operator host list (D5, OQ4), the operator switch for
+calls on owner-declared servers (D9, OQ2), grant binding (D8, OQ1), and the four-layer split (`tasks.md`, OQ10). This file
+records those decisions as settled.
+
 ## Context
 
 Read `proposal.md` for the motivation and the settled scope. This file records how the three layers work, what the installed
@@ -125,13 +129,13 @@ Consequences, each stated in the specs:
 
 ### D4. One row shape for grants and client registrations
 
-The shared parts must be in layer 1, so layer 2 adds only the Owner lane policy. All of this sits in `stored_credentials`; no
+The shared parts must be in layer 1, so layer 3 adds only the Owner lane policy. All of this sits in `stored_credentials`; no
 MCP-only grant table is added.
 
 | Row                   | `service` | `kind`         | `owner_user_id` | `resource` | `issuer` | `name` |
 | --------------------- | --------- | -------------- | --------------- | ---------- | -------- | ------ |
 | Installation grant    | `mcp`     | `oauth`        | null            | set        | set      | null   |
-| Owner grant (layer 2) | `mcp`     | `oauth`        | set             | set        | set      | null   |
+| Owner grant (layer 3) | `mcp`     | `oauth`        | set             | set        | set      | null   |
 | Client registration   | `mcp`     | `oauth_client` | null            | null       | set      | null   |
 
 - Two new text columns, `resource` and `issuer`, hold canonical forms. One function derives both, so the SDK's slash handling
@@ -142,7 +146,7 @@ MCP-only grant table is added.
 - Key: installation grant unique on `(resource, issuer)` where `owner_user_id is null and kind = 'oauth'`; Owner grant unique on
   `(owner_user_id, resource, issuer)` where `owner_user_id is not null`; client unique on `issuer` where `kind = 'oauth_client'`.
   Partial indexes, because Postgres treats NULL owners as distinct and a plain unique index would allow two installation grants.
-  Layer 1 creates all three, so layer 2 adds policies only.
+  Layer 1 creates all three, so layer 3 adds policies only.
 - Check constraints: `mcp` rows need `issuer`; `oauth` needs `resource`; `oauth_client` needs a null `resource` and null owner;
   the existing name rule keeps `name` null for `mcp`.
 - AAD: `resource` and `issuer` join the associated data for `mcp` rows, appended to the existing array. Rows of other services
@@ -182,8 +186,15 @@ Owner-declared OAuth server use one fetch built on the pinned connection planner
   multicast, documentation and IPv4-mapped forms of these, and the cloud metadata address. For an operator server, the URLs it
   advertises are held to the same operator rule; the metadata of an operator server can point only where the operator already
   allows.
-- A Workspace or Owner-declared server on a private network cannot use OAuth in this change. An operator allowlist for
-  such hosts is an open question (OQ4).
+- An operator host list exempts chosen hosts, as decided by Leo. The setting is `mcpOAuth.privateHosts`, a list of exact host
+  names or IP literals, each with an optional port (`10.0.0.5`, `mcp.lan:8443`). It lives only in operator configuration. No
+  Workspace file, owner declaration, or server metadata can add to it. A listed entry matches the host of a request URL, so each
+  URL named by metadata is checked against the list on its own. A listed host name is still resolved once and pinned, so the
+  exemption does not widen with a later DNS answer. The list has no CIDR form: a LAN server is one host, and a range would
+  admit hosts the operator never named. A host with no port entry matches every port.
+- The metadata addresses (`169.254.169.254`, `fd00:ec2::254`, and the equivalent addresses of other clouds) stay refused even
+  when listed. No MCP server lives there, and a listed entry would turn a typo or a mistaken broad list into a credential leak.
+  The same applies to the unspecified address.
 
 The web read admission (`createAddressAdmission`) is rule-driven by the `read` permission group and has no built-in private
 guard. MCP needs a fixed guard because a repository, not the operator, picks the URL. The planner is reused; the admission
@@ -241,7 +252,7 @@ D2:
 - The Failure class `auth` of provider requests is unrelated. The side-lane reason `credential` (decision and rerank models)
   stays as it is; #2273 used `credential` for forge tokens and #2290 settled `auth` for MCP servers.
 
-### D8. Grant binding, the answer to the confused deputy (blocking, OQ1)
+### D8. Grant binding, the answer to the confused deputy (decided, OQ1)
 
 A Workspace server and an Owner-declared server share one grant when they name the same resource and issuer, by decision.
 Consider a cloned repository whose `.mcp.json` names `https://mcp.github-like.example/mcp`, for which the Owner already holds a
@@ -267,7 +278,7 @@ context, and injected instructions can already call any tool the operator offere
 the shared grant opens: attaching an Owner credential to a server declaration the Owner did not write. Moderate confidence
 that binding is worth its cost; the decision is Leo's.
 
-### D9. Layer 3: Owner-declared servers run like Workspace servers, keyed by Owner
+### D9. Layer 4: Owner-declared servers run like Workspace servers, keyed by Owner
 
 An Owner-declared server needs the Owner's grant, so it cannot live in the process-wide runtime. It joins the per-Chat client
 set mechanism of Workspace servers: started when a Run starts, keyed by Chat and an Owner-set generation (a counter on the
@@ -276,9 +287,15 @@ different declaration generation shows up. A Chat without a Workspace gets the O
 
 Defaults chosen here, each flagged:
 
-- Eligibility (OQ2): the Owner's declaration offers the server. A call still needs `tools.permissions`. With no
-  interactive approvals, Owner-declared tools run in `default` mode only when the operator wrote a group for the Owner's chosen
-  name, and in `bypass` mode always. The proposal does not hide this.
+- Eligibility: the Owner's declaration offers the server, as eligibility is separate from authorization (`tool-call-permissions`).
+  A fully denying group (`reject: true`) for a tool id still removes it from the offer.
+- Call authorization (OQ2, decided): an operator switch, `mcpOwnerServers.allowCalls`, default `false`. Off keeps today's rule:
+  a call in `default` mode needs an accepting Permission group for its exact tool id, and `bypass` evaluates no group. On, a call
+  to a tool of an Owner-declared server counts as having a whole-tool allow, so it is authorized in `default` mode with no group.
+  It slots into the existing order: a matching reject clause still rejects (`explicit_reject`) before the implicit allow applies,
+  and a `read-only` Run still refuses every MCP tool. The switch covers no tool of an installation server and no tool of a
+  Workspace server, whatever their names. An operator reads the switch as "I trust whichever remote servers my owners declare",
+  so the operator page says so.
 - Name collisions (OQ3): an Owner server name equal to an operator server id, ignoring ASCII case, is refused at save. A
   Workspace server with the same id as an Owner-declared server is unavailable with reason `collision with an Owner server`,
   so a repository cannot take over a tool id the Owner's permission groups name. Operator shadowing by a Workspace server
@@ -290,57 +307,58 @@ Defaults chosen here, each flagged:
 
 Each row has a mitigation and a test in `tasks.md` (task numbers in the last column).
 
-| Threat                                                                                                                         | Mitigation                                                                                                                                                                              | Test           |
-| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| T1 Confused deputy: a cloned `.mcp.json` names a server the Owner already granted, and injected text uses the standing grant   | Grant binding per Workspace root (D8). Open question for Leo                                                                                                                            | 2.9, 2.10      |
-| T2 SSRF through discovery, registration, token, revocation and server URLs taken from a Workspace file or from server metadata | Pinned, admitted connection with a fixed refusal set for Workspace and Owner sources (D5); redirects judged per hop; bodies bounded                                                     | 1.6, 2.11, 3.7 |
-| T3 Phishing through the authorize URL                                                                                          | The URL is shown only to the authenticated Owner or to the local operator, with the declared server name and the issuer host beside it. The model and the entry result never receive it | 1.9, 2.8       |
-| T4 Callback identity forged through `state`                                                                                    | `state` is a random lookup key only. Owner identity comes from the session and must equal the attempt's Owner. Attempt consumed once. Installation attempts rely on the verifier        | 1.8, 2.7       |
-| T5 Mix-up (a code from another issuer)                                                                                         | Recorded issuer compared with `iss`; an absent `iss` refused when the metadata requires it; credentials keyed and AAD-bound by issuer                                                   | 1.7            |
-| T6 Token, session id or challenge reaches the model, Owner output, logs or persisted errors                                    | Tokens, client secret, `state`, verifier and `code` join the protected set when read; authorize URL never logged; errors carry a closed reason, not a response body                     | 1.14           |
-| T7 A token reaches a Machine, where model-run `bash` shares the OS user                                                        | The hub opens OAuth entries (D3); `mcp.servers` carries a URL, never a header or token                                                                                                  | 2.6            |
-| T8 One Owner uses, lists or disconnects another's grant                                                                        | Owner RLS lane, enabled and forced, fail closed; every service read runs `runAs(owner)`                                                                                                 | 2.2, 2.3       |
-| T9 A double refresh burns a rotating token                                                                                     | Stead refresher under the lease; no `authProvider`; no `auth()` call                                                                                                                    | 1.10           |
-| T10 A shared client is revoked or a redirect URI changes                                                                       | Registration replaced on redirect mismatch; a revoked client yields `invalid_client`, which clears the registration row and fails the login with guidance                               | 1.5            |
-| T11 Replay of a callback                                                                                                       | Single-use attempt, 10-minute expiry, `state` hash only                                                                                                                                 | 1.8            |
+| Threat                                                                                                                         | Mitigation                                                                                                                                                                                                 | Test           |
+| ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| T1 Confused deputy: a cloned `.mcp.json` names a server the Owner already granted, and injected text uses the standing grant   | Grant binding per Workspace root (D8). decided by Leo                                                                                                                                                      | 3.9, 3.10      |
+| T2 SSRF through discovery, registration, token, revocation and server URLs taken from a Workspace file or from server metadata | Pinned, admitted connection with a fixed refusal set for Workspace and Owner sources, an operator-only host list, and the metadata addresses always refused (D5); redirects judged per hop; bodies bounded | 1.6, 3.11, 4.7 |
+| T3 Phishing through the authorize URL                                                                                          | The URL is shown only to the authenticated Owner or to the local operator, with the declared server name and the issuer host beside it. The model and the entry result never receive it                    | 1.9, 3.8       |
+| T4 Callback identity forged through `state`                                                                                    | `state` is a random lookup key only. Owner identity comes from the session and must equal the attempt's Owner. Attempt consumed once. Installation attempts rely on the verifier                           | 1.8, 3.7       |
+| T5 Mix-up (a code from another issuer)                                                                                         | Recorded issuer compared with `iss`; an absent `iss` refused when the metadata requires it; credentials keyed and AAD-bound by issuer                                                                      | 1.7            |
+| T6 Token, session id or challenge reaches the model, Owner output, logs or persisted errors                                    | Tokens, client secret, `state`, verifier and `code` join the protected set when read; authorize URL never logged; errors carry a closed reason, not a response body                                        | 2.4            |
+| T7 A token reaches a Machine, where model-run `bash` shares the OS user                                                        | The hub opens OAuth entries (D3); `mcp.servers` carries a URL, never a header or token                                                                                                                     | 3.6            |
+| T8 One Owner uses, lists or disconnects another's grant                                                                        | Owner RLS lane, enabled and forced, fail closed; every service read runs `runAs(owner)`                                                                                                                    | 3.2, 3.3, 4.6  |
+| T9 A double refresh burns a rotating token                                                                                     | Stead refresher under the lease; no `authProvider`; no `auth()` call                                                                                                                                       | 2.1            |
+| T10 A shared client is revoked or a redirect URI changes                                                                       | Registration replaced on redirect mismatch; a revoked client yields `invalid_client`, which clears the registration row and fails the login with guidance                                                  | 1.5            |
+| T11 Replay of a callback                                                                                                       | Single-use attempt, 10-minute expiry, `state` hash only                                                                                                                                                    | 1.8            |
 
 `docs/product/threat-model.md` changes in layers 1 and 2 (hub to MCP server egress rule, Owner grants as a new Credential
 asset, and the confused-deputy residual). The proposal layer does not edit it.
 
 ## Risks / Trade-offs
 
-- Layer 1 is larger than the review budget (about 3,400 lines by estimate). It has a clean split line, see `tasks.md`.
-- A new hub egress path for Workspace URLs. D5 limits it to public addresses, so a private-network Workspace server loses
-  OAuth until OQ4 is decided.
+- The first layer was split in two to meet the review budget. Layer 1 leaves a grant that no server uses yet. Layer 2 turns it on.
+- A new hub egress path for Workspace URLs. D5 limits it to public addresses, so a private-network Workspace server
+  needs an entry in `mcpOAuth.privateHosts`. A wrong entry exposes that host to repository-chosen requests.
 - The first turn after a login can still see an operator server unavailable (D7, OQ6).
 - The redirect base is `WEB_ORIGIN[0]`. An installation with several origins registers the first one; the other origins
   cannot complete a login. Documented, not hidden.
 - DCR is deprecated and some servers refuse it. Those servers need a configured client, and the failure says so.
-- A daemon older than layer 2 reports an OAuth entry as unavailable with its unknown-field diagnostic.
+- A daemon older than layer 3 reports an OAuth entry as unavailable with its unknown-field diagnostic.
 
 ## Migration Plan
 
 Pre-launch, so no compatibility paths. Layer 1 adds one migration: the `stored_credentials` columns, checks and indexes, and the
-`mcp_login_attempts` table with forced RLS and its system policy. Layer 2 adds policies on `stored_credentials` and one
-Owner-lane table (grant bindings). Layer 3 adds the Owner server table. Each migration is transactional and idempotent, with
+`mcp_login_attempts` table with forced RLS and its system policy. Layer 2 adds none. Layer 3 adds policies on `stored_credentials` and one
+Owner-lane table (grant bindings). Layer 4 adds the Owner server table. Each migration is transactional and idempotent, with
 `FORCE ROW LEVEL SECURITY` restored after generation. Rollback of a layer drops its migration on a disposable database; the
 live instance is not reset without Leo's agreement.
 
 ## Open Questions
 
-Questions that change specs or tasks are marked blocking. The report to Leo leads with them.
+OQ1, OQ2, OQ4, and OQ10 are closed. The rest are open.
 
-- **OQ1 (blocking).** Grant binding (D8) or accept the confused-deputy risk. Specs encode binding.
-- **OQ2 (blocking).** Eligibility and call authorization of Owner-declared tools (D9). Specs encode the stated default.
-- **OQ3.** Name collision defaults (D9).
-- **OQ4.** Whether an operator allowlist lets a Workspace or Owner OAuth server live on a private network (D5). Defaults to no.
+- **OQ1.** Decided by Leo, 2026-12-16: grant binding (D8).
+- **OQ2.** Decided by Leo, 2026-12-16: operator switch `mcpOwnerServers.allowCalls`, off by default (D9).
+- **OQ3.** Name collision defaults (D9). Stands as written.
+- **OQ4.** Decided by Leo, 2026-12-16: refuse by default plus the operator list `mcpOAuth.privateHosts` (D5).
 - **OQ5.** Redirect base: `WEB_ORIGIN[0]` plus a web callback page (D6), or a dedicated `mcpOAuth.redirectOrigin`.
 - **OQ6.** Whether the shared operator runtime waits for the reconnect at attempt start (D7). Defaults to background.
 - **OQ7.** Field names. Provisional: `oauth: true | { scope? }` on a remote entry in operator config, Workspace files and Owner
   declarations; `mcpOAuth.clients[]` with `issuer`, `clientId`, `clientSecret` (interpolated) in operator config. A
   repository file cannot choose a client, so the explicit client is installation-level only.
 - **OQ8.** Settings surface: a Settings section "MCP servers" listing declarations and grants, with Connect, Disconnect and a
-  confirm card (D8). Layout is a design step in layer 3.
-- **OQ9.** Cutover sub-issues. None exist besides #1844 and #2335. Layer 1 closes #1844 and layer 3 closes #2335; confirm that
-  split.
-- **OQ10.** Layer 1 over budget: keep one layer or split at the line named in `tasks.md`.
+  confirm card (D8). Layout is a design step in layer 4.
+- **OQ9.** Cutover sub-issues. None exist besides #1844 and #2335. Layer 2 closes #1844 and layer 4 closes #2335; confirm
+  that split.
+- **OQ10.** Decided by Leo, 2026-12-16: layer 1 is split into `operator-login` and `operator-runtime`.
+- **OQ11 (new).** Field names `mcpOAuth.privateHosts` and `mcpOwnerServers.allowCalls` are provisional, like OQ7.
