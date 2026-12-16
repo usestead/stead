@@ -17,11 +17,11 @@ tickets it links: [#1860](https://github.com/usestead/stead/issues/1860) (client
 
 ## What Changes
 
-One change, four stacked implementation layers (`tasks.md` gives branches and sizes):
+One change, four implementation layers in one stack, with layer 1 as three stacked pull requests (`tasks.md` gives branches and sizes):
 
 1. **Operator OAuth, in two layers.** An operator-declared remote server can turn `oauth` on. The operator logs in once with
    `mcp:login <server>`. Stead stores one installation grant, refreshes it, and every owner's Run uses it. The first layer
-   ships the shared pieces: the row key for grants, the stored client registration for each issuer, the address guard, and the
+   ships the shared pieces: the row key for grants, client identity (a configured client, the installation's client metadata document, or a stored registration), the address guard, and the
    OAuth login, callback, and CLI, with an `oauth` server reporting `auth`. The second layer ships the refresher, the fetch
    wrapper, and the connection.
 2. **Owner grant and remote Workspace servers.** An owner grant, keyed by `(owner, resource, issuer)`, lives on the owner
@@ -51,13 +51,14 @@ Added behavior beyond the briefs, each decided by Leo on 2026-12-16 (`design.md`
 
 ### Modified Capabilities
 
-- `mcp-tools`: three requirements are modified in full (reconnect, offer gate, Workspace configuration) and four are added
+- `mcp-tools`: four requirements are modified in full (reconnect, offer gate, Workspace configuration, call execution) and four are added
   (the `auth` state, recovery without a restart, hub-opened Workspace entries, the entry result).
 - `credential-store`: MCP grant and client registration rows, the owner lane and its key rules, and the associated data of an
   MCP row (one modified requirement).
 - `remote-machines`: the Machine no longer opens a Workspace entry that turns `oauth` on (one modified requirement).
 - `tool-call-permissions`: the implicit allow of the owner-server switch, with the decision reason `owner_server_allow`
-  (one modified requirement).
+  (two modified requirements).
+- `tool-calling`: Workspace shadowing and name collisions extend to owner-declared servers (one modified requirement).
 
 `credential-refresh` is unchanged. Its requirements apply to MCP grants by reference from `mcp-oauth`, and the refresher is
 generalized, not forked.
@@ -77,7 +78,7 @@ generalized, not forked.
 ## Non-goals
 
 Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers,
-device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run. Leo deferred two more on
+device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run. Leo deferred one more on
 2026-12-16, narrowing #1860:
 
 - **Loopback callback mode.** Revisit when an installation has an operator whose browser cannot reach the installation origin.
@@ -92,7 +93,7 @@ Re-authorization after a `403 insufficient_scope` is in scope (layer 2). Other s
 
 ## Assumptions
 
-- Field names (`oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
+- Field names (`oauth`, `oauth.authorizationServer`, `mcpOAuth.clients`, `mcpOAuth.clientMetadataDocument`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
 - The Machine daemon and the hub ship from one tree; there is no version negotiation for the new wire fields.
 - Pre-launch rules apply: no compatibility paths. The live instance holds Codex rows; layer 1 does not rewrite them.
 
@@ -100,4 +101,4 @@ Re-authorization after a `403 insufficient_scope` is in scope (layer 2). Other s
 
 Leo decided the blocking items on 2026-12-16: OQ1 (grant binding), OQ2 (operator switch `mcpOwnerServers.allowCalls`, off by
 default), OQ4 (refuse by default plus the operator list `mcpOAuth.privateHosts`), and OQ10 (four implementation layers).
-Leo also decided D1 to D4 of the review the same day (decision record in `design.md`): loopback deferred, CIMD restored, an operator-named authorization server, a narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, and owner-only grant visibility. `design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.
+Leo also decided R1 to R4 of the review the same day (called D1 to D4 in his message) (decision record in `design.md`): loopback deferred, CIMD restored, an operator-named authorization server, a narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, and owner-only grant visibility. `design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.

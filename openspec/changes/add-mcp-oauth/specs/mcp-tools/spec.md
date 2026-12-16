@@ -19,7 +19,7 @@ A server with `oauth` on and no usable grant MUST be unavailable with the reason
 
 ### Requirement: A login applies without a restart
 
-At each attempt start, Stead MUST compare the recorded grant of each server in the state `auth` with the stored grant. A grant that now exists, or has another row id or version, MUST connect that server again. A Workspace or owner client set MUST finish this before it composes tools. The shared runtime MUST NOT make the turn wait.
+At each attempt start, Stead MUST compare the recorded grant of each server in the state `auth` with the stored grant. A grant that now exists for the recorded key or the recorded resource under any issuer, or has another row id or version, MUST connect that server again. That connection MUST discover again. A Workspace or owner client set MUST finish this before it composes tools. The shared runtime MUST NOT make the turn wait.
 
 #### Scenario: A Workspace server connects after a login
 
@@ -33,7 +33,7 @@ At each attempt start, Stead MUST compare the recorded grant of each server in t
 
 ### Requirement: The hub opens a Workspace entry that turns OAuth on
 
-For a remote Workspace entry with `oauth`, the Machine MUST resolve the declaration and report its URL. The hub MUST open the connection. A URL that the hub cannot reach MUST make the server unavailable.
+For a remote Workspace entry with `oauth`, the Machine MUST resolve the declaration and report its URL and the protected parts of it. The hub MUST open the connection. A URL that the hub cannot reach MUST make the server unavailable.
 
 #### Scenario: The hub connects with the grant
 
@@ -103,7 +103,7 @@ Within an attempt, source-declaration equality and executor and lifecycle checks
 
 #### Scenario: Known outage does not delay a turn
 
-- **WHEN** a new turn binds while a configured server is unavailable or reconnecting
+- **WHEN** a new turn binds while a configured server is unavailable or reconnecting and no grant of it has changed
 - **THEN** the turn immediately records the affected eligible tools as unavailable
 - **AND** it neither waits for nor starts a reconnect attempt
 
@@ -140,6 +140,84 @@ Within an attempt, source-declaration equality and executor and lifecycle checks
 - **WHEN** the API or dedicated worker shuts down
 - **THEN** reconnect work is cancelled, catalogs are withdrawn, and every live MCP client is closed within a bounded shutdown path
 - **AND** late callbacks release only captured resources and cannot publish, change state, or schedule work
+
+### Requirement: MCP calls use bounded non-retrying execution and portable results
+
+Each MCP tool call SHALL use the existing per-call Run cancellation signal and effective tool-call timeout, on every transport. Stead SHALL NOT automatically retry an MCP tool call on any transport. A successful MCP response SHALL map deterministically into the existing structured tool-result contract and flow through the existing truncation, persistence, live-stream, and later-turn replay paths. An MCP error, timeout, disconnect, or missing result SHALL become a structured non-fatal tool observation; raw remote exception text SHALL NOT become the recorded result.
+
+For a remote transport, a call's response body, non-2xx error body, or SSE event SHALL remain subject to the transport-wide 1 MiB pre-parse cap at the adapter-supplied `fetch` boundary; exceeding that cap SHALL abort consumption and classify as malformed transport/JSON-RPC input. For a local stdio transport, a call's response line SHALL remain subject to the same 1 MiB pre-parse cap per "Discovery is complete, bounded, and isolated"; exceeding it SHALL abort consumption, classify as malformed transport/JSON-RPC input, and terminate the child process. A malformed or unparseable stdio message that stays within the cap SHALL still classify as malformed transport/JSON-RPC input.
+
+During a tool call over a remote transport, a network disconnect, HTTP `401` or `403` (except a `403` with `insufficient_scope` from a server with `oauth` on), HTTP `404` when an MCP session is established, or malformed transport/JSON-RPC response SHALL additionally atomically withdraw that process's catalog for the affected server and start its background reconnect path. HTTP `429`, any `5xx`, every other valid `4xx` including `410`, a valid tool-level MCP error, `CallToolResult.isError`, invalid tool output, per-call timeout, Run cancellation, or caller cancellation SHALL settle only the affected call and SHALL NOT change server availability.
+
+A `403` with `insufficient_scope` from a server with `oauth` on SHALL atomically withdraw that process's catalog for the server and make it unavailable with the reason `auth`, with no reconnect timer.
+
+Over a local stdio transport there is no HTTP status and no session, so that matrix SHALL apply as follows: child-process exit and malformed transport/JSON-RPC response SHALL atomically withdraw that process's catalog for the affected server and start its bounded retry path; a valid tool-level MCP error, `CallToolResult.isError`, invalid tool output, per-call timeout, Run cancellation, or caller cancellation SHALL settle only the affected call and SHALL NOT change server availability.
+
+Any HTTP failure during initialization, discovery, or background refresh SHALL make the affected server unavailable and enter the reconnect path because no complete catalog may be published or retained from that control-plane operation. HTTP `410` SHALL NOT create a terminal or manually reset state; it follows the ordinary stage-specific rules. Lifecycle classification SHALL use trusted operation stage, transport status, session presence, and protocol structure rather than remote error prose.
+
+#### Scenario: Successful remote search is replayable
+
+- **WHEN** an offered MCP search tool returns a successful result
+- **THEN** the result is mapped into the normal structured tool result, shown live, persisted, and replayed on a later turn
+
+#### Scenario: Call timeout is non-fatal
+
+- **WHEN** an MCP call exceeds its effective timeout
+- **THEN** it settles as a structured timeout observation and the Run continues
+- **AND** the server remains ready
+
+#### Scenario: Tool-level error remains call-local
+
+- **WHEN** a valid MCP response reports a tool-level error, `isError`, or invalid tool output
+- **THEN** the affected call settles as a structured error observation
+- **AND** the server remains ready and sibling tools are not withdrawn
+
+#### Scenario: Transport integrity failure withdraws the server
+
+- **WHEN** a call encounters a network disconnect, invalid or expired session, or malformed transport/JSON-RPC response
+- **THEN** the affected call settles as a structured non-fatal error observation
+- **AND** that process atomically withdraws the server catalog and starts background reconnect
+
+#### Scenario: Oversized tool-call response is bounded before parsing
+
+- **WHEN** a tool-call response body or SSE event exceeds 1 MiB
+- **THEN** Stead aborts consumption before JSON/JSON-RPC parsing and records a structured non-fatal error observation
+- **AND** that process withdraws the server catalog and starts background reconnect as for malformed transport input
+
+#### Scenario: A scope challenge withdraws the server as auth
+
+- **WHEN** a tool call returns `403` with `insufficient_scope` from a server with `oauth` on
+- **THEN** the call settles as a structured non-fatal error observation
+- **AND** the server is unavailable with the reason `auth` and no reconnect timer runs
+
+#### Scenario: Call-level HTTP rejection follows the status matrix
+
+- **WHEN** a tool call returns `429`, `5xx`, or another valid `4xx` other than `401`, `403`, or a session-bearing `404`
+- **THEN** the affected call settles as a structured non-fatal remote rejection
+- **AND** the server remains ready
+
+#### Scenario: HTTP 410 is not terminal
+
+- **WHEN** a tool call returns HTTP `410`
+- **THEN** it follows the ordinary call-local `4xx` behavior
+- **AND** no permanent-disabled state is created
+
+#### Scenario: Control-plane HTTP failure withdraws the server
+
+- **WHEN** initialization, discovery, or background refresh receives any HTTP failure
+- **THEN** the affected server becomes unavailable and enters background reconnect
+- **AND** response-body prose does not alter that classification
+
+#### Scenario: Cancellation does not diagnose server health
+
+- **WHEN** a Run or caller cancellation aborts an MCP call
+- **THEN** the call settles under existing cancellation precedence
+- **AND** the server's ready state is unchanged
+
+#### Scenario: Call is not automatically retried
+
+- **WHEN** an MCP call fails with a transient transport error
+- **THEN** Stead records one failed call and does not issue the same call again automatically
 
 ### Requirement: MCP eligibility and execution authorization are separate
 

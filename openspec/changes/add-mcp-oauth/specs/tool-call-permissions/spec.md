@@ -10,7 +10,7 @@ Each group MUST contain only optional `allow` and `reject`. Each MUST be `true` 
 
 The value of a whole `tools.permissions` entry can be the literal `false`. That value MUST fully deny the tool and keep no group. A group whose `reject` is `true` MUST also fully deny the tool. A fully denied tool is not offered, as `instance-config` defines. It MUST be uncallable in every permission mode, including `bypass`.
 
-When `mcpOwnerServers.allowCalls` is `true`, a call to a tool of an owner-declared MCP server MUST count as having a whole-tool allow in `default` mode. The decision reason is `owner_server_allow`. The evaluator MUST apply it only after it checks every reject clause. A matching reject clause MUST still reject the call as `explicit_reject`. The implicit allow MUST NOT apply to a tool of an installation server or of a Workspace server.
+When `mcpOwnerServers.allowCalls` is `true` and no permission group exists for the exact tool id of an owner-declared MCP server tool, a call to it MUST count as having a whole-tool allow in `default` mode. The decision reason is `owner_server_allow`. A group for that exact id MUST govern the call, and no implicit allow applies. The implicit allow MUST NOT apply to a tool of an installation server or of a Workspace server.
 
 #### Scenario: A false permission value fully denies the tool
 
@@ -45,12 +45,47 @@ When `mcpOwnerServers.allowCalls` is `true`, a call to a tool of an owner-declar
 - **WHEN** `mcpOwnerServers.allowCalls` is `true` and a call in `default` mode targets a tool of an owner-declared server with no group
 - **THEN** the call is allowed with the reason `owner_server_allow`
 
-#### Scenario: A reject clause beats the implicit allow
+#### Scenario: A group governs instead of the implicit allow
 
-- **WHEN** `allowCalls` is `true` and a reject clause of the tool matches the call
+- **WHEN** `allowCalls` is `true` and the group of the tool has a reject clause that matches the call
 - **THEN** the call is rejected as `explicit_reject`
+
+#### Scenario: A narrow group leaves no implicit allow
+
+- **WHEN** `allowCalls` is `true` and the group of the tool has only an allow clause that the call does not match
+- **THEN** the call is rejected as `no_allow`
 
 #### Scenario: The implicit allow covers no other source
 
 - **WHEN** `allowCalls` is `true` and a call targets a tool of a Workspace server with no group
 - **THEN** the call is rejected as `no_allow`
+
+### Requirement: Any matching reject vetoes all matching allows
+
+The evaluator SHALL reject a call when any reject matches. Otherwise it SHALL allow a call when a whole-tool allow or at least one field allow matches. Otherwise it SHALL reject. Reordering clauses SHALL NOT change the decision. A whole-tool reject SHALL veto all narrower allows. Independent allow clauses SHALL be alternatives, not a conjunction. An absent permission group SHALL reject even when the tool is offered. The one exception is the implicit allow of an owner-declared MCP server tool that `Permission groups are matched by exact tool identity at call time` defines.
+
+#### Scenario: Compound text containing a rejected command
+
+- **WHEN** Bash has `allow: true`, rejects literal `git push` on `command`, and receives `git status && git push`
+- **THEN** the entire call is rejected without executing either command
+
+#### Scenario: Narrow allow cannot override whole-tool rejection
+
+- **WHEN** a tool has `reject: true` and a matching field-specific allow
+- **THEN** the call is rejected irrespective of configuration order
+
+#### Scenario: Separate field allows are alternatives
+
+- **WHEN** Bash has separate allows for `command` containing `git status` and `cwd` containing `/repo`, with no matching reject
+- **AND** a call submits `command: "rm file"` and `cwd: "/repo"`
+- **THEN** the call is allowed by the cwd rule without requiring the command rule to match
+
+#### Scenario: Visible tool without an allow
+
+- **WHEN** a tool is available in the Run catalog but has no matching permission allow
+- **THEN** the call is rejected and its catalog entry remains unchanged
+
+#### Scenario: The owner-server switch allows a tool with no group
+
+- **WHEN** `mcpOwnerServers.allowCalls` is `true` and an owner-declared server tool has no permission group
+- **THEN** the call is allowed with the reason `owner_server_allow`

@@ -28,7 +28,7 @@ The store MUST hold at most one MCP grant for each holder, resource, and issuer.
 
 ### Requirement: An MCP grant payload records its origin
 
-The encrypted payload of an MCP grant MUST hold the exact `resource` and `issuer` strings, the token endpoint, and the client id of the login. It MUST hold the access token and, when issued, the refresh token. The row key MUST NOT depend on these exact strings.
+The encrypted payload of an MCP grant MUST hold the exact `resource` and `issuer` strings, the token endpoint, the client id, and the token endpoint authentication method of the login. It MUST hold the access token and, when issued, the refresh token. The row key MUST NOT depend on these exact strings.
 
 #### Scenario: The payload records the client
 
@@ -46,7 +46,7 @@ The store MUST hold at most one registered client for each issuer. The row MUST 
 
 ### Requirement: Owner grants are visible only to their owner
 
-An owner grant MUST be visible only in a transaction with the identity of that owner. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner grant. The system context MUST NOT use an owner grant, except for the rotate command.
+An owner grant MUST be visible only in a transaction with the identity of that owner. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner grant. The system context MUST NOT use an owner grant. The one exception is `credential:rotate-keys`, which decrypts and re-encrypts owner rows and shows nothing.
 
 #### Scenario: Another owner reads a grant
 
@@ -70,7 +70,7 @@ An owner grant MUST be visible only in a transaction with the identity of that o
 
 ### Requirement: The startup key check reads only key ids
 
-The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context, except the rotate command.
+The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context. The one exception is `credential:rotate-keys`.
 
 #### Scenario: A removed key stops startup
 
