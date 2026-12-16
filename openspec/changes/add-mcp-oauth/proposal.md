@@ -75,8 +75,16 @@ generalized, not forked.
 
 ## Non-goals
 
-Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers, CIMD,
-step-up, device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run.
+Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers, step-up,
+device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run. Leo deferred two more on
+2026-12-16, narrowing #1860 and #2293:
+
+- **Loopback callback mode.** Revisit when an installation has an operator whose browser cannot reach the installation origin.
+- **Client ID Metadata Documents.** Revisit when a server refuses dynamic client registration and the installation has a
+  public HTTPS origin.
+
+The client order is therefore the configured client, then dynamic client registration. A server that offers neither gets
+configuration guidance.
 
 ## Assumptions
 
@@ -88,4 +96,4 @@ step-up, device grant, static headers on owner-declared servers, and any use of 
 
 Leo decided the blocking items on 2026-12-16: OQ1 (grant binding), OQ2 (operator switch `mcpownerServers.allowCalls`, off by
 default), OQ4 (refuse by default plus the operator list `mcpOAuth.privateHosts`), and OQ10 (four implementation layers).
-`design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.
+Leo also decided D1 to D4 of the review the same day (decision record in `design.md`): loopback and CIMD deferred, a narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, and owner-only grant visibility. `design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.

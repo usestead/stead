@@ -153,16 +153,22 @@ Stead MUST store the redirect URI with each registered client. When the current 
 
 ### Requirement: The redirect URI is on the installation origin
 
-The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`. The web client MUST complete the login through the API with the `code`, `state`, and `iss` values of the callback.
+The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`. For an owner login, the web client MUST complete the login through the API with the `code`, `state`, and `iss` values of the callback. The page MUST NOT complete an installation login. It MUST show a completion value when the API finds no owner login.
 
-#### Scenario: The callback page completes the login
+#### Scenario: The callback page completes an owner login
 
-- **WHEN** the browser reaches the callback page with a valid `code` and `state`
+- **WHEN** the browser reaches the callback page for an owner login with a valid `code` and `state`
 - **THEN** the page sends them to the API and shows the result
+
+#### Scenario: The callback page shows a value for an installation login
+
+- **WHEN** the browser reaches the callback page for an installation login
+- **THEN** the page shows one completion value
+- **AND** Stead stores no grant
 
 ### Requirement: An OAuth login is stored before the URL is shown
 
-Stead MUST store each OAuth login before it shows an authorization URL. The record MUST hold a hash of the `state`, the holder, the exact and canonical resource and issuer, the redirect URI, and the expiry. It MUST hold the encrypted PKCE verifier. The `state` MUST be random and MUST expire after 10 minutes.
+Stead MUST store each OAuth login before it shows an authorization URL. The record MUST hold a hash of the `state`, the holder, the exact and canonical resource and issuer, the redirect URI, and the expiry. An owner login MUST also hold the encrypted PKCE verifier. The `state` MUST be random and MUST expire after 10 minutes.
 
 #### Scenario: The state is stored as a hash
 
@@ -174,6 +180,12 @@ Stead MUST store each OAuth login before it shows an authorization URL. The reco
 - **WHEN** the callback arrives 11 minutes after the login started
 - **THEN** the login fails and no grant is stored
 
+#### Scenario: An installation login stores no verifier
+
+- **WHEN** the operator starts an installation login
+- **THEN** the stored record holds no PKCE verifier
+- **AND** only the command that waits holds it
+
 ### Requirement: A Workspace login records its binding target
 
 An OAuth login that starts for a Workspace entry MUST record the Machine and the Workspace root. A callback that completes it MUST store the grant and the grant binding together. A login for another source MUST record no binding target.
@@ -183,48 +195,48 @@ An OAuth login that starts for a Workspace entry MUST record the Machine and the
 - **WHEN** an owner completes a login that started from a Workspace entry
 - **THEN** the grant and a binding for that Machine and root exist
 
-### Requirement: The callback consumes the login once
+### Requirement: A login completes once
 
-The callback MUST find the OAuth login by the hash of the `state` and MUST consume it once. A second callback with the same `state` MUST fail. An unknown `state` MUST fail and MUST change no row.
+Stead MUST find the OAuth login by the hash of the `state` and MUST consume it once. A second completion with the same `state` MUST fail. An unknown `state` MUST fail and MUST change no row.
 
-#### Scenario: A replayed callback fails
+#### Scenario: A replayed completion fails
 
-- **WHEN** a callback with a valid `state` succeeds and the same callback arrives again
-- **THEN** the second callback fails and the grant stays as the first callback wrote it
+- **WHEN** a completion with a valid `state` succeeds and the same completion arrives again
+- **THEN** the second completion fails and the grant stays as the first completion wrote it
 
-### Requirement: The callback checks the issuer
+### Requirement: The completion checks the issuer
 
-The callback MUST compare a present `iss` with the recorded issuer as exact strings before it sends the code. It MUST refuse an absent `iss` when the metadata sets `authorization_response_iss_parameter_supported`. It MUST send the recorded `resource`, redirect URI, and verifier.
+The completion MUST compare a present `iss` with the recorded issuer as exact strings before it sends the code. It MUST refuse an absent `iss` when the metadata sets `authorization_response_iss_parameter_supported`. It MUST send the recorded `resource`, redirect URI, and verifier.
 
 #### Scenario: A different issuer is refused
 
-- **WHEN** the callback carries an `iss` that differs from the recorded issuer
+- **WHEN** the completion carries an `iss` that differs from the recorded issuer
 - **THEN** Stead sends no code to a token endpoint and stores no grant
 
 #### Scenario: A required iss is missing
 
-- **WHEN** the metadata sets `authorization_response_iss_parameter_supported` and the callback has no `iss`
+- **WHEN** the metadata sets `authorization_response_iss_parameter_supported` and the completion has no `iss`
 - **THEN** the login fails and stores no grant
 
-### Requirement: An owner callback needs the session of the owner
+### Requirement: An owner login completes under the session of the owner
 
-A callback for an owner login MUST carry a session of the owner who started it. Stead MUST take the owner from that session. Stead MUST NOT take the owner from `state` or from another request field. A callback for an installation login does not need a session.
+An owner login row MUST be visible only under the identity of its owner. The API MUST complete an owner login under the identity of the authenticated session. Stead MUST NOT take the owner from `state` or from another request field. A request without that session MUST fail.
 
 #### Scenario: Another user completes an owner login
 
 - **WHEN** owner B sends the callback of a login that owner A started
-- **THEN** the callback fails and the login is consumed
-- **AND** neither owner has a new grant
+- **THEN** the completion fails and finds no login
+- **AND** the login of owner A stays valid until it expires, and neither owner has a new grant
 
 #### Scenario: No session on an owner login
 
-- **WHEN** a callback for an owner login carries no session
-- **THEN** the callback fails and stores no grant
+- **WHEN** a completion for an owner login carries no session
+- **THEN** the completion fails and stores no grant
 
-#### Scenario: An installation login needs no session
+#### Scenario: One owner cannot read another login
 
-- **WHEN** the operator completes a login that the installation command started, in a browser with no session
-- **THEN** the callback stores the installation grant
+- **WHEN** owner B reads the OAuth login table
+- **THEN** B sees no login of owner A
 
 ### Requirement: The authorization URL names the server, the resource, and the issuer
 
@@ -248,7 +260,7 @@ Stead MUST show the server name, the origin of the resource, and the issuer host
 
 ### Requirement: The operator logs in from the installation command
 
-The operator MUST log in with `mcp:login <server>` on a host of the installation. The command MUST name an operator entry that has `oauth` on. It MUST start no HTTP server and no queue consumer. It MUST show the URL and wait for the callback of the API process that serves the installation.
+The operator MUST log in with `mcp:login <server>` on a host of the installation. The command MUST name an operator entry that has `oauth` on. It MUST start no HTTP server and no queue consumer. It MUST show the URL and wait until the operator pastes the completion value. The command MUST perform the token exchange.
 
 #### Scenario: Login for an unknown server fails
 
@@ -259,6 +271,36 @@ The operator MUST log in with `mcp:login <server>` on a host of the installation
 
 - **WHEN** the operator runs `mcp:login docs`
 - **THEN** the process opens no HTTP port and claims no queue job
+
+#### Scenario: The operator completes the login
+
+- **WHEN** the operator pastes the completion value of the page into the command that waits
+- **THEN** the command exchanges the code and stores the installation grant
+
+### Requirement: An installation login needs a completion value
+
+The callback page MUST show one completion value for an installation login. The value MUST hold the `code`, the `state`, and the `iss` of the callback. The command that waits MUST refuse a value whose `state` differs from its own or whose login has expired. A leaked authorization URL alone MUST NOT store a grant. Stead MUST NOT log the value.
+
+#### Scenario: A leaked URL completed by someone else stores nothing
+
+- **WHEN** another person opens the leaked authorization URL and authorizes
+- **THEN** that person sees a completion value but cannot give it to the command that waits
+- **AND** Stead stores no grant
+
+#### Scenario: A wrong value is refused
+
+- **WHEN** the operator pastes a value whose `state` differs from the login
+- **THEN** the command refuses it and stores no grant
+
+#### Scenario: An expired value is refused
+
+- **WHEN** the operator pastes a valid value 11 minutes after the login started
+- **THEN** the command refuses it and stores no grant
+
+#### Scenario: The value is not logged
+
+- **WHEN** the operator pastes a completion value
+- **THEN** no log line or error holds the value
 
 ### Requirement: The operator reads grant state with mcp:status
 
@@ -499,7 +541,7 @@ Stead MUST NOT send an access token, a refresh token, a client secret, or an aut
 
 ### Requirement: Grant secrets never escape
 
-Stead MUST add each token, client secret, `code`, `state`, PKCE verifier, and session id to the protected values before it sends or stores the value. These values MUST NOT appear in model context, owner output, logs, or persisted errors. A failure MUST carry a closed reason and no response body.
+Stead MUST add each token, client secret, `code`, `state`, completion value, PKCE verifier, and session id to the protected values. It MUST do so before it sends or stores the value. These values MUST NOT appear in model context, owner output, logs, or persisted errors. A failure MUST carry a closed reason and no response body.
 
 #### Scenario: A server echoes the access token
 
@@ -535,3 +577,17 @@ A Workspace entry with `oauth` MUST NOT use an existing owner grant until the ow
 
 - **WHEN** owner B confirms a root that owner A uses
 - **THEN** no confirmation exists for owner A
+
+### Requirement: Operators have no read path to owner grants
+
+Only the owner of a grant MUST list, check, or disconnect it. `mcp:status` and `credential:status` MUST show no owner grant, owner login, or owner binding. No operator command or endpoint MUST read the content of an owner grant.
+
+#### Scenario: Operator status shows no owner row
+
+- **WHEN** an owner holds a grant and the operator runs `mcp:status` and `credential:status`
+- **THEN** neither output names that grant, its owner, or its server
+
+#### Scenario: An owner sees only own grants
+
+- **WHEN** owner B lists grants, bindings, and states in Settings
+- **THEN** the list holds no row of owner A

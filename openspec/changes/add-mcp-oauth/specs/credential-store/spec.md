@@ -46,7 +46,7 @@ The store MUST hold at most one registered client for each issuer. The row MUST 
 
 ### Requirement: Owner grants are visible only to their owner
 
-An owner grant MUST be visible only in a transaction with the identity of that owner. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner grant. The system context MUST NOT use an owner grant, except for the key check and the rotation of keys.
+An owner grant MUST be visible only in a transaction with the identity of that owner. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner grant. The system context MUST NOT use an owner grant, except for the rotate command.
 
 #### Scenario: Another owner reads a grant
 
@@ -68,19 +68,47 @@ An owner grant MUST be visible only in a transaction with the identity of that o
 - **WHEN** a transaction with no identity and no system marker reads the table
 - **THEN** it sees no owner grant
 
-### Requirement: Key checks and rotation include owner grants
+### Requirement: The startup key check reads only key ids
 
-The startup key check MUST read the key id of each owner grant. The rotate command MUST re-encrypt each owner grant under the row-version rule. No other command MUST decrypt an owner grant. `credential:status` MUST NOT list an owner grant.
+The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context, except the rotate command.
 
 #### Scenario: A removed key stops startup
 
 - **WHEN** an owner grant has the key id of a key that the operator removed
 - **THEN** startup fails and names that key id
 
+#### Scenario: The aggregate exposes only key ids
+
+- **WHEN** a test calls the aggregate function with owner grants present
+- **THEN** the result holds key ids and nothing else
+
+### Requirement: The rotate command re-encrypts owner grants
+
+The rotate command `credential:rotate-keys` MUST re-encrypt each owner grant under the row-version rule. It is the only system-context reader of owner rows. `credential:status` MUST NOT list an owner grant.
+
 #### Scenario: Rotation moves an owner grant
 
 - **WHEN** the operator runs `credential:rotate-keys` with a new first key
 - **THEN** each owner grant has the key id of the new key
+
+#### Scenario: Status lists no owner row
+
+- **WHEN** the operator runs `credential:status` while owner grants exist
+- **THEN** the output holds no owner grant
+
+### Requirement: OAuth logins use the lane of their holder
+
+An OAuth login row with an owner MUST be visible only under the identity of that owner, with enabled and forced row-level security. A login row with no owner MUST be an installation row in the system lane. A transaction with no identity MUST see no owner login.
+
+#### Scenario: Another owner reads a login
+
+- **WHEN** owner B reads the OAuth login table
+- **THEN** B sees no login of owner A
+
+#### Scenario: Another owner consumes a login
+
+- **WHEN** owner B tries to delete the login row of owner A
+- **THEN** the statement changes no row
 
 ## MODIFIED Requirements
 
