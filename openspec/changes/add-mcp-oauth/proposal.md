@@ -65,7 +65,7 @@ generalized, not forked.
 
 - API: `apps/api/src/mcp/` (OAuth modules, fetch wrapper, runtime reason `auth`), `apps/api/src/credential-store/` (row key,
   cipher, refresher, CLI commands, owner lane), `apps/api/src/db/schema/` (three migrations), instance configuration
-  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpownerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/sdk` from the existing catalog.
+  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/sdk` from the existing catalog.
 - Machine wire and daemon: `packages/machine-protocol`, `crates/machine-protocol`, `crates/machine-mcp`,
   `packages/mcp-workspace` (layer 3).
 - Web: a callback page (layer 1), the entry-result Connect action (layer 3), a Settings section (layer 4).
@@ -75,7 +75,7 @@ generalized, not forked.
 
 ## Non-goals
 
-Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers, step-up,
+Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers,
 device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run. Leo deferred two more on
 2026-12-16, narrowing #1860 and #2293:
 
@@ -86,14 +86,16 @@ device grant, static headers on owner-declared servers, and any use of an owner 
 The client order is therefore the configured client, then dynamic client registration. A server that offers neither gets
 configuration guidance.
 
+Re-authorization after a `403 insufficient_scope` is in scope (layer 2). Other step-up flows are not.
+
 ## Assumptions
 
-- Field names (`oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpownerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
+- Field names (`oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
 - The Machine daemon and the hub ship from one tree; there is no version negotiation for the new wire fields.
 - Pre-launch rules apply: no compatibility paths. The live instance holds Codex rows; layer 1 does not rewrite them.
 
 ## Open questions
 
-Leo decided the blocking items on 2026-12-16: OQ1 (grant binding), OQ2 (operator switch `mcpownerServers.allowCalls`, off by
+Leo decided the blocking items on 2026-12-16: OQ1 (grant binding), OQ2 (operator switch `mcpOwnerServers.allowCalls`, off by
 default), OQ4 (refuse by default plus the operator list `mcpOAuth.privateHosts`), and OQ10 (four implementation layers).
 Leo also decided D1 to D4 of the review the same day (decision record in `design.md`): loopback and CIMD deferred, a narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, and owner-only grant visibility. `design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.

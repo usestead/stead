@@ -72,6 +72,20 @@ Stead MUST read the protected resource metadata of the server. The `resource` of
 - **WHEN** admission refuses the request for the protected resource metadata
 - **THEN** the server is unavailable and Stead does not try the server origin
 
+### Requirement: A challenge hint uses address admission
+
+A `resource_metadata` URL in a `WWW-Authenticate` challenge MUST use address admission, as each URL from metadata does. Stead MUST judge each redirect hop of that request again.
+
+#### Scenario: A hint names a private address
+
+- **WHEN** a 401 challenge names a `resource_metadata` URL on a private address that the operator did not list
+- **THEN** the server is unavailable and Stead sends no request to that address
+
+#### Scenario: A hint redirects to a refused address
+
+- **WHEN** the request for the hint URL answers with a redirect to a loopback address
+- **THEN** Stead sends no request to that address
+
 ### Requirement: Stead checks the authorization server metadata
 
 The `issuer` in the metadata of the authorization server MUST equal, as an exact string, the authorization server that Stead used to fetch it. The metadata MUST list `S256` in `code_challenge_methods_supported`. Stead MUST refuse a server that breaks either rule.
@@ -95,6 +109,12 @@ Stead MUST key a grant by the canonical forms of the `resource` and the `issuer`
 - **WHEN** the metadata names the issuer `https://Auth.example:443` and an earlier login used `https://auth.example`
 - **THEN** both logins use one grant key
 - **AND** each request carries the exact string of its own metadata
+
+#### Scenario: A changed issuer sends nothing
+
+- **WHEN** the metadata of a server now names another issuer and a grant exists for the old issuer
+- **THEN** Stead sends no access token and no refresh request to either issuer
+- **AND** the server is unavailable with the reason `auth` and the grant stays
 
 #### Scenario: Another issuer is another key
 
@@ -194,6 +214,53 @@ An OAuth login that starts for a Workspace entry MUST record the Machine and the
 
 - **WHEN** an owner completes a login that started from a Workspace entry
 - **THEN** the grant and a binding for that Machine and root exist
+
+### Requirement: A login aborts when the server definition changed
+
+The OAuth login MUST hold a digest of the server definition at its start: the URL, the `oauth` settings, and the Workspace entry. The completion MUST compare it with the current definition. It MUST fail and store no grant when they differ.
+
+#### Scenario: The URL changes during a login
+
+- **WHEN** the operator changes the URL of `docs` after `mcp:login docs` started and then pastes the completion value
+- **THEN** the command fails with the reason `server_changed` and stores no grant
+
+#### Scenario: A Workspace entry changes
+
+- **WHEN** a Workspace file changes the URL of an entry between the start and the callback
+- **THEN** the callback fails and stores no grant
+
+### Requirement: The callback input is bounded
+
+Stead MUST refuse a callback URL longer than 8 KiB and a callback with more than one `iss`. The callback page MUST send `Cache-Control: no-store` and a Content-Security-Policy that allows no script from another origin. Stead MUST compare a `state` in constant time. Stead MUST refuse an authorization URL that is longer than 8 KiB or holds a control character.
+
+#### Scenario: An oversized callback is refused
+
+- **WHEN** a callback URL is longer than 8 KiB
+- **THEN** Stead refuses it and consumes no login
+
+#### Scenario: A repeated iss is refused
+
+- **WHEN** a callback holds two `iss` parameters
+- **THEN** the completion fails and stores no grant
+
+#### Scenario: The callback page is not cached
+
+- **WHEN** the browser loads the callback page
+- **THEN** the response has `Cache-Control: no-store` and a Content-Security-Policy
+
+#### Scenario: An authorization URL with a control character is refused
+
+- **WHEN** the configured scope of a server holds a line break
+- **THEN** the login fails and Stead shows no URL
+
+### Requirement: A new login replaces a grant only after it succeeds
+
+A login for an existing grant key MUST keep the stored grant until the new grant is saved. A failed or expired login MUST leave the stored grant as it was. The new grant MUST replace it under the row-version rule.
+
+#### Scenario: A failed login keeps the grant
+
+- **WHEN** the code exchange of a second login for the same key fails
+- **THEN** the grant of the first login stays usable
 
 ### Requirement: A login completes once
 
@@ -411,11 +478,41 @@ Stead MUST refresh a grant by the rules of `credential-refresh`. One process exc
 - **WHEN** an API process and a worker process both need a grant that expires within 5 minutes
 - **THEN** the token endpoint receives one refresh request
 
+#### Scenario: A refresh with no answer needs a login
+
+- **WHEN** Stead sent a refresh request and the token endpoint did not answer before the exchange timeout
+- **THEN** Stead does not send that refresh token again
+- **AND** the grant gets the state `needs_login`
+
 #### Scenario: An unknown outcome needs a login
 
 - **WHEN** a refresh request is sent and the token endpoint answers with HTTP 503
 - **THEN** Stead does not send that refresh token again
 - **AND** the grant gets the state `needs_login`
+
+### Requirement: A 403 insufficient_scope asks for a new login
+
+A `403` response with `insufficient_scope` MUST NOT start a refresh. Stead MUST record the scope of the challenge with the grant and make that server unavailable with the reason `auth`. The next login for that key MUST request that scope. The stored grant MUST stay until a new grant replaces it.
+
+#### Scenario: A scope challenge starts no refresh
+
+- **WHEN** a request gets `403` with `insufficient_scope` and the scope `write`
+- **THEN** Stead sends no refresh request and the server is unavailable with the reason `auth`
+
+#### Scenario: The next login asks for the scope
+
+- **WHEN** the operator runs `mcp:login docs` after that challenge
+- **THEN** the authorization request holds the scope `write`
+- **AND** the stored grant stays until the login completes
+
+### Requirement: A token goes only to the resource origin
+
+Stead MUST attach the access token only to a request to the origin of the recorded resource. Stead MUST NOT attach it to a metadata, registration, token, or revocation request. Stead MUST NOT attach it to a request after a cross-origin redirect.
+
+#### Scenario: A redirect carries no token
+
+- **WHEN** a server answers a request with a redirect to another origin
+- **THEN** no request to that origin holds an `Authorization` header
 
 ### Requirement: Lost access makes only that server unavailable
 

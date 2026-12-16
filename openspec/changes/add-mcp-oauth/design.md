@@ -55,7 +55,7 @@ Observed state of `master` at `abf292ddb6`:
 - Stdio servers with OAuth, and owner-declared stdio servers.
 - Servers reachable only from a Machine's network. They keep static headers.
 - Org-unit grants, per-owner grants on installation servers, and any use of an owner grant outside a Run.
-- Loopback callback mode and Client ID Metadata Documents (deferred by Leo, D1 of the record), step-up on `403 insufficient_scope`, device authorization, and the sessionless `2026-07-28`
+- Loopback callback mode and Client ID Metadata Documents (deferred by Leo, D1 of the record), device authorization, and the sessionless `2026-07-28`
   wire. Each can be added later without changing the stored shape.
 - Static headers on owner-declared servers. An owner secret store for headers is a separate decision.
 - Interactive tool approvals. Call authorization stays with `tools.permissions`.
@@ -105,7 +105,8 @@ failed protected resource request and falls back to the server origin as the aut
 without metadata (`auth.js:422-424`). Stead calls none of these. It calls the individual discovery functions, requires the
 metadata, and checks coverage with `checkResourceAllowed` (`shared/auth-utils.js:23-43`: same origin, and the server path is
 under the resource path) before it uses the metadata `resource`. A server without RFC 9728 metadata is unsupported. That is
-the cost of failing closed.
+the cost of failing closed. The `resource_metadata` hint of a 401 `WWW-Authenticate` challenge is a URL from server metadata.
+It goes through the D5 admission, and each redirect hop of that request is judged again.
 
 ### D2. Stead owns the token, the transport gets no `authProvider`
 
@@ -123,6 +124,12 @@ So Stead passes no `authProvider`. A Stead fetch wrapper around the guarded fetc
    `needs_login`. Only a permanent refresh failure (`invalid_grant` and the other terminal errors) does.
 3. On a 401 to `tools/call` it returns the response unchanged. The call fails as it does today (no resend, per
    `mcp-tools`), the server is withdrawn, and the reconnect re-runs step 2 on `initialize`.
+4. A `403` with `insufficient_scope` starts no refresh. The wrapper records the challenge scope in the grant payload (a
+   version-conditional write) and marks that server `auth`. The grant stays. The failure record of D7 holds the row id and the
+   version after that write, so the write does not read as a new grant. The next login requests that scope with `oauth.scope`.
+
+The wrapper sets `Authorization` only on a request to the origin of the recorded resource. The guarded fetch refuses
+redirects, so a hop to another origin carries no header.
 
 The refresh itself is `refreshAuthorization` from the SDK inside a Stead refresher that generalizes `CodexRefresher`: lease,
 exchange marker, version-conditional write, 45-second exchange timeout, no resend after a possible send. The login steps use
@@ -187,7 +194,8 @@ MCP-only grant table is added.
   `needs_login` and no refresh is sent with the old client id (T10).
 - Redirect URI changes (for example a new `WEB_ORIGIN`): a stored registration whose `redirectUri` differs from the current
   one is replaced by a new registration. A configured client with a different registered redirect URI fails with operator
-  guidance, because Stead cannot re-register it.
+  guidance, because Stead cannot re-register it. The redirect URI derives from the first `WEB_ORIGIN` entry, so a changed
+  installation origin takes the same path. Grants of the replaced client follow T10.
 - Concurrent first use: registration runs under `pg_advisory_xact_lock(hashtextextended(issuer, 0))` and re-reads the row after
   it takes the lock, so two owners starting against a new issuer produce one registration. The registration request is sent
   while the lock is held, so it is bounded: a 15-second request timeout, and a 20-second `lock_timeout` for waiters, who then
@@ -224,6 +232,8 @@ connection of an OAuth server use that fetch:
 
 - One resolver answer per host per request. Each address is judged, and the connection is pinned to the judged set.
 - No redirect is followed except through the SDK's same-origin helper, and each hop is judged again.
+- The `resource_metadata` hint of a 401 challenge is a URL from metadata. It gets the rules of its source, and each hop of its
+  request is judged.
 - The fixed refusal set is one normative list in `mcp-oauth`: loopback, RFC 1918 private, unique local, link-local,
   carrier-grade NAT, unspecified, multicast, documentation, IPv4-mapped and IPv4-compatible forms, and cloud metadata
   addresses.
@@ -274,6 +284,8 @@ The OAuth login record (`mcp_oauth_logins`, created in layer 1) holds:
 - the holder: `owner_user_id` (null for the installation), the exact and canonical `resource` and `issuer`, the redirect URI,
   the client id used, and `expires_at` (10 minutes).
 - for an owner login only, the PKCE verifier sealed with the Credential cipher. An installation login stores no verifier.
+- a digest of the server definition at start: the URL, the `oauth` settings, and for a Workspace entry the entry as the Machine
+  resolved it.
 - the binding target for a Workspace entry: nullable `machine` and `workspace_root`. The columns exist in layer 1.
 - the display data the Settings or CLI shows: the declared server name, never a token.
 
@@ -284,13 +296,20 @@ owner B's request does not see owner A's login, finds no `state_hash`, and fails
 `POST /mcp/oauth/complete` (owner logins only; layer 3) consumes the login in one statement (delete returning). Then:
 
 1. The identity comes from the session. The owner never comes from `state`, `code`, or any body field.
-2. A present `iss` must equal the recorded issuer as an exact string. An absent `iss` is refused when the issuer's metadata
+2. The digest of the current server definition must equal the recorded digest. Else the login fails as `server_changed` and
+   stores nothing. A Workspace login reads the entry again through the Machine and fails when it cannot.
+3. A present `iss` must equal the recorded issuer as an exact string. An absent `iss` is refused when the issuer's metadata
    sets `authorization_response_iss_parameter_supported`.
-3. The exchange sends the recorded `resource`, `redirect_uri` and verifier, then writes the grant row. For a login with a
-   binding target it writes the binding in the same transaction.
+4. The exchange sends the recorded `resource`, `redirect_uri` and verifier, then writes the grant row. For a login with a
+   binding target it writes the binding in the same transaction. A failed login leaves a stored grant as it was.
 
-For an installation login the waiting command does the same checks (steps 2 and 3) with its own verifier, and consumes the
+For an installation login the waiting command does the same checks (steps 2 to 4) with its own verifier, and consumes the
 installation row. It needs no running API process. It needs the web origin to serve the callback page.
+
+Callback input. The API refuses a callback URL longer than 8 KiB and a callback with more than one `iss`. Each comparison of a
+`state` is constant time. The callback page sends `Cache-Control: no-store` and a Content-Security-Policy that allows no
+script from another origin. Stead refuses an authorization URL that is longer than 8 KiB or holds a control character. The
+two length caps are Stead choices.
 
 Alternative: an API GET route on an API origin. It needs a new public-origin setting and a cross-site cookie at the callback.
 Rejected unless Leo wants a dedicated origin setting (OQ5).
@@ -308,7 +327,12 @@ D2:
   declaration row, so the Settings list and `mcp:status` do not connect. For a Workspace entry it is in the binding row. A
   failure in the `auth` state also records the grant's row id and version, or that no grant existed. When a later discovery
   names another issuer, the key changes, no grant exists for it, and the server is `auth`; the old grant stays until its holder
-  disconnects it. `mcp:status` runs discovery for each operator entry, as a CLI can.
+  disconnects it. The refresher uses only the recorded token endpoint and client id. A discovery that now names another issuer
+  for a stored grant sends no token and no refresh to either issuer. `mcp:status` runs discovery for each operator entry, as a
+  CLI can.
+- Reauthorization and unknown outcomes. A login for an existing key keeps the stored grant until the replacement is saved, and
+  a failed login leaves it as it was. A refresh that was sent and got no answer is the shipped unknown outcome of
+  `credential-refresh`: `needs_login`, never sent again. This change adds no rule for it.
 - Recovery without a restart (#1850 Q7): at each attempt start the executing process compares the stored grant for the
   recorded key with the failure record. A grant that now exists, or has another row id or version, restarts that one server.
   The comparison uses the row id and the version together, because a deleted and recreated row can reuse a version number.
@@ -361,7 +385,7 @@ Decided and default behavior:
 - Eligibility: the owner's declaration offers the server, as eligibility is separate from authorization (`tool-call-permissions`).
   A group with `reject: true` for a tool id still removes it from the offer. The offer-gate requirement of `mcp-tools` is
   modified to name this source.
-- Call authorization (OQ2, decided by Leo): an operator switch, `mcpownerServers.allowCalls`, default `false`. Off keeps
+- Call authorization (OQ2, decided by Leo): an operator switch, `mcpOwnerServers.allowCalls`, default `false`. Off keeps
   today's rule: a call in `default` mode needs an accepting Permission group for its exact tool id, and `bypass` evaluates no
   group. On, a call to a tool of an owner-declared server counts as having a whole-tool allow, so it is authorized in
   `default` mode with no group. The decision reason is the new static reason `owner_server_allow` (the list in
@@ -375,6 +399,32 @@ Decided and default behavior:
   groups name. Operator shadowing by a Workspace server stays as shipped.
 - Settings lists declarations and grants separately. Deleting a declaration keeps its grant, because another declaration
   may use it. Disconnecting a grant makes every declaration that uses it `no grant` and `auth` in the next Run.
+
+## Prior art
+
+Read-only source inspection; nothing was run. Pins: OMP `can1357/oh-my-pi@14e9165497a8`, OpenClaw
+`openclaw/openclaw@998cf64a54e`, OpenCode `anomalyco/opencode@1af00716a6`, Codex `openai/codex@9f2d2897b2`, LibreChat
+`danny-avila/LibreChat@b3701195f6`, LiteLLM `BerriAI/litellm@37d77a6bf3`, Open WebUI `open-webui/open-webui@f8e9e6cef5`, and the
+Claude Code MCP docs (docs only). Each cite is a file in that repository at its pin.
+
+| Behavior in this change                                         | Reference                 | Cite                                                                               |
+| --------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| Admit the 401 `resource_metadata` hint and each redirect hop    | LibreChat agrees          | `packages/api/src/mcp/oauth/handler.ts:263-285`                                    |
+| Abort a callback when the server definition changed             | LibreChat agrees          | `packages/api/src/mcp/oauth/target.ts:98-107` (`server_changed`)                   |
+| Register again when the redirect URI or origin changed          | OpenClaw, LibreChat agree | `src/agents/mcp-oauth-provider.ts:213-224`; `handler.ts:1081-1102`                 |
+| Pin the issuer at refresh and keep the grant                    | OpenCode, OpenClaw agree  | `packages/core/src/mcp/oauth.ts:513-516`; `mcp-oauth-status.ts:12-31`              |
+| An unanswered refresh needs a login and is never sent again     | OpenClaw agrees           | `src/agents/mcp-oauth-refresh-boundary.ts:112-128`                                 |
+| `403 insufficient_scope` re-authorizes; the grant stays         | OpenClaw agrees           | `mcp-oauth-fetch.ts:197-244`; docs `transports.md:128`                             |
+| Bounded callback input, `no-store`, CSP, one `iss`              | OpenClaw agrees           | `src/gateway/mcp-oauth-callback.ts:42-48,100,140`; `mcp-oauth-provider.ts:273-278` |
+| Bearer only to the resource origin, never to a cross-origin hop | OpenClaw agrees           | `mcp-oauth-fetch.ts:188-195`; `mcp-http-fetch.ts:147`                              |
+| Reauthorization keeps the old grant until the new one is saved  | OpenClaw agrees           | docs `transports.md:128`                                                           |
+| Grant binding for Workspace entries (D8)                        | no prior art found        | none                                                                               |
+| Owner-declared server call switch `owner_server_allow` (D9)     | no prior art found        | none                                                                               |
+| RFC 7009 revocation on disconnect (S6)                          | no prior art found        | none                                                                               |
+
+The three rows with no prior art are Stead's own design, which is why tasks 3.9, 3.10, 4.4 and 1.9 carry negative tests for
+them. The check notes record no cite for D1 to D7 beyond the rows above. Those decisions rest on the installed packages and the
+issue record.
 
 ## Threats
 
@@ -392,9 +442,11 @@ Each row has a mitigation and a test in `tasks.md` (task numbers in the last col
 | T8 One owner uses, lists or disconnects another's grant                                                                        | Owner RLS lane for grants, bindings, and owner logins, enabled and forced, fail closed; every service read runs `runAs(owner)`; the startup key check sees key ids only; no operator read path                                                                                   | 3.2, 3.3, 4.6  |
 | T9 A double refresh burns a rotating token                                                                                     | Stead refresher under the lease; no `authProvider`; no `auth()` call                                                                                                                                                                                                             | 2.1            |
 | T10 A shared client is revoked or a redirect URI changes                                                                       | Registration replaced on redirect mismatch; a revoked client yields `invalid_client`, which clears the registration row and fails the login with guidance; grants issued to a replaced client get `needs_login`                                                                  | 1.5, 2.1       |
-| T11 Replay of a callback                                                                                                       | Single-use login, 10-minute expiry, `state` hash only                                                                                                                                                                                                                            | 1.8            |
+| T11 Replay of a callback                                                                                                       | Single-use login, 10-minute expiry, `state` hash only, bounded callback input (D6)                                                                                                                                                                                               | 1.8            |
 | T12 A leaked authorization URL stores an attacker's grant as the installation grant                                            | The page completes nothing for an installation login; the waiting command holds the verifier and needs the pasted value                                                                                                                                                          | 1.8, 1.9       |
 | T13 The startup key check or an operator command exposes owner data                                                            | One aggregate returns key ids only; `mcp:status` and `credential:status` list no owner row                                                                                                                                                                                       | 3.2, 3.4       |
+| T14 An access token reaches another origin through a redirect                                                                  | The wrapper sets the header only for the resource origin, and the guarded fetch refuses redirects                                                                                                                                                                                | 2.2            |
+| T15 A login completes against a server definition that changed after it started                                                | The digest of the definition is compared at completion (`server_changed`)                                                                                                                                                                                                        | 1.8, 1.9, 3.7  |
 
 `docs/product/threat-model.md` changes in each layer that ships the matching behavior: layer 1 (hub egress rule and the
 client registration), layer 2 (grant use at the hub), layer 3 (owner grants and the confused-deputy residual), and layer 4
@@ -424,7 +476,7 @@ migration on a disposable database; the live instance is not reset without Leo's
 OQ1, OQ2, OQ4, and OQ10 are closed. The rest are open.
 
 - **OQ1.** Decided by Leo, 2026-12-16: grant binding (D8).
-- **OQ2.** Decided by Leo, 2026-12-16: operator switch `mcpownerServers.allowCalls`, off by default (D9).
+- **OQ2.** Decided by Leo, 2026-12-16: operator switch `mcpOwnerServers.allowCalls`, off by default (D9).
 - **OQ3.** Name collision defaults (D9). Stands as written.
 - **OQ4.** Decided by Leo, 2026-12-16: refuse by default plus the operator list `mcpOAuth.privateHosts` (D5).
 - **OQ5.** Redirect base: `WEB_ORIGIN[0]` plus a web callback page (D6), or a dedicated `mcpOAuth.redirectOrigin`.
@@ -437,4 +489,4 @@ OQ1, OQ2, OQ4, and OQ10 are closed. The rest are open.
 - **OQ9.** Cutover sub-issues. None exist besides #1844 and #2335. Layer 2 closes #1844 and layer 4 closes #2335; confirm
   that split.
 - **OQ10.** Decided by Leo, 2026-12-16: layer 1 is split into `operator-login` and `operator-runtime`.
-- **OQ11 (new).** Field names `mcpOAuth.privateHosts` and `mcpownerServers.allowCalls` are provisional, like OQ7.
+- **OQ11 (new).** Field names `mcpOAuth.privateHosts` and `mcpOwnerServers.allowCalls` are provisional, like OQ7.
