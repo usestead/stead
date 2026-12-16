@@ -30,13 +30,14 @@ One change, four stacked implementation layers (`tasks.md` gives branches and si
 3. **Owner-declared remote servers.** An owner declares remote servers in Settings. They are available in every Chat of that
    owner and use the same grant.
 
-Every scope supports OAuth, uses dynamic client registration when the server offers it, and lets an explicit client in operator
-configuration win. Login always returns to the installation origin.
+Every scope supports OAuth. A client is the operator's configured client, else the installation's client metadata document
+when the origin is public HTTPS and the server supports it, else dynamic client registration. Login always returns to the installation origin.
 
 Added behavior beyond the briefs, each decided by Leo on 2026-12-16 (`design.md`):
 
 - A fixed address guard for OAuth requests and for Workspace and owner-declared servers, with an operator host list (D5). The shipped "guarded fetch"
   bounds bodies and refuses redirects; it does not judge addresses.
+- An operator-only field `oauth.authorizationServer` for a server that publishes no protected resource metadata (D1).
 - A grant binding that makes an owner confirm the first use of a standing grant by a Workspace entry (D8, OQ1).
 - An operator switch for calls on owner-declared servers, off by default (D9).
 
@@ -77,14 +78,15 @@ generalized, not forked.
 
 Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers,
 device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run. Leo deferred two more on
-2026-12-16, narrowing #1860 and #2293:
+2026-12-16, narrowing #1860:
 
 - **Loopback callback mode.** Revisit when an installation has an operator whose browser cannot reach the installation origin.
-- **Client ID Metadata Documents.** Revisit when a server refuses dynamic client registration and the installation has a
-  public HTTPS origin.
 
-The client order is therefore the configured client, then dynamic client registration. A server that offers neither gets
-configuration guidance.
+Leo restored Client ID Metadata Documents (#2293 order) into layer 1 the same day. The client order is the configured client,
+then the installation's client metadata document (a public HTTPS origin and a server that advertises
+`client_id_metadata_document_supported`), then dynamic client registration. A server that supports none gets configuration
+guidance. An operator entry can name its authorization server for a server with no protected resource metadata. Workspace and
+owner-declared entries cannot.
 
 Re-authorization after a `403 insufficient_scope` is in scope (layer 2). Other step-up flows are not.
 
@@ -98,4 +100,4 @@ Re-authorization after a `403 insufficient_scope` is in scope (layer 2). Other s
 
 Leo decided the blocking items on 2026-12-16: OQ1 (grant binding), OQ2 (operator switch `mcpOwnerServers.allowCalls`, off by
 default), OQ4 (refuse by default plus the operator list `mcpOAuth.privateHosts`), and OQ10 (four implementation layers).
-Leo also decided D1 to D4 of the review the same day (decision record in `design.md`): loopback and CIMD deferred, a narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, and owner-only grant visibility. `design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.
+Leo also decided D1 to D4 of the review the same day (decision record in `design.md`): loopback deferred, CIMD restored, an operator-named authorization server, a narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, and owner-only grant visibility. `design.md` lists the rest. One is new: OQ11, the provisional names of the two new settings.

@@ -8,7 +8,7 @@ Remote MCP servers can require OAuth. Stead discovers the requirements of a serv
 
 ### Requirement: A remote entry turns OAuth on with oauth
 
-A remote MCP server entry MUST turn OAuth on with the field `oauth`. The value MUST be `true` or an object with an optional `scope` string. A stdio entry MUST NOT set `oauth`.
+A remote MCP server entry MUST turn OAuth on with the field `oauth`. The value MUST be `true` or an object with an optional `scope` string and, for an operator entry only, an optional `authorizationServer` URL. A stdio entry MUST NOT set `oauth`.
 
 #### Scenario: An operator entry turns OAuth on
 
@@ -55,7 +55,7 @@ The URL of an OAuth server and each URL that Stead takes from its metadata MUST 
 
 ### Requirement: Discovery fails closed
 
-Stead MUST read the protected resource metadata of the server. The `resource` of that metadata MUST cover the server URL. Stead MUST use the first listed authorization server. Stead MUST NOT use the server origin as a fallback when the metadata is absent, refused, or invalid.
+Stead MUST read the protected resource metadata of the server, unless the operator entry names its authorization server. The `resource` of that metadata MUST cover the server URL. Stead MUST use the first listed authorization server. Stead MUST NOT use the server origin as a fallback when the metadata is absent, refused, or invalid.
 
 #### Scenario: No resource metadata
 
@@ -85,6 +85,30 @@ A `resource_metadata` URL in a `WWW-Authenticate` challenge MUST use address adm
 
 - **WHEN** the request for the hint URL answers with a redirect to a loopback address
 - **THEN** Stead sends no request to that address
+
+### Requirement: An operator entry can name its authorization server
+
+An operator entry with `oauth` can set `authorizationServer` to an issuer URL. Stead MUST then skip the protected resource metadata, use the server URL as the resource, and read the metadata of that issuer. Stead MUST apply every other rule of discovery. A Workspace entry or an owner declaration MUST NOT set it.
+
+#### Scenario: A named authorization server replaces the resource metadata
+
+- **WHEN** an operator entry sets `authorizationServer` and the server publishes no protected resource metadata
+- **THEN** Stead reads the metadata of the named issuer and uses the server URL as the resource
+
+#### Scenario: A named issuer must match its metadata
+
+- **WHEN** the metadata fetched for the named issuer names another issuer
+- **THEN** the login fails and no client registration or authorization URL is made
+
+#### Scenario: A Workspace entry names an authorization server
+
+- **WHEN** a Workspace entry sets `authorizationServer`
+- **THEN** that server is unavailable with a diagnostic that names the field
+
+#### Scenario: An owner declaration names an authorization server
+
+- **WHEN** an owner declaration sets `authorizationServer`
+- **THEN** Stead refuses to save it
 
 ### Requirement: Stead checks the authorization server metadata
 
@@ -133,7 +157,7 @@ Stead MUST send the `resource` parameter in the authorization request, in the co
 
 ### Requirement: One client serves each installation and issuer
 
-Stead MUST hold one client for each installation and issuer. The operator flow and each owner flow MUST present that client. Stead MUST use the configured client of the issuer first. If none exists, Stead MUST register one by dynamic client registration.
+Stead MUST present one client for each installation and issuer. Stead MUST use the configured client of the issuer first. Else it MUST use the installation client metadata document, when the origin is public HTTPS and the metadata sets `client_id_metadata_document_supported`. Else it MUST register one by dynamic client registration.
 
 #### Scenario: Two owners start at a new issuer
 
@@ -143,12 +167,28 @@ Stead MUST hold one client for each installation and issuer. The operator flow a
 
 #### Scenario: A configured client wins
 
-- **WHEN** `mcpOAuth.clients` lists a client for the issuer and the issuer offers dynamic registration
+- **WHEN** `mcpOAuth.clients` lists a client for the issuer and the issuer offers dynamic registration or CIMD
 - **THEN** Stead sends no registration request and presents the configured client
+
+#### Scenario: CIMD is used when advertised
+
+- **WHEN** the origin is public HTTPS and the metadata sets `client_id_metadata_document_supported`
+- **THEN** the client id is the URL of the installation client metadata document
+- **AND** Stead sends no registration request and stores no registration
+
+#### Scenario: A private origin falls back to DCR
+
+- **WHEN** the metadata sets `client_id_metadata_document_supported` and the origin resolves to a private address
+- **THEN** Stead registers by dynamic client registration
+
+#### Scenario: The server does not advertise CIMD
+
+- **WHEN** the metadata does not set `client_id_metadata_document_supported`
+- **THEN** Stead registers by dynamic client registration
 
 #### Scenario: No client is possible
 
-- **WHEN** no client is configured and the issuer offers no registration endpoint
+- **WHEN** no client is configured and the issuer offers no CIMD support and no registration endpoint
 - **THEN** the login fails with guidance to configure a client for that issuer
 - **AND** no login loop starts
 
@@ -156,6 +196,30 @@ Stead MUST hold one client for each installation and issuer. The operator flow a
 
 - **WHEN** a token request returns `invalid_client` for a registered client
 - **THEN** Stead deletes the stored registration and fails that login with guidance to log in again
+
+### Requirement: The installation origin is public HTTPS only when the hub judges it so
+
+An origin MUST count as public HTTPS only when its scheme is `https`. Its host MUST also pass the fixed refusal set of address admission, as the hub resolves it. `mcpOAuth.privateHosts` MUST NOT make an origin public.
+
+#### Scenario: A listed host does not make an origin public
+
+- **WHEN** the first `WEB_ORIGIN` entry is `https://stead.lan` and the operator lists `stead.lan`
+- **THEN** the origin is not public HTTPS and Stead uses no client metadata document
+
+#### Scenario: An http origin is not public
+
+- **WHEN** the first `WEB_ORIGIN` entry uses `http`
+- **THEN** Stead uses no client metadata document
+
+### Requirement: The installation serves one client metadata document
+
+The web origin MUST serve one static client metadata document at `/oauth/mcp/client.json`. Its `client_id` MUST be its own URL. Its `redirect_uris` MUST list the callback URI only. Its `token_endpoint_auth_method` MUST be `none`. It MUST hold no secret and no owner data.
+
+#### Scenario: The client document content
+
+- **WHEN** a client fetches `/oauth/mcp/client.json` on the first `WEB_ORIGIN` entry
+- **THEN** `client_id` equals that URL and `redirect_uris` holds the callback URI only
+- **AND** `token_endpoint_auth_method` is `none`
 
 ### Requirement: A stored registration follows the redirect URI
 
