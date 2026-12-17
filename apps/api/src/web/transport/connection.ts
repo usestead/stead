@@ -318,7 +318,7 @@ function raceResolution<T>(
   });
 }
 
-async function resolveRequestAddresses(
+export async function resolveRequestAddresses(
   requestUrl: URL,
   signal: AbortSignal,
   resolutions: Map<string, Promise<Array<ResolvedAddress>>>,
@@ -350,7 +350,7 @@ async function resolveRequestAddresses(
   return { kind: 'addresses', addresses: result.value };
 }
 
-function admittedAddressesFor(
+export function admittedAddressesFor(
   requestLocator: string,
   addresses: ReadonlyArray<ResolvedAddress>,
   admitAddress: AdmitAddress,

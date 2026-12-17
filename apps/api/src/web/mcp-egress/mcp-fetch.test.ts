@@ -1,0 +1,541 @@
+import { createServer } from 'node:http';
+
+import { isString } from '@workspace/runtime-safety';
+import { Agent, fetch as undiciFetch, Response } from 'undici';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { McpPrivateHost } from '../../instance-config/stead-config';
+import type { ResolvedAddress } from '../transport/http-client';
+import {
+  admitMcpAddresses,
+  createMcpFetch,
+  McpEgressError,
+  type McpEgressSource,
+} from './mcp-fetch';
+
+const PUBLIC = '93.184.216.34';
+const WORKSPACE: McpEgressSource = { kind: 'workspace' };
+
+/** A fake resolver: each host name answers the addresses written for it. */
+function setup(
+  answers: Readonly<Record<string, ReadonlyArray<string>>>,
+  options: {
+    source?: McpEgressSource;
+    privateHosts?: ReadonlyArray<McpPrivateHost>;
+  } = {},
+) {
+  const resolve = vi.fn((hostname: string) =>
+    Promise.resolve(
+      (answers[hostname] ?? []).map((address) => ({
+        address,
+        family: address.includes(':') ? (6 as const) : (4 as const),
+      })),
+    ),
+  );
+
+  const send = vi.fn<typeof undiciFetch>(() =>
+    Promise.resolve(new Response('ok')),
+  );
+
+  const guarded = createMcpFetch({
+    source: options.source ?? WORKSPACE,
+    privateHosts: options.privateHosts ?? [],
+    resolve,
+    fetch: send,
+  });
+
+  /** The init of the nth request that reached the network. */
+  const initOf = (call: number) => send.mock.calls[call]?.[1];
+
+  return { ...guarded, resolve, send, initOf };
+}
+
+async function failureCode(
+  run: Promise<Response>,
+): Promise<string | undefined> {
+  try {
+    await run;
+  } catch (error) {
+    expect(error).toBeInstanceOf(McpEgressError);
+
+    return error instanceof McpEgressError ? error.code : undefined;
+  }
+
+  return undefined;
+}
+
+describe('Admission refuses a fixed set of addresses', () => {
+  it.each([
+    ['A mapped loopback is refused', '::ffff:127.0.0.1'],
+    ['A NAT64 address embeds a private address', '64:ff9b::a00:1'],
+    ['A 6to4 address embeds loopback', '2002:7f00:1::1'],
+    ['Reserved ranges are refused (benchmarking)', '198.18.0.1'],
+    ['Reserved ranges are refused (class E)', '240.0.0.1'],
+    ['Reserved ranges are refused (Teredo)', '2001::1'],
+    ['Reserved ranges are refused (site-local)', 'fec0::1'],
+    ['Reserved ranges are refused (6to4 relay)', '192.88.99.1'],
+    ['A cloud metadata address is refused', '168.63.129.16'],
+    ['Loopback', '127.0.0.1'],
+    ['Private', '10.0.0.1'],
+    ['Link-local metadata', '169.254.169.254'],
+    ['Unspecified', '0.0.0.0'],
+  ])('%s: a host that resolves to %s', async (_name, address) => {
+    const mcp = setup({ 'mcp.example': [address] });
+
+    expect(await failureCode(mcp.fetch('https://mcp.example/mcp'))).toBe(
+      'address_refused',
+    );
+    expect(mcp.send).not.toHaveBeenCalled();
+  });
+
+  it('admits a NAT64 address that embeds a public address', async () => {
+    const mcp = setup({ 'mcp.example': ['64:ff9b::808:808'] });
+
+    await mcp.fetch('https://mcp.example/mcp');
+
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+
+  it('refuses the metadata host name before any lookup', async () => {
+    const mcp = setup({ 'metadata.google.internal': [PUBLIC] });
+
+    expect(
+      await failureCode(mcp.fetch('https://metadata.google.internal./')),
+    ).toBe('address_refused');
+    expect(mcp.resolve).not.toHaveBeenCalled();
+    expect(mcp.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'https://127.0.0.1/mcp',
+    'https://2130706433/mcp',
+    'https://0x7f.1/mcp',
+    'https://[::1]/mcp',
+    'https://[::ffff:127.0.0.1]/mcp',
+    'https://[::ffff:7f00:1]/mcp',
+    'https://[64:ff9b::a00:1]/mcp',
+  ])('judges the literal host of %s without a lookup', async (url) => {
+    const mcp = setup({});
+
+    expect(await failureCode(mcp.fetch(url))).toBe('address_refused');
+    expect(mcp.resolve).not.toHaveBeenCalled();
+    expect(mcp.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a host that resolves to nothing as unresolved', async () => {
+    const mcp = setup({});
+
+    expect(await failureCode(mcp.fetch('https://gone.example/'))).toBe(
+      'unresolved',
+    );
+  });
+
+  it('judges every address of a mixed answer and pins only the admitted ones', () => {
+    const answer: Array<ResolvedAddress> = [
+      { address: '10.0.0.1', family: 4 },
+      { address: PUBLIC, family: 4 },
+      { address: '::1', family: 6 },
+    ];
+
+    expect(
+      admitMcpAddresses(new URL('https://mcp.example/'), answer, {
+        source: WORKSPACE,
+        privateHosts: [],
+      }),
+    ).toStrictEqual([{ address: PUBLIC, family: 4 }]);
+  });
+
+  it('pins the socket to the admitted address of the request host only', async () => {
+    const server = createServer((_request, response) => response.end('pinned'));
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const address = server.address();
+
+    if (address === null || isString(address)) {
+      throw new TypeError('The test server did not start listening.');
+    }
+
+    const { port } = address;
+
+    try {
+      const mcp = setup(
+        // The metadata address is refused for a listed host; loopback is not.
+        { 'pinned.lan': ['169.254.169.254', '127.0.0.1'] },
+        { privateHosts: [{ host: 'pinned.lan' }] },
+      );
+
+      await mcp.fetch('https://pinned.lan/mcp');
+
+      const dispatcher = mcp.initOf(0)?.dispatcher;
+      expect(dispatcher).toBeInstanceOf(Agent);
+
+      const pinned = await undiciFetch(`http://pinned.lan:${port}/`, {
+        dispatcher,
+      });
+
+      expect(await pinned.text()).toBe('pinned');
+
+      await expect(
+        undiciFetch(`http://other.lan:${port}/`, { dispatcher }),
+      ).rejects.toThrow(/fetch failed/u);
+      mcp.dispose();
+
+      // 0.0.0.0 reaches this loopback server, so a pin that kept the refused
+      // address would connect; the admitted ::1 has no listener.
+      const refusedFirst = setup(
+        { 'pinned.lan': ['0.0.0.0', '::1'] },
+        { privateHosts: [{ host: 'pinned.lan' }] },
+      );
+
+      await refusedFirst.fetch('https://pinned.lan/mcp');
+
+      await expect(
+        undiciFetch(`http://pinned.lan:${port}/`, {
+          dispatcher: refusedFirst.initOf(0)?.dispatcher,
+        }),
+      ).rejects.toThrow(/fetch failed/u);
+      refusedFirst.dispose();
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('Every OAuth URL uses https', () => {
+  it('refuses an http URL before any lookup', async () => {
+    const mcp = setup({ 'mcp.example': [PUBLIC] });
+
+    expect(await failureCode(mcp.fetch('http://mcp.example/mcp'))).toBe(
+      'insecure_url',
+    );
+    expect(mcp.resolve).not.toHaveBeenCalled();
+    expect(mcp.send).not.toHaveBeenCalled();
+  });
+
+  it('A listed host still needs https', async () => {
+    const mcp = setup(
+      { 'mcp.lan': ['10.0.0.5'] },
+      { privateHosts: [{ host: 'mcp.lan' }] },
+    );
+
+    expect(await failureCode(mcp.fetch('http://mcp.lan/mcp'))).toBe(
+      'insecure_url',
+    );
+    expect(mcp.send).not.toHaveBeenCalled();
+
+    await mcp.fetch('https://mcp.lan/mcp');
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+});
+
+describe('The operator can list hosts that admission accepts', () => {
+  it('A listed private host works', async () => {
+    const mcp = setup({}, { privateHosts: [{ host: '10.0.0.5', port: 8443 }] });
+
+    await mcp.fetch('https://10.0.0.5:8443/mcp');
+
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['An unlisted private host is refused', 'https://10.0.0.6/mcp'],
+    ['A listed host on another port', 'https://10.0.0.5:9443/mcp'],
+    ['A listed host on the default port', 'https://10.0.0.5/mcp'],
+  ])('%s', async (_name, url) => {
+    const mcp = setup({}, { privateHosts: [{ host: '10.0.0.5', port: 8443 }] });
+
+    expect(await failureCode(mcp.fetch(url))).toBe('address_refused');
+    expect(mcp.send).not.toHaveBeenCalled();
+  });
+
+  it('matches an entry without a port on every port', async () => {
+    const mcp = setup({}, { privateHosts: [{ host: '10.0.0.5' }] });
+
+    await mcp.fetch('https://10.0.0.5:9443/mcp');
+    await mcp.fetch('https://10.0.0.5/mcp');
+
+    expect(mcp.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('matches an explicit 443 against the default port', async () => {
+    const mcp = setup(
+      { 'mcp.lan': ['10.0.0.5'] },
+      { privateHosts: [{ host: 'mcp.lan', port: 443 }] },
+    );
+
+    await mcp.fetch('https://mcp.lan/mcp');
+
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+
+  it('matches a listed IPv6 literal', async () => {
+    const mcp = setup({}, { privateHosts: [{ host: 'fd00::5' }] });
+
+    await mcp.fetch('https://[fd00::5]/mcp');
+
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+
+  it('does not let an unlisted name that resolves to a listed address through', async () => {
+    const mcp = setup(
+      { 'other.lan': ['10.0.0.5'] },
+      { privateHosts: [{ host: '10.0.0.5' }] },
+    );
+
+    expect(await failureCode(mcp.fetch('https://other.lan/mcp'))).toBe(
+      'address_refused',
+    );
+  });
+
+  it.each(['169.254.169.254', '168.63.129.16', '0.0.0.0', '::'])(
+    'A metadata address stays refused: a listed host that resolves to %s',
+    async (address) => {
+      const mcp = setup(
+        { 'mcp.lan': [address] },
+        { privateHosts: [{ host: 'mcp.lan' }] },
+      );
+
+      expect(await failureCode(mcp.fetch('https://mcp.lan/mcp'))).toBe(
+        'address_refused',
+      );
+    },
+  );
+
+  it.each(['169.254.169.254', '[::ffff:169.254.169.254]', '[fd00:ec2::254]'])(
+    'A metadata address stays refused: the operator lists %s',
+    async (literal) => {
+      const host = literal.replaceAll(/^\[|\]$/gu, '');
+      const mcp = setup({}, { privateHosts: [{ host }] });
+
+      expect(await failureCode(mcp.fetch(`https://${literal}/mcp`))).toBe(
+        'address_refused',
+      );
+    },
+  );
+
+  it('gives a Workspace source no operator host even if it names one', async () => {
+    const claimed = {
+      kind: 'workspace' as const,
+      serverUrl: 'https://10.0.0.6/mcp',
+    };
+
+    const mcp = setup({}, { source: claimed });
+
+    expect(await failureCode(mcp.fetch('https://10.0.0.6/mcp'))).toBe(
+      'address_refused',
+    );
+  });
+
+  it('keeps a Workspace or owner source from adding to the list', async () => {
+    const claimed = {
+      kind: 'workspace' as const,
+      privateHosts: [{ host: '10.0.0.6' }],
+    };
+
+    const mcp = setup({}, { source: claimed });
+
+    expect(await failureCode(mcp.fetch('https://10.0.0.6/mcp'))).toBe(
+      'address_refused',
+    );
+  });
+});
+
+describe('Admission depends on the source of the URL', () => {
+  const operator: McpEgressSource = {
+    kind: 'operator',
+    serverUrl: 'https://mcp.lan/mcp',
+    authorizationServer: 'https://keycloak.lan/realms/x',
+  };
+
+  const answers = {
+    'mcp.lan': ['10.0.0.5'],
+    'keycloak.lan': ['10.0.0.6'],
+    'other.lan': ['10.0.0.7'],
+  };
+
+  it.each([
+    ['A Workspace entry', WORKSPACE, 'https://mcp.lan/mcp'],
+    ['An owner declaration', { kind: 'owner' } as const, 'https://mcp.lan/mcp'],
+    [
+      'An operator server, another private host',
+      operator,
+      'https://other.lan/token',
+    ],
+    [
+      'An operator server, another port',
+      operator,
+      'https://mcp.lan:8443/token',
+    ],
+  ])('%s gets the fixed set', async (_name, source, url) => {
+    const mcp = setup(answers, { source });
+
+    expect(await failureCode(mcp.fetch(url))).toBe('address_refused');
+    expect(mcp.send).not.toHaveBeenCalled();
+  });
+
+  it('An operator server on a private network keeps its allowance', async () => {
+    const mcp = setup(answers, { source: operator });
+
+    await mcp.fetch('https://mcp.lan/mcp');
+
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+
+  it('A private authorization server that the operator named works', async () => {
+    const mcp = setup(answers, { source: operator });
+
+    await mcp.fetch('https://keycloak.lan/realms/x/token');
+
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+
+  it('A metadata address is refused for an operator server', async () => {
+    const mcp = setup({ 'mcp.lan': ['169.254.169.254'] }, { source: operator });
+
+    expect(await failureCode(mcp.fetch('https://mcp.lan/mcp'))).toBe(
+      'address_refused',
+    );
+  });
+
+  it('An operator server without a named authorization server has no second host', async () => {
+    const mcp = setup(answers, {
+      source: { kind: 'operator', serverUrl: 'https://mcp.lan/mcp' },
+    });
+
+    expect(await failureCode(mcp.fetch('https://keycloak.lan/token'))).toBe(
+      'address_refused',
+    );
+  });
+
+  it('An operator source also honors the operator list', async () => {
+    const mcp = setup(answers, {
+      source: operator,
+      privateHosts: [{ host: 'other.lan' }],
+    });
+
+    await mcp.fetch('https://other.lan/token');
+
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+});
+
+describe('The request goes out as the caller wrote it', () => {
+  it('keeps the method, headers, body, and signal, and overrides redirect', async () => {
+    const mcp = setup({ 'mcp.example': [PUBLIC] });
+    const signal = new AbortController().signal;
+
+    await mcp.fetch('https://mcp.example/mcp', {
+      method: 'DELETE',
+      headers: { 'Mcp-Session-Id': 's1', 'Last-Event-ID': '7' },
+      body: 'b',
+      signal,
+      redirect: 'follow',
+    });
+
+    const init = mcp.initOf(0);
+
+    expect(init).toMatchObject({
+      method: 'DELETE',
+      headers: { 'Mcp-Session-Id': 's1', 'Last-Event-ID': '7' },
+      body: 'b',
+      signal,
+      redirect: 'manual',
+    });
+    expect(init?.dispatcher).toBeInstanceOf(Agent);
+  });
+
+  it('accepts a URL object', async () => {
+    const mcp = setup({ 'mcp.example': [PUBLIC] });
+
+    await mcp.fetch(new URL('https://mcp.example/a'));
+
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+
+  it('resolves once per request and again for the next request', async () => {
+    const mcp = setup({ 'mcp.example': [PUBLIC] });
+
+    await mcp.fetch('https://mcp.example/a');
+    expect(mcp.resolve).toHaveBeenCalledTimes(1);
+
+    await mcp.fetch('https://mcp.example/b');
+    expect(mcp.resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one pinned agent per answer and uses another for a new answer', async () => {
+    const answers = { 'mcp.example': [PUBLIC] };
+    const mcp = setup(answers);
+
+    await mcp.fetch('https://mcp.example/a');
+    await mcp.fetch('https://mcp.example/b');
+    answers['mcp.example'] = ['93.184.216.35'];
+    await mcp.fetch('https://mcp.example/c');
+
+    const [a, b, c] = [0, 1, 2].map((call) => mcp.initOf(call)?.dispatcher);
+
+    expect(a).toBe(b);
+    expect(c).not.toBe(a);
+  });
+
+  it('stops before the lookup when the signal is already aborted', async () => {
+    const mcp = setup({ 'mcp.example': [PUBLIC] });
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      mcp.fetch('https://mcp.example/', { signal: controller.signal }),
+    ).rejects.toThrow(/abort/iu);
+    expect(mcp.resolve).not.toHaveBeenCalled();
+  });
+});
+
+describe('A redirect is judged', () => {
+  it('returns a 3xx answer and judges the next request on its own', async () => {
+    const mcp = setup({
+      'mcp.example': [PUBLIC],
+      'internal.lan': ['10.0.0.9'],
+    });
+
+    mcp.send.mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://internal.lan/secret' },
+      }),
+    );
+
+    const redirect = await mcp.fetch('https://mcp.example/mcp');
+    const location = redirect.headers.get('location') ?? '';
+
+    expect(redirect.status).toBe(302);
+    expect(await failureCode(mcp.fetch(location))).toBe('address_refused');
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+
+  it('A hint that names a private address is refused with no request', async () => {
+    const mcp = setup({ 'internal.lan': ['10.0.0.9'] });
+
+    expect(
+      await failureCode(
+        mcp.fetch('https://internal.lan/.well-known/oauth-protected-resource'),
+      ),
+    ).toBe('address_refused');
+    expect(mcp.send).not.toHaveBeenCalled();
+  });
+
+  it('A hint that redirects to loopback sends nothing to loopback', async () => {
+    const mcp = setup({ 'hint.example': [PUBLIC] });
+
+    mcp.send.mockResolvedValueOnce(
+      new Response(null, {
+        status: 307,
+        headers: { location: 'https://127.0.0.1:8080/metadata' },
+      }),
+    );
+
+    const hop = await mcp.fetch('https://hint.example/metadata');
+
+    expect(
+      await failureCode(mcp.fetch(hop.headers.get('location') ?? '')),
+    ).toBe('address_refused');
+    expect(mcp.send).toHaveBeenCalledOnce();
+  });
+});
