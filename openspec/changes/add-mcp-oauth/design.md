@@ -373,8 +373,17 @@ once, judges each address with `AdmitAddress(address, locator)` (`apps/api/src/w
 `pinnedLookup`. It does not fit MCP as is: it sends only `GET`, or `POST` when a body exists (`connection.ts:247`), with a
 fixed header set (`:250-255`) and a web-call `FetchDeadline`. MCP needs `DELETE`, the headers `Mcp-Session-Id`,
 `MCP-Protocol-Version` and `Last-Event-ID`, long-lived SSE reads, and its own deadlines. So the MCP fetch reuses the resolve,
-judge and pin steps and the undici `Agent`, and adds its own dispatch. The `AdmitAddress` locator is the request URL, so
-`privateHosts` matching reads the host and port from that locator. Task 1.1 of `operator-egress` is sized with this in mind.
+judge and pin steps and the undici `Agent`, and adds its own dispatch. Those steps reach it through a `web` root file. The
+fetch judges the request URL per request: `privateHosts` and operator-host matching read the host and port from the request
+URL, never from the `AdmitAddress` locator, which carries the resolved address in place of the host. Task 1.1 of
+`operator-egress` is sized with this in mind.
+
+The fetch has two modes. An `oauth-request` (discovery, registration, token, revocation) gets a 10 s header timeout and a
+15 s deadline over the whole request, body included, aligned with D4's registration timeout. A `connection` has no header
+timeout beyond undici's default and no idle body timeout, because a JSON-response server sends its headers only when a slow
+`tools/call` ends and an SSE stream can idle. The caller's signal bounds it. Only a `connection` of an owner declaration
+with `oauth` off may use `http`, and only on a listed host, with the fixed set still applied. One pinned `Agent` serves each
+host name, and a changed answer closes the previous one.
 
 All OAuth requests (protected resource metadata, authorization server metadata, registration, token, revocation) and every
 connection of an OAuth server use that fetch:
@@ -389,7 +398,7 @@ connection of an OAuth server use that fetch:
   - IPv4: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`,
     `192.0.2.0/24`, `192.168.0.0/16`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, `224.0.0.0/4`, `240.0.0.0/4`, and `192.88.99.0/24` (the deprecated 6to4 relay anycast).
   - IPv6: `::`, `::1`, `fc00::/7`, `fe80::/10`, `fec0::/10` (deprecated site-local), `ff00::/8`, `2001:db8::/32`, `2001::/32` (Teredo, refused whole because its
-    embedded address is obfuscated), and `64:ff9b:1::/48` (local-use NAT64).
+    embedded address is obfuscated), and `64:ff9b:1::/48` (local-use NAT64, which places its embedded address by prefix length). Both ranges are in the always-refused tier, so a listed host cannot use them.
   - Forms that embed an IPv4 address: IPv4-mapped (`::ffff:0:0/96`), IPv4-compatible, NAT64 `64:ff9b::/96`, and 6to4
     `2002::/16`. Admission judges the embedded IPv4 address, so a NAT64 host for a public address stays reachable on an
     IPv6-only network. The web read note says an HTTPS rule for an IPv4 address does not match its embedded form
@@ -404,7 +413,7 @@ connection of an OAuth server use that fetch:
     name `192.0.0.192`. It is inside `192.0.0.0/24`, which is already refused.
 - Which source gets which rule. A Workspace entry, an owner declaration, and every URL their metadata names get the fixed set.
   An operator server keeps today's allowance for its own URL (the operator chose it). A URL learned from an operator server's
-  metadata gets the fixed set unless it has the host of the configured server or of its configured `authorizationServer`. The metadata and unspecified addresses are refused
+  metadata gets the fixed set unless it has the host and port of the configured server or of its configured `authorizationServer`. The metadata and unspecified addresses are refused
   for every source, including operator servers and listed hosts.
 - An operator host list exempts chosen hosts, as decided by Leo. The setting is `mcpOAuth.privateHosts`, a list of exact host
   names or IP literals, each with an optional port (`10.0.0.5`, `mcp.lan:8443`). It lives only in operator configuration. No
