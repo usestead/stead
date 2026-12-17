@@ -69,7 +69,9 @@ generalized, not forked.
 
 - API: `apps/api/src/mcp/` (OAuth modules, fetch wrapper, runtime reason `auth`), `apps/api/src/credential-store/` (row key,
   cipher, refresher, CLI commands, owner lane), `apps/api/src/db/schema/` (three migrations), instance configuration
-  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/sdk` from the existing catalog.
+  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/client` 2.3.1 from the catalog.
+- Prerequisite, not owned here: a chore PR from `master` that replaces the `@modelcontextprotocol/sdk` catalog entry with
+  `@modelcontextprotocol/client` 2.3.1 and moves the `packages/mcp-workspace` imports (design G2).
 - Machine wire and daemon: `packages/machine-protocol`, `crates/machine-protocol`, `crates/machine-mcp`,
   `packages/mcp-workspace` (`owner-workspace`).
 - Web: the client metadata document route (`operator-client`), a callback page (`operator-login`), the entry-result Connect
