@@ -72,9 +72,10 @@ generalized, not forked.
 ## Impact
 
 - API: `apps/api/src/mcp/` (OAuth modules, fetch wrapper, runtime reason `auth`), `apps/api/src/credential-store/` (row key,
-  cipher, refresher, CLI commands, owner lane), `apps/api/src/db/schema/` (three migrations), instance configuration
-  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/client` 2.3.1 from the catalog.
-- Prerequisite, not owned here: a chore PR from `master` that replaces the `@modelcontextprotocol/sdk` catalog entry with
+  cipher, refresher, CLI commands, owner lane), `apps/api/src/db/schema/` (four migrations), instance configuration
+  (`mcpServers.*.oauth`, `mcpOAuth.clients`, `mcpOAuth.clientMetadataDocument`, `mcpOAuth.privateHosts`,
+  `mcpOwnerServers.allowCalls`), a new direct dependency `@modelcontextprotocol/client` 2.3.1 from the catalog.
+- Prerequisite, not owned here: the chore PR [#2336](https://github.com/usestead/stead/pull/2336) from `master` that replaces the `@modelcontextprotocol/sdk` catalog entry with
   `@modelcontextprotocol/client` 2.3.1 and moves the `packages/mcp-workspace` imports (design G2).
 - Machine wire and daemon: `packages/machine-protocol`, `crates/machine-protocol`, `crates/machine-mcp`,
   `packages/mcp-workspace` (`owner-workspace`).
@@ -114,5 +115,5 @@ the same day (called D1 to D4 in his message): loopback deferred, CIMD restored,
 narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, and owner-only grant visibility. His round-2
 decisions E1 to E5 followed: a 401 after a refresh is lost access, a changed grant reconnects inline at attempt start (this
 closes OQ6), a grant binding names the Machine and the Workspace root path (revised by Leo on 2026-12-17 to follow Claude Code's project approval), an installation login has no row, and six
-implementation layers (this supersedes OQ10). The decision record in `design.md` lists them all. OQ11, the provisional names
+implementation layers (this supersedes OQ10), later split to seven. The decision record in `design.md` lists them all. OQ11, the provisional names
 of the two new settings, is new.

@@ -103,16 +103,16 @@ The rotate command `credential:rotate-keys` MUST re-encrypt each owner grant und
 
 ### Requirement: The rotate command can purge rows of a removed key
 
-`credential:rotate-keys --purge-missing` MUST delete each Credential row whose `key_id` is not configured. This includes owner grants, client registrations, and installation rows. It MUST match on `key_id` only. It MUST decrypt nothing and read no other column. It MUST print a count for each kind.
+`credential:rotate-keys --purge-missing` MUST delete each Credential row whose `key_id` is not configured. This includes owner grants, client registrations, and installation rows. It MUST match on `key_id` only and decrypt nothing. It MUST return no column other than the count for each kind.
 
 #### Scenario: The purge lets startup succeed
 
-- **WHEN** an owner grant has the key id of a removed key and the operator runs the purge
+- **WHEN** an owner grant has the key id of a removed key and the operator runs the purge with `--confirm`
 - **THEN** the row is deleted and the next startup succeeds
 
 #### Scenario: The purge removes nothing when every key is present
 
-- **WHEN** every row has the key id of a configured key and the operator runs the purge
+- **WHEN** every row has the key id of a configured key and the operator runs the purge with `--confirm`
 - **THEN** no row is deleted and each count is zero
 
 #### Scenario: The purge output holds no owner id
@@ -124,6 +124,34 @@ The rotate command `credential:rotate-keys` MUST re-encrypt each owner grant und
 
 - **WHEN** the purge deleted the grant of an owner
 - **THEN** the owner sees `not stored` and can log in again
+
+### Requirement: The purge is safe to run
+
+The purge MUST refuse to run when no key is configured or the configuration cannot be read. Without `--confirm` it MUST delete nothing and print the counts that it would delete. It MUST pass the missing key ids explicitly: the key ids in use minus the configured keys.
+
+#### Scenario: An empty key ring stops the purge
+
+- **WHEN** the operator runs the purge with no configured key
+- **THEN** the command fails and deletes nothing
+
+#### Scenario: A dry run deletes nothing
+
+- **WHEN** the operator runs the purge without `--confirm` and rows of a removed key exist
+- **THEN** the command prints the counts and deletes no row
+
+### Requirement: An MCP grant has a grant generation
+
+Each MCP grant row MUST hold a `grant_generation`. A login for the key MUST change it. A refresh MUST NOT change it. A binding confirmation writes the binding row and MUST NOT write the grant row. A disconnect deletes the row.
+
+#### Scenario: A refresh keeps the generation
+
+- **WHEN** Stead refreshes a grant
+- **THEN** its `grant_generation` stays the same
+
+#### Scenario: A login changes the generation
+
+- **WHEN** a new login replaces the tokens of an existing grant
+- **THEN** its `grant_generation` changes
 
 ### Requirement: OAuth login rows belong to one owner
 

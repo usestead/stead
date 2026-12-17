@@ -30,6 +30,11 @@ An owner declares a server with a name and a URL. The URL MUST use `https`. A de
 - **WHEN** the operator lists `mcp.lan` and an owner submits `http://mcp.lan/mcp` with `oauth` off
 - **THEN** Stead stores the declaration
 
+#### Scenario: An OAuth declaration on a listed host needs https
+
+- **WHEN** the operator lists `mcp.lan` and an owner submits `http://mcp.lan/mcp` with `oauth` on
+- **THEN** Stead refuses it and stores nothing
+
 #### Scenario: A declaration names an authorization server
 
 - **WHEN** an owner submits a declaration with `authorizationServer`
@@ -119,31 +124,11 @@ A declared server MUST be offered. With `mcpOwnerServers.allowCalls` off, a call
 
 ### Requirement: An operator switch allows calls on declared servers
 
-The operator can set `mcpOwnerServers.allowCalls`. The default is `false`. When it is `true`, a call to a tool of a declared server can have no permission group for its exact tool id. That call MUST count as allowed in `default` mode, with the decision reason `owner_server_allow`. A group for that id MUST govern the call. The switch MUST NOT cover a tool of an operator server or of a Workspace server.
-
-#### Scenario: The owner-server switch is on
-
-- **WHEN** `allowCalls` is `true` and a Run in `default` mode calls a tool of a declared server that has no group
-- **THEN** the call runs
+The operator can set `mcpOwnerServers.allowCalls`. The default is `false`. When it is `true`, a call to a tool of a declared server can have no permission group for its exact tool id. That call MUST count as allowed in `default` mode, with the decision reason `owner_server_allow`. A group for that id MUST govern the call. The switch MUST NOT cover a tool of an operator server or of a Workspace server. `tool-call-permissions` holds the scenarios of the implicit allow.
 
 #### Scenario: The owner-server switch is off
 
 - **WHEN** `allowCalls` is `false` and a Run in `default` mode calls a tool of a declared server that has no group
-- **THEN** the call is rejected
-
-#### Scenario: A narrow group governs
-
-- **WHEN** `allowCalls` is `true` and the group of that tool has only an allow clause that the call does not match
-- **THEN** the call is rejected as `no_allow`
-
-#### Scenario: A reject clause wins
-
-- **WHEN** `allowCalls` is `true` and a group for that tool has a reject clause that matches
-- **THEN** the call is rejected with `explicit_reject`
-
-#### Scenario: Other servers are not covered
-
-- **WHEN** `allowCalls` is `true` and a Run calls a tool of a Workspace server that has no group
 - **THEN** the call is rejected
 
 #### Scenario: A read-only Run still refuses

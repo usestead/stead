@@ -66,7 +66,7 @@ For a remote Workspace entry with `oauth`, the Machine MUST resolve the declarat
 
 A Workspace entry result MUST report each server in the state `auth` with that reason. The result MUST say how the owner connects it. The model MUST NOT receive an authorization URL. An authenticated owner request MUST create the URL.
 
-#### Scenario: The entry result names the reason
+#### Scenario: The entry result names the reason auth
 
 - **WHEN** an owner enters a Workspace whose OAuth server has no grant
 - **THEN** the entry result reports the server as `unavailable` with the reason `auth`
@@ -82,7 +82,7 @@ A Workspace entry result MUST report each server in the state `auth` with that r
 
 When an MCP client disconnects, Stead MUST atomically withdraw every tool from that server before it schedules a reconnect. Reconnect attempts MUST run in the background and stay single-flight. They MUST reset the attempt counter only after initialization and complete discovery and admission succeed.
 
-For a remote transport, reconnect MUST use AWS Full Jitter. For zero-based failure attempt `n`, Stead MUST sample uniformly from zero through `min(5 minutes, 1 second * 2^n)`. Attempts MUST continue indefinitely while the server stays configured. The exception is a server in the state `auth`, which has no reconnect timer. For a local stdio transport, attempts MUST be bounded as "stdio launch failures retry a bounded number of times" specifies. An unbounded loop there starts a new child process each time. It does not open a socket again. The most common cause is a configuration error that no retry resolves.
+For a remote transport, reconnect MUST use AWS Full Jitter. For zero-based failure attempt `n`, Stead MUST sample uniformly from zero through `min(5 minutes, 1 second * 2^n)`. Attempts MUST continue indefinitely while the server stays configured. The exceptions are a server in the state `auth`, which has no reconnect timer, and a server that uses an owner grant. For a local stdio transport, attempts MUST be bounded as "stdio launch failures retry a bounded number of times" specifies. An unbounded loop there starts a new child process each time. It does not open a socket again. The most common cause is a configuration error that no retry resolves.
 
 A worker attempt that sees the server unavailable or in a reconnect MUST use that runtime state at once. It MUST NOT wait for a reconnect, and it MUST NOT start one. The exception is a server in the state `auth` whose grant changed: "A login applies without a restart" governs it. Reconnection MUST create a fresh client and session. It MUST publish no tool until complete fresh discovery and admission succeed. A timer or cached declaration MUST NOT re-advertise a stale tool.
 
@@ -90,7 +90,9 @@ Every per-server asynchronous operation and callback MUST be fenced by the curre
 
 While ready, each instance-managed server MUST undergo complete discovery periodically in the background. The base interval is one hour with an independent jitter of ±20% for each server, process, and cycle. This gives a delay of 48 to 72 minutes. A stdio server that has settled as unavailable MUST also be scheduled on that same periodic occasion, with the same interval and jitter. Its tick attempts recovery, which is a fresh child process and complete discovery. It does not refresh a catalog that the server no longer has. This interval MUST NOT be operator-configurable in this capability.
 
-A new turn MUST perform no MCP network I/O, except that reconnect of a changed grant. It MUST bind the latest atomically published catalog at once, even if a refresh is in flight. A successful refresh MUST publish only after complete pagination and admission. Declaration additions, removals, and drift become visible to the next turn after that atomic publication. A discovery failure MUST withdraw the affected server at once. It MUST NOT retain a catalog that is known to have failed.
+A new turn MUST perform no MCP network I/O. The one exception is the bounded reconnect of a server whose grant changed, as "A login applies without a restart" states. It MUST bind the latest atomically published catalog at once, even if a refresh is in flight. A successful refresh MUST publish only after complete pagination and admission. Declaration additions, removals, and drift become visible to the next turn after that atomic publication. A discovery failure MUST withdraw the affected server at once. It MUST NOT retain a catalog that is known to have failed.
+
+A client set that uses an owner grant MUST suspend its reconnect timer and its periodic discovery outside a Run attempt. At attempt start, an unavailable server of such a set MUST start one reconnect. The attempt MUST NOT wait for it, except for a changed grant. That reconnect MUST stop when the attempt ends.
 
 Within an attempt, source-declaration equality and executor and lifecycle checks MUST stay in memory. A new queue attempt MUST resolve fresh and MUST NOT restore a declaration from the database. An attempt that fails before it dispatches a model request MUST NOT create an availability comparison baseline.
 
@@ -133,6 +135,12 @@ Within an attempt, source-declaration equality and executor and lifecycle checks
 - **WHEN** a new turn binds while a server in the state `auth` has a changed grant
 - **THEN** the turn reconnects that server and waits for it for at most 30 seconds
 
+#### Scenario: An owner-grant server reconnects only inside an attempt
+
+- **WHEN** a server that uses an owner grant becomes unavailable while no attempt is active
+- **THEN** Stead schedules no reconnect for it
+- **AND** the next attempt starts one reconnect and does not wait for it
+
 #### Scenario: Ready server refresh does not delay a turn
 
 - **WHEN** a new turn binds while background discovery is in flight for a ready server
@@ -163,11 +171,11 @@ Each MCP tool call MUST use the per-call Run cancellation signal and the effecti
 
 For a remote transport, the 1 MiB pre-parse cap MUST apply at the adapter `fetch` boundary. It MUST apply to a call response body, a non-2xx error body, and an SSE event. A value above that cap MUST stop consumption and count as malformed transport or JSON-RPC input. For a local stdio transport, the same 1 MiB cap of "Discovery is complete, bounded, and isolated" MUST apply to a call response line. A line above that cap MUST stop consumption and count as malformed transport or JSON-RPC input, and Stead MUST stop the child process. A malformed stdio message within the cap MUST also count as malformed transport or JSON-RPC input.
 
-During a tool call over a remote transport, some failures MUST also withdraw the catalog of that process for the server at once. They MUST also start its background reconnect path. These failures are a network disconnect, HTTP `401` or `403`, HTTP `404` with an MCP session, and a malformed transport or JSON-RPC response. A `403` with `insufficient_scope` from a server with `oauth` on is the exception. Each other failure MUST settle only the call. These failures are HTTP `429`, any `5xx`, and each other valid `4xx`, `410` included. They also include a valid tool-level MCP error, `CallToolResult.isError`, invalid tool output, a per-call timeout, a Run cancellation, and a caller cancellation. They MUST NOT change server availability.
+During a tool call over a remote transport, some failures MUST also atomically withdraw the catalog of that process for the server. They MUST also start its background reconnect path. These failures are a network disconnect, HTTP `401` or `403`, HTTP `404` with an MCP session, and a malformed transport or JSON-RPC response. A `403` with `insufficient_scope` from a server with `oauth` on is the exception. Each other failure MUST settle only the call. These failures are HTTP `429`, any `5xx`, and each other valid `4xx`, `410` included. They also include a valid tool-level MCP error, `CallToolResult.isError`, invalid tool output, a per-call timeout, a Run cancellation, and a caller cancellation. They MUST NOT change server availability.
 
-A `403` with `insufficient_scope` from a server with `oauth` on MUST withdraw the catalog of that process for the server at once. The server MUST then be unavailable with the reason `auth`, with no reconnect timer.
+A `403` with `insufficient_scope` from a server with `oauth` on MUST atomically withdraw the catalog of that process for the server. The server MUST then be unavailable with the reason `auth`, with no reconnect timer.
 
-A local stdio transport has no HTTP status and no session, so the matrix MUST apply as follows. A child-process exit and a malformed transport or JSON-RPC response MUST withdraw the catalog of that process for the server at once. They MUST also start its bounded retry path. A valid tool-level MCP error, `CallToolResult.isError`, invalid tool output, a per-call timeout, a Run cancellation, and a caller cancellation MUST settle only the call. They MUST NOT change server availability.
+A local stdio transport has no HTTP status and no session, so the matrix MUST apply as follows. A child-process exit and a malformed transport or JSON-RPC response MUST atomically withdraw the catalog of that process for the server. They MUST also start its bounded retry path. A valid tool-level MCP error, `CallToolResult.isError`, invalid tool output, a per-call timeout, a Run cancellation, and a caller cancellation MUST settle only the call. They MUST NOT change server availability.
 
 An HTTP failure during initialization, discovery, or background refresh MUST make the server unavailable. It MUST also start the reconnect path, because that operation cannot publish or keep a complete catalog. For a server with `oauth` on, lost access and a `403` with `insufficient_scope` are the exceptions. They make the server unavailable with the reason `auth`, with no reconnect timer, as `mcp-oauth` states. HTTP `410` MUST NOT create a terminal state or a state that needs a manual reset. It follows the usual rules of its stage. Lifecycle classification MUST use the trusted operation stage, the transport status, the session presence, and the protocol structure. It MUST NOT use remote error text.
 
@@ -251,13 +259,13 @@ These gates MUST apply to every MCP transport and source, Workspace servers incl
 #### Scenario: Offer eligibility alone does not authorize a call
 
 - **WHEN** a valid discovered tool is offered but no `tools.permissions` group authorizes its call
-- **THEN** the tool may be eligible for advertisement
+- **THEN** the tool can be eligible for advertisement
 - **AND** its call is rejected
 
 #### Scenario: Offer and permission authorize a call
 
 - **WHEN** a safely admitted tool is offered and an applicable `tools.permissions` group accepts its call
-- **THEN** the tool is eligible for the Run toolset and the call may execute
+- **THEN** the tool is eligible for the Run toolset and the call can execute
 
 #### Scenario: A configured server offers its namespace
 

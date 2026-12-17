@@ -36,7 +36,7 @@ An operator entry with `oauth` MUST NOT carry a header named `Authorization`, in
 
 ### Requirement: Every OAuth URL uses https
 
-The URL of an OAuth server and each URL that Stead takes from its metadata MUST use `https`. This rule MUST apply to every source and to every host. `mcpOAuth.privateHosts` exempts a host from the refusal set of address admission, not from this rule.
+The URL of an OAuth server and each URL that Stead takes from its metadata MUST use `https`. This rule MUST apply to every source and to every host. It covers the configured `authorizationServer` and a `resource_metadata` hint. `mcpOAuth.privateHosts` exempts a host from the refusal set of address admission, not from this rule.
 
 #### Scenario: An http server URL is refused
 
@@ -96,7 +96,7 @@ An operator entry with `oauth` can set `authorizationServer` to an issuer URL. S
 - **WHEN** an operator entry sets `authorizationServer` and the server publishes no protected resource metadata
 - **THEN** Stead reads the metadata of the named issuer and uses the server URL as the resource
 
-#### Scenario: A named issuer must match its metadata
+#### Scenario: A named issuer is checked against its metadata
 
 - **WHEN** the metadata fetched for the named issuer names another issuer
 - **THEN** the login fails and no client registration or authorization URL is made
@@ -275,14 +275,38 @@ Stead MUST record the `token_endpoint_auth_method` on each registration and each
 - **WHEN** a grant records the method `client_secret_post`
 - **THEN** the refresh request sends the client secret in the body
 
+### Requirement: Token requests follow no redirect
+
+Stead MUST NOT follow a redirect for a token, registration, or revocation request. Such a request MUST fail with a closed reason.
+
+#### Scenario: A token endpoint redirect is refused
+
+- **WHEN** a token endpoint answers a code exchange with HTTP 307 to another path
+- **THEN** the login fails and Stead does not send the request body again
+
+### Requirement: The redirect URI uses https
+
+The redirect URI MUST use `https`. A loopback `WEB_ORIGIN` such as `http://localhost:3000` can use `http`.
+
+#### Scenario: A loopback origin can use http
+
+- **WHEN** the first `WEB_ORIGIN` entry is `http://localhost:3000`
+- **THEN** the redirect URI is `http://localhost:3000/oauth/mcp/callback`
+
+#### Scenario: A non-loopback http origin cannot log in
+
+- **WHEN** the first `WEB_ORIGIN` entry is `http://stead.lan`
+- **THEN** a login fails with guidance to use `https`
+
 ### Requirement: The redirect URI is on the installation origin
 
-The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`. For an owner login, the web client MUST complete the login through the API with the `code`, `state`, and `iss` values of the callback. The page MUST NOT complete an installation login. It MUST show a completion value when the API finds no owner login.
+The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`. For an owner login, the web client MUST complete the login through the API with the `code`, `state`, and `iss` values of the callback. The page MUST show the result. It MUST link back to the Chat when the login started from a Workspace entry. The page MUST NOT complete an installation login. It MUST show a completion value when the API finds no owner login.
 
 #### Scenario: The callback page completes an owner login
 
 - **WHEN** the browser reaches the callback page for an owner login with a valid `code` and `state`
 - **THEN** the page sends them to the API and shows the result
+- **AND** for a login from a Workspace entry, the page links back to that Chat
 
 #### Scenario: The callback page shows a value for an installation login
 
@@ -339,16 +363,25 @@ An installation login MUST exist only in the `mcp:login` process that started it
 
 ### Requirement: A Workspace login records its binding target
 
-An OAuth login that starts for a Workspace entry MUST record the binding target of its Workspace root. A completion of that login MUST store the grant and the grant binding in one transaction. A login for another source MUST record no binding target.
+An OAuth login that starts for a Workspace entry MUST record the binding target of its Workspace root. The start request MUST take the Machine and the root from the Chat. A completion of that login MUST store the grant and the grant binding in one transaction. A login for another source MUST record no binding target.
 
 #### Scenario: A Workspace login stores a binding
 
 - **WHEN** an owner completes a login that started from a Workspace entry
 - **THEN** the grant and a binding for that target and definition digest exist
 
+### Requirement: The definition digest stays on the server
+
+The client MUST NOT supply a trusted definition digest. Stead MUST keep or compute it on the server. The digest MUST NOT enter model history, an entry result that the model sees, or a public share.
+
+#### Scenario: The digest does not reach the model
+
+- **WHEN** an entry card for a binding confirmation is shown
+- **THEN** the digest is in a display-only part and not in model history or a public share
+
 ### Requirement: A login aborts when the server definition changed
 
-The OAuth login MUST hold the definition digest at its start. The definition digest MUST cover the server id, the transport, the URL, and the `oauth` settings, as resolved. Logins and grant bindings MUST use one digest function. The completion MUST compare the digest with the current definition. It MUST fail and store no grant when they differ.
+The OAuth login MUST hold the definition digest at its start. The definition digest MUST be a keyed HMAC over the server id, the transport, the URL, and the `oauth` settings, as resolved. Logins and grant bindings MUST use one digest function. The completion MUST compare the digest with the current definition. It MUST fail and store no grant when they differ.
 
 #### Scenario: The URL changes during a login
 
@@ -482,8 +515,8 @@ The callback page MUST show one completion value for an installation login. The 
 #### Scenario: A leaked URL completed by someone else stores nothing
 
 - **WHEN** another person opens the leaked authorization URL and authorizes
-- **THEN** that person sees a completion value but cannot give it to the command that waits
-- **AND** Stead stores no grant
+- **THEN** the callback page shows a completion value and sends nothing to the API
+- **AND** the store holds no new grant until the waiting command receives a value
 
 #### Scenario: A wrong value is refused
 
@@ -584,16 +617,21 @@ Stead MUST use an owner grant and start an owner-declared server only in a Run w
 
 ### Requirement: Owner grants are used only inside a Run attempt
 
-A server that uses an owner grant MUST NOT reconnect, discover again, or refresh outside a Run attempt. It MUST do so only at attempt start or during a Run. An idle stop can close its transport, and that close MUST send no refresh.
+A server that uses an owner grant MUST NOT reconnect, discover again, or refresh outside a Run attempt. Outside an attempt its fetch wrapper MUST refuse every request except a close of the transport, and it MUST attach no token. The owner's disconnect is the exception: its revocation request can run outside a Run.
 
 #### Scenario: An idle owner set sends no refresh
 
 - **WHEN** a client set with an owner grant is idle and its access token expires
 - **THEN** Stead sends no refresh request and no reconnect for it until the next attempt starts
 
+#### Scenario: The SSE re-GET outside a Run sends no token
+
+- **WHEN** the transport of an owner-grant server opens its SSE stream again while no attempt is active
+- **THEN** Stead refuses that request and sends no token and no refresh
+
 ### Requirement: A server records its grant key
 
-Stead MUST record the exact and canonical resource and issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and version of the grant, or that none exists. For a Workspace entry, it MUST also record whether a binding applied. The recorded version MUST be the version after any write that the failure made. Recovery and the owner list MUST use this record.
+Stead MUST record the exact and canonical resource and issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and the `grant_generation` of the grant, or that none exists. For a Workspace entry, it MUST also record the row id of the binding that applied, or that none applied. Recovery and the owner list MUST use this record.
 
 #### Scenario: A grant appears
 
@@ -602,12 +640,12 @@ Stead MUST record the exact and canonical resource and issuer of each OAuth serv
 
 #### Scenario: A grant is replaced
 
-- **WHEN** a server is in the state `auth` and a new login changes the version of its grant
+- **WHEN** a server is in the state `auth` and a new login changes the `grant_generation` of its grant
 - **THEN** the next attempt reconnects the server
 
 ### Requirement: A grant change is found from the record
 
-A server in the state `auth` MUST count as changed when a login, a binding confirmation, or a disconnect wrote after the record. A login for the recorded resource under another issuer MUST also count. A refresh MUST NOT count. Stead MUST NOT count a write that it recorded with the failure.
+A server in the state `auth` MUST count as changed when a login or a binding confirmation wrote after the record. A login for the recorded resource under another issuer MUST also count. A refresh MUST NOT count. Stead MUST NOT count a write that it recorded with the failure.
 
 #### Scenario: A confirmation reconnects the server
 
@@ -880,7 +918,7 @@ Stead MUST add each token, client secret, `code`, `state`, completion value, PKC
 
 ### Requirement: A Workspace server needs a binding to use an owner grant
 
-A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding of that owner applies to it. A binding is the owner's approval of that server for that Workspace. Until then the server MUST be unavailable with the reason `auth`. A login that the owner starts for that entry MUST store the grant and the binding together.
+A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding of that owner applies to it. Stead MUST check the binding on each request. A binding is the owner's approval of that server for that Workspace. Until then the server MUST be unavailable with the reason `auth`. A login that the owner starts for that entry MUST store the grant and the binding together.
 
 #### Scenario: A cloned repository names a granted server
 
@@ -895,21 +933,26 @@ A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding
 
 ### Requirement: A confirmation reads the entry again
 
-A confirmation MUST take the Machine and the root from the Chat. It MUST read the entry again from the Machine. That digest MUST equal the digest that the owner saw.
+A confirmation MUST take the Machine and the root from the Chat. It MUST read the entry again from the Machine. That digest MUST equal the digest that the owner saw. The card MUST show the server name, the resource origin, and the issuer host. Stead MUST refuse a binding for an entry whose id shadows an operator server id.
 
 #### Scenario: The entry changed after the card was shown
 
 - **WHEN** the owner confirms, and the Workspace file changed after the entry card showed its digest
 - **THEN** Stead refuses the confirmation and stores no binding
 
-#### Scenario: Another owner cannot confirm
+#### Scenario: The card names the origins
 
-- **WHEN** owner B confirms a binding for a root that owner A uses
-- **THEN** no binding exists for owner A
+- **WHEN** an entry card asks the owner to confirm a binding
+- **THEN** it shows the server name, the resource origin, and the issuer host
+
+#### Scenario: A shadowing entry cannot be bound
+
+- **WHEN** a Workspace entry with `oauth` has the id of an operator server and the owner confirms it
+- **THEN** Stead refuses the confirmation and stores no binding
 
 ### Requirement: A grant binding names the Workspace root
 
-A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Stead MUST NOT use repository or checkout records for a binding. Disconnect of a binding MUST remove that approval.
+A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Each binding MUST be unique for its owner, Machine, root path, resource, issuer, and digest. Stead MUST NOT use repository or checkout records for a binding. Disconnect of a binding MUST remove that approval.
 
 #### Scenario: A changed entry needs a new confirmation
 
@@ -929,12 +972,31 @@ A binding MUST name the owner, the Machine, the Workspace root path, the resourc
 #### Scenario: A disconnected binding needs a new confirmation
 
 - **WHEN** the owner disconnects a binding through the API
-- **THEN** the server of that root is unavailable with the reason `auth` at its next client start
+- **THEN** the next request of the server of that root carries no token, and the server is unavailable with the reason `auth`
 
 #### Scenario: A server without oauth needs no binding
 
 - **WHEN** a Workspace entry has no `oauth`
 - **THEN** Stead starts it as before, with no binding or approval
+
+### Requirement: Grant bindings are visible only to their owner
+
+The grant binding table MUST have enabled and forced row-level security with an owner policy. A transaction with no identity MUST see no binding. One owner MUST NOT read, write, or delete a binding of another owner.
+
+#### Scenario: Another owner cannot confirm
+
+- **WHEN** owner B confirms a binding for a root that owner A uses
+- **THEN** no binding exists for owner A
+
+#### Scenario: Another owner reads a binding
+
+- **WHEN** owner B lists bindings and owner A has a binding
+- **THEN** the list of owner B holds no binding of owner A
+
+#### Scenario: No identity sees no binding
+
+- **WHEN** a transaction with no identity reads the binding table
+- **THEN** it sees no row
 
 ### Requirement: Operators have no read path to owner grants
 
@@ -947,5 +1009,5 @@ Only the owner of a grant MUST list, check, or disconnect it. `mcp:status` and `
 
 #### Scenario: An owner sees only own grants
 
-- **WHEN** owner B lists grants, bindings, and states through the API
+- **WHEN** owner B lists grants and states through the API
 - **THEN** the list holds no row of owner A
