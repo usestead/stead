@@ -22,7 +22,7 @@ A remote MCP server entry MUST turn OAuth on with the field `oauth`. The value M
 
 ### Requirement: Headers of an OAuth entry follow one rule
 
-An operator entry with `oauth` MUST NOT carry a header named `Authorization`, in any letter case. A Workspace entry or an owner declaration with `oauth` MUST NOT carry any header. Stead MUST make an entry that breaks this rule unavailable.
+An operator entry with `oauth` MUST NOT carry a header named `Authorization`, in any letter case. Such an operator entry MUST fail startup. A Workspace entry or an owner declaration with `oauth` MUST NOT carry any header. Stead MUST make such a Workspace entry unavailable and MUST refuse to save such an owner declaration.
 
 #### Scenario: A static Authorization header conflicts
 
@@ -116,7 +116,7 @@ The `issuer` in the metadata of the authorization server MUST equal, as an exact
 
 #### Scenario: A metadata issuer that differs is refused
 
-- **WHEN** the metadata fetched for issuer `https://auth.example` names the issuer `https://auth.example/`
+- **WHEN** the resource metadata names the issuer `https://auth.example/` and its metadata names the issuer `https://auth.example`
 - **THEN** the login fails and no client registration or authorization URL is made
 
 #### Scenario: A server without PKCE support is refused
@@ -347,7 +347,7 @@ An OAuth login that starts for a Workspace entry MUST record the binding target 
 
 ### Requirement: A login aborts when the server definition changed
 
-The OAuth login MUST hold the definition digest at its start: the digest of the URL, the `oauth` settings, and the Workspace entry. The completion MUST compare it with the current definition. It MUST fail and store no grant when they differ.
+The OAuth login MUST hold the definition digest at its start. The definition digest MUST cover the server id, the transport, the URL, and the `oauth` settings, as resolved. Logins and grant bindings MUST use one digest function. The completion MUST compare the digest with the current definition. It MUST fail and store no grant when they differ.
 
 #### Scenario: The URL changes during a login
 
@@ -501,12 +501,12 @@ The callback page MUST show one completion value for an installation login. The 
 
 ### Requirement: The operator reads grant state with mcp:status
 
-The command `mcp:status` MUST list each operator entry that has `oauth` on with the state `connected`, `needs_login`, or `no grant`. It MUST discover the grant key of each entry. It MUST show the issuer and the expiry time. It MUST show no token, client secret, or `state`. It MUST show `key missing` for a grant whose key the operator removed. It MUST start without that key. `mcp:disconnect` MUST delete such a grant and MUST report that revocation was not attempted.
+The command `mcp:status` MUST list each operator entry that has `oauth` on with the state `active`, `needs login`, or `not stored`, as `credential:status` names them. It MUST discover the grant key of each entry. It MUST show the issuer and the expiry time. It MUST show no token, client secret, or `state`. It MUST show `key missing` for a grant whose key the operator removed, and it MUST start without that key.
 
 #### Scenario: Status shows states only
 
 - **WHEN** the operator runs `mcp:status` with one grant and one entry that has no grant
-- **THEN** the output shows `connected` for the first and `no grant` for the second
+- **THEN** the output shows `active` for the first and `not stored` for the second
 - **AND** the output holds no token
 
 #### Scenario: A removed key
@@ -514,7 +514,11 @@ The command `mcp:status` MUST list each operator entry that has `oauth` on with 
 - **WHEN** a stored grant has the key id of a key that the operator removed
 - **THEN** `mcp:status` starts and shows `key missing` for that grant
 
-#### Scenario: Disconnect after a lost key
+### Requirement: mcp:disconnect handles a lost key
+
+`mcp:disconnect` MUST delete a grant whose key the operator removed. It MUST report that revocation was not attempted.
+
+#### Scenario: MCP disconnect after a lost key
 
 - **WHEN** the operator runs `mcp:disconnect docs` for a grant whose key was removed
 - **THEN** the command deletes the grant and reports that revocation was not attempted
@@ -533,7 +537,7 @@ When an operator server enters the state `auth`, Stead MUST write one log line t
 - **WHEN** ten turns start while that server stays in the state `auth`
 - **THEN** Stead writes no further line for it
 
-### Requirement: An installation server uses the installation grant
+### Requirement: An operator server uses the installation grant
 
 An MCP server in operator configuration MUST use the installation grant of its resource and issuer. It MUST NOT use an owner grant. A server with no installation grant MUST NOT block startup.
 
@@ -559,6 +563,7 @@ A server that a Workspace or an owner declares MUST use the grant of the owner w
 #### Scenario: Two declarations share a grant
 
 - **WHEN** an owner declares a server and a Workspace names the same resource and issuer
+- **AND** the owner confirms the binding of the Workspace entry
 - **THEN** one login serves both declarations
 
 #### Scenario: A missing owner grant does not fall back
@@ -569,21 +574,25 @@ A server that a Workspace or an owner declares MUST use the grant of the owner w
 
 ### Requirement: Owner grants serve only Runs of an owner origin
 
-Stead MUST use an owner grant and start an owner-declared server only in a Run whose origin is `owner` or `agent`. This includes a job-notice Run that takes such an origin. A Run with another origin MUST NOT use an owner grant.
+Stead MUST use an owner grant and start an owner-declared server only in a Run whose origin is `owner` or `agent`. This includes a job-notice Run that takes such an origin. A Run origin that a later change adds MUST NOT use an owner grant until a change allows it.
 
 #### Scenario: A job-notice Run inherits the origin
 
 - **WHEN** a job-notice Run takes the origin `owner`
 - **THEN** it can use the owner grants of that owner
 
-#### Scenario: Another origin gets no owner grant
+### Requirement: Owner grants are used only inside a Run attempt
 
-- **WHEN** a Run has an origin that is neither `owner` nor `agent`
-- **THEN** it starts no owner-declared server and uses no owner grant
+A server that uses an owner grant MUST NOT reconnect, discover again, or refresh outside a Run attempt. It MUST do so only at attempt start or during a Run. An idle stop can close its transport, and that close MUST send no refresh.
+
+#### Scenario: An idle owner set sends no refresh
+
+- **WHEN** a client set with an owner grant is idle and its access token expires
+- **THEN** Stead sends no refresh request and no reconnect for it until the next attempt starts
 
 ### Requirement: A server records its grant key
 
-Stead MUST record the exact and canonical resource and issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and version of the grant, or that none exists. For a Workspace entry, it MUST also record whether a binding applied. The recorded version MUST be the version after any write that the failure made. Recovery, the owner list, and `mcp:status` MUST use this record.
+Stead MUST record the exact and canonical resource and issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and version of the grant, or that none exists. For a Workspace entry, it MUST also record whether a binding applied. The recorded version MUST be the version after any write that the failure made. Recovery and the owner list MUST use this record.
 
 #### Scenario: A grant appears
 
@@ -597,7 +606,7 @@ Stead MUST record the exact and canonical resource and issuer of each OAuth serv
 
 ### Requirement: A grant change is found from the record
 
-A server in the state `auth` MUST count as changed in this case. A usable grant exists for the recorded key, and the record names another row id or version. A usable grant for the recorded resource under another issuer MUST also count. A confirmed binding MUST also count. Stead MUST NOT count a write that it recorded with the failure.
+A server in the state `auth` MUST count as changed when a login, a binding confirmation, or a disconnect wrote after the record. A login for the recorded resource under another issuer MUST also count. A refresh MUST NOT count. Stead MUST NOT count a write that it recorded with the failure.
 
 #### Scenario: A confirmation reconnects the server
 
@@ -608,6 +617,11 @@ A server in the state `auth` MUST count as changed in this case. A usable grant 
 
 - **WHEN** a server is in the state `auth` for issuer A and the operator logs in after discovery names issuer B
 - **THEN** the next attempt discovers again and connects with the grant of issuer B
+
+#### Scenario: A refresh by another server is no change
+
+- **WHEN** a server is in the state `auth` and another server that shares its grant refreshes the grant
+- **THEN** the next attempt does not reconnect the server
 
 #### Scenario: Its own needs_login write is no change
 
@@ -726,7 +740,7 @@ Disconnect MUST delete the grant row under the row-version rule. It MUST ask the
 - **WHEN** the revocation endpoint answers with an error during disconnect
 - **THEN** the grant row is deleted and the result reports the revocation failure apart from the local result
 
-#### Scenario: Disconnect during a refresh
+#### Scenario: Disconnect of a grant during a refresh
 
 - **WHEN** a refresh is in progress and the owner disconnects the grant
 - **THEN** the refresh result does not create a row
@@ -878,6 +892,15 @@ A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding
 - **WHEN** the owner confirms the use of the grant from the Workspace entry result
 - **THEN** the next client start connects with the grant
 
+### Requirement: A confirmation reads the entry again
+
+A confirmation MUST take the Machine and the root from the Chat. It MUST read the entry again from the Machine. That digest MUST equal the digest that the owner saw.
+
+#### Scenario: The entry changed after the card was shown
+
+- **WHEN** the owner confirms, and the Workspace file changed after the entry card showed its digest
+- **THEN** Stead refuses the confirmation and stores no binding
+
 #### Scenario: Another owner cannot confirm
 
 - **WHEN** owner B confirms a binding for a root that owner A uses
@@ -885,7 +908,7 @@ A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding
 
 ### Requirement: A grant binding names the Workspace root
 
-A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry: its URL and its `oauth` settings. A binding MUST NOT apply when the root path or the digest differs. Stead MUST NOT use repository or checkout records for a binding. Disconnect of a binding MUST remove that approval.
+A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Stead MUST NOT use repository or checkout records for a binding. Disconnect of a binding MUST remove that approval.
 
 #### Scenario: A changed entry needs a new confirmation
 
@@ -904,7 +927,7 @@ A binding MUST name the owner, the Machine, the Workspace root path, the resourc
 
 #### Scenario: A disconnected binding needs a new confirmation
 
-- **WHEN** the owner disconnects a binding in Settings
+- **WHEN** the owner disconnects a binding through the API
 - **THEN** the server of that root is unavailable with the reason `auth` at its next client start
 
 #### Scenario: A server without oauth needs no binding
@@ -923,5 +946,5 @@ Only the owner of a grant MUST list, check, or disconnect it. `mcp:status` and `
 
 #### Scenario: An owner sees only own grants
 
-- **WHEN** owner B lists grants, bindings, and states in Settings
+- **WHEN** owner B lists grants, bindings, and states through the API
 - **THEN** the list holds no row of owner A

@@ -37,7 +37,7 @@ when the origin is public HTTPS and the server supports it, else dynamic client 
 
 Added behavior beyond the briefs, each decided by Leo on 2026-12-16 (`design.md`):
 
-- A fixed address guard for OAuth requests and for Workspace and owner-declared servers, with an operator host list (D5). The shipped "guarded fetch"
+- A fixed address guard for OAuth requests, Workspace OAuth entries, and owner-declared servers, with an operator host list (D5). The shipped "guarded fetch"
   bounds bodies and refuses redirects; it does not judge addresses.
 - An operator-only field `oauth.authorizationServer` for a server that publishes no protected resource metadata (D1).
 - A grant binding that makes an owner confirm the first use of a standing grant by a Workspace entry (D8, OQ1).
@@ -82,7 +82,7 @@ generalized, not forked.
 
 ## Non-goals
 
-Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on installation servers,
+Stdio OAuth, owner-declared stdio, Machine-network-only OAuth, org-unit grants, per-owner grants on operator servers,
 device grant, static headers on owner-declared servers, and any use of an owner grant outside a Run. Leo deferred one more on
 2026-12-16, narrowing #1860:
 
@@ -98,7 +98,7 @@ Re-authorization after a `403 insufficient_scope` is in scope (`operator-runtime
 
 ## Assumptions
 
-- Field names (`oauth`, `oauth.authorizationServer`, `mcpOAuth.clients`, `mcpOAuth.clientMetadataDocument`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7).
+- Field names (`oauth`, `oauth.authorizationServer`, `mcpOAuth.clients`, `mcpOAuth.clientMetadataDocument`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7, OQ11).
 - The Machine daemon and the hub ship from one tree; there is no version negotiation for the new wire fields.
 - Pre-launch rules apply: no compatibility paths. The live instance holds Codex rows; `operator-client` does not rewrite them.
 

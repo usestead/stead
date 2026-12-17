@@ -82,9 +82,9 @@ A Workspace entry result MUST report each server in the state `auth` with that r
 
 When an MCP client disconnects, Stead MUST atomically withdraw every tool from that server before it schedules a reconnect. Reconnect attempts MUST run in the background and stay single-flight. They MUST reset the attempt counter only after initialization and complete discovery and admission succeed.
 
-For a remote transport, reconnect MUST use AWS Full Jitter. For zero-based failure attempt `n`, Stead MUST sample uniformly from zero through `min(5 minutes, 1 second * 2^n)`. Attempts MUST continue indefinitely while the server stays configured. The exception is a server in the state `auth`, which has no reconnect timer. For a local stdio transport, attempts MUST be bounded as "stdio launch failures retry a bounded number of times" specifies. An unbounded loop there respawns a child process instead of reopening a socket. The most common cause is a configuration error that no retry resolves.
+For a remote transport, reconnect MUST use AWS Full Jitter. For zero-based failure attempt `n`, Stead MUST sample uniformly from zero through `min(5 minutes, 1 second * 2^n)`. Attempts MUST continue indefinitely while the server stays configured. The exception is a server in the state `auth`, which has no reconnect timer. For a local stdio transport, attempts MUST be bounded as "stdio launch failures retry a bounded number of times" specifies. An unbounded loop there starts a new child process each time. It does not open a socket again. The most common cause is a configuration error that no retry resolves.
 
-A worker attempt that sees the server unavailable or reconnecting MUST use that runtime state at once. It MUST NOT wait for a reconnect, and it MUST NOT start one. The exception is a server in the state `auth` whose grant changed: "A login applies without a restart" governs it. Reconnection MUST create a fresh client and session. It MUST publish no tool until complete fresh discovery and admission succeed. A timer or cached declaration MUST NOT re-advertise a stale tool.
+A worker attempt that sees the server unavailable or in a reconnect MUST use that runtime state at once. It MUST NOT wait for a reconnect, and it MUST NOT start one. The exception is a server in the state `auth` whose grant changed: "A login applies without a restart" governs it. Reconnection MUST create a fresh client and session. It MUST publish no tool until complete fresh discovery and admission succeed. A timer or cached declaration MUST NOT re-advertise a stale tool.
 
 Every per-server asynchronous operation and callback MUST be fenced by the current lifecycle generation and the exact client identity. A callback from an older client or generation MUST NOT publish or withdraw the current catalog. It MUST NOT close the current client, change current lifecycle state, or schedule reconnect or state work. It can release only resources that it captured from its own stale generation. Runtime shutdown is terminal. It MUST invalidate every current generation and client identity before cancellation and close begin. After shutdown starts, no callback can publish or withdraw a catalog or change lifecycle state. No callback can schedule reconnect or refresh work, even if it captured the formerly current generation.
 
@@ -119,7 +119,7 @@ Within an attempt, source-declaration equality and executor and lifecycle checks
 
 #### Scenario: Known outage does not delay a turn
 
-- **WHEN** a new turn binds while a configured server is unavailable or reconnecting and no grant of it has changed
+- **WHEN** a new turn binds while a configured server is unavailable or in a reconnect, and no grant of it has changed
 - **THEN** the turn immediately records the affected eligible tools as unavailable
 - **AND** it neither waits for nor starts a reconnect attempt
 
@@ -141,15 +141,15 @@ Within an attempt, source-declaration equality and executor and lifecycle checks
 
 #### Scenario: Silent catalog change is observed in the background
 
-- **WHEN** a ready server changes its tool catalog without disconnecting
+- **WHEN** a ready server changes its tool catalog and stays connected
 - **THEN** the next successful periodic discovery after an independently jittered 48 to 72 minute delay atomically publishes the admitted change
-- **AND** the first later turn compares and discloses the resulting availability transition
+- **AND** the first later turn compares and discloses the availability transition that results
 
 #### Scenario: Declaration drift withdraws only the tool
 
-- **WHEN** an MCP tool's live declaration no longer canonically matches the source declaration retained in the currently executing attempt
-- **THEN** that tool call settles as unavailable rather than executing a different contract
-- **AND** the mismatch does not fail the entire Run or affect sibling tools
+- **WHEN** the live declaration of an MCP tool no longer matches, in canonical form, the source declaration that the attempt keeps
+- **THEN** that tool call settles as unavailable, and Stead does not execute a different contract
+- **AND** the mismatch does not fail the entire Run or change other tools of the server
 
 #### Scenario: Clean shutdown closes clients
 
@@ -186,7 +186,7 @@ An HTTP failure during initialization, discovery, or background refresh MUST mak
 
 - **WHEN** a valid MCP response reports a tool-level error, `isError`, or invalid tool output
 - **THEN** the affected call settles as a structured error observation
-- **AND** the server remains ready and sibling tools are not withdrawn
+- **AND** the server stays ready, and Stead does not withdraw other tools of the server
 
 #### Scenario: Transport integrity failure withdraws the server
 
@@ -197,7 +197,7 @@ An HTTP failure during initialization, discovery, or background refresh MUST mak
 #### Scenario: Oversized tool-call response is bounded before parsing
 
 - **WHEN** a tool-call response body or SSE event exceeds 1 MiB
-- **THEN** Stead aborts consumption before JSON/JSON-RPC parsing and records a structured non-fatal error observation
+- **THEN** Stead stops consumption before it parses JSON or JSON-RPC, and it records a structured non-fatal error observation
 - **AND** that process withdraws the server catalog and starts background reconnect as for malformed transport input
 
 #### Scenario: A scope challenge withdraws the server as auth
@@ -239,9 +239,9 @@ An HTTP failure during initialization, discovery, or background refresh MUST mak
 
 MCP annotations, descriptions, and server claims MUST NOT grant execution authority or safety classification. An MCP tool is eligible for advertisement only when it is offered. A tool is offered in one of three cases. Its server is configured in `mcpServers` (operator-sourced tools only). An owner declared its server. Or `tools.permissions` keys its exact id or its server namespace. A `false` value in the `tools.permissions` entry of an exact id MUST make the tool not offered, also under an offered namespace. A whole-tool reject MUST do the same.
 
-Offering determines eligibility only. It MUST NOT authorize a call or attest that an operation is read-only. Each call MUST execute only when `tools.permissions` authorizes that exact tool id. A missing permission group or a rejecting permission MUST prevent the call. `owner-mcp-servers` states the one exception for owner-declared servers. A tool that is not offered MUST be neither advertised nor disclosed to the model. It MUST be uncallable in every permission mode.
+Offering determines eligibility only. It MUST NOT authorize a call or attest that an operation is read-only. Each call MUST execute only when `tools.permissions` authorizes that exact tool id. A missing permission group or a permission that rejects MUST prevent the call. `owner-mcp-servers` states the one exception for owner-declared servers. A tool that is not offered MUST be neither advertised nor disclosed to the model. It MUST be uncallable in every permission mode.
 
-These gates MUST apply to every MCP transport and source, including Workspace servers. Every `tools.permissions` evaluation in this capability governs an attempt whose effective permission mode is `default`. An attempt whose effective mode is `bypass` admits the call without evaluating any `tools.permissions` group, as `tool-call-permissions` defines. Offer eligibility applies unchanged.
+These gates MUST apply to every MCP transport and source, Workspace servers included. Every `tools.permissions` evaluation in this capability governs an attempt whose effective permission mode is `default`. An attempt whose effective mode is `bypass` admits the call and evaluates no `tools.permissions` group, as `tool-call-permissions` defines. Offer eligibility applies unchanged.
 
 #### Scenario: MCP annotation does not grant authority
 
@@ -263,13 +263,13 @@ These gates MUST apply to every MCP transport and source, including Workspace se
 
 - **WHEN** the file configures `mcpServers` entry `web` and a safely admitted tool's canonical id matches `mcp__web__*`
 - **THEN** that exact id is eligible without another configuration change
-- **AND** each call still requires an accepting `tools.permissions` group
+- **AND** each call still needs a `tools.permissions` group that accepts it
 
 #### Scenario: An owner-declared server is offered
 
 - **WHEN** an owner declares the server `docs` and a safely admitted tool of it has the id `mcp__docs__fetch`
 - **THEN** that tool is eligible for the Runs of that owner without a `tools.permissions` key
-- **AND** each call still needs an accepting group, unless the operator switch of `owner-mcp-servers` allows it
+- **AND** each call still needs a group that accepts it, unless the operator switch of `owner-mcp-servers` allows it
 
 #### Scenario: A configured server does not offer a Workspace server of the same id
 
@@ -281,7 +281,7 @@ These gates MUST apply to every MCP transport and source, including Workspace se
 
 - **WHEN** `tools.permissions` contains `mcp__playwright__*` and a Workspace-declared server `playwright` supplies a safely admitted tool
 - **THEN** the tool is eligible for the Run toolset
-- **AND** each call still requires an accepting `tools.permissions` group
+- **AND** each call still needs a `tools.permissions` group that accepts it
 
 #### Scenario: A false permission value hides one MCP tool
 
@@ -299,12 +299,13 @@ These gates MUST apply to every MCP transport and source, including Workspace se
 
 - **WHEN** an MCP server declares or implies read-only, write, send, delete, execute, financial, or administrative behavior
 - **THEN** that claim does not change offer eligibility or permission authorization
-- **AND** a missing or rejecting gate prevents the call
+- **AND** a gate that is missing or that rejects prevents the call
 
 #### Scenario: Write-capable tools use the same gates
 
 - **WHEN** a safely admitted write-capable MCP tool is offered and its call is accepted by `tools.permissions`
-- **THEN** the call may execute without Stead claiming that the operation is read-only or independently verifying its effects
+- **THEN** the call can execute
+- **AND** Stead does not claim that the operation is read-only, and it does not verify its effects
 
 ### Requirement: Workspace MCP configuration is portable and protects interpolated values
 
@@ -362,7 +363,7 @@ A malformed Workspace MCP file, an invalid server name or entry, an unsupported 
 
 #### Scenario: Interpolated values are protected and redacted
 
-- **WHEN** a Workspace MCP field resolves a non-empty value using `${VAR}`, `${VAR:-default}` from a set variable, `{env:…}`, or `{path:…}`
+- **WHEN** a Workspace MCP field resolves a non-empty value with `${VAR}`, `${VAR:-default}` from a set variable, `{env:…}`, or `{path:…}`
 - **THEN** the resolved value is protected for that Workspace server
 - **AND** no protected value reaches that server's declarations, traffic, diagnostics, entry result, receipts, or model-facing content
 
@@ -371,7 +372,7 @@ A malformed Workspace MCP file, an invalid server name or entry, an unsupported 
 - **WHEN** a server field contains an unset `${MISSING}` or `{env:MISSING}` without a default, or a `{path:LOCATION}` whose file cannot be read
 - **THEN** Workspace entry succeeds
 - **AND** the affected server is reported unavailable with no callable tools
-- **AND** the diagnostic names `MISSING` or `LOCATION` without printing the resolved value
+- **AND** the diagnostic names `MISSING` or `LOCATION` and does not print the resolved value
 
 #### Scenario: Workspace interpolation is single-pass
 
@@ -388,7 +389,7 @@ A malformed Workspace MCP file, an invalid server name or entry, an unsupported 
 
 - **WHEN** a Workspace stdio `command`, `args`, or `env` field contains non-empty literal text
 - **THEN** that text is not added to the protected-value set solely because it is literal
-- **AND** traffic and results containing that text are neither refused nor redacted solely because of that literal
+- **AND** Stead does not refuse or redact traffic and results that hold that text only because of that literal
 
 #### Scenario: Literal Workspace Authorization header is redacted
 
@@ -400,7 +401,7 @@ A malformed Workspace MCP file, an invalid server name or entry, an unsupported 
 
 - **WHEN** a Workspace remote server has a literal non-credential header such as `X-MCP-Readonly: true`
 - **THEN** that value is not added to the Workspace server's protected-value set
-- **AND** results containing it are neither refused nor redacted solely because of that literal
+- **AND** Stead does not refuse or redact results that hold it only because of that literal
 
 #### Scenario: Workspace commands and arguments are not shell-interpreted
 

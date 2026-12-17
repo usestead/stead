@@ -77,11 +77,6 @@ Stead MUST start the declared servers of an owner at the start of each Run whose
 - **WHEN** the owner starts a Run whose mode is `read-only`
 - **THEN** Stead starts no declared server and offers no tool of it
 
-#### Scenario: Another origin starts no declared server
-
-- **WHEN** a Run has an origin that is neither `owner` nor `agent`
-- **THEN** Stead starts no declared server for it
-
 #### Scenario: Another owner gets no declared server
 
 - **WHEN** owner B starts a Run while owner A has declared `docs`
@@ -124,7 +119,7 @@ A declared server MUST be offered. With `mcpOwnerServers.allowCalls` off, a call
 
 ### Requirement: An operator switch allows calls on declared servers
 
-The operator can set `mcpOwnerServers.allowCalls`. The default is `false`. When it is `true`, a call to a tool of a declared server can have no permission group for its exact tool id. That call MUST count as allowed in `default` mode, with the decision reason `owner_server_allow`. A group for that id MUST govern the call. The switch MUST NOT cover a tool of an installation server or of a Workspace server.
+The operator can set `mcpOwnerServers.allowCalls`. The default is `false`. When it is `true`, a call to a tool of a declared server can have no permission group for its exact tool id. That call MUST count as allowed in `default` mode, with the decision reason `owner_server_allow`. A group for that id MUST govern the call. The switch MUST NOT cover a tool of an operator server or of a Workspace server.
 
 #### Scenario: The owner-server switch is on
 
@@ -177,7 +172,7 @@ Stead MUST key the set of declared servers by Chat and by the owner declaration 
 
 ### Requirement: Settings lists declarations and grants
 
-Settings MUST list the declarations of the owner with the state `connected`, `needs_login`, or `no grant`. It MUST list the grants and the grant bindings of the owner apart from the declarations. The state MUST come from the grant that the recorded key of the declaration names, with no connection to the server. Connect, Disconnect, and Delete MUST act on the owner's own rows only.
+Settings MUST list the declarations of the owner with the state `active`, `needs login`, or `not stored`, as `credential:status` names them. It MUST list the grants and the grant bindings of the owner apart from the declarations. The state MUST come from the grant that the recorded key of the declaration names, with no connection to the server. Connect, Disconnect, and Delete MUST act on the owner's own rows only.
 
 #### Scenario: A list opens no connection
 
@@ -197,5 +192,5 @@ Settings MUST list the declarations of the owner with the state `connected`, `ne
 #### Scenario: Disconnect makes servers need a login
 
 - **WHEN** an owner disconnects a grant that two declarations use
-- **THEN** both declarations show `no grant`
+- **THEN** both declarations show `not stored`
 - **AND** each is unavailable with the reason `auth` in the next Run

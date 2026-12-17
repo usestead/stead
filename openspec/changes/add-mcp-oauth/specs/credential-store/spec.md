@@ -39,6 +39,11 @@ The encrypted payload of an MCP grant MUST hold the exact `resource` and `issuer
 
 The store MUST hold at most one registered client for each issuer. The row MUST have no owner and no resource. Only the system context MUST read or write it. A registration MUST NOT appear in `credential:status`.
 
+#### Scenario: Status lists no registration
+
+- **WHEN** the operator runs `credential:status` while a client registration and an installation grant exist
+- **THEN** the output names neither row
+
 #### Scenario: An owner cannot read the registration
 
 - **WHEN** a transaction with the identity of an owner reads the client registration of an issuer
@@ -72,7 +77,7 @@ An owner grant MUST be visible only in a transaction with the identity of that o
 
 The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context. The one exception is `credential:rotate-keys`.
 
-#### Scenario: A removed key stops startup
+#### Scenario: A removed key of an owner grant stops startup
 
 - **WHEN** an owner grant has the key id of a key that the operator removed
 - **THEN** startup fails and names that key id

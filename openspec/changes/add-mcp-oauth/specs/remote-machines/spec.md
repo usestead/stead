@@ -4,7 +4,7 @@
 
 ### Requirement: Workspace MCP servers of a Machine Workspace run from the Machine
 
-The Machine MUST read the Workspace MCP files of a Workspace on it, the host Machine included. The Machine MUST resolve interpolation against its own environment and filesystem. The Machine MUST start stdio servers and open HTTP servers itself, with the HTTP safeguards of the hub. A remote entry with `oauth` is the exception. The hub opens that entry, and the Machine reports its resolved URL and the protected parts of that URL. For each other entry, the hub MUST send only a server name, never a command, URL, or header. The protocol client, admission, shadowing, permissions, and redaction MUST stay on the hub.
+The Machine MUST read the Workspace MCP files of a Workspace on it, the host Machine included. The Machine MUST resolve interpolation against its own environment and filesystem. The Machine MUST start stdio servers and open HTTP servers itself, with the HTTP safeguards of the hub. A remote entry with `oauth` is the exception. The hub opens that entry, and the Machine reports its resolved URL and the protected parts of that URL. For each other entry, the hub MUST send only a server name, never a command, URL, or header. The protocol client, admission, shadow rules, permissions, and redaction MUST stay on the hub.
 
 #### Scenario: Localhost means the Machine
 
