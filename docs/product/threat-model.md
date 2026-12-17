@@ -215,6 +215,17 @@ endpoints are allowed, so MCP is not a network control.
 Entering a Workspace is the trust decision for its `.mcp.json`. Stead runs no
 separate check per server.
 
+OAuth requests, and connections to an OAuth server, get a stricter egress rule
+because a repository or a server's own metadata, not the operator, can pick
+the URL. The hub resolves each host once per request, judges every address,
+and pins the socket to the admitted ones. It refuses private, reserved, and
+cloud metadata addresses, including the IPv4 address that a mapped, NAT64, or
+6to4 address embeds, and it follows no redirect without judging the hop.
+Metadata and unspecified addresses are refused for every source and every
+listed host. Only the operator's `mcpOAuth.privateHosts` exempts a host, and an
+exemption never lifts the `https` rule. The rule takes effect with OAuth
+servers.
+
 Owned by [MCP tools](operator/mcp-tools.md#workspace-mcp) and the
 [`mcp-tools`](../../openspec/specs/mcp-tools/spec.md) capability.
 
