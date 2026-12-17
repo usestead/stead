@@ -8,7 +8,7 @@ An owner declares remote MCP servers in Settings. Each declaration is available 
 
 ### Requirement: An owner declares remote servers
 
-An owner declares a server with a name and a URL. The URL MUST use `https`, except `http` for a host in `mcpOAuth.privateHosts`. The owner can turn `oauth` on. A declaration MUST NOT have a command, an argument, or an environment. Stead MUST refuse a name that is not a valid server id. `mcp-oauth` states the header rule.
+An owner declares a server with a name and a URL. The URL MUST use `https`. A declaration with `oauth` off can use `http` for a host in `mcpOAuth.privateHosts`. The owner can turn `oauth` on. A declaration MUST NOT have a command, an argument, or an environment. Stead MUST refuse a name that is not a valid server id. `mcp-oauth` states the header rule.
 
 #### Scenario: A valid declaration is saved
 
@@ -27,7 +27,7 @@ An owner declares a server with a name and a URL. The URL MUST use `https`, exce
 
 #### Scenario: A declaration on a listed host can use http
 
-- **WHEN** the operator lists `mcp.lan` and an owner submits `http://mcp.lan/mcp`
+- **WHEN** the operator lists `mcp.lan` and an owner submits `http://mcp.lan/mcp` with `oauth` off
 - **THEN** Stead stores the declaration
 
 #### Scenario: A declaration names an authorization server
@@ -37,7 +37,7 @@ An owner declares a server with a name and a URL. The URL MUST use `https`, exce
 
 ### Requirement: Every connection of a declared server uses address admission
 
-Stead MUST apply the fixed refusal set and the `https` rule of `mcp-oauth` to each connection of a declared server. This rule MUST apply whether `oauth` is on or off. Only a host in `mcpOAuth.privateHosts` MUST be exempt.
+Stead MUST apply the fixed refusal set of `mcp-oauth` to each connection of a declared server, with `oauth` on or off. Only a host in `mcpOAuth.privateHosts` MUST be exempt from that set. A declared server with `oauth` on MUST follow the `https` rule of `mcp-oauth` on every host.
 
 #### Scenario: A declared server names loopback
 

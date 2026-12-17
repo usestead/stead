@@ -17,7 +17,7 @@ tickets it links: [#1860](https://github.com/usestead/stead/issues/1860) (client
 
 ## What Changes
 
-One change, six implementation layers and a finalize layer in one stack (`tasks.md` gives branches and sizes):
+One change, seven implementation layers and a finalize layer in one stack (`tasks.md` gives branches and sizes):
 
 1. **Operator OAuth, in four layers.** An operator-declared remote server can turn `oauth` on. The operator logs in once with
    `mcp:login <server>`. Stead stores one installation grant, refreshes it, and every owner's Run uses it.
@@ -25,8 +25,8 @@ One change, six implementation layers and a finalize layer in one stack (`tasks.
    configured client, the installation's client metadata document, or a stored registration). `operator-login` ships
    discovery, the OAuth login, the callback page, and the CLI, with an `oauth` server reporting `auth`. `operator-runtime`
    ships the refresher, the fetch wrapper, and the connection.
-2. **Owner grant and remote Workspace servers** (`owner-workspace`). An owner grant, keyed by `(owner, resource, issuer)`,
-   lives on the owner lane. A Workspace entry with `oauth` is read and resolved by its Machine, but the hub opens the
+2. **Owner grant and remote Workspace servers** (`owner-grants`, then `owner-workspace`). An owner grant, keyed by
+   `(owner, resource, issuer)`, lives on the owner lane; `owner-grants` ships it with the owner login. A Workspace entry with `oauth` is read and resolved by its Machine, but the hub opens the
    connection, so no token reaches a Machine. The entry result tells the owner when a server needs a login and offers
    Connect.
 3. **Owner-declared remote servers** (`owner-servers`). An owner declares remote servers in Settings. They are available in
@@ -35,13 +35,17 @@ One change, six implementation layers and a finalize layer in one stack (`tasks.
 Every scope supports OAuth. A client is the operator's configured client, else the installation's client metadata document
 when the origin is public HTTPS and the server supports it, else dynamic client registration. Login always returns to the installation origin.
 
-Added behavior beyond the briefs, each decided by Leo on 2026-12-16 (`design.md`):
+Added behavior beyond the briefs, each decided by Leo on 2026-12-16 or 2026-12-17 (`design.md`):
 
 - A fixed address guard for OAuth requests, Workspace OAuth entries, and owner-declared servers, with an operator host list (D5). The shipped "guarded fetch"
   bounds bodies and refuses redirects; it does not judge addresses.
 - An operator-only field `oauth.authorizationServer` for a server that publishes no protected resource metadata (D1).
 - A grant binding that makes an owner confirm the first use of a standing grant by a Workspace entry (D8, OQ1).
 - An operator switch for calls on owner-declared servers, off by default (D9).
+- The operator switch `mcpOAuth.clientMetadataDocument`, from review round 2, for an origin that authorization servers
+  cannot fetch. Leo kept it on 2026-12-17 (H3).
+- Re-authorization after a `403 insufficient_scope`, from OpenClaw prior art. Leo kept it on 2026-12-17 (H3).
+- `credential:rotate-keys --purge-missing`, which deletes the rows of a removed key (H2).
 
 ## Capabilities
 

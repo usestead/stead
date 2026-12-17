@@ -36,21 +36,22 @@ An operator entry with `oauth` MUST NOT carry a header named `Authorization`, in
 
 ### Requirement: Every OAuth URL uses https
 
-The URL of an OAuth server and each URL that Stead takes from its metadata MUST use `https`. A URL with `http` is valid only when its host is listed in `mcpOAuth.privateHosts`. This rule MUST apply to every source.
+The URL of an OAuth server and each URL that Stead takes from its metadata MUST use `https`. This rule MUST apply to every source and to every host. `mcpOAuth.privateHosts` exempts a host from the refusal set of address admission, not from this rule.
 
 #### Scenario: An http server URL is refused
 
-- **WHEN** a Workspace entry with `oauth` names `http://mcp.example/mcp` and the host is not listed
+- **WHEN** a Workspace entry with `oauth` names `http://mcp.example/mcp`
 - **THEN** the server is unavailable and Stead sends no request
 
-#### Scenario: A listed host can use http
+#### Scenario: A listed host still needs https
 
 - **WHEN** the operator lists `mcp.lan` and an operator entry with `oauth` names `http://mcp.lan/mcp`
-- **THEN** Stead uses that URL
+- **THEN** the server is unavailable and Stead sends no request
+- **AND** `https://mcp.lan/mcp` on the same listed host is admitted
 
 #### Scenario: Metadata names an http endpoint
 
-- **WHEN** the metadata of a server names an `http` token endpoint on a host that is not listed
+- **WHEN** the metadata of a server names an `http` token endpoint, also on a listed host
 - **THEN** the login fails and Stead sends no request to that endpoint
 
 ### Requirement: Discovery fails closed
@@ -937,7 +938,7 @@ A binding MUST name the owner, the Machine, the Workspace root path, the resourc
 
 ### Requirement: Operators have no read path to owner grants
 
-Only the owner of a grant MUST list, check, or disconnect it. `mcp:status` and `credential:status` MUST show no owner grant, owner login, or owner binding. An operator command or endpoint MUST NOT read the content of an owner grant. The one exception is `credential:rotate-keys`, which decrypts and re-encrypts owner rows and shows nothing.
+Only the owner of a grant MUST list, check, or disconnect it. `mcp:status` and `credential:status` MUST show no owner grant, owner login, or owner binding. An operator command or endpoint MUST NOT read the content of an owner grant. There are two exceptions. `credential:rotate-keys` decrypts and re-encrypts owner rows and shows nothing. `credential:rotate-keys --purge-missing` deletes the rows of a removed key, decrypts nothing, and shows counts only.
 
 #### Scenario: Operator status shows no owner row
 

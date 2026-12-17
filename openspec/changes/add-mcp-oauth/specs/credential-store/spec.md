@@ -51,7 +51,7 @@ The store MUST hold at most one registered client for each issuer. The row MUST 
 
 ### Requirement: Owner grants are visible only to their owner
 
-An owner grant MUST be visible only in a transaction with the identity of that owner. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner grant. The system context MUST NOT use an owner grant. The one exception is `credential:rotate-keys`, which decrypts and re-encrypts owner rows and shows nothing.
+An owner grant MUST be visible only in a transaction with the identity of that owner. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner grant. The system context MUST NOT use an owner grant. There are two exceptions: `credential:rotate-keys`, which re-encrypts owner rows and shows nothing, and the purge of rows of a removed key.
 
 #### Scenario: Another owner reads a grant
 
@@ -75,7 +75,7 @@ An owner grant MUST be visible only in a transaction with the identity of that o
 
 ### Requirement: The startup key check reads only key ids
 
-The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context. The one exception is `credential:rotate-keys`.
+The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context. The exceptions are `credential:rotate-keys` and its purge of rows of a removed key.
 
 #### Scenario: A removed key of an owner grant stops startup
 
@@ -89,7 +89,7 @@ The startup key check MUST read the distinct `key_id` values of all rows through
 
 ### Requirement: The rotate command re-encrypts owner grants
 
-The rotate command `credential:rotate-keys` MUST re-encrypt each owner grant under the row-version rule. It is the only system-context reader of owner rows. `credential:status` MUST NOT list an owner grant.
+The rotate command `credential:rotate-keys` MUST re-encrypt each owner grant under the row-version rule. It and its purge are the only system-context paths to owner rows. `credential:status` MUST NOT list an owner grant.
 
 #### Scenario: Rotation moves an owner grant
 
@@ -100,6 +100,30 @@ The rotate command `credential:rotate-keys` MUST re-encrypt each owner grant und
 
 - **WHEN** the operator runs `credential:status` while owner grants exist
 - **THEN** the output holds no owner grant
+
+### Requirement: The rotate command can purge rows of a removed key
+
+`credential:rotate-keys --purge-missing` MUST delete each Credential row whose `key_id` is not configured. This includes owner grants, client registrations, and installation rows. It MUST match on `key_id` only. It MUST decrypt nothing and read no other column. It MUST print a count for each kind.
+
+#### Scenario: The purge lets startup succeed
+
+- **WHEN** an owner grant has the key id of a removed key and the operator runs the purge
+- **THEN** the row is deleted and the next startup succeeds
+
+#### Scenario: The purge removes nothing when every key is present
+
+- **WHEN** every row has the key id of a configured key and the operator runs the purge
+- **THEN** no row is deleted and each count is zero
+
+#### Scenario: The purge output holds no owner id
+
+- **WHEN** the purge deletes owner grants
+- **THEN** the output shows counts for each kind and no owner id, server name, or row id
+
+#### Scenario: An owner logs in again after a purge
+
+- **WHEN** the purge deleted the grant of an owner
+- **THEN** the owner sees `not stored` and can log in again
 
 ### Requirement: OAuth login rows belong to one owner
 
