@@ -107,6 +107,6 @@ default), and OQ4 (refuse by default plus the operator list `mcpOAuth.privateHos
 the same day (called D1 to D4 in his message): loopback deferred, CIMD restored, an operator-named authorization server, a
 narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, and owner-only grant visibility. His round-2
 decisions E1 to E5 followed: a 401 after a refresh is lost access, a changed grant reconnects inline at attempt start (this
-closes OQ6), a grant binding names the repository or the root path, an installation login has no row, and six
+closes OQ6), a grant binding names the Machine and the Workspace root path (revised by Leo on 2026-12-17 to follow Claude Code's project approval), an installation login has no row, and six
 implementation layers (this supersedes OQ10). The decision record in `design.md` lists them all. OQ11, the provisional names
 of the two new settings, is new.

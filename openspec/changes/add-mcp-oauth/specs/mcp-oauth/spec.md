@@ -865,7 +865,7 @@ Stead MUST add each token, client secret, `code`, `state`, completion value, PKC
 
 ### Requirement: A Workspace server needs a binding to use an owner grant
 
-A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding of that owner applies to it. Until then the server MUST be unavailable with the reason `auth`. A login that the owner starts for that entry MUST store the grant and the binding together.
+A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding of that owner applies to it. A binding is the owner's approval of that server for that Workspace. Until then the server MUST be unavailable with the reason `auth`. A login that the owner starts for that entry MUST store the grant and the binding together.
 
 #### Scenario: A cloned repository names a granted server
 
@@ -875,7 +875,7 @@ A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding
 
 #### Scenario: The owner confirms
 
-- **WHEN** the owner confirms the use of the grant for that Workspace entry
+- **WHEN** the owner confirms the use of the grant from the Workspace entry result
 - **THEN** the next client start connects with the grant
 
 #### Scenario: Another owner cannot confirm
@@ -883,29 +883,34 @@ A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding
 - **WHEN** owner B confirms a binding for a root that owner A uses
 - **THEN** no binding exists for owner A
 
-### Requirement: A grant binding names a repository or a root
+### Requirement: A grant binding names the Workspace root
 
-When the Workspace root is a checkout of a repository, a binding MUST name the owner, the repository, the resource, and the issuer. Else it MUST name the owner, the Machine, the root path, the resource, and the issuer. Each binding MUST hold the definition digest of the entry: its URL and its `oauth` settings. A binding MUST NOT apply when the target or the digest differs.
-
-#### Scenario: Another checkout of the repository uses the binding
-
-- **WHEN** the owner confirmed a binding for a repository and a second checkout of it declares the same entry
-- **THEN** the server connects with the grant
-
-#### Scenario: Another repository at the same path
-
-- **WHEN** the root of a bound entry is now a checkout of another repository
-- **THEN** the server is unavailable with the reason `auth` until the owner confirms again
+A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry: its URL and its `oauth` settings. A binding MUST NOT apply when the root path or the digest differs. Stead MUST NOT use repository or checkout records for a binding. Disconnect of a binding MUST remove that approval.
 
 #### Scenario: A changed entry needs a new confirmation
 
 - **WHEN** the URL or the `oauth` settings of a bound entry change
 - **THEN** the server is unavailable with the reason `auth` until the owner confirms again
 
-#### Scenario: A root that is no checkout binds by path
+#### Scenario: Another root needs its own confirmation
 
-- **WHEN** a root that is no checkout has a binding and the same entry appears at another root path
+- **WHEN** a binding exists for one root and the same entry appears at another root path
 - **THEN** the server at the other root is unavailable with the reason `auth` until the owner confirms that root
+
+#### Scenario: The same root with the same entry keeps the binding
+
+- **WHEN** a different repository is placed at a bound root path and declares an identical entry
+- **THEN** the binding applies and the server connects with the grant
+
+#### Scenario: A disconnected binding needs a new confirmation
+
+- **WHEN** the owner disconnects a binding in Settings
+- **THEN** the server of that root is unavailable with the reason `auth` at its next client start
+
+#### Scenario: A server without oauth needs no binding
+
+- **WHEN** a Workspace entry has no `oauth`
+- **THEN** Stead starts it as before, with no binding or approval
 
 ### Requirement: Operators have no read path to owner grants
 

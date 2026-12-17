@@ -177,7 +177,7 @@ Stead MUST key the set of declared servers by Chat and by the owner declaration 
 
 ### Requirement: Settings lists declarations and grants
 
-Settings MUST list the declarations of the owner with the state `connected`, `needs_login`, or `no grant`. It MUST list the grants of the owner apart from the declarations. The state MUST come from the grant that the recorded key of the declaration names, with no connection to the server. Connect, Disconnect, and Delete MUST act on the owner's own rows only.
+Settings MUST list the declarations of the owner with the state `connected`, `needs_login`, or `no grant`. It MUST list the grants and the grant bindings of the owner apart from the declarations. The state MUST come from the grant that the recorded key of the declaration names, with no connection to the server. Connect, Disconnect, and Delete MUST act on the owner's own rows only.
 
 #### Scenario: A list opens no connection
 

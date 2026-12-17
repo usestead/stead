@@ -28,9 +28,10 @@ day (#2290 comment 7786270224). They are renamed because D1 to D9 below name the
 - **E2.** At Run attempt start, a server in `auth` whose grant changed reconnects inline, before the tool catalog is built.
   The attempt waits no longer than the connect deadline. On timeout the server stays unavailable for that attempt. This keeps
   the #1850 Q7 promise and closes OQ6 (D7).
-- **E3.** A grant binding names the repository when the Workspace root is a checkout of one. Otherwise it names the Machine
-  and the root path. Both forms store a digest of the entry (its URL and `oauth` settings). A different repository at the same
-  path, or a changed entry, needs a new confirmation (D8).
+- **E3 (revised by Leo on 2026-12-17).** A grant binding names the owner, the Machine, and the Workspace root path, with the
+  resource, the issuer, and a digest of the entry (its URL and `oauth` settings). It is the per-Workspace approval of that
+  server's use of the owner's grant, as in Claude Code's project approval. It does not use Stead's repository or checkout
+  records, which the UI creates. This supersedes the repository form of E3 of 2026-12-16 (D8).
 - **E4.** An installation login lives only in the waiting `mcp:login` process. `mcp_oauth_logins` holds owner logins only and
   ships in `owner-workspace` (D6).
 - **E5.** Six implementation PRs plus finalize: `operator-egress`, `operator-client`, `operator-login`, `operator-runtime`,
@@ -375,7 +376,7 @@ An owner login is a row of `mcp_oauth_logins`, which `owner-workspace` creates. 
 - the PKCE verifier sealed with the Credential cipher.
 - a digest of the server definition at start: the URL, the `oauth` settings, and for a Workspace entry the entry as the Machine
   resolved it.
-- for a Workspace entry, the binding target of D8 (a repository id, or a Machine and a root path).
+- for a Workspace entry, the binding target of D8 (a Machine and a root path).
 - the display data that Settings shows: the declared server name, never a token.
 
 Lanes (R2 and E4 of the record). The table has an owner policy and no system policy, with enabled and forced RLS. The
@@ -462,34 +463,29 @@ has not agreed to a different server name from a repository using the owner's gr
 
 Decided mitigation, encoded in the specs: a **grant binding**. A Workspace entry with `oauth` can use an existing owner grant
 only when a binding of that owner applies to it. Without one the server is `unavailable` with reason `auth`, the entry result
-says confirmation is needed, and no token leaves the store. The owner confirms from Settings or the entry card, an
-authenticated request that writes one owner-lane row. A new login for that Workspace creates the grant and the binding
+says confirmation is needed, and no token leaves the store. The owner confirms from the Workspace entry result in the Chat, an
+authenticated request that writes one owner-lane row. Settings lists grants and bindings and can disconnect either. A new login for that Workspace creates the grant and the binding
 together, because the owner saw the authorize URL naming the server and issuer. Owner-declared servers need no binding: the
 owner declared them.
 
-The binding target (E3). When the Workspace root is a checkout of a repository, the binding is
-`(owner, repository, resource, issuer)`. Otherwise it is `(owner, Machine, root path, resource, issuer)`. Both forms store the
-definition digest: the URL and the `oauth` settings as the Machine resolved them. A binding applies only when its target and its
-digest both match, so a different repository at the same path, or a changed entry, needs a new confirmation. A second
-checkout of a bound repository needs none.
+The binding target (E3, revised 2026-12-17). A binding is `(owner, Machine, root path, resource, issuer)` and stores the
+definition digest: the URL and the `oauth` settings as the Machine resolved them. It applies only when the root path and the
+digest both match, so a changed entry or another root needs a new confirmation. The check reads the root and its executor
+from the Chat (`chats.workspace_root` and `workspace_executor_id`, `apps/api/src/db/schema/chats.ts:147-148`) and nothing
+else. A Workspace MCP server is one that `.mcp.json` or `.stead/mcp.json` declares, so the binding does not depend on the
+repository and checkout records that the UI creates.
 
-How a root maps to a repository at Run time. The Chat stores the root and its executor (`chats.workspace_root` and
-`workspace_executor_id`, `apps/api/src/db/schema/chats.ts:147-148`). A checkout row is unique per owner, executor, and path
-(`checkouts_owner_executor_path_uidx`, `apps/api/src/db/schema/repositories.ts:155-159`) and names its repository
-(`repository_id`, `:133`). `RepositoriesRepository.findCheckoutByPath` (`apps/api/src/repositories/repositories.repository.ts:333-350`)
-already does this lookup at Run time for Workspace entry (`apps/api/src/tools/workspace/workspace-worktree-entry.ts:488`).
-The binding check uses the same lookup at each client start. No column ties a Chat to a checkout, so a root with no checkout
-row uses the path form.
+This follows Claude Code, the model Leo chose: a project-scoped server needs a per-project approval, `claude mcp
+reset-project-choices` resets it, and OAuth sign-ins are stored per endpoint (code.claude.com/docs/en/mcp, docs only). The
+binding is narrower than that approval. It covers only the reuse of an owner grant by an entry with `oauth`; a Workspace
+server without `oauth` starts with no approval, as it does today.
 
-The checkout row records the repository at registration, from the `origin` remote of the clone
-(`apps/api/src/repositories/checkouts/checkout-registration.service.ts:140`). A later registration at the same path reuses
-the row without a new comparison (`:388-407`), and the Workspace entry lookup reads the row only. So the row is not checked
-again against the files on disk. If a different
-clone replaces the files at a registered path, the row still names the old repository. The digest still has to match, so
-that clone can only reach the server the owner confirmed, with the same URL and settings. The path form has the same
-residual, because content at a bound path can change too. The threat model records it.
+Accepted residual. A different repository placed at a bound root path, with an identical entry, inherits the binding. It can
+reach only the server the owner approved, with the same URL and settings. Claude Code has the same property for each project
+directory.
 
-Cost: one small owner-lane table, one confirm endpoint, one Settings and entry-card action, and one more `auth` branch.
+Cost: one small owner-lane table, one confirm endpoint, one entry-card action, a Settings list with Disconnect, and one more
+`auth` branch.
 
 The alternative is to accept the risk: the grant is the owner's own, the repository can only reach tools of a server the
 owner already trusts, and the existing gates apply. This is weaker. The same owner can already read the repository into
@@ -558,7 +554,7 @@ to the repository root.
 | Placement (D3)                                                 | OCL's node host skips OAuth servers. OMP's broker keeps refresh tokens but the access token reaches the client. OCL `oauth.authProfileId` also gives the downstream client only the current access token (docs only). Stead sends none to a Machine.                                                                                                                                                                                                                                                   | OCL `node-host/mcp.ts:470-472`, docs `transports.md:130`; OMP `packages/ai/src/auth/types.ts:275-287`                                                                                                                                                                                         |
 | Use outside Runs (D9)                                          | OCL gives scheduled work no account tools. LC refuses only the interactive sign-in prompt and uses an existing grant unattended, as OW automations do. Stead refuses any use outside a Run, so it differs from LC and OW.                                                                                                                                                                                                                                                                              | OCL `agents/agent-bundle-mcp-harness.ts:407-420`, docs `transports.md:169`; LC `unattended.ts:4-12`; OW `utils/automations.py:800-807`                                                                                                                                                        |
 | Visibility and revoke (S6)                                     | OCL logout clears requester entries and can count them; OCL also has per-requester grants and a `gateway.publicOrigin` (docs only). No source-read reference calls RFC 7009 revoke; Claude Code docs say `claude mcp logout` revokes where supported (docs only).                                                                                                                                                                                                                                      | OCL `agents/mcp-oauth.ts:294-308`, docs `transports.md:132`                                                                                                                                                                                                                                   |
-| Grant binding (D8), call switch `owner_server_allow` (D9)      | No reference binds a grant. OMP's URL-keyed lookup lets a project `mcp.json` use the user's credential. Claude Code prompts to approve project servers, with no binding, and stores sign-ins per endpoint, so a changed definition needs a new sign-in, as the D8 digest does (docs only). No reference has the call switch.                                                                                                                                                                           | OMP `oauth-credentials.ts:47-69`                                                                                                                                                                                                                                                              |
+| Grant binding (D8), call switch `owner_server_allow` (D9)      | Claude Code is the model: a project-scoped server needs a per-project approval, which `claude mcp reset-project-choices` resets, and sign-ins are stored per endpoint, so a changed definition needs a new sign-in, as the D8 digest does (docs only). Stead's binding is narrower: it gates only the reuse of an owner grant. OMP's URL-keyed lookup lets a project `mcp.json` use the user's credential with no approval. No reference has the call switch.                                          | Claude Code docs `code.claude.com/docs/en/mcp`; OMP `oauth-credentials.ts:47-69`                                                                                                                                                                                                              |
 
 D8, the D9 call switch and the revoke request are Stead's own design, which is why tasks 5.9, 5.10, 6.4 and 3.3 carry negative
 tests for them.
@@ -569,7 +565,7 @@ Each row has a mitigation and a test in `tasks.md` (task numbers in the last col
 
 | Threat                                                                                                                         | Mitigation                                                                                                                                                                                                                                                                       | Test           |
 | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted, and injected text uses the standing grant   | Grant binding per repository, or per Machine and root path, with an definition digest (D8, E3). Residual: a checkout row is not checked again against the files at its path                                                                                                      | 5.9, 5.10      |
+| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted, and injected text uses the standing grant   | Grant binding per Machine and root path with a definition digest, approved from the Chat (D8, E3 revised). Accepted residual: a different repository at a bound root with an identical entry inherits the binding, as in Claude Code                                             | 5.9, 5.10      |
 | T2 SSRF through discovery, registration, token, revocation and server URLs taken from a Workspace file or from server metadata | Pinned, admitted connection with a fixed refusal set for Workspace and owner sources, an operator-only host list, and the metadata addresses always refused (D5); redirects judged per hop; bodies bounded                                                                       | 1.1, 5.11, 6.7 |
 | T3 Phishing through the authorize URL                                                                                          | The URL is shown only to the authenticated owner or to the local operator, with the declared server name, the resource origin (the host that receives the token), and the issuer host beside it. A flag marks hosts that differ. The model and the entry result never receive it | 3.3, 5.8       |
 | T4 Callback identity forged through `state`                                                                                    | `state` is a random lookup key only. An owner login is found under the session identity, so another user finds nothing. An installation login completes only in the waiting command, which holds the verifier                                                                    | 3.2, 5.7       |
@@ -627,8 +623,8 @@ OQ1, OQ2, OQ4, OQ6, OQ10 and OQ12 are closed. OQ3 stands as written. OQ5, OQ7 to
 - **OQ7.** Field names. Provisional: `oauth: true | { scope?, authorizationServer? }` (the second only on an operator entry), `mcpOAuth.clientMetadataDocument`, on a remote entry in operator config, Workspace files and owner
   declarations; `mcpOAuth.clients[]` with `issuer`, `clientId`, `clientSecret` (interpolated) in operator config. A
   repository file cannot choose a client, so the explicit client is installation-level only.
-- **OQ8.** Settings surface: a Settings section "MCP servers" listing declarations and grants, with Connect, Disconnect and a
-  confirm card (D8). Layout is a design step in `owner-servers`.
+- **OQ8.** Settings surface: a Settings section "MCP servers" listing declarations, grants, and bindings, with Connect and
+  Disconnect; the binding confirmation stays on the Workspace entry result (D8). Layout is a design step in `owner-servers`.
 - **OQ9.** Cutover sub-issues. None exist besides #1844 and #2335. `operator-runtime` closes #1844 and `owner-servers` closes
   #2335 (E5); confirm that no other sub-issue is needed.
 - **OQ10.** Decided by Leo, 2026-12-16, then superseded the same day by E5: six implementation layers.
