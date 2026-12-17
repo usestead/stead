@@ -2,10 +2,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 
-import {
-  serializeMessage,
-  type JSONRPCMessage,
-} from '@modelcontextprotocol/client';
+import type { JSONRPCMessage } from '@modelcontextprotocol/client';
 
 import { PROTECTED_VALUE_REDACTION_MARKER } from '@workspace/runtime-safety';
 import {
@@ -317,7 +314,9 @@ describe('BoundedStdioTransport', () => {
     };
 
     await transport.send(ping);
-    expect(written.join('')).toBe(serializeMessage(ping));
+    expect(written.join('')).toBe(
+      '{"jsonrpc":"2.0","id":3,"method":"ping","params":{}}\n',
+    );
   });
 
   it('waits for drain when stdin.write returns false', async () => {
