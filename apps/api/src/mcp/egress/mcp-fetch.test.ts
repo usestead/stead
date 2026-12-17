@@ -602,6 +602,17 @@ describe('http for an owner connection with oauth off', () => {
     );
   });
 
+  it('does not admit http on port 80 for a host listed only on 443', async () => {
+    const mcp = setup(
+      { 'mcp.lan': ['10.0.0.5'] },
+      { mode: allowed, privateHosts: [{ host: 'mcp.lan', port: 443 }] },
+    );
+
+    expect(await failureCode(mcp.fetch('http://mcp.lan/mcp'))).toBe(
+      'insecure_url',
+    );
+  });
+
   it('still refuses a listed host that resolves to a metadata address', async () => {
     const mcp = setup(
       { 'mcp.lan': ['169.254.169.254'] },

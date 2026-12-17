@@ -83,9 +83,14 @@ export const OAUTH_REQUEST_DEADLINE_MS = 15_000;
 const NO_BODY_TIMEOUT = 0;
 
 const HTTPS_DEFAULT_PORT = 443;
+const HTTP_DEFAULT_PORT = 80;
 
 function effectivePort(url: URL): number {
-  return url.port === '' ? HTTPS_DEFAULT_PORT : Number(url.port);
+  if (url.port !== '') {
+    return Number(url.port);
+  }
+
+  return url.protocol === 'http:' ? HTTP_DEFAULT_PORT : HTTPS_DEFAULT_PORT;
 }
 
 function isListed(url: URL, privateHosts: ReadonlyArray<McpPrivateHost>) {
