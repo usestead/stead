@@ -27,6 +27,6 @@
   "dependencies": {
     "@workspace/config-interpolation": "workspace:*",
     "@workspace/runtime-safety": "workspace:*",
-    "@modelcontextprotocol/sdk": "catalog:"
+    "@modelcontextprotocol/client": "catalog:"
   }
 }

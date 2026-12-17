@@ -2,8 +2,10 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 
-import { serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
-import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import {
+  serializeMessage,
+  type JSONRPCMessage,
+} from '@modelcontextprotocol/client';
 
 import { PROTECTED_VALUE_REDACTION_MARKER } from '@workspace/runtime-safety';
 import {
