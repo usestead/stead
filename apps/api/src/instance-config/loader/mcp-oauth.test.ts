@@ -27,6 +27,8 @@ describe('mcpOAuth.privateHosts', () => {
     ['[FD00::5]:8443', { host: 'fd00::5', port: 8443 }],
     ['0x7f.1', { host: '127.0.0.1' }],
     ['mcp-1.lan', { host: 'mcp-1.lan' }],
+    ['mcp.lan:1', { host: 'mcp.lan', port: 1 }],
+    ['mcp.lan:65535', { host: 'mcp.lan', port: 65_535 }],
   ])('parses %s', (entry, expected) => {
     expect(resolve([entry]).privateHosts).toStrictEqual([expected]);
   });
@@ -56,6 +58,12 @@ describe('mcpOAuth.privateHosts', () => {
   ])('rejects %j', (entry) => {
     expect(() => resolve([entry])).toThrow(InstanceConfigError);
     expect(() => resolve([entry])).toThrow(/mcpOAuth\.privateHosts\[0\]/u);
+  });
+
+  it('keeps the same host on different ports, and with and without a port', () => {
+    expect(
+      resolve(['mcp.lan:80', 'mcp.lan:443', 'mcp.lan']).privateHosts,
+    ).toHaveLength(3);
   });
 
   it('rejects a repeated entry', () => {

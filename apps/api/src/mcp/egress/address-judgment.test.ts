@@ -95,6 +95,19 @@ const EMBEDDED_FORMS: ReadonlyArray<Row> = [
   ['2002:c058:6301::1', 'fixed_set'],
 ];
 
+/** Groups that look like an embedded form but break one of its conditions embed nothing. */
+const NOT_EMBEDDED: ReadonlyArray<Row> = [
+  ['2606:4700:1:2:3:4:5:6', 'public'],
+  ['65:ff9b::a00:1', 'public'],
+  ['64:ff9c::a00:1', 'public'],
+  ['64:ff9b:0:1:1:0:a00:1', 'public'],
+  ['64:ff9b::1:1:a00:1', 'public'],
+  ['::1:1:0:a00:1', 'public'],
+  ['::1:1:0:0:a00:1', 'public'],
+  ['1:1::a00:1', 'public'],
+  ['::1:a00:1', 'public'],
+];
+
 /** Refused for every source, even a listed host. */
 const ALWAYS_REFUSED: ReadonlyArray<Row> = [
   ['2001::1', 'always_refused'],
@@ -135,6 +148,10 @@ describe('MCP address classification', () => {
       expect(classifyAddress(a)).toBe(expected);
     },
   );
+
+  it.each(NOT_EMBEDDED)('judges %s as %s', (address, expected) => {
+    expect(classifyAddress(address)).toBe(expected);
+  });
 
   it.each(ALWAYS_REFUSED)('judges %s as %s', (address, expected) => {
     expect(classifyAddress(address)).toBe(expected);

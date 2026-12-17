@@ -703,3 +703,114 @@ describe('Local-use NAT64 and Teredo stay refused for a listed host', () => {
     );
   });
 });
+
+describe('The MCP egress mutation seams', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['insecure_url', 'An MCP OAuth request must use https.'],
+    ['address_refused', 'Address admission refused the MCP request.'],
+    ['unresolved', 'The MCP host could not be resolved.'],
+  ] as const)('names the %s failure with a fixed message', (code, message) => {
+    const error = new McpEgressError(code);
+
+    expect(error.message).toBe(message);
+    expect(error.name).toBe('McpEgressError');
+    expect(error.code).toBe(code);
+  });
+
+  it.each([{ kind: 'oauth-request' }, { kind: 'connection' }] as const)(
+    'keeps HTTP/2 off for a $kind agent',
+    (mode) => {
+      expect(agentOptionsFor(mode, () => undefined).allowH2).toBe(false);
+    },
+  );
+
+  it('tells two answers apart whose joined text is the same', async () => {
+    const answers = {
+      'mcp.example': ['2606:4700::1', '2606:4700::2'],
+    };
+
+    const mcp = setup(answers);
+
+    await mcp.fetch('https://mcp.example/a');
+    answers['mcp.example'] = ['2606:4700::12', '606:4700::2'];
+    await mcp.fetch('https://mcp.example/b');
+
+    expect(mcp.initOf(1)?.dispatcher).not.toBe(mcp.initOf(0)?.dispatcher);
+    await expectClosed(mcp.initOf(0)?.dispatcher, true);
+  });
+
+  it('closes every agent on dispose', async () => {
+    const mcp = setup({ 'a.example': [PUBLIC], 'b.example': [PUBLIC] });
+
+    await mcp.fetch('https://a.example/');
+    await mcp.fetch('https://b.example/');
+    mcp.dispose();
+
+    await expectClosed(mcp.initOf(0)?.dispatcher, true);
+    await expectClosed(mcp.initOf(1)?.dispatcher, true);
+  });
+
+  it('refuses a scheme other than https and the allowed http', async () => {
+    const mcp = setup(
+      { 'mcp.lan': ['10.0.0.5'] },
+      {
+        mode: { kind: 'connection', allowHttpForListedHost: true },
+        privateHosts: [{ host: 'mcp.lan' }],
+      },
+    );
+
+    expect(await failureCode(mcp.fetch('ftp://mcp.lan/mcp'))).toBe(
+      'insecure_url',
+    );
+    expect(mcp.resolve).not.toHaveBeenCalled();
+  });
+
+  it('gives the whole-request deadline a timeout message', async () => {
+    vi.useFakeTimers();
+
+    const mcp = setup(
+      { 'mcp.example': [PUBLIC] },
+      { mode: { kind: 'oauth-request' } },
+    );
+
+    await mcp.fetch('https://mcp.example/token');
+    vi.advanceTimersByTime(OAUTH_REQUEST_DEADLINE_MS);
+
+    expect(mcp.initOf(0)?.signal?.reason).toMatchObject({
+      name: 'TimeoutError',
+      message: 'The request timed out.',
+    });
+  });
+
+  it('rejects with the caller reason when the signal aborts during the lookup', async () => {
+    const mcp = createMcpFetch({
+      mode: { kind: 'connection' },
+      source: WORKSPACE,
+      privateHosts: [],
+      resolve: () => new Promise(() => undefined),
+      fetch: vi.fn<typeof undiciFetch>(),
+    });
+
+    const controller = new AbortController();
+
+    const run = mcp.fetch('https://mcp.example/', {
+      signal: controller.signal,
+    });
+
+    const reason = new Error('caller stopped the request');
+
+    controller.abort(reason);
+
+    await expect(run).rejects.toBe(reason);
+  });
+
+  it('adds no signal to a request that has none', async () => {
+    const mcp = setup({ 'mcp.example': [PUBLIC] });
+
+    await mcp.fetch('https://mcp.example/mcp');
+
+    expect(Object.keys(mcp.initOf(0) ?? {})).not.toContain('signal');
+  });
+});
