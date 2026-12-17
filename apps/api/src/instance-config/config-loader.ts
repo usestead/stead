@@ -10,6 +10,7 @@ import {
 import { createModelPromptLoader } from './prompt-loader';
 import { assertValidRaw, readRawConfig } from './loader/parse';
 import { resolveGithubConfig } from './loader/github';
+import { resolveMcpOAuthConfig } from './loader/mcp-oauth';
 import { assertWebAdapterNames } from './loader/web-adapters';
 import { assertWebSearchEngineTypes } from './loader/web-search';
 import {
@@ -218,7 +219,7 @@ function resolveSections(
   };
 }
 
-/** The sections that name no credential: runs, http, db, knowledge, skills, remote hosts, workers. */
+/** The sections that name no credential: runs, http, MCP OAuth, db, knowledge, skills, remote hosts, workers. */
 function resolveOperationalSections(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
@@ -227,6 +228,7 @@ function resolveOperationalSections(
   return {
     runs: resolveRunsConfig(raw, env),
     http: resolveHttpConfig(raw, env),
+    mcpOAuth: resolveMcpOAuthConfig(raw),
     db: resolveDbConfig(raw, env),
     knowledge: resolveKnowledge(raw, env),
     skills: resolveSkillsConfig(raw, configPath),

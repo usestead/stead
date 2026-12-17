@@ -1,0 +1,60 @@
+import { InstanceConfigError } from '@workspace/config-interpolation';
+
+import { resolveMcpOAuthConfig } from './mcp-oauth';
+
+function resolve(privateHosts?: Array<string>) {
+  return resolveMcpOAuthConfig(
+    privateHosts === undefined
+      ? { mcpOAuth: {} }
+      : { mcpOAuth: { privateHosts } },
+  );
+}
+
+describe('mcpOAuth.privateHosts', () => {
+  it('defaults to no host', () => {
+    expect(resolveMcpOAuthConfig(undefined)).toStrictEqual({
+      privateHosts: [],
+    });
+    expect(resolve()).toStrictEqual({ privateHosts: [] });
+  });
+
+  it.each([
+    ['10.0.0.5', { host: '10.0.0.5' }],
+    ['mcp.lan:8443', { host: 'mcp.lan', port: 8443 }],
+    ['MCP.LAN', { host: 'mcp.lan' }],
+    ['mcp.lan:443', { host: 'mcp.lan', port: 443 }],
+    ['[::1]', { host: '::1' }],
+    ['[FD00::5]:8443', { host: 'fd00::5', port: 8443 }],
+    ['0x7f.1', { host: '127.0.0.1' }],
+  ])('parses %s', (entry, expected) => {
+    expect(resolve([entry]).privateHosts).toStrictEqual([expected]);
+  });
+
+  it.each([
+    '',
+    '10.0.0.0/8',
+    '*.lan',
+    'https://mcp.lan',
+    'user@mcp.lan',
+    'mcp.lan/path',
+    'mcp.lan?x',
+    'mcp.lan#x',
+    'mcp.lan:',
+    'mcp.lan:0',
+    'mcp.lan:65536',
+    'mcp.lan:http',
+    '::1',
+    '[::1',
+    '[::1]:',
+    ' mcp.lan',
+    'mcp lan',
+    '{env:HOST}',
+  ])('rejects %j', (entry) => {
+    expect(() => resolve([entry])).toThrow(InstanceConfigError);
+    expect(() => resolve([entry])).toThrow(/mcpOAuth\.privateHosts\[0\]/u);
+  });
+
+  it('rejects a repeated entry', () => {
+    expect(() => resolve(['mcp.lan', 'MCP.LAN'])).toThrow(/duplicate/u);
+  });
+});

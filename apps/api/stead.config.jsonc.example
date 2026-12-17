@@ -15,6 +15,10 @@
   // Optional. The token is sent only to api.github.com and grants instance-wide read access.
   // "github": { "token": "{env:GITHUB_READ_TOKEN}" },
 
+  // Optional. Exact hosts (no ranges) that MCP OAuth may reach on a private address.
+  // Cloud metadata addresses stay refused and https stays required.
+  // "mcpOAuth": { "privateHosts": ["mcp.lan:8443"] },
+
   "defaults": {
     "selector": "{env:DEFAULT_MODEL_ID:-system:openai:gpt-5.4-mini}",
     "titleGenerationSelector": "{env:TITLE_GENERATION_MODEL_ID:-system:openai:gpt-5.4-nano}",

@@ -898,6 +898,18 @@
         }
       }
     },
+    "mcpOAuth": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Operator-only settings for MCP OAuth. They take effect with OAuth servers.",
+      "properties": {
+        "privateHosts": {
+          "type": "array",
+          "description": "Exact host names or IP literals, each with an optional port (`10.0.0.5`, `mcp.lan:8443`), that skip the private-range refusal of MCP address admission. No range form exists. Cloud metadata and unspecified addresses stay refused, and https stays required. A Workspace file, an owner declaration, or server metadata cannot add to the list.",
+          "items": { "type": "string", "minLength": 1, "maxLength": 261 }
+        }
+      }
+    },
     "credentialStore": {
       "type": "object",
       "additionalProperties": false,
