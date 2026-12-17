@@ -1,12 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { PassThrough, type Readable } from 'node:stream';
 
-import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import {
   deserializeMessage,
   serializeMessage,
-} from '@modelcontextprotocol/sdk/shared/stdio.js';
-import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+  type JSONRPCMessage,
+} from '@modelcontextprotocol/client';
+import { getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
 
 import { isString, redactProtectedString } from '@workspace/runtime-safety';
 

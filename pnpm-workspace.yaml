@@ -84,13 +84,10 @@ catalog:
   "@hookform/resolvers": ^5.1.1
   "@radix-ui/react-use-controllable-state": 1.2.3
   # Pinned exact, alongside `@ai-sdk/mcp`: the hub pairs the AI SDK's MCP
-  # client with this package's `StdioClientTransport` (through
-  # packages/mcp-workspace), so the two move together. The hub's HTTP path
-  # stays on `@ai-sdk/mcp`'s own transport; the Machine daemon (apps/machine)
-  # also uses this package's `StreamableHTTPClientTransport` for Workspace MCP
-  # servers it opens on the box. 1.32.0 clears GHSA-22jm, GHSA-46jr,
-  # GHSA-6prh, and GHSA-rvq5, all fixed only from 1.32.0.
-  "@modelcontextprotocol/sdk": 1.32.0
+  # client with this package's stdio helpers (through packages/mcp-workspace),
+  # so the two move together. The hub's HTTP path stays on `@ai-sdk/mcp`'s own
+  # transport.
+  "@modelcontextprotocol/client": 2.3.1
   # `@playwright/test` and `playwright` are separate packages that MUST move
   # together: they share a `playwright-core`, and `playwright install` only
   # fetches the browser build its own version pins. A split (root on one
