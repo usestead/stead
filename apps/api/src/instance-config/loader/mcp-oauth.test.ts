@@ -26,6 +26,7 @@ describe('mcpOAuth.privateHosts', () => {
     ['[::1]', { host: '::1' }],
     ['[FD00::5]:8443', { host: 'fd00::5', port: 8443 }],
     ['0x7f.1', { host: '127.0.0.1' }],
+    ['mcp-1.lan', { host: 'mcp-1.lan' }],
   ])('parses %s', (entry, expected) => {
     expect(resolve([entry]).privateHosts).toStrictEqual([expected]);
   });
@@ -49,6 +50,9 @@ describe('mcpOAuth.privateHosts', () => {
     ' mcp.lan',
     'mcp lan',
     '{env:HOST}',
+    'mcp%2elan',
+    String.raw`mcp\lan`,
+    'mcp_lan',
   ])('rejects %j', (entry) => {
     expect(() => resolve([entry])).toThrow(InstanceConfigError);
     expect(() => resolve([entry])).toThrow(/mcpOAuth\.privateHosts\[0\]/u);

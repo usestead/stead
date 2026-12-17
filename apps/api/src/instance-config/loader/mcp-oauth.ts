@@ -8,9 +8,13 @@ import type {
 
 const MAX_PORT = 65_535;
 
-/** `host`, `host:port`, `[v6]`, or `[v6]:port`: no scheme, path, or userinfo. */
+/**
+ * `host`, `host:port`, `[v6]`, or `[v6]:port`. A host name holds letters,
+ * digits, `.`, `-`, and non-ASCII characters: no scheme, path, userinfo,
+ * `%`, or `\`.
+ */
 const ENTRY_PATTERN =
-  /^(?:\[(?<v6>[\da-fA-F:.]+)\]|(?<name>[^\s:/?#@[\]*{}]+))(?::(?<port>\d{1,5}))?$/u;
+  /^(?:\[(?<v6>[\da-fA-F:.]+)\]|(?<name>[\dA-Za-z.\-\u{80}-\u{10FFFF}]+))(?::(?<port>\d{1,5}))?$/u;
 
 /** One exact host name or IP literal, with an optional port. */
 function parsePrivateHost(entry: string): McpPrivateHost | undefined {

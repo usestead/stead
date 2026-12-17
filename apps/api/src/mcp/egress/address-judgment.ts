@@ -1,6 +1,6 @@
 import { BlockList, isIP } from 'node:net';
 
-import { canonicalAddress } from '../transport/address';
+import { canonicalAddress } from '../../web/egress';
 
 /**
  * How admission treats one resolved address (design D5 of `add-mcp-oauth`).
@@ -30,6 +30,12 @@ const ALWAYS_REFUSED_IPV6 = [
   'fd00:c1::a9fe:a9fe',
 ] as const;
 
+/** Teredo obfuscates its embedded address and local-use NAT64 places it by prefix length, so no listed host may use either range. */
+const ALWAYS_REFUSED_IPV6_RANGES = [
+  ['2001::', 32],
+  ['64:ff9b:1::', 48],
+] as const;
+
 const FIXED_SET_IPV4 = [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
@@ -55,9 +61,6 @@ const FIXED_SET_IPV6 = [
   ['fec0::', 10],
   ['ff00::', 8],
   ['2001:db8::', 32],
-  // Teredo hides its embedded address, so the whole range is refused.
-  ['2001::', 32],
-  ['64:ff9b:1::', 48],
 ] as const;
 
 function listOf(
@@ -77,8 +80,15 @@ function listOf(
 }
 
 const ALWAYS_V4 = listOf(ALWAYS_REFUSED_IPV4, 'ipv4', []);
-const ALWAYS_V6 = listOf(ALWAYS_REFUSED_IPV6, 'ipv6', []);
+
+const ALWAYS_V6 = listOf(
+  ALWAYS_REFUSED_IPV6,
+  'ipv6',
+  ALWAYS_REFUSED_IPV6_RANGES,
+);
+
 const FIXED_V4 = listOf([], 'ipv4', FIXED_SET_IPV4);
+
 const FIXED_V6 = listOf([], 'ipv6', FIXED_SET_IPV6);
 
 const STRICTNESS: Readonly<Record<AddressClass, number>> = {

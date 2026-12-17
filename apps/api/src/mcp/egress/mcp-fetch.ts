@@ -9,8 +9,9 @@ import {
   admittedAddressesFor,
   pinnedLookup,
   resolveRequestAddresses,
-} from '../transport/connection';
-import type { ResolveHost, ResolvedAddress } from '../transport/http-client';
+  type ResolveHost,
+  type ResolvedAddress,
+} from '../../web/egress';
 import { classifyAddress, isMetadataHostName } from './address-judgment';
 
 /** Where a URL came from, which decides who may reach a private address. */
@@ -42,7 +43,19 @@ export class McpEgressError extends Error {
   }
 }
 
+/**
+ * `oauth-request`: discovery, registration, token, and revocation. Each is
+ * bounded as a whole. `connection`: an MCP connection, whose headers may wait
+ * for a slow call and whose SSE stream may idle, so only the caller's signal
+ * bounds it. Only a `connection` of an owner declaration with `oauth` off may
+ * use `http`, and only on a listed host.
+ */
+export type McpFetchMode =
+  | { readonly kind: 'oauth-request' }
+  | { readonly kind: 'connection'; readonly allowHttpForListedHost?: boolean };
+
 export type McpFetchDeps = {
+  readonly mode: McpFetchMode;
   readonly source: McpEgressSource;
   /** Operator configuration only: `mcpOAuth.privateHosts`. */
   readonly privateHosts: ReadonlyArray<McpPrivateHost>;
@@ -62,8 +75,9 @@ export type McpFetch = {
   readonly dispose: () => void;
 };
 
-/** Headers must arrive within 10 s, as for a web read. */
-const HEADERS_TIMEOUT_MS = 10_000;
+/** An OAuth request gets 10 s for its headers and 15 s in all, as for registration (design D4). */
+const OAUTH_HEADERS_TIMEOUT_MS = 10_000;
+export const OAUTH_REQUEST_DEADLINE_MS = 15_000;
 
 /** An SSE stream can idle longer than undici's 300 s body default. The caller's signal bounds it. */
 const NO_BODY_TIMEOUT = 0;
@@ -113,33 +127,84 @@ export function admitMcpAddresses(
   });
 }
 
-/** One agent per resolved answer, so a long-lived client reuses its sockets. */
-function createAgentPool() {
-  const agents = new Map<string, Agent>();
+/** The Agent options of a mode, over a lookup pinned to the admitted addresses. */
+export function agentOptionsFor(
+  mode: McpFetchMode,
+  lookup: ReturnType<typeof pinnedLookup>,
+): Agent.Options {
+  const timeouts =
+    mode.kind === 'oauth-request'
+      ? {
+          headersTimeout: OAUTH_HEADERS_TIMEOUT_MS,
+          bodyTimeout: OAUTH_REQUEST_DEADLINE_MS,
+        }
+      : { bodyTimeout: NO_BODY_TIMEOUT };
+
+  return { allowH2: false, ...timeouts, connect: { lookup } };
+}
+
+/** One agent per host name: a changed answer closes the previous agent. */
+function createAgentPool(mode: McpFetchMode) {
+  const agents = new Map<string, { addresses: string; agent: Agent }>();
 
   return {
     agentFor(hostname: string, admitted: ReadonlyArray<ResolvedAddress>) {
-      const key = JSON.stringify([hostname, admitted.map((a) => a.address)]);
-      const existing = agents.get(key);
+      const addresses = admitted
+        .map((a) => a.address)
+        .toSorted()
+        .join(',');
 
-      if (existing !== undefined) return existing;
+      const existing = agents.get(hostname);
 
-      const agent = new Agent({
-        allowH2: false,
-        headersTimeout: HEADERS_TIMEOUT_MS,
-        bodyTimeout: NO_BODY_TIMEOUT,
-        connect: { lookup: pinnedLookup(hostname, admitted) },
-      });
+      if (existing?.addresses === addresses) return existing.agent;
 
-      agents.set(key, agent);
+      void existing?.agent.close();
+
+      const agent = new Agent(
+        agentOptionsFor(mode, pinnedLookup(hostname, admitted)),
+      );
+
+      agents.set(hostname, { addresses, agent });
 
       return agent;
     },
     destroy() {
-      for (const agent of agents.values()) void agent.destroy();
+      for (const { agent } of agents.values()) void agent.destroy();
       agents.clear();
     },
   };
+}
+
+/** `https` always; `http` only for a listed host of a `connection` that allows it. */
+function isSchemeAllowed(url: URL, deps: McpFetchDeps): boolean {
+  if (url.protocol === 'https:') return true;
+
+  return (
+    url.protocol === 'http:' &&
+    deps.mode.kind === 'connection' &&
+    deps.mode.allowHttpForListedHost === true &&
+    isListed(url, deps.privateHosts)
+  );
+}
+
+/** The caller's signal, plus the whole-request deadline of an OAuth request. */
+function withDeadline(
+  mode: McpFetchMode,
+  signal: AbortSignal | null | undefined,
+): AbortSignal | null | undefined {
+  if (mode.kind !== 'oauth-request') return signal;
+
+  const deadline = new AbortController();
+
+  const timer = setTimeout(() => {
+    deadline.abort(new DOMException('The request timed out.', 'TimeoutError'));
+  }, OAUTH_REQUEST_DEADLINE_MS);
+
+  timer.unref();
+
+  return signal == null
+    ? deadline.signal
+    : AbortSignal.any([signal, deadline.signal]);
 }
 
 /** Resolves `url` once and returns the addresses that admission accepts. */
@@ -148,7 +213,7 @@ async function admitRequest(
   signal: AbortSignal | null | undefined,
   deps: McpFetchDeps,
 ): Promise<Array<ResolvedAddress>> {
-  if (url.protocol !== 'https:') throw new McpEgressError('insecure_url');
+  if (!isSchemeAllowed(url, deps)) throw new McpEgressError('insecure_url');
 
   if (isMetadataHostName(url.hostname)) {
     throw new McpEgressError('address_refused');
@@ -182,15 +247,17 @@ async function admitRequest(
  */
 export function createMcpFetch(deps: McpFetchDeps): McpFetch {
   const send = deps.fetch ?? undiciFetch;
-  const pool = createAgentPool();
+  const pool = createAgentPool(deps.mode);
 
   return {
     fetch: async (input, init) => {
       const url = new URL(input);
-      const admitted = await admitRequest(url, init?.signal, deps);
+      const signal = withDeadline(deps.mode, init?.signal);
+      const admitted = await admitRequest(url, signal, deps);
 
       return send(input, {
         ...init,
+        ...(signal != null && { signal }),
         redirect: 'manual',
         dispatcher: pool.agentFor(url.hostname, admitted),
       });

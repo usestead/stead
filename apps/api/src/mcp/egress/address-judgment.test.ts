@@ -75,11 +75,7 @@ const IPV6_FIXED_RANGES: ReadonlyArray<Row> = [
   ['ff02::1', 'fixed_set'],
   ['2001:db8::1', 'fixed_set'],
   ['2001:db9::1', 'public'],
-  ['2001::1', 'fixed_set'],
-  ['2001:0:ffff::1', 'fixed_set'],
   ['2001:1::1', 'public'],
-  ['64:ff9b:1::1', 'fixed_set'],
-  ['64:ff9b:1:ffff::1', 'fixed_set'],
   ['64:ff9b:2::1', 'public'],
   ['2606:4700::1111', 'public'],
 ];
@@ -101,6 +97,12 @@ const EMBEDDED_FORMS: ReadonlyArray<Row> = [
 
 /** Refused for every source, even a listed host. */
 const ALWAYS_REFUSED: ReadonlyArray<Row> = [
+  ['2001::1', 'always_refused'],
+  ['2001:0:ffff::1', 'always_refused'],
+  ['2001:0:a9fe:a9fe::1', 'always_refused'],
+  ['64:ff9b:1::1', 'always_refused'],
+  ['64:ff9b:1::a9fe:a9fe', 'always_refused'],
+  ['64:ff9b:1:ffff::1', 'always_refused'],
   ['0.0.0.0', 'always_refused'],
   ['::', 'always_refused'],
   ['169.254.169.254', 'always_refused'],
