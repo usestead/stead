@@ -89,16 +89,20 @@ describe('McpGrantStore.current', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('reads the key in its canonical form', async () => {
+  it('reads the key by the canonical resource and the exact issuer', async () => {
     const { repository, access } = setup();
     await seedGrant(repository);
 
     await expect(
       access.current({
-        resource: 'HTTPS://MCP.example:443/mcp',
-        issuer: `${GRANT_ISSUER}/`,
+        resource: 'HTTPS://MCP.example:443/mcp/',
+        issuer: GRANT_ISSUER,
       }),
     ).resolves.toMatchObject({ accessToken: grantSecret().accessToken });
+
+    await expect(
+      access.current({ resource: GRANT_RESOURCE, issuer: `${GRANT_ISSUER}/` }),
+    ).rejects.toBeInstanceOf(CredentialUnusableError);
   });
 
   it('reads a newer token on each call', async () => {
