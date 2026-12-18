@@ -5,6 +5,7 @@ import type {
   StoredCredentialKind,
   StoredCredentialService,
 } from '../../db/schema';
+import type { McpTokenEndpointAuthMethod } from '../../instance-config/stead-config';
 import type { CredentialKeyRing } from '../credential-keys';
 
 export const PAYLOAD_FORMAT = 1;
@@ -71,13 +72,8 @@ const codexLoginSecretSchema = z
   })
   .strict();
 
-export const TOKEN_ENDPOINT_AUTH_METHODS = [
-  'none',
-  'client_secret_basic',
-  'client_secret_post',
-] as const;
-
-const tokenEndpointAuthMethodSchema = z.enum(TOKEN_ENDPOINT_AUTH_METHODS);
+const tokenEndpointAuthMethodSchema: z.ZodType<McpTokenEndpointAuthMethod> =
+  z.enum(['none', 'client_secret_basic', 'client_secret_post']);
 
 /** A grant keeps the exact strings; its row keeps their canonical forms. */
 const mcpGrantSecretSchema = z

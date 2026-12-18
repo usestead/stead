@@ -478,16 +478,19 @@ export type RawMcpOAuthConfig = {
   clients?: Array<RawMcpOAuthClient>;
 };
 
+/** How a client authenticates at the token endpoint. */
+export type McpTokenEndpointAuthMethod =
+  | 'none'
+  | 'client_secret_basic'
+  | 'client_secret_post';
+
 /** One client the operator registered with an authorization server by hand. */
 export type RawMcpOAuthClient = {
   issuer: string;
   clientId: string;
   /** A whole-value `{env:}` or `{path:}` token. */
   clientSecret?: string;
-  tokenEndpointAuthMethod?:
-    | 'none'
-    | 'client_secret_basic'
-    | 'client_secret_post';
+  tokenEndpointAuthMethod?: McpTokenEndpointAuthMethod;
   /** The redirect URI registered with the issuer. */
   redirectUri?: string;
 };
@@ -498,10 +501,7 @@ export type McpOAuthClient = {
   readonly issuer: string;
   readonly clientId: string;
   readonly clientSecret?: string;
-  readonly tokenEndpointAuthMethod:
-    | 'none'
-    | 'client_secret_basic'
-    | 'client_secret_post';
+  readonly tokenEndpointAuthMethod: McpTokenEndpointAuthMethod;
   readonly redirectUri?: string;
 };
 

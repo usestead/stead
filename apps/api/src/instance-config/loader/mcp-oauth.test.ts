@@ -251,6 +251,19 @@ describe('mcpOAuth.clients', () => {
     ).toThrow('mcpOAuth.clients[0].redirectUri: must be an https URL');
   });
 
+  it.each([
+    ['a fragment', 'https://stead.example/cb#x'],
+    ['userinfo', 'https://user:pw@stead.example/cb'],
+    ['a fragment on loopback', 'http://localhost:3000/cb#x'],
+    ['userinfo on loopback', 'http://user@localhost:3000/cb'],
+  ])('rejects a redirect URI with %s', (_label, redirectUri) => {
+    expect(() =>
+      resolveClients([{ issuer, clientId: 'c', redirectUri }]),
+    ).toThrow(
+      'mcpOAuth.clients[0].redirectUri: must be an https URL (or http on loopback) without userinfo or a fragment',
+    );
+  });
+
   it('resolves {env:} in the issuer, client id, and redirect URI', () => {
     const { mcpOAuth, protectedValues } = resolveClients(
       [

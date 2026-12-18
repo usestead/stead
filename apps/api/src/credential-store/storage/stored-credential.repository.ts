@@ -262,15 +262,9 @@ export class StoredCredentialRepository {
   }
 
   async findClientByIssuer(issuer: string): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
-      const [row] = await tx
-        .select()
-        .from(storedCredentials)
-        .where(clientOfIssuer(issuer))
-        .limit(1);
-
-      return row;
-    });
+    return this.systemTransaction((tx) =>
+      clientRowOperations(tx, issuer).find(),
+    );
   }
 
   /**

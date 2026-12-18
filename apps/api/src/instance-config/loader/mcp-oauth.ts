@@ -202,9 +202,14 @@ function assertHttpsOrLoopbackUrl(path: string, value: string): void {
 
   if (
     url === null ||
-    (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:'))
+    (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.hash !== ''
   ) {
-    throw new InstanceConfigError(`${path}: must be an https URL`);
+    throw new InstanceConfigError(
+      `${path}: must be an https URL (or http on loopback) without userinfo or a fragment`,
+    );
   }
 }
 
