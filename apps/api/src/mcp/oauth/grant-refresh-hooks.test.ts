@@ -142,6 +142,34 @@ describe('McpGrantStore.current', () => {
     });
   });
 
+  it('A refused connection retries: the refresh is sent on the next connection, once', async () => {
+    const refused = Object.assign(
+      new Error('connect ECONNREFUSED 93.184.216.34:443'),
+      { code: 'ECONNREFUSED', syscall: 'connect' },
+    );
+
+    const send = vi
+      .fn<McpFetchFunction>()
+      .mockRejectedValueOnce(new TypeError('fetch failed', { cause: refused }))
+      .mockResolvedValueOnce(
+        answer({ access_token: NEW_ACCESS, token_type: 'Bearer' }),
+      );
+
+    const { repository, access } = setup(send);
+
+    const row = await seedGrant(
+      repository,
+      grantSecret(),
+      new Date(repository.clock + 1000),
+    );
+
+    await expect(access.current(KEY)).resolves.toMatchObject({
+      accessToken: NEW_ACCESS,
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(repository.rows.get(row.id)?.status).toBe('active');
+  });
+
   it('does not refresh a token that does not expire by the clock', async () => {
     const { repository, access, send } = setup();
     await seedGrant(repository, grantSecret(), null);

@@ -59,6 +59,14 @@ async function bodyOf(send: Mock<McpFetchFunction>) {
   };
 }
 
+/** The cause undici's `fetch failed` carries for a socket error. */
+function socketError(code: string, syscall = 'connect') {
+  return Object.assign(new Error(`${syscall} ${code} 203.0.113.9:443`), {
+    code,
+    syscall,
+  });
+}
+
 describe('mcpGrantExchange', () => {
   it('A refresh keeps the resource: it sends the recorded resource, client and token endpoint, and keeps the grant', async () => {
     const send = vi.fn<McpFetchFunction>(() =>
@@ -251,6 +259,53 @@ describe('mcpGrantExchange', () => {
     });
     expect(transport).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['one address', socketError('ECONNREFUSED')],
+    [
+      'several addresses',
+      Object.assign(
+        new AggregateError([
+          socketError('ECONNREFUSED'),
+          socketError('ECONNREFUSED'),
+        ]),
+        { code: 'ECONNREFUSED' },
+      ),
+    ],
+  ])(
+    'reports a refused connection to the token endpoint as not sent: %s',
+    async (_name, cause) => {
+      const guarded = createMcpFetch({
+        mode: { kind: 'oauth-request', deadlineMs: 45_000 },
+        source: { kind: 'workspace' },
+        privateHosts: [],
+        resolve: () =>
+          Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
+        fetch: vi.fn<typeof undiciFetch>(() =>
+          Promise.reject(new TypeError('fetch failed', { cause })),
+        ),
+      });
+
+      await expect(exchangeWith(guarded.fetch).run()).resolves.toStrictEqual({
+        outcome: 'not_sent',
+      });
+    },
+  );
+
+  it.each(['ECONNRESET', 'UND_ERR_SOCKET'])(
+    'reports a connection that failed with %s as unknown',
+    async (code) => {
+      const send = vi.fn<McpFetchFunction>(() =>
+        Promise.reject(
+          new TypeError('fetch failed', { cause: socketError(code, 'read') }),
+        ),
+      );
+
+      await expect(exchangeWith(send).run()).resolves.toStrictEqual({
+        outcome: 'unknown',
+      });
+    },
+  );
 
   it('reports an abort before dispatch as not sent, and one in flight as unknown', async () => {
     const guarded = createMcpFetch({

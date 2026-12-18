@@ -4,6 +4,7 @@ import {
   refreshAuthorization,
   type OAuthTokens,
 } from '@modelcontextprotocol/client';
+import { z } from 'zod';
 
 import {
   isStorableMcpGrant,
@@ -36,6 +37,16 @@ const PERMANENT_CODES = new Set([
 ]);
 
 /**
+ * undici's `fetch failed` over a refused TCP connection. A refusal answers the
+ * connect, so no byte of the request left. With several addresses the cause is
+ * an `AggregateError` of connect attempts that carries the first one's code.
+ * A reset, a timeout or an abort may follow a dispatch and does not match.
+ */
+const refusedConnectionSchema = z.object({
+  cause: z.object({ code: z.literal('ECONNREFUSED') }),
+});
+
+/**
  * Whether a failure happened before any byte of the request left. Only these
  * are safe to try again: a redirect answer, a timeout, a 5xx and an
  * unreadable answer all follow a dispatch, so the refresh token may be used.
@@ -44,7 +55,8 @@ function isPreSend(error: unknown): boolean {
   return (
     error instanceof McpEgressError ||
     error instanceof McpNotSentError ||
-    error instanceof InsecureTokenEndpointError
+    error instanceof InsecureTokenEndpointError ||
+    refusedConnectionSchema.safeParse(error).success
   );
 }
 
