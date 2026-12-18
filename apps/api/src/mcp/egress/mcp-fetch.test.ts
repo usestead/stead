@@ -10,6 +10,7 @@ import {
   admitMcpAddresses,
   agentOptionsFor,
   createMcpFetch,
+  McpNotSentError,
   OAUTH_REQUEST_DEADLINE_MS,
   type McpFetch,
   type McpFetchMode,
@@ -511,7 +512,7 @@ describe('The judged URL is the dispatched URL', () => {
     mcp.dispose();
     release();
 
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await causeOf(pending)).toMatchObject({ name: 'AbortError' });
 
     expect(send).not.toHaveBeenCalled();
   });
@@ -544,7 +545,7 @@ describe('The judged URL is the dispatched URL', () => {
       fetch: send,
     });
 
-    await expect(mcp.fetch('https://mcp.example/mcp')).rejects.toMatchObject({
+    expect(await causeOf(mcp.fetch('https://mcp.example/mcp'))).toMatchObject({
       name: 'AbortError',
     });
     expect(send).not.toHaveBeenCalled();
@@ -556,7 +557,7 @@ describe('The judged URL is the dispatched URL', () => {
     mcp.dispose();
     release();
 
-    await expect(mcp.fetch('https://mcp.example/mcp')).rejects.toMatchObject({
+    expect(await causeOf(mcp.fetch('https://mcp.example/mcp'))).toMatchObject({
       name: 'AbortError',
     });
     expect(send).not.toHaveBeenCalled();
@@ -629,9 +630,11 @@ describe('The request goes out as the caller wrote it', () => {
     const controller = new AbortController();
     controller.abort();
 
-    await expect(
-      mcp.fetch('https://mcp.example/', { signal: controller.signal }),
-    ).rejects.toThrow(/abort/iu);
+    expect(
+      await causeOf(
+        mcp.fetch('https://mcp.example/', { signal: controller.signal }),
+      ),
+    ).toMatchObject({ name: 'AbortError' });
     expect(mcp.resolve).not.toHaveBeenCalled();
   });
 });
@@ -1024,7 +1027,8 @@ describe('The MCP egress mutation seams', () => {
 
     controller.abort(reason);
 
-    await expect(run).rejects.toBe(reason);
+    expect(await causeOf(run)).toBe(reason);
+    await expect(run).rejects.toBeInstanceOf(McpNotSentError);
   });
 
   it('aborts a request that has no caller signal when disposed', async () => {
@@ -1034,5 +1038,64 @@ describe('The MCP egress mutation seams', () => {
     expect(mcp.initOf(0)?.signal?.aborted).toBe(false);
     mcp.dispose();
     expect(mcp.initOf(0)?.signal?.aborted).toBe(true);
+  });
+});
+
+/** What a request failed with: the cause that a not-sent wrapper carries, else the error itself. */
+async function causeOf(request: Promise<unknown>): Promise<Error | undefined> {
+  let thrown: unknown;
+
+  try {
+    await request;
+  } catch (error) {
+    thrown = error instanceof McpNotSentError ? error.cause : error;
+  }
+
+  return thrown instanceof Error ? thrown : undefined;
+}
+
+describe('a signal that several requests share', () => {
+  it('marks only the request that never left as not sent, though both fail with one reason', async () => {
+    const reason = new Error('the shared signal was aborted');
+    const controller = new AbortController();
+
+    const send = vi.fn<typeof undiciFetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(reason));
+        }),
+    );
+
+    const mcp = createMcpFetch({
+      mode: { kind: 'connection' },
+      source: { kind: 'workspace' },
+      privateHosts: [],
+      resolve: () => Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
+      fetch: send,
+    });
+
+    // The second request leaves, then the shared signal aborts it.
+    const sent = mcp.fetch('https://mcp.example/a', {
+      signal: controller.signal,
+    });
+
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    controller.abort(reason);
+
+    // The first request meets the aborted signal before it can leave.
+    const unsent = mcp.fetch('https://mcp.example/b', {
+      signal: controller.signal,
+    });
+
+    const inFlight = await sent.catch((error: unknown) => error);
+    const refused = await unsent.catch((error: unknown) => error);
+
+    expect(inFlight).toBe(reason);
+    expect(inFlight).not.toBeInstanceOf(McpNotSentError);
+    expect(refused).toBeInstanceOf(McpNotSentError);
+    expect(refused).toMatchObject({ cause: reason });
+    // Marking the first must not mark the shared reason.
+    expect(inFlight).toBe(reason);
+    expect(reason).not.toBeInstanceOf(McpNotSentError);
   });
 });

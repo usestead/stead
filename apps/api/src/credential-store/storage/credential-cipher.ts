@@ -82,6 +82,8 @@ const mcpGrantSecretSchema = z
     refreshToken: z.string().min(1).optional(),
     tokenType: z.string().min(1),
     scope: z.string().min(1).optional(),
+    /** The scope of a `403 insufficient_scope` challenge: the next login asks for it. */
+    challengeScope: z.string().min(1).optional(),
     resource: z.string().min(1),
     issuer: z.string().min(1),
     tokenEndpoint: z.string().min(1),

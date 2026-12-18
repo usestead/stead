@@ -142,6 +142,27 @@ export class GrantRepositoryFake implements Pick<
     return Promise.resolve(saved);
   }
 
+  replacePayloadWhenIdle(
+    input: Parameters<Repository['replacePayloadWhenIdle']>[0],
+  ) {
+    const row = this.at(input.id, input.expectedVersion);
+
+    const idle =
+      row?.exchangeVersion === null &&
+      (row.refreshLeaseUntil === null ||
+        row.refreshLeaseUntil.getTime() <= this.clock);
+
+    return Promise.resolve(
+      idle
+        ? this.bump(row, {
+            keyId: input.keyId,
+            payloadFormat: input.payloadFormat,
+            payload: input.payload,
+          })
+        : undefined,
+    );
+  }
+
   markNeedsLogin(input: { id: string; expectedVersion: number }) {
     const row = this.at(input.id, input.expectedVersion);
 

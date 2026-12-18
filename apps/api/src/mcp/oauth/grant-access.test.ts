@@ -1,0 +1,545 @@
+import { Response } from 'undici';
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  CredentialRefreshUnavailableError,
+  CredentialUnusableError,
+} from '../../credential-store/credential-refresh-options';
+import { parseCredentialKeys } from '../../credential-store/credential-keys';
+import { openMcpGrant } from '../../credential-store/storage/credential-cipher';
+import { createGrantRepositoryFake } from '../../testing/in-memory-grant-repository';
+import {
+  GRANT_ISSUER,
+  GRANT_RESOURCE,
+  grantRing,
+  grantSecret,
+  seedGrant,
+} from '../../testing/mcp-grant-fixtures';
+import { grantAccessOver } from '../../testing/mcp-grant-access-fixture';
+import type { McpFetchFunction } from '../egress/mcp-fetch';
+
+const KEY = { resource: GRANT_RESOURCE, issuer: GRANT_ISSUER };
+const NEW_ACCESS = 'access-token-NEWNEWNEWNEW';
+
+type Json = Readonly<Record<string, string | ReadonlyArray<string> | number>>;
+
+function answer(body: Json, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function accessOver(
+  repository: ReturnType<typeof createGrantRepositoryFake>,
+  ring: typeof grantRing,
+  protect: (value: string) => void,
+  send: McpFetchFunction,
+) {
+  return grantAccessOver(repository, send, { ring, protect }).access;
+}
+
+function setup(
+  send: McpFetchFunction = vi.fn(() =>
+    Promise.resolve(
+      answer({
+        access_token: NEW_ACCESS,
+        token_type: 'Bearer',
+        expires_in: 3600,
+      }),
+    ),
+  ),
+) {
+  const repository = createGrantRepositoryFake();
+  const protect = vi.fn<(value: string) => void>();
+
+  const access = accessOver(repository, grantRing, protect, send);
+
+  return { repository, access, protect, send };
+}
+
+async function rejection(promise: Promise<unknown>) {
+  return promise.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+}
+
+describe('McpGrantAccess.current', () => {
+  it('reads the stored token and protects it without a refresh', async () => {
+    const { repository, access, protect, send } = setup();
+    const row = await seedGrant(repository);
+
+    const grant = await access.current(KEY);
+
+    expect(grant).toStrictEqual({
+      id: row.id,
+      version: 1,
+      generation: 1,
+      accessToken: grantSecret().accessToken,
+    });
+    expect(protect).toHaveBeenCalledWith(grantSecret().accessToken);
+    expect(protect).toHaveBeenCalledWith(grantSecret().refreshToken);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('reads the key in its canonical form', async () => {
+    const { repository, access } = setup();
+    await seedGrant(repository);
+
+    await expect(
+      access.current({
+        resource: 'HTTPS://MCP.example:443/mcp',
+        issuer: `${GRANT_ISSUER}/`,
+      }),
+    ).resolves.toMatchObject({ accessToken: grantSecret().accessToken });
+  });
+
+  it('reads a newer token on each call', async () => {
+    const { repository, access } = setup();
+    const row = await seedGrant(repository);
+
+    await access.current(KEY);
+    repository.rows.delete(row.id);
+    await seedGrant(
+      repository,
+      grantSecret({ accessToken: 'access-token-LOGIN0000000000' }),
+    );
+
+    await expect(access.current(KEY)).resolves.toMatchObject({
+      accessToken: 'access-token-LOGIN0000000000',
+    });
+  });
+
+  it('A refresh keeps the generation: a token that expires within the margin is refreshed', async () => {
+    const { repository, access, send } = setup();
+
+    const row = await seedGrant(
+      repository,
+      grantSecret(),
+      new Date(repository.clock + 60_000),
+    );
+
+    const grant = await access.current(KEY);
+
+    expect(grant).toMatchObject({
+      accessToken: NEW_ACCESS,
+      version: 2,
+      generation: 1,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    const stored = repository.rows.get(row.id)!;
+    expect(stored.grantGeneration).toBe(1);
+    expect(openMcpGrant(grantRing, stored, stored)).toMatchObject({
+      resource: GRANT_RESOURCE,
+      accessToken: NEW_ACCESS,
+    });
+  });
+
+  it('does not refresh a token that does not expire by the clock', async () => {
+    const { repository, access, send } = setup();
+    await seedGrant(repository, grantSecret(), null);
+
+    await expect(access.current(KEY)).resolves.toMatchObject({
+      accessToken: grantSecret().accessToken,
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('fails with no grant', async () => {
+    const { access } = setup();
+
+    expect(await rejection(access.current(KEY))).toStrictEqual(
+      new CredentialUnusableError('mcp grant', 'not_stored'),
+    );
+  });
+
+  it('fails with a grant that needs a login', async () => {
+    const { repository, access } = setup();
+    const row = await seedGrant(repository);
+    await repository.markNeedsLogin({
+      id: row.id,
+      expectedVersion: row.version,
+    });
+
+    expect(await rejection(access.current(KEY))).toStrictEqual(
+      new CredentialUnusableError('mcp grant', 'needs_login'),
+    );
+  });
+
+  it('fails when the key that sealed the grant is gone', async () => {
+    const { repository, send } = setup();
+    await seedGrant(repository);
+
+    const other = accessOver(
+      repository,
+      parseCredentialKeys([Buffer.alloc(32, 7).toString('base64')]),
+      vi.fn(),
+      send,
+    );
+
+    expect(await rejection(other.current(KEY))).toStrictEqual(
+      new CredentialUnusableError('mcp grant', 'undecryptable'),
+    );
+  });
+
+  it('serves an expiring token with no refresh token until it expires, then needs a login', async () => {
+    const { repository, access, send } = setup();
+    const { refreshToken: _unused, ...bare } = grantSecret();
+
+    const row = await seedGrant(
+      repository,
+      bare,
+      new Date(repository.clock + 60_000),
+    );
+
+    await expect(access.current(KEY)).resolves.toMatchObject({
+      accessToken: bare.accessToken,
+    });
+    expect(repository.rows.get(row.id)?.status).toBe('active');
+
+    repository.clock += 120_000;
+
+    expect(await rejection(access.current(KEY))).toStrictEqual(
+      new CredentialUnusableError('mcp grant', 'needs_login'),
+    );
+    expect(repository.rows.get(row.id)?.status).toBe('needs_login');
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('McpGrantAccess.recover', () => {
+  it('A recovery after one rejection uses a newer stored token and sends no refresh', async () => {
+    const { repository, access, send } = setup();
+    await seedGrant(
+      repository,
+      grantSecret({ accessToken: 'access-token-PEER00000000000' }),
+    );
+
+    await expect(
+      access.recover(KEY, 'access-token-REJECTED0000000'),
+    ).resolves.toMatchObject({
+      accessToken: 'access-token-PEER00000000000',
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('A refresh after one rejection happens once when the store still holds the rejected token', async () => {
+    const { repository, access, send } = setup();
+    await seedGrant(repository);
+
+    const grant = await access.recover(KEY, grantSecret().accessToken);
+
+    expect(grant.accessToken).toBe(NEW_ACCESS);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('is unavailable when the refresh could not send and the token was rejected', async () => {
+    const { repository, access } = setup();
+    await seedGrant(repository);
+
+    repository.takeRefreshLease = () => Promise.resolve(undefined);
+
+    expect(
+      await rejection(access.recover(KEY, grantSecret().accessToken)),
+    ).toBeInstanceOf(CredentialRefreshUnavailableError);
+  });
+
+  it('needs a login when a rejected grant has no refresh token', async () => {
+    const { repository, access } = setup();
+    const { refreshToken: _unused, ...bare } = grantSecret();
+    const row = await seedGrant(repository, bare);
+
+    expect(
+      await rejection(access.recover(KEY, bare.accessToken)),
+    ).toStrictEqual(new CredentialUnusableError('mcp grant', 'needs_login'));
+    expect(repository.rows.get(row.id)?.status).toBe('needs_login');
+  });
+
+  it('A permanent refresh failure needs a login', async () => {
+    const refusal = vi.fn(() =>
+      Promise.resolve(answer({ error: 'invalid_grant' }, 400)),
+    );
+
+    const { repository, access } = setup(refusal);
+    const row = await seedGrant(repository);
+
+    expect(
+      await rejection(access.recover(KEY, grantSecret().accessToken)),
+    ).toStrictEqual(new CredentialUnusableError('mcp grant', 'needs_login'));
+    expect(repository.rows.get(row.id)?.status).toBe('needs_login');
+  });
+});
+
+describe('McpGrantAccess writes', () => {
+  it('marks only the version that the request carried', async () => {
+    const { repository, access } = setup();
+    const row = await seedGrant(repository);
+    const carried = await access.current(KEY);
+
+    await repository.replaceGrant({
+      id: row.id,
+      expectedVersion: row.version,
+      keyId: row.keyId,
+      payloadFormat: row.payloadFormat,
+      payload: row.payload,
+      expiresAt: null,
+    });
+    await access.markNeedsLogin(carried);
+
+    expect(repository.rows.get(row.id)).toMatchObject({
+      status: 'active',
+      grantGeneration: 2,
+    });
+
+    await access.markNeedsLogin({ ...carried, version: 2 });
+
+    expect(repository.rows.get(row.id)).toMatchObject({
+      status: 'needs_login',
+      grantGeneration: 2,
+    });
+  });
+
+  it('records a challenge scope without changing the generation or the status', async () => {
+    const { repository, access } = setup();
+    const row = await seedGrant(repository);
+    const carried = await access.current(KEY);
+
+    await access.recordChallengeScope(carried, 'read write');
+
+    const stored = repository.rows.get(row.id)!;
+    expect(stored).toMatchObject({
+      status: 'active',
+      grantGeneration: 1,
+      version: 2,
+    });
+    expect(stored.expiresAt).toStrictEqual(row.expiresAt);
+    expect(openMcpGrant(grantRing, stored, stored).challengeScope).toBe(
+      'read write',
+    );
+  });
+
+  it('records no challenge scope while a peer holds the refresh lease or has an exchange in flight', async () => {
+    const { repository, access, send } = setup();
+    const row = await seedGrant(repository);
+    const carried = await access.current(KEY);
+
+    await repository.takeRefreshLease({
+      id: row.id,
+      version: row.version,
+      owner: 'peer',
+      leaseMs: 60_000,
+    });
+    await access.recordChallengeScope(carried, 'write');
+
+    expect(repository.rows.get(row.id)).toMatchObject({
+      version: 1,
+      refreshOwner: 'peer',
+    });
+
+    await repository.markExchangeStarted({
+      id: row.id,
+      version: row.version,
+      owner: 'peer',
+    });
+    repository.clock += 120_000;
+    await access.recordChallengeScope(carried, 'write');
+
+    // The lease ran out but the exchange marker still stands.
+    expect(repository.rows.get(row.id)).toMatchObject({
+      version: 1,
+      exchangeVersion: 1,
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('records no challenge scope for a version that changed', async () => {
+    const { repository, access } = setup();
+    const row = await seedGrant(repository);
+    const carried = await access.current(KEY);
+    await access.markNeedsLogin(carried);
+
+    await access.recordChallengeScope(carried, 'write');
+
+    expect(repository.rows.get(row.id)?.status).toBe('needs_login');
+    expect(
+      openMcpGrant(
+        grantRing,
+        repository.rows.get(row.id)!,
+        repository.rows.get(row.id)!,
+      ).challengeScope,
+    ).toBeUndefined();
+  });
+
+  it('keeps a challenge scope through a refresh', async () => {
+    const { repository, access } = setup();
+
+    const row = await seedGrant(
+      repository,
+      grantSecret({ challengeScope: 'write' }),
+      new Date(repository.clock + 1000),
+    );
+
+    await access.current(KEY);
+
+    const stored = repository.rows.get(row.id)!;
+    expect(openMcpGrant(grantRing, stored, stored)).toMatchObject({
+      accessToken: NEW_ACCESS,
+      challengeScope: 'write',
+    });
+  });
+});
+
+describe('McpGrantAccess.fingerprint and isUsable', () => {
+  it('changes with a login and with no refresh or needs_login write', async () => {
+    const { repository, access } = setup();
+
+    const row = await seedGrant(
+      repository,
+      grantSecret(),
+      new Date(repository.clock + 1000),
+    );
+
+    const other = await seedGrant(
+      repository,
+      grantSecret({ resource: 'https://other.example/mcp' }),
+    );
+
+    const before = await access.fingerprint(GRANT_RESOURCE);
+
+    expect(before).toBe(`${row.id}:1`);
+    expect(before).not.toContain(other.id);
+
+    await access.current(KEY);
+    await access.markNeedsLogin({
+      id: row.id,
+      version: 2,
+      generation: 1,
+      accessToken: 'x',
+    });
+    await expect(access.fingerprint('https://MCP.example/mcp')).resolves.toBe(
+      before,
+    );
+
+    await repository.replaceGrant({
+      id: row.id,
+      expectedVersion: 3,
+      keyId: row.keyId,
+      payloadFormat: row.payloadFormat,
+      payload: row.payload,
+      expiresAt: null,
+    });
+    expect(await access.fingerprint(GRANT_RESOURCE)).toBe(`${row.id}:2`);
+
+    const second = await seedGrant(
+      repository,
+      grantSecret({ issuer: 'https://other-issuer.example' }),
+    );
+
+    expect((await access.fingerprint(GRANT_RESOURCE)).split(',')).toStrictEqual(
+      [`${row.id}:2`, `${second.id}:1`].toSorted(),
+    );
+  });
+
+  it('reports a usable grant only when one is stored and active', async () => {
+    const { repository, access } = setup();
+
+    await expect(access.isUsable(KEY)).resolves.toBe(false);
+
+    const row = await seedGrant(repository);
+    await expect(access.isUsable(KEY)).resolves.toBe(true);
+
+    await repository.markNeedsLogin({ id: row.id, expectedVersion: 1 });
+    await expect(access.isUsable(KEY)).resolves.toBe(false);
+  });
+});
+
+describe('McpGrantAccess disconnect during a refresh', () => {
+  it('Disconnect of a grant during a refresh asks to revoke the returned token and stores nothing', async () => {
+    const seen: Array<string> = [];
+
+    const send: McpFetchFunction = vi.fn((url) => {
+      const target = String(url);
+      seen.push(target);
+
+      if (target.endsWith('/token')) {
+        // The owner disconnects while the token endpoint is answering.
+        repository.rows.clear();
+
+        return Promise.resolve(
+          answer({
+            access_token: NEW_ACCESS,
+            refresh_token: 'refresh-token-ROTATED000000',
+            token_type: 'Bearer',
+          }),
+        );
+      }
+
+      if (target.includes('.well-known')) {
+        return Promise.resolve(
+          answer({
+            issuer: GRANT_ISSUER,
+            authorization_endpoint: `${GRANT_ISSUER}/authorize`,
+            token_endpoint: `${GRANT_ISSUER}/token`,
+            revocation_endpoint: `${GRANT_ISSUER}/revoke`,
+            response_types_supported: ['code'],
+          }),
+        );
+      }
+
+      return Promise.resolve(new Response(null, { status: 200 }));
+    });
+
+    const { repository, access } = setup(send);
+    await seedGrant(
+      repository,
+      grantSecret(),
+      new Date(repository.clock + 1000),
+    );
+
+    expect(await rejection(access.current(KEY))).toStrictEqual(
+      new CredentialUnusableError('mcp grant', 'not_stored'),
+    );
+
+    await vi.waitFor(() => expect(seen).toContain(`${GRANT_ISSUER}/revoke`));
+
+    const revoke = vi
+      .mocked(send)
+      .mock.calls.find(([url]) => String(url).endsWith('/revoke'));
+
+    expect(await new Response(revoke?.[1]?.body).text()).toContain(
+      'refresh-token-ROTATED000000',
+    );
+    expect(repository.rows.size).toBe(0);
+  });
+
+  it('ignores a failing revocation', async () => {
+    const send: McpFetchFunction = vi.fn((url) => {
+      if (String(url).endsWith('/token')) {
+        repository.rows.clear();
+
+        return Promise.resolve(
+          answer({
+            access_token: NEW_ACCESS,
+            refresh_token: 'refresh-token-ROTATED000000',
+            token_type: 'Bearer',
+          }),
+        );
+      }
+
+      return Promise.reject(new Error('metadata unreachable'));
+    });
+
+    const { repository, access } = setup(send);
+    await seedGrant(
+      repository,
+      grantSecret(),
+      new Date(repository.clock + 1000),
+    );
+
+    expect(await rejection(access.current(KEY))).toBeInstanceOf(
+      CredentialUnusableError,
+    );
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  });
+});

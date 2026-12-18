@@ -5,7 +5,7 @@ import {
 import { ZodError } from 'zod';
 
 import { McpRegistrationBusyError } from '../../credential-store/mcp-client-registrations';
-import { McpEgressError } from '../egress/mcp-fetch';
+import { McpEgressError, McpNotSentError } from '../egress/mcp-fetch';
 
 /**
  * The closed set of reasons an OAuth registration or exchange fails. A reason
@@ -128,6 +128,8 @@ function oauthReason(code: string): McpOAuthReason {
 /** Maps any error of a registration or exchange to a closed reason. */
 export function mapOAuthFailure(error: unknown): McpOAuthReason {
   if (error instanceof McpOAuthError) return error.reason;
+
+  if (error instanceof McpNotSentError) return mapOAuthFailure(error.cause);
 
   if (error instanceof McpEgressError) return error.code;
 
