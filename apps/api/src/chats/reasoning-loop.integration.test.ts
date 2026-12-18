@@ -245,7 +245,10 @@ describeIfDb('reasoning tokens end-to-end (master, no tool loop)', () => {
       systemPrompts: new SystemPromptsService(),
       personalization: { resolvePromptUser: () => Promise.resolve(undefined) },
       knowledgeCandidates,
-      mcpRuntime: { snapshotCandidates: () => [] },
+      mcpRuntime: {
+        snapshotCandidates: () => [],
+        reconnectChangedGrants: () => Promise.resolve(),
+      },
       memory: new MemoryService(tenantDb),
       recencyDigest: new RecencyDigestService(tenantDb),
     });

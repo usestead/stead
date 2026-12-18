@@ -119,7 +119,10 @@ export class AttemptContextPreparation {
     @Inject(KnowledgeToolCandidateResolver)
     private readonly knowledgeCandidates: KnowledgeToolCandidateResolverPort,
     @Inject(McpRuntimeService)
-    private readonly mcpRuntime: Pick<McpRuntimeService, 'snapshotCandidates'>,
+    private readonly mcpRuntime: Pick<
+      McpRuntimeService,
+      'snapshotCandidates' | 'reconnectChangedGrants'
+    >,
     @Inject(MemoryService)
     private readonly memory: MemorySettingsBindingResolver,
     private readonly attemptStagedContext: AttemptStagedContextService,
@@ -531,6 +534,10 @@ export class AttemptContextPreparation {
       ownerUserId: input.userId,
       allowedToolRules,
     });
+
+    // A server whose grant changed reconnects first, so a login applies
+    // without a restart; it waits at most the connect deadline.
+    await this.mcpRuntime.reconnectChangedGrants(input.abortSignal);
 
     const operatorCandidates = this.mcpRuntime.snapshotCandidates();
 

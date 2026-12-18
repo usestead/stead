@@ -402,7 +402,10 @@ describeIfDb(
           resolvePromptUser: () => Promise.resolve(undefined),
         },
         knowledgeCandidates: { resolve: () => Promise.resolve([]) },
-        mcpRuntime: { snapshotCandidates: () => [] },
+        mcpRuntime: {
+          snapshotCandidates: () => [],
+          reconnectChangedGrants: () => Promise.resolve(),
+        },
         memory: new MemoryService(tenantDb),
         recencyDigest: new RecencyDigestService(tenantDb),
       });

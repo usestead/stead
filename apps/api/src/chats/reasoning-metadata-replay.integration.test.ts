@@ -271,7 +271,10 @@ describeWithDatabase(
           resolvePromptUser: () => Promise.resolve(undefined),
         },
         knowledgeCandidates,
-        mcpRuntime: { snapshotCandidates: () => [] },
+        mcpRuntime: {
+          snapshotCandidates: () => [],
+          reconnectChangedGrants: () => Promise.resolve(),
+        },
         memory: new MemoryService(tenantDb),
         recencyDigest: new RecencyDigestService(tenantDb),
       });
