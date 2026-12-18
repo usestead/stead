@@ -16,6 +16,8 @@ node_modules
 coverage
 playwright-report/
 test-results/
+# Throwaway specs from the verify skill.
+e2e/verify/
 .auth/
 
 # Local visual-test run artifacts. Baseline PNG/JSON remain committed.
