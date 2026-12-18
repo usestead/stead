@@ -62,6 +62,11 @@ const REVIEWED_NON_SECRETS: ReadonlyArray<{
     reason:
       'the name of a stored Credential, never its value; the schema forbids interpolation in it',
   },
+  {
+    pointer: '/mcpServers/*/oauth/authorizationServer',
+    reason:
+      'the issuer URL of an authorization server, a public identifier that its own metadata publishes',
+  },
 ];
 
 /**
