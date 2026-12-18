@@ -11,7 +11,7 @@ export const OAUTH_BODY_LIMIT_BYTES = 256 * 1024;
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
-const chunkSchema = z.instanceof(Uint8Array);
+export const chunkSchema = z.instanceof(Uint8Array);
 
 /** Reads at most `limit` bytes, then fails without buffering the rest. */
 async function readBounded(

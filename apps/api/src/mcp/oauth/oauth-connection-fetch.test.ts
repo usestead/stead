@@ -10,7 +10,7 @@ import {
   grantSecret,
   seedGrant,
 } from '../../testing/mcp-grant-fixtures';
-import { grantAccessOver } from '../../testing/mcp-grant-access-fixture';
+import { grantStoreOver } from '../../testing/mcp-grant-store-fixture';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 import {
   McpGrantUnavailableError,
@@ -65,7 +65,7 @@ function setup(script: Script, { expiresIn = 3_600_000 } = {}) {
     );
   });
 
-  const { access } = grantAccessOver(repository, refreshFetch);
+  const { store: access } = grantStoreOver(repository, refreshFetch);
 
   const fetchOf = createOAuthConnectionFetch({
     send,
@@ -230,6 +230,18 @@ describe('createOAuthConnectionFetch', () => {
     ).rejects.toBeInstanceOf(McpGrantUnavailableError);
     expect(refreshes).toHaveLength(1);
     expect(sent).toHaveLength(2);
+  });
+
+  it('A store error while marking a second 401 still reports lost access and answers 401', async () => {
+    const { repository, seed, fetchOf, lost } = setup(unauthorized);
+    await seed();
+
+    repository.markNeedsLogin = () => Promise.reject(new Error('db down'));
+
+    const response = await fetchOf(GRANT_RESOURCE, post(INITIALIZE));
+
+    expect(response.status).toBe(401);
+    expect(lost).toHaveBeenCalledTimes(1);
   });
 
   it('A newer grant is not marked when a stale request is rejected', async () => {

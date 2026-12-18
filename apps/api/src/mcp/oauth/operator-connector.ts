@@ -1,7 +1,9 @@
-import type { McpGrantAccess } from './grant-access';
+import type { McpGrantStore } from '../../credential-store/mcp-grant-store';
+import type { McpRefreshFetches } from './refresh-fetches';
 import { discoverMcpOAuth } from './discovery';
 import {
   createMcpFetch,
+  type McpEgressSource,
   type McpFetch,
   type McpFetchDeps,
 } from '../egress/mcp-fetch';
@@ -46,17 +48,16 @@ export type McpOAuthConnector = {
 
 export type OperatorConnectorDeps = {
   readonly access: Pick<
-    McpGrantAccess,
+    McpGrantStore,
     | 'fingerprint'
     | 'isUsable'
     | 'current'
     | 'recover'
     | 'markNeedsLogin'
     | 'recordChallengeScope'
-    | 'register'
   >;
-  /** Closes what the grant access owns. */
-  readonly dispose: () => void;
+  /** The fetches of refreshes and revocations, which learn the entry of each grant. */
+  readonly fetches: Pick<McpRefreshFetches, 'register' | 'dispose'>;
   readonly privateHosts: McpFetchDeps['privateHosts'];
   /** The installation's protected set, which a read grant adds its tokens to. */
   readonly protectedValues: () => ReadonlyArray<string>;
@@ -65,6 +66,19 @@ export type OperatorConnectorDeps = {
   readonly fetch?: McpFetchDeps['fetch'];
 };
 
+/** The egress source of an operator entry: its own hosts are exempt from admission. */
+function operatorSource(
+  server: McpOAuthServer,
+): Extract<McpEgressSource, { kind: 'operator' }> {
+  return {
+    kind: 'operator',
+    serverUrl: server.url,
+    ...(server.oauth.authorizationServer !== undefined && {
+      authorizationServer: server.oauth.authorizationServer,
+    }),
+  };
+}
+
 function fetchFor(
   deps: OperatorConnectorDeps,
   server: McpOAuthServer,
@@ -72,13 +86,7 @@ function fetchFor(
 ): McpFetch {
   return createMcpFetch({
     mode,
-    source: {
-      kind: 'operator',
-      serverUrl: server.url,
-      ...(server.oauth.authorizationServer !== undefined && {
-        authorizationServer: server.oauth.authorizationServer,
-      }),
-    },
+    source: operatorSource(server),
     privateHosts: deps.privateHosts,
     resolve: deps.resolve,
     ...(deps.fetch !== undefined && { fetch: deps.fetch }),
@@ -125,12 +133,7 @@ async function openServer(
     fetch: requests.fetch,
   });
 
-  deps.access.register(discovery, {
-    url: server.url,
-    ...(server.oauth.authorizationServer !== undefined && {
-      authorizationServer: server.oauth.authorizationServer,
-    }),
-  });
+  deps.fetches.register(discovery, operatorSource(server));
 
   // Read before the grant, so a login in between counts as a change.
   const fingerprint = await deps.access.fingerprint(discovery.resource);
@@ -148,9 +151,9 @@ export function createOperatorConnector(
 ): McpOAuthConnector {
   return {
     fingerprint: (resource) => deps.access.fingerprint(resource),
-    dispose: deps.dispose,
+    dispose: () => deps.fetches.dispose(),
     open: async (server) => {
-      // Discovery only: a refresh uses the fetches that the grant access owns.
+      // Discovery only: a refresh uses the fetches that `fetches` owns.
       const requests = fetchFor(deps, server, { kind: 'oauth-request' });
 
       try {

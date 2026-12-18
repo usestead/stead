@@ -1,18 +1,18 @@
 import { extractWWWAuthenticateParams } from '@modelcontextprotocol/client';
 import { isRecord, isString } from '@workspace/runtime-safety';
 import type { Response as UndiciResponse } from 'undici';
-import { z } from 'zod';
 
 import {
   CredentialRefreshUnavailableError,
   CredentialUnusableError,
 } from '../../credential-store/credential-refresh-options';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
-import type { McpAccessGrant } from '../../credential-store/mcp-grant-store';
-import type { McpGrantAccess } from './grant-access';
+import type {
+  McpAccessGrant,
+  McpGrantStore,
+} from '../../credential-store/mcp-grant-store';
+import { chunkSchema } from './oauth-http';
 import { validChallengeScope } from './scope';
-
-const chunkSchema = z.instanceof(Uint8Array);
 
 /** The fixed text of a request that could not carry a token: no URL, no token, no cause. */
 export class McpGrantUnavailableError extends Error {
@@ -26,7 +26,7 @@ export type OAuthConnectionFetchDeps = {
   /** The admitted, redirect-free fetch of a `connection`. */
   readonly send: McpFetchFunction;
   readonly access: Pick<
-    McpGrantAccess,
+    McpGrantStore,
     'current' | 'recover' | 'markNeedsLogin' | 'recordChallengeScope'
   >;
   readonly key: { readonly resource: string; readonly issuer: string };
@@ -140,8 +140,12 @@ class OAuthConnection {
     const second = await this.sendWith(target, request, recovered.accessToken);
 
     if (second.status === 401) {
-      await this.deps.access.markNeedsLogin(recovered);
+      // Lost access is recorded first: a store error must not hide it.
       this.deps.onLostAccess();
+
+      await this.deps.access.markNeedsLogin(recovered).catch(() => {
+        // The server is `auth` either way; the 401 answer still reaches the caller.
+      });
     }
 
     return second;
@@ -165,13 +169,14 @@ class OAuthConnection {
   }
 
   private lose(error: unknown): never {
-    if (error instanceof CredentialUnusableError) this.deps.onLostAccess();
-
     // A refresh that could not run is not lost access: the next attempt may.
-    if (
-      error instanceof CredentialUnusableError ||
-      error instanceof CredentialRefreshUnavailableError
-    ) {
+    if (error instanceof CredentialUnusableError) {
+      this.deps.onLostAccess();
+
+      throw new McpGrantUnavailableError();
+    }
+
+    if (error instanceof CredentialRefreshUnavailableError) {
       throw new McpGrantUnavailableError();
     }
 

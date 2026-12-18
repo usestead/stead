@@ -9,7 +9,7 @@ import {
   grantSecret,
   seedGrant,
 } from '../../testing/mcp-grant-fixtures';
-import { grantAccessOver } from '../../testing/mcp-grant-access-fixture';
+import { grantStoreOver } from '../../testing/mcp-grant-store-fixture';
 import { McpOAuthError } from './oauth-failure';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 import { createOperatorConnector } from './operator-connector';
@@ -99,7 +99,7 @@ function setup(
   const repository = createGrantRepositoryFake();
 
   // A refresh is not exercised here: it would fail loudly if it ran.
-  const { access, fetches } = grantAccessOver(repository, () =>
+  const { store: access, fetches } = grantStoreOver(repository, () =>
     Promise.reject(new Error('no refresh expected')),
   );
 
@@ -107,7 +107,7 @@ function setup(
 
   const connector = createOperatorConnector({
     access,
-    dispose: () => fetches.dispose(),
+    fetches,
     privateHosts: [],
     protectedValues: () => [],
     resolve: (host) =>
@@ -121,7 +121,7 @@ function setup(
     fetch: net.transport,
   });
 
-  return { repository, connector, access, ...net };
+  return { repository, connector, access, fetches, ...net };
 }
 
 describe('createOperatorConnector', () => {
@@ -299,12 +299,12 @@ describe('createOperatorConnector', () => {
       });
     };
 
-    const { access, fetches } = grantAccessOver(repository, refreshSend);
+    const { store: access, fetches } = grantStoreOver(repository, refreshSend);
     const net = network();
 
     const connector = createOperatorConnector({
       access,
-      dispose: () => fetches.dispose(),
+      fetches,
       privateHosts: [],
       protectedValues: () => [],
       resolve: () => Promise.resolve(PUBLIC),
@@ -397,14 +397,14 @@ describe('createOperatorConnector', () => {
   });
 
   it('A named authorization server skips the resource metadata, is registered, and keeps its private address', async () => {
-    const { repository, connector, access, requests } = setup(
+    const { repository, connector, fetches, requests } = setup(
       200,
       PUBLIC,
       GRANT_ISSUER,
       { authAddress: [{ address: '10.0.0.5', family: 4 }] },
     );
 
-    const register = vi.spyOn(access, 'register');
+    const register = vi.spyOn(fetches, 'register');
     await seedGrant(repository);
 
     const server = {
@@ -423,19 +423,23 @@ describe('createOperatorConnector', () => {
     ).toBe(false);
     expect(register).toHaveBeenCalledOnce();
     expect(register.mock.calls[0]?.[1]).toStrictEqual({
-      url: GRANT_RESOURCE,
+      kind: 'operator',
+      serverUrl: GRANT_RESOURCE,
       authorizationServer: GRANT_ISSUER,
     });
   });
 
   it('registers a server with no named authorization server by its URL alone', async () => {
-    const { repository, connector, access } = setup();
-    const register = vi.spyOn(access, 'register');
+    const { repository, connector, fetches } = setup();
+    const register = vi.spyOn(fetches, 'register');
     await seedGrant(repository);
 
     await connector.open(SERVER);
 
-    expect(register.mock.calls[0]?.[1]).toStrictEqual({ url: GRANT_RESOURCE });
+    expect(register.mock.calls[0]?.[1]).toStrictEqual({
+      kind: 'operator',
+      serverUrl: GRANT_RESOURCE,
+    });
   });
 
   it('closes the refresh fetches at disposal', () => {

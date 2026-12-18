@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import {
+  computeScopeUnion,
   exchangeAuthorization,
   startAuthorization,
 } from '@modelcontextprotocol/client';
@@ -18,7 +19,6 @@ import { decodeCompletionValue } from './completion-value';
 import { discoverMcpOAuth, type McpDiscoveryResult } from './discovery';
 import { McpOAuthError, mapOAuthFailure } from './oauth-failure';
 import { oauthFetchLike } from './oauth-http';
-import { unionScope } from './scope';
 
 /** An installation login lives 10 minutes, as an owner login does. */
 export const LOGIN_LIFETIME_MS = 10 * 60 * 1000;
@@ -272,7 +272,7 @@ async function authorize(
   // The scope that the last 403 challenge asked for joins the configured one.
   // The operator sees which tokens only the challenge added.
   const challenged = await deps.grants.challengeScope(discovery);
-  const scope = unionScope(server.oauth.scope, challenged);
+  const scope = computeScopeUnion(server.oauth.scope, challenged);
 
   const { authorizationUrl, codeVerifier } = await startAuthorization(
     discovery.issuer,

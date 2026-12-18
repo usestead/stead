@@ -338,7 +338,7 @@ describe('start', () => {
   it('An authorization URL with a control character is refused', async () => {
     const { start } = setup();
 
-    expect(await failureOf(start({ scope: 'read\nwrite' }))).toBe(
+    expect(await failureOf(start({ scope: 'read\u0001write' }))).toBe(
       'authorization_url_invalid',
     );
   });

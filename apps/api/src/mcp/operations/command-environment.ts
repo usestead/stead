@@ -22,7 +22,7 @@ import { definitionDigest } from '../oauth/definition-digest';
 import { discoverMcpOAuth } from '../oauth/discovery';
 import { startInstallationLogin } from '../oauth/installation-login';
 import { clientCredentialsOf } from '../oauth/client-credentials';
-import { revokeRefreshToken, type RevocationClient } from '../oauth/revocation';
+import { revokeRefreshToken } from '../oauth/revocation';
 
 /** The operator entries that have `oauth` on. */
 export function operatorOAuthServers(
@@ -70,21 +70,6 @@ export type CommandEnvironment = {
   readonly err: (line: string) => void;
   readonly now?: () => number;
 };
-
-/** The client credentials a revocation presents: configured, else the stored registration. */
-export function revocationClient(
-  env: CommandEnvironment,
-  config: SteadConfig,
-  grant: { readonly issuer: string; readonly clientId: string },
-  method: RevocationClient['tokenEndpointAuthMethod'],
-): Promise<RevocationClient> {
-  return clientCredentialsOf(
-    env.registrations,
-    config.mcpOAuth.clients,
-    grant,
-    method,
-  );
-}
 
 type FetchSource = {
   readonly fetchFor: (server: OperatorOAuthServer) => McpFetchFunction;
@@ -184,9 +169,9 @@ function revoker(
     revokeRefreshToken({
       metadata: discovery.metadata,
       refreshToken: grant.refreshToken,
-      client: await revocationClient(
-        env,
-        env.config,
+      client: await clientCredentialsOf(
+        env.registrations,
+        env.config.mcpOAuth.clients,
         { issuer: discovery.issuer, clientId: grant.clientId },
         grant.tokenEndpointAuthMethod,
       ),
