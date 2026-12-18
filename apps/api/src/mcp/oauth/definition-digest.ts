@@ -1,14 +1,17 @@
 import { createHmac, hkdfSync } from 'node:crypto';
 
 import type { CredentialKeyRing } from '../../credential-store/credential-keys';
+import type { McpOAuthServerSettings } from '../../instance-config/stead-config';
 import { McpOAuthError } from './oauth-failure';
 
 const DIGEST_INFO = 'stead:mcp-definition-digest';
 
 export type McpServerDefinitionFacts = {
   readonly serverId: string;
+  /** The entry's configured `type`, such as `streamable-http`. */
+  readonly transport: string;
   readonly url: string;
-  readonly oauth: Readonly<{ scope?: string; authorizationServer?: string }>;
+  readonly oauth: McpOAuthServerSettings;
 };
 
 /**
@@ -31,7 +34,7 @@ export function definitionDigest(
     .update(
       JSON.stringify([
         server.serverId,
-        'streamable-http',
+        server.transport,
         server.url,
         server.oauth.scope ?? null,
         server.oauth.authorizationServer ?? null,

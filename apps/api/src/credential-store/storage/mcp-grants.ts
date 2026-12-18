@@ -123,9 +123,12 @@ export class McpGrants {
   }
 
   /**
-   * Deletes the grant at the version it read. The refresh token comes back
-   * only when this process holds the key that encrypted it: a grant whose key
-   * the operator removed is deleted without it.
+   * Deletes the grant at the version it read, and reads again when a refresh
+   * moved the version first, so a disconnect during a refresh still ends in a
+   * deleted row. The refresh token comes back only when this process holds the
+   * key that encrypted it, and it comes from the row actually deleted: a grant
+   * whose key the operator removed is deleted without it. Returns
+   * `{ deleted: false }` when no grant exists or three attempts all lost.
    */
   async remove(
     key: McpGrantKey,
@@ -133,22 +136,28 @@ export class McpGrants {
     | { readonly deleted: false }
     | { readonly deleted: true; readonly grant?: McpGrantSecret }
   > {
-    const row = await this.repository.findInstallationGrant(
-      canonicalGrantKey(key),
-    );
+    const canonical = canonicalGrantKey(key);
 
-    if (row === undefined) return { deleted: false };
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+      const row = await this.repository.findInstallationGrant(canonical);
 
-    const grant = this.open(row);
+      if (row === undefined) return { deleted: false };
 
-    const deleted = await this.repository.deleteById({
-      id: row.id,
-      expectedVersion: row.version,
-    });
+      const grant = this.open(row);
 
-    if (!deleted) return { deleted: false };
+      const deleted = await this.repository.deleteById({
+        id: row.id,
+        expectedVersion: row.version,
+      });
 
-    return grant === undefined ? { deleted: true } : { deleted: true, grant };
+      if (deleted) {
+        return grant === undefined
+          ? { deleted: true }
+          : { deleted: true, grant };
+      }
+    }
+
+    return { deleted: false };
   }
 
   private async insert(

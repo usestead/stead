@@ -277,6 +277,19 @@ server that advertises `iss` support, because one document serves every
 issuer and only the `iss` check then tells them apart. The operator can turn it
 off.
 
+The OAuth callback page (`/oauth/mcp/callback`) is outside the sign-in redirect
+and sees the `code`, the `state`, and the `iss` in its query. It removes the
+query on load, sends `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
+and a Content-Security-Policy, and is dropped from Sentry traces, scrubbed from
+Sentry events, and never installs session replay. For an installation login it
+shows a completion value and sends nothing to the API. A leaked authorization
+URL lets someone else authorize and read a completion value, but only the
+waiting command can redeem it, so no grant is stored. Accepted risk: a
+completion value pasted into a shared terminal or chat can be redeemed by anyone
+who reads it before the login expires or is used. The command accepts one value
+and the value is bound to the `state` and the PKCE verifier, so the window is
+the 10 minutes of the login.
+
 Owned by [MCP tools](operator/mcp-tools.md#workspace-mcp) and the
 [`mcp-tools`](../../openspec/specs/mcp-tools/spec.md) capability.
 

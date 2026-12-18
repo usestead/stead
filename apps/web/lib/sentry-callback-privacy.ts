@@ -47,8 +47,24 @@ export function dropCallbackTransaction<E extends Event>(event: E): E | null {
   return holdsCallbackPath(event) ? null : event;
 }
 
-export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
-  return scrubCallbackUrls(breadcrumb);
+/**
+ * A console breadcrumb carries the raw arguments of the call, so the whole
+ * text is searched. Only a breadcrumb that names the callback is rewritten:
+ * another page's keeps its `Error` arguments, which a round trip would empty.
+ * A breadcrumb that cannot be serialized cannot be checked, so it is dropped.
+ */
+export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
+  let text: string;
+
+  try {
+    text = JSON.stringify(breadcrumb);
+  } catch {
+    return null;
+  }
+
+  if (!text.includes(MCP_OAUTH_CALLBACK_PATH)) return breadcrumb;
+
+  return JSON.parse(text.replaceAll(CALLBACK_URL, MCP_OAUTH_CALLBACK_PATH));
 }
 
 /** The callback is never traced; everything else keeps full sampling. */

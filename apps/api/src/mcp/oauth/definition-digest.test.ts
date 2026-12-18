@@ -9,6 +9,7 @@ const KEY_B = Buffer.alloc(32, 2).toString('base64');
 
 const server = {
   serverId: 'docs',
+  transport: 'streamable-http',
   url: 'https://mcp.example/mcp',
   oauth: {},
 };
@@ -25,6 +26,7 @@ describe('definitionDigest', () => {
 
   it.each([
     ['server id', { ...server, serverId: 'other' }],
+    ['transport', { ...server, transport: 'http' }],
     ['url', { ...server, url: 'https://mcp.example/other' }],
     ['scope', { ...server, oauth: { scope: 'read' } }],
     [

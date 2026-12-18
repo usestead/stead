@@ -2,7 +2,7 @@ import { isString } from '@workspace/runtime-safety';
 import { Headers as UndiciHeaders, Response } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { McpFetchFunction } from '../egress/mcp-fetch';
+import { McpEgressError, type McpFetchFunction } from '../egress/mcp-fetch';
 import { revokeRefreshToken } from './revocation';
 
 const metadata = {
@@ -106,6 +106,10 @@ describe('revokeRefreshToken', () => {
         }),
     ],
     ['a thrown error', () => Promise.reject(new Error('boom'))],
+    [
+      'a refused address',
+      () => Promise.reject(new McpEgressError('address_refused')),
+    ],
   ])('reports %s as failed', async (_name, answer) => {
     const { result } = run(
       { clientId: 'c1', tokenEndpointAuthMethod: 'none' },
@@ -113,5 +117,16 @@ describe('revokeRefreshToken', () => {
     );
 
     expect(await result).toBe('failed');
+  });
+
+  it('reports failed, and never throws, for a secret that Basic cannot carry', async () => {
+    const { result, send } = run({
+      clientId: 'c1',
+      clientSecret: 'secret-\u20ac',
+      tokenEndpointAuthMethod: 'client_secret_basic',
+    });
+
+    expect(await result).toBe('failed');
+    expect(send).not.toHaveBeenCalled();
   });
 });

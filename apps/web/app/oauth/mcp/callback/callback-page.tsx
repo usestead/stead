@@ -8,9 +8,9 @@ import { CallbackView, type CallbackViewState } from "./callback-view";
 
 /**
  * The browser lands here from an MCP authorization server. The query is read
- * once in the browser, removed from the address bar before anything renders,
- * and never sent anywhere: the server HTML holds no value, and the page makes
- * no request.
+ * once in the browser and removed from the address bar in the first effect,
+ * while the page still shows its pending view. It is never sent anywhere: the
+ * server HTML holds no value, and the page makes no request.
  */
 export function CallbackPage() {
   const [state, setState] = useState<CallbackViewState>({ kind: "pending" });

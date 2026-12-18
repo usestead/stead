@@ -79,8 +79,8 @@ export function CallbackView({ state }: { state: CallbackViewState }) {
             {state.kind === "ready" ? (
               <>
                 <p>
-                  Authorization is complete. Paste this value into the waiting
-                  mcp:login command.
+                  Paste this value into the waiting mcp:login command to finish
+                  the login.
                 </p>
                 <CompletionValue value={state.value} />
               </>

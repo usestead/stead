@@ -6,7 +6,7 @@ import * as Sentry from "@sentry/nextjs";
 
 import { getApiUrl } from "@/lib/api/url";
 import { callbackPrivacyOptions } from "@/lib/sentry-callback-privacy";
-import { MCP_OAUTH_CALLBACK_PATH } from "@/lib/services/mcp-oauth/callback-route";
+import { clientIntegrations } from "@/lib/sentry-client-integrations";
 
 Sentry.init({
   // Unset disables reporting.
@@ -15,14 +15,12 @@ Sentry.init({
   // worktrees) is not a production deployment, so NODE_ENV is not used.
   environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT || "local",
 
-  // Add optional integrations for additional features
-  integrations: [
-    Sentry.replayIntegration(),
-    Sentry.consoleLoggingIntegration({ levels: ["log", "error", "warn"] }),
-  ],
+  // Add optional integrations for additional features. The callback page gets
+  // no Replay: its query holds an authorization code.
+  integrations: clientIntegrations(window.location.pathname),
 
   // The callback page's query holds an authorization code: its URLs are
-  // scrubbed, its traces dropped, and Replay stopped below.
+  // scrubbed and its traces dropped.
   ...callbackPrivacyOptions,
   // The API is another origin, so its requests carry the browser's trace
   // headers only when listed here; the API continues that trace.
@@ -39,10 +37,5 @@ Sentry.init({
   // Setting this option to true will print useful information to the console while you're setting up Sentry.
   debug: false,
 });
-
-// A replay of the callback page would record its completion value.
-if (window.location.pathname === MCP_OAUTH_CALLBACK_PATH) {
-  void Sentry.getReplay()?.stop();
-}
 
 export const { captureException, captureRouterTransitionStart } = Sentry;

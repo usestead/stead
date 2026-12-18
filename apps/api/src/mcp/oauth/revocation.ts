@@ -5,7 +5,7 @@ import type { TokenEndpointAuthMethod } from '../../credential-store/mcp-client-
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 import { oauthFetchLike } from './oauth-http';
 
-/** The SDK type of the metadata does not list this RFC 8414 field. */
+/** The OpenID variant of the SDK metadata type does not list this RFC 8414 field. */
 const revocationEndpoint = z.looseObject({
   revocation_endpoint: z.string().optional(),
 });
@@ -68,9 +68,12 @@ export async function revokeRefreshToken(input: {
 
   if (endpoint === undefined) return 'not_listed';
 
-  const { body, headers } = revocationRequest(input.client, input.refreshToken);
-
   try {
+    const { body, headers } = revocationRequest(
+      input.client,
+      input.refreshToken,
+    );
+
     const response = await oauthFetchLike(input.fetch, 'refuse')(endpoint, {
       method: 'POST',
       headers,

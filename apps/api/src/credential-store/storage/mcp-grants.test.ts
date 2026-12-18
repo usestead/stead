@@ -274,10 +274,52 @@ describe('McpGrants', () => {
     expect(await other.remove(grant)).toEqual({ deleted: true });
   });
 
-  it('does not delete a row that changed after it was read', async () => {
+  it('reads again and deletes the row a refresh replaced after it was read', async () => {
     const { grants, repository } = setup();
     await grants.save(grant, null);
-    vi.spyOn(repository, 'deleteById').mockResolvedValue(false);
+
+    const deleteById = vi
+      .spyOn(repository, 'deleteById')
+      .mockImplementationOnce(async () => {
+        await grants.save({ ...grant, accessToken: 'access-2' }, null);
+
+        return false;
+      });
+
+    const removed = await grants.remove(grant);
+
+    expect(removed).toMatchObject({
+      deleted: true,
+      grant: { accessToken: 'access-2' },
+    });
+    expect(deleteById).toHaveBeenCalledTimes(2);
+    expect(await grants.summary(grant)).toBeUndefined();
+  });
+
+  it('reports no deletion when every attempt loses the version race', async () => {
+    const { grants, repository } = setup();
+    await grants.save(grant, null);
+
+    const deleteById = vi
+      .spyOn(repository, 'deleteById')
+      .mockResolvedValue(false);
+
+    expect(await grants.remove(grant)).toEqual({ deleted: false });
+    expect(deleteById).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports no deletion when the row is gone on the second read', async () => {
+    const { grants, repository } = setup();
+    await grants.save(grant, null);
+
+    vi.spyOn(repository, 'deleteById').mockImplementationOnce(async () => {
+      await repository.deleteById({
+        id: (await grants.summary(grant))?.id ?? '',
+        expectedVersion: (await grants.summary(grant))?.version ?? 0,
+      });
+
+      return false;
+    });
 
     expect(await grants.remove(grant)).toEqual({ deleted: false });
   });

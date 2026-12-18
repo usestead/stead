@@ -57,10 +57,33 @@ describe("scrubBreadcrumb", () => {
     });
 
     expect(holdsSecret(JSON.stringify(breadcrumb))).toBe(false);
-    expect(breadcrumb.data).toStrictEqual({
+    expect(breadcrumb?.data).toStrictEqual({
       url: "https://stead.example/oauth/mcp/callback",
       from: "/oauth/mcp/callback",
     });
+  });
+});
+
+describe("scrubBreadcrumb on another page", () => {
+  it("returns a breadcrumb that holds an Error argument as it came", () => {
+    const breadcrumb = {
+      category: "console",
+      data: { arguments: [new Error("boom")] },
+    };
+
+    expect(scrubBreadcrumb(breadcrumb)).toBe(breadcrumb);
+  });
+
+  it("drops a breadcrumb that cannot be serialized", () => {
+    const circular: Array<unknown> = [];
+    circular.push(circular);
+
+    expect(
+      scrubBreadcrumb({ category: "console", data: { arguments: [circular] } }),
+    ).toBeNull();
+    expect(
+      scrubBreadcrumb({ category: "console", data: { arguments: [1n] } }),
+    ).toBeNull();
   });
 });
 
