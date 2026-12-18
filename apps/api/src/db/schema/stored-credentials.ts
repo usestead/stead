@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   check,
+  integer,
   pgPolicy,
   pgTable,
   smallint,
@@ -13,11 +15,63 @@ import {
 import { bytea, timestamptz } from './columns';
 import { users } from './auth';
 
-export type StoredCredentialService = 'static' | 'openai-codex';
+export type StoredCredentialService = 'static' | 'openai-codex' | 'mcp';
 
-export type StoredCredentialKind = 'api_key' | 'oauth';
+export type StoredCredentialKind = 'api_key' | 'oauth' | 'oauth_client';
 
 export type StoredCredentialStatus = 'active' | 'needs_login';
+
+type McpColumns = Record<
+  | 'service'
+  | 'kind'
+  | 'name'
+  | 'ownerUserId'
+  | 'resource'
+  | 'issuer'
+  | 'grantGeneration',
+  AnyPgColumn
+>;
+
+function mcpChecks(table: McpColumns) {
+  return [
+    // The name check above requires a name only for static and Codex rows, so
+    // it cannot keep `name` null for MCP rows; this one does.
+    check(
+      'stored_credentials_mcp_shape_check',
+      sql`${table.service} <> 'mcp' or (${table.kind} in ('oauth', 'oauth_client') and ${table.issuer} is not null and ${table.name} is null)`,
+    ),
+    check(
+      'stored_credentials_mcp_grant_check',
+      sql`${table.service} <> 'mcp' or ${table.kind} <> 'oauth' or (${table.resource} is not null and ${table.grantGeneration} is not null)`,
+    ),
+    check(
+      'stored_credentials_mcp_client_check',
+      sql`${table.kind} <> 'oauth_client' or (${table.service} = 'mcp' and ${table.resource} is null and ${table.ownerUserId} is null and ${table.grantGeneration} is null)`,
+    ),
+    check(
+      'stored_credentials_non_mcp_check',
+      sql`${table.service} = 'mcp' or (${table.resource} is null and ${table.issuer} is null and ${table.grantGeneration} is null)`,
+    ),
+  ];
+}
+
+function mcpIndexes(table: McpColumns) {
+  return [
+    uniqueIndex('stored_credentials_mcp_installation_grant_unique')
+      .on(table.resource, table.issuer)
+      .where(
+        sql`${table.service} = 'mcp' and ${table.kind} = 'oauth' and ${table.ownerUserId} is null`,
+      ),
+    uniqueIndex('stored_credentials_mcp_owner_grant_unique')
+      .on(table.ownerUserId, table.resource, table.issuer)
+      .where(
+        sql`${table.service} = 'mcp' and ${table.kind} = 'oauth' and ${table.ownerUserId} is not null`,
+      ),
+    uniqueIndex('stored_credentials_mcp_client_unique')
+      .on(table.issuer)
+      .where(sql`${table.service} = 'mcp' and ${table.kind} = 'oauth_client'`),
+  ];
+}
 
 export const storedCredentials = pgTable(
   'stored_credentials',
@@ -39,6 +93,12 @@ export const storedCredentials = pgTable(
     payload: bytea('payload').notNull(),
     expiresAt: timestamptz('expires_at'),
     accountLabel: text('account_label'),
+    /** The canonical resource of an MCP grant (see `mcp-grant-key.ts`). */
+    resource: text('resource'),
+    /** The canonical issuer of an MCP grant or client registration. */
+    issuer: text('issuer'),
+    /** Changes with each login of an MCP grant; a refresh keeps it. */
+    grantGeneration: integer('grant_generation'),
     refreshOwner: text('refresh_owner'),
     refreshLeaseUntil: timestamptz('refresh_lease_until'),
     exchangeVersion: bigint('exchange_version', { mode: 'number' }),
@@ -49,11 +109,11 @@ export const storedCredentials = pgTable(
   (table) => [
     check(
       'stored_credentials_service_check',
-      sql`${table.service} in ('static', 'openai-codex')`,
+      sql`${table.service} in ('static', 'openai-codex', 'mcp')`,
     ),
     check(
       'stored_credentials_kind_check',
-      sql`${table.kind} in ('api_key', 'oauth')`,
+      sql`${table.kind} in ('api_key', 'oauth', 'oauth_client')`,
     ),
     check(
       'stored_credentials_status_check',
@@ -63,9 +123,11 @@ export const storedCredentials = pgTable(
       'stored_credentials_name_check',
       sql`${table.service} not in ('static', 'openai-codex') or ${table.name} is not null`,
     ),
+    ...mcpChecks(table),
     uniqueIndex('stored_credentials_installation_name_unique')
       .on(table.name)
       .where(sql`${table.ownerUserId} is null and ${table.name} is not null`),
+    ...mcpIndexes(table),
     pgPolicy('stored_credentials_system', {
       for: 'all',
       using: sql`${table.ownerUserId} is null and current_setting('app.credential_system', true) = '1'`,

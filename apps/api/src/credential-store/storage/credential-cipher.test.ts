@@ -2,6 +2,8 @@ import {
   CredentialDecryptError,
   PAYLOAD_FORMAT,
   openCodexLogin,
+  openMcpClient,
+  openMcpGrant,
   openStaticKey,
   sealPayload,
 } from './credential-cipher';
@@ -264,6 +266,133 @@ describe('credential payload cipher', () => {
     expect(caught).toMatchObject({
       name: 'Error',
       message: 'no credential encryption key is configured',
+    });
+  });
+});
+
+describe('MCP payload binding', () => {
+  const grantBinding: PayloadBinding = {
+    id: 'row-g',
+    ownerUserId: null,
+    name: null,
+    service: 'mcp',
+    kind: 'oauth',
+    resource: 'https://a.example/mcp',
+    issuer: 'https://i.example',
+  };
+
+  const grant = {
+    accessToken: 'access',
+    refreshToken: 'refresh',
+    tokenType: 'Bearer',
+    scope: 'read',
+    resource: 'https://a.example/mcp/',
+    issuer: 'https://i.example',
+    tokenEndpoint: 'https://i.example/token',
+    clientId: 'client-1',
+    tokenEndpointAuthMethod: 'none',
+  } as const;
+
+  it('The payload records the client', () => {
+    const sealed = sealPayload(ringA, grantBinding, grant);
+    const opened = openMcpGrant(ringA, grantBinding, sealed);
+
+    expect(opened).toStrictEqual(grant);
+    expect(opened.clientId).toBe('client-1');
+    expect(opened.tokenEndpoint).toBe('https://i.example/token');
+    expect(opened.tokenEndpointAuthMethod).toBe('none');
+  });
+
+  it.each([
+    ['resource', { resource: 'https://a.example/other' }],
+    ['issuer', { issuer: 'https://j.example' }],
+  ])('A grant moved to another %s does not decrypt', (_name, moved) => {
+    const sealed = sealPayload(ringA, grantBinding, grant);
+
+    expectDecryptError(
+      () => openMcpGrant(ringA, { ...grantBinding, ...moved }, sealed),
+      'authentication_failed',
+    );
+  });
+
+  it('binds the resource and the issuer in order for MCP rows only', () => {
+    const swapped = {
+      ...grantBinding,
+      resource: grantBinding.issuer,
+      issuer: grantBinding.resource,
+    };
+
+    const sealed = sealPayload(ringA, grantBinding, grant);
+
+    expectDecryptError(
+      () => openMcpGrant(ringA, swapped, sealed),
+      'authentication_failed',
+    );
+
+    // A static row ignores the two fields, so its bytes cannot depend on them.
+    const withFields = { ...binding, resource: 'x', issuer: 'y' };
+    const staticSealed = sealPayload(ringA, binding, plaintext);
+
+    expect(openStaticKey(ringA, withFields, staticSealed)).toEqual(plaintext);
+  });
+
+  it('opens a client registration and refuses it as a grant', () => {
+    const clientBinding: PayloadBinding = {
+      ...grantBinding,
+      id: 'row-c',
+      kind: 'oauth_client',
+      resource: null,
+    };
+
+    const client = {
+      clientId: 'c',
+      clientSecret: 's',
+      redirectUri: 'https://stead.example/oauth/mcp/callback',
+      tokenEndpointAuthMethod: 'client_secret_post',
+    } as const;
+
+    const sealed = sealPayload(ringA, clientBinding, client);
+
+    expect(openMcpClient(ringA, clientBinding, sealed)).toStrictEqual(client);
+    expectDecryptError(
+      () => openMcpGrant(ringA, clientBinding, sealed),
+      'unsupported_format',
+    );
+  });
+
+  it('refuses an MCP grant opened as a Codex login', () => {
+    const sealed = sealPayload(ringA, grantBinding, grant);
+
+    expectDecryptError(
+      () => openCodexLogin(ringA, grantBinding, sealed),
+      'unsupported_format',
+    );
+  });
+
+  it('An existing Codex row still decrypts', () => {
+    // Sealed by the code before MCP rows existed (fixed key 0x01 x 32).
+    const sealed = {
+      keyId: '72cd6e8422c407fb',
+      payloadFormat: 1,
+      payload: Buffer.from(
+        'b4cGnFHTfPWpyaV4WDg5Wkenaz0wPZp8vGvMKbHz1JL5mmMHdrKoE1Tw5O3bii8oCFbRr+vd5bAi7IS20Pj+LjPqmkL8UpRagc7WZTWssD/8sAFT4CkpCLfaoRk1sUZjvkjf0lsF',
+        'base64',
+      ),
+    };
+
+    const codexBinding: PayloadBinding = {
+      id: '00000000-0000-4000-8000-000000000001',
+      ownerUserId: null,
+      name: 'codex',
+      service: 'openai-codex',
+      kind: 'oauth',
+    };
+
+    expect(openCodexLogin(ringA, codexBinding, sealed)).toStrictEqual({
+      accessToken: 'at',
+      refreshToken: 'rt',
+      idToken: 'it',
+      accountId: 'acct',
     });
   });
 });
