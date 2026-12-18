@@ -140,3 +140,33 @@ describe('oauthFetchLike body bound', () => {
     );
   });
 });
+
+describe('oauthFetchLike form bodies and null-body answers', () => {
+  it('sends a URLSearchParams body as text, which is how the SDK builds a token request', async () => {
+    const send = sending(() => new UndiciResponse('{}'));
+
+    await oauthFetchLike(send, 'refuse')(URL_, {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: 'c1',
+      }),
+    });
+
+    expect(send.mock.calls[0]?.[1]?.body).toBe(
+      'grant_type=authorization_code&code=c1',
+    );
+  });
+
+  it('copies the status and headers, and gives a null-body status no body', async () => {
+    const send = sending(
+      () => new UndiciResponse(null, { status: 204, headers: { 'x-a': 'b' } }),
+    );
+
+    const answer = await oauthFetchLike(send, 'return')(URL_);
+
+    expect(answer.status).toBe(204);
+    expect(answer.headers.get('x-a')).toBe('b');
+    expect(await answer.text()).toBe('');
+  });
+});
