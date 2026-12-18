@@ -140,7 +140,7 @@ describe('McpGrantStore against the stored_credentials table', () => {
 
     const row = await repository.findInstallationGrant({
       resource: 'https://refresh.test/mcp',
-      issuer: 'https://auth.refresh.test/',
+      issuer: 'https://auth.refresh.test',
     });
 
     expect(row).toMatchObject({ status: 'needs_login', grantGeneration: 1 });
@@ -154,7 +154,7 @@ describe('McpGrantStore against the stored_credentials table', () => {
 
     const row = await repository.findInstallationGrant({
       resource: 'https://refresh.test/mcp',
-      issuer: 'https://auth.refresh.test/',
+      issuer: 'https://auth.refresh.test',
     });
 
     const tokenRequests: Array<string> = [];
@@ -191,7 +191,7 @@ describe('McpGrantStore against the stored_credentials table', () => {
 
     const after = await repository.findInstallationGrant({
       resource: 'https://refresh.test/mcp',
-      issuer: 'https://auth.refresh.test/',
+      issuer: 'https://auth.refresh.test',
     });
 
     expect(after).toMatchObject({
