@@ -58,8 +58,14 @@ export type McpGrantStoreDeps = {
   readonly exchange: (
     secret: McpGrantSecret,
   ) => Promise<GrantExchange<McpGrantSecret>>;
-  /** A refresh answer that no row could take: revoke it, best effort. Not awaited. */
-  readonly discard: (secret: McpGrantSecret) => void | Promise<void>;
+  /**
+   * A refresh answer that no row could take: revoke it, best effort. Not
+   * awaited. `held` are the secrets a stored row may still hold.
+   */
+  readonly discard: (
+    answer: McpGrantSecret,
+    held: ReadonlyArray<McpGrantSecret>,
+  ) => void | Promise<void>;
   readonly now?: () => number;
 };
 

@@ -699,6 +699,116 @@ describe('McpGrantStore disconnect during a refresh', () => {
   });
 });
 
+describe('McpGrantStore cleanup after a write whose acknowledgment was lost', () => {
+  const METADATA = {
+    issuer: GRANT_ISSUER,
+    authorization_endpoint: `${GRANT_ISSUER}/authorize`,
+    token_endpoint: `${GRANT_ISSUER}/token`,
+    revocation_endpoint: `${GRANT_ISSUER}/revoke`,
+    response_types_supported: ['code'],
+    code_challenge_methods_supported: ['S256'],
+  };
+
+  const PEER_ACCESS = 'access-token-PEER00000000000';
+  const ROTATED = 'refresh-token-ROTATED000000';
+
+  /**
+   * The refresh answer commits unacknowledged, and a peer then refreshes the
+   * committed version and stores `peerRefresh` with another access token.
+   */
+  async function lostWriteThenPeer(
+    answered: Json,
+    peerRefresh: string,
+  ): Promise<Array<string>> {
+    const seen: Array<string> = [];
+
+    const send: McpFetchFunction = vi.fn((url) => {
+      seen.push(String(url));
+
+      return Promise.resolve(
+        String(url).endsWith('/token')
+          ? answer({
+              access_token: NEW_ACCESS,
+              token_type: 'Bearer',
+              ...answered,
+            })
+          : String(url).includes('.well-known')
+            ? answer(METADATA)
+            : new Response(null, { status: 200 }),
+      );
+    });
+
+    const { repository, access } = setup(send);
+
+    const row = await seedGrant(
+      repository,
+      grantSecret(),
+      new Date(repository.clock + 1000),
+    );
+
+    let release: () => void = () => undefined;
+    repository.lostAcknowledgments = 1;
+    repository.heldAcknowledgment = new Promise<void>(
+      (resolve) => (release = resolve),
+    );
+
+    const current = access.current(KEY);
+
+    await vi.waitFor(() =>
+      expect(repository.rows.get(row.id)?.version).toBe(2),
+    );
+    const committed = repository.rows.get(row.id)!;
+
+    repository.rows.set(row.id, {
+      ...committed,
+      ...sealPayload(
+        grantRing,
+        committed,
+        grantSecret({ accessToken: PEER_ACCESS, refreshToken: peerRefresh }),
+      ),
+      version: committed.version + 1,
+      expiresAt: new Date(repository.clock + 3_600_000),
+    });
+
+    release();
+    await expect(current).resolves.toMatchObject({ accessToken: PEER_ACCESS });
+
+    // Cleanup is not awaited: give it the time a revocation would take.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    return seen;
+  }
+
+  it.each([
+    [
+      'an answer that kept the sent refresh token',
+      {},
+      grantSecret().refreshToken!,
+    ],
+    [
+      'a later refresh that kept the answered one',
+      { refresh_token: ROTATED },
+      ROTATED,
+    ],
+  ])(
+    'revokes nothing that the stored row holds: %s',
+    async (_name, answered, peerRefresh) => {
+      const seen = await lostWriteThenPeer(answered, peerRefresh);
+
+      expect(seen.filter((url) => !url.endsWith('/token'))).toStrictEqual([]);
+    },
+  );
+
+  it('revokes a rotated refresh token that no stored row holds', async () => {
+    const seen = await lostWriteThenPeer(
+      { refresh_token: ROTATED },
+      'refresh-token-PEER0000000000',
+    );
+
+    expect(seen).toContain(`${GRANT_ISSUER}/revoke`);
+  });
+});
+
 describe('McpGrantStore with overlapping refreshes of one row', () => {
   it('lets a flight on a newer version refresh after the flight on the older one returned', async () => {
     const SECOND = 'access-token-SECONDSECOND';
@@ -841,11 +951,11 @@ describe('mcpGrantRefresh', () => {
     await expect(discovering.exchange(grantSecret())).resolves.toStrictEqual({
       outcome: 'not_sent',
     });
-    await discovering.discard(grantSecret());
+    await discovering.discard(grantSecret(), []);
 
     expect(asked()).toStrictEqual([`${GRANT_ISSUER}/token`]);
 
-    await naming.discard(grantSecret());
+    await naming.discard(grantSecret(), []);
 
     expect(asked()).toContain(`${GRANT_ISSUER}/revoke`);
   });
@@ -858,7 +968,7 @@ describe('mcpGrantRefresh', () => {
     await expect(naming.exchange(grantSecret())).resolves.toStrictEqual({
       outcome: 'not_sent',
     });
-    await naming.discard(grantSecret());
+    await naming.discard(grantSecret(), []);
 
     expect(asked()).toStrictEqual([]);
   });
@@ -875,7 +985,7 @@ describe('mcpGrantRefresh', () => {
       [`${GRANT_ISSUER}/revoke`]: () => new Response(null),
     });
 
-    await hooks(NAMING).discard(grantSecret());
+    await hooks(NAMING).discard(grantSecret(), []);
 
     expect(asked()).toContain(`${GRANT_ISSUER}/revoke`);
   });

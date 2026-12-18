@@ -44,13 +44,15 @@ export function mcpGrantRefresh(
       protect: deps.protect,
       now: deps.now ?? Date.now,
     }),
-    discard: (secret: McpGrantSecret) => revokeDiscarded(fetch, client, secret),
+    discard: (answer, held) => revokeDiscarded(fetch, client, answer, held),
   };
 }
 
 /**
  * Revokes, best effort, a token that a refresh returned after its row was
  * deleted or replaced. The token is never stored and no failure is reported.
+ * A refresh token that a stored row may still hold is left live: an answer
+ * that kept the sent one, or one that a later refresh kept, still serves.
  * The metadata is discovered fresh as a login discovers it, so its issuer
  * equals the recorded one exactly, and an OpenID document keeps its
  * revocation endpoint, before the refresh token and the client secret go to
@@ -60,8 +62,13 @@ async function revokeDiscarded(
   fetchFor: () => McpFetchFunction,
   client: (grant: McpGrantSecret) => Promise<RevocationClient>,
   secret: McpGrantSecret,
+  held: ReadonlyArray<McpGrantSecret>,
 ): Promise<void> {
-  if (secret.refreshToken === undefined) return;
+  if (
+    secret.refreshToken === undefined ||
+    held.some(({ refreshToken }) => refreshToken === secret.refreshToken)
+  )
+    return;
 
   try {
     const send = fetchFor();
