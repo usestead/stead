@@ -228,6 +228,22 @@ exempts its own host and port, and the host and port of its configured
 `authorizationServer`, in the same way. The rule takes effect with OAuth
 servers.
 
+One client registration serves each installation and authorization server,
+stored as an installation row that only the system context reads. A shared
+registration means one owner's login can fail for all of them if the server
+revokes it, so only a code exchange that returns `invalid_client` deletes it,
+a replaced registration writes no grant, and no refresh touches it. Stead
+sends no registration, token, or revocation request through a redirect, and
+it maps their failures to closed reasons: no SDK message and no response body
+reaches an error, a log, or owner output.
+
+The installation also serves a public client metadata document at
+`/oauth/mcp/client.json`. It is static, holds no secret and no owner data, and
+the API builds it from the first `WEB_ORIGIN` entry, never from a request
+header, so a forged `Host` cannot change the client id or the redirect URI.
+Anyone can read it, as an authorization server must. The operator can turn it
+off.
+
 Owned by [MCP tools](operator/mcp-tools.md#workspace-mcp) and the
 [`mcp-tools`](../../openspec/specs/mcp-tools/spec.md) capability.
 
