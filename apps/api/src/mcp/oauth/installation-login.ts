@@ -10,6 +10,7 @@ import type { McpGrantSecret } from '../../credential-store/mcp-grants';
 import type { McpGrants } from '../../credential-store/mcp-grants';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 import type { McpClientIdentity, McpClientRegistry } from './client-registry';
+import { CALLBACK_PATH } from './client-document';
 import { decodeCompletionValue } from './completion-value';
 import { discoverMcpOAuth, type McpDiscoveryResult } from './discovery';
 import { McpOAuthError, mapOAuthFailure } from './oauth-failure';
@@ -175,6 +176,25 @@ async function exchange(
   }
 }
 
+/**
+ * The callback must arrive on the redirect URI of this login: a code on the
+ * path of another issuer was sent there for another authorization server, so
+ * it is never exchanged here.
+ */
+function assertCallbackPath(
+  client: McpClientIdentity,
+  completion: ReturnType<typeof decodeCompletionValue>,
+): void {
+  const callbackPath =
+    completion.segment === undefined
+      ? CALLBACK_PATH
+      : `${CALLBACK_PATH}/${completion.segment}`;
+
+  if (new URL(client.redirectUri).pathname !== callbackPath) {
+    throw new McpOAuthError('issuer_mismatch');
+  }
+}
+
 async function finish(
   deps: InstallationLoginDeps,
   held: Held,
@@ -195,6 +215,8 @@ async function finish(
 
   if (currentDigest() !== held.digest)
     throw new McpOAuthError('server_changed');
+
+  assertCallbackPath(held.client, completion);
 
   const { metadata, issuer } = held.discovery;
 
@@ -271,6 +293,13 @@ function offerFor(
   };
 }
 
+/** An McpOAuthError keeps its guidance, such as the redirect URI to register. */
+function loginFailure(error: unknown): McpOAuthError {
+  return error instanceof McpOAuthError
+    ? error
+    : new McpOAuthError(mapOAuthFailure(error));
+}
+
 /**
  * Starts an installation login: discovers the server, picks the client, and
  * builds the authorization URL. The `state`, the PKCE verifier, the digest and
@@ -318,6 +347,6 @@ export async function startInstallationLogin(
       },
     };
   } catch (error) {
-    throw new McpOAuthError(mapOAuthFailure(error));
+    throw loginFailure(error);
   }
 }

@@ -30,7 +30,7 @@ const config = {
     ...BUILT_IN_DEFAULTS.mcpOAuth,
     clients: [
       {
-        issuer: 'https://auth.example/',
+        issuer: 'https://auth.example',
         clientId: 'configured-1',
         clientSecret: 'configured-secret',
         tokenEndpointAuthMethod: 'client_secret_basic' as const,
@@ -53,6 +53,7 @@ function environment(
       save: () => Promise.resolve({ id: 'g1' }),
     },
     registrations: { find: () => Promise.resolve(undefined) },
+    webOrigin: 'https://stead.example',
     // Every host resolves to the metadata address, which admission refuses for every source before any network use.
     resolve: () =>
       Promise.resolve([{ address: '169.254.169.254', family: 4 as const }]),
@@ -210,8 +211,45 @@ describe('createMcpCommandDependencies', () => {
   });
 });
 
+describe('the configured clients of mcp:status', () => {
+  it('A configured client shows its redirect URI: the segment of its issuer', () => {
+    // base64url SHA-256 of "https://auth.example".
+    expect(
+      createMcpCommandDependencies(environment()).deps.configuredClients(),
+    ).toStrictEqual([
+      {
+        issuer: 'https://auth.example',
+        redirectUri:
+          'https://stead.example/oauth/mcp/callback/ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0',
+      },
+    ]);
+  });
+
+  it('shows no redirect URI for an origin that cannot serve one', () => {
+    expect(
+      createMcpCommandDependencies(
+        environment({ webOrigin: 'http://stead.lan' }),
+      ).deps.configuredClients(),
+    ).toStrictEqual([{ issuer: 'https://auth.example' }]);
+  });
+});
+
 describe('revocationClient', () => {
   const grant = { issuer: 'https://auth.example', clientId: 'configured-1' };
+
+  it('matches the configured issuer exactly: another spelling gets no secret', async () => {
+    expect(
+      await revocationClient(
+        environment(),
+        config,
+        { ...grant, issuer: 'https://auth.example/' },
+        'client_secret_basic',
+      ),
+    ).toEqual({
+      clientId: 'configured-1',
+      tokenEndpointAuthMethod: 'client_secret_basic',
+    });
+  });
 
   it('uses the secret of the configured client for the issuer', async () => {
     expect(

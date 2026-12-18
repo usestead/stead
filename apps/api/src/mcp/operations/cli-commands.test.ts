@@ -84,6 +84,7 @@ function setup(
       remove: () => Promise.resolve({ deleted: false }),
     },
     revoke: () => Promise.resolve('confirmed'),
+    configuredClients: () => [],
     lines: linesOf(LOGIN_VALUE),
     out: (line) => out.push(line),
     err: (line) => err.push(line),
@@ -274,6 +275,28 @@ describe('mcp status', () => {
 
     expect(out.join('')).not.toContain('SECRET');
     expect(out[0]).toContain('request_failed');
+  });
+
+  it('A configured client shows its redirect URI', async () => {
+    const { deps, out } = setup({
+      configuredClients: () => [
+        {
+          issuer: 'https://auth.example',
+          redirectUri: 'https://stead.example/oauth/mcp/callback/seg',
+        },
+        { issuer: 'https://other.example' },
+      ],
+    });
+
+    expect(await runMcpCommand(['status'], deps)).toBe(0);
+    expect(out.slice(1)).toStrictEqual([
+      'Configured client for https://auth.example: register the redirect URI https://stead.example/oauth/mcp/callback/seg',
+      'Configured client for https://other.example: register the redirect URI (none: set WEB_ORIGIN to an https origin)',
+    ]);
+
+    out.length = 0;
+    await runMcpCommand(['status', 'docs'], deps);
+    expect(out).toHaveLength(1);
   });
 
   it('lists one named server and refuses an unknown one', async () => {

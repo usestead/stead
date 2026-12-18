@@ -1,6 +1,5 @@
 import type { CredentialKeyRing } from '../../credential-store/credential-keys';
 import type { McpClientRegistrations } from '../../credential-store/mcp-client-registrations';
-import { canonicalIssuerKey } from '../../credential-store/mcp-grant-key';
 import type { McpGrants } from '../../credential-store/mcp-grants';
 import { protectStoredValue } from '../../instance-config/configured-credentials';
 import type { SteadConfig } from '../../instance-config/stead-config';
@@ -11,6 +10,10 @@ import {
   type McpFetchFunction,
 } from '../egress/mcp-fetch';
 import type { McpClientRegistry } from '../oauth/client-registry';
+import {
+  isUsableRedirectOrigin,
+  issuerRedirectUri,
+} from '../oauth/client-document';
 import type {
   McpCommandDependencies,
   OperatorOAuthServer,
@@ -55,6 +58,8 @@ export type CommandEnvironment = {
     McpClientRegistry,
     'resolveClient' | 'rejectExchange'
   >;
+  /** The first `WEB_ORIGIN` entry: the redirect URIs derive from it. */
+  readonly webOrigin: string;
   readonly resolve: ResolveHost;
   readonly lines: AsyncIterable<string>;
   readonly out: (line: string) => void;
@@ -69,12 +74,9 @@ export async function revocationClient(
   grant: { readonly issuer: string; readonly clientId: string },
   method: RevocationClient['tokenEndpointAuthMethod'],
 ): Promise<RevocationClient> {
-  const key = canonicalIssuerKey(grant.issuer);
-
   const configured = config.mcpOAuth.clients.find(
     (client) =>
-      canonicalIssuerKey(client.issuer) === key &&
-      client.clientId === grant.clientId,
+      client.issuer === grant.issuer && client.clientId === grant.clientId,
   );
 
   const secret =
@@ -225,6 +227,13 @@ export function createMcpCommandDependencies(env: CommandEnvironment) {
       }),
     grants: grantsAdapter(env),
     revoke: revoker(env, fetchFor),
+    configuredClients: () =>
+      env.config.mcpOAuth.clients.map(({ issuer }) => ({
+        issuer,
+        ...(isUsableRedirectOrigin(env.webOrigin) && {
+          redirectUri: issuerRedirectUri(env.webOrigin, issuer),
+        }),
+      })),
     lines: env.lines,
     out: env.out,
     err: env.err,

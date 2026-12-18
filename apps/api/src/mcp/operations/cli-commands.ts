@@ -57,6 +57,14 @@ export type McpCommandDependencies = {
     discovery: McpDiscoveryResult,
     grant: RemovedGrant & { readonly refreshToken: string },
   ) => Promise<RevocationOutcome>;
+  /**
+   * The issuer of each `mcpOAuth.clients` entry and the redirect URI the
+   * operator registers for it; no URI when `WEB_ORIGIN` cannot serve one.
+   */
+  readonly configuredClients: () => ReadonlyArray<{
+    readonly issuer: string;
+    readonly redirectUri?: string;
+  }>;
   /** The lines the operator types, read after the URL is shown. */
   readonly lines: AsyncIterable<string>;
   readonly out: (line: string) => void;
@@ -212,6 +220,15 @@ async function runStatus(
   }
 
   for (const server of servers) deps.out(await statusLine(deps, server));
+
+  // A configured client is registered by hand, so the operator needs its URI.
+  if (argv[1] === undefined) {
+    for (const { issuer, redirectUri } of deps.configuredClients()) {
+      deps.out(
+        `Configured client for ${issuer}: register the redirect URI ${redirectUri ?? '(none: set WEB_ORIGIN to an https origin)'}`,
+      );
+    }
+  }
 
   return 0;
 }

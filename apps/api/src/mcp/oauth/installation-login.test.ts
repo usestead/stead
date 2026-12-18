@@ -17,7 +17,13 @@ import { McpOAuthError, type McpOAuthReason } from './oauth-failure';
 const SERVER = 'https://mcp.example/mcp';
 const ISSUER = 'https://auth.example';
 const ORIGIN = 'https://stead.example';
-const REDIRECT = `${ORIGIN}/oauth/mcp/callback`;
+
+// The unpadded base64url SHA-256 of ISSUER, and of another issuer.
+const SEGMENT = 'ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0';
+
+const OTHER_SEGMENT = 'A'.repeat(43);
+const BARE_REDIRECT = `${ORIGIN}/oauth/mcp/callback`;
+const REDIRECT = `${BARE_REDIRECT}/${SEGMENT}`;
 const SECRET_MARKER = 'TOKEN-MARKER-9d41';
 
 type Document = Readonly<
@@ -49,6 +55,9 @@ function setup(
     registration?: McpClientRegistration;
     webOrigin?: string;
     lostSave?: boolean;
+    /** No configured client: the client metadata document applies. */
+    document?: boolean;
+    redirectUri?: string;
   } = {},
 ) {
   const sent: Array<Sent> = [];
@@ -104,16 +113,20 @@ function setup(
       },
     },
     settings: {
-      clients: options.registration
-        ? []
-        : [
-            {
-              issuer: ISSUER,
-              clientId: 'client-1',
-              tokenEndpointAuthMethod: 'none',
-            },
-          ],
-      clientMetadataDocument: false,
+      clients:
+        options.registration || options.document
+          ? []
+          : [
+              {
+                issuer: ISSUER,
+                clientId: 'client-1',
+                tokenEndpointAuthMethod: 'none',
+                ...(options.redirectUri !== undefined && {
+                  redirectUri: options.redirectUri,
+                }),
+              },
+            ],
+      clientMetadataDocument: options.document === true,
     },
     webOrigin: options.webOrigin ?? ORIGIN,
     resolve: () => Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
@@ -150,14 +163,23 @@ function setup(
 const encode = (value: Readonly<Record<string, string>>) =>
   Buffer.from(JSON.stringify(value)).toString('base64url');
 
-/** The callback of a login, as the page would encode it. */
+/** The callback of a login, as the page would encode it on its redirect URI. */
 function callbackFor(
   url: string,
   extra: Readonly<Record<string, string>> = {},
 ) {
-  const state = new URL(url).searchParams.get('state') ?? '';
+  const { searchParams } = new URL(url);
+  const state = searchParams.get('state') ?? '';
+  const path = new URL(searchParams.get('redirect_uri') ?? '').pathname;
+  const segment = path.split('/oauth/mcp/callback/')[1];
 
-  return encode({ code: 'code-1', state, iss: ISSUER, ...extra });
+  return encode({
+    code: 'code-1',
+    state,
+    iss: ISSUER,
+    ...(segment !== undefined && { segment }),
+    ...extra,
+  });
 }
 
 async function failureOf(run: Promise<unknown>): Promise<McpOAuthReason> {
@@ -227,6 +249,16 @@ describe('start', () => {
     );
   });
 
+  it('A configured client with the bare callback cannot log in: the guidance shows its redirect URI', async () => {
+    const { start, sent } = setup({ redirectUri: BARE_REDIRECT });
+
+    await expect(start()).rejects.toMatchObject({
+      reason: 'configured_redirect_mismatch',
+    });
+    await expect(start()).rejects.toThrow(`Register ${REDIRECT} `);
+    expect(sent.some(({ url }) => url.endsWith('/authorize'))).toBe(false);
+  });
+
   it('A non-loopback http origin cannot log in', async () => {
     const { start } = setup({ webOrigin: 'http://stead.lan' });
 
@@ -239,7 +271,7 @@ describe('start', () => {
     const url = new URL((await start()).offer.authorizationUrl);
 
     expect(url.searchParams.get('redirect_uri')).toBe(
-      'http://localhost:3000/oauth/mcp/callback',
+      `http://localhost:3000/oauth/mcp/callback/${SEGMENT}`,
     );
   });
 });
@@ -390,6 +422,62 @@ describe('complete', () => {
     );
   });
 
+  it.each([
+    ['on the path of another issuer', { segment: OTHER_SEGMENT }],
+    ['on the bare callback', {}],
+  ])(
+    'A callback %s is refused before the code is sent',
+    async (_name, path) => {
+      const { start, sent, saved } = setup();
+      const login = await start();
+
+      const state =
+        new URL(login.offer.authorizationUrl).searchParams.get('state') ?? '';
+
+      const value = encode({ code: 'code-1', state, iss: ISSUER, ...path });
+
+      expect(await failureOf(login.complete(value, digestOf('digest-1')))).toBe(
+        'issuer_mismatch',
+      );
+      expect(sent.some(({ url }) => url === `${ISSUER}/token`)).toBe(false);
+      expect(saved).toEqual([]);
+    },
+  );
+
+  it('A document client completes on the bare callback and refuses a segment', async () => {
+    const metadata = asMetadata({
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+    });
+
+    const bare = setup({ document: true, metadata });
+    const login = await bare.start();
+
+    expect(
+      new URL(login.offer.authorizationUrl).searchParams.get('redirect_uri'),
+    ).toBe(BARE_REDIRECT);
+    await login.complete(
+      callbackFor(login.offer.authorizationUrl),
+      digestOf('digest-1'),
+    );
+    expect(bare.saved).toHaveLength(1);
+
+    const segmented = setup({ document: true, metadata });
+    const second = await segmented.start();
+
+    expect(
+      await failureOf(
+        second.complete(
+          callbackFor(second.offer.authorizationUrl, { segment: SEGMENT }),
+          digestOf('digest-1'),
+        ),
+      ),
+    ).toBe('issuer_mismatch');
+    expect(segmented.sent.some(({ url }) => url === `${ISSUER}/token`)).toBe(
+      false,
+    );
+  });
+
   it('A required iss is missing', async () => {
     const { start, sent } = setup({
       metadata: asMetadata({
@@ -404,7 +492,10 @@ describe('complete', () => {
 
     expect(
       await failureOf(
-        login.complete(encode({ code: 'code-1', state }), digestOf('digest-1')),
+        login.complete(
+          encode({ code: 'code-1', state, segment: SEGMENT }),
+          digestOf('digest-1'),
+        ),
       ),
     ).toBe('iss_required');
 
@@ -431,7 +522,7 @@ describe('complete', () => {
       new URL(login.offer.authorizationUrl).searchParams.get('state') ?? '';
 
     await login.complete(
-      encode({ code: 'code-1', state }),
+      encode({ code: 'code-1', state, segment: SEGMENT }),
       digestOf('digest-1'),
     );
 

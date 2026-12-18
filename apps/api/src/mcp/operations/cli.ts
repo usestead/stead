@@ -15,6 +15,7 @@ import { BUILT_IN_FEATURES } from '../../features';
 import { installFeatures } from '../../features/registry';
 import { loadInstanceConfig } from '../../instance-config/config-loader';
 import { InstanceConfigService } from '../../instance-config/instance-config.service';
+import { getAllowedWebOrigins } from '../../app.setup';
 import { resolveHost } from '../../web/execute';
 import { runMcpCommand } from './cli-commands';
 import { createMcpCommandDependencies } from './command-environment';
@@ -67,6 +68,7 @@ async function main(): Promise<number> {
     grants: app.get(McpGrants),
     registrations: app.get(McpClientRegistrations),
     ...registryOf(app, isLogin),
+    webOrigin: getAllowedWebOrigins()[0] ?? '',
     resolve: resolveHost,
     lines: input.lines,
     out: (line) => console.log(line),
