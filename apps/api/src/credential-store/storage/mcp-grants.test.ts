@@ -160,6 +160,16 @@ describe('McpGrants', () => {
     expect(row && openMcpGrant(ring, row, row)).toEqual(grant);
   });
 
+  it('reads the challenge scope of the stored grant, and none without one', async () => {
+    const { grants } = setup();
+
+    await expect(grants.challengeScope(grant)).resolves.toBeUndefined();
+
+    await grants.save({ ...grant, challengeScope: 'write' }, null);
+
+    await expect(grants.challengeScope(grant)).resolves.toBe('write');
+  });
+
   it('A login updates the existing row and changes the generation', async () => {
     const { grants, current } = setup();
 

@@ -69,6 +69,7 @@ function setup(
     /** No configured client: the client metadata document applies. */
     document?: boolean;
     redirectUri?: string;
+    challengeScope?: string;
   } = {},
 ) {
   const sent: Array<Sent> = [];
@@ -160,6 +161,7 @@ function setup(
   const deps: InstallationLoginDeps = {
     registry,
     grants: {
+      challengeScope: () => Promise.resolve(options.challengeScope),
       fence: () => Promise.resolve(stored),
       save: (grant, expiresAt, fence) => {
         if (fence === undefined) throw new Error('the login passed no fence');
@@ -236,6 +238,26 @@ async function failureOf(run: Promise<unknown>): Promise<McpOAuthReason> {
 const digestOf = (value: string) => () => value;
 
 describe('start', () => {
+  it('The next login asks for the scope of the last challenge', async () => {
+    const { start } = setup({ challengeScope: 'write read' });
+
+    const login = await start({ scope: 'read admin' });
+
+    expect(
+      new URL(login.offer.authorizationUrl).searchParams.get('scope'),
+    ).toBe('read admin write');
+  });
+
+  it('asks for the challenge scope alone when the entry sets none', async () => {
+    const { start } = setup({ challengeScope: 'write' });
+
+    const login = await start();
+
+    expect(
+      new URL(login.offer.authorizationUrl).searchParams.get('scope'),
+    ).toBe('write');
+  });
+
   it('builds the authorization URL for the resource, S256 and an i. state, and stores nothing', async () => {
     const { start, saved } = setup();
 

@@ -52,6 +52,7 @@ function environment(
       remove: () => Promise.resolve({ deleted: false }),
       save: () => Promise.resolve({ id: 'g1' }),
       fence: () => Promise.resolve(null),
+      challengeScope: () => Promise.resolve(undefined),
     },
     registrations: { find: () => Promise.resolve(undefined) },
     webOrigin: 'https://stead.example',

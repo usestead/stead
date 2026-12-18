@@ -21,6 +21,7 @@ import type {
 import { definitionDigest } from '../oauth/definition-digest';
 import { discoverMcpOAuth } from '../oauth/discovery';
 import { startInstallationLogin } from '../oauth/installation-login';
+import { clientCredentialsOf } from '../oauth/client-credentials';
 import { revokeRefreshToken, type RevocationClient } from '../oauth/revocation';
 
 /** The operator entries that have `oauth` on. */
@@ -51,7 +52,10 @@ export type CommandEnvironment = {
   /** Reads the configuration from disk again: the completion's digest check compares against what is on disk now. */
   readonly reloadConfig: () => SteadConfig;
   readonly ring: CredentialKeyRing;
-  readonly grants: Pick<McpGrants, 'summary' | 'remove' | 'save' | 'fence'>;
+  readonly grants: Pick<
+    McpGrants,
+    'summary' | 'remove' | 'save' | 'fence' | 'challengeScope'
+  >;
   readonly registrations: Pick<McpClientRegistrations, 'find'>;
   /** Absent for `status` and `disconnect`, which register no client. */
   readonly registry?: Pick<
@@ -68,32 +72,18 @@ export type CommandEnvironment = {
 };
 
 /** The client credentials a revocation presents: configured, else the stored registration. */
-export async function revocationClient(
+export function revocationClient(
   env: CommandEnvironment,
   config: SteadConfig,
   grant: { readonly issuer: string; readonly clientId: string },
   method: RevocationClient['tokenEndpointAuthMethod'],
 ): Promise<RevocationClient> {
-  const configured = config.mcpOAuth.clients.find(
-    (client) =>
-      client.issuer === grant.issuer && client.clientId === grant.clientId,
+  return clientCredentialsOf(
+    env.registrations,
+    config.mcpOAuth.clients,
+    grant,
+    method,
   );
-
-  const secret =
-    configured?.clientSecret ??
-    (await env.registrations
-      .find(grant.issuer)
-      .then((registration) =>
-        registration?.clientId === grant.clientId
-          ? registration.clientSecret
-          : undefined,
-      ));
-
-  return {
-    clientId: grant.clientId,
-    tokenEndpointAuthMethod: method,
-    ...(secret !== undefined && { clientSecret: secret }),
-  };
 }
 
 type FetchSource = {

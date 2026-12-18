@@ -18,6 +18,7 @@ import { decodeCompletionValue } from './completion-value';
 import { discoverMcpOAuth, type McpDiscoveryResult } from './discovery';
 import { McpOAuthError, mapOAuthFailure } from './oauth-failure';
 import { oauthFetchLike } from './oauth-http';
+import { unionScope } from './scope';
 
 /** An installation login lives 10 minutes, as an owner login does. */
 export const LOGIN_LIFETIME_MS = 10 * 60 * 1000;
@@ -48,7 +49,7 @@ export type InstallationLoginDeps = {
     McpClientRegistry,
     'resolveClient' | 'rejectExchange'
   >;
-  readonly grants: Pick<McpGrants, 'save' | 'fence'>;
+  readonly grants: Pick<McpGrants, 'save' | 'fence' | 'challengeScope'>;
   /** The admitted, redirect-free fetch of an `oauth-request`. */
   readonly fetch: McpFetchFunction;
   /** Adds a secret to the protected values before it is sent or stored. */
@@ -266,19 +267,25 @@ async function authorize(
   const state = `${STATE_PREFIX}${randomBytes(32).toString('base64url')}`;
   deps.protect(state);
 
+  // The scope that the last 403 challenge asked for joins the configured one.
+  const scope = unionScope(
+    server.oauth.scope,
+    await deps.grants.challengeScope(discovery),
+  );
+
   const { authorizationUrl, codeVerifier } = await startAuthorization(
     discovery.issuer,
     {
       metadata: discovery.metadata,
       clientInformation: { client_id: client.clientId },
       redirectUrl: client.redirectUri,
-      ...(server.oauth.scope !== undefined && { scope: server.oauth.scope }),
+      ...(scope !== undefined && { scope }),
       state,
       resource: discovery.resource,
     },
   );
 
-  assertAuthorizationUrl(authorizationUrl, server.oauth.scope);
+  assertAuthorizationUrl(authorizationUrl, scope);
   deps.protect(codeVerifier);
 
   return { client, state, authorizationUrl, codeVerifier };
