@@ -612,6 +612,43 @@ describe('the recorded method', () => {
     });
   });
 
+  it('records a public client when the answer names no method and holds no secret', async () => {
+    const { resolveClient, current } = setup();
+
+    // No method list: the request asks for client_secret_basic. A minimal
+    // server answers with the client id alone, so no secret method can work.
+    const client = await resolveClient(
+      metadata({ token_endpoint_auth_methods_supported: undefined }),
+    );
+
+    expect(client).toMatchObject({
+      clientId: 'registered-1',
+      tokenEndpointAuthMethod: 'none',
+    });
+    expect(client).not.toHaveProperty('clientSecret');
+    expect(current()).toMatchObject({ tokenEndpointAuthMethod: 'none' });
+  });
+
+  it('keeps the requested method when the answer names none but holds a secret', async () => {
+    const { resolveClient } = setup({
+      answer: () =>
+        registrationResponse({
+          client_id: 'c',
+          redirect_uris: [REDIRECT],
+          client_secret: 'registered-secret-0123456789',
+        }),
+    });
+
+    expect(
+      await resolveClient(
+        metadata({ token_endpoint_auth_methods_supported: undefined }),
+      ),
+    ).toMatchObject({
+      tokenEndpointAuthMethod: 'client_secret_basic',
+      clientSecret: 'registered-secret-0123456789',
+    });
+  });
+
   it('refuses a confidential method without a secret', async () => {
     const { resolveClient } = setup({
       answer: () =>

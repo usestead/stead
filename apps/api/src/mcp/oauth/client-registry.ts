@@ -343,9 +343,14 @@ export class McpClientRegistry {
       fetchFn: refusingRedirects(request.fetch),
     });
 
-    const recorded = recordedAuthMethod(
-      registered.token_endpoint_auth_method ?? method,
-    );
+    // An answer that names no method and holds no secret is a public client:
+    // a secret method without a secret cannot work. An answer that names a
+    // secret method must hold the secret.
+    const recorded =
+      registered.token_endpoint_auth_method === undefined &&
+      registered.client_secret === undefined
+        ? 'none'
+        : recordedAuthMethod(registered.token_endpoint_auth_method ?? method);
 
     // The method none wins over a secret the server returned with it.
     const clientSecret =
