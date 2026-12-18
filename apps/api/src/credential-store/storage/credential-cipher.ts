@@ -107,6 +107,11 @@ export type McpGrantSecret = z.infer<typeof mcpGrantSecretSchema>;
 
 export type McpClientSecret = z.infer<typeof mcpClientSecretSchema>;
 
+/** Whether a grant meets the contract that a stored grant must meet to be read again. */
+export function isStorableMcpGrant(secret: McpGrantSecret): boolean {
+  return mcpGrantSecretSchema.safeParse(secret).success;
+}
+
 export type CodexLoginSecret = z.infer<typeof codexLoginSecretSchema>;
 
 export type StoredSecret =

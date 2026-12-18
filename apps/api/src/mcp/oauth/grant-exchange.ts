@@ -5,9 +5,10 @@ import {
   type OAuthTokens,
 } from '@modelcontextprotocol/client';
 
-import type {
-  GrantExchange,
-  McpGrantSecret,
+import {
+  isStorableMcpGrant,
+  type GrantExchange,
+  type McpGrantSecret,
 } from '../../credential-store/mcp-grants';
 import {
   McpEgressError,
@@ -122,33 +123,40 @@ async function prepare(
   }
 }
 
-/** The grant with the tokens of a refresh answer; the resource, issuer, client and endpoint stay. */
+/**
+ * The grant with the tokens of a refresh answer; the resource, issuer, client
+ * and endpoint stay. An answer that no stored grant could hold is `unknown`:
+ * the issuer may already have used the refresh token.
+ */
 function replacement(
   deps: McpGrantExchangeDeps,
   grant: McpGrantSecret,
   tokens: OAuthTokens,
 ): GrantExchange<McpGrantSecret> {
-  deps.protect(tokens.access_token);
-
-  if (tokens.refresh_token !== undefined) deps.protect(tokens.refresh_token);
-
-  return {
-    outcome: 'refreshed',
-    secret: {
-      ...grant,
-      accessToken: tokens.access_token,
-      ...(tokens.refresh_token !== undefined && {
-        refreshToken: tokens.refresh_token,
-      }),
-      tokenType: tokens.token_type,
-      ...(tokens.scope !== undefined && { scope: tokens.scope }),
-    },
-    expiresAt:
-      tokens.expires_in === undefined
-        ? null
-        : new Date(deps.now() + tokens.expires_in * 1000),
-    accountLabel: null,
+  const secret: McpGrantSecret = {
+    ...grant,
+    accessToken: tokens.access_token,
+    ...(tokens.refresh_token !== undefined && {
+      refreshToken: tokens.refresh_token,
+    }),
+    tokenType: tokens.token_type,
+    ...(tokens.scope !== undefined && { scope: tokens.scope }),
   };
+
+  const expiresAt =
+    tokens.expires_in === undefined
+      ? null
+      : new Date(deps.now() + tokens.expires_in * 1000);
+
+  if (!isStorableMcpGrant(secret) || Number.isNaN(expiresAt?.getTime())) {
+    return { outcome: 'unknown' };
+  }
+
+  deps.protect(secret.accessToken);
+
+  if (secret.refreshToken !== undefined) deps.protect(secret.refreshToken);
+
+  return { outcome: 'refreshed', secret, expiresAt, accountLabel: null };
 }
 
 async function requestRefresh(
@@ -160,6 +168,15 @@ async function requestRefresh(
     authenticate: ReturnType<typeof recordedAuthentication>;
   },
 ): Promise<GrantExchange<McpGrantSecret>> {
+  let status = 0;
+
+  const send: McpFetchFunction = async (input, init) => {
+    const response = await prepared.send(input, init);
+    status = response.status;
+
+    return response;
+  };
+
   try {
     const tokens = await refreshAuthorization(grant.issuer, {
       metadata: {
@@ -172,12 +189,13 @@ async function requestRefresh(
       refreshToken,
       resource: grant.resource,
       addClientAuthentication: prepared.authenticate,
-      fetchFn: oauthFetchLike(prepared.send, 'refuse'),
+      fetchFn: oauthFetchLike(send, 'refuse'),
     });
 
     return replacement(deps, grant, tokens);
   } catch (error) {
-    return failure(error);
+    // A 5xx answer is ambiguous, whatever error code its body names.
+    return status >= 500 ? { outcome: 'unknown' } : failure(error);
   }
 }
 

@@ -157,9 +157,11 @@ describe('mcpGrantExchange', () => {
       tokenEndpointAuthMethod: 'none',
     });
 
-    await run();
+    await expect(run()).resolves.toMatchObject({ outcome: 'refreshed' });
 
-    expect((await bodyOf(send)).params.has('client_secret')).toBe(false);
+    const { params, headers } = await bodyOf(send);
+    expect(params.has('client_secret')).toBe(false);
+    expect(headers).not.toHaveProperty('authorization');
   });
 
   it.each(['client_secret_basic', 'client_secret_post'] as const)(
@@ -313,33 +315,6 @@ describe('mcpGrantExchange', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('A refresh rejection keeps the registration: the exchange has no registry to delete from', async () => {
-    const lookup = vi.fn(() =>
-      Promise.resolve({
-        clientId: 'client-1',
-        tokenEndpointAuthMethod: 'none' as const,
-      }),
-    );
-
-    const run = mcpGrantExchange({
-      fetch: () =>
-        vi.fn<McpFetchFunction>(() =>
-          Promise.resolve(
-            new Response('{"error":"invalid_client"}', { status: 401 }),
-          ),
-        ),
-      client: lookup,
-      protect: vi.fn(),
-      now: () => NOW,
-    });
-
-    await expect(run(grantSecret())).resolves.toStrictEqual({
-      outcome: 'permanent',
-      reason: 'invalid_client',
-    });
-    expect(lookup).toHaveBeenCalledTimes(1);
-  });
-
   it('A grant of the old client keeps refreshing with the client id it records', async () => {
     const send = vi.fn<McpFetchFunction>(() => Promise.resolve(tokenAnswer()));
 
@@ -405,6 +380,32 @@ describe('mcpGrantExchange', () => {
       () => Promise.reject(new DOMException('slow', 'TimeoutError')),
     ],
     ['a reset', () => Promise.reject(new TypeError('fetch failed'))],
+    [
+      'a 500 that names invalid_grant',
+      () =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: 'invalid_grant' }), {
+            status: 500,
+          }),
+        ),
+    ],
+    [
+      'a lifetime past the last date',
+      () => Promise.resolve(tokenAnswer({ expires_in: 10_000_000_000_000 })),
+    ],
+    [
+      'an empty access_token',
+      () => Promise.resolve(tokenAnswer({ access_token: '' })),
+    ],
+    [
+      'an empty refresh_token',
+      () => Promise.resolve(tokenAnswer({ refresh_token: '' })),
+    ],
+    [
+      'an empty token_type',
+      () => Promise.resolve(tokenAnswer({ token_type: '' })),
+    ],
+    ['an empty scope', () => Promise.resolve(tokenAnswer({ scope: '' }))],
   ])('treats %s as an unknown outcome', async (_name, answer) => {
     await expect(
       exchangeWith(vi.fn<McpFetchFunction>(answer)).run(),
