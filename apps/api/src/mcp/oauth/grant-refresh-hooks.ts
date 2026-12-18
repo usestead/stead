@@ -1,15 +1,16 @@
-import { discoverAuthorizationServerMetadata } from '@modelcontextprotocol/client';
-
 import type { McpGrantStoreDeps } from '../../credential-store/mcp-grant-store';
 import type { McpGrantSecret } from '../../credential-store/mcp-grants';
+import type { McpEgressSource, McpFetchFunction } from '../egress/mcp-fetch';
+import { discoverMcpOAuth } from './discovery';
 import { mcpGrantExchange } from './grant-exchange';
-import { oauthFetchLike } from './oauth-http';
 import type { McpRefreshFetches } from './refresh-fetches';
 import { revokeRefreshToken, type RevocationClient } from './revocation';
 
 export type McpGrantRefreshDeps = {
   /** The fetches of refreshes and revocations, owned by this object's owner. */
   readonly fetches: McpRefreshFetches;
+  /** The entry these hooks serve: its admission, and no other entry's, applies to every request. */
+  readonly source: McpEgressSource;
   /** The recorded client's credentials, from configuration or the stored registration. */
   readonly client: (grant: McpGrantSecret) => Promise<RevocationClient>;
   /** Adds a token to the protected values before it is used. */
@@ -33,40 +34,43 @@ export function mcpGrantRefresh(
     return found;
   };
 
+  // Called per request, inside each request's failure handling.
+  const fetch = () => deps.fetches.fetchFor(deps.source);
+
   return {
     exchange: mcpGrantExchange({
-      fetch: (grant) => deps.fetches.fetchFor(grant),
+      fetch,
       client,
       protect: deps.protect,
       now: deps.now ?? Date.now,
     }),
-    discard: (secret: McpGrantSecret) =>
-      revokeDiscarded(deps.fetches, client, secret),
+    discard: (secret: McpGrantSecret) => revokeDiscarded(fetch, client, secret),
   };
 }
 
 /**
  * Revokes, best effort, a token that a refresh returned after its row was
  * deleted or replaced. The token is never stored and no failure is reported.
- * The metadata is fetched fresh, so its issuer must equal the recorded one
- * exactly before the refresh token and the client secret go to its endpoint.
+ * The metadata is discovered fresh as a login discovers it, so its issuer
+ * equals the recorded one exactly, and an OpenID document keeps its
+ * revocation endpoint, before the refresh token and the client secret go to
+ * that endpoint.
  */
 async function revokeDiscarded(
-  fetches: McpRefreshFetches,
+  fetchFor: () => McpFetchFunction,
   client: (grant: McpGrantSecret) => Promise<RevocationClient>,
   secret: McpGrantSecret,
 ): Promise<void> {
   if (secret.refreshToken === undefined) return;
 
   try {
-    const send = fetches.fetchFor(secret);
+    const send = fetchFor();
 
-    const metadata = await discoverAuthorizationServerMetadata(secret.issuer, {
-      fetchFn: oauthFetchLike(send, 'return'),
-      skipIssuerValidation: true,
+    const { metadata } = await discoverMcpOAuth({
+      serverUrl: secret.resource,
+      authorizationServer: secret.issuer,
+      fetch: send,
     });
-
-    if (metadata?.issuer !== secret.issuer) return;
 
     await revokeRefreshToken({
       metadata,

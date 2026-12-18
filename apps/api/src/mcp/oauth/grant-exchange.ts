@@ -19,8 +19,8 @@ import { oauthFetchLike } from './oauth-http';
 import { basicAuthorization, type RevocationClient } from './revocation';
 
 export type McpGrantExchangeDeps = {
-  /** The admitted, redirect-free fetch of an `oauth-request` for this grant. */
-  readonly fetch: (grant: McpGrantSecret) => McpFetchFunction;
+  /** The admitted, redirect-free fetch of an `oauth-request`. A throw sends nothing. */
+  readonly fetch: () => McpFetchFunction;
   /** The recorded client's credentials. A lookup failure sends nothing. */
   readonly client: (grant: McpGrantSecret) => Promise<RevocationClient>;
   /** Adds a received secret to the protected values before it is stored. */
@@ -115,7 +115,7 @@ async function prepare(
     const client = await deps.client(grant);
 
     return {
-      send: deps.fetch(grant),
+      send: deps.fetch(),
       authentication: authenticationFor(client),
     };
   } catch {

@@ -1,4 +1,3 @@
-import { canonicalGrantKey } from '../../credential-store/mcp-grant-key';
 import {
   createMcpFetch,
   type McpEgressSource,
@@ -7,31 +6,16 @@ import {
   type McpFetchFunction,
 } from '../egress/mcp-fetch';
 
-/** The operator entry that a grant serves: what admission exempts for its own hosts. */
-export type RefreshServer = Extract<McpEgressSource, { kind: 'operator' }>;
-
-type Key = { readonly resource: string; readonly issuer: string };
-
-const WORKSPACE: McpEgressSource = { kind: 'workspace' };
-
-const keyOf = (key: Key) => {
-  const canonical = canonicalGrantKey(key);
-
-  return `${canonical.resource}\n${canonical.issuer}`;
-};
-
 /**
  * The `oauth-request` fetches of refreshes and revocations. They belong to
  * the grant store's owner, not to a connection: a connection that closes
- * must not abort a refresh that another caller waits for. A grant that no
- * entry registered is admitted as a Workspace URL, with the fixed refusal
- * set and no exemption. Two entries may name one resource and issuer under
- * other URLs, so each source has its own fetch and a registration disposes
- * none: it never aborts a refresh in flight.
+ * must not abort a refresh that another caller waits for. Each source has its
+ * own fetch, so a request is admitted only with the exemption of the entry
+ * that made it. Once disposed, no fetch is created again.
  */
 export class McpRefreshFetches {
-  private readonly servers = new Map<string, RefreshServer>();
   private readonly fetches = new Map<string, McpFetch>();
+  private disposed = false;
 
   constructor(
     private readonly deps: Pick<McpFetchDeps, 'privateHosts' | 'resolve'> & {
@@ -40,21 +24,12 @@ export class McpRefreshFetches {
     },
   ) {}
 
-  /** Names the operator entry that a grant key serves, for the exemption of its own hosts. */
-  register(key: Key, server: RefreshServer): void {
-    this.servers.set(keyOf(key), server);
-  }
+  fetchFor(source: McpEgressSource): McpFetchFunction {
+    // A throw here comes before any request, so the refresh sent nothing.
+    if (this.disposed) throw new Error('The refresh fetches are disposed.');
 
-  fetchFor(key: Key): McpFetchFunction {
-    const id = keyOf(key);
-    const source = this.servers.get(id) ?? WORKSPACE;
-
-    const cacheKey =
-      source.kind === 'operator'
-        ? `${id}\n${source.serverUrl}\n${source.authorizationServer ?? ''}`
-        : id;
-
-    const existing = this.fetches.get(cacheKey);
+    const id = JSON.stringify(source);
+    const existing = this.fetches.get(id);
 
     if (existing !== undefined) return existing.fetch;
 
@@ -66,13 +41,15 @@ export class McpRefreshFetches {
       ...(this.deps.fetch !== undefined && { fetch: this.deps.fetch }),
     });
 
-    this.fetches.set(cacheKey, created);
+    this.fetches.set(id, created);
 
     return created.fetch;
   }
 
-  /** Aborts what is in flight and closes every socket. */
+  /** Aborts what is in flight, closes every socket, and refuses any later fetch. */
   dispose(): void {
+    this.disposed = true;
+
     for (const fetch of this.fetches.values()) fetch.dispose();
     this.fetches.clear();
   }

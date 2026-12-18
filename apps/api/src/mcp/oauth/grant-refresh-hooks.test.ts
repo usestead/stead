@@ -1,4 +1,5 @@
-import { Response } from 'undici';
+import { isString } from '@workspace/runtime-safety';
+import { Response, type fetch as undiciFetch } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -19,7 +20,9 @@ import {
   seedGrant,
 } from '../../testing/mcp-grant-fixtures';
 import { grantStoreOver } from '../../testing/mcp-grant-store-fixture';
-import type { McpFetchFunction } from '../egress/mcp-fetch';
+import type { McpEgressSource, McpFetchFunction } from '../egress/mcp-fetch';
+import { mcpGrantRefresh } from './grant-refresh-hooks';
+import { McpRefreshFetches } from './refresh-fetches';
 
 const KEY = { resource: GRANT_RESOURCE, issuer: GRANT_ISSUER };
 const NEW_ACCESS = 'access-token-NEWNEWNEWNEW';
@@ -587,6 +590,7 @@ describe('McpGrantStore disconnect during a refresh', () => {
             token_endpoint: `${GRANT_ISSUER}/token`,
             revocation_endpoint: `${GRANT_ISSUER}/revoke`,
             response_types_supported: ['code'],
+            code_challenge_methods_supported: ['S256'],
           }),
         );
       }
@@ -643,6 +647,7 @@ describe('McpGrantStore disconnect during a refresh', () => {
           token_endpoint: 'https://other.example/token',
           revocation_endpoint: 'https://other.example/revoke',
           response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
         }),
       );
     });
@@ -759,5 +764,119 @@ describe('McpGrantStore with overlapping refreshes of one row', () => {
 
     await expect(second).resolves.toMatchObject({ accessToken: SECOND });
     expect(repository.rows.get(row.id)?.status).toBe('active');
+  });
+});
+
+describe('mcpGrantRefresh', () => {
+  /** An entry that names the private authorization server, so it is exempt. */
+  const NAMING = {
+    kind: 'operator' as const,
+    serverUrl: GRANT_RESOURCE,
+    authorizationServer: GRANT_ISSUER,
+  };
+
+  const METADATA = {
+    issuer: GRANT_ISSUER,
+    authorization_endpoint: `${GRANT_ISSUER}/authorize`,
+    token_endpoint: `${GRANT_ISSUER}/token`,
+    revocation_endpoint: `${GRANT_ISSUER}/revoke`,
+    response_types_supported: ['code'],
+    code_challenge_methods_supported: ['S256'],
+  };
+
+  type Routes = Readonly<Record<string, () => Response>>;
+
+  const urlOf = (input: Parameters<typeof undiciFetch>[0]) =>
+    isString(input) ? input : 'href' in input ? input.href : input.url;
+
+  /** Every host resolves to a private address: only an exempt one is reached. */
+  function hooksOver(routes: Routes) {
+    const transport = vi.fn<typeof undiciFetch>((input) =>
+      Promise.resolve(
+        routes[urlOf(input)]?.() ?? new Response('', { status: 404 }),
+      ),
+    );
+
+    const fetches = new McpRefreshFetches({
+      privateHosts: [],
+      resolve: () => Promise.resolve([{ address: '10.0.0.5', family: 4 }]),
+      deadlineMs: 45_000,
+      fetch: transport,
+    });
+
+    const hooks = (source: McpEgressSource) =>
+      mcpGrantRefresh({
+        fetches,
+        source,
+        client: () =>
+          Promise.resolve({
+            clientId: 'client-1',
+            tokenEndpointAuthMethod: 'none',
+          }),
+        protect: () => undefined,
+      });
+
+    const asked = () => transport.mock.calls.map(([url]) => urlOf(url));
+
+    return { fetches, hooks, asked };
+  }
+
+  const ROUTES = {
+    [`${GRANT_ISSUER}/token`]: () =>
+      answer({ access_token: NEW_ACCESS, token_type: 'Bearer' }),
+    [`${GRANT_ISSUER}/.well-known/oauth-authorization-server`]: () =>
+      answer(METADATA),
+    [`${GRANT_ISSUER}/revoke`]: () => new Response(null),
+  } satisfies Routes;
+
+  it("admits a refresh and a revocation with its own entry's exemption, never another's", async () => {
+    const { hooks, asked } = hooksOver(ROUTES);
+    // Same resource and issuer, but it does not name the private server.
+    const discovering = hooks({ kind: 'operator', serverUrl: GRANT_RESOURCE });
+    const naming = hooks(NAMING);
+
+    await expect(naming.exchange(grantSecret())).resolves.toMatchObject({
+      outcome: 'refreshed',
+    });
+    await expect(discovering.exchange(grantSecret())).resolves.toStrictEqual({
+      outcome: 'not_sent',
+    });
+    await discovering.discard(grantSecret());
+
+    expect(asked()).toStrictEqual([`${GRANT_ISSUER}/token`]);
+
+    await naming.discard(grantSecret());
+
+    expect(asked()).toContain(`${GRANT_ISSUER}/revoke`);
+  });
+
+  it('sends nothing once its fetches are disposed', async () => {
+    const { fetches, hooks, asked } = hooksOver(ROUTES);
+    const naming = hooks(NAMING);
+    fetches.dispose();
+
+    await expect(naming.exchange(grantSecret())).resolves.toStrictEqual({
+      outcome: 'not_sent',
+    });
+    await naming.discard(grantSecret());
+
+    expect(asked()).toStrictEqual([]);
+  });
+
+  it('revokes at the endpoint of an issuer that serves only OpenID Connect discovery', async () => {
+    const { hooks, asked } = hooksOver({
+      [`${GRANT_ISSUER}/.well-known/openid-configuration`]: () =>
+        answer({
+          ...METADATA,
+          jwks_uri: `${GRANT_ISSUER}/jwks`,
+          subject_types_supported: ['public'],
+          id_token_signing_alg_values_supported: ['RS256'],
+        }),
+      [`${GRANT_ISSUER}/revoke`]: () => new Response(null),
+    });
+
+    await hooks(NAMING).discard(grantSecret());
+
+    expect(asked()).toContain(`${GRANT_ISSUER}/revoke`);
   });
 });

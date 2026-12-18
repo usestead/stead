@@ -47,6 +47,7 @@ export function grantStoreOver(
 
   const refresh = mcpGrantRefresh({
     fetches,
+    source: { kind: 'workspace' },
     client: () =>
       Promise.resolve({
         clientId: 'client-1',

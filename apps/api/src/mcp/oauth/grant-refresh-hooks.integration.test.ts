@@ -85,17 +85,35 @@ describe('McpGrantStore against the stored_credentials table', () => {
       new Date(Date.now() + 30_000),
     );
     const tokenRequests: Array<string> = [];
-    const first = processOf(tokenRequests, refreshed);
+    const gate = Promise.withResolvers<void>();
+    const leases = vi.spyOn(repository, 'takeRefreshLease');
+    const first = processOf(tokenRequests, refreshed, gate.promise);
     const second = processOf(tokenRequests, refreshed);
 
-    const [a, b] = await Promise.all([
-      first.access.current(KEY),
-      second.access.current(KEY),
-    ]);
+    const held = first.access.current(KEY);
+    let waiting: ReturnType<typeof second.access.current> | undefined;
+
+    try {
+      // The first exchange is in flight, its answer held.
+      await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
+      waiting = second.access.current(KEY);
+
+      // The second process reads the expiring version and is refused the lease.
+      await vi.waitFor(() =>
+        expect(leases.mock.calls.length).toBeGreaterThanOrEqual(2),
+      );
+      await expect(leases.mock.results[1]?.value).resolves.toBeUndefined();
+    } finally {
+      gate.resolve();
+      await Promise.allSettled([held, waiting]);
+      leases.mockRestore();
+    }
+
+    const [a, b] = await Promise.all([held, waiting]);
 
     expect(tokenRequests).toStrictEqual(['https://auth.refresh.test/token']);
     expect(a.accessToken).toBe('access-token-NEWNEWNEWNEW');
-    expect(b.accessToken).toBe('access-token-NEWNEWNEWNEW');
+    expect(b?.accessToken).toBe('access-token-NEWNEWNEWNEW');
     expect(a.generation).toBe(1);
   });
 
@@ -145,19 +163,25 @@ describe('McpGrantStore against the stored_credentials table', () => {
     const challenged = processOf([], refreshed);
 
     const started = refreshing.access.current(KEY);
-    await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
 
-    // The peer has an exchange in flight at this version.
-    const carried = {
-      id: row?.id ?? '',
-      version: row?.version ?? 0,
-      generation: 1,
-      accessToken: grant.accessToken,
-    };
+    try {
+      await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
 
-    await challenged.access.recordChallengeScope(carried, 'write');
+      // The peer has an exchange in flight at this version.
+      const carried = {
+        id: row?.id ?? '',
+        version: row?.version ?? 0,
+        generation: 1,
+        accessToken: grant.accessToken,
+      };
 
-    gate.resolve();
+      await challenged.access.recordChallengeScope(carried, 'write');
+    } finally {
+      // Release the held answer even when a step failed; that failure stays the one reported.
+      gate.resolve();
+      await Promise.allSettled([started]);
+    }
+
     const stored = await started;
 
     expect(stored.accessToken).toBe('access-token-NEWNEWNEWNEW');
