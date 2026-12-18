@@ -261,7 +261,8 @@ export function createMcpFetch(deps: McpFetchDeps): McpFetch {
 
   return {
     fetch: async (input, init) => {
-      const url = new URL(input);
+      // Judge and dispatch one snapshot: the caller may mutate its URL later.
+      const target = new URL(String(input));
 
       // `dispose` aborts every request, including a stream on a closed agent.
       const signal = withDeadline(
@@ -273,13 +274,16 @@ export function createMcpFetch(deps: McpFetchDeps): McpFetch {
         ),
       );
 
-      const admitted = await admitRequest(url, signal, deps);
+      const admitted = await admitRequest(target, signal, deps);
 
-      return send(input, {
+      // A disposed fetch creates no agent and dispatches nothing.
+      signal.throwIfAborted();
+
+      return send(target.href, {
         ...init,
         signal,
         redirect: 'manual',
-        dispatcher: pool.agentFor(url.hostname, admitted),
+        dispatcher: pool.agentFor(target.hostname, admitted),
       });
     },
     dispose: () => {

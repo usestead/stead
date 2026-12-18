@@ -11,6 +11,7 @@ import {
   agentOptionsFor,
   createMcpFetch,
   OAUTH_REQUEST_DEADLINE_MS,
+  type McpFetch,
   type McpFetchMode,
   McpEgressError,
   type McpEgressSource,
@@ -462,6 +463,103 @@ describe('The operator server exemption compares host and port', () => {
   it('refuses the other scheme when its default port differs', () => {
     expect(admitted('https://mcp.lan/', 'http://mcp.lan/mcp')).toBe(0);
     expect(admitted('http://mcp.lan/', 'https://mcp.lan/mcp')).toBe(0);
+  });
+});
+
+describe('The judged URL is the dispatched URL', () => {
+  /** A resolver whose answer waits until the test releases it. */
+  function gatedSetup() {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((done) => (release = done));
+
+    const send = vi.fn<typeof undiciFetch>(() =>
+      Promise.resolve(new Response('ok')),
+    );
+
+    const mcp = createMcpFetch({
+      mode: { kind: 'connection' },
+      source: WORKSPACE,
+      privateHosts: [],
+      resolve: async () => {
+        await gate;
+
+        return [{ address: PUBLIC, family: 4 as const }];
+      },
+      fetch: send,
+    });
+
+    return { mcp, send, release };
+  }
+
+  it('dispatches the admitted URL after the caller mutates its URL during the lookup', async () => {
+    const { mcp, send, release } = gatedSetup();
+    const url = new URL('https://mcp.example/mcp');
+    const pending = mcp.fetch(url);
+
+    url.hostname = 'evil.example';
+    url.port = '8443';
+    release();
+    await pending;
+
+    expect(send.mock.calls[0]?.[0]).toBe('https://mcp.example/mcp');
+  });
+
+  it('never dispatches a request that was still in admission at dispose', async () => {
+    const { mcp, send, release } = gatedSetup();
+    const pending = mcp.fetch('https://mcp.example/mcp');
+
+    mcp.dispose();
+    release();
+
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('never dispatches when dispose runs as the lookup answers', async () => {
+    const send = vi.fn<typeof undiciFetch>(() =>
+      Promise.resolve(new Response('ok')),
+    );
+
+    const mcp: McpFetch = createMcpFetch({
+      mode: { kind: 'connection' },
+      source: WORKSPACE,
+      privateHosts: [],
+      resolve: () => {
+        const answer = Promise.resolve([
+          { address: PUBLIC, family: 4 as const },
+        ]);
+
+        // Lands after the answer settles and before admission continues.
+        let hop: Promise<unknown> = answer;
+
+        for (let step = 0; step < 6; step += 1) {
+          hop = hop.then(() => undefined);
+        }
+
+        void hop.then(() => mcp.dispose());
+
+        return answer;
+      },
+      fetch: send,
+    });
+
+    await expect(mcp.fetch('https://mcp.example/mcp')).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a request made after dispose', async () => {
+    const { mcp, send, release } = gatedSetup();
+
+    mcp.dispose();
+    release();
+
+    await expect(mcp.fetch('https://mcp.example/mcp')).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 });
 
