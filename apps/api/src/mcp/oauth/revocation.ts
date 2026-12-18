@@ -16,6 +16,15 @@ export type RevocationClient = {
   readonly tokenEndpointAuthMethod: TokenEndpointAuthMethod;
 };
 
+/** `application/x-www-form-urlencoded` of one value, as RFC 6749 section 2.3.1 asks of a Basic id and secret. */
+const formEncoded = (value: string) =>
+  new URLSearchParams({ v: value }).toString().slice(2);
+
+/** The `Authorization` value of `client_secret_basic`: the encoded id and secret, joined, then base64. */
+export function basicAuthorization(clientId: string, secret: string): string {
+  return `Basic ${btoa(`${formEncoded(clientId)}:${formEncoded(secret)}`)}`;
+}
+
 /** The form and headers of the request: a basic secret goes in the header only. */
 function revocationRequest(client: RevocationClient, refreshToken: string) {
   const body = new URLSearchParams({
@@ -33,7 +42,7 @@ function revocationRequest(client: RevocationClient, refreshToken: string) {
   ) {
     headers.set(
       'authorization',
-      `Basic ${btoa(`${client.clientId}:${client.clientSecret}`)}`,
+      basicAuthorization(client.clientId, client.clientSecret),
     );
 
     return { body: body.toString(), headers };

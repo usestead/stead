@@ -119,14 +119,30 @@ describe('revokeRefreshToken', () => {
     expect(await result).toBe('failed');
   });
 
-  it('reports failed, and never throws, for a secret that Basic cannot carry', async () => {
-    const { result, send } = run({
-      clientId: 'c1',
-      clientSecret: 'secret-\u20ac',
-      tokenEndpointAuthMethod: 'client_secret_basic',
-    });
+  it.each([
+    ['a percent sequence', 'client-1', 'a%2Fb', 'client-1:a%252Fb'],
+    ['an id with a space', 'id with space', 's1', 'id+with+space:s1'],
+    [
+      'non-Latin1 characters',
+      'client-1',
+      'secret-\u20ac',
+      'client-1:secret-%E2%82%AC',
+    ],
+  ])(
+    'form-encodes the id and the secret separately for Basic: %s',
+    async (_name, clientId, clientSecret, encoded) => {
+      const { result, send } = run({
+        clientId,
+        clientSecret,
+        tokenEndpointAuthMethod: 'client_secret_basic',
+      });
 
-    expect(await result).toBe('failed');
-    expect(send).not.toHaveBeenCalled();
-  });
+      expect(await result).toBe('confirmed');
+      expect(
+        new UndiciHeaders(send.mock.calls[0]?.[1]?.headers).get(
+          'authorization',
+        ),
+      ).toBe(`Basic ${btoa(encoded)}`);
+    },
+  );
 });
