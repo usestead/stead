@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
 
+import { CredentialStoreModule } from '../credential-store/credential-store.module';
+import { McpClientRegistrations } from '../credential-store/mcp-client-registrations';
+import { McpGrantStore } from '../credential-store/mcp-grant-store';
+
 import { InstanceConfigModule } from '../instance-config/instance-config.module';
 import {
   InstanceConfigService,
@@ -10,6 +14,7 @@ import {
   McpRuntimeService,
   type McpRuntimeServerDefinition,
 } from './mcp-runtime.service';
+import { createOperatorOAuthConnector } from './oauth/mcp-oauth-connector.provider';
 import { type MutableStdioDefinition } from '@workspace/mcp-workspace';
 
 export const MCP_RUNTIME_SERVER_DEFINITIONS = Symbol(
@@ -86,7 +91,7 @@ function runtimeServerDefinitions(
 }
 
 @Module({
-  imports: [InstanceConfigModule],
+  imports: [InstanceConfigModule, CredentialStoreModule],
   providers: [
     {
       provide: MCP_RUNTIME_SERVER_DEFINITIONS,
@@ -97,8 +102,27 @@ function runtimeServerDefinitions(
       provide: McpRuntimeService,
       useFactory: (
         servers: Readonly<Record<string, McpRuntimeServerDefinition>>,
-      ) => new McpRuntimeService(servers),
-      inject: [MCP_RUNTIME_SERVER_DEFINITIONS],
+        instanceConfig: InstanceConfigReader,
+        store: McpGrantStore,
+        registrations: McpClientRegistrations,
+      ) => {
+        const oauth = createOperatorOAuthConnector(
+          instanceConfig.config,
+          store,
+          registrations,
+        );
+
+        return new McpRuntimeService(
+          servers,
+          oauth === undefined ? {} : { oauth },
+        );
+      },
+      inject: [
+        MCP_RUNTIME_SERVER_DEFINITIONS,
+        InstanceConfigService,
+        McpGrantStore,
+        McpClientRegistrations,
+      ],
     },
   ],
   exports: [MCP_RUNTIME_SERVER_DEFINITIONS, McpRuntimeService],

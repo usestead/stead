@@ -44,7 +44,7 @@ const ONE_MIB = 1024 * 1024;
 const MAX_TOOLS_PER_PAGE = 256;
 const MAX_TOOLS_TOTAL = 1000;
 const MAX_DISCOVERY_PAGES = 1000;
-const DISCOVERY_DEADLINE_MS = 30_000;
+export const DISCOVERY_DEADLINE_MS = 30_000;
 const CLOSE_DEADLINE_MS = 5000;
 const MAX_DECLARATION_BYTES = 256 * 1024;
 const MAX_SCHEMA_DEPTH = 64;
@@ -144,6 +144,12 @@ export type McpServerClientConfig = {
    * tool traffic, so protecting a value such as `true` would corrupt results.
    */
   readonly protectedValues?: ReadonlyArray<string>;
+  /**
+   * Values that change while the connection lives, read at every use: the
+   * tokens of an OAuth grant rotate, and a refreshed one must be redacted
+   * from the next result.
+   */
+  readonly liveProtectedValues?: () => ReadonlyArray<string>;
   readonly fetch?: typeof globalThis.fetch;
   readonly onDisconnect?: () => void;
   readonly signal?: AbortSignal;
@@ -1169,6 +1175,7 @@ export class McpServerClient {
 
     const state = beginConnection(config);
     const { protectedValueState, discoveryByteState, closeController } = state;
+    protectedValueState.live = config.liveProtectedValues;
 
     const guardedFetch = createGuardedFetch(
       config,

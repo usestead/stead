@@ -92,6 +92,7 @@ if (!TEST_DB_URL) {
 
 type RuntimeCatalogSnapshotter = {
   snapshotCandidates: () => ReadonlyArray<TurnToolCandidate>;
+  reconnectChangedGrants?: () => Promise<void>;
 };
 
 type PersistedMessage = { current: Message };
@@ -783,7 +784,10 @@ describe('ChatLoopService accept/worker context binding', () => {
       systemPrompts,
       personalization,
       knowledgeCandidates,
-      mcpRuntime: runtime,
+      mcpRuntime: {
+        reconnectChangedGrants: () => Promise.resolve(),
+        ...runtime,
+      },
       memory,
       recencyDigest,
     });

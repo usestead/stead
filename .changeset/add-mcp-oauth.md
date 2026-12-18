@@ -12,10 +12,12 @@
   lists no MCP client registration, and `credential:rotate-keys` re-encrypts
   it. All of it takes effect with OAuth servers.
 - Add the `oauth` field to an operator remote `mcpServers` entry. A server with
-  `oauth` on reports the unavailable reason `auth` ("login required") and opens
-  no connection until a later release connects it with a stored grant.
+  `oauth` on connects with the installation grant, refreshes it under the
+  shared lease, and reports the unavailable reason `auth` ("login required")
+  with no reconnect timer when it has no usable grant or lost access. A login
+  applies at the next Run attempt without a restart.
 - Add the commands `mcp:login`, `mcp:status`, and `mcp:disconnect` and the
   callback page `/oauth/mcp/callback`. `mcp:login <server>` prints an
   authorization URL, waits for the completion value that the callback page
-  shows, and stores an installation grant that no server uses yet.
+  shows, and stores the installation grant that the server uses.
   `mcp:status` and `mcp:disconnect` start without the Credential key.

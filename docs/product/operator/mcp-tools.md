@@ -333,9 +333,36 @@ in `code_challenge_methods_supported`, and use `https` for every endpoint.
 Each request goes through address admission, and OAuth response bodies are
 limited to 256 KiB.
 
-A server with `oauth` on opens no connection yet and reports `auth` ("login
-required"). The log names it once at startup with the command
-`mcp:login <server>`. A later release connects it with the stored grant.
+A server with `oauth` on discovers its authorization server on each connect
+and then connects with the installation grant of that resource and issuer. With
+no usable grant it reports `auth` ("login required"), offers no tool, and runs
+no reconnect timer. The log names it once with the command
+`mcp:login <server>`. Every owner shares the one installation grant.
+
+Stead reads the grant on each request, so a new login applies to the next
+request. At the start of each Run attempt, a server in `auth` whose grants
+changed since it failed reconnects before the tool catalog is built, and the
+attempt waits for it for at most 30 seconds. After that the server stays
+unavailable for the attempt and the reconnect goes on. No restart is needed.
+
+Stead refreshes an access token that expires within 5 minutes. Two processes
+that need a refresh together send one request: one takes a lease, and a refresh
+token is never sent again after a request that may have reached the token
+endpoint. A refresh with no answer, a refresh that fails, or a client secret
+that Stead no longer holds gives the grant the state `needs_login`, and the
+server reports `auth` until the next `mcp:login`. A refresh always uses the
+token endpoint, the client id, and the authentication method that the grant
+recorded. A rejected request that is not a tool call gets one recovery (a newer
+stored token, else one refresh). A second rejection, or a rejected tool call,
+is never sent again: the first marks the grant `needs_login`, and a rejected
+tool call fails that call and reconnects the server, which recovers on its
+`initialize` request. A `403` with `insufficient_scope` starts no refresh: Stead
+records the scope of the challenge, keeps the grant, and reports `auth`. The
+next `mcp:login` asks for that scope in addition to `oauth.scope`.
+
+The token goes only to the origin of the grant's resource. A redirect from the
+server is returned as it is and never followed, and a server that echoes the
+token in a result shows the redaction marker.
 
 ### Log in, check, and disconnect
 
@@ -350,8 +377,10 @@ pnpm mcp:disconnect docs
 ```
 
 `mcp:login <server>` shows the server name, the origin that receives the token
-(the resource origin), and the issuer host beside the authorization URL, and
-flags the URL when the two hosts differ and neither is a subdomain of the
+(the resource origin), the issuer host, and the scope it requests beside the
+authorization URL. The scope line names apart the tokens that only the server's
+last `insufficient_scope` challenge added to `oauth.scope`, so you see what the
+server asked for before you approve it. It flags the URL when the two hosts differ and neither is a subdomain of the
 other. Open the URL, approve the login, and the browser lands on
 `<first WEB_ORIGIN entry>/oauth/mcp/callback`. That page needs no sign-in. It
 shows a completion value and sends nothing to the API. Paste the value into

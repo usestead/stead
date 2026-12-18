@@ -217,7 +217,10 @@ export function makeRunExecutionService(input: {
     systemPrompts: new SystemPromptsService(),
     personalization: { resolvePromptUser: () => Promise.resolve(undefined) },
     knowledgeCandidates: { resolve: () => Promise.resolve([]) },
-    mcpRuntime: { snapshotCandidates: () => [] },
+    mcpRuntime: {
+      snapshotCandidates: () => [],
+      reconnectChangedGrants: () => Promise.resolve(),
+    },
     memory: new MemoryService(input.tenantDb),
     recencyDigest: new RecencyDigestService(input.tenantDb),
   });
