@@ -45,12 +45,12 @@ describe('McpGrants against the stored_credentials table', () => {
     await sql.end();
   });
 
-  it('inserts a grant at generation 1 and finds it by canonical key', async () => {
+  it('inserts a grant at generation 1 and finds it by the canonical resource and the exact issuer', async () => {
     await grants.save(grant, null);
 
     const row = await repository.findInstallationGrant({
       resource: 'https://grants.test/mcp',
-      issuer: 'https://auth.grants.test/',
+      issuer: 'https://auth.grants.test',
     });
 
     expect(row).toMatchObject({
@@ -80,7 +80,7 @@ describe('McpGrants against the stored_credentials table', () => {
 
     const row = await repository.findInstallationGrant({
       resource: 'https://grants.test/mcp',
-      issuer: 'https://auth.grants.test/',
+      issuer: 'https://auth.grants.test',
     });
 
     expect(row).toMatchObject({
