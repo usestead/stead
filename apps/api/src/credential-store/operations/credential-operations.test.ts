@@ -2,7 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { configuredCredentials } from '../../instance-config/configured-credentials';
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
-import { sealPayload } from '../storage/credential-cipher';
+import {
+  openCodexLogin,
+  openMcpClient,
+  openMcpGrant,
+  sealPayload,
+  type McpClientSecret,
+  type McpGrantSecret,
+  type PayloadBinding,
+  type StoredSecret,
+} from '../storage/credential-cipher';
 import { DEFAULT_CREDENTIAL_REFRESH_OPTIONS } from '../credential-refresh-options';
 import { CredentialOperations } from './credential-operations';
 import { parseCredentialKeys } from '../credential-keys';
@@ -314,6 +323,125 @@ describe('CredentialOperations unit behavior', () => {
       remaining: 0,
     });
     expect(test.repository.reencrypt).toHaveBeenCalledTimes(1);
+  });
+
+  describe('rotating rows of every codec', () => {
+    const grant: McpGrantSecret = {
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      tokenType: 'Bearer',
+      resource: 'https://mcp.example.test/mcp',
+      issuer: 'https://auth.example.test/realm',
+      tokenEndpoint: 'https://auth.example.test/token',
+      clientId: 'client-a',
+      tokenEndpointAuthMethod: 'none',
+    };
+
+    const clientSecret: McpClientSecret = {
+      clientId: 'client-a',
+      clientSecret: 'secret-a',
+      redirectUri: 'https://stead.example.test/oauth/mcp/callback',
+      tokenEndpointAuthMethod: 'client_secret_basic',
+    };
+
+    const codex = {
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      idToken: 'id',
+      accountId: 'account',
+    };
+
+    const cases: ReadonlyArray<
+      [
+        string,
+        PayloadBinding,
+        StoredSecret,
+        (
+          ring: ReturnType<typeof parseCredentialKeys>,
+          binding: PayloadBinding,
+          sealed: { keyId: string; payloadFormat: number; payload: Buffer },
+        ) => StoredSecret,
+      ]
+    > = [
+      [
+        'an MCP client registration',
+        {
+          id: 'mcp-client',
+          ownerUserId: null,
+          name: null,
+          service: 'mcp',
+          kind: 'oauth_client',
+          resource: null,
+          issuer: 'https://auth.example.test/realm',
+        },
+        clientSecret,
+        openMcpClient,
+      ],
+      [
+        'an MCP grant',
+        {
+          id: 'mcp-grant',
+          ownerUserId: 'user-1',
+          name: null,
+          service: 'mcp',
+          kind: 'oauth',
+          resource: 'https://mcp.example.test/mcp',
+          issuer: 'https://auth.example.test/realm',
+        },
+        grant,
+        openMcpGrant,
+      ],
+      [
+        'a Codex login',
+        {
+          id: 'codex-row',
+          ownerUserId: null,
+          name: 'codex',
+          service: 'openai-codex',
+          kind: 'oauth',
+        },
+        codex,
+        openCodexLogin,
+      ],
+    ];
+
+    it.each(cases)(
+      'reseals %s under the primary key with its own binding',
+      async (_, binding, secret, open) => {
+        const fixture = oldKeyRow();
+
+        const oldRing = parseCredentialKeys([
+          fixture.keys[1] ?? '',
+          fixture.keys[0] ?? '',
+        ]);
+
+        const currentRing = parseCredentialKeys(fixture.keys);
+
+        const stored = row({
+          ...binding,
+          version: 3,
+          ...sealPayload(oldRing, binding, secret),
+        });
+
+        const test = setup({ keys: fixture.keys, rows: [stored] });
+        test.repository.reencrypt.mockResolvedValue(row());
+
+        await expect(test.operations.rotateKeys()).resolves.toMatchObject({
+          rotated: 1,
+          skipped: [],
+        });
+
+        const [input] = test.repository.reencrypt.mock.calls[0] ?? [];
+
+        expect(input).toMatchObject({
+          id: binding.id,
+          expectedVersion: 3,
+          keyId: fixture.primaryId,
+        });
+
+        expect(open(currentRing, binding, input)).toEqual(secret);
+      },
+    );
   });
 
   it('Stops after three unsuccessful rotation attempts', async () => {

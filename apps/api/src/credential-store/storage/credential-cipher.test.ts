@@ -360,6 +360,87 @@ describe('MCP payload binding', () => {
     );
   });
 
+  it('binds a missing resource or issuer as an empty one, and an empty one as no row', () => {
+    const client = {
+      clientId: 'c',
+      redirectUri: 'https://stead.example/oauth/mcp/callback',
+      tokenEndpointAuthMethod: 'none',
+    } as const;
+
+    const omitted: PayloadBinding = {
+      id: 'row-c',
+      ownerUserId: null,
+      name: null,
+      service: 'mcp',
+      kind: 'oauth_client',
+    };
+
+    const sealed = sealPayload(ringA, omitted, client);
+
+    for (const spelling of [
+      { resource: null, issuer: null },
+      { resource: '', issuer: '' },
+    ]) {
+      expect(openMcpClient(ringA, { ...omitted, ...spelling }, sealed)).toEqual(
+        client,
+      );
+    }
+
+    expectDecryptError(
+      () =>
+        openMcpClient(
+          ringA,
+          { ...omitted, issuer: 'https://i.example' },
+          sealed,
+        ),
+      'authentication_failed',
+    );
+    expectDecryptError(
+      () =>
+        openMcpClient(
+          ringA,
+          { ...omitted, resource: 'https://a.example/mcp' },
+          sealed,
+        ),
+      'authentication_failed',
+    );
+  });
+
+  it('keeps a client secret of any length and refuses an empty one', () => {
+    const clientBinding: PayloadBinding = {
+      ...grantBinding,
+      id: 'row-c',
+      kind: 'oauth_client',
+      resource: null,
+    };
+
+    const client = {
+      clientId: 'client-with-a-long-id',
+      redirectUri: 'https://stead.example/oauth/mcp/callback',
+      tokenEndpointAuthMethod: 'client_secret_post',
+    } as const;
+
+    const long = { ...client, clientSecret: 'a-long-client-secret' };
+
+    expect(
+      openMcpClient(
+        ringA,
+        clientBinding,
+        sealPayload(ringA, clientBinding, long),
+      ),
+    ).toStrictEqual(long);
+
+    expectDecryptError(
+      () =>
+        openMcpClient(
+          ringA,
+          clientBinding,
+          sealPayload(ringA, clientBinding, { ...client, clientSecret: '' }),
+        ),
+      'authentication_failed',
+    );
+  });
+
   it('refuses an MCP grant opened as a Codex login', () => {
     const sealed = sealPayload(ringA, grantBinding, grant);
 

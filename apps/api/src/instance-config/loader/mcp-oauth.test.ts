@@ -193,6 +193,73 @@ describe('mcpOAuth.clients', () => {
     },
   );
 
+  it.each([
+    ['a user name', 'https://user@auth.example/'],
+    ['a password', 'https://:pw@auth.example/'],
+    ['a user name and password', 'https://user:pw@auth.example/'],
+    ['a fragment', 'https://auth.example/#x'],
+    ['the http scheme', 'http://auth.example/'],
+    ['no URL', 'auth.example'],
+  ])('rejects an issuer with %s', (_label, value) => {
+    expect(() => resolveClients([{ issuer: value, clientId: 'c' }])).toThrow(
+      'mcpOAuth.clients[0].issuer: must be an https URL without userinfo or a fragment',
+    );
+  });
+
+  it.each([
+    'https://stead.example/cb',
+    'http://localhost:3000/cb',
+    'http://127.0.0.1:3000/cb',
+    'http://[::1]:3000/cb',
+  ])('accepts the redirect URI %s', (redirectUri) => {
+    expect(
+      resolveClients([{ issuer, clientId: 'c', redirectUri }]).mcpOAuth
+        .clients[0]?.redirectUri,
+    ).toBe(redirectUri);
+  });
+
+  it.each([
+    'http://stead.lan/cb',
+    'http://localhost.example/cb',
+    'ftp://localhost/cb',
+    'not a url',
+  ])('rejects the redirect URI %s', (redirectUri) => {
+    expect(() =>
+      resolveClients([{ issuer, clientId: 'c', redirectUri }]),
+    ).toThrow('mcpOAuth.clients[0].redirectUri: must be an https URL');
+  });
+
+  it('rejects a secret that is not a whole-value token', () => {
+    expect(() =>
+      resolveClients([{ issuer, clientId: 'c', clientSecret: 'a{env:X}' }], {
+        X: SECRET,
+      }),
+    ).toThrow(
+      'mcpOAuth.clients[0].clientSecret: must be a whole-value {env:}/{path:} token',
+    );
+  });
+
+  it('trims the interpolated secret', () => {
+    const { mcpOAuth, protectedValues } = resolveClients(
+      [{ issuer, clientId: 'c', clientSecret: '{env:CLIENT_SECRET}' }],
+      { CLIENT_SECRET: `  ${SECRET}\n` },
+    );
+
+    expect(mcpOAuth.clients[0]?.clientSecret).toBe(SECRET);
+    expect(protectedValues).toContain(SECRET);
+  });
+
+  it('rejects a secret that resolves to a blank value', () => {
+    expect(() =>
+      resolveClients(
+        [{ issuer, clientId: 'c', clientSecret: '{env:CLIENT_SECRET}' }],
+        { CLIENT_SECRET: '  \n' },
+      ),
+    ).toThrow(
+      'mcpOAuth.clients[0].clientSecret: must resolve to a nonblank string',
+    );
+  });
+
   it('accepts a loopback http redirect URI', () => {
     expect(
       resolveClients([
