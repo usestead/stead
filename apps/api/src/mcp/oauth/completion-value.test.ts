@@ -27,6 +27,29 @@ describe('decodeCompletionValue', () => {
     });
   });
 
+  it('reads the issuer segment of the callback path', () => {
+    const segment = 'ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0';
+
+    expect(
+      decodeCompletionValue(
+        encode(`{"code":"c","state":"s","segment":"${segment}"}`),
+      ),
+    ).toEqual({ code: 'c', state: 's', segment });
+  });
+
+  it.each(['', 'short', 'ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0/x'])(
+    'refuses a segment that is not one issuer segment: %j',
+    (segment) => {
+      expect(
+        reasonOf(() =>
+          decodeCompletionValue(
+            encode(`{"code":"c","state":"s","segment":"${segment}"}`),
+          ),
+        ),
+      ).toBe('callback_invalid');
+    },
+  );
+
   it('reads a value without iss', () => {
     expect(decodeCompletionValue(encode('{"code":"c","state":"s"}'))).toEqual({
       code: 'c',

@@ -40,6 +40,28 @@ it("removes the query from the address bar and shows the completion value", asyn
   });
 });
 
+it("puts the issuer segment of the path into the completion value", async () => {
+  const segment = "ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0";
+
+  window.history.replaceState(
+    null,
+    "",
+    `/oauth/mcp/callback/${segment}?code=${CODE}&state=${STATE}`,
+  );
+
+  render(<CallbackPage />);
+
+  const field = await screen.findByLabelText("Completion value");
+
+  expect(window.location.pathname).toBe(`/oauth/mcp/callback/${segment}`);
+  expect(window.location.search).toBe("");
+  expect(JSON.parse(atob(field.textContent ?? ""))).toStrictEqual({
+    code: CODE,
+    state: STATE,
+    segment,
+  });
+});
+
 it("shows a refusal with no value for a callback that reports an error", async () => {
   window.history.replaceState(
     null,

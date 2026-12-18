@@ -9,13 +9,18 @@ const completionSchema = z.strictObject({
   code: z.string().min(1),
   state: z.string().min(1),
   iss: z.string().min(1).optional(),
+  /** The issuer segment of the callback path; absent on the bare callback. */
+  segment: z
+    .string()
+    .regex(/^[\w-]{43}$/u)
+    .optional(),
 });
 
 export type CompletionValue = z.infer<typeof completionSchema>;
 
 /**
  * Decodes what the callback page shows: base64url, no padding, of the JSON
- * text `{"code","state","iss"?}`. Refuses an oversized value, a repeated
+ * text `{"code","state","iss"?,"segment"?}`. Refuses an oversized value, a repeated
  * `iss`, and anything that is not that shape. The failure carries no text of
  * the value.
  */

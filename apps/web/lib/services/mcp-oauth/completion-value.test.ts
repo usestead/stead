@@ -38,6 +38,25 @@ describe("encodeCompletionValue", () => {
     expect(value).toMatch(/^[\w-]+$/);
   });
 
+  it("adds the path segment after iss, and leaves it out on the bare callback", () => {
+    const value = encodeCompletionValue({
+      code: "abc",
+      state: "i.xyz",
+      iss: "https://as.example",
+      segment: "seg-1",
+    });
+
+    expect(Buffer.from(value, "base64url").toString("utf8")).toBe(
+      '{"code":"abc","state":"i.xyz","iss":"https://as.example","segment":"seg-1"}',
+    );
+    expect(
+      Buffer.from(
+        encodeCompletionValue({ code: "abc", state: "s", segment: "seg-1" }),
+        "base64url",
+      ).toString("utf8"),
+    ).toBe('{"code":"abc","state":"s","segment":"seg-1"}');
+  });
+
   it("writes no padding", () => {
     // One-byte and two-byte remainders both pad in plain base64.
     for (const code of ["a", "ab", "abc", "abcd"]) {

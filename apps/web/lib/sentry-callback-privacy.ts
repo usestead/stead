@@ -9,9 +9,10 @@ import type { Breadcrumb, ErrorEvent, Event } from "@sentry/nextjs";
 import { MCP_OAUTH_CALLBACK_PATH } from "@/lib/services/mcp-oauth/callback-route";
 
 // Matches in the JSON text of an event, so the URL ends at the closing quote
-// or an escape and the text stays parseable.
+// or an escape and the text stays parseable. The path keeps what follows it,
+// such as an issuer segment, and loses its query and fragment.
 const CALLBACK_URL = new RegExp(
-  `${MCP_OAUTH_CALLBACK_PATH}(?:[?#][^\\s"'<>\\\\]*)?`,
+  `(${MCP_OAUTH_CALLBACK_PATH}[^\\s"'<>\\\\?#]*)(?:[?#][^\\s"'<>\\\\]*)?`,
   "g",
 );
 
@@ -22,9 +23,7 @@ function holdsCallbackPath(event: Event): boolean {
 // An event is plain JSON, so a round trip through its text finds every URL
 // field, whatever its name or depth.
 function scrubCallbackUrls<T extends Event | Breadcrumb>(value: T): T {
-  return JSON.parse(
-    JSON.stringify(value).replaceAll(CALLBACK_URL, MCP_OAUTH_CALLBACK_PATH),
-  );
+  return JSON.parse(JSON.stringify(value).replaceAll(CALLBACK_URL, "$1"));
 }
 
 export function scrubErrorEvent(event: ErrorEvent): ErrorEvent {
@@ -64,7 +63,7 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
 
   if (!text.includes(MCP_OAUTH_CALLBACK_PATH)) return breadcrumb;
 
-  return JSON.parse(text.replaceAll(CALLBACK_URL, MCP_OAUTH_CALLBACK_PATH));
+  return JSON.parse(text.replaceAll(CALLBACK_URL, "$1"));
 }
 
 /** The callback is never traced; everything else keeps full sampling. */

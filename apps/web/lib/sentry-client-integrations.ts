@@ -6,7 +6,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 
-import { MCP_OAUTH_CALLBACK_PATH } from "@/lib/services/mcp-oauth/callback-route";
+import { isMcpOAuthCallbackPath } from "@/lib/services/mcp-oauth/callback-route";
 
 type ClientIntegration =
   | ReturnType<typeof Sentry.replayIntegration>
@@ -14,9 +14,7 @@ type ClientIntegration =
 
 export function clientIntegrations(pathname: string): Array<ClientIntegration> {
   return [
-    ...(pathname === MCP_OAUTH_CALLBACK_PATH
-      ? []
-      : [Sentry.replayIntegration()]),
+    ...(isMcpOAuthCallbackPath(pathname) ? [] : [Sentry.replayIntegration()]),
     Sentry.consoleLoggingIntegration({ levels: ["log", "error", "warn"] }),
   ];
 }

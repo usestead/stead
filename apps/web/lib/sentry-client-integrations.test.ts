@@ -26,4 +26,15 @@ describe("clientIntegrations", () => {
     ).toStrictEqual(["ConsoleLogs"]);
     expect(replayIntegration).not.toHaveBeenCalled();
   });
+
+  it("never constructs Replay on the callback page of an issuer", () => {
+    replayIntegration.mockClear();
+
+    expect(
+      clientIntegrations(
+        "/oauth/mcp/callback/ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0",
+      ).map(({ name }) => name),
+    ).toStrictEqual(["ConsoleLogs"]);
+    expect(replayIntegration).not.toHaveBeenCalled();
+  });
 });

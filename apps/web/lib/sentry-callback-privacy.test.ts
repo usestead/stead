@@ -64,6 +64,37 @@ describe("scrubBreadcrumb", () => {
   });
 });
 
+describe("the callback of an issuer", () => {
+  const SEGMENT = "ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0";
+  const SEGMENT_URL = `https://stead.example/oauth/mcp/callback/${SEGMENT}`;
+
+  it("strips the query and keeps the segment", () => {
+    const event = scrubErrorEvent({
+      type: undefined,
+      message: `Failed at ${SEGMENT_URL}${QUERY}`,
+      request: { url: `${SEGMENT_URL}${QUERY}`, query_string: QUERY.slice(1) },
+    });
+
+    const breadcrumb = scrubBreadcrumb({
+      category: "navigation",
+      data: { to: `/oauth/mcp/callback/${SEGMENT}${QUERY}#frag` },
+    });
+
+    expect(holdsSecret(JSON.stringify([event, breadcrumb]))).toBe(false);
+    expect(event.request?.url).toBe(SEGMENT_URL);
+    expect(event.request).not.toHaveProperty("query_string");
+    expect(breadcrumb?.data).toStrictEqual({
+      to: `/oauth/mcp/callback/${SEGMENT}`,
+    });
+  });
+
+  it("is not traced", () => {
+    expect(sampleTraces({ name: `GET /oauth/mcp/callback/${SEGMENT}` })).toBe(
+      0,
+    );
+  });
+});
+
 describe("scrubBreadcrumb on another page", () => {
   it("returns a breadcrumb that holds an Error argument as it came", () => {
     const breadcrumb = {

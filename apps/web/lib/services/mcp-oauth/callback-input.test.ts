@@ -52,6 +52,25 @@ describe("readCallbackInput", () => {
     ).toStrictEqual({ kind: "error" });
   });
 
+  it("reads the issuer segment of the callback path", () => {
+    const segment = "ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0";
+
+    expect(
+      readCallbackInput(`${PATH}/${segment}`, "?code=c&state=s"),
+    ).toStrictEqual({
+      kind: "ready",
+      input: { code: "c", state: "s", segment },
+    });
+  });
+
+  it("refuses a path that is not the callback", () => {
+    for (const path of [`${PATH}/extra`, `${PATH}/a/b`, "/oauth/mcp"]) {
+      expect(readCallbackInput(path, "?code=c&state=s")).toStrictEqual({
+        kind: "invalid",
+      });
+    }
+  });
+
   it("refuses a URL longer than 8 KiB and accepts one of exactly 8 KiB", () => {
     const prefix = `${PATH}?code=`;
 

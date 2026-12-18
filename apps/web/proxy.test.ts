@@ -5,6 +5,9 @@ import { proxy } from "./proxy";
 
 const ORIGIN = "https://stead.example";
 
+// The issuer segment of `https://auth.example`.
+const SEGMENT = "ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0";
+
 const CALLBACK =
   "/oauth/mcp/callback?code=c0de&state=i.st4te&iss=https%3A%2F%2Fas.example";
 
@@ -37,12 +40,34 @@ describe("proxy: MCP OAuth callback", () => {
     expect(response.headers.get("location")).toContain("/login?callbackUrl=");
   });
 
+  it("exempts the callback with an issuer segment", () => {
+    const response = proxy(
+      new NextRequest(
+        new URL(
+          `/oauth/mcp/callback/${SEGMENT}?code=c0de&state=i.st4te`,
+          ORIGIN,
+        ),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
   it("does not exempt a path below the callback", () => {
     const response = proxy(
       new NextRequest(new URL("/oauth/mcp/callback/extra?code=c", ORIGIN)),
     );
 
     expect(response.status).toBe(307);
+
+    for (const path of [
+      `/oauth/mcp/callback/${SEGMENT}/x`,
+      `/oauth/mcp/callback/${SEGMENT}x`,
+    ]) {
+      expect(proxy(new NextRequest(new URL(path, ORIGIN))).status).toBe(307);
+    }
   });
 
   it("adds no callback headers to other pages", () => {

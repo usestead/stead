@@ -1,3 +1,4 @@
+import { readCallbackPath } from "./callback-route";
 import type { CallbackInput } from "./completion-value";
 
 /** The longest callback URL (path and query) the page accepts. */
@@ -22,6 +23,10 @@ export function readCallbackInput(
     return { kind: "invalid" };
   }
 
+  const path = readCallbackPath(pathname);
+
+  if (path === undefined) return { kind: "invalid" };
+
   const params = new URLSearchParams(search);
 
   if (params.has("error")) return { kind: "error" };
@@ -40,9 +45,11 @@ export function readCallbackInput(
 
   return {
     kind: "ready",
-    input:
-      iss[0] === undefined
-        ? { code: code[0], state: state[0] }
-        : { code: code[0], state: state[0], iss: iss[0] },
+    input: {
+      code: code[0],
+      state: state[0],
+      ...(iss[0] !== undefined && { iss: iss[0] }),
+      ...path,
+    },
   };
 }

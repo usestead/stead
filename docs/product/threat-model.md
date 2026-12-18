@@ -277,8 +277,11 @@ server that advertises `iss` support, because one document serves every
 issuer and only the `iss` check then tells them apart. The operator can turn it
 off.
 
-The OAuth callback page (`/oauth/mcp/callback`) is outside the sign-in redirect
-and sees the `code`, the `state`, and the `iss` in its query. It removes the
+The OAuth callback page (`/oauth/mcp/callback`, and the same page under each
+issuer segment) is outside the sign-in redirect and sees the `code`, the
+`state`, and the `iss` in its query. Its completion value also carries the
+path segment, so the waiting login can refuse a callback on another issuer's
+path. It removes the
 query on load, sends `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
 and a Content-Security-Policy, and is dropped from Sentry traces, scrubbed from
 Sentry events, and never installs session replay. For an installation login it
