@@ -90,7 +90,14 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        // The Nix dev shell's Chromium, as the story tests use: Playwright's
+        // download needs system libraries a bare host lacks.
+        launchOptions: {
+          executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+        },
+      },
     },
   ],
   webServer: [

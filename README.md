@@ -43,8 +43,12 @@ interactive tool approvals, and subagents. See [ROADMAP.md](ROADMAP.md) and
 
 ## Getting started
 
+Needs Node 22, pnpm 12, Docker, and rustup for the Machine daemon; the Nix
+flake (`direnv allow`) provides all but Docker.
+
 ```bash
 pnpm install
+pnpm exec turbo run build --filter='api^...' --concurrency=1
 cp apps/api/.env.example apps/api/.env.local
 cp apps/api/stead.config.jsonc.example apps/api/stead.config.jsonc
 pnpm db:up
