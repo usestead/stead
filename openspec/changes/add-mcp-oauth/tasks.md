@@ -13,19 +13,21 @@ master <- add-mcp-oauth/proposal
        <- add-mcp-oauth/operator-egress     (1)
        <- add-mcp-oauth/operator-storage    (2a)
        <- add-mcp-oauth/operator-client     (2b)
-       <- add-mcp-oauth/operator-login      (3)
+       <- add-mcp-oauth/operator-discovery  (3a)
+       <- add-mcp-oauth/operator-login      (3b)
        <- add-mcp-oauth/operator-runtime    (4)
        <- add-mcp-oauth/finalize            (8)
 ```
 
-| Layer | Branch                           | Parent                           | Ownership                                                                                                                                                          | Estimate (authored lines) | Exit evidence                                                                                      | Closes           |
-| ----- | -------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------- | ---------------- |
-| 1     | `add-mcp-oauth/operator-egress`  | `add-mcp-oauth/proposal`         | The admitted MCP fetch, the fixed refusal set, the source rules, and `mcpOAuth.privateHosts`                                                                       | about 1,100               | table-driven refusal tests with a fake resolver; nothing calls the fetch yet                       | references #1844 |
-| 2a    | `add-mcp-oauth/operator-storage` | `add-mcp-oauth/operator-egress`  | Tasks 2.1–2.3: the shared row key, the grant and client rows, cipher and rotation, and the `mcpOAuth.clients` and `clientMetadataDocument` settings                | measured about 1,700      | migration checks; rotation and isolation tests                                                     | references #1844 |
-| 2b    | `add-mcp-oauth/operator-client`  | `add-mcp-oauth/operator-storage` | Tasks 2.4–2.5: the client registry (configured, CIMD, DCR) and the client metadata document route                                                                  | measured about 1,700      | registry tests with two concurrent callers; document route tests                                   | references #1844 |
-| 3     | `add-mcp-oauth/operator-login`   | `add-mcp-oauth/operator-client`  | Discovery, the installation login held in the `mcp:login` process, the callback page, the installation commands, the config fields, and the `auth` state           | about 2,350               | login against a fake authorization server; callback privacy test; an `oauth` server reports `auth` | references #1844 |
-| 4     | `add-mcp-oauth/operator-runtime` | `add-mcp-oauth/operator-login`   | The grant refresher, the fetch wrapper with the 401 rules, the connection of operator servers with a grant, the inline reconnect after a grant change, and secrecy | about 1,750               | two-process refresh test; fake MCP server; secrecy tests                                           | `Closes #1844`   |
-| 8     | `add-mcp-oauth/finalize`         | `add-mcp-oauth/operator-runtime` | Spec sync, task records, and archive                                                                                                                               | spec files only           | `openspec validate --specs --strict` and `--all --strict`                                          | none             |
+| Layer | Branch                             | Parent                             | Ownership                                                                                                                                                          | Estimate (authored lines) | Exit evidence                                                                | Closes           |
+| ----- | ---------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ---------------------------------------------------------------------------- | ---------------- |
+| 1     | `add-mcp-oauth/operator-egress`    | `add-mcp-oauth/proposal`           | The admitted MCP fetch, the fixed refusal set, the source rules, and `mcpOAuth.privateHosts`                                                                       | about 1,100               | table-driven refusal tests with a fake resolver; nothing calls the fetch yet | references #1844 |
+| 2a    | `add-mcp-oauth/operator-storage`   | `add-mcp-oauth/operator-egress`    | Tasks 2.1–2.3: the shared row key, the grant and client rows, cipher and rotation, and the `mcpOAuth.clients` and `clientMetadataDocument` settings                | measured about 1,700      | migration checks; rotation and isolation tests                               | references #1844 |
+| 2b    | `add-mcp-oauth/operator-client`    | `add-mcp-oauth/operator-storage`   | Tasks 2.4–2.5: the client registry (configured, CIMD, DCR) and the client metadata document route                                                                  | measured about 1,700      | registry tests with two concurrent callers; document route tests             | references #1844 |
+| 3a    | `add-mcp-oauth/operator-discovery` | `add-mcp-oauth/operator-client`    | Tasks 3.1 and 3.4: discovery over the SDK, the shims, the `oauth` config field, and the `auth` state                                                               | measured about 1,000      | recorded-metadata discovery tests; an `oauth` server reports `auth`          | references #1844 |
+| 3b    | `add-mcp-oauth/operator-login`     | `add-mcp-oauth/operator-discovery` | Tasks 3.2, 3.3 and 3.5: the installation login held in the `mcp:login` process, the callback page, and the installation commands                                   | estimated about 2,300     | login against a fake authorization server; callback privacy test             | references #1844 |
+| 4     | `add-mcp-oauth/operator-runtime`   | `add-mcp-oauth/operator-login`     | The grant refresher, the fetch wrapper with the 401 rules, the connection of operator servers with a grant, the inline reconnect after a grant change, and secrecy | about 1,750               | two-process refresh test; fake MCP server; secrecy tests                     | `Closes #1844`   |
+| 8     | `add-mcp-oauth/finalize`           | `add-mcp-oauth/operator-runtime`   | Spec sync, task records, and archive                                                                                                                               | spec files only           | `openspec validate --specs --strict` and `--all --strict`                    | none             |
 
 The estimates are not measurements. They count the modules and tests named below against comparable shipped code: the Codex
 login and refresh modules and their tests, about 1,900 lines together. Re-estimate at each layer boundary. Drizzle snapshots,
@@ -36,8 +38,8 @@ opens no connection. Layer 4 connects it and closes #1844, because that issue as
 change closes #2335. No other cutover sub-issues exist (design OQ9).
 
 A layer is split again only if its measured diff exceeds about 2,000 authored lines at the publication check (E5). Layer 2
-measured about 3,460 authored lines and was split into 2a and 2b. Layer 3 can split by moving 3.1 and 3.4 (discovery and
-the `auth` state) ahead of 3.2 and 3.3 (login and commands). Neither group needs the other to merge.
+measured about 3,460 authored lines and was split into 2a and 2b. Layer 3 was split at its documented point into 3a and
+3b.
 
 Every layer is stacked, not parallel, because each uses the code of the layer below. Each layer is a safe merge boundary.
 Layers 1 and 2 ship code that nothing calls yet. Layer 3 stores a grant that no server uses. Layer 4 ships operator OAuth.
