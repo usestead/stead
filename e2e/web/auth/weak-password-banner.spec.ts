@@ -13,6 +13,11 @@ const BREACHED_HASH =
 const OTHER_BREACHED = "passwordpassword"; // gitleaks:allow
 const REPLACEMENT = "violet-quartz-harbor-2718"; // gitleaks:allow
 
+// The strength bar under the new password appears once zxcvbn-ts has loaded,
+// which a focus starts and which takes a variable time. It pushes the submit
+// button down when it lands, so a click made before it does can miss the button.
+const STRENGTH_LEVEL = /^(Very weak|Weak|Fair|Good|Strong)$/;
+
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test("warns after a breached-password sign-in until the password changes", async ({
@@ -39,8 +44,8 @@ test("warns after a breached-password sign-in until the password changes", async
   const next = page.getByLabel("New password", { exact: true });
   const confirmation = page.getByLabel("Confirm new password");
 
-  // The form replaces a skeleton once the account loads; wait for it, and for
-  // each value to be committed, before submitting.
+  // The form replaces a skeleton once the account loads; wait for it, for
+  // each value to be committed, and for the layout to settle before submitting.
   await expect(current).toBeEditable();
 
   async function change(currentPassword: string, newPassword: string) {
@@ -49,6 +54,7 @@ test("warns after a breached-password sign-in until the password changes", async
     await confirmation.fill(newPassword);
     await expect(next).toHaveValue(newPassword);
     await expect(confirmation).toHaveValue(newPassword);
+    await expect(page.getByText(STRENGTH_LEVEL)).toBeVisible();
 
     const response = page.waitForResponse(
       (candidate) =>
