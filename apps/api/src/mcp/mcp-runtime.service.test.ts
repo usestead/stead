@@ -2994,7 +2994,7 @@ describe('McpRuntimeService servers with oauth on (add-mcp-oauth 3.4)', () => {
     vi.useRealTimers();
   });
 
-  it('logs one line that names the server and the login command, once', async () => {
+  it('logs one line that names the server and its need for a login, once for ten turns', async () => {
     const warn = vi
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
@@ -3003,12 +3003,17 @@ describe('McpRuntimeService servers with oauth on (add-mcp-oauth 3.4)', () => {
       clientFactory: () => Promise.resolve(fakeClient()),
     });
 
-    await runtime.start();
-    await runtime.start();
+    // Ten turns while the server stays in `auth`: each one asks for its tools.
+    for (let turn = 0; turn < 10; turn += 1) {
+      await runtime.start();
+      runtime.snapshotCandidatesForServer('docs');
+    }
 
     const lines = warn.mock.calls.map(([line]) => String(line));
     expect(
-      lines.filter((line) => line.includes('mcp:login docs')),
+      lines.filter((line) =>
+        line.includes('MCP server "docs" needs an OAuth login'),
+      ),
     ).toHaveLength(1);
     expect(lines.filter((line) => line.includes('plain'))).toEqual([]);
     expect(lines.join('\n')).not.toMatch(/https?:/);

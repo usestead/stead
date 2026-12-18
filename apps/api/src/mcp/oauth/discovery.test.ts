@@ -20,6 +20,13 @@ const AS_METADATA = {
   code_challenge_methods_supported: ['S256'],
 };
 
+/** The fields an OpenID Connect document must carry beyond the OAuth ones. */
+const OIDC_FIELDS = {
+  jwks_uri: `${ISSUER}/jwks`,
+  subject_types_supported: ['public'],
+  id_token_signing_alg_values_supported: ['RS256'],
+};
+
 const PRM = {
   resource: SERVER,
   authorization_servers: [ISSUER],
@@ -143,6 +150,43 @@ describe('discoverMcpOAuth', () => {
     expect(
       await reasonOf(discoverMcpOAuth({ serverUrl: SERVER, fetch: send })),
     ).toBe('issuer_mismatch');
+  });
+
+  it('keeps the revocation endpoint of metadata found through OpenID discovery', async () => {
+    const { send } = network({
+      'https://mcp.example/.well-known/oauth-protected-resource/mcp': () =>
+        json(PRM),
+      'https://auth.example/.well-known/openid-configuration': () =>
+        json({
+          ...AS_METADATA,
+          ...OIDC_FIELDS,
+          revocation_endpoint: `${ISSUER}/revoke`,
+        }),
+    });
+
+    const found = await discoverMcpOAuth({ serverUrl: SERVER, fetch: send });
+
+    expect(found.metadata).toMatchObject({
+      revocation_endpoint: `${ISSUER}/revoke`,
+    });
+    expect(found.metadata.token_endpoint).toBe(`${ISSUER}/token`);
+  });
+
+  it('refuses an http revocation endpoint of metadata found through OpenID discovery', async () => {
+    const { send } = network({
+      'https://mcp.example/.well-known/oauth-protected-resource/mcp': () =>
+        json(PRM),
+      'https://auth.example/.well-known/openid-configuration': () =>
+        json({
+          ...AS_METADATA,
+          ...OIDC_FIELDS,
+          revocation_endpoint: 'http://auth.example/r',
+        }),
+    });
+
+    expect(
+      await reasonOf(discoverMcpOAuth({ serverUrl: SERVER, fetch: send })),
+    ).toBe('insecure_url');
   });
 
   it('A server without PKCE support is refused', async () => {

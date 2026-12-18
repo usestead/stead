@@ -53,6 +53,37 @@ const httpsEndpoints = z.looseObject({
   revocation_endpoint: httpsUrl.optional(),
 });
 
+const revocationField = z.looseObject({
+  revocation_endpoint: z.string().optional(),
+});
+
+/**
+ * The SDK parses OpenID Connect documents with a schema that drops unknown
+ * keys, `revocation_endpoint` among them. The raw document that produced the
+ * metadata is the last one fetched, so the field is read back from it.
+ */
+function withRevocationEndpoint(
+  metadata: AuthorizationServerMetadata,
+  document: string | undefined,
+): AuthorizationServerMetadata {
+  if ('revocation_endpoint' in metadata) return metadata;
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(document ?? '');
+  } catch {
+    return metadata;
+  }
+
+  const revocationEndpoint =
+    revocationField.safeParse(parsed).data?.revocation_endpoint;
+
+  return revocationEndpoint === undefined
+    ? metadata
+    : { ...metadata, revocation_endpoint: revocationEndpoint };
+}
+
 /**
  * The `resource_metadata` hint of a 401 challenge, for a server that does not
  * serve the well-known document. The hint is a URL from server metadata, so
@@ -154,13 +185,23 @@ export async function discoverMcpOAuth(
 
     if (!isHttps(server)) throw new McpOAuthError('insecure_url');
 
+    let lastDocument: string | undefined;
+    const fetchFn = oauthFetchLike(input.fetch, 'return');
+
     // S1: the exact string goes in, then an exact comparison below.
-    const metadata = await discoverAuthorizationServerMetadata(server, {
-      fetchFn: oauthFetchLike(input.fetch, 'return'),
+    const found = await discoverAuthorizationServerMetadata(server, {
+      fetchFn: async (url, init) => {
+        const response = await fetchFn(url, init);
+        lastDocument = await response.clone().text();
+
+        return response;
+      },
       skipIssuerValidation: true,
     });
 
-    if (metadata === undefined) throw new McpOAuthError('discovery_failed');
+    if (found === undefined) throw new McpOAuthError('discovery_failed');
+
+    const metadata = withRevocationEndpoint(found, lastDocument);
 
     assertUsable(metadata, server);
 

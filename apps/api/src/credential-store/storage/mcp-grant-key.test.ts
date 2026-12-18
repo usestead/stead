@@ -115,6 +115,16 @@ describe('canonicalGrantKey', () => {
     ).not.toStrictEqual(key);
   });
 
+  it('Another issuer is another key', () => {
+    const resource = 'https://a.example/mcp';
+
+    const before = canonicalGrantKey({ resource, issuer: 'https://i.example' });
+    const after = canonicalGrantKey({ resource, issuer: 'https://j.example' });
+
+    expect(after.resource).toBe(before.resource);
+    expect(after.issuer).not.toBe(before.issuer);
+  });
+
   it('refuses a value that is not an absolute URL', () => {
     expect(() =>
       canonicalGrantKey({ resource: '/mcp', issuer: 'https://i.example' }),

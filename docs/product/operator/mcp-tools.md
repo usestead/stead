@@ -334,8 +334,7 @@ Each request goes through address admission, and OAuth response bodies are
 limited to 256 KiB.
 
 This release stops at discovery. A server with `oauth` on opens no connection
-and reports `auth` ("login required"); the log names it once at startup with
-the command `mcp:login <server>`.
+and reports `auth` ("login required"); the log names it once at startup.
 
 ## OAuth address admission
 
