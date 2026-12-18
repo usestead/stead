@@ -5,6 +5,8 @@
 import * as Sentry from "@sentry/nextjs";
 
 import { getApiUrl } from "@/lib/api/url";
+import { callbackPrivacyOptions } from "@/lib/sentry-callback-privacy";
+import { MCP_OAUTH_CALLBACK_PATH } from "@/lib/services/mcp-oauth/callback-route";
 
 Sentry.init({
   // Unset disables reporting.
@@ -19,8 +21,9 @@ Sentry.init({
     Sentry.consoleLoggingIntegration({ levels: ["log", "error", "warn"] }),
   ],
 
-  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
+  // The callback page's query holds an authorization code: its URLs are
+  // scrubbed, its traces dropped, and Replay stopped below.
+  ...callbackPrivacyOptions,
   // The API is another origin, so its requests carry the browser's trace
   // headers only when listed here; the API continues that trace.
   tracePropagationTargets: [getApiUrl()],
@@ -36,5 +39,10 @@ Sentry.init({
   // Setting this option to true will print useful information to the console while you're setting up Sentry.
   debug: false,
 });
+
+// A replay of the callback page would record its completion value.
+if (window.location.pathname === MCP_OAUTH_CALLBACK_PATH) {
+  void Sentry.getReplay()?.stop();
+}
 
 export const { captureException, captureRouterTransitionStart } = Sentry;

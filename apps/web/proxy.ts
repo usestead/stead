@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import {
+  MCP_OAUTH_CALLBACK_HEADERS,
+  MCP_OAUTH_CALLBACK_PATH,
+} from "@/lib/services/mcp-oauth/callback-route";
+import {
   passwordDiscoveryPath,
   passwordPath,
   passwordProbePath,
@@ -20,6 +24,20 @@ export function proxy(req: NextRequest) {
 
   if (nextUrl.pathname === passwordProbePath) {
     return new NextResponse(null, { status: 404 });
+  }
+
+  // The MCP OAuth callback: the authorization server sends the browser here,
+  // signed in or not. A redirect to /login would carry the code and state in
+  // its callbackUrl, so the page is exempt and keeps its input private through
+  // headers instead.
+  if (nextUrl.pathname === MCP_OAUTH_CALLBACK_PATH) {
+    const response = NextResponse.next();
+
+    for (const [name, value] of Object.entries(MCP_OAUTH_CALLBACK_HEADERS)) {
+      response.headers.set(name, value);
+    }
+
+    return response;
   }
 
   const hasSessionCookie = req.cookies.has(SESSION_COOKIE_NAME);
