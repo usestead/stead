@@ -225,8 +225,10 @@ Metadata and unspecified addresses are refused for every source and every
 listed host. Only the operator's `mcpOAuth.privateHosts` exempts a host, and an
 exemption never lifts the `https` rule. An operator-configured server also
 exempts its own host and port, and the host and port of its configured
-`authorizationServer`, in the same way. The rule takes effect with OAuth
-servers.
+`authorizationServer`, in the same way. That exemption covers only the
+requests made for that entry, including the refreshes and revocations of its
+grant: another entry that shares the grant never uses it. The rule takes
+effect with OAuth servers.
 
 One client registration serves each installation and authorization server,
 stored as an installation row that only the system context reads. A shared
