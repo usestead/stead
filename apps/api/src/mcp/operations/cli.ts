@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline';
 
+import type { INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { config } from 'dotenv';
 
@@ -23,6 +24,28 @@ config({ path: '.env.local' });
 
 const MAINTENANCE_COMMANDS = new Set(['status', 'disconnect']);
 
+type LineInput = {
+  readonly lines: AsyncIterable<string>;
+  readonly close: () => void;
+};
+
+function lineInputFor(command: string | undefined): LineInput {
+  if (command !== 'login') {
+    return { lines: (async function* () {})(), close: () => undefined };
+  }
+
+  const input = createInterface({ input: process.stdin });
+
+  return { lines: input, close: () => input.close() };
+}
+
+function registryOf(
+  app: INestApplicationContext,
+  isLogin: boolean,
+): { readonly registry?: McpClientRegistry } {
+  return isLogin ? { registry: app.get(McpClientRegistry) } : {};
+}
+
 async function main(): Promise<number> {
   const argv = process.argv.slice(2);
   const isLogin = !MAINTENANCE_COMMANDS.has(argv[0] ?? '');
@@ -34,18 +57,17 @@ async function main(): Promise<number> {
     { logger: ['error', 'warn'] },
   );
 
-  const input =
-    argv[0] === 'login' ? createInterface({ input: process.stdin }) : undefined;
+  const input = lineInputFor(argv[0]);
 
   const { deps, dispose } = createMcpCommandDependencies({
     loadConfig: () => loadInstanceConfig(),
     ring: app.get<CredentialKeyRing>(CREDENTIAL_KEY_RING),
     grants: app.get(McpGrants),
     registrations: app.get(McpClientRegistrations),
-    ...(isLogin && { registry: app.get(McpClientRegistry) }),
+    ...registryOf(app, isLogin),
     resolve: resolveHost,
-    lines: input ?? (async function* () {})(),
-    closeLines: () => input?.close(),
+    lines: input.lines,
+    closeLines: input.close,
     out: (line) => console.log(line),
     err: (line) => console.error(line),
   });
@@ -53,7 +75,7 @@ async function main(): Promise<number> {
   try {
     return await runMcpCommand(argv, deps);
   } finally {
-    input?.close();
+    input.close();
     dispose();
     await app.close().catch(() => undefined);
   }
