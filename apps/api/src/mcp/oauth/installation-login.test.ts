@@ -270,6 +270,25 @@ describe('start', () => {
     expect((await start()).offer.scope).toBeUndefined();
   });
 
+  it('lists every token that only the challenge added, separated by spaces', async () => {
+    const { start } = setup({ challengeScope: 'write read audit' });
+
+    const login = await start({ scope: 'read' });
+
+    expect(login.offer.scope).toStrictEqual({
+      requested: 'read write audit',
+      added: 'write audit',
+    });
+  });
+
+  it('leaves the scope out of the offer when no scope is requested', async () => {
+    const { start } = setup();
+
+    const login = await start();
+
+    expect(Object.hasOwn(login.offer, 'scope')).toBe(false);
+  });
+
   it('asks for the challenge scope alone when the entry sets none', async () => {
     const { start } = setup({ challengeScope: 'write' });
 

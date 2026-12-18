@@ -121,6 +121,9 @@ describe('mcp login', () => {
     expect(text).toContain('Issuer host: auth.example');
     expect(text).toContain('https://auth.example/authorize?state=i.x');
     expect(text).not.toContain('WARNING');
+    expect(out).toContain(
+      'Then paste the completion value that the callback page shows, and press Enter.',
+    );
   });
 
   it('shows the scope that the URL requests, apart from the tokens a server challenge added, before the URL', async () => {

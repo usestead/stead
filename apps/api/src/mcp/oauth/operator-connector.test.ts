@@ -29,9 +29,14 @@ function json(
 }
 
 /** An authorization server and a resource server that publish their metadata. */
-function network(metadataStatus = 200, issuer = GRANT_ISSUER) {
+function network(
+  metadataStatus = 200,
+  issuer = GRANT_ISSUER,
+  answer: () => Response = () => new Response('{}', { status: 200 }),
+) {
   const requests: Array<{ url: string; auth: string | null }> = [];
   const dispatchers: Array<unknown> = [];
+  const resourceDispatchers: Array<unknown> = [];
 
   const transport = vi.fn<Transport>((input, init) => {
     const url = isString(input)
@@ -41,6 +46,8 @@ function network(metadataStatus = 200, issuer = GRANT_ISSUER) {
         : input.href;
 
     dispatchers.push(init?.dispatcher);
+
+    if (url === GRANT_RESOURCE) resourceDispatchers.push(init?.dispatcher);
     requests.push({
       url,
       auth: new Headers(init?.headers).get('authorization'),
@@ -72,16 +79,22 @@ function network(metadataStatus = 200, issuer = GRANT_ISSUER) {
       );
     }
 
-    return Promise.resolve(new Response('{}', { status: 200 }));
+    return Promise.resolve(answer());
   });
 
-  return { requests, dispatchers, transport };
+  return { requests, dispatchers, resourceDispatchers, transport };
 }
+
+type SetupOptions = {
+  answer?: () => Response;
+  authAddress?: typeof PUBLIC;
+};
 
 function setup(
   metadataStatus = 200,
   serverAddress = PUBLIC,
   issuer = GRANT_ISSUER,
+  { answer, authAddress = PUBLIC }: SetupOptions = {},
 ) {
   const repository = createGrantRepositoryFake();
 
@@ -90,7 +103,7 @@ function setup(
     Promise.reject(new Error('no refresh expected')),
   );
 
-  const net = network(metadataStatus, issuer);
+  const net = network(metadataStatus, issuer, answer);
 
   const connector = createOperatorConnector({
     access,
@@ -98,11 +111,17 @@ function setup(
     privateHosts: [],
     protectedValues: () => [],
     resolve: (host) =>
-      Promise.resolve(host === 'mcp.example' ? serverAddress : PUBLIC),
+      Promise.resolve(
+        host === 'mcp.example'
+          ? serverAddress
+          : host === 'auth.example'
+            ? authAddress
+            : PUBLIC,
+      ),
     fetch: net.transport,
   });
 
-  return { repository, connector, ...net };
+  return { repository, connector, access, ...net };
 }
 
 describe('createOperatorConnector', () => {
@@ -318,6 +337,105 @@ describe('createOperatorConnector', () => {
       status: 'active',
       version: 2,
     });
+  });
+
+  it('reports lost access when the server challenges for more scope', async () => {
+    const { repository, connector } = setup(200, PUBLIC, GRANT_ISSUER, {
+      answer: () =>
+        new Response('no', {
+          status: 403,
+          headers: {
+            'www-authenticate':
+              'Bearer error="insufficient_scope", scope="write"',
+          },
+        }),
+    });
+
+    await seedGrant(repository);
+
+    const opening = await connector.open(SERVER);
+
+    if (opening.kind !== 'connection') throw new Error('expected a connection');
+
+    expect(opening.lostAccess()).toBe(false);
+
+    await opening.fetch(GRANT_RESOURCE, {
+      method: 'POST',
+      body: '{"method":"initialize"}',
+    });
+
+    expect(opening.lostAccess()).toBe(true);
+  });
+
+  it('closes the sockets of the connection at its disposal', async () => {
+    const { repository, connector, resourceDispatchers } = setup();
+    await seedGrant(repository);
+
+    const opening = await connector.open(SERVER);
+
+    if (opening.kind !== 'connection') throw new Error('expected a connection');
+
+    await opening.fetch(GRANT_RESOURCE, {
+      method: 'POST',
+      body: '{"method":"initialize"}',
+    });
+
+    expect(resourceDispatchers).toHaveLength(1);
+    expect(
+      resourceDispatchers.every(
+        (agent) => agent instanceof Agent && !agent.destroyed,
+      ),
+    ).toBe(true);
+
+    opening.dispose();
+
+    expect(
+      resourceDispatchers.every(
+        (agent) => agent instanceof Agent && agent.destroyed,
+      ),
+    ).toBe(true);
+  });
+
+  it('A named authorization server skips the resource metadata, is registered, and keeps its private address', async () => {
+    const { repository, connector, access, requests } = setup(
+      200,
+      PUBLIC,
+      GRANT_ISSUER,
+      { authAddress: [{ address: '10.0.0.5', family: 4 }] },
+    );
+
+    const register = vi.spyOn(access, 'register');
+    await seedGrant(repository);
+
+    const server = {
+      ...SERVER,
+      oauth: { authorizationServer: GRANT_ISSUER },
+    };
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'connection',
+      resource: GRANT_RESOURCE,
+    });
+    expect(
+      requests.some((request) =>
+        request.url.includes('oauth-protected-resource'),
+      ),
+    ).toBe(false);
+    expect(register).toHaveBeenCalledOnce();
+    expect(register.mock.calls[0]?.[1]).toStrictEqual({
+      url: GRANT_RESOURCE,
+      authorizationServer: GRANT_ISSUER,
+    });
+  });
+
+  it('registers a server with no named authorization server by its URL alone', async () => {
+    const { repository, connector, access } = setup();
+    const register = vi.spyOn(access, 'register');
+    await seedGrant(repository);
+
+    await connector.open(SERVER);
+
+    expect(register.mock.calls[0]?.[1]).toStrictEqual({ url: GRANT_RESOURCE });
   });
 
   it('closes the refresh fetches at disposal', () => {

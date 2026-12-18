@@ -433,4 +433,74 @@ describe('createOAuthConnectionFetch', () => {
 
     expect(sent).toHaveLength(3);
   });
+
+  it('A request with no body and no method is a GET, and a 401 gets its one recovery', async () => {
+    const { seed, fetchOf, send, sent, refreshes } = setup((request) =>
+      request.auth === `Bearer ${NEW}` ? ok() : unauthorized(),
+    );
+
+    await seed();
+
+    const response = await fetchOf(GRANT_RESOURCE);
+
+    expect(response.status).toBe(200);
+    expect(sent.map((request) => request.auth)).toStrictEqual([
+      `Bearer ${OLD}`,
+      `Bearer ${NEW}`,
+    ]);
+    expect(refreshes).toHaveLength(1);
+    expect(send.mock.calls.map(([, init]) => init?.method)).toStrictEqual([
+      'GET',
+      'GET',
+    ]);
+  });
+
+  it('streams the whole answer and ends the stream when the answer ends', async () => {
+    const { seed, fetchOf } = setup(
+      () => new UndiciResponse('{"a":1}', { status: 200 }),
+    );
+
+    await seed();
+
+    const response = await fetchOf(GRANT_RESOURCE, post(INITIALIZE));
+
+    await expect(response.text()).resolves.toBe('{"a":1}');
+  });
+
+  it('reads a scope challenge from a 403 only', async () => {
+    const challenged = (status: number) =>
+      new UndiciResponse('no', {
+        status,
+        headers: {
+          'www-authenticate':
+            'Bearer error="insufficient_scope", scope="write"',
+        },
+      });
+
+    const { repository, seed, fetchOf, lost, sent } = setup((request) =>
+      request.auth === `Bearer ${NEW}` ? ok() : challenged(401),
+    );
+
+    const row = await seed();
+
+    const response = await fetchOf(GRANT_RESOURCE, post(INITIALIZE));
+
+    expect(response.status).toBe(200);
+    expect(sent).toHaveLength(2);
+    expect(lost).not.toHaveBeenCalled();
+
+    const stored = repository.rows.get(row.id)!;
+    expect(
+      openMcpGrant(grantRing, stored, stored).challengeScope,
+    ).toBeUndefined();
+  });
+
+  it('The error of an unavailable grant has a fixed name and text', () => {
+    const error = new McpGrantUnavailableError();
+
+    expect(error.name).toBe('McpGrantUnavailableError');
+    expect(error.message).toBe(
+      'The MCP OAuth grant is not available for this request.',
+    );
+  });
 });
