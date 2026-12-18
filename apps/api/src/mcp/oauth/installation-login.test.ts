@@ -248,6 +248,28 @@ describe('start', () => {
     ).toBe('read admin write');
   });
 
+  it('offers the scope and names the tokens that only the challenge added', async () => {
+    const { start } = setup({ challengeScope: 'write read' });
+
+    const login = await start({ scope: 'read admin' });
+
+    expect(login.offer.scope).toStrictEqual({
+      requested: 'read admin write',
+      added: 'write',
+    });
+  });
+
+  it('adds nothing to the offer when no challenge was recorded', async () => {
+    const { start } = setup();
+
+    expect((await start({ scope: 'read' })).offer.scope).toStrictEqual({
+      requested: 'read',
+      added: '',
+    });
+
+    expect((await start()).offer.scope).toBeUndefined();
+  });
+
   it('asks for the challenge scope alone when the entry sets none', async () => {
     const { start } = setup({ challengeScope: 'write' });
 

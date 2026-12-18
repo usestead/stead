@@ -63,6 +63,8 @@ export type InstallationLoginOffer = {
   readonly resourceOrigin: string;
   readonly issuerHost: string;
   readonly hostsDiffer: boolean;
+  /** The scope the URL requests, and which of its tokens only a server challenge added. */
+  readonly scope?: { readonly requested: string; readonly added: string };
 };
 
 export type InstallationLogin = {
@@ -268,10 +270,9 @@ async function authorize(
   deps.protect(state);
 
   // The scope that the last 403 challenge asked for joins the configured one.
-  const scope = unionScope(
-    server.oauth.scope,
-    await deps.grants.challengeScope(discovery),
-  );
+  // The operator sees which tokens only the challenge added.
+  const challenged = await deps.grants.challengeScope(discovery);
+  const scope = unionScope(server.oauth.scope, challenged);
 
   const { authorizationUrl, codeVerifier } = await startAuthorization(
     discovery.issuer,
@@ -288,12 +289,34 @@ async function authorize(
   assertAuthorizationUrl(authorizationUrl, scope);
   deps.protect(codeVerifier);
 
-  return { client, state, authorizationUrl, codeVerifier };
+  return {
+    client,
+    state,
+    authorizationUrl,
+    codeVerifier,
+    scope:
+      scope === undefined ? undefined : scopeOffer(scope, server, challenged),
+  };
+}
+
+function scopeOffer(
+  requested: string,
+  server: InstallationLoginServer,
+  challenged: string | undefined,
+): NonNullable<InstallationLoginOffer['scope']> {
+  const configured = new Set(server.oauth.scope?.split(' '));
+
+  const added = (challenged?.split(' ') ?? []).filter(
+    (token) => !configured.has(token),
+  );
+
+  return { requested, added: added.join(' ') };
 }
 
 function offerFor(
   authorizationUrl: URL,
   discovery: McpDiscoveryResult,
+  scope: InstallationLoginOffer['scope'],
 ): InstallationLoginOffer {
   const resource = new URL(discovery.resource);
   const issuerHost = new URL(discovery.issuer).hostname;
@@ -303,6 +326,7 @@ function offerFor(
     resourceOrigin: resource.origin,
     issuerHost,
     hostsDiffer: hostsDiffer(resource.hostname, issuerHost),
+    ...(scope !== undefined && { scope }),
   };
 }
 
@@ -333,11 +357,8 @@ export async function startInstallationLogin(
       fetch: deps.fetch,
     });
 
-    const { client, state, authorizationUrl, codeVerifier } = await authorize(
-      deps,
-      server,
-      discovery,
-    );
+    const { client, state, authorizationUrl, codeVerifier, scope } =
+      await authorize(deps, server, discovery);
 
     const held: Held = {
       fence: await deps.grants.fence(discovery),
@@ -352,7 +373,7 @@ export async function startInstallationLogin(
     let completed = false;
 
     return {
-      offer: offerFor(authorizationUrl, discovery),
+      offer: offerFor(authorizationUrl, discovery, scope),
       complete: async (value, currentDigest) => {
         if (completed) throw new McpOAuthError('login_completed');
         completed = true;

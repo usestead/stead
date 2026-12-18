@@ -122,6 +122,45 @@ async function firstLine(
   return undefined;
 }
 
+/** The scope that the URL requests, with the tokens that only a server challenge added. */
+function scopeLine(
+  scope: InstallationLogin['offer']['scope'],
+): string | undefined {
+  if (scope === undefined) return undefined;
+
+  return scope.added === ''
+    ? `Requested scope: ${scope.requested}`
+    : `Requested scope: ${scope.requested} (added by the server's last challenge: ${scope.added})`;
+}
+
+/** What the operator checks before opening the URL: who receives the token, and what it can do. */
+function printOffer(
+  deps: McpCommandDependencies,
+  serverId: string,
+  offer: InstallationLogin['offer'],
+): void {
+  deps.out(`Server: ${serverId}`);
+  deps.out(`Resource origin (receives the token): ${offer.resourceOrigin}`);
+  deps.out(`Issuer host: ${offer.issuerHost}`);
+
+  const scope = scopeLine(offer.scope);
+
+  if (scope !== undefined) deps.out(scope);
+
+  if (offer.hostsDiffer) {
+    deps.out(
+      'WARNING: the resource host and the issuer host differ. Continue only if you expect this.',
+    );
+  }
+
+  deps.out(
+    `Open this URL in a browser and approve the login:\n${offer.authorizationUrl}`,
+  );
+  deps.out(
+    'Then paste the completion value that the callback page shows, and press Enter.',
+  );
+}
+
 async function runLogin(
   argv: ReadonlyArray<string>,
   deps: McpCommandDependencies,
@@ -136,22 +175,7 @@ async function runLogin(
   const login = await deps.startLogin(server, deps.digest(server));
   const { offer } = login;
 
-  deps.out(`Server: ${serverId}`);
-  deps.out(`Resource origin (receives the token): ${offer.resourceOrigin}`);
-  deps.out(`Issuer host: ${offer.issuerHost}`);
-
-  if (offer.hostsDiffer) {
-    deps.out(
-      'WARNING: the resource host and the issuer host differ. Continue only if you expect this.',
-    );
-  }
-
-  deps.out(
-    `Open this URL in a browser and approve the login:\n${offer.authorizationUrl}`,
-  );
-  deps.out(
-    'Then paste the completion value that the callback page shows, and press Enter.',
-  );
+  printOffer(deps, serverId, offer);
 
   const value = await firstLine(deps.lines);
 

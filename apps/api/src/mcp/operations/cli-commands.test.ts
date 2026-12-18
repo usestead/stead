@@ -123,6 +123,39 @@ describe('mcp login', () => {
     expect(text).not.toContain('WARNING');
   });
 
+  it('shows the scope that the URL requests, apart from the tokens a server challenge added, before the URL', async () => {
+    const { deps, out } = setup(
+      {},
+      { login: { scope: { requested: 'read write', added: 'write' } } },
+    );
+
+    await runMcpCommand(['login', 'docs'], deps);
+
+    const line =
+      "Requested scope: read write (added by the server's last challenge: write)";
+
+    expect(out).toContain(line);
+    expect(out.indexOf(line)).toBeLessThan(
+      out.findIndex((text) => text.includes('https://auth.example/authorize')),
+    );
+  });
+
+  it('shows the requested scope alone when no challenge added one, and nothing without a scope', async () => {
+    const withScope = setup(
+      {},
+      { login: { scope: { requested: 'read', added: '' } } },
+    );
+
+    await runMcpCommand(['login', 'docs'], withScope.deps);
+    expect(withScope.out).toContain('Requested scope: read');
+    expect(withScope.out.join('\n')).not.toContain('added by');
+
+    const none = setup();
+
+    await runMcpCommand(['login', 'docs'], none.deps);
+    expect(none.out.join('\n')).not.toContain('Requested scope');
+  });
+
   it('The hosts differ: the command flags it', async () => {
     const { deps, out } = setup({}, { login: { hostsDiffer: true } });
 
