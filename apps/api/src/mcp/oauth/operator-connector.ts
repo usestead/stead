@@ -49,7 +49,7 @@ export type McpOAuthConnector = {
 type GrantAccess = Pick<
   McpGrantStore,
   | 'fingerprint'
-  | 'isUsable'
+  | 'opening'
   | 'current'
   | 'recover'
   | 'markNeedsLogin'
@@ -142,10 +142,10 @@ async function openServer(
 
   const access = deps.access(operatorSource(server));
 
-  // Read before the grant, so a login in between counts as a change.
-  const fingerprint = await access.fingerprint(discovery.resource);
+  // One read: the fingerprint is the state of the grant this opening used.
+  const { usable, fingerprint } = await access.opening(discovery);
 
-  if (!(await access.isUsable(discovery))) {
+  if (!usable) {
     return { kind: 'auth', resource: discovery.resource, fingerprint };
   }
 

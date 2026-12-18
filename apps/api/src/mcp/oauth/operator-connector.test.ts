@@ -215,6 +215,44 @@ describe('createOperatorConnector', () => {
     expect(requests).toStrictEqual([]);
   });
 
+  it('A login during the opening read is a change: the auth record is the read that judged the grant', async () => {
+    const { repository, connector, requests } = setup();
+    const row = await seedGrant(repository);
+
+    await repository.markNeedsLogin({ id: row.id, expectedVersion: 1 });
+
+    // A login lands right after the opening reads the grants of the resource.
+    vi.spyOn(repository, 'listInstallationGrants').mockImplementationOnce(
+      async () => {
+        const rows = [...repository.rows.values()];
+        const now = repository.rows.get(row.id);
+
+        await repository.replaceGrant({
+          id: row.id,
+          expectedVersion: now?.version ?? 0,
+          keyId: row.keyId,
+          payloadFormat: row.payloadFormat,
+          payload: row.payload,
+          expiresAt: null,
+        });
+
+        return rows;
+      },
+    );
+
+    const opening = await connector.open(SERVER);
+
+    // The read that judged the grant unusable is the one the record holds,
+    // so the login that landed after it counts as a change.
+    expect(opening).toMatchObject({ kind: 'auth', fingerprint: `${row.id}:1` });
+    await expect(connector.fingerprint(GRANT_RESOURCE)).resolves.toBe(
+      `${row.id}:2`,
+    );
+    expect(requests.some((request) => request.url === GRANT_RESOURCE)).toBe(
+      false,
+    );
+  });
+
   it('A changed issuer sends nothing: discovery names another issuer than the grant', async () => {
     const { repository, connector, requests } = setup(
       200,

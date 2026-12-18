@@ -542,7 +542,7 @@ describe('McpGrantStore writes', () => {
   });
 });
 
-describe('McpGrantStore.fingerprint and isUsable', () => {
+describe('McpGrantStore.fingerprint and opening', () => {
   it('changes with a login and with no refresh or needs_login write', async () => {
     const { repository, access } = setup();
 
@@ -593,16 +593,50 @@ describe('McpGrantStore.fingerprint and isUsable', () => {
     );
   });
 
-  it('reports a usable grant only when one is stored and active', async () => {
+  it('reports a usable grant only when one is stored and active, with the fingerprint of the same read', async () => {
     const { repository, access } = setup();
 
-    await expect(access.isUsable(KEY)).resolves.toBe(false);
+    await expect(access.opening(KEY)).resolves.toStrictEqual({
+      usable: false,
+      fingerprint: '',
+    });
 
     const row = await seedGrant(repository);
-    await expect(access.isUsable(KEY)).resolves.toBe(true);
+    await expect(access.opening(KEY)).resolves.toStrictEqual({
+      usable: true,
+      fingerprint: `${row.id}:1`,
+    });
 
     await repository.markNeedsLogin({ id: row.id, expectedVersion: 1 });
-    await expect(access.isUsable(KEY)).resolves.toBe(false);
+    await expect(access.opening(KEY)).resolves.toStrictEqual({
+      usable: false,
+      fingerprint: `${row.id}:1`,
+    });
+  });
+
+  it('judges the grant of its own issuer and fingerprints every issuer of the resource', async () => {
+    const { repository, access } = setup();
+
+    const other = await seedGrant(
+      repository,
+      grantSecret({ issuer: 'https://other-issuer.example' }),
+    );
+
+    const opening = await access.opening(KEY);
+
+    expect(opening).toStrictEqual({
+      usable: false,
+      fingerprint: `${other.id}:1`,
+    });
+
+    const own = await seedGrant(repository);
+
+    expect((await access.opening(KEY)).fingerprint.split(',')).toStrictEqual(
+      [`${own.id}:1`, `${other.id}:1`].toSorted(),
+    );
+    await expect(
+      access.opening({ ...KEY, issuer: `${GRANT_ISSUER}/` }),
+    ).resolves.toMatchObject({ usable: false });
   });
 });
 

@@ -74,6 +74,14 @@ export type McpGrantStoreDeps = {
 
 type Key = { readonly resource: string; readonly issuer: string };
 
+/** The row ids and generations of the grants of one resource. */
+function fingerprintOf(rows: ReadonlyArray<StoredCredentialRow>): string {
+  return rows
+    .map((row) => `${row.id}:${row.grantGeneration ?? 0}`)
+    .toSorted()
+    .join(',');
+}
+
 /**
  * The installation grants of OAuth MCP servers, as a connection reads them:
  * the token of a grant on each request, its refresh under the shared lease,
@@ -178,21 +186,33 @@ export class McpGrantStore {
     const canonical = canonicalResourceKey(resource);
     const rows = await this.deps.repository.listInstallationGrants();
 
-    return rows
-      .filter((row) => row.resource === canonical)
-      .map((row) => `${row.id}:${row.grantGeneration ?? 0}`)
-      .toSorted()
-      .join(',');
+    return fingerprintOf(rows.filter((row) => row.resource === canonical));
   }
 
-  /** The grant exists and is not waiting for a login. */
-  async isUsable(key: Key): Promise<boolean> {
-    const row = await this.deps.repository.findInstallationGrant(
-      canonicalGrantKey(key),
+  /**
+   * Whether the grant of `key` is usable, and the fingerprint of its
+   * resource, from one read: a login that lands after it is a change of
+   * that fingerprint, and one that lands before it is the grant it reports.
+   */
+  async opening(
+    key: Key,
+  ): Promise<{ readonly usable: boolean; readonly fingerprint: string }> {
+    const canonical = canonicalGrantKey(key);
+
+    const rows = (await this.deps.repository.listInstallationGrants()).filter(
+      (row) => row.resource === canonical.resource,
     );
 
-    if (row === undefined) return false;
+    const row = rows.find((candidate) => candidate.issuer === canonical.issuer);
 
+    return {
+      usable: row !== undefined && this.opens(row),
+      fingerprint: fingerprintOf(rows),
+    };
+  }
+
+  /** The row holds a grant this process can use: active and decryptable. */
+  private opens(row: StoredCredentialRow): boolean {
     try {
       this.open(row);
 
