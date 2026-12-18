@@ -23,7 +23,7 @@ import { PROTECTED_VALUE_REDACTION_MARKER } from '@workspace/runtime-safety';
 import { fetch as undiciFetch } from 'undici';
 import { createGrantRepositoryFake } from '../testing/in-memory-grant-repository';
 import { grantSecret, seedGrant } from '../testing/mcp-grant-fixtures';
-import { grantAccessOver } from '../testing/mcp-grant-access-fixture';
+import { grantStoreOver } from '../testing/mcp-grant-store-fixture';
 import { createOAuthConnectionFetch } from './oauth/oauth-connection-fetch';
 import type { McpOAuthConnector } from './oauth/operator-connector';
 import { StoredCredentialRepository } from '../credential-store/storage/stored-credential.repository';
@@ -656,7 +656,7 @@ describe('operator-configured MCP production acceptance', () => {
     const repository = createGrantRepositoryFake();
     const protectedValues: Array<string> = [];
 
-    const { access } = grantAccessOver(
+    const { store: access } = grantStoreOver(
       repository,
       () => Promise.reject(new Error('no refresh expected')),
       { protect: (value) => protectedValues.push(value) },
