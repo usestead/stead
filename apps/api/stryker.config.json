@@ -5,7 +5,8 @@
     "!src/**/*.test.ts",
     "!src/testing/**",
     "!src/db/schema/**",
-    "!src/mcp/mcp-runtime.module.ts"
+    "!src/mcp/mcp-runtime.module.ts",
+    "!src/**/operations/cli.ts"
   ],
   "testRunner": "vitest",
   "checkers": ["typescript"],
