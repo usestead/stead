@@ -95,13 +95,35 @@ describe('mcpOAuth.privateHosts', () => {
 });
 
 describe('mcpOAuth.clientMetadataDocument', () => {
+  function resolveSwitch(
+    value: boolean | string | undefined,
+    env: NodeJS.ProcessEnv = {},
+  ) {
+    return resolveMcpOAuthConfig(
+      { mcpOAuth: { clientMetadataDocument: value } },
+      context(env),
+    ).clientMetadataDocument;
+  }
+
   it.each([true, false])('keeps %s', (value) => {
-    expect(
-      resolveMcpOAuthConfig(
-        { mcpOAuth: { clientMetadataDocument: value } },
-        context(),
-      ).clientMetadataDocument,
-    ).toBe(value);
+    expect(resolveSwitch(value)).toBe(value);
+  });
+
+  it('defaults to true when absent', () => {
+    expect(resolveSwitch(undefined)).toBe(true);
+  });
+
+  it.each([
+    ['false', false],
+    ['true', true],
+  ])('resolves a token that yields %s', (text, expected) => {
+    expect(resolveSwitch('{env:SWITCH}', { SWITCH: text })).toBe(expected);
+  });
+
+  it.each(['yes', '', '1'])('rejects a token that yields %j', (text) => {
+    expect(() => resolveSwitch('{env:SWITCH}', { SWITCH: text })).toThrow(
+      'mcpOAuth.clientMetadataDocument: must resolve to true or false',
+    );
   });
 });
 
@@ -227,6 +249,71 @@ describe('mcpOAuth.clients', () => {
     expect(() =>
       resolveClients([{ issuer, clientId: 'c', redirectUri }]),
     ).toThrow('mcpOAuth.clients[0].redirectUri: must be an https URL');
+  });
+
+  it('resolves {env:} in the issuer, client id, and redirect URI', () => {
+    const { mcpOAuth, protectedValues } = resolveClients(
+      [
+        {
+          issuer: '{env:ISSUER}',
+          clientId: '{env:CLIENT_ID}',
+          redirectUri: '{env:REDIRECT}',
+        },
+      ],
+      {
+        ISSUER: issuer,
+        CLIENT_ID: 'from-env',
+        REDIRECT: 'https://stead.example/oauth/mcp/callback',
+      },
+    );
+
+    expect(mcpOAuth.clients).toStrictEqual([
+      {
+        issuer,
+        clientId: 'from-env',
+        tokenEndpointAuthMethod: 'none',
+        redirectUri: 'https://stead.example/oauth/mcp/callback',
+      },
+    ]);
+    expect(protectedValues).not.toContain('from-env');
+  });
+
+  it('detects a duplicate issuer after resolution', () => {
+    expect(() =>
+      resolveClients(
+        [
+          { issuer, clientId: 'a' },
+          { issuer: '{env:ISSUER}', clientId: 'b' },
+        ],
+        { ISSUER: issuer },
+      ),
+    ).toThrow(
+      'mcpOAuth.clients[1]: a client for this issuer is already listed',
+    );
+  });
+
+  it('validates the resolved issuer and redirect URI', () => {
+    expect(() =>
+      resolveClients([{ issuer: '{env:ISSUER}', clientId: 'c' }], {
+        ISSUER: 'http://auth.example',
+      }),
+    ).toThrow('mcpOAuth.clients[0].issuer: must be an https URL');
+    expect(() =>
+      resolveClients(
+        [{ issuer, clientId: 'c', redirectUri: '{env:REDIRECT}' }],
+        { REDIRECT: 'http://stead.lan/cb' },
+      ),
+    ).toThrow('mcpOAuth.clients[0].redirectUri: must be an https URL');
+  });
+
+  it('rejects a client id that resolves to a blank value', () => {
+    expect(() =>
+      resolveClients([{ issuer, clientId: '{env:CLIENT_ID}' }], {
+        CLIENT_ID: ' ',
+      }),
+    ).toThrow(
+      'mcpOAuth.clients[0].clientId: must resolve to a nonblank string',
+    );
   });
 
   it('rejects a secret that is not a whole-value token', () => {

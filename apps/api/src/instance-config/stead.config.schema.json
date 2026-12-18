@@ -18,6 +18,10 @@
         { "$ref": "#/$defs/interpolationToken" }
       ]
     },
+    "booleanOrToken": {
+      "description": "A boolean, or a whole-value interpolation token that resolves to `true` or `false`.",
+      "oneOf": [{ "type": "boolean" }, { "$ref": "#/$defs/interpolationToken" }]
+    },
     "machineNameOrToken": {
       "description": "A Machine name matching [a-z0-9-]{1,63}, or one whole-value {env:...} token that resolves to one. A {path:...} token is refused: this field names a Machine, never a secret.",
       "oneOf": [
@@ -909,7 +913,7 @@
           "items": { "type": "string", "minLength": 1, "maxLength": 261 }
         },
         "clientMetadataDocument": {
-          "type": "boolean",
+          "$ref": "#/$defs/booleanOrToken",
           "description": "Whether the installation serves its client metadata document at `/oauth/mcp/client.json` and presents it as the client to an authorization server that advertises support. Default `true`. Set `false` when authorization servers cannot fetch your web origin (an access proxy, an IP allowlist): the document answers `404` and Stead registers by dynamic client registration."
         },
         "clients": {

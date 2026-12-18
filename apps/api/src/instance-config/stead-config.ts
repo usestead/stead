@@ -473,7 +473,8 @@ export type RawBuiltInWebAdapterSettings = {
 /** The top-level `mcpOAuth` entry: operator-only settings for MCP OAuth. */
 export type RawMcpOAuthConfig = {
   privateHosts?: Array<string>;
-  clientMetadataDocument?: boolean;
+  /** A boolean, or a whole-value `{env:}`/`{path:}` token that resolves to one. */
+  clientMetadataDocument?: boolean | string;
   clients?: Array<RawMcpOAuthClient>;
 };
 

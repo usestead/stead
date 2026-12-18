@@ -2,6 +2,7 @@ import {
   InstanceConfigError,
   WHOLE_VALUE_TOKEN_PATTERN,
 } from '@workspace/config-interpolation';
+import { isString } from '@workspace/runtime-safety';
 
 import { canonicalIssuerKey } from '../../credential-store/mcp-grant-key';
 import type {
@@ -13,6 +14,8 @@ import type {
 } from '../stead-config';
 import {
   type LoaderContext,
+  requireByteExactString,
+  resolveInterpolatedString,
   resolveInterpolatedWithSubstitutions,
 } from './primitives';
 
@@ -113,17 +116,52 @@ function resolveClientSecret(
   return resolved;
 }
 
+/**
+ * The issuer, client id, and redirect URI are public identifiers: they resolve
+ * and validate, and are never added to the protected values.
+ */
+function resolveIdentifiers(
+  entry: RawMcpOAuthClient,
+  path: string,
+  env: NodeJS.ProcessEnv,
+): Pick<McpOAuthClient, 'issuer' | 'clientId' | 'redirectUri'> {
+  const issuer = requireByteExactString(`${path}.issuer`, entry.issuer, env);
+
+  assertHttpsUrl(`${path}.issuer`, issuer);
+
+  const clientId = requireByteExactString(
+    `${path}.clientId`,
+    entry.clientId,
+    env,
+  );
+
+  if (entry.redirectUri === undefined) {
+    return { issuer, clientId };
+  }
+
+  const redirectUri = requireByteExactString(
+    `${path}.redirectUri`,
+    entry.redirectUri,
+    env,
+  );
+
+  assertHttpsOrLoopbackUrl(`${path}.redirectUri`, redirectUri);
+
+  return { issuer, clientId, redirectUri };
+}
+
 function resolveClient(
   entry: RawMcpOAuthClient,
   index: number,
   context: LoaderContext,
 ): McpOAuthClient {
   const path = `mcpOAuth.clients[${index}]`;
-  assertHttpsUrl(`${path}.issuer`, entry.issuer);
 
-  if (entry.redirectUri !== undefined) {
-    assertHttpsOrLoopbackUrl(`${path}.redirectUri`, entry.redirectUri);
-  }
+  const { issuer, clientId, redirectUri } = resolveIdentifiers(
+    entry,
+    path,
+    context.env,
+  );
 
   const clientSecret =
     entry.clientSecret === undefined
@@ -145,11 +183,11 @@ function resolveClient(
   }
 
   return {
-    issuer: entry.issuer,
-    clientId: entry.clientId,
+    issuer,
+    clientId,
     ...(clientSecret !== undefined && { clientSecret }),
     tokenEndpointAuthMethod,
-    ...(entry.redirectUri !== undefined && { redirectUri: entry.redirectUri }),
+    ...(redirectUri !== undefined && { redirectUri }),
   };
 }
 
@@ -168,6 +206,24 @@ function assertHttpsOrLoopbackUrl(path: string, value: string): void {
   ) {
     throw new InstanceConfigError(`${path}: must be an https URL`);
   }
+}
+
+function resolveClientMetadataDocument(
+  raw: boolean | string | undefined,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  if (raw === undefined) return true;
+
+  if (!isString(raw)) return raw;
+
+  const path = 'mcpOAuth.clientMetadataDocument';
+  const resolved = resolveInterpolatedString(raw, path, env).trim();
+
+  if (resolved !== 'true' && resolved !== 'false') {
+    throw new InstanceConfigError(`${path}: must resolve to true or false`);
+  }
+
+  return resolved === 'true';
 }
 
 function resolveClients(
@@ -203,7 +259,10 @@ export function resolveMcpOAuthConfig(
 ): SteadConfig['mcpOAuth'] {
   return {
     privateHosts: resolvePrivateHosts(raw?.mcpOAuth?.privateHosts ?? []),
-    clientMetadataDocument: raw?.mcpOAuth?.clientMetadataDocument ?? true,
+    clientMetadataDocument: resolveClientMetadataDocument(
+      raw?.mcpOAuth?.clientMetadataDocument,
+      context.env,
+    ),
     clients: resolveClients(raw?.mcpOAuth?.clients ?? [], context),
   };
 }

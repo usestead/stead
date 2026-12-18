@@ -1521,6 +1521,23 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
       ]);
     });
 
+    it('accepts an interpolation token for the switch and resolves it', () => {
+      process.env.IC_MCP_OAUTH_SWITCH = 'false';
+      writeConfig(
+        JSON.stringify({
+          mcpOAuth: { clientMetadataDocument: '{env:IC_MCP_OAUTH_SWITCH}' },
+        }),
+      );
+
+      try {
+        expect(loadInstanceConfig().mcpOAuth.clientMetadataDocument).toBe(
+          false,
+        );
+      } finally {
+        delete process.env.IC_MCP_OAUTH_SWITCH;
+      }
+    });
+
     it.each([
       { privateHosts: ['10.0.0.0/8'] },
       { clientMetadataDocument: 'no' },
