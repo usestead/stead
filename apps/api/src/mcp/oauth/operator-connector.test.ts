@@ -11,7 +11,7 @@ import {
 } from '../../testing/mcp-grant-fixtures';
 import { grantStoreOver } from '../../testing/mcp-grant-store-fixture';
 import { McpOAuthError } from './oauth-failure';
-import type { McpFetchFunction } from '../egress/mcp-fetch';
+import type { McpEgressSource, McpFetchFunction } from '../egress/mcp-fetch';
 import { createOperatorConnector } from './operator-connector';
 
 const SERVER = { serverId: 'docs', url: GRANT_RESOURCE, oauth: {} };
@@ -99,14 +99,19 @@ function setup(
   const repository = createGrantRepositoryFake();
 
   // A refresh is not exercised here: it would fail loudly if it ran.
-  const { store: access, fetches } = grantStoreOver(repository, () =>
+  const { store, fetches } = grantStoreOver(repository, () =>
     Promise.reject(new Error('no refresh expected')),
   );
 
   const net = network(metadataStatus, issuer, answer);
+  const sources: Array<McpEgressSource> = [];
 
   const connector = createOperatorConnector({
-    access,
+    access: (source) => {
+      sources.push(source);
+
+      return store;
+    },
     fetches,
     privateHosts: [],
     protectedValues: () => [],
@@ -121,7 +126,7 @@ function setup(
     fetch: net.transport,
   });
 
-  return { repository, connector, access, fetches, ...net };
+  return { repository, connector, access: store, fetches, sources, ...net };
 }
 
 describe('createOperatorConnector', () => {
@@ -299,11 +304,11 @@ describe('createOperatorConnector', () => {
       });
     };
 
-    const { store: access, fetches } = grantStoreOver(repository, refreshSend);
+    const { store, fetches } = grantStoreOver(repository, refreshSend);
     const net = network();
 
     const connector = createOperatorConnector({
-      access,
+      access: () => store,
       fetches,
       privateHosts: [],
       protectedValues: () => [],
@@ -396,15 +401,14 @@ describe('createOperatorConnector', () => {
     ).toBe(true);
   });
 
-  it('A named authorization server skips the resource metadata, is registered, and keeps its private address', async () => {
-    const { repository, connector, fetches, requests } = setup(
+  it("A named authorization server skips the resource metadata, keeps its private address, and binds the grant to that entry's admission", async () => {
+    const { repository, connector, sources, requests } = setup(
       200,
       PUBLIC,
       GRANT_ISSUER,
       { authAddress: [{ address: '10.0.0.5', family: 4 }] },
     );
 
-    const register = vi.spyOn(fetches, 'register');
     await seedGrant(repository);
 
     const server = {
@@ -421,25 +425,24 @@ describe('createOperatorConnector', () => {
         request.url.includes('oauth-protected-resource'),
       ),
     ).toBe(false);
-    expect(register).toHaveBeenCalledOnce();
-    expect(register.mock.calls[0]?.[1]).toStrictEqual({
-      kind: 'operator',
-      serverUrl: GRANT_RESOURCE,
-      authorizationServer: GRANT_ISSUER,
-    });
+    expect(sources).toStrictEqual([
+      {
+        kind: 'operator',
+        serverUrl: GRANT_RESOURCE,
+        authorizationServer: GRANT_ISSUER,
+      },
+    ]);
   });
 
-  it('registers a server with no named authorization server by its URL alone', async () => {
-    const { repository, connector, fetches } = setup();
-    const register = vi.spyOn(fetches, 'register');
+  it('binds the grant of a server with no named authorization server to its URL alone', async () => {
+    const { repository, connector, sources } = setup();
     await seedGrant(repository);
 
     await connector.open(SERVER);
 
-    expect(register.mock.calls[0]?.[1]).toStrictEqual({
-      kind: 'operator',
-      serverUrl: GRANT_RESOURCE,
-    });
+    expect(sources).toStrictEqual([
+      { kind: 'operator', serverUrl: GRANT_RESOURCE },
+    ]);
   });
 
   it('closes the refresh fetches at disposal', () => {
@@ -448,12 +451,13 @@ describe('createOperatorConnector', () => {
     expect(() => connector.dispose()).not.toThrow();
   });
 
-  it('reads the fingerprint of a resource', async () => {
-    const { repository, connector } = setup();
+  it('reads the fingerprint of a resource with no entry exemption', async () => {
+    const { repository, connector, sources } = setup();
     const row = await seedGrant(repository);
 
     await expect(connector.fingerprint(GRANT_RESOURCE)).resolves.toBe(
       `${row.id}:1`,
     );
+    expect(sources).toStrictEqual([{ kind: 'workspace' }]);
   });
 });

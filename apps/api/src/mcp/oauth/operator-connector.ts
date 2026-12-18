@@ -46,18 +46,24 @@ export type McpOAuthConnector = {
   readonly dispose: () => void;
 };
 
+type GrantAccess = Pick<
+  McpGrantStore,
+  | 'fingerprint'
+  | 'isUsable'
+  | 'current'
+  | 'recover'
+  | 'markNeedsLogin'
+  | 'recordChallengeScope'
+>;
+
 export type OperatorConnectorDeps = {
-  readonly access: Pick<
-    McpGrantStore,
-    | 'fingerprint'
-    | 'isUsable'
-    | 'current'
-    | 'recover'
-    | 'markNeedsLogin'
-    | 'recordChallengeScope'
-  >;
-  /** The fetches of refreshes and revocations, which learn the entry of each grant. */
-  readonly fetches: Pick<McpRefreshFetches, 'register' | 'dispose'>;
+  /**
+   * The grants as one source reaches them: its refreshes and revocations are
+   * admitted with that source's exemption and no other's.
+   */
+  readonly access: (source: McpEgressSource) => GrantAccess;
+  /** The fetches of refreshes and revocations. */
+  readonly fetches: Pick<McpRefreshFetches, 'dispose'>;
   readonly privateHosts: McpFetchDeps['privateHosts'];
   /** The installation's protected set, which a read grant adds its tokens to. */
   readonly protectedValues: () => ReadonlyArray<string>;
@@ -97,6 +103,7 @@ function fetchFor(
 function connectionOf(
   deps: OperatorConnectorDeps,
   server: McpOAuthServer,
+  access: GrantAccess,
   discovery: { resource: string; issuer: string; fingerprint: string },
 ): McpOAuthOpening {
   const connection = fetchFor(deps, server, { kind: 'connection' });
@@ -108,7 +115,7 @@ function connectionOf(
     fingerprint: discovery.fingerprint,
     fetch: createOAuthConnectionFetch({
       send: connection.fetch,
-      access: deps.access,
+      access,
       key: discovery,
       onLostAccess: () => {
         lost = true;
@@ -133,16 +140,16 @@ async function openServer(
     fetch: requests.fetch,
   });
 
-  deps.fetches.register(discovery, operatorSource(server));
+  const access = deps.access(operatorSource(server));
 
   // Read before the grant, so a login in between counts as a change.
-  const fingerprint = await deps.access.fingerprint(discovery.resource);
+  const fingerprint = await access.fingerprint(discovery.resource);
 
-  if (!(await deps.access.isUsable(discovery))) {
+  if (!(await access.isUsable(discovery))) {
     return { kind: 'auth', resource: discovery.resource, fingerprint };
   }
 
-  return connectionOf(deps, server, { ...discovery, fingerprint });
+  return connectionOf(deps, server, access, { ...discovery, fingerprint });
 }
 
 /** The OAuth side of the operator runtime: installation grants only. */
@@ -150,7 +157,9 @@ export function createOperatorConnector(
   deps: OperatorConnectorDeps,
 ): McpOAuthConnector {
   return {
-    fingerprint: (resource) => deps.access.fingerprint(resource),
+    // A read: no request is sent, so no entry's exemption applies.
+    fingerprint: (resource) =>
+      deps.access({ kind: 'workspace' }).fingerprint(resource),
     dispose: () => deps.fetches.dispose(),
     open: async (server) => {
       // Discovery only: a refresh uses the fetches that `fetches` owns.

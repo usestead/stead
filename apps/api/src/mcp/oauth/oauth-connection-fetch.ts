@@ -12,7 +12,6 @@ import type {
   McpGrantStore,
 } from '../../credential-store/mcp-grant-store';
 import { chunkSchema } from './oauth-http';
-import { validChallengeScope } from './scope';
 
 /** The fixed text of a request that could not carry a token: no URL, no token, no cause. */
 export class McpGrantUnavailableError extends Error {
@@ -193,13 +192,10 @@ class OAuthConnection {
 
     if (error !== 'insufficient_scope') return;
 
-    const valid = validChallengeScope(scope);
-
-    if (valid !== undefined) {
-      await this.deps.access.recordChallengeScope(grant, valid).catch(() => {
-        // The server is `auth` either way; the scope only helps the next login.
-      });
-    }
+    // The store keeps only a valid scope.
+    await this.deps.access.recordChallengeScope(grant, scope).catch(() => {
+      // The server is `auth` either way; the scope only helps the next login.
+    });
 
     this.deps.onLostAccess();
   }
