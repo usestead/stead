@@ -6323,3 +6323,68 @@ describe('loadInstanceConfig — managed provider Credentials', () => {
     expect(() => loadInstanceConfig()).toThrow(InstanceConfigError);
   });
 });
+
+describe('loadInstanceConfig — mcpServers oauth (add-mcp-oauth 3.4)', () => {
+  const entry = (extra: string) => `{
+    "mcpServers": { "docs": { "type": "http", "url": "https://mcp.example/mcp"${extra} } }
+  }`;
+
+  it('An operator entry turns OAuth on', () => {
+    writeConfig(entry(', "oauth": true'));
+
+    expect(loadInstanceConfig().mcpServers['docs']).toMatchObject({
+      oauth: {},
+    });
+  });
+
+  it('keeps a scope and a named authorization server', () => {
+    writeConfig(
+      entry(
+        ', "oauth": { "scope": "read write", "authorizationServer": "https://auth.example" }',
+      ),
+    );
+
+    expect(loadInstanceConfig().mcpServers['docs']).toMatchObject({
+      oauth: {
+        scope: 'read write',
+        authorizationServer: 'https://auth.example',
+      },
+    });
+  });
+
+  it('leaves oauth off when the field is absent', () => {
+    writeConfig(entry(''));
+
+    expect(loadInstanceConfig().mcpServers['docs']).not.toHaveProperty('oauth');
+  });
+
+  it('A stdio entry cannot set oauth', () => {
+    writeConfig(
+      '{ "mcpServers": { "local": { "type": "stdio", "command": "x", "oauth": true } } }',
+    );
+
+    expect(() => loadInstanceConfig()).toThrow(/oauth/);
+  });
+
+  it('A static Authorization header conflicts', () => {
+    writeConfig(
+      entry(', "oauth": true, "headers": { "authorization": "Bearer t" }'),
+    );
+
+    expect(() => loadInstanceConfig()).toThrow(/mcpServers\.docs\.headers/);
+  });
+
+  it('refuses a scope with a line break', () => {
+    writeConfig(entry(String.raw`, "oauth": { "scope": "read\nwrite" }`));
+
+    expect(() => loadInstanceConfig()).toThrow(InstanceConfigError);
+  });
+
+  it('refuses an authorization server with userinfo', () => {
+    writeConfig(
+      entry(', "oauth": { "authorizationServer": "https://u:p@auth.example" }'),
+    );
+
+    expect(() => loadInstanceConfig()).toThrow(/authorizationServer/);
+  });
+});

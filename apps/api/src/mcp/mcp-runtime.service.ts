@@ -201,6 +201,11 @@ function defaultClientFactory(
   };
 }
 
+/** An operator server with `oauth` on: Layer 4 connects it with a grant. */
+function awaitsLogin(definition: McpRuntimeDefinition): boolean {
+  return 'oauth' in definition && definition.oauth !== undefined;
+}
+
 function clampRandom(value: number): number {
   if (!Number.isFinite(value) || value <= 0) return 0;
 
@@ -240,8 +245,17 @@ export class McpRuntimeService
       serverId,
       definition: frozenDefinition(definition),
       generation: 0,
-      state: 'connecting',
-      unavailableReason: 'source_connecting',
+      // A server with `oauth` on opens no connection and runs no reconnect
+      // timer in this layer: it reports `auth` until a later layer connects it.
+      ...(awaitsLogin(definition)
+        ? {
+            state: 'reconnecting' as const,
+            unavailableReason: 'auth' as const,
+          }
+        : {
+            state: 'connecting' as const,
+            unavailableReason: 'source_connecting' as const,
+          }),
       reconnectAttempt: 0,
       catalog: EMPTY_CATALOG,
       rememberedIds: new Set(),
@@ -255,6 +269,14 @@ export class McpRuntimeService
     if (this.startPromise !== undefined) return this.startPromise;
 
     if (this.shuttingDown) return;
+
+    for (const record of this.records) {
+      if (awaitsLogin(record.definition)) {
+        this.logger.warn(
+          `MCP server "${record.serverId}" needs a login: run mcp:login ${record.serverId}`,
+        );
+      }
+    }
 
     const operations = this.records.flatMap((record) => {
       const operation = this.beginConnect(record);
@@ -378,6 +400,8 @@ export class McpRuntimeService
 
   private beginConnect(record: ServerRecord): Promise<void> | undefined {
     if (this.shuttingDown || record.operation !== undefined) return undefined;
+
+    if (awaitsLogin(record.definition)) return undefined;
 
     if (record.timer !== undefined) {
       clearTimeout(record.timer);

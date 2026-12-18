@@ -3,7 +3,6 @@ import { isRecord, isString } from '@workspace/runtime-safety';
 import {
   registerClient,
   type AuthorizationServerMetadata,
-  type FetchLike,
   type OAuthClientMetadata,
 } from '@modelcontextprotocol/client';
 
@@ -17,6 +16,7 @@ import type { ResolveHost } from '../../web/egress';
 import { admitMcpAddresses, type McpFetchFunction } from '../egress/mcp-fetch';
 import { isMetadataHostName } from '../egress/address-judgment';
 import { resolveRequestAddresses } from '../../web/egress';
+import { oauthFetchLike } from './oauth-http';
 import {
   clientDocumentUrl,
   isUsableRedirectOrigin,
@@ -95,41 +95,6 @@ export async function isPublicHttpsOrigin(
     admitMcpAddresses(url, resolution.addresses, PUBLIC_ADDRESS_SET).length ===
     resolution.addresses.length
   );
-}
-
-const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
-
-/**
- * The SDK's `FetchLike` over the admitted fetch. The two packages declare
- * incompatible `RequestInit` and `Response` types for one runtime, so the
- * request is rebuilt from the four fields registration sends and the answer
- * is copied into a global `Response`. An answer that is a redirect fails: the
- * SDK would send the body again.
- */
-export function refusingRedirects(send: McpFetchFunction): FetchLike {
-  return async (url, init) => {
-    const response = await send(url, {
-      method: init?.method ?? 'POST',
-      headers: Object.fromEntries(new Headers(init?.headers)),
-      body: isString(init?.body) ? init.body : undefined,
-      signal: init?.signal ?? undefined,
-    });
-
-    if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel();
-
-      throw new McpOAuthError('redirect_refused');
-    }
-
-    return new Response(
-      NULL_BODY_STATUSES.has(response.status) ? null : await response.text(),
-      {
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers),
-      },
-    );
-  };
 }
 
 /** An absent list means `client_secret_basic` (RFC 8414 section 2). */
@@ -373,7 +338,7 @@ export class McpClientRegistry {
     const registered = await registerClient(request.issuer, {
       metadata: request.metadata,
       clientMetadata,
-      fetchFn: refusingRedirects(request.fetch),
+      fetchFn: oauthFetchLike(request.fetch, 'refuse'),
     });
 
     // An answer that names no method and holds no secret is a public client:

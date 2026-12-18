@@ -20,6 +20,7 @@ export const EMPTY_MCP_RUNTIME_SERVER_DEFINITIONS: Readonly<
 > = Object.freeze({});
 
 type MutableRemoteDefinition = {
+  oauth?: Readonly<{ scope?: string; authorizationServer?: string }>;
   url: string;
   headers?: Readonly<Record<string, string>>;
   protectedValues?: ReadonlyArray<string>;
@@ -60,6 +61,8 @@ function runtimeDefinitionFor(
   if (definition.protectedValues !== undefined) {
     remote.protectedValues = definition.protectedValues;
   }
+
+  if (definition.oauth !== undefined) remote.oauth = definition.oauth;
 
   return remote;
 }

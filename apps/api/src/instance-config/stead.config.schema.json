@@ -574,6 +574,28 @@
             "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
           },
           "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "oauth": {
+          "description": "Turns OAuth on for this server: `true`, or an object with an optional `scope` and an optional `authorizationServer` issuer URL for a server that publishes no RFC 9728 metadata. The server stays unavailable as `auth` until the operator runs `mcp:login <server>`. A header named Authorization conflicts with it. See docs/product/operator/mcp-tools.md.",
+          "oneOf": [
+            { "const": true },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+( [\\x21\\x23-\\x5B\\x5D-\\x7E]+)*$",
+                  "description": "Space-delimited scope tokens (RFC 6749 section 3.3) that the login requests."
+                },
+                "authorizationServer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The issuer URL of the authorization server. Stead then skips the protected resource metadata and uses the server URL as the resource."
+                }
+              }
+            }
+          ]
         }
       }
     },
