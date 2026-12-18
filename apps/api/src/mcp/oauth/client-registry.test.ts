@@ -3,7 +3,7 @@ import {
   type AuthorizationServerMetadata,
 } from '@modelcontextprotocol/client';
 import { Response } from 'undici';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { isString } from '@workspace/runtime-safety';
 import { z } from 'zod';
 
@@ -13,9 +13,11 @@ import type {
 } from '../../credential-store/mcp-client-registrations';
 import type { McpOAuthClient } from '../../instance-config/stead-config';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
+import { McpRegistrationBusyError } from '../../credential-store/storage/mcp-client-registrations';
 import {
   McpClientRegistry,
   isPublicHttpsOrigin,
+  refusingRedirects,
   type McpClientRegistryDeps,
 } from './client-registry';
 import { McpOAuthError } from './oauth-failure';
@@ -501,5 +503,332 @@ describe('a failed exchange', () => {
     expect(
       await registry.rejectExchange(registered, new Error(RAW_BODY_MARKER)),
     ).toBe('request_failed');
+  });
+});
+
+const bodySchema = z.object({
+  redirect_uris: z.array(z.string()),
+  token_endpoint_auth_method: z.string(),
+  grant_types: z.array(z.string()),
+  response_types: z.array(z.string()),
+  client_name: z.string(),
+  application_type: z.string(),
+});
+
+function submittedBody(send: Mock<McpFetchFunction>) {
+  const body = send.mock.calls[0]?.[1]?.body;
+
+  return bodySchema.parse(JSON.parse(isString(body) ? body : ''));
+}
+
+describe('the submitted registration', () => {
+  it('names the grants, response types and client', async () => {
+    const { resolveClient, send } = setup();
+
+    await resolveClient();
+
+    expect(submittedBody(send)).toStrictEqual({
+      redirect_uris: [REDIRECT],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      client_name: 'Stead',
+      application_type: 'web',
+    });
+  });
+
+  it.each([
+    [['client_secret_basic', 'none'], 'none'],
+    [['client_secret_basic'], 'client_secret_basic'],
+    [['client_secret_post', 'client_secret_basic'], 'client_secret_basic'],
+    [['client_secret_post'], 'client_secret_post'],
+  ])('asks for the method of %j: %s', async (supported, method) => {
+    const { resolveClient, send } = setup({
+      answer: () =>
+        registrationResponse({
+          client_id: 'c',
+          redirect_uris: [REDIRECT],
+          client_secret:
+            method === 'none' ? undefined : 'registered-secret-0123456789',
+          token_endpoint_auth_method: method,
+        }),
+    });
+
+    await resolveClient(
+      metadata({ token_endpoint_auth_methods_supported: supported }),
+    );
+
+    expect(submittedBody(send).token_endpoint_auth_method).toBe(method);
+  });
+});
+
+describe('the recorded method', () => {
+  const withSecret = (method: string) => () =>
+    registrationResponse({
+      client_id: 'c',
+      redirect_uris: [REDIRECT],
+      client_secret: 'registered-secret-0123456789',
+      token_endpoint_auth_method: method,
+    });
+
+  it('takes the method the server answered over the one asked for', async () => {
+    const { resolveClient } = setup({
+      answer: withSecret('client_secret_post'),
+    });
+
+    expect(await resolveClient()).toMatchObject({
+      tokenEndpointAuthMethod: 'client_secret_post',
+    });
+  });
+
+  it('accepts client_secret_basic', async () => {
+    const { resolveClient } = setup({
+      answer: withSecret('client_secret_basic'),
+    });
+
+    expect(await resolveClient()).toMatchObject({
+      tokenEndpointAuthMethod: 'client_secret_basic',
+    });
+  });
+
+  it('refuses a method it does not know', async () => {
+    const { resolveClient } = setup({ answer: withSecret('private_key_jwt') });
+
+    expect(await failureOf(resolveClient())).toMatchObject({
+      reason: 'invalid_response',
+    });
+  });
+
+  it('refuses a confidential method without a secret', async () => {
+    const { resolveClient } = setup({
+      answer: () =>
+        registrationResponse({
+          client_id: 'c',
+          redirect_uris: [REDIRECT],
+          token_endpoint_auth_method: 'client_secret_basic',
+        }),
+    });
+
+    expect(await failureOf(resolveClient())).toMatchObject({
+      reason: 'invalid_response',
+    });
+  });
+
+  it('stores a public client without a secret key', async () => {
+    const { resolveClient, current } = setup();
+
+    const client = await resolveClient();
+
+    expect(current()).toStrictEqual({
+      id: 'row-registered-1',
+      version: 1,
+      clientId: 'registered-1',
+      redirectUri: REDIRECT,
+      tokenEndpointAuthMethod: 'none',
+    });
+    expect(client).toStrictEqual({
+      source: 'registered',
+      clientId: 'registered-1',
+      tokenEndpointAuthMethod: 'none',
+      redirectUri: REDIRECT,
+      registration: { id: 'row-registered-1', version: 1 },
+    });
+  });
+});
+
+describe('the configured clients', () => {
+  it('picks the client of the matching issuer', async () => {
+    const { resolveClient } = setup({
+      settings: {
+        clients: [
+          { ...configured, issuer: 'https://other.example', clientId: 'other' },
+          configured,
+        ],
+      },
+    });
+
+    expect(await resolveClient()).toMatchObject({ clientId: 'configured-1' });
+  });
+
+  it('accepts a configured redirect URI that matches', async () => {
+    const { resolveClient } = setup({
+      settings: { clients: [{ ...configured, redirectUri: REDIRECT }] },
+    });
+
+    expect(await resolveClient()).toMatchObject({
+      source: 'configured',
+      redirectUri: REDIRECT,
+    });
+  });
+
+  it('presents a public configured client without a secret key', async () => {
+    const { resolveClient } = setup({
+      settings: {
+        clients: [
+          {
+            issuer: ISSUER,
+            clientId: 'public-1',
+            tokenEndpointAuthMethod: 'none',
+          },
+        ],
+      },
+    });
+
+    expect(await resolveClient()).toStrictEqual({
+      source: 'configured',
+      clientId: 'public-1',
+      tokenEndpointAuthMethod: 'none',
+      redirectUri: REDIRECT,
+    });
+  });
+});
+
+describe('isPublicHttpsOrigin', () => {
+  it('refuses the cloud metadata host name', async () => {
+    expect(
+      await isPublicHttpsOrigin(
+        'https://metadata.google.internal',
+        resolveTo(PUBLIC_ADDRESS),
+      ),
+    ).toBe(false);
+  });
+
+  it('refuses a host that does not resolve', async () => {
+    expect(await isPublicHttpsOrigin(ORIGIN, () => Promise.resolve([]))).toBe(
+      false,
+    );
+  });
+
+  it('accepts a public address', async () => {
+    expect(await isPublicHttpsOrigin(ORIGIN, resolveTo(PUBLIC_ADDRESS))).toBe(
+      true,
+    );
+  });
+});
+
+describe('refusingRedirects', () => {
+  const answerWith = (status: number) =>
+    vi.fn<McpFetchFunction>(() =>
+      Promise.resolve(new Response(status === 204 ? null : 'ok', { status })),
+    );
+
+  it('sends the method, headers, string body and signal it was given', async () => {
+    const send = answerWith(200);
+    const signal = new AbortController().signal;
+
+    await refusingRedirects(send)('https://auth.example/register', {
+      method: 'PUT',
+      headers: { 'x-a': 'b' },
+      body: 'payload',
+      signal,
+    });
+
+    const init = send.mock.calls[0]?.[1];
+
+    expect(init?.method).toBe('PUT');
+    expect(init?.headers).toStrictEqual({ 'x-a': 'b' });
+    expect(init?.body).toBe('payload');
+    expect(init?.signal).toBe(signal);
+  });
+
+  it('posts when no method is given', async () => {
+    const send = answerWith(200);
+
+    await refusingRedirects(send)('https://auth.example/register');
+
+    expect(send.mock.calls[0]?.[1]?.method).toBe('POST');
+    expect(send.mock.calls[0]?.[1]?.signal).toBeUndefined();
+  });
+
+  it.each([300, 301, 307, 399])('refuses status %d', async (status) => {
+    expect(
+      await failureOf(
+        refusingRedirects(answerWith(status))('https://a.example'),
+      ),
+    ).toMatchObject({ reason: 'redirect_refused' });
+  });
+
+  it.each([200, 204, 299, 400])('passes status %d', async (status) => {
+    const answer = await refusingRedirects(answerWith(status))(
+      'https://a.example',
+    );
+
+    expect(answer.status).toBe(status);
+  });
+});
+
+describe('a registration that loses the lock', () => {
+  function busyRegistry(
+    found: McpClientRegistration | undefined,
+    error: Error,
+  ) {
+    const find = vi.fn(() => Promise.resolve(found));
+
+    const registry = new McpClientRegistry({
+      store: {
+        find,
+        withLock: () => Promise.reject(error),
+        delete: () => Promise.resolve(true),
+      },
+      settings: { clients: [], clientMetadataDocument: false },
+      webOrigin: ORIGIN,
+      resolve: resolveTo(PUBLIC_ADDRESS),
+    });
+
+    return {
+      find,
+      resolve: () =>
+        registry.resolveClient({
+          issuer: ISSUER,
+          metadata: metadata(),
+          fetch: vi.fn<McpFetchFunction>(),
+        }),
+    };
+  }
+
+  const row: McpClientRegistration = {
+    id: 'row-1',
+    version: 2,
+    clientId: 'written-by-first',
+    redirectUri: REDIRECT,
+    tokenEndpointAuthMethod: 'none',
+  };
+
+  it('reads the row the first caller wrote', async () => {
+    const { resolve, find } = busyRegistry(row, new McpRegistrationBusyError());
+
+    expect(await resolve()).toMatchObject({
+      clientId: 'written-by-first',
+      registration: { id: 'row-1', version: 2 },
+    });
+    expect(find).toHaveBeenCalledWith(ISSUER);
+  });
+
+  it('fails with a retry reason when the row is another redirect URI', async () => {
+    const { resolve } = busyRegistry(
+      { ...row, redirectUri: 'https://old.example/oauth/mcp/callback' },
+      new McpRegistrationBusyError(),
+    );
+
+    expect(await failureOf(resolve())).toMatchObject({
+      reason: 'registration_busy',
+    });
+  });
+
+  it('fails with a retry reason when no row exists', async () => {
+    const { resolve } = busyRegistry(undefined, new McpRegistrationBusyError());
+
+    expect(await failureOf(resolve())).toMatchObject({
+      reason: 'registration_busy',
+    });
+  });
+
+  it('does not read the store for another failure', async () => {
+    const { resolve, find } = busyRegistry(row, new Error('boom'));
+
+    expect(await failureOf(resolve())).toMatchObject({
+      reason: 'request_failed',
+    });
+    expect(find).not.toHaveBeenCalled();
   });
 });
