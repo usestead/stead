@@ -34,7 +34,7 @@ describe('clientCredentialsOf', () => {
         tokenEndpointAuthMethod: 'client_secret_basic',
       },
       {
-        issuer: `${ISSUER}/`,
+        issuer: ISSUER,
         clientId: 'client-1',
         clientSecret: 'configured-secret',
         tokenEndpointAuthMethod: 'client_secret_basic',
@@ -52,6 +52,29 @@ describe('clientCredentialsOf', () => {
       clientId: 'client-1',
       tokenEndpointAuthMethod: 'client_secret_basic',
       clientSecret: 'configured-secret',
+    });
+  });
+
+  it('matches the configured issuer exactly: another spelling gives no secret', async () => {
+    const clients: Clients = [
+      {
+        issuer: `${ISSUER}/`,
+        clientId: 'client-1',
+        clientSecret: 'configured-secret',
+        tokenEndpointAuthMethod: 'client_secret_basic',
+      },
+    ];
+
+    await expect(
+      clientCredentialsOf(
+        registrations(undefined),
+        clients,
+        GRANT,
+        'client_secret_basic',
+      ),
+    ).resolves.toStrictEqual({
+      clientId: 'client-1',
+      tokenEndpointAuthMethod: 'client_secret_basic',
     });
   });
 

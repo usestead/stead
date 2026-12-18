@@ -1,5 +1,4 @@
 import type { McpClientRegistrations } from '../../credential-store/mcp-client-registrations';
-import { canonicalIssuerKey } from '../../credential-store/mcp-grant-key';
 import type { SteadConfig } from '../../instance-config/stead-config';
 import type { RevocationClient } from './revocation';
 
@@ -15,12 +14,10 @@ export async function clientCredentialsOf(
   grant: { readonly issuer: string; readonly clientId: string },
   method: RevocationClient['tokenEndpointAuthMethod'],
 ): Promise<RevocationClient> {
-  const key = canonicalIssuerKey(grant.issuer);
-
+  // Issuers compare exactly, as the grant and registration keys do.
   const configured = clients.find(
     (client) =>
-      canonicalIssuerKey(client.issuer) === key &&
-      client.clientId === grant.clientId,
+      client.issuer === grant.issuer && client.clientId === grant.clientId,
   );
 
   const secret =
