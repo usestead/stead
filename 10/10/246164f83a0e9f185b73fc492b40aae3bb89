@@ -1,0 +1,23 @@
+openspec/changes/add-mcp-oauth/design.md
+  104d7da8ba43d227 267-268,433-434,445,449,453-462
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "1010246164f83a0e9f185b73fc492b40aae3bb89",
+  "prompts": {
+    "104d7da8ba43d227": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f48e5b32-db1b-4129-bc1e-804cd5006b38",
+        "model": "unknown"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 48,
+      "total_deletions": 14,
+      "accepted_lines": 43,
+      "overriden_lines": 1
+    }
+  }
+}
