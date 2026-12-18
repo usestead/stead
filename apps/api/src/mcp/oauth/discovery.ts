@@ -85,8 +85,9 @@ function withRevocationEndpoint(
 }
 
 /**
- * The `resource_metadata` hint of a 401 challenge, for a server that does not
- * serve the well-known document. The hint is a URL from server metadata, so
+ * The `resource_metadata` hint of a 401 challenge (RFC 9728 section 5.1), for
+ * a server that does not serve the well-known document. Any other status
+ * names no hint. The hint is a URL from server metadata, so
  * it only travels through the admitted fetch.
  */
 async function challengeHint(
@@ -103,6 +104,8 @@ async function challengeHint(
   });
 
   await response.body?.cancel();
+
+  if (response.status !== 401) return undefined;
 
   // The SDK reads the header through the standard Response interface.
   return extractWWWAuthenticateParams(

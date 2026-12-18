@@ -67,10 +67,11 @@ uncallable.
 
 ## Servers that need a login
 
-A server whose entry turns OAuth on and that has no usable grant is unavailable
-with the reason `auth` (label "login required"). Its tools are withdrawn, and
-the other MCP servers stay available. Once the operator has logged in, the
-recovery reason is `authorized`.
+A server whose entry turns OAuth on is unavailable with the reason `auth`
+(label "login required"): OAuth servers do not connect yet. Its tools are
+withdrawn, and the other MCP servers stay available. The recovery reason
+`authorized`, after the operator has logged in, arrives with the layer that
+connects OAuth servers.
 
 ## Configured by
 

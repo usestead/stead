@@ -301,6 +301,29 @@ describe('discoverMcpOAuth', () => {
     ]);
   });
 
+  it.each([200, 403, 500])(
+    'A %i answer steers no metadata fetch, whatever header it carries',
+    async (status) => {
+      const hint = 'https://mcp.example/steered';
+
+      const { send, asked } = network({
+        [SERVER]: () =>
+          new Response('', {
+            status,
+            headers: {
+              'www-authenticate': `Bearer resource_metadata="${hint}"`,
+            },
+          }),
+        [hint]: () => json(PRM),
+      });
+
+      expect(
+        await reasonOf(discoverMcpOAuth({ serverUrl: SERVER, fetch: send })),
+      ).toBe('discovery_failed');
+      expect(asked).not.toContain(hint);
+    },
+  );
+
   it('The probe that asks for the hint is a JSON-RPC ping', async () => {
     const hint = 'https://mcp.example/prm';
 

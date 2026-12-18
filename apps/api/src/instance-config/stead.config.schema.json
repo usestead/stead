@@ -576,7 +576,7 @@
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
         "oauth": {
-          "description": "Turns OAuth on for this server: `true`, or an object with an optional `scope` and an optional `authorizationServer` issuer URL for a server that publishes no RFC 9728 metadata. The server stays unavailable as `auth` until the operator runs `mcp:login <server>`. A header named Authorization conflicts with it. See docs/product/operator/mcp-tools.md.",
+          "description": "Turns OAuth on for this server: `true`, or an object with an optional `scope` and an optional `authorizationServer` issuer URL for a server that publishes no RFC 9728 metadata. The server stays unavailable as `auth` until the operator logs in. A header named Authorization conflicts with it. See docs/product/operator/mcp-tools.md.",
           "oneOf": [
             { "const": true },
             {
