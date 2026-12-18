@@ -136,28 +136,34 @@ export class McpGrantStore {
    * holds a refresh lease or has an exchange in flight the write is skipped:
    * it would bump the version under that exchange and burn its refresh token.
    * A scope that breaks the syntax or the size limit is ignored.
+   *
+   * `false` when a valid scope was not written: the version moved on, or a
+   * peer holds it. The caller then does not mark the server `auth` for that
+   * challenge, so a later request meets the challenge again and records it.
    */
   async recordChallengeScope(
     grant: McpAccessGrant,
     scope: string | undefined,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (
       scope === undefined ||
       scope.length > SCOPE_LIMIT ||
       !SCOPE_SYNTAX.test(scope)
     )
-      return;
+      return true;
 
     const row = await this.deps.repository.findById(grant.id);
 
-    if (row?.version !== grant.version) return;
+    if (row?.version !== grant.version) return false;
     const secret = this.open(row);
 
-    await this.deps.repository.replacePayloadWhenIdle({
+    const written = await this.deps.repository.replacePayloadWhenIdle({
       id: row.id,
       expectedVersion: row.version,
       ...sealPayload(this.deps.ring, row, { ...secret, challengeScope: scope }),
     });
+
+    return written !== undefined;
   }
 
   /**

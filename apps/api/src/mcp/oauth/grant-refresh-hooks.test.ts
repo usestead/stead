@@ -394,7 +394,9 @@ describe('McpGrantStore writes', () => {
     const row = await seedGrant(repository);
     const carried = await access.current(KEY);
 
-    await access.recordChallengeScope(carried, 'read write');
+    await expect(
+      access.recordChallengeScope(carried, 'read write'),
+    ).resolves.toBe(true);
 
     const stored = repository.rows.get(row.id)!;
     expect(stored).toMatchObject({
@@ -414,7 +416,9 @@ describe('McpGrantStore writes', () => {
       const { repository, access } = setup();
       const row = await seedGrant(repository);
 
-      await access.recordChallengeScope(await access.current(KEY), scope);
+      await expect(
+        access.recordChallengeScope(await access.current(KEY), scope),
+      ).resolves.toBe(true);
 
       const stored = repository.rows.get(row.id)!;
       expect(openMcpGrant(grantRing, stored, stored).challengeScope).toBe(
@@ -444,7 +448,10 @@ describe('McpGrantStore writes', () => {
         grantSecret({ challengeScope: 'write' }),
       );
 
-      await access.recordChallengeScope(await access.current(KEY), scope);
+      // Nothing is left to record: the server needs a login as it stands.
+      await expect(
+        access.recordChallengeScope(await access.current(KEY), scope),
+      ).resolves.toBe(true);
 
       const stored = repository.rows.get(row.id)!;
       expect(stored.version).toBe(row.version);
@@ -465,7 +472,9 @@ describe('McpGrantStore writes', () => {
       owner: 'peer',
       leaseMs: 60_000,
     });
-    await access.recordChallengeScope(carried, 'write');
+    await expect(access.recordChallengeScope(carried, 'write')).resolves.toBe(
+      false,
+    );
 
     expect(repository.rows.get(row.id)).toMatchObject({
       version: 1,
@@ -478,7 +487,9 @@ describe('McpGrantStore writes', () => {
       owner: 'peer',
     });
     repository.clock += 120_000;
-    await access.recordChallengeScope(carried, 'write');
+    await expect(access.recordChallengeScope(carried, 'write')).resolves.toBe(
+      false,
+    );
 
     // The lease ran out but the exchange marker still stands.
     expect(repository.rows.get(row.id)).toMatchObject({
@@ -494,7 +505,9 @@ describe('McpGrantStore writes', () => {
     const carried = await access.current(KEY);
     await access.markNeedsLogin(carried);
 
-    await access.recordChallengeScope(carried, 'write');
+    await expect(access.recordChallengeScope(carried, 'write')).resolves.toBe(
+      false,
+    );
 
     expect(repository.rows.get(row.id)?.status).toBe('needs_login');
     expect(

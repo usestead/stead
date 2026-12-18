@@ -175,7 +175,10 @@ describe('McpGrantStore against the stored_credentials table', () => {
         accessToken: grant.accessToken,
       };
 
-      await challenged.access.recordChallengeScope(carried, 'write');
+      // The write is refused and reported, so the caller can meet the challenge again.
+      await expect(
+        challenged.access.recordChallengeScope(carried, 'write'),
+      ).resolves.toBe(false);
     } finally {
       // Release the held answer even when a step failed; that failure stays the one reported.
       gate.resolve();
