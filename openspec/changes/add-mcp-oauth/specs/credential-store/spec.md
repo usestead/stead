@@ -4,7 +4,7 @@
 
 ### Requirement: An MCP grant has one row for each holder, resource, and issuer
 
-The store MUST hold at most one MCP grant for each holder, resource, and issuer. The holder is the installation or one owner. Stead MUST key a grant by one canonical form of `resource` and `issuer`. A login for an existing key MUST update that row under the row-version rule.
+The store MUST hold at most one MCP grant for each holder, resource, and issuer. The holder is the installation or one owner. Stead MUST key a grant by the canonical form of `resource` and by the exact `issuer` string. A login for an existing key MUST update that row under the row-version rule.
 
 #### Scenario: A direct second insert fails
 
@@ -18,7 +18,7 @@ The store MUST hold at most one MCP grant for each holder, resource, and issuer.
 
 #### Scenario: Two spellings are one key
 
-- **WHEN** a login stores a grant for `https://Example.com:443/mcp/` and another login uses `https://example.com/mcp`
+- **WHEN** a login stores a grant for the resource `https://Example.com:443/mcp/` and another login uses `https://example.com/mcp` with the same issuer
 - **THEN** the second login updates the grant of the first, and the store holds one row
 
 #### Scenario: Two owners hold separate grants
@@ -28,7 +28,7 @@ The store MUST hold at most one MCP grant for each holder, resource, and issuer.
 
 ### Requirement: An MCP grant payload records its origin
 
-The encrypted payload of an MCP grant MUST hold the exact `resource` and `issuer` strings and the token endpoint. It MUST also hold the client id and the token endpoint authentication method of the login. It MUST hold the access token and, when issued, the refresh token. The row key MUST NOT depend on these exact strings.
+The encrypted payload of an MCP grant MUST hold the exact `resource` and `issuer` strings and the token endpoint. It MUST also hold the client id and the token endpoint authentication method of the login. It MUST hold the access token and, when issued, the refresh token. The row key MUST use the canonical resource, not the exact resource string.
 
 #### Scenario: The payload records the client
 

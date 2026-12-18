@@ -64,6 +64,9 @@ Added behavior beyond the briefs, each decided by Leo on 2026-12-16 or 2026-12-1
 - `remote-machines`: the Machine no longer opens a Workspace entry that turns `oauth` on (one modified requirement).
 - `tool-call-permissions`: the implicit allow of the owner-server switch, with the decision reason `owner_server_allow`
   (two modified requirements).
+- `instance-config`: the remote entry accepts `oauth`, the operator permission and offered-tool requirements name the
+  implicit allow of the owner-server switch and the offer of owner-declared servers (three modified requirements), and
+  `mcpOAuth` and `mcpOwnerServers.allowCalls` are added (two added requirements).
 - `tool-calling`: Workspace shadowing and name collisions extend to owner-declared servers (one modified requirement).
 
 `credential-refresh` is unchanged. Its requirements apply to MCP grants by reference from `mcp-oauth`, and the refresher is
@@ -95,7 +98,8 @@ device grant, static headers on owner-declared servers, and any use of an owner 
 
 Leo restored Client ID Metadata Documents (#2293 order) into `operator-client` the same day. The client order is the configured client,
 then the installation's client metadata document (a public HTTPS origin and a server that advertises
-`client_id_metadata_document_supported`), then dynamic client registration. A server that supports none gets configuration
+`client_id_metadata_document_supported` and, since round 5, `authorization_response_iss_parameter_supported`), then dynamic
+client registration. A server that supports none gets configuration
 guidance. An operator entry can name its authorization server for a server with no protected resource metadata. Workspace and
 owner-declared entries cannot.
 
@@ -103,7 +107,7 @@ Re-authorization after a `403 insufficient_scope` is in scope (`operator-runtime
 
 ## Assumptions
 
-- Field names (`oauth`, `oauth.authorizationServer`, `mcpOAuth.clients`, `mcpOAuth.clientMetadataDocument`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`) are provisional (design OQ5, OQ7, OQ11).
+- Field names (`oauth`, `oauth.authorizationServer`, `mcpOAuth.clients`, `mcpOAuth.clientMetadataDocument`, `mcpOAuth.privateHosts`, `mcpOwnerServers.allowCalls`) and the redirect base (`WEB_ORIGIN[0]`, with an issuer segment for registered and configured clients) are provisional (design OQ5, OQ7, OQ11).
 - The Machine daemon and the hub ship from one tree; there is no version negotiation for the new wire fields.
 - Pre-launch rules apply: no compatibility paths. The live instance holds Codex rows; `operator-client` does not rewrite them.
 
@@ -116,4 +120,5 @@ narrow key-id aggregate and owner-lane logins, the CLI-held completion secret, a
 decisions E1 to E5 followed: a 401 after a refresh is lost access, a changed grant reconnects inline at attempt start (this
 closes OQ6), a grant binding names the Machine and the Workspace root path (revised by Leo on 2026-12-17 to follow Claude Code's project approval), an installation login has no row, and six
 implementation layers (this supersedes OQ10), later split to seven. The decision record in `design.md` lists them all. OQ11, the provisional names
-of the two new settings, is new.
+of the two new settings, is new. Leo closed OQ13 in round 5: the client metadata document is used only when the
+metadata advertises `iss` support, so the per-issuer redirect URI or the `iss` check defends every client kind against mix-up.

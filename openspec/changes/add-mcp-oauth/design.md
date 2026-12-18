@@ -1,8 +1,8 @@
 # Design
 
-Leo decided the blocking and review items on 2026-12-16 and 2026-12-17. The decision record below lists them. This file treats them as settled.
+Leo decided the blocking and review items on 2026-12-16, 2026-12-17, and 2026-12-18. The decision record below lists them. This file treats them as settled.
 
-## Decision record (Leo, 2026-12-16 and 2026-12-17)
+## Decision record (Leo, 2026-12-16 to 2026-12-18)
 
 R1 to R4 are Leo's review items, called D1 to D4 in the message of that day. E1 to E5 are his round-2 decisions of the same
 day (#2290 comment 7786270224). They are renamed because D1 to D9 below name the decisions of this design.
@@ -11,7 +11,8 @@ day (#2290 comment 7786270224). They are renamed because D1 to D9 below name the
   Documents (CIMD) were deferred first and then restored to `operator-client` (P1 below).
 - **P1.** Client order: the configured client, then CIMD when the installation origin is public HTTPS and the authorization
   server advertises `client_id_metadata_document_supported`, then dynamic client registration, else configuration guidance.
-  The installation serves one static client metadata document. This reverses the CIMD half of R1.
+  The installation serves one static client metadata document. This reverses the CIMD half of R1. Round 5 adds a condition
+  to CIMD (OQ13 below).
 - **P2.** An operator entry can name its authorization server for a server with no RFC 9728 metadata. Workspace and
   owner-declared entries cannot.
 - **R2.** The startup key check reads only distinct `key_id` values through one aggregate function. It is the single amendment
@@ -66,6 +67,17 @@ day (#2290 comment 7786270224). They are renamed because D1 to D9 below name the
   from `owner-grants` to `owner-workspace`, where a Workspace source exists to call it.
 - Earlier decisions of the same day: the address guard with `mcpOAuth.privateHosts` (D5), `mcpOwnerServers.allowCalls` (D9),
   and grant binding (D8).
+- **Round 5 (Leo, 2026-12-18).** The resource key keeps its canonical form, and the issuer key is the exact issuer string
+  (D4). A registered or configured client uses a redirect URI for each issuer (D6). `invalid_client` at a code exchange
+  deletes only the registration that the exchange used (D4). An owner-grant reconnect for a changed grant stops when its
+  attempt ends (D7). The `owner_server_allow` exception also modifies `instance-config` (D9). OQ13: the client metadata
+  document is used only when the metadata also advertises `authorization_response_iss_parameter_supported` as `true`; else
+  Stead registers by DCR with the per-issuer redirect URI (D4, D6). `instance-config` also states the new configuration keys
+  and the offer of owner-declared servers.
+- **Stead's choices in round 5 (not decisions by Leo).** The issuer segment is the unpadded base64url SHA-256 of the exact
+  issuer, `mcp:status` and the configuration guidance show the redirect URI of a configured client, and the completion
+  compares the callback path with the recorded redirect URI (D6). The registration key, the registration lock, and the
+  `mcpOAuth.clients` match use the exact issuer too (D4). A server leaves `auth` when its changed-grant reconnect starts (D7).
 
 ## Context
 
@@ -252,11 +264,16 @@ MCP-only grant table is added.
 | Owner grant (`owner-grants`) | `mcp`     | `oauth`        | set             | set        | set      | null   |
 | Client registration          | `mcp`     | `oauth_client` | null            | null       | set      | null   |
 
-- Two new text columns, `resource` and `issuer`, hold canonical forms. One function derives both, so the SDK's slash handling
-  (`issuersMatch`, `auth.ts:163-165`) never leaks into keys: parse with `URL`, drop the fragment, lowercase scheme and host,
-  drop default ports, and drop a trailing slash unless the path is only `/`. The exact strings stay in the grant payload and
-  are the ones sent on the wire, because an exact-match server rejects `https://example.com/` for `https://example.com`
-  (SDK issue #1968).
+- Two new text columns, `resource` and `issuer`, hold the key forms. One function derives both, so the SDK's slash handling
+  (`issuersMatch`, `auth.ts:163-165`) never leaks into keys. The resource gets a canonical form: parse with `URL`, drop the
+  fragment, lowercase scheme and host, drop default ports, and drop a trailing slash unless the path is only `/`. That is
+  the canonical server URI of the MCP authorization specification, so `/mcp` and `/mcp/` are one resource by decision. The
+  issuer key is the exact issuer string, with no change. RFC 8414 section 3.3 compares an issuer as an exact string, and
+  Stead already compares the metadata issuer (S1) and `iss` (RFC 9207) exactly. A canonical issuer key would merge
+  `https://auth.example/tenant` and `https://auth.example/tenant/`, two issuers that these checks keep apart, and the
+  changed-issuer rule of D7 would not see the change. The client registration key, the registration lock, and the
+  `mcpOAuth.clients` match use the same exact issuer. The exact resource stays in the grant payload and is the string sent on
+  the wire, because an exact-match server rejects `https://example.com/` for `https://example.com` (SDK issue #1968).
 - Key: installation grant unique on `(resource, issuer)` where `service = 'mcp' and kind = 'oauth' and owner_user_id is null`;
   owner grant unique on `(owner_user_id, resource, issuer)` where `service = 'mcp' and kind = 'oauth' and owner_user_id is
   not null`; client unique on `issuer` where `service = 'mcp' and kind = 'oauth_client'`. Each index names `service`, so a row
@@ -281,11 +298,12 @@ MCP-only grant table is added.
   through admission. The payload and the registration also record the token endpoint authentication method, and a refresh sends it.
 - Redirect URI changes (for example a new `WEB_ORIGIN`): a stored registration whose `redirectUri` differs from the current
   one is replaced by a new registration. A configured client with a different registered redirect URI fails with operator
-  guidance, because Stead cannot re-register it. The redirect URI derives from the first `WEB_ORIGIN` entry, so a changed
-  installation origin takes the same path. Grants of the replaced client follow the replacement rule below (T10).
+  guidance, because Stead cannot re-register it. The redirect URI derives from the first `WEB_ORIGIN` entry and, for a
+  registered or configured client, from the issuer (D6), so a changed installation origin takes the same path. Grants of the
+  replaced client follow the replacement rule below (T10).
 - Client identity (P1). A configured client wins. Else, when the document is on, the installation origin is public HTTPS, and
-  the metadata sets `client_id_metadata_document_supported`, the client id is the URL of the installation's client metadata
-  document and no row is stored. Else Stead registers by DCR. A "public HTTPS origin" is testable: the scheme is `https` and
+  the metadata sets both `client_id_metadata_document_supported` and `authorization_response_iss_parameter_supported` to
+  `true`, the client id is the URL of the installation's client metadata document and no row is stored (OQ13, D6). Else Stead registers by DCR. A "public HTTPS origin" is testable: the scheme is `https` and
   the host passes the fixed refusal set of D5 as the hub resolves it, and `mcpOAuth.privateHosts` never makes an origin public.
   If the authorization server cannot fetch the document, its authorization page reports it and Stead does not fall back
   silently. `mcpOAuth.clientMetadataDocument: false` turns the document off for an installation whose origin authorization
@@ -308,9 +326,12 @@ MCP-only grant table is added.
   that Stead no longer holds (a confidential DCR client that a redirect change replaced), Stead sends no refresh and the holder
   of the grant writes `needs_login` under its own lane. A public client keeps refreshing. Adding a configured client or an
   issuer that starts to advertise CIMD changes nothing for existing grants.
-- `invalid_client`. A code exchange that returns it deletes the stored registration and fails that login. A refresh that returns
-  it gives only that grant `needs_login` and never touches the shared registration, so a client authentication method
-  mismatch cannot clear it for every owner.
+- `invalid_client`. A code exchange that returns it fails that login and deletes only the registration that the exchange used:
+  the delete is conditional on the row id and the row version that the login recorded at its start. Two pending logins can
+  hold one registration C1, and the first rejection can lead a new login to replace it with C2. A late rejection of the
+  second C1 exchange then matches no row, and C2 and its secret stay. A refresh that returns `invalid_client` gives only that
+  grant `needs_login` and never touches the shared registration, so a client authentication method mismatch cannot clear it
+  for every owner.
 - Concurrent first use: registration runs under `pg_advisory_xact_lock(hashtextextended(issuer, 0))` and re-reads the row after
   it takes the lock, so two owners starting against a new issuer produce one registration. The registration request is sent
   while the lock is held, so it is bounded: a 15-second request timeout, and a 20-second `lock_timeout` for waiters, who then
@@ -409,18 +430,53 @@ guard. MCP needs a fixed guard because a repository, not the operator, picks the
 
 ### D6. The callback lands on the web origin; owner logins complete through the API, installation logins through the CLI
 
-The API has no public origin of its own, and `WEB_ORIGIN` is the one origin the installation already names. The registered
-redirect URI is the first `WEB_ORIGIN` entry plus `/oauth/mcp/callback`, a Next page, shared by both kinds of login. The page
-does this:
+The API has no public origin of its own, and `WEB_ORIGIN` is the one origin the installation already names. The callback is a
+Next page under the first `WEB_ORIGIN` entry, shared by both kinds of login. The redirect URI depends on the client:
+
+- A registered or configured client uses `/oauth/mcp/callback/<segment>`. The segment is the unpadded base64url form of the
+  SHA-256 of the exact issuer string, so each issuer has its own redirect URI. A registration stores it. For a configured
+  client, the operator registers the URI that Stead shows: the configuration guidance and `mcp:status` print it for each
+  `mcpOAuth.clients` entry.
+- A client metadata document client uses `/oauth/mcp/callback`, the one URI that the static document lists.
+
+The page is the same for every path. It does this:
 
 - In `operator-login` the page only shows the completion value and never calls the API. From `owner-workspace`, with a signed-in session and a
-  `state` that starts with `o.`, it calls `POST /mcp/oauth/complete` with `code`, `state` and `iss`. If the API finds an owner
+  `state` that starts with `o.`, it calls `POST /mcp/oauth/complete` with `code`, `state`, `iss`, and the path segment. If the API finds an owner
   login for that session, it completes it and the page shows the result. For a login from a Workspace entry it links back to
   the Chat; a link to Settings appears only from `owner-servers` onward (Stead's choice, round 4). A `state` that starts with `i.` is an installation
   login, and the page sends nothing to the API for it. The prefix only routes the page: a forged `o.` state finds no login.
-- Otherwise, including when the API finds no owner login, it shows one completion value (the `code`, `state` and `iss`
-  encoded together) that the operator pastes into the waiting `mcp:login` command. Nothing is stored. The page never tells
+- Otherwise, including when the API finds no owner login, it shows one completion value (the `code`, `state`, `iss`,
+  and the path segment encoded together) that the operator pastes into the waiting `mcp:login` command. Nothing is stored. The page never tells
   the API anything that completes an installation login.
+
+Mix-up defense. An owner-declared or Workspace server is untrusted, and so is every metadata document it names. The attack:
+hostile metadata names an issuer X that the attacker controls, points `authorization_endpoint` at an honest authorization
+server H, and points `registration_endpoint` and `token_endpoint` at the attacker. The registration endpoint answers with
+the client id that Stead registered at H, which is not secret. The owner then sees H's real consent page for Stead, H sends a
+code to Stead's callback, and Stead sends that code and the PKCE verifier to the attacker's token endpoint. The attacker
+redeems them at H with Stead's client id, which needs no secret when that client is public. The `iss` check stops this only when H sends `iss` or X advertises
+`authorization_response_iss_parameter_supported`, and the attacker writes X's metadata. The per-issuer redirect URI closes
+the rest, as the distinct-redirect-URI countermeasure of RFC 9700 section 4.4 describes (RFC text, not checked in this session). H compares the redirect URI with
+the ones registered for its client, which name H's segment, so H refuses a request that names X's segment and issues no
+code. If X's registration endpoint answers with the document URL as the client id instead, H fetches the document, which
+lists only the bare callback, and refuses X's segment too. A hostile authorization endpoint can instead relay the browser to
+H with H's own segment. H then accepts the request, but the code arrives on H's path for a login that recorded X's path, and
+the completion refuses a callback whose path differs from the recorded redirect URI.
+
+This holds for registered and configured clients. It does not hold for the client metadata document client by itself: H
+accepts the one static document for every issuer, so the `iss` rule is its only defense, and that rule fails when H sends no
+`iss` and X does not advertise the field. So Stead uses the document only when the metadata sets
+`authorization_response_iss_parameter_supported` to `true` (OQ13, Leo's decision). Both branches of a hostile X then fail:
+
+- X advertises the field. H answers with its own `iss`, which differs from X, or with no `iss`, which the advertised field
+  makes a refusal. The completion sends no code.
+- X does not advertise it. Stead registers by DCR at X and uses X's segment. If X answers with the document URL as the
+  client id, H fetches the document, which lists only the bare callback, and refuses X's segment.
+
+The document lists only the bare callback, and a registered or configured client never uses the bare callback, so neither
+client kind can stand in for the other. CX uses the same per-server callback path when the metadata does not advertise `iss`
+support (prior art, S4 row).
 
 This settles the cookie question left open by #2293 and the research note. The owner page makes an ordinary same-site API call
 that carries the owner's bearer or cookie, so the callback does not depend on a cross-site cookie.
@@ -435,13 +491,13 @@ bound to the login by PKCE and `state`.
 The glossary already uses Attempt for a try at executing a Run, so this record is called an OAuth login, not a login attempt.
 
 An installation login has no row (E4). The waiting `mcp:login` process holds its `state`, PKCE verifier, definition digest,
-and expiry in memory, and nothing else can complete it.
+the row id and version of a stored registration, and expiry in memory, and nothing else can complete it.
 
 An owner login is a row of `mcp_oauth_logins`, which `owner-workspace` creates. It holds:
 
 - `state_hash`: SHA-256 of a 256-bit random state. The state is never stored in clear. Unique.
-- the owner (`owner_user_id`, not null), the exact and canonical `resource` and `issuer`, the redirect URI, the client id
-  used, and `expires_at` (10 minutes).
+- the owner (`owner_user_id`, not null), the exact and canonical `resource`, the exact `issuer`, the redirect URI, the client id
+  used, for a stored registration its row id and row version, and `expires_at` (10 minutes).
 - the PKCE verifier sealed with the Credential cipher.
 - the definition digest at start. One function computes it for logins and bindings: HMAC-SHA-256 over the server id, the
   transport, the URL, and the `oauth` settings, as configured or as the Machine resolved them. The key is derived with HKDF
@@ -466,7 +522,8 @@ is needed for cleanup.
 2. The digest of the current server definition must equal the recorded digest. Else the login fails as `server_changed` and
    stores nothing. A Workspace login reads the entry again through the Machine and fails when it cannot.
 3. A present `iss` must equal the recorded issuer as an exact string. An absent `iss` is refused when the issuer's metadata
-   sets `authorization_response_iss_parameter_supported`.
+   sets `authorization_response_iss_parameter_supported`. The callback path must be the recorded redirect URI, so a segment
+   of another issuer is refused.
 4. The exchange sends the recorded `resource`, `redirect_uri` and verifier, then writes the grant row. For a login with a
    binding target it writes the binding in the same transaction. A failed login leaves a stored grant as it was.
 
@@ -479,11 +536,11 @@ script from another origin. Stead refuses an authorization URL that is longer th
 two length caps are Stead choices.
 
 Callback page privacy. The query of the callback holds the `code`, the `state` and the `iss`. Three shipped paths could leak
-it. The proxy redirects a signed-out visitor to `/login?callbackUrl=<path and query>` (`apps/web/proxy.ts:44-56`), so the page
-is exempt, like the shared-chat route (`apps/web/proxy.ts:32,40`). Sentry runs in the browser with Replay and a trace sample
+it. The proxy redirects a signed-out visitor to `/login?callbackUrl=<path and query>` (`apps/web/proxy.ts:44-56`), so the page,
+with every segment below its path, is exempt, like the shared-chat route (`apps/web/proxy.ts:32,40`). Sentry runs in the browser with Replay and a trace sample
 rate of 1 (`apps/web/sentry.client.config.ts:18-34`), so the page removes the query with `history.replaceState` on load, scrubs
 the URL in `beforeSend`, `beforeSendTransaction` and `beforeBreadcrumb`, and stops Replay on that route. The server and edge Sentry configurations also trace every request (`tracesSampleRate: 1`,
-`apps/web/sentry.server.config.ts:13`, `apps/web/sentry.edge.config.ts:14`), so they drop the callback route from traces. The page also sends
+`apps/web/sentry.server.config.ts:13`, `apps/web/sentry.edge.config.ts:14`), so they drop the callback path and every segment below it from traces. The page also sends
 `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and a Content-Security-Policy. A test asserts that no Sentry payload
 and no redirect holds the three values.
 
@@ -496,13 +553,18 @@ Rejected unless Leo wants a dedicated origin setting (OQ5).
 D2:
 
 - No grant, or a grant in `needs_login`: the server is `unavailable` with `auth`, its catalog is withdrawn, and no
-  reconnect timer runs. The reconnect requirement of `mcp-tools` is modified to say so, so no rule depends on precedence. A
+  reconnect timer runs. Stead sends that server no automatic request until its grant changes. An explicit login, and
+  `mcp:status` for an operator entry, can still read its protected resource and authorization server metadata. The
+  reconnect requirement of `mcp-tools` is modified to say so, so no rule depends on precedence. A
   401 after a recovery leads to the same state (E1).
-- Grant lookup. Each OAuth server records its exact and canonical `resource` and `issuer` at each discovery (each connect
+- Grant lookup. Each OAuth server records its exact and canonical `resource` and its exact `issuer` at each discovery (each connect
   attempt) and each login. For an operator server this is runtime state. For an owner declaration it is also stored on the
   declaration row, so the Settings list does not connect. For a Workspace entry it is in the binding row. A
   failure in the `auth` state also records the grant's row id and `grant_generation`, or that no grant existed, and for a
-  Workspace entry the row id of the binding that applied, or that none applied. A confirmation of a binding counts as a change. When a later discovery
+  Workspace entry the row id of the binding that applied, or that none applied. The recorded generation is the one that the
+  failed request read before it read the grant (the operator connector reads the generation before `isUsable`), never the
+  value of the row when the record is written. So a login that completes after the failed request read the grant counts as
+  a change at the next attempt start. A confirmation of a binding counts as a change. When a later discovery
   names another issuer, the key changes, no grant exists for it, and the server is `auth`; the old grant stays until its holder
   disconnects it. The refresher uses only the recorded token endpoint and client id. A discovery that now names another issuer
   for a stored grant sends no token and no refresh to either issuer. `mcp:status` runs discovery for each operator entry, as a
@@ -519,13 +581,20 @@ D2:
   by 30 seconds, the value of `DISCOVERY_DEADLINE_MS` (`apps/api/src/mcp/client/mcp-server-client.ts:47`). The shipped code
   applies that deadline to initialization (`:820-823`) and again to tool discovery (`:1321-1324`); the attempt uses it once
   for its whole wait, which is a reading of E2's "existing connect timeout". A server not ready by then stays unavailable
-  for that attempt. Its reconnect continues under its own deadlines and applies to a later attempt. The first try consumes
-  the change: the failure record takes the new row ids and generation, so a later attempt does not wait again. On the shared
+  for that attempt. On the shared runtime its reconnect continues under its own deadlines and applies to a later attempt.
+  An owner-grant set stops it when the attempt ends (below). The first try consumes
+  the change: the server leaves `auth` when its reconnect starts, so a later attempt does not wait again. It enters `auth`
+  again only with a new failure, whose record follows the read order above. An `auth` server whose grant did not change gets
+  no reconnect at attempt start. On the shared
   operator runtime the reconnect is the existing single-flight reconnect, and concurrent attempts wait on the same one.
 - Owner grants stay inside Runs. A client set that uses an owner grant runs no background reconnect,
   no periodic discovery, and no refresh outside a Run attempt. It reconnects and refreshes only at attempt start or during a
-  Run. At attempt start an unavailable server of such a set starts one reconnect, and the attempt does not wait for it,
-  except for a changed grant (E2); the reconnect stops when the attempt ends (Stead's choice, round 4). The owner's own
+  Run. At attempt start an unavailable server of such a set that is not in `auth` starts one reconnect, and the attempt does not
+  wait for it. A server in `auth` reconnects only for a changed grant, and the attempt waits for it (E2). Every reconnect of
+  such a set stops when the attempt ends, a changed-grant reconnect that passed the 30-second wait included (Stead's choice,
+  round 4, made explicit in round 5). That server has left `auth`, so the next attempt start runs its one reconnect without
+  a second wait. A `read-only` attempt starts no owner-declared server and runs no attempt-start reconnect for one, so it does
+  not consume a change. The owner's own
   disconnect is the one exception: its revocation request, and the revocation of a token that a racing refresh returned,
   run outside a Run. Its idle stop closes the transport, and the close sends no refresh. A shared operator runtime keeps its background
   reconnect, because it uses only the installation grant.
@@ -603,7 +672,8 @@ Decided and default behavior:
   group. On, a call to a tool of an owner-declared server that has no group for its exact tool id counts as having a whole-tool allow,
   so it is authorized in `default` mode. A group for that id governs instead, so a narrow group is not widened. The decision reason is the new static reason `owner_server_allow` (the list in
   `PERMISSION_REASONS` in `run-event-payload.ts:71-79` gains it). The `tool-call-permissions` requirements are modified: the exact-identity requirement names the implicit allow, and the
-  veto requirement states that an absent group rejects except for it. A `read-only` Run still refuses every MCP
+  veto requirement states that an absent group rejects except for it. The two `instance-config` requirements that reject a
+  call without a group (operator tool permissions and the offered-tool list) are modified with the same exception. A `read-only` Run still refuses every MCP
   tool. The switch covers no tool of an operator server and no tool of a Workspace server, whatever their names. An
   operator reads the switch as "I trust whichever remote servers my owners declare", so the operator page says so.
 - Name collisions (OQ3): an owner server name equal to an operator server id, in any ASCII case, is refused at save. A
@@ -654,25 +724,25 @@ tests for them.
 
 Each row has a mitigation and a test in `tasks.md` (task numbers in the last column).
 
-| Threat                                                                                                                                                                       | Mitigation                                                                                                                                                                                                                                                                                                                                 | Test                          |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted, and injected text uses the standing grant                                                 | Grant binding per Machine and root path with a definition digest, approved from the Chat (D8, E3 revised). Accepted residual: a different repository at a bound root with an identical entry inherits the binding, as in Claude Code                                                                                                       | 6.5, 6.8                      |
-| T2 SSRF through discovery, registration, token, revocation and server URLs taken from a Workspace file or from server metadata                                               | Pinned, admitted connection with a fixed refusal set for Workspace and owner sources, an operator-only host list, and the metadata addresses always refused (D5); redirects judged per hop; bodies bounded                                                                                                                                 | 1.1, 6.9, 7.7                 |
-| T3 Phishing through the authorize URL                                                                                                                                        | The URL is shown only to the authenticated owner or to the local operator, with the declared server name, the resource origin (the host that receives the token), and the issuer host beside it. A flag marks hosts that differ. The model and the entry result never receive it                                                           | 3.3, 6.7                      |
-| T4 Callback identity forged through `state`                                                                                                                                  | `state` is a random lookup key only. An owner login is found under the session identity, so another user finds nothing. An installation login completes only in the waiting command, which holds the verifier                                                                                                                              | 3.2, 6.4                      |
-| T5 Mix-up (a code from another issuer)                                                                                                                                       | Recorded issuer compared with `iss`; an absent `iss` refused when the metadata requires it; credentials keyed and AAD-bound by issuer                                                                                                                                                                                                      | 3.1, 3.2, 6.4                 |
-| T6 Token, session id or challenge reaches the model, owner output, logs or persisted errors                                                                                  | Tokens, client secret, `state`, verifier and `code` join the protected set when read; authorize URL never logged; errors carry a closed reason, not a response body, and the SDK error messages and `RegistrationRejectedError.body` (`parseErrorResponse` puts `Raw body:` into messages, `auth.ts:965-976`; `:2562`) are never passed on | 3.2, 4.4                      |
-| T7 A token reaches a Machine, where model-run `bash` shares the OS user                                                                                                      | The hub opens OAuth entries (D3); `mcp.servers` carries a URL, never a header or token                                                                                                                                                                                                                                                     | 6.6                           |
-| T8 One owner uses, lists or disconnects another's grant                                                                                                                      | Owner RLS lane for grants, bindings, and logins, enabled and forced, fail closed; every service read runs `runAs(owner)`; the startup key check sees key ids only; no operator read path                                                                                                                                                   | 5.2, 5.3, 5.6, 6.3, 6.10, 7.6 |
-| T9 A double refresh burns a rotating token                                                                                                                                   | Stead refresher under the lease; no `authProvider`; no `auth()` call                                                                                                                                                                                                                                                                       | 4.1, 5.6                      |
-| T10 A shared client is revoked or a redirect URI changes                                                                                                                     | Registration replaced on redirect mismatch; only a code exchange that returns `invalid_client` clears the registration; a refresh that returns it marks only that grant; no write crosses lanes                                                                                                                                            | 2.4, 4.1                      |
-| T11 Replay of a callback                                                                                                                                                     | An owner login is single use, expires in 10 minutes, and stores only the `state` hash; an installation login lives in one process that accepts one value; bounded callback input (D6)                                                                                                                                                      | 3.3, 6.2, 6.4                 |
-| T12 A leaked authorization URL stores an attacker's grant as the installation grant                                                                                          | The page completes nothing for an installation login; the waiting command holds the verifier and needs the pasted value                                                                                                                                                                                                                    | 3.2, 3.3                      |
-| T13 The startup key check or an operator command exposes owner data                                                                                                          | One aggregate returns key ids only; the purge function matches `key_id` only and returns counts; `mcp:status` and `credential:status` list no owner row                                                                                                                                                                                    | 5.2, 5.4, 5.5                 |
-| T14 An access token reaches another origin through a redirect                                                                                                                | The wrapper sets the header only for the resource origin, the guarded fetch refuses redirects, and token, registration and revocation requests follow no redirect (D5)                                                                                                                                                                     | 3.2, 4.2                      |
-| T15 A login completes against a server definition that changed after it started                                                                                              | The digest of the definition is compared at completion (`server_changed`)                                                                                                                                                                                                                                                                  | 3.3, 6.4                      |
-| T16 The callback query leaks through the sign-in redirect, Sentry, Replay, or a referrer                                                                                     | Page exempt from the sign-in redirect; query removed on load; Sentry scrubbing; no-referrer; no-store; CSP; a payload test                                                                                                                                                                                                                 | 3.2                           |
-| T17 An authorization server sends `authorization_response_iss_parameter_supported` as a non-boolean, which the SDK reads as "not advertised", so a stripped `iss` would pass | Stead parses the field itself as a strict boolean and fails the login on any other value; it always passes `metadata` to `exchangeAuthorization` (D1)                                                                                                                                                                                      | 3.2                           |
+| Threat                                                                                                                                                                       | Mitigation                                                                                                                                                                                                                                                                                                                                                                                                   | Test                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted, and injected text uses the standing grant                                                 | Grant binding per Machine and root path with a definition digest, approved from the Chat (D8, E3 revised). Accepted residual: a different repository at a bound root with an identical entry inherits the binding, as in Claude Code                                                                                                                                                                         | 6.5, 6.8                      |
+| T2 SSRF through discovery, registration, token, revocation and server URLs taken from a Workspace file or from server metadata                                               | Pinned, admitted connection with a fixed refusal set for Workspace and owner sources, an operator-only host list, and the metadata addresses always refused (D5); redirects judged per hop; bodies bounded                                                                                                                                                                                                   | 1.1, 6.9, 7.7                 |
+| T3 Phishing through the authorize URL                                                                                                                                        | The URL is shown only to the authenticated owner or to the local operator, with the declared server name, the resource origin (the host that receives the token), and the issuer host beside it. A flag marks hosts that differ. The model and the entry result never receive it                                                                                                                             | 3.3, 6.7                      |
+| T4 Callback identity forged through `state`                                                                                                                                  | `state` is a random lookup key only. An owner login is found under the session identity, so another user finds nothing. An installation login completes only in the waiting command, which holds the verifier                                                                                                                                                                                                | 3.2, 6.4                      |
+| T5 Mix-up (a code from another issuer, also from hostile metadata of an owner or Workspace server that points its authorization endpoint at an honest server)                | Recorded issuer compared with `iss`; an absent `iss` refused when the metadata requires it; a redirect URI for each issuer for registered and configured clients, which an honest server refuses for another issuer's segment, and a completion that checks the segment (D6); credentials keyed and AAD-bound by issuer; the client metadata document only when the metadata advertises `iss` support (OQ13) | 2.4, 3.1, 3.2, 6.4            |
+| T6 Token, session id or challenge reaches the model, owner output, logs or persisted errors                                                                                  | Tokens, client secret, `state`, verifier and `code` join the protected set when read; authorize URL never logged; errors carry a closed reason, not a response body, and the SDK error messages and `RegistrationRejectedError.body` (`parseErrorResponse` puts `Raw body:` into messages, `auth.ts:965-976`; `:2562`) are never passed on                                                                   | 3.2, 4.4                      |
+| T7 A token reaches a Machine, where model-run `bash` shares the OS user                                                                                                      | The hub opens OAuth entries (D3); `mcp.servers` carries a URL, never a header or token                                                                                                                                                                                                                                                                                                                       | 6.6                           |
+| T8 One owner uses, lists or disconnects another's grant                                                                                                                      | Owner RLS lane for grants, bindings, and logins, enabled and forced, fail closed; every service read runs `runAs(owner)`; the startup key check sees key ids only; no operator read path                                                                                                                                                                                                                     | 5.2, 5.3, 5.6, 6.3, 6.10, 7.6 |
+| T9 A double refresh burns a rotating token                                                                                                                                   | Stead refresher under the lease; no `authProvider`; no `auth()` call                                                                                                                                                                                                                                                                                                                                         | 4.1, 5.6                      |
+| T10 A shared client is revoked or a redirect URI changes                                                                                                                     | Registration replaced on redirect mismatch; only a code exchange that returns `invalid_client` deletes the registration, and only the row id and version that it used; a refresh that returns it marks only that grant; no write crosses lanes                                                                                                                                                               | 2.4, 4.1                      |
+| T11 Replay of a callback                                                                                                                                                     | An owner login is single use, expires in 10 minutes, and stores only the `state` hash; an installation login lives in one process that accepts one value; bounded callback input (D6)                                                                                                                                                                                                                        | 3.3, 6.2, 6.4                 |
+| T12 A leaked authorization URL stores an attacker's grant as the installation grant                                                                                          | The page completes nothing for an installation login; the waiting command holds the verifier and needs the pasted value                                                                                                                                                                                                                                                                                      | 3.2, 3.3                      |
+| T13 The startup key check or an operator command exposes owner data                                                                                                          | One aggregate returns key ids only; the purge function matches `key_id` only and returns counts; `mcp:status` and `credential:status` list no owner row                                                                                                                                                                                                                                                      | 5.2, 5.4, 5.5                 |
+| T14 An access token reaches another origin through a redirect                                                                                                                | The wrapper sets the header only for the resource origin, the guarded fetch refuses redirects, and token, registration and revocation requests follow no redirect (D5)                                                                                                                                                                                                                                       | 3.2, 4.2                      |
+| T15 A login completes against a server definition that changed after it started                                                                                              | The digest of the definition is compared at completion (`server_changed`)                                                                                                                                                                                                                                                                                                                                    | 3.3, 6.4                      |
+| T16 The callback query leaks through the sign-in redirect, Sentry, Replay, or a referrer                                                                                     | Page exempt from the sign-in redirect; query removed on load; Sentry scrubbing; no-referrer; no-store; CSP; a payload test                                                                                                                                                                                                                                                                                   | 3.2                           |
+| T17 An authorization server sends `authorization_response_iss_parameter_supported` as a non-boolean, which the SDK reads as "not advertised", so a stripped `iss` would pass | Stead parses the field itself as a strict boolean and fails the login on any other value; it always passes `metadata` to `exchangeAuthorization` (D1)                                                                                                                                                                                                                                                        | 3.2                           |
 
 `docs/product/threat-model.md` changes in each layer that ships the matching behavior: `operator-egress` (hub egress rule),
 `operator-client` (the client registration and the public client metadata document), `operator-login` (the callback and the
@@ -689,7 +759,8 @@ completion value), `operator-runtime` (grant use at the hub), `owner-grants` (th
   needs an entry in `mcpOAuth.privateHosts`. A wrong entry exposes that host to repository-chosen requests.
 - An attempt can wait up to 30 seconds once for each grant change of a server in `auth` (E2). A server that never answers
   costs that wait once, not on every attempt.
-- The redirect base is `WEB_ORIGIN[0]`. An installation with several origins registers the first one; the other origins
+- The redirect base is `WEB_ORIGIN[0]`, with a segment for each issuer for a registered or configured client (D6). An operator
+  registers one URI for each configured client and issuer. An installation with several origins registers the first one; the other origins
   cannot complete a login. Documented, not hidden.
 - DCR is deprecated and some servers refuse it. Those servers need CIMD (a public HTTPS origin) or a configured client, and the failure says so.
 - A daemon older than `owner-workspace` reports an OAuth entry as unavailable with its unknown-field diagnostic.
@@ -705,13 +776,13 @@ migration on a disposable database; the live instance is not reset without Leo's
 
 ## Open Questions
 
-OQ1, OQ2, OQ4, OQ6, OQ10 and OQ12 are closed. OQ3 stands as written. OQ5, OQ7 to OQ9, and OQ11 are open.
+OQ1, OQ2, OQ4, OQ6, OQ10, OQ12 and OQ13 are closed. OQ3 stands as written. OQ5, OQ7 to OQ9, and OQ11 are open.
 
 - **OQ1.** Decided by Leo, 2026-12-16: grant binding (D8).
 - **OQ2.** Decided by Leo, 2026-12-16: operator switch `mcpOwnerServers.allowCalls`, off by default (D9).
 - **OQ3.** Name collision defaults (D9). Stands as written.
 - **OQ4.** Decided by Leo, 2026-12-16: refuse by default plus the operator list `mcpOAuth.privateHosts` (D5).
-- **OQ5.** Redirect base: `WEB_ORIGIN[0]` plus a web callback page (D6), or a dedicated `mcpOAuth.redirectOrigin`.
+- **OQ5.** Redirect base: `WEB_ORIGIN[0]` plus a web callback page and an issuer segment (D6), or a dedicated `mcpOAuth.redirectOrigin`.
 - **OQ6.** Decided by Leo, 2026-12-16 (E2): every runtime reconnects a changed grant inline at attempt start, with a bounded wait (D7).
 - **OQ7.** Field names. Provisional: `oauth: true | { scope?, authorizationServer? }` (the second only on an operator entry), on a remote entry in operator config, Workspace files and owner declarations; `mcpOAuth.clientMetadataDocument`
   in operator config only; `mcpOAuth.clients[]` with `issuer`, `clientId`, `clientSecret` (interpolated) in operator config. A
@@ -724,3 +795,5 @@ OQ1, OQ2, OQ4, OQ6, OQ10 and OQ12 are closed. OQ3 stands as written. OQ5, OQ7 to
 - **OQ12.** Closed: the API builds the client metadata document from the first `WEB_ORIGIN` entry and the web route returns it (D4).
   The path `/oauth/mcp/client.json` stays provisional with the other names.
 - **OQ11 (new).** Field names `mcpOAuth.privateHosts` and `mcpOwnerServers.allowCalls` are provisional, like OQ7.
+- **OQ13.** Decided by Leo, 2026-12-18 (round 5): the client metadata document is used only when the metadata also sets
+  `authorization_response_iss_parameter_supported` to `true` (D4, D6).

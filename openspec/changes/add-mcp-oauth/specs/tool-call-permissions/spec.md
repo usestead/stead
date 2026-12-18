@@ -36,7 +36,7 @@ This exception applies when `mcpOwnerServers.allowCalls` is `true` and no permis
 
 #### Scenario: Exact MCP policy does not grant future namespace tools
 
-- **WHEN** `mcp__docs__*` is offered and only `mcp__docs__fetch` has a permission allow
+- **WHEN** `docs` is an operator server, `mcp__docs__*` is offered, and only `mcp__docs__fetch` has a permission allow
 - **THEN** a newly admitted `mcp__docs__search` remains subject to no-match rejection
 - **AND** its visibility remains governed by existing catalog admission
 

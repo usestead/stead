@@ -4,7 +4,7 @@
 
 ### Requirement: An OAuth server without a usable grant is unavailable as auth
 
-A server with `oauth` on and no usable grant MUST be unavailable with the reason `auth`. Stead MUST withdraw its tools. Stead MUST NOT schedule a reconnect for it.
+A server with `oauth` on and no usable grant MUST be unavailable with the reason `auth`. Stead MUST withdraw its tools. Stead MUST NOT schedule a reconnect for it, and Stead MUST NOT send it an automatic request until its grant changes. An explicit login, and `mcp:status` for an operator entry, can still read the protected resource metadata and the authorization server metadata of that server.
 
 #### Scenario: A server with no login is withdrawn
 
@@ -15,11 +15,17 @@ A server with `oauth` on and no usable grant MUST be unavailable with the reason
 #### Scenario: No reconnect timer runs
 
 - **WHEN** a server is unavailable with the reason `auth`
-- **THEN** Stead sends no request to that server until its grant changes
+- **THEN** Stead sends no automatic request to that server until its grant changes
+
+#### Scenario: An explicit login reads the metadata
+
+- **WHEN** an owner selects Connect for a Workspace server that is unavailable with the reason `auth` and has no grant
+- **THEN** Stead reads the protected resource metadata and the authorization server metadata of that server
+- **AND** Stead starts no reconnect of that server until its grant changes
 
 ### Requirement: A login applies without a restart
 
-At each attempt start, Stead MUST find each server in the state `auth` whose grant changed, as `mcp-oauth` defines. Stead MUST reconnect each such server, with fresh discovery, before it builds the tool catalog. Stead MUST reconnect these servers at the same time. This rule MUST apply to the shared runtime and to each Workspace and owner client set.
+At each attempt start, Stead MUST find each server in the state `auth` whose grant changed, as `mcp-oauth` defines. Stead MUST reconnect each such server, with fresh discovery, before it builds the tool catalog. Stead MUST reconnect these servers at the same time. This rule MUST apply to the shared runtime and to each Workspace and owner client set. A `read-only` attempt MUST NOT reconnect an owner-declared server, and it MUST NOT consume its change.
 
 #### Scenario: A Workspace server connects after a login
 
@@ -33,19 +39,25 @@ At each attempt start, Stead MUST find each server in the state `auth` whose gra
 
 ### Requirement: The wait for a changed grant is bounded
 
-An attempt MUST wait for the reconnect of a changed grant for at most 30 seconds, the connect deadline of an MCP client. After that time, the server MUST stay unavailable for that attempt. The reconnect MUST continue, and its result MUST apply to a later attempt. A later attempt MUST NOT wait again for the same change. A reconnect that fails for a reason other than `auth` MUST follow the usual reconnect rules.
+An attempt MUST wait for the reconnect of a changed grant for at most 30 seconds, the connect deadline of an MCP client. After that time, the server MUST stay unavailable for that attempt. When the reconnect starts, the server MUST leave the state `auth`, so a later attempt MUST NOT wait again for the same change. On the shared runtime the reconnect MUST continue, and its result MUST apply to a later attempt. In a client set that uses an owner grant, the reconnect MUST stop when the attempt ends, and the next attempt start MUST reconnect the server without a wait. A reconnect that fails for a reason other than `auth` MUST follow the usual reconnect rules of its client set.
 
 #### Scenario: A slow reconnect does not hold the attempt
 
-- **WHEN** the reconnect of a changed grant takes longer than 30 seconds
+- **WHEN** the reconnect of a changed grant on the shared runtime takes longer than 30 seconds
 - **THEN** the attempt continues with that server unavailable
 - **AND** a later attempt uses the server after the reconnect completes
+
+#### Scenario: An owner-grant reconnect stops with its attempt
+
+- **WHEN** the reconnect of a changed owner grant takes longer than 30 seconds and the attempt ends
+- **THEN** the reconnect stops
+- **AND** the next attempt start reconnects the server and does not wait for it
 
 #### Scenario: A failed reconnect does not wait again
 
 - **WHEN** the reconnect of a changed grant fails and the grant does not change again
 - **THEN** the next attempt does not wait for that server
-- **AND** a failure other than `auth` enters the usual background reconnect
+- **AND** a failure other than `auth` follows the usual reconnect rules of its client set
 
 ### Requirement: The hub opens a Workspace entry that turns OAuth on
 
@@ -84,7 +96,7 @@ When an MCP client disconnects, Stead MUST atomically withdraw every tool from t
 
 For a remote transport, reconnect MUST use AWS Full Jitter. For zero-based failure attempt `n`, Stead MUST sample uniformly from zero through `min(5 minutes, 1 second * 2^n)`. Attempts MUST continue indefinitely while the server stays configured. The exceptions are a server in the state `auth`, which has no reconnect timer, and a server that uses an owner grant. For a local stdio transport, attempts MUST be bounded as "stdio launch failures retry a bounded number of times" specifies. An unbounded loop there starts a new child process each time. It does not open a socket again. The most common cause is a configuration error that no retry resolves.
 
-A worker attempt that sees the server unavailable or in a reconnect MUST use that runtime state at once. It MUST NOT wait for a reconnect, and it MUST NOT start one. The exception is a server in the state `auth` whose grant changed: "A login applies without a restart" governs it. Reconnection MUST create a fresh client and session. It MUST publish no tool until complete fresh discovery and admission succeed. A timer or cached declaration MUST NOT re-advertise a stale tool.
+A worker attempt that sees the server unavailable or in a reconnect MUST use that runtime state at once. It MUST NOT wait for a reconnect, and it MUST NOT start one. There are two exceptions. A server in the state `auth` whose grant changed follows "A login applies without a restart". A client set that uses an owner grant follows its own attempt-start rule below. Reconnection MUST create a fresh client and session. It MUST publish no tool until complete fresh discovery and admission succeed. A timer or cached declaration MUST NOT re-advertise a stale tool.
 
 Every per-server asynchronous operation and callback MUST be fenced by the current lifecycle generation and the exact client identity. A callback from an older client or generation MUST NOT publish or withdraw the current catalog. It MUST NOT close the current client, change current lifecycle state, or schedule reconnect or state work. It can release only resources that it captured from its own stale generation. Runtime shutdown is terminal. It MUST invalidate every current generation and client identity before cancellation and close begin. After shutdown starts, no callback can publish or withdraw a catalog or change lifecycle state. No callback can schedule reconnect or refresh work, even if it captured the formerly current generation.
 
@@ -92,7 +104,7 @@ While ready, each instance-managed server MUST undergo complete discovery period
 
 A new turn MUST perform no MCP network I/O. The one exception is the bounded reconnect of a server whose grant changed, as "A login applies without a restart" states. It MUST bind the latest atomically published catalog at once, even if a refresh is in flight. A successful refresh MUST publish only after complete pagination and admission. Declaration additions, removals, and drift become visible to the next turn after that atomic publication. A discovery failure MUST withdraw the affected server at once. It MUST NOT retain a catalog that is known to have failed.
 
-A client set that uses an owner grant MUST suspend its reconnect timer and its periodic discovery outside a Run attempt. At attempt start, an unavailable server of such a set MUST start one reconnect. The attempt MUST NOT wait for it, except for a changed grant. That reconnect MUST stop when the attempt ends.
+A client set that uses an owner grant MUST suspend its reconnect timer and its periodic discovery outside a Run attempt. At attempt start, an unavailable server of such a set that is not in the state `auth` MUST start one reconnect, and the attempt MUST NOT wait for it. A server in the state `auth` MUST reconnect at attempt start only when its grant changed, as "A login applies without a restart" states. Every reconnect of such a set MUST stop when the attempt ends. A `read-only` attempt MUST NOT start an owner-declared server and MUST NOT run an attempt-start reconnect for one.
 
 Within an attempt, source-declaration equality and executor and lifecycle checks MUST stay in memory. A new queue attempt MUST resolve fresh and MUST NOT restore a declaration from the database. An attempt that fails before it dispatches a model request MUST NOT create an availability comparison baseline.
 
@@ -140,6 +152,16 @@ Within an attempt, source-declaration equality and executor and lifecycle checks
 - **WHEN** a server that uses an owner grant becomes unavailable while no attempt is active
 - **THEN** Stead schedules no reconnect for it
 - **AND** the next attempt starts one reconnect and does not wait for it
+
+#### Scenario: An owner-grant server in auth with no change stays down
+
+- **WHEN** a server that uses an owner grant is in the state `auth` and its grant did not change
+- **THEN** the next attempt starts no reconnect for it
+
+#### Scenario: A read-only attempt reconnects no declared server
+
+- **WHEN** an owner-declared server is unavailable and an attempt in `read-only` mode starts
+- **THEN** Stead starts no reconnect for that server
 
 #### Scenario: Ready server refresh does not delay a turn
 
@@ -258,7 +280,7 @@ These gates MUST apply to every MCP transport and source, Workspace servers incl
 
 #### Scenario: Offer eligibility alone does not authorize a call
 
-- **WHEN** a valid discovered tool is offered but no `tools.permissions` group authorizes its call
+- **WHEN** a valid discovered tool of an operator server is offered but no `tools.permissions` group authorizes its call
 - **THEN** the tool can be eligible for advertisement
 - **AND** its call is rejected
 
@@ -327,7 +349,7 @@ An unset variable without a default, or a file that cannot be read, MUST make th
 
 Every non-empty resolved interpolation value MUST join the protected-value set of that Workspace server. A literal that is only the `:-default` fallback in a stdio `command`, `args`, or `env` field, or in a remote `headers` entry, is the exception. A remote `headers` substitution MUST join in its trimmed form, as the HTTP runtime sends it. The non-empty trimmed whole value of a Workspace remote `Authorization`, `Proxy-Authorization`, or `Cookie` header MUST also join the protected-value set, whether literal or interpolated. Header names match ASCII case-insensitively. Each resolved part of the URL of an entry with `oauth` MUST also join the protected-value set.
 
-Literal stdio `command`, `args`, and `env` text, and literal text of another remote header, MUST NOT join the protected-value set only because it is literal. The system MUST redact protected values of that server before they reach its output. This output is its declarations, call arguments, results, diagnostics, entry result, receipts, persisted errors, and model-facing content. This guarantee covers the traffic of that server and output from it. Another tool that reads the same source separately is outside this guarantee.
+Literal stdio `command`, `args`, and `env` text, and literal text of another remote header, MUST NOT join the protected-value set only because it is literal. The system MUST redact protected values of that server before they reach its output. This output is its declarations, call arguments, results, diagnostics, entry result, receipts, persisted errors, and model-facing content. This guarantee covers output from that server and the disclosure surfaces above, logs included. It does not cover the configured transport: Stead MUST send each configured header and the resolved URL to that server as configured. Another tool that reads the same source separately is outside this guarantee.
 
 A malformed Workspace MCP file, an invalid server name or entry, an unsupported transport, or an interpolation that cannot resolve MUST NOT fail Workspace entry. The system MUST report each affected Workspace MCP server as unavailable, and it MUST contribute no callable tools.
 
@@ -373,7 +395,8 @@ A malformed Workspace MCP file, an invalid server name or entry, an unsupported 
 
 - **WHEN** a Workspace MCP field resolves a non-empty value with `${VAR}`, `${VAR:-default}` from a set variable, `{env:…}`, or `{path:…}`
 - **THEN** the resolved value is protected for that Workspace server
-- **AND** no protected value reaches that server's declarations, traffic, diagnostics, entry result, receipts, or model-facing content
+- **AND** no protected value reaches that server's declarations, diagnostics, entry result, receipts, logs, persisted errors, or model-facing content
+- **AND** the configured transport still sends the resolved value to that server
 
 #### Scenario: Unresolvable Workspace interpolation leaves the server unavailable
 

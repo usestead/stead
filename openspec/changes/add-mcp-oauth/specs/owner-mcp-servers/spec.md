@@ -138,7 +138,7 @@ The operator can set `mcpOwnerServers.allowCalls`. The default is `false`. When 
 
 ### Requirement: A declared server set follows a fixed lifecycle
 
-Stead MUST key the set of declared servers by Chat and by the owner declaration generation. It MUST start the set at a Run start. It MUST stop an idle set after 30 minutes. It MUST discard a set when the generation changes. An edit during a Run MUST apply at the next client start.
+Stead MUST key the set of declared servers by Chat and by the owner declaration generation. It MUST start the set at a Run start, except in a `read-only` attempt. A `read-only` attempt MUST NOT start a declared server and MUST NOT run an attempt-start reconnect for one. It MUST stop an idle set after 30 minutes. It MUST discard a set when the generation changes. An edit during a Run MUST apply at the next client start.
 
 #### Scenario: An edit during a Run waits
 

@@ -125,15 +125,21 @@ The `issuer` in the metadata of the authorization server MUST equal, as an exact
 - **WHEN** the metadata has no `code_challenge_methods_supported`
 - **THEN** the login fails with guidance that the authorization server does not support `S256`
 
-### Requirement: A grant key uses canonical forms and the payload keeps exact strings
+### Requirement: A grant key uses the canonical resource and the exact issuer
 
-Stead MUST key a grant by the canonical forms of the `resource` and the `issuer`. The grant and the OAuth login MUST also hold both exact strings. Stead MUST send the exact strings on the wire and MUST compare `iss` and the metadata issuer as exact strings.
+Stead MUST key a grant by the canonical form of the `resource` and by the exact `issuer` string. The canonical form of a resource has a lowercase scheme and host, no default port, no fragment, and no trailing slash unless the path is only `/`. Stead MUST NOT change the issuer string for the key. The grant and the OAuth login MUST also hold the exact resource string. Stead MUST send the exact strings on the wire and MUST compare `iss` and the metadata issuer as exact strings.
 
-#### Scenario: Two spellings are one key
+#### Scenario: Two resource spellings are one key
 
-- **WHEN** the metadata names the issuer `https://Auth.example:443` and an earlier login used `https://auth.example`
+- **WHEN** the metadata names the resource `https://Example.com:443/mcp/` and an earlier login used `https://example.com/mcp` with the same issuer
 - **THEN** both logins use one grant key
-- **AND** each request carries the exact string of its own metadata
+- **AND** each request carries the exact resource string of its own metadata
+
+#### Scenario: Two issuer spellings are two keys
+
+- **WHEN** an earlier login used the issuer `https://auth.example/tenant` and the metadata now names `https://auth.example/tenant/`
+- **THEN** Stead looks up the grant for the new key and finds none
+- **AND** the server is unavailable with the reason `auth`
 
 #### Scenario: A changed issuer sends nothing
 
@@ -158,7 +164,7 @@ Stead MUST send the `resource` parameter in the authorization request, in the co
 
 ### Requirement: One client serves each installation and issuer
 
-Stead MUST present one client for each installation and issuer. Stead MUST use the configured client of the issuer first. Else it MUST use the installation client metadata document, when that is on, the origin is public HTTPS, and the metadata sets `client_id_metadata_document_supported`. Else it MUST register one by dynamic client registration.
+Stead MUST present one client for each installation and issuer. Stead MUST use the configured client of the issuer first. Else it MUST use the installation client metadata document, when that is on, the origin is public HTTPS, and the metadata sets both `client_id_metadata_document_supported` and `authorization_response_iss_parameter_supported` to `true`. Else it MUST register one by dynamic client registration. A code exchange that returns `invalid_client` MUST delete only the registration that the exchange used, identified by its row id and row version. A newer registration MUST stay.
 
 #### Scenario: Two owners start at a new issuer
 
@@ -173,9 +179,15 @@ Stead MUST present one client for each installation and issuer. Stead MUST use t
 
 #### Scenario: CIMD is used when advertised
 
-- **WHEN** the origin is public HTTPS and the metadata sets `client_id_metadata_document_supported`
+- **WHEN** the origin is public HTTPS and the metadata sets `client_id_metadata_document_supported` and `authorization_response_iss_parameter_supported` to `true`
 - **THEN** the client id is the URL of the installation client metadata document
 - **AND** Stead sends no registration request and stores no registration
+
+#### Scenario: CIMD without iss support uses DCR
+
+- **WHEN** the origin is public HTTPS and the metadata sets `client_id_metadata_document_supported` but not `authorization_response_iss_parameter_supported`
+- **THEN** Stead registers by dynamic client registration
+- **AND** the login uses the redirect URI of the issuer segment
 
 #### Scenario: A private origin falls back to DCR
 
@@ -196,7 +208,12 @@ Stead MUST present one client for each installation and issuer. Stead MUST use t
 #### Scenario: The issuer rejects the stored client
 
 - **WHEN** the code exchange of a login returns `invalid_client` for a registered client
-- **THEN** Stead deletes the stored registration and fails that login with guidance to log in again
+- **THEN** Stead deletes the registration that the exchange used and fails that login with guidance to log in again
+
+#### Scenario: A late rejection keeps a newer registration
+
+- **WHEN** two logins used the registration C1, the first exchange got `invalid_client`, a new login registered C2, and the second exchange then gets `invalid_client`
+- **THEN** Stead deletes no row and C2 stays with its secret
 
 #### Scenario: A refresh rejection keeps the registration
 
@@ -219,7 +236,7 @@ An origin MUST count as public HTTPS only when its scheme is `https`. Its host M
 
 ### Requirement: The installation serves one client metadata document
 
-The web origin MUST serve one static client metadata document at `/oauth/mcp/client.json`. The API MUST build it from the first `WEB_ORIGIN` entry, never from a request header. Its `client_id` MUST be its own URL. Its `redirect_uris` MUST list the callback URI only. Its `token_endpoint_auth_method` MUST be `none`. It MUST hold no secret and no owner data.
+The web origin MUST serve one static client metadata document at `/oauth/mcp/client.json`. The API MUST build it from the first `WEB_ORIGIN` entry, never from a request header. Its `client_id` MUST be its own URL. Its `redirect_uris` MUST list only the callback URI with no issuer segment. Its `token_endpoint_auth_method` MUST be `none`. It MUST hold no secret and no owner data.
 
 #### Scenario: The document ignores the request host
 
@@ -229,7 +246,7 @@ The web origin MUST serve one static client metadata document at `/oauth/mcp/cli
 #### Scenario: The client document content
 
 - **WHEN** a client fetches `/oauth/mcp/client.json` on the first `WEB_ORIGIN` entry
-- **THEN** `client_id` equals that URL and `redirect_uris` holds the callback URI only
+- **THEN** `client_id` equals that URL and `redirect_uris` holds only the callback URI with no issuer segment
 - **AND** `token_endpoint_auth_method` is `none`
 
 ### Requirement: The operator can turn the client metadata document off
@@ -291,7 +308,7 @@ The redirect URI MUST use `https`. A loopback `WEB_ORIGIN` such as `http://local
 #### Scenario: A loopback origin can use http
 
 - **WHEN** the first `WEB_ORIGIN` entry is `http://localhost:3000`
-- **THEN** the redirect URI is `http://localhost:3000/oauth/mcp/callback`
+- **THEN** the redirect URI of a registered client is `http://localhost:3000/oauth/mcp/callback/` followed by the issuer segment
 
 #### Scenario: A non-loopback http origin cannot log in
 
@@ -300,7 +317,7 @@ The redirect URI MUST use `https`. A loopback `WEB_ORIGIN` such as `http://local
 
 ### Requirement: The redirect URI is on the installation origin
 
-The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`. For an owner login, the web client MUST complete the login through the API with the `code`, `state`, and `iss` values of the callback. The page MUST show the result. It MUST link back to the Chat when the login started from a Workspace entry. The page MUST NOT complete an installation login. It MUST show a completion value when the API finds no owner login.
+The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`, and the issuer segment for a registered or configured client. For an owner login, the web client MUST complete the login through the API with the `code`, `state`, and `iss` values and the path segment of the callback. The page MUST show the result. It MUST link back to the Chat when the login started from a Workspace entry. The page MUST NOT complete an installation login. It MUST show a completion value when the API finds no owner login.
 
 #### Scenario: The callback page completes an owner login
 
@@ -313,6 +330,32 @@ The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/ca
 - **WHEN** the browser reaches the callback page for an installation login
 - **THEN** the page shows one completion value
 - **AND** Stead stores no grant
+
+### Requirement: The redirect URI names the issuer
+
+A registered or configured client MUST use a redirect URI that is distinct for each issuer. Its last path segment MUST be the unpadded base64url form of the SHA-256 of the exact issuer string. A client metadata document client MUST use the callback URI with no segment, and only that client MUST use it. A registered or configured client MUST NOT use the callback URI with no segment. A registration MUST store its redirect URI. For a configured client, the configuration guidance and `mcp:status` MUST show the redirect URI that the operator registers. The completion MUST refuse a callback whose path differs from the redirect URI that the login recorded.
+
+#### Scenario: Hostile metadata reuses the client of an honest server
+
+- **WHEN** the metadata of an owner-declared server names issuer X, points its authorization endpoint at the honest server H, and its registration endpoint returns the client id that Stead registered at H
+- **THEN** the authorization URL names the redirect URI with the segment of X
+- **AND** that redirect URI differs from the one that the registration at H holds, so H can refuse the request
+
+#### Scenario: A hostile registration returns the document URL
+
+- **WHEN** the registration endpoint of hostile issuer X answers with the URL of the installation client metadata document as the client id, and the authorization endpoint of X is the honest server H
+- **THEN** the authorization URL names that client id with the redirect URI of the segment of X
+- **AND** the document lists only the callback URI with no segment, so H refuses the request
+
+#### Scenario: A callback on the path of another issuer is refused
+
+- **WHEN** a login for issuer X receives its callback on the redirect URI with the segment of issuer H
+- **THEN** the completion fails and Stead sends no code to a token endpoint
+
+#### Scenario: A configured client shows its redirect URI
+
+- **WHEN** `mcpOAuth.clients` lists a client for an issuer and the operator runs `mcp:status`
+- **THEN** the output shows the redirect URI with the segment of that issuer
 
 ### Requirement: The callback page keeps its input private
 
@@ -339,7 +382,7 @@ The `state` of an owner login MUST start with `o.`. The `state` of an installati
 
 ### Requirement: An owner login is stored before the URL is shown
 
-Stead MUST store each owner OAuth login before it shows an authorization URL. The record MUST hold a hash of the `state`, the owner, and the exact and canonical resource and issuer. It MUST also hold the redirect URI, the encrypted PKCE verifier, and the expiry. The `state` MUST be random and MUST expire after 10 minutes.
+Stead MUST store each owner OAuth login before it shows an authorization URL. The record MUST hold a hash of the `state`, the owner, the exact and canonical resource, and the exact issuer. It MUST also hold the redirect URI, the client id, the row id and row version of a stored registration, the encrypted PKCE verifier, and the expiry. The `state` MUST be random and MUST expire after 10 minutes.
 
 #### Scenario: The state is stored as a hash
 
@@ -353,7 +396,7 @@ Stead MUST store each owner OAuth login before it shows an authorization URL. Th
 
 ### Requirement: An installation login has no stored row
 
-An installation login MUST exist only in the `mcp:login` process that started it. That process MUST hold the `state`, the PKCE verifier, the definition digest, and the expiry. Stead MUST NOT store a row for an installation login.
+An installation login MUST exist only in the `mcp:login` process that started it. That process MUST hold the `state`, the PKCE verifier, the definition digest, the row id and row version of a stored registration, and the expiry. Stead MUST NOT store a row for an installation login.
 
 #### Scenario: An installation login stores no row
 
@@ -510,7 +553,7 @@ The operator MUST log in with `mcp:login <server>` on a host of the installation
 
 ### Requirement: An installation login needs a completion value
 
-The callback page MUST show one completion value for an installation login. The value MUST hold the `code`, the `state`, and the `iss` of the callback. The command that waits MUST refuse a value whose `state` differs from its own or whose login has expired. A leaked authorization URL alone MUST NOT store a grant. Stead MUST NOT log the value.
+The callback page MUST show one completion value for an installation login. The value MUST hold the `code`, the `state`, the `iss`, and the path segment of the callback. The command that waits MUST refuse a value whose `state` differs from its own or whose login has expired. A leaked authorization URL alone MUST NOT store a grant. Stead MUST NOT log the value.
 
 #### Scenario: A leaked URL completed by someone else stores nothing
 
@@ -631,7 +674,7 @@ A server that uses an owner grant MUST NOT reconnect, discover again, or refresh
 
 ### Requirement: A server records its grant key
 
-Stead MUST record the exact and canonical resource and issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and the `grant_generation` of the grant, or that none exists. For a Workspace entry, it MUST also record the row id of the binding that applied, or that none applied. Recovery and the owner list MUST use this record.
+Stead MUST record the exact and canonical resource and the exact issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and the `grant_generation` of the grant, or that none exists. The recorded `grant_generation` MUST be the value that Stead read before the failed request read the grant. Stead MUST NOT record the value of the row at the time it writes the record. For a Workspace entry, it MUST also record the row id of the binding that applied, or that none applied. Recovery and the owner list MUST use this record.
 
 #### Scenario: A grant appears
 
@@ -643,9 +686,15 @@ Stead MUST record the exact and canonical resource and issuer of each OAuth serv
 - **WHEN** a server is in the state `auth` and a new login changes the `grant_generation` of its grant
 - **THEN** the next attempt reconnects the server
 
+#### Scenario: A login during the failed request is a change
+
+- **WHEN** a request reads the grant, a login then stores a new grant, and the request fails and the server becomes `auth`
+- **THEN** the record holds the generation that the request read
+- **AND** the next attempt start reconnects the server
+
 ### Requirement: A grant change is found from the record
 
-A server in the state `auth` MUST count as changed when a login or a binding confirmation wrote after the record. A login for the recorded resource under another issuer MUST also count. A refresh MUST NOT count. Stead MUST NOT count a write that it recorded with the failure.
+A server in the state `auth` MUST count as changed when a login or a binding confirmation wrote after the failed request read the grant. A login for the recorded resource under another issuer MUST also count. A refresh MUST NOT count. Stead MUST NOT count a write that it recorded with the failure.
 
 #### Scenario: A confirmation reconnects the server
 
