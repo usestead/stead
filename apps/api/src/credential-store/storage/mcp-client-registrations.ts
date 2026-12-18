@@ -2,25 +2,22 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
 
-import { pgErrorCode } from '../db/pg-error';
+import { pgErrorCode } from '../../db/pg-error';
 
-import type { CredentialKeyRing } from './credential-keys';
-import { CREDENTIAL_KEY_RING } from './keys/credential-key-ring';
-import { canonicalIssuerKey } from './mcp-grant-key';
+import type { CredentialKeyRing } from '../credential-keys';
+import { CREDENTIAL_KEY_RING } from '../keys/credential-key-ring';
+import { canonicalIssuerKey } from '../mcp-grant-key';
 import {
   CredentialDecryptError,
   openMcpClient,
   sealPayload,
   type McpClientSecret,
-} from './storage/credential-cipher';
+} from './credential-cipher';
 import {
   StoredCredentialRepository,
   type ClientRowOperations,
   type StoredCredentialRow,
-} from './storage/stored-credential.repository';
-
-export type TokenEndpointAuthMethod =
-  McpClientSecret['tokenEndpointAuthMethod'];
+} from './stored-credential.repository';
 
 export type McpClientRegistration = McpClientSecret & {
   readonly id: string;

@@ -4,19 +4,19 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { z } from 'zod';
 
-import { storedCredentials } from '../db/schema';
-import { pgErrorCode } from '../db/pg-error';
-import { TenantDbService } from '../db/tenant-db.service';
-import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
+import { storedCredentials } from '../../db/schema';
+import { pgErrorCode } from '../../db/pg-error';
+import { TenantDbService } from '../../db/tenant-db.service';
+import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 
-import { parseCredentialKeys } from './credential-keys';
+import { parseCredentialKeys } from '../credential-keys';
 import {
   McpClientRegistrations,
   McpRegistrationBusyError,
 } from './mcp-client-registrations';
-import { CredentialOperations } from './operations/credential-operations';
-import { openMcpGrant, sealPayload } from './storage/credential-cipher';
-import { StoredCredentialRepository } from './storage/stored-credential.repository';
+import { CredentialOperations } from '../operations/credential-operations';
+import { openMcpGrant, sealPayload } from './credential-cipher';
+import { StoredCredentialRepository } from './stored-credential.repository';
 
 type SqlClient = ReturnType<typeof postgres>;
 
