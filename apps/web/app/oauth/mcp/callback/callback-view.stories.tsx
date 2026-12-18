@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
 
+import { contrastKnownIssue232 } from "@workspace/ui/components/known-a11y-issues";
+
 import { encodeCompletionValue } from "@/lib/services/mcp-oauth/completion-value";
 import { CallbackView } from "./callback-view";
 
@@ -39,6 +41,9 @@ export const Ready: Story = {
 /** A callback that was oversized, repeated `iss`, or lacked a code or state. */
 export const Invalid: Story = {
   tags: ["ai-generated"],
+  // #232: the destructive Alert description (text-destructive/90 on the card)
+  // is 4.49:1, a token defect in the shared Alert; suppress only color-contrast.
+  parameters: contrastKnownIssue232,
   args: { state: { kind: "invalid" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -53,6 +58,9 @@ export const Invalid: Story = {
 /** The authorization server answered with an `error` parameter. */
 export const AuthorizationError: Story = {
   tags: ["ai-generated"],
+  // #232: the destructive Alert description (text-destructive/90 on the card)
+  // is 4.49:1, a token defect in the shared Alert; suppress only color-contrast.
+  parameters: contrastKnownIssue232,
   args: { state: { kind: "error" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
