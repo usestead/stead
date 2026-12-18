@@ -103,13 +103,19 @@ function isListed(url: URL, privateHosts: ReadonlyArray<McpPrivateHost>) {
   );
 }
 
-/** An operator server's own host and its named authorization server keep today's allowance. */
+/** An operator server's own host and port, and its named authorization server's, keep today's allowance. */
 function isOperatorOwnHost(url: URL, source: McpEgressSource): boolean {
   if (source.kind !== 'operator') return false;
 
-  return [source.serverUrl, source.authorizationServer].some(
-    (own) => own !== undefined && URL.parse(own)?.host === url.host,
-  );
+  return [source.serverUrl, source.authorizationServer].some((own) => {
+    const parsed = own === undefined ? null : URL.parse(own);
+
+    return (
+      parsed !== null &&
+      parsed.hostname === url.hostname &&
+      effectivePort(parsed) === effectivePort(url)
+    );
+  });
 }
 
 /**
@@ -148,7 +154,10 @@ export function agentOptionsFor(
   return { allowH2: false, ...timeouts, connect: { lookup } };
 }
 
-/** One agent per host name: a changed answer closes the previous agent. */
+/**
+ * One agent per host name: a changed answer closes the previous agent. A closed
+ * agent cannot be destroyed, so `createMcpFetch` aborts the requests it serves.
+ */
 function createAgentPool(mode: McpFetchMode) {
   const agents = new Map<string, { addresses: string; agent: Agent }>();
 
@@ -193,10 +202,7 @@ function isSchemeAllowed(url: URL, deps: McpFetchDeps): boolean {
 }
 
 /** The caller's signal, plus the whole-request deadline of an OAuth request. */
-function withDeadline(
-  mode: McpFetchMode,
-  signal: AbortSignal | null | undefined,
-): AbortSignal | null | undefined {
+function withDeadline(mode: McpFetchMode, signal: AbortSignal): AbortSignal {
   if (mode.kind !== 'oauth-request') return signal;
 
   const deadline = new AbortController();
@@ -207,15 +213,13 @@ function withDeadline(
 
   timer.unref();
 
-  return signal == null
-    ? deadline.signal
-    : AbortSignal.any([signal, deadline.signal]);
+  return AbortSignal.any([signal, deadline.signal]);
 }
 
 /** Resolves `url` once and returns the addresses that admission accepts. */
 async function admitRequest(
   url: URL,
-  signal: AbortSignal | null | undefined,
+  signal: AbortSignal,
   deps: McpFetchDeps,
 ): Promise<Array<ResolvedAddress>> {
   if (!isSchemeAllowed(url, deps)) throw new McpEgressError('insecure_url');
@@ -224,16 +228,16 @@ async function admitRequest(
     throw new McpEgressError('address_refused');
   }
 
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
 
   const resolution = await resolveRequestAddresses(
     url,
-    signal ?? new AbortController().signal,
+    signal,
     new Map(),
     deps.resolve,
   );
 
-  if (resolution.kind === 'aborted') signal?.throwIfAborted();
+  if (resolution.kind === 'aborted') signal.throwIfAborted();
 
   if (resolution.kind !== 'addresses') throw new McpEgressError('unresolved');
 
@@ -253,20 +257,34 @@ async function admitRequest(
 export function createMcpFetch(deps: McpFetchDeps): McpFetch {
   const send = deps.fetch ?? undiciFetch;
   const pool = createAgentPool(deps.mode);
+  const disposal = new AbortController();
 
   return {
     fetch: async (input, init) => {
       const url = new URL(input);
-      const signal = withDeadline(deps.mode, init?.signal);
+
+      // `dispose` aborts every request, including a stream on a closed agent.
+      const signal = withDeadline(
+        deps.mode,
+        AbortSignal.any(
+          init?.signal == null
+            ? [disposal.signal]
+            : [disposal.signal, init.signal],
+        ),
+      );
+
       const admitted = await admitRequest(url, signal, deps);
 
       return send(input, {
         ...init,
-        ...(signal != null && { signal }),
+        signal,
         redirect: 'manual',
         dispatcher: pool.agentFor(url.hostname, admitted),
       });
     },
-    dispose: () => pool.destroy(),
+    dispose: () => {
+      disposal.abort();
+      pool.destroy();
+    },
   };
 }

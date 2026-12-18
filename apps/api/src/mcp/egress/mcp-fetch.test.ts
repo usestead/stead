@@ -69,6 +69,39 @@ async function failureCode(
   return undefined;
 }
 
+describe('Every range of the fixed set is refused through the fetch', () => {
+  it.each([
+    ['0.0.0.0/8', '0.1.2.3'],
+    ['10.0.0.0/8', '10.255.255.254'],
+    ['100.64.0.0/10', '100.64.0.1'],
+    ['127.0.0.0/8', '127.0.0.1'],
+    ['169.254.0.0/16', '169.254.1.1'],
+    ['172.16.0.0/12', '172.16.0.1'],
+    ['192.0.0.0/24', '192.0.0.8'],
+    ['192.0.2.0/24', '192.0.2.1'],
+    ['192.88.99.0/24', '192.88.99.1'],
+    ['192.168.0.0/16', '192.168.1.1'],
+    ['198.18.0.0/15', '198.19.0.1'],
+    ['198.51.100.0/24', '198.51.100.1'],
+    ['203.0.113.0/24', '203.0.113.1'],
+    ['224.0.0.0/4', '224.0.0.1'],
+    ['240.0.0.0/4', '255.255.255.254'],
+    ['::1/128', '::1'],
+    ['fc00::/7', 'fd12::1'],
+    ['fe80::/10', 'fe80::1'],
+    ['fec0::/10', 'fec0::1'],
+    ['ff00::/8', 'ff02::1'],
+    ['2001:db8::/32', '2001:db8::1'],
+  ])('%s: a host that resolves to %s', async (_range, address) => {
+    const mcp = setup({ 'mcp.example': [address] });
+
+    expect(await failureCode(mcp.fetch('https://mcp.example/mcp'))).toBe(
+      'address_refused',
+    );
+    expect(mcp.send).not.toHaveBeenCalled();
+  });
+});
+
 describe('Admission refuses a fixed set of addresses', () => {
   it.each([
     ['A mapped loopback is refused', '::ffff:127.0.0.1'],
@@ -410,10 +443,33 @@ describe('Admission depends on the source of the URL', () => {
   });
 });
 
+describe('The operator server exemption compares host and port', () => {
+  const private10: Array<ResolvedAddress> = [
+    { address: '10.0.0.5', family: 4 },
+  ];
+
+  const admitted = (url: string, serverUrl: string) =>
+    admitMcpAddresses(new URL(url), private10, {
+      source: { kind: 'operator', serverUrl },
+      privateHosts: [],
+    }).length;
+
+  it('treats an explicit default port and an implicit one as the same port', () => {
+    expect(admitted('http://mcp.lan:80/', 'http://mcp.lan/mcp')).toBe(1);
+    expect(admitted('http://mcp.lan:443/', 'https://mcp.lan/mcp')).toBe(1);
+  });
+
+  it('refuses the other scheme when its default port differs', () => {
+    expect(admitted('https://mcp.lan/', 'http://mcp.lan/mcp')).toBe(0);
+    expect(admitted('http://mcp.lan/', 'https://mcp.lan/mcp')).toBe(0);
+  });
+});
+
 describe('The request goes out as the caller wrote it', () => {
   it('keeps the method, headers, body, and signal, and overrides redirect', async () => {
     const mcp = setup({ 'mcp.example': [PUBLIC] });
-    const signal = new AbortController().signal;
+    const caller = new AbortController();
+    const signal = caller.signal;
 
     await mcp.fetch('https://mcp.example/mcp', {
       method: 'DELETE',
@@ -429,10 +485,12 @@ describe('The request goes out as the caller wrote it', () => {
       method: 'DELETE',
       headers: { 'Mcp-Session-Id': 's1', 'Last-Event-ID': '7' },
       body: 'b',
-      signal,
       redirect: 'manual',
     });
     expect(init?.dispatcher).toBeInstanceOf(Agent);
+    expect(init?.signal?.aborted).toBe(false);
+    caller.abort();
+    expect(init?.signal?.aborted).toBe(true);
   });
 
   it('accepts a URL object', async () => {
@@ -558,14 +616,21 @@ describe('Each mode has its own deadlines', () => {
   });
 
   it('passes a connection the caller signal and no deadline', async () => {
-    const mcp = setup({ 'mcp.example': [PUBLIC] });
-    const caller = new AbortController();
+    vi.useFakeTimers();
 
-    await mcp.fetch('https://mcp.example/mcp', { signal: caller.signal });
-    await mcp.fetch('https://mcp.example/mcp');
+    try {
+      const mcp = setup({ 'mcp.example': [PUBLIC] });
+      const caller = new AbortController();
 
-    expect(mcp.initOf(0)?.signal).toBe(caller.signal);
-    expect(mcp.initOf(1)?.signal).toBeUndefined();
+      await mcp.fetch('https://mcp.example/mcp', { signal: caller.signal });
+      vi.advanceTimersByTime(OAUTH_REQUEST_DEADLINE_MS + 1);
+
+      expect(mcp.initOf(0)?.signal?.aborted).toBe(false);
+      caller.abort();
+      expect(mcp.initOf(0)?.signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -684,6 +749,64 @@ describe('The agent pool', () => {
 
     expect(mcp.initOf(0)?.dispatcher).not.toBe(mcp.initOf(1)?.dispatcher);
     await expectClosed(mcp.initOf(0)?.dispatcher, false);
+  });
+});
+
+describe('Disposal reaches a retired agent', () => {
+  it('tears down an open stream that outlived a changed answer', async () => {
+    const sockets = new Set<import('node:net').Socket>();
+
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(': open\n\n');
+    });
+
+    server.on('connection', (socket) => sockets.add(socket));
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const address = server.address();
+
+    if (address === null || isString(address)) {
+      throw new TypeError('The test server did not start listening.');
+    }
+
+    let answer = ['127.0.0.1'];
+
+    const mcp = createMcpFetch({
+      mode: { kind: 'connection', allowHttpForListedHost: true },
+      source: WORKSPACE,
+      privateHosts: [{ host: 'sse.lan', port: address.port }],
+      resolve: () =>
+        Promise.resolve(
+          answer.map((a) => ({ address: a, family: 4 as const })),
+        ),
+    });
+
+    try {
+      const stream = await mcp.fetch(`http://sse.lan:${address.port}/sse`);
+      const reader = stream.body?.getReader();
+      await reader?.read();
+
+      // A new answer retires the agent that holds the open stream.
+      answer = ['127.0.0.1', '127.0.0.2'];
+      await mcp.fetch(`http://sse.lan:${address.port}/other`);
+
+      const ended = reader?.read().then(
+        () => 'ended',
+        () => 'ended',
+      );
+
+      mcp.dispose();
+
+      expect(
+        await Promise.race([
+          ended,
+          new Promise((done) => setTimeout(() => done('open'), 2000)),
+        ]),
+      ).toBe('ended');
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    }
   });
 });
 
@@ -806,11 +929,12 @@ describe('The MCP egress mutation seams', () => {
     await expect(run).rejects.toBe(reason);
   });
 
-  it('adds no signal to a request that has none', async () => {
+  it('aborts a request that has no caller signal when disposed', async () => {
     const mcp = setup({ 'mcp.example': [PUBLIC] });
 
     await mcp.fetch('https://mcp.example/mcp');
-
-    expect(Object.keys(mcp.initOf(0) ?? {})).not.toContain('signal');
+    expect(mcp.initOf(0)?.signal?.aborted).toBe(false);
+    mcp.dispose();
+    expect(mcp.initOf(0)?.signal?.aborted).toBe(true);
   });
 });
