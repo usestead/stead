@@ -10,6 +10,7 @@ import {
   DEFAULT_CREDENTIAL_REFRESH_OPTIONS,
 } from './credential-refresh-options';
 import { CredentialKeyCheck } from './keys/credential-key-check';
+import { McpClientRegistrations } from './mcp-client-registrations';
 import { StoredCredentialRepository } from './storage/stored-credential.repository';
 import { CREDENTIAL_REFERENCES } from './operations/credential-operations';
 
@@ -24,6 +25,7 @@ export const CREDENTIAL_KEY_RING = KEY_RING_TOKEN;
         config.config.credentialReferences,
     },
     StoredCredentialRepository,
+    McpClientRegistrations,
     CredentialKeyCheck,
     {
       provide: CREDENTIAL_KEY_RING,
@@ -39,6 +41,7 @@ export const CREDENTIAL_KEY_RING = KEY_RING_TOKEN;
   ],
   exports: [
     StoredCredentialRepository,
+    McpClientRegistrations,
     CREDENTIAL_KEY_RING,
     CREDENTIAL_REFERENCES,
     CredentialResolver,

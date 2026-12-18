@@ -1,0 +1,99 @@
+import {
+  OAuthError,
+  RegistrationRejectedError,
+} from '@modelcontextprotocol/client';
+import { ZodError } from 'zod';
+
+import { McpRegistrationBusyError } from '../../credential-store/mcp-client-registrations';
+import { McpEgressError } from '../egress/mcp-fetch';
+
+/**
+ * The closed set of reasons an OAuth registration or exchange fails. A reason
+ * carries no URL, host, response body, or SDK message: the SDK puts
+ * `Raw body:` into its messages, so no message of an SDK error may travel.
+ */
+export type McpOAuthReason =
+  | 'insecure_url'
+  | 'address_refused'
+  | 'unresolved'
+  | 'redirect_refused'
+  | 'timeout'
+  | 'registration_rejected'
+  | 'registration_busy'
+  | 'invalid_response'
+  | 'invalid_client'
+  | 'invalid_grant'
+  | 'server_error'
+  | 'request_rejected'
+  | 'request_failed'
+  | 'no_client'
+  | 'configured_redirect_mismatch'
+  | 'redirect_uri_insecure';
+
+const MESSAGES: Readonly<Record<McpOAuthReason, string>> = {
+  insecure_url: 'An OAuth request must use https.',
+  address_refused: 'Address admission refused the OAuth request.',
+  unresolved: 'The authorization server host could not be resolved.',
+  redirect_refused: 'The authorization server answered with a redirect.',
+  timeout: 'The authorization server did not answer in time.',
+  registration_rejected: 'The authorization server rejected the registration.',
+  registration_busy:
+    'Another registration for this authorization server is in progress; try again.',
+  invalid_response: 'The authorization server sent an invalid answer.',
+  invalid_client: 'The authorization server rejected the client; log in again.',
+  invalid_grant: 'The authorization server rejected the grant.',
+  server_error: 'The authorization server reported an error.',
+  request_rejected: 'The authorization server rejected the request.',
+  request_failed: 'The OAuth request failed.',
+  no_client:
+    'No client is available for this authorization server; configure one in mcpOAuth.clients.',
+  configured_redirect_mismatch:
+    'The configured client registered another redirect URI; register the current one or change WEB_ORIGIN.',
+  redirect_uri_insecure:
+    'The redirect URI must use https; set WEB_ORIGIN to an https origin.',
+};
+
+export class McpOAuthError extends Error {
+  constructor(readonly reason: McpOAuthReason) {
+    super(MESSAGES[reason]);
+    this.name = 'McpOAuthError';
+  }
+}
+
+const TIMEOUT_NAMES = new Set(['TimeoutError', 'AbortError']);
+
+function isTimeout(error: unknown): boolean {
+  return error instanceof Error && TIMEOUT_NAMES.has(error.name);
+}
+
+function oauthReason(code: string): McpOAuthReason {
+  switch (code) {
+    case 'invalid_client':
+      return 'invalid_client';
+    case 'invalid_grant':
+      return 'invalid_grant';
+    case 'server_error':
+    case 'temporarily_unavailable':
+      return 'server_error';
+    default:
+      return 'request_rejected';
+  }
+}
+
+/** Maps any error of a registration or exchange to a closed reason. */
+export function mapOAuthFailure(error: unknown): McpOAuthReason {
+  if (error instanceof McpOAuthError) return error.reason;
+
+  if (error instanceof McpEgressError) return error.code;
+
+  if (error instanceof McpRegistrationBusyError) return 'registration_busy';
+
+  if (error instanceof RegistrationRejectedError)
+    return 'registration_rejected';
+
+  if (error instanceof OAuthError) return oauthReason(String(error.code));
+
+  if (error instanceof ZodError) return 'invalid_response';
+
+  return isTimeout(error) ? 'timeout' : 'request_failed';
+}
