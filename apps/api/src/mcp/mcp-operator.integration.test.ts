@@ -171,20 +171,31 @@ async function waitFor(
   }
 }
 
-async function startRuntimeGraph(
+/**
+ * Nest numbers its provider instances with `Math.random`, so a constant answer
+ * makes every provider that is still resolving look like a cycle. The graph is
+ * therefore compiled with the real function; `jitter` fixes the reconnect
+ * backoff only when the runtime starts.
+ */
+function compileRuntimeGraph(
   config: InstanceConfigService['config'],
-): Promise<{
-  readonly moduleRef: TestingModule;
-  readonly runtime: McpRuntimeService;
-}> {
-  const moduleRef = await Test.createTestingModule({
-    imports: [McpRuntimeModule],
-  })
+): Promise<TestingModule> {
+  return Test.createTestingModule({ imports: [McpRuntimeModule] })
     .overrideProvider(InstanceConfigService)
     .useValue({ config })
     .overrideProvider(StoredCredentialRepository)
     .useValue({ keyIdsInUse: () => Promise.resolve([]) })
     .compile();
+}
+
+async function startCompiledGraph(
+  moduleRef: TestingModule,
+  { jitter }: { readonly jitter?: number } = {},
+): Promise<{
+  readonly moduleRef: TestingModule;
+  readonly runtime: McpRuntimeService;
+}> {
+  if (jitter !== undefined) vi.spyOn(Math, 'random').mockReturnValue(jitter);
 
   await moduleRef.init();
 
@@ -192,6 +203,13 @@ async function startRuntimeGraph(
     moduleRef,
     runtime: moduleRef.get(McpRuntimeService, { strict: false }),
   };
+}
+
+async function startRuntimeGraph(
+  config: InstanceConfigService['config'],
+  options: { readonly jitter?: number } = {},
+) {
+  return startCompiledGraph(await compileRuntimeGraph(config), options);
 }
 
 async function turnCatalog(
@@ -406,6 +424,10 @@ describe('operator-configured MCP production acceptance', () => {
     await sql`INSERT INTO users (id, name, email) VALUES (${userId}, 'MCP Operator Acceptance', ${`mcp-operator-${userId}@test.com`})`;
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   afterAll(async () => {
     if (sql) {
       await sql`DELETE FROM users WHERE id = ${userId}`;
@@ -422,7 +444,6 @@ describe('operator-configured MCP production acceptance', () => {
       $delete: [{ kind: 'raw', status: 204, body: '' }],
     });
 
-    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
     let moduleRef: TestingModule | undefined;
 
     try {
@@ -437,7 +458,7 @@ describe('operator-configured MCP production acceptance', () => {
         },
       } as const;
 
-      const graph = await startRuntimeGraph(config);
+      const graph = await startRuntimeGraph(config, { jitter: 1 });
       moduleRef = graph.moduleRef;
 
       expect(graph.runtime.snapshotCandidates()).toEqual([]);
@@ -456,7 +477,6 @@ describe('operator-configured MCP production acceptance', () => {
       expect(fixture.requestSummaries()).toEqual(requestsBeforeTurns);
     } finally {
       await moduleRef?.close();
-      random.mockRestore();
       await fixture.close();
     }
   });
@@ -474,7 +494,6 @@ describe('operator-configured MCP production acceptance', () => {
       $delete: [{ kind: 'raw', status: 204, body: '' }],
     });
 
-    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
     let moduleRef: TestingModule | undefined;
 
     try {
@@ -490,7 +509,7 @@ describe('operator-configured MCP production acceptance', () => {
         },
       } as const;
 
-      const graph = await startRuntimeGraph(config);
+      const graph = await startRuntimeGraph(config, { jitter: 1 });
       moduleRef = graph.moduleRef;
 
       // The remote sibling still reaches available despite the stdio failure.
@@ -505,7 +524,6 @@ describe('operator-configured MCP production acceptance', () => {
       ]);
     } finally {
       await moduleRef?.close();
-      random.mockRestore();
       await fixture.close();
     }
   });
@@ -827,8 +845,6 @@ describe('operator-configured MCP production acceptance', () => {
       ],
     });
 
-    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
-
     const logSpies = [
       vi.spyOn(Logger.prototype, 'log'),
       vi.spyOn(Logger.prototype, 'warn'),
@@ -854,8 +870,10 @@ describe('operator-configured MCP production acceptance', () => {
         },
       } as const;
 
-      const api = await startRuntimeGraph(config);
-      apiModule = api.moduleRef;
+      apiModule = await compileRuntimeGraph(config);
+      workerModule = await compileRuntimeGraph(config);
+
+      const api = await startCompiledGraph(apiModule, { jitter: 1 });
       await waitFor(
         () => api.runtime.resolveDynamicTool(TOOL_ID).state === 'available',
       );
@@ -872,8 +890,7 @@ describe('operator-configured MCP production acceptance', () => {
         }),
       ).not.toContain('mcp__web__*');
 
-      const worker = await startRuntimeGraph(config);
-      workerModule = worker.moduleRef;
+      const worker = await startCompiledGraph(workerModule, { jitter: 1 });
       await waitFor(
         () => worker.runtime.resolveDynamicTool(TOOL_ID).state === 'available',
       );
@@ -1213,7 +1230,6 @@ describe('operator-configured MCP production acceptance', () => {
       await apiModule?.close();
 
       for (const spy of logSpies) spy.mockRestore();
-      random.mockRestore();
       await fixture.close();
     }
   });
