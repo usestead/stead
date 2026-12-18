@@ -19,6 +19,7 @@ import {
   type McpOAuthConnector,
 } from './operator-connector';
 import { McpRefreshFetches } from './refresh-fetches';
+import type { McpEgressSource } from '../egress/mcp-fetch';
 
 export type OperatorOAuthStorage = {
   readonly repository: McpGrantStoreRepository;
@@ -45,26 +46,29 @@ export function createOperatorOAuthConnector(
     deadlineMs: storage.options.exchangeTimeoutMs,
   });
 
-  const store = new McpGrantStore({
-    repository: storage.repository,
-    ring: storage.ring,
-    options: storage.options,
-    protect,
-    ...mcpGrantRefresh({
-      fetches,
-      client: (grant) =>
-        clientCredentialsOf(
-          storage.registrations,
-          config.mcpOAuth.clients,
-          grant,
-          grant.tokenEndpointAuthMethod,
-        ),
+  // One store per source: its refreshes and revocations use that entry's admission.
+  const access = (source: McpEgressSource) =>
+    new McpGrantStore({
+      repository: storage.repository,
+      ring: storage.ring,
+      options: storage.options,
       protect,
-    }),
-  });
+      ...mcpGrantRefresh({
+        fetches,
+        source,
+        client: (grant) =>
+          clientCredentialsOf(
+            storage.registrations,
+            config.mcpOAuth.clients,
+            grant,
+            grant.tokenEndpointAuthMethod,
+          ),
+        protect,
+      }),
+    });
 
   return createOperatorConnector({
-    access: store,
+    access,
     fetches,
     privateHosts: config.mcpOAuth.privateHosts,
     protectedValues: () => configuredCredentials(config),

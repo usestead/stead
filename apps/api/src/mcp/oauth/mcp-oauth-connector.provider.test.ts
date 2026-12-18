@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_CREDENTIAL_REFRESH_OPTIONS } from '../../credential-store/credential-refresh-options';
 import { createGrantRepositoryFake } from '../../testing/in-memory-grant-repository';
-import { grantRing } from '../../testing/mcp-grant-fixtures';
+import {
+  GRANT_RESOURCE,
+  grantRing,
+  seedGrant,
+} from '../../testing/mcp-grant-fixtures';
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import type { SteadConfig } from '../../instance-config/stead-config';
 import { createOperatorOAuthConnector } from './mcp-oauth-connector.provider';
@@ -45,5 +49,21 @@ describe('createOperatorOAuthConnector', () => {
 
     expect(connector).toBeDefined();
     expect(() => connector?.dispose()).not.toThrow();
+  });
+
+  it('reads the grants of the configured store', async () => {
+    const repository = createGrantRepositoryFake();
+    const row = await seedGrant(repository);
+
+    const connector = createOperatorOAuthConnector(
+      configWith({
+        docs: { type: 'streamable-http', url: GRANT_RESOURCE, oauth: {} },
+      }),
+      { ...storage, repository },
+    );
+
+    await expect(connector?.fingerprint(GRANT_RESOURCE)).resolves.toBe(
+      `${row.id}:1`,
+    );
   });
 });
