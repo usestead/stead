@@ -5,6 +5,7 @@
 
 - Add the operator settings `mcpOAuth.privateHosts`, `mcpOAuth.clients`, and
   `mcpOAuth.clientMetadataDocument` for MCP OAuth. The installation serves
-  its client metadata document at `/oauth/mcp/client.json`. `credential:status`
+  its client metadata document at `/oauth/mcp/client.json`; a listed or
+  registered client uses a redirect URI for each issuer. `credential:status`
   lists no MCP client registration, and `credential:rotate-keys` re-encrypts
   it. All of it takes effect with OAuth servers.

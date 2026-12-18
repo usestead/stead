@@ -42,7 +42,7 @@ const MESSAGES: ReadonlyArray<readonly [McpOAuthReason, string]> = [
   ],
   [
     'configured_redirect_mismatch',
-    'The configured client registered another redirect URI; register the current one or change WEB_ORIGIN.',
+    'The configured client lists another redirect URI than the one of its issuer.',
   ],
   [
     'redirect_uri_insecure',
@@ -57,6 +57,14 @@ describe('McpOAuthError', () => {
     expect(error.reason).toBe(reason);
     expect(error.message).toBe(message);
     expect(error.name).toBe('McpOAuthError');
+  });
+
+  it('appends guidance after the fixed message', () => {
+    expect(
+      new McpOAuthError('configured_redirect_mismatch', 'Register X.').message,
+    ).toBe(
+      'The configured client lists another redirect URI than the one of its issuer. Register X.',
+    );
   });
 });
 

@@ -12,7 +12,6 @@ import type {
   McpClientRegistrations,
   TokenEndpointAuthMethod,
 } from '../../credential-store/mcp-client-registrations';
-import { canonicalIssuerKey } from '../../credential-store/mcp-grant-key';
 import type { SteadConfig } from '../../instance-config/stead-config';
 import type { ResolveHost } from '../../web/egress';
 import { admitMcpAddresses, type McpFetchFunction } from '../egress/mcp-fetch';
@@ -21,6 +20,7 @@ import { resolveRequestAddresses } from '../../web/egress';
 import {
   clientDocumentUrl,
   isUsableRedirectOrigin,
+  issuerRedirectUri,
   redirectUriFor,
 } from './client-document';
 import {
@@ -183,7 +183,13 @@ export class McpClientRegistry {
   constructor(private readonly deps: McpClientRegistryDeps) {}
 
   async resolveClient(request: McpClientRequest): Promise<McpClientIdentity> {
-    const redirectUri = this.redirectUri();
+    if (!isUsableRedirectOrigin(this.deps.webOrigin)) {
+      throw new McpOAuthError('redirect_uri_insecure');
+    }
+
+    // Only the document client uses the bare callback; every other client
+    // uses the redirect URI of its issuer.
+    const redirectUri = issuerRedirectUri(this.deps.webOrigin, request.issuer);
     const configured = this.configuredClient(request.issuer, redirectUri);
 
     if (configured !== undefined) return configured;
@@ -193,7 +199,7 @@ export class McpClientRegistry {
         source: 'document',
         clientId: clientDocumentUrl(this.deps.webOrigin),
         tokenEndpointAuthMethod: 'none',
-        redirectUri,
+        redirectUri: redirectUriFor(this.deps.webOrigin),
       };
     }
 
@@ -218,22 +224,12 @@ export class McpClientRegistry {
     return reason;
   }
 
-  private redirectUri(): string {
-    if (!isUsableRedirectOrigin(this.deps.webOrigin)) {
-      throw new McpOAuthError('redirect_uri_insecure');
-    }
-
-    return redirectUriFor(this.deps.webOrigin);
-  }
-
   private configuredClient(
     issuer: string,
     redirectUri: string,
   ): McpClientIdentity | undefined {
-    const key = canonicalIssuerKey(issuer);
-
     const client = this.deps.settings.clients.find(
-      (entry) => canonicalIssuerKey(entry.issuer) === key,
+      (entry) => entry.issuer === issuer,
     );
 
     if (client === undefined) return undefined;
@@ -242,7 +238,10 @@ export class McpClientRegistry {
       client.redirectUri !== undefined &&
       client.redirectUri !== redirectUri
     ) {
-      throw new McpOAuthError('configured_redirect_mismatch');
+      throw new McpOAuthError(
+        'configured_redirect_mismatch',
+        `Register ${redirectUri} for this client at the authorization server, and set redirectUri to it or leave it out.`,
+      );
     }
 
     return {
@@ -256,12 +255,18 @@ export class McpClientRegistry {
     };
   }
 
+  /**
+   * The document client is the same for every issuer, so only the `iss`
+   * check tells two issuers apart for it: it is used only when the metadata
+   * also advertises `iss` support (OQ13).
+   */
   private async documentApplies(
     metadata: AuthorizationServerMetadata,
   ): Promise<boolean> {
     return (
       this.deps.settings.clientMetadataDocument &&
       metadata.client_id_metadata_document_supported === true &&
+      metadata.authorization_response_iss_parameter_supported === true &&
       (await isPublicHttpsOrigin(this.deps.webOrigin, this.deps.resolve))
     );
   }

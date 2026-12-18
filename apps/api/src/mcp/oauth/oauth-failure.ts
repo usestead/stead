@@ -48,14 +48,22 @@ const MESSAGES: Readonly<Record<McpOAuthReason, string>> = {
   no_client:
     'No client is available for this authorization server; configure one in mcpOAuth.clients.',
   configured_redirect_mismatch:
-    'The configured client registered another redirect URI; register the current one or change WEB_ORIGIN.',
+    'The configured client lists another redirect URI than the one of its issuer.',
   redirect_uri_insecure:
     'The redirect URI must use https; set WEB_ORIGIN to an https origin.',
 };
 
 export class McpOAuthError extends Error {
-  constructor(readonly reason: McpOAuthReason) {
-    super(MESSAGES[reason]);
+  /** `guidance` is operator text that holds no secret, such as a redirect URI. */
+  constructor(
+    readonly reason: McpOAuthReason,
+    guidance?: string,
+  ) {
+    super(
+      guidance === undefined
+        ? MESSAGES[reason]
+        : `${MESSAGES[reason]} ${guidance}`,
+    );
     this.name = 'McpOAuthError';
   }
 }

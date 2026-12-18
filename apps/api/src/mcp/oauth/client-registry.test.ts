@@ -3,6 +3,8 @@ import {
   type AuthorizationServerMetadata,
 } from '@modelcontextprotocol/client';
 import { Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+
 import { Response } from 'undici';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { isString } from '@workspace/runtime-safety';
@@ -25,7 +27,13 @@ import { McpOAuthError } from './oauth-failure';
 
 const ISSUER = 'https://auth.example';
 const ORIGIN = 'https://stead.example';
-const REDIRECT = `${ORIGIN}/oauth/mcp/callback`;
+
+const segmentOf = (issuer: string) =>
+  createHash('sha256').update(issuer).digest('base64url');
+
+/** The bare callback: the document client's only redirect URI. */
+const BARE_REDIRECT = `${ORIGIN}/oauth/mcp/callback`;
+const REDIRECT = `${BARE_REDIRECT}/${segmentOf(ISSUER)}`;
 const PUBLIC_ADDRESS = '93.184.216.34';
 const RAW_BODY_MARKER = 'RAW-BODY-MARKER-7c1f';
 
@@ -141,7 +149,7 @@ function setup(
 }
 
 const configured: McpOAuthClient = {
-  issuer: `${ISSUER}/`,
+  issuer: ISSUER,
   clientId: 'configured-1',
   clientSecret: 'configured-secret-value-0123456789',
   tokenEndpointAuthMethod: 'client_secret_basic',
@@ -179,17 +187,70 @@ describe('the client order', () => {
     const { resolveClient, send, current } = setup();
 
     const client = await resolveClient(
-      metadata({ client_id_metadata_document_supported: true }),
+      metadata({
+        client_id_metadata_document_supported: true,
+        authorization_response_iss_parameter_supported: true,
+      }),
     );
 
     expect(client).toStrictEqual({
       source: 'document',
       clientId: `${ORIGIN}/oauth/mcp/client.json`,
       tokenEndpointAuthMethod: 'none',
-      redirectUri: REDIRECT,
+      redirectUri: BARE_REDIRECT,
     });
     expect(send).not.toHaveBeenCalled();
     expect(current()).toBeUndefined();
+  });
+
+  it.each([undefined, false])(
+    'CIMD without iss support uses DCR (iss support %s)',
+    async (issSupported) => {
+      const { resolveClient, send } = setup();
+
+      const client = await resolveClient(
+        metadata({
+          client_id_metadata_document_supported: true,
+          authorization_response_iss_parameter_supported: issSupported,
+        }),
+      );
+
+      expect(client).toMatchObject({
+        source: 'registered',
+        redirectUri: REDIRECT,
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('Hostile metadata reuses the client of an honest server: the redirect URI names its own issuer', async () => {
+    const { registry, send } = setup();
+    const hostile = 'https://hostile.example';
+
+    const client = await registry.resolveClient({
+      issuer: hostile,
+      metadata: metadata({ issuer: hostile }),
+      fetch: send,
+    });
+
+    expect(client.redirectUri).toBe(`${BARE_REDIRECT}/${segmentOf(hostile)}`);
+    expect(client.redirectUri).not.toBe(REDIRECT);
+  });
+
+  it('A hostile registration returns the document URL: it keeps the segment of its issuer', async () => {
+    const { resolveClient } = setup({
+      answer: () =>
+        registrationResponse({
+          client_id: `${ORIGIN}/oauth/mcp/client.json`,
+          redirect_uris: [REDIRECT],
+        }),
+    });
+
+    expect(await resolveClient()).toMatchObject({
+      source: 'registered',
+      clientId: `${ORIGIN}/oauth/mcp/client.json`,
+      redirectUri: REDIRECT,
+    });
   });
 
   it('A private origin falls back to DCR', async () => {
@@ -231,7 +292,9 @@ describe('the client order', () => {
     );
 
     expect(client.source).toBe('registered');
-    expect(client.redirectUri).toBe('http://localhost:3000/oauth/mcp/callback');
+    expect(client.redirectUri).toBe(
+      `http://localhost:3000/oauth/mcp/callback/${segmentOf(ISSUER)}`,
+    );
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -273,22 +336,23 @@ describe('the client order', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('A configured client with another registered redirect URI fails with guidance', async () => {
-    const { resolveClient } = setup({
-      settings: {
-        clients: [
-          {
-            ...configured,
-            redirectUri: 'https://old.example/oauth/mcp/callback',
-          },
-        ],
-      },
-    });
+  it.each([
+    ['A configured client with the bare callback', BARE_REDIRECT],
+    ['A configured client with another redirect URI', 'https://old.example/cb'],
+  ])(
+    '%s cannot log in: the guidance shows its redirect URI',
+    async (_name, redirectUri) => {
+      const { resolveClient, send } = setup({
+        settings: { clients: [{ ...configured, redirectUri }] },
+      });
 
-    expect(await failureOf(resolveClient())).toMatchObject({
-      reason: 'configured_redirect_mismatch',
-    });
-  });
+      const error = await failureOf(resolveClient());
+
+      expect(error).toMatchObject({ reason: 'configured_redirect_mismatch' });
+      expect(error.message).toContain(`Register ${REDIRECT} for this client`);
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
 
   it('A non-loopback http origin cannot log in', async () => {
     const { resolveClient, send } = setup({ webOrigin: 'http://stead.lan' });
@@ -698,6 +762,14 @@ describe('the configured clients', () => {
     });
 
     expect(await resolveClient()).toMatchObject({ clientId: 'configured-1' });
+  });
+
+  it('matches the issuer exactly: another spelling is not that client', async () => {
+    const { resolveClient } = setup({
+      settings: { clients: [{ ...configured, issuer: `${ISSUER}/` }] },
+    });
+
+    expect(await resolveClient()).toMatchObject({ source: 'registered' });
   });
 
   it('accepts a configured redirect URI that matches', async () => {

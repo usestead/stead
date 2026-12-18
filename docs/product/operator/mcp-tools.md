@@ -339,8 +339,9 @@ client for each installation and authorization server, chosen in this order:
 1. A client you listed in `mcpOAuth.clients`.
 2. The installation's client metadata document, when `mcpOAuth.clientMetadataDocument`
    is on (the default), the first `WEB_ORIGIN` entry is public `https`, and the
-   authorization server advertises `client_id_metadata_document_supported`.
-   Stead stores nothing for it.
+   authorization server advertises both `client_id_metadata_document_supported`
+   and `authorization_response_iss_parameter_supported`. Stead stores nothing
+   for it.
 3. A client that Stead registers once by dynamic client registration and stores
    encrypted. Two owners who start at a new server share that one registration.
 
@@ -356,29 +357,36 @@ These settings take effect with OAuth servers; nothing reads them before that.
         "issuer": "https://auth.example",
         "clientId": "stead",
         "clientSecret": "{env:MCP_AUTH_CLIENT_SECRET}",
-        "redirectUri": "https://stead.example/oauth/mcp/callback",
+        "redirectUri": "https://stead.example/oauth/mcp/callback/ZE2J8ayaFIfCkeB3Lk-qemb1r9-rp1zMy8gyNIm2Xq0",
       },
     ],
   },
 }
 ```
 
-- `issuer` is the `issuer` of the server's metadata, an `https` URL. Two
-  spellings of one issuer (`https://Auth.example:443` and `https://auth.example`)
-  count once.
+- `issuer` is the `issuer` of the server's metadata, an `https` URL, compared
+  as an exact string: `https://auth.example/tenant` and
+  `https://auth.example/tenant/` are two issuers.
 - `clientSecret` is a whole `{env:}` or `{path:}` token, protected like other
   configuration secrets. Without it the client is public (`none`); with it the
   method defaults to `client_secret_basic`, and `tokenEndpointAuthMethod` can
   say `client_secret_post`.
-- `redirectUri` is the redirect URI you registered. Stead cannot change your
-  registration, so a login fails with that guidance while it differs from the
-  current redirect URI. Leave it out to skip the check.
+- `redirectUri` is the redirect URI you registered. It must be the redirect
+  URI of the client's issuer (below). Stead cannot change your registration,
+  so while it differs a login fails and shows the URI to register. Leave it
+  out to skip the check.
 - A listed client is never stored. Adding one changes new logins only: an
   existing grant keeps the client that issued it.
 
 ### Redirect URI and the web origin
 
-The redirect URI is `<first WEB_ORIGIN entry>/oauth/mcp/callback`. It must use
+A listed or registered client uses a redirect URI for its issuer:
+`<first WEB_ORIGIN entry>/oauth/mcp/callback/<segment>`, where the segment is
+the unpadded base64url SHA-256 of the exact issuer string. Register that URI
+for a client you list. Only the client metadata
+document uses `/oauth/mcp/callback` with no segment. A separate URI for each
+issuer lets an authorization server refuse a login that another issuer's
+metadata steered to it. The redirect URI must use
 `https`; a loopback origin such as `http://localhost:3000` may use `http`. With
 any other `http` origin a login fails and says to use `https`. When you change
 the first `WEB_ORIGIN` entry, Stead registers a new client for new logins and
@@ -388,7 +396,7 @@ must already have the new redirect URI.
 ### The client metadata document
 
 The web origin serves one static document at `/oauth/mcp/client.json`. Its
-`client_id` is its own URL, its `redirect_uris` holds the callback URI only, and
+`client_id` is its own URL, its `redirect_uris` holds only the callback URI with no segment, and
 its `token_endpoint_auth_method` is `none`. It holds no secret and no owner
 data, and it follows the first `WEB_ORIGIN` entry, never the request's `Host`.
 An origin counts as public only when every address its host name resolves to

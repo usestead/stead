@@ -174,8 +174,8 @@ describe('MCP client registry on the database', () => {
     );
 
     expect(replaced.clientId).not.toBe(stored.clientId);
-    expect(replaced.redirectUri).toBe(
-      'https://new.registry.test/oauth/mcp/callback',
+    expect(replaced.redirectUri).toMatch(
+      /^https:\/\/new\.registry\.test\/oauth\/mcp\/callback\/[\w-]{43}$/u,
     );
     expect(await snapshot(grantId)).toStrictEqual(before);
 

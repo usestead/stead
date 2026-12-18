@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import {
   buildClientDocument,
   clientDocumentUrl,
   isUsableRedirectOrigin,
+  issuerRedirectUri,
   redirectUriFor,
 } from './client-document';
 
@@ -26,6 +29,29 @@ describe('the client document', () => {
     );
     expect(redirectUriFor('http://localhost:3000')).toBe(
       'http://localhost:3000/oauth/mcp/callback',
+    );
+  });
+
+  it('gives each exact issuer its own callback segment', () => {
+    // base64url, no padding, of SHA-256("https://auth.example/tenant").
+    const segment = createHash('sha256')
+      .update('https://auth.example/tenant')
+      .digest('base64')
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replace(/=+$/u, '');
+
+    expect(
+      issuerRedirectUri('https://stead.example', 'https://auth.example/tenant'),
+    ).toBe(`https://stead.example/oauth/mcp/callback/${segment}`);
+    expect(segment).toMatch(/^[\w-]{43}$/u);
+    expect(
+      issuerRedirectUri(
+        'https://stead.example',
+        'https://auth.example/tenant/',
+      ),
+    ).not.toBe(
+      issuerRedirectUri('https://stead.example', 'https://auth.example/tenant'),
     );
   });
 
