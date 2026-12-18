@@ -264,22 +264,30 @@ export class McpNotSentError extends Error {
   }
 }
 
-/** Admission, and the abort check that follows it: a failure here sent nothing. */
+/** Admission: a failure here sent nothing. */
 async function admitBeforeSend(
   url: URL,
   signal: AbortSignal,
   deps: McpFetchDeps,
 ): Promise<Array<ResolvedAddress>> {
   try {
-    const admitted = await admitRequest(url, signal, deps);
-
-    // A disposed fetch creates no agent and dispatches nothing.
-    signal.throwIfAborted();
-
-    return admitted;
+    return await admitRequest(url, signal, deps);
   } catch (error) {
     // An egress refusal is already a per-call object that names its cause.
     throw error instanceof McpEgressError ? error : new McpNotSentError(error);
+  }
+}
+
+/**
+ * The last check before dispatch. Nothing awaits between it and `send`, so an
+ * abort that lands while the admission result was travelling back still reads
+ * as not sent. A disposed fetch creates no agent and dispatches nothing.
+ */
+function assertNotAborted(signal: AbortSignal): void {
+  try {
+    signal.throwIfAborted();
+  } catch (error) {
+    throw new McpNotSentError(error);
   }
 }
 
@@ -307,6 +315,8 @@ export function createMcpFetch(deps: McpFetchDeps): McpFetch {
       );
 
       const admitted = await admitBeforeSend(target, signal, deps);
+
+      assertNotAborted(signal);
 
       return send(target.href, {
         ...init,

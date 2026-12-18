@@ -182,23 +182,36 @@ describe('mcpGrantExchange', () => {
     },
   );
 
-  it('sends nothing when a basic secret cannot be encoded', async () => {
-    const send = vi.fn<McpFetchFunction>();
+  it.each([
+    ['a percent sequence', 'a%2Fb', 'id:with space', 'id%3Awith+space:a%252Fb'],
+    [
+      'non-Latin1 characters',
+      'sécrét中',
+      'client-1',
+      'client-1:s%C3%A9cr%C3%A9t%E4%B8%AD',
+    ],
+  ])(
+    'form-encodes the client id and the secret separately for Basic: %s',
+    async (_name, secret, clientId, encoded) => {
+      const send = vi.fn<McpFetchFunction>(() =>
+        Promise.resolve(tokenAnswer()),
+      );
 
-    const { run } = exchangeWith(send, {
-      clientId: 'client-1',
-      clientSecret: 'sécrét中',
-      tokenEndpointAuthMethod: 'client_secret_basic',
-    });
+      const { run } = exchangeWith(send, {
+        clientId,
+        clientSecret: secret,
+        tokenEndpointAuthMethod: 'client_secret_basic',
+      });
 
-    await expect(
-      run(grantSecret({ tokenEndpointAuthMethod: 'client_secret_basic' })),
-    ).resolves.toStrictEqual({
-      outcome: 'permanent',
-      reason: 'client_secret_unencodable',
-    });
-    expect(send).not.toHaveBeenCalled();
-  });
+      await expect(
+        run(grantSecret({ tokenEndpointAuthMethod: 'client_secret_basic' })),
+      ).resolves.toMatchObject({ outcome: 'refreshed' });
+
+      expect((await bodyOf(send)).headers.authorization).toBe(
+        `Basic ${btoa(encoded)}`,
+      );
+    },
+  );
 
   it('A refresh of a grant without a refresh token sends nothing', async () => {
     const send = vi.fn<McpFetchFunction>();

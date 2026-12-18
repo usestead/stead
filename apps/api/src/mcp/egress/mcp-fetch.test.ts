@@ -1041,6 +1041,55 @@ describe('The MCP egress mutation seams', () => {
   });
 });
 
+describe('an abort that lands between admission and dispatch', () => {
+  /** Undici rejects at once when the signal is already aborted, and sends nothing. */
+  const sendLikeUndici = vi.fn<typeof undiciFetch>((_input, init) =>
+    init?.signal?.aborted
+      ? Promise.reject(new Error('the signal was already aborted'))
+      : Promise.resolve(new Response('ok')),
+  );
+
+  // Each count puts the abort at another microtask after the lookup answers, so
+  // one of them lands in the gap that the admission check leaves open.
+  it.each(Array.from({ length: 14 }, (_unused, hops) => hops))(
+    'is never read as a request that was sent (%i microtasks)',
+    async (hops) => {
+      const controller = new AbortController();
+      const reason = new Error('aborted after the check');
+      sendLikeUndici.mockClear();
+
+      const mcp = createMcpFetch({
+        mode: { kind: 'connection' },
+        source: WORKSPACE,
+        privateHosts: [],
+        resolve: () => {
+          let delayed: Promise<void> = Promise.resolve();
+
+          for (let hop = 0; hop < hops; hop += 1) {
+            delayed = delayed.then(() => undefined);
+          }
+
+          void delayed.then(() => controller.abort(reason));
+
+          return Promise.resolve([{ address: PUBLIC, family: 4 as const }]);
+        },
+        fetch: sendLikeUndici,
+      });
+
+      const outcome = await mcp
+        .fetch('https://mcp.example/mcp', { signal: controller.signal })
+        .then(
+          () => 'sent' as const,
+          (error: unknown) => error,
+        );
+
+      expect(outcome === 'sent' || outcome instanceof McpNotSentError).toBe(
+        true,
+      );
+    },
+  );
+});
+
 /** What a request failed with: the cause that a not-sent wrapper carries, else the error itself. */
 async function causeOf(request: Promise<unknown>): Promise<Error | undefined> {
   let thrown: unknown;

@@ -34,15 +34,6 @@ export type McpAccessGrant = {
   readonly accessToken: string;
 };
 
-/** How one refresh reaches the token endpoint. The store owns the lease; the caller owns the request. */
-export type McpRefreshHooks = {
-  readonly exchange: (
-    secret: McpGrantSecret,
-  ) => Promise<GrantExchange<McpGrantSecret>>;
-  /** A refresh answer that no row could take: revoke it, best effort. Not awaited. */
-  readonly discard: (secret: McpGrantSecret) => void | Promise<void>;
-};
-
 export type McpGrantStoreRepository = RefreshRepository &
   Pick<
     StoredCredentialRepository,
@@ -57,6 +48,12 @@ export type McpGrantStoreDeps = {
   readonly options: CredentialRefreshOptions;
   /** Adds a token to the protected values before it is used. */
   readonly protect: (value: string) => void;
+  /** Sends one refresh request. The store owns the lease; the caller owns the request. */
+  readonly exchange: (
+    secret: McpGrantSecret,
+  ) => Promise<GrantExchange<McpGrantSecret>>;
+  /** A refresh answer that no row could take: revoke it, best effort. Not awaited. */
+  readonly discard: (secret: McpGrantSecret) => void | Promise<void>;
   readonly now?: () => number;
 };
 
@@ -70,8 +67,6 @@ type Key = { readonly resource: string; readonly issuer: string };
 export class McpGrantStore {
   private readonly now: () => number;
   private readonly refresher: GrantRefresher<McpGrantSecret, McpAccessGrant>;
-  /** The hooks of the caller that started a refresh, by grant row. */
-  private readonly hooks = new Map<string, McpRefreshHooks>();
 
   constructor(private readonly deps: McpGrantStoreDeps) {
     this.now = deps.now ?? Date.now;
@@ -81,47 +76,37 @@ export class McpGrantStore {
       options: deps.options,
       ring: deps.ring,
       owner: `${hostname()}:${process.pid}:${randomUUID()}`,
-      openCurrent: (_name, row) => {
-        const secrets = this.open(row);
-
-        return {
-          expiresAt: row.expiresAt,
-          secrets,
-          result: this.grantOf(row, secrets),
-        };
-      },
-      exchange: (row, secret) => this.hooksFor(row.id).exchange(secret),
+      openCurrent: (_name, row) => ({
+        expiresAt: row.expiresAt,
+        secrets: this.open(row),
+      }),
+      exchange: deps.exchange,
       result: (saved, secret) => this.grantOf(saved, secret),
-      accessTokenOf: (grant) => grant.accessToken,
-      discard: (row, secret) => this.hooksFor(row.id).discard(secret),
+      discard: deps.discard,
     });
   }
 
   /** The token to send now, refreshed first when it expires within the margin. */
-  async current(key: Key, hooks: McpRefreshHooks): Promise<McpAccessGrant> {
+  async current(key: Key): Promise<McpAccessGrant> {
     const row = await this.find(key);
     const secret = this.open(row);
 
     if (!this.isExpiring(row)) return this.grantOf(row, secret);
 
-    return this.refresh(row, secret, hooks);
+    return this.refresh(row, secret);
   }
 
   /**
    * The answer to one rejection: the newer stored token when a peer wrote one,
    * else one refresh. A grant that cannot refresh has lost access.
    */
-  async recover(
-    key: Key,
-    rejected: string,
-    hooks: McpRefreshHooks,
-  ): Promise<McpAccessGrant> {
+  async recover(key: Key, rejected: string): Promise<McpAccessGrant> {
     const row = await this.find(key);
     const secret = this.open(row);
 
     if (secret.accessToken !== rejected) return this.grantOf(row, secret);
 
-    return this.refresh(row, secret, hooks, rejected);
+    return this.refresh(row, secret, rejected);
   }
 
   /** Gives the version that a request carried the state `needs_login`; a newer version stays. */
@@ -190,14 +175,6 @@ export class McpGrantStore {
     }
   }
 
-  private hooksFor(rowId: string): McpRefreshHooks {
-    const hooks = this.hooks.get(rowId);
-
-    if (hooks === undefined) throw new Error('no hooks for this refresh');
-
-    return hooks;
-  }
-
   private async find(key: Key): Promise<StoredCredentialRow> {
     const row = await this.deps.repository.findInstallationGrant(
       canonicalGrantKey(key),
@@ -254,27 +231,18 @@ export class McpGrantStore {
   private async refresh(
     row: StoredCredentialRow,
     secret: McpGrantSecret,
-    hooks: McpRefreshHooks,
     rejectedValue?: string,
   ): Promise<McpAccessGrant> {
     if (secret.refreshToken === undefined) {
       return this.withoutRefreshToken(row, secret, rejectedValue);
     }
 
-    const owns = !this.hooks.has(row.id);
-
-    if (owns) this.hooks.set(row.id, hooks);
-
-    try {
-      return await this.refresher.refreshSingleFlight({
-        name: GRANT_NAME,
-        row,
-        secrets: secret,
-        ...(rejectedValue !== undefined && { rejectedValue }),
-      });
-    } finally {
-      if (owns) this.hooks.delete(row.id);
-    }
+    return this.refresher.refreshSingleFlight({
+      name: GRANT_NAME,
+      row,
+      secrets: secret,
+      ...(rejectedValue !== undefined && { rejectedValue }),
+    });
   }
 
   /** A grant with no refresh token serves until it expires or a server rejects it. */

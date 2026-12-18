@@ -9,7 +9,8 @@ const KEY = {
 };
 
 const SERVER = {
-  url: 'https://mcp.example/mcp',
+  kind: 'operator' as const,
+  serverUrl: 'https://mcp.example/mcp',
   authorizationServer: 'https://auth.example',
 };
 
@@ -92,8 +93,41 @@ describe('McpRefreshFetches', () => {
 
     expect(second).not.toBe(first);
 
-    fetches.register(KEY, { url: SERVER.url });
+    fetches.register(KEY, { kind: 'operator', serverUrl: SERVER.serverUrl });
     expect(fetches.fetchFor(KEY)).not.toBe(second);
+  });
+
+  it('keeps a refresh in flight when another entry of the same grant registers', async () => {
+    const aborted = vi.fn();
+
+    const transport = vi.fn<typeof undiciFetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted();
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+
+    const fetches = fetchesOver('93.184.216.34', transport);
+    fetches.register(KEY, SERVER);
+
+    const request = fetches.fetchFor(KEY)(TOKEN_URL);
+    request.catch(() => undefined);
+
+    await vi.waitFor(() => expect(transport).toHaveBeenCalled());
+
+    // A second entry names the same resource and issuer under another URL.
+    fetches.register(KEY, {
+      ...SERVER,
+      serverUrl: 'https://mcp.example/mcp/v2',
+    });
+
+    expect(aborted).not.toHaveBeenCalled();
+
+    fetches.dispose();
+    await expect(request).rejects.toThrow('aborted');
   });
 
   it('aborts what is in flight when disposed', async () => {

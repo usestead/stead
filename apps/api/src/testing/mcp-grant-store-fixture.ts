@@ -6,7 +6,7 @@ import {
   type McpGrantStoreRepository,
 } from '../credential-store/mcp-grant-store';
 import type { McpFetchFunction } from '../mcp/egress/mcp-fetch';
-import { McpGrantAccess } from '../mcp/oauth/grant-access';
+import { mcpGrantRefresh } from '../mcp/oauth/grant-refresh-hooks';
 import { McpRefreshFetches } from '../mcp/oauth/refresh-fetches';
 import { grantRing } from './mcp-grant-fixtures';
 
@@ -25,10 +25,10 @@ function publicFetches(send: McpFetchFunction) {
 }
 
 /**
- * A grant access over `repository`, whose refreshes go through `send`: the
- * store reads and writes the rows, and the fetches are the access's own.
+ * A grant store over `repository`, whose refreshes go through `send`: the
+ * store reads and writes the rows, and the fetches are its owner's.
  */
-export function grantAccessOver(
+export function grantStoreOver(
   repository: McpGrantStoreRepository & { readonly clock?: number },
   send: McpFetchFunction,
   options: {
@@ -43,22 +43,9 @@ export function grantAccessOver(
   const now = () =>
     repository.clock === undefined ? Date.now() : repository.clock;
 
-  const store = new McpGrantStore({
-    repository,
-    ring: options.ring ?? grantRing,
-    options: {
-      ...DEFAULT_CREDENTIAL_REFRESH_OPTIONS,
-      waitMs: options.waitMs ?? 40,
-      pollMs: 2,
-    },
-    protect,
-    now,
-  });
-
   const fetches = publicFetches(send);
 
-  const access = new McpGrantAccess({
-    store,
+  const refresh = mcpGrantRefresh({
     fetches,
     client: () =>
       Promise.resolve({
@@ -69,5 +56,18 @@ export function grantAccessOver(
     now,
   });
 
-  return { access, fetches };
+  const store = new McpGrantStore({
+    repository,
+    ring: options.ring ?? grantRing,
+    options: {
+      ...DEFAULT_CREDENTIAL_REFRESH_OPTIONS,
+      waitMs: options.waitMs ?? 40,
+      pollMs: 2,
+    },
+    protect,
+    ...refresh,
+    now,
+  });
+
+  return { store, fetches };
 }

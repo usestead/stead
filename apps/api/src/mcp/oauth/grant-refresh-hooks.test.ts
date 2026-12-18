@@ -15,7 +15,7 @@ import {
   grantSecret,
   seedGrant,
 } from '../../testing/mcp-grant-fixtures';
-import { grantAccessOver } from '../../testing/mcp-grant-access-fixture';
+import { grantStoreOver } from '../../testing/mcp-grant-store-fixture';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 
 const KEY = { resource: GRANT_RESOURCE, issuer: GRANT_ISSUER };
@@ -36,7 +36,7 @@ function accessOver(
   protect: (value: string) => void,
   send: McpFetchFunction,
 ) {
-  return grantAccessOver(repository, send, { ring, protect }).access;
+  return grantStoreOver(repository, send, { ring, protect }).store;
 }
 
 function setup(
@@ -65,7 +65,7 @@ async function rejection(promise: Promise<unknown>) {
   );
 }
 
-describe('McpGrantAccess.current', () => {
+describe('McpGrantStore.current', () => {
   it('reads the stored token and protects it without a refresh', async () => {
     const { repository, access, protect, send } = setup();
     const row = await seedGrant(repository);
@@ -208,7 +208,7 @@ describe('McpGrantAccess.current', () => {
   });
 });
 
-describe('McpGrantAccess.recover', () => {
+describe('McpGrantStore.recover', () => {
   it('A recovery after one rejection uses a newer stored token and sends no refresh', async () => {
     const { repository, access, send } = setup();
     await seedGrant(
@@ -271,7 +271,7 @@ describe('McpGrantAccess.recover', () => {
   });
 });
 
-describe('McpGrantAccess writes', () => {
+describe('McpGrantStore writes', () => {
   it('marks only the version that the request carried', async () => {
     const { repository, access } = setup();
     const row = await seedGrant(repository);
@@ -390,7 +390,7 @@ describe('McpGrantAccess writes', () => {
   });
 });
 
-describe('McpGrantAccess.fingerprint and isUsable', () => {
+describe('McpGrantStore.fingerprint and isUsable', () => {
   it('changes with a login and with no refresh or needs_login write', async () => {
     const { repository, access } = setup();
 
@@ -454,7 +454,7 @@ describe('McpGrantAccess.fingerprint and isUsable', () => {
   });
 });
 
-describe('McpGrantAccess disconnect during a refresh', () => {
+describe('McpGrantStore disconnect during a refresh', () => {
   it('Disconnect of a grant during a refresh asks to revoke the returned token and stores nothing', async () => {
     const seen: Array<string> = [];
 
@@ -513,6 +513,52 @@ describe('McpGrantAccess disconnect during a refresh', () => {
     expect(repository.rows.size).toBe(0);
   });
 
+  it('sends nothing to the revocation endpoint of metadata that names another issuer', async () => {
+    const seen: Array<string> = [];
+
+    const send: McpFetchFunction = vi.fn((url) => {
+      const target = String(url);
+      seen.push(target);
+
+      if (target.endsWith('/token')) {
+        repository.rows.clear();
+
+        return Promise.resolve(
+          answer({
+            access_token: NEW_ACCESS,
+            refresh_token: 'refresh-token-ROTATED000000',
+            token_type: 'Bearer',
+          }),
+        );
+      }
+
+      return Promise.resolve(
+        answer({
+          issuer: 'https://other.example',
+          authorization_endpoint: 'https://other.example/authorize',
+          token_endpoint: 'https://other.example/token',
+          revocation_endpoint: 'https://other.example/revoke',
+          response_types_supported: ['code'],
+        }),
+      );
+    });
+
+    const { repository, access } = setup(send);
+    await seedGrant(
+      repository,
+      grantSecret(),
+      new Date(repository.clock + 1000),
+    );
+
+    await rejection(access.current(KEY));
+    await vi.waitFor(() =>
+      expect(seen.some((url) => url.includes('.well-known'))).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(seen.filter((url) => url.endsWith('/revoke'))).toStrictEqual([]);
+  });
+
   it('ignores a failing revocation', async () => {
     const send: McpFetchFunction = vi.fn((url) => {
       if (String(url).endsWith('/token')) {
@@ -541,5 +587,73 @@ describe('McpGrantAccess disconnect during a refresh', () => {
       CredentialUnusableError,
     );
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('McpGrantStore with overlapping refreshes of one row', () => {
+  it('lets a flight on a newer version refresh after the flight on the older one returned', async () => {
+    const SECOND = 'access-token-SECONDSECOND';
+
+    const send = vi
+      .fn<McpFetchFunction>()
+      .mockResolvedValueOnce(
+        answer({
+          access_token: NEW_ACCESS,
+          token_type: 'Bearer',
+          expires_in: 60,
+        }),
+      )
+      .mockResolvedValueOnce(
+        answer({
+          access_token: SECOND,
+          token_type: 'Bearer',
+          expires_in: 3600,
+        }),
+      );
+
+    const { repository, access } = setup(send);
+
+    const row = await seedGrant(
+      repository,
+      grantSecret(),
+      new Date(repository.clock + 60_000),
+    );
+
+    // The first refresh commits version 2, which expires inside the margin,
+    // and is held before it can return.
+    let release: () => void = () => undefined;
+    repository.heldAcknowledgment = new Promise<void>(
+      (resolve) => (release = resolve),
+    );
+
+    const first = access.current(KEY);
+
+    await vi.waitFor(() =>
+      expect(repository.rows.get(row.id)?.version).toBe(2),
+    );
+
+    // A peer holds the lease of version 2, so the second flight waits for it.
+    const committed = repository.rows.get(row.id)!;
+
+    repository.rows.set(row.id, {
+      ...committed,
+      refreshOwner: 'peer',
+      refreshLeaseUntil: new Date(repository.clock + 3_600_000),
+    });
+
+    const second = access.recover(KEY, NEW_ACCESS);
+
+    release();
+    await first;
+
+    // The first flight has returned. The peer lets go.
+    repository.rows.set(row.id, {
+      ...repository.rows.get(row.id)!,
+      refreshOwner: null,
+      refreshLeaseUntil: null,
+    });
+
+    await expect(second).resolves.toMatchObject({ accessToken: SECOND });
+    expect(repository.rows.get(row.id)?.status).toBe('active');
   });
 });

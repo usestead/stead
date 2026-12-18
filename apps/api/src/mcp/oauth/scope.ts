@@ -14,15 +14,3 @@ export function validChallengeScope(
     ? value
     : undefined;
 }
-
-/** The tokens of both scopes, the first scope's order first, each once. */
-export function unionScope(
-  first: string | undefined,
-  second: string | undefined,
-): string | undefined {
-  const tokens = new Set(
-    [first, second].flatMap((scope) => scope?.split(' ') ?? []),
-  );
-
-  return tokens.size === 0 ? undefined : [...tokens].join(' ');
-}

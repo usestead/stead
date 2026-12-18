@@ -8,7 +8,7 @@ import { openMcpGrant } from '../../credential-store/storage/credential-cipher';
 import { McpGrants } from '../../credential-store/storage/mcp-grants';
 import { StoredCredentialRepository } from '../../credential-store/storage/stored-credential.repository';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
-import { grantAccessOver } from '../../testing/mcp-grant-access-fixture';
+import { grantStoreOver } from '../../testing/mcp-grant-store-fixture';
 
 const ring = parseCredentialKeys([Buffer.alloc(32, 11).toString('base64')]);
 
@@ -27,7 +27,7 @@ const grant = {
   tokenEndpointAuthMethod: 'none',
 } as const;
 
-describe('McpGrantAccess against the stored_credentials table', () => {
+describe('McpGrantStore against the stored_credentials table', () => {
   let sql: ReturnType<typeof postgres>;
   let repository: StoredCredentialRepository;
 
@@ -61,7 +61,7 @@ describe('McpGrantAccess against the stored_credentials table', () => {
       return answer();
     };
 
-    const { access } = grantAccessOver(repository, send, {
+    const { store: access } = grantStoreOver(repository, send, {
       ring,
       waitMs: 5000,
     });

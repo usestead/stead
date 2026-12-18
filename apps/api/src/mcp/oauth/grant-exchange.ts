@@ -77,41 +77,35 @@ function recordedAuthentication(
 
 const NEEDS_SECRET = new Set(['client_secret_basic', 'client_secret_post']);
 
-type Authentication =
-  | {
-      readonly kind: 'ready';
-      readonly apply: ReturnType<typeof recordedAuthentication>;
-    }
-  | { readonly kind: 'missing' | 'unencodable' };
+/** `application/x-www-form-urlencoded` of one value, as RFC 6749 section 2.3.1 asks of a Basic id and secret. */
+const formEncoded = (value: string) =>
+  new URLSearchParams({ v: value }).toString().slice(2);
 
-/** How the recorded method applies, or why it cannot: nothing is sent in the second case. */
-function authenticationFor(client: RevocationClient): Authentication {
-  const needsSecret = NEEDS_SECRET.has(client.tokenEndpointAuthMethod);
+/** How the recorded method applies, or `undefined` when a secret is missing: nothing is sent then. */
+function authenticationFor(
+  client: RevocationClient,
+): ReturnType<typeof recordedAuthentication> | undefined {
+  const { clientSecret } = client;
 
-  if (needsSecret && client.clientSecret === undefined) {
-    return { kind: 'missing' };
+  if (
+    NEEDS_SECRET.has(client.tokenEndpointAuthMethod) &&
+    clientSecret === undefined
+  ) {
+    return undefined;
   }
 
-  if (client.tokenEndpointAuthMethod !== 'client_secret_basic') {
-    return { kind: 'ready', apply: recordedAuthentication(client, undefined) };
-  }
-
-  try {
-    return {
-      kind: 'ready',
-      apply: recordedAuthentication(
-        client,
-        btoa(`${client.clientId}:${client.clientSecret}`),
-      ),
-    };
-  } catch {
-    return { kind: 'unencodable' };
-  }
+  return recordedAuthentication(
+    client,
+    client.tokenEndpointAuthMethod === 'client_secret_basic' &&
+      clientSecret !== undefined
+      ? btoa(`${formEncoded(client.clientId)}:${formEncoded(clientSecret)}`)
+      : undefined,
+  );
 }
 
 type Prepared = {
   readonly send: McpFetchFunction;
-  readonly authentication: Authentication;
+  readonly authentication: ReturnType<typeof authenticationFor>;
 };
 
 /** Everything that can fail before a byte leaves: a failure here sends nothing. */
@@ -210,19 +204,13 @@ export function mcpGrantExchange(deps: McpGrantExchangeDeps) {
 
     const { authentication } = prepared;
 
-    if (authentication.kind !== 'ready') {
-      return {
-        outcome: 'permanent',
-        reason:
-          authentication.kind === 'missing'
-            ? 'client_secret_missing'
-            : 'client_secret_unencodable',
-      };
+    if (authentication === undefined) {
+      return { outcome: 'permanent', reason: 'client_secret_missing' };
     }
 
     return requestRefresh(deps, grant, grant.refreshToken, {
       send: prepared.send,
-      authenticate: authentication.apply,
+      authenticate: authentication,
     });
   };
 }
