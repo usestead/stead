@@ -211,6 +211,80 @@ describe('discoverMcpOAuth', () => {
     ).toBe('issuer_mismatch');
   });
 
+  it('Resource metadata that names no authorization server fails as missing metadata', async () => {
+    const { send } = network({
+      ...STANDARD,
+      'https://mcp.example/.well-known/oauth-protected-resource/mcp': () =>
+        json({ resource: SERVER }),
+    });
+
+    expect(
+      await reasonOf(discoverMcpOAuth({ serverUrl: SERVER, fetch: send })),
+    ).toBe('discovery_failed');
+  });
+
+  it('A named authorization server over http is refused before any request', async () => {
+    const { send, asked } = network({});
+
+    expect(
+      await reasonOf(
+        discoverMcpOAuth({
+          serverUrl: SERVER,
+          authorizationServer: 'http://auth.example',
+          fetch: send,
+        }),
+      ),
+    ).toBe('insecure_url');
+
+    expect(asked).toEqual([]);
+  });
+
+  it('A 401 without a hint is probed once and the metadata is asked for once', async () => {
+    const { send, asked } = network({
+      [SERVER]: () => new Response('', { status: 401 }),
+    });
+
+    expect(
+      await reasonOf(discoverMcpOAuth({ serverUrl: SERVER, fetch: send })),
+    ).toBe('discovery_failed');
+
+    expect(asked.filter((url) => url === SERVER)).toHaveLength(1);
+    expect(
+      asked.filter((url) => url.includes('oauth-protected-resource')),
+    ).toEqual([
+      'https://mcp.example/.well-known/oauth-protected-resource/mcp',
+      'https://mcp.example/.well-known/oauth-protected-resource',
+    ]);
+  });
+
+  it('The probe that asks for the hint is a JSON-RPC ping', async () => {
+    const hint = 'https://mcp.example/prm';
+
+    const { send } = network({
+      [SERVER]: () =>
+        new Response('', {
+          status: 401,
+          headers: { 'www-authenticate': `Bearer resource_metadata="${hint}"` },
+        }),
+      [hint]: () => json(PRM),
+      'https://auth.example/.well-known/oauth-authorization-server': () =>
+        json(AS_METADATA),
+    });
+
+    await discoverMcpOAuth({ serverUrl: SERVER, fetch: send });
+
+    const probe = send.mock.calls.find(([url]) => String(url) === SERVER);
+
+    expect(probe?.[1]).toEqual({
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+    });
+  });
+
   it('Metadata that holds a body over the limit fails', async () => {
     const { send } = network({
       ...STANDARD,

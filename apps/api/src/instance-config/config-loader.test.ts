@@ -6352,6 +6352,47 @@ describe('loadInstanceConfig — mcpServers oauth (add-mcp-oauth 3.4)', () => {
     });
   });
 
+  it('keeps only the oauth settings that the entry names', () => {
+    const oauthOf = () => {
+      const server = loadInstanceConfig().mcpServers['docs'];
+
+      return server !== undefined && 'oauth' in server
+        ? server.oauth
+        : undefined;
+    };
+
+    writeConfig(entry(', "oauth": true'));
+    expect(oauthOf()).toStrictEqual({});
+
+    writeConfig(entry(', "oauth": { "scope": "read" }'));
+    expect(oauthOf()).toStrictEqual({ scope: 'read' });
+
+    writeConfig(
+      entry(', "oauth": { "authorizationServer": "https://auth.example" }'),
+    );
+    expect(oauthOf()).toStrictEqual({
+      authorizationServer: 'https://auth.example',
+    });
+  });
+
+  it('accepts a header that is not Authorization beside oauth', () => {
+    writeConfig(entry(', "oauth": true, "headers": { "x-trace": "on" }'));
+
+    expect(loadInstanceConfig().mcpServers['docs']).toMatchObject({
+      headers: { 'x-trace': 'on' },
+      oauth: {},
+    });
+  });
+
+  it.each(['not a url', 'https://u@auth.example', 'https://:p@auth.example'])(
+    'refuses the authorization server %s',
+    (value) => {
+      writeConfig(entry(`, "oauth": { "authorizationServer": "${value}" }`));
+
+      expect(() => loadInstanceConfig()).toThrow(/authorizationServer/);
+    },
+  );
+
   it('leaves oauth off when the field is absent', () => {
     writeConfig(entry(''));
 

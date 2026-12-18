@@ -3010,6 +3010,7 @@ describe('McpRuntimeService servers with oauth on (add-mcp-oauth 3.4)', () => {
     expect(
       lines.filter((line) => line.includes('mcp:login docs')),
     ).toHaveLength(1);
+    expect(lines.filter((line) => line.includes('plain'))).toEqual([]);
     expect(lines.join('\n')).not.toMatch(/https?:/);
 
     await runtime.onModuleDestroy();
