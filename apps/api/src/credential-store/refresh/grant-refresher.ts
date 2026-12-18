@@ -1,83 +1,114 @@
 import { Logger } from '@nestjs/common';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { protectStoredValue } from '../../instance-config/configured-credentials';
-import type { SteadConfig } from '../../instance-config/stead-config';
 import { storedCredentials } from '../../db/schema';
 import { sealPayload } from '../storage/credential-cipher';
-import type { CodexLoginSecret } from '../storage/credential-cipher';
+import type { StoredSecret } from '../storage/credential-cipher';
 import type { CredentialKeyRing } from '../credential-keys';
-import { codexTokenClaims, refreshCodexToken } from './codex-oauth';
-import type { CodexRefreshResult, CodexTokenClaims } from './codex-oauth';
 import {
   CredentialRefreshUnavailableError,
   CredentialStoreError,
   CredentialUnusableError,
-  codexResult,
 } from '../credential-refresh-options';
 import type { CredentialRefreshOptions } from '../credential-refresh-options';
-import type { ResolvedCredential } from '../credential-resolver';
 import type { StoredCredentialRepository } from '../storage/stored-credential.repository';
 
 type Row = typeof storedCredentials.$inferSelect;
 
-type OpenedCurrent = {
-  readonly expiresAt: Date;
-  readonly secrets: CodexLoginSecret;
-  readonly result: ResolvedCredential;
+type OpenedCurrent<S, R> = {
+  /** `null`: the token does not expire by the clock, so only a rejection replaces it. */
+  readonly expiresAt: Date | null;
+  readonly secrets: S;
+  readonly result: R;
 };
 
-type Dependencies = {
-  readonly config: { readonly config: SteadConfig };
-  readonly repository: StoredCredentialRepository;
+/**
+ * What one exchange of a stored refresh token returned. The adapter has
+ * already protected every received secret and parsed the answer, so a
+ * `refreshed` outcome is ready to seal. `unknown` and `permanent` end in
+ * `needs_login`; only `not_sent` may be tried again.
+ */
+export type GrantExchange<S> =
+  | {
+      readonly outcome: 'refreshed';
+      readonly secret: S;
+      readonly expiresAt: Date | null;
+      readonly accountLabel: string | null;
+    }
+  | { readonly outcome: 'permanent'; readonly reason: string }
+  | { readonly outcome: 'not_sent' }
+  | { readonly outcome: 'unknown' };
+
+/** The statements of the lease, the exchange marker and the conditional writes. */
+export type RefreshRepository = Pick<
+  StoredCredentialRepository,
+  | 'findById'
+  | 'replacePayload'
+  | 'markNeedsLogin'
+  | 'takeRefreshLease'
+  | 'renewRefreshLease'
+  | 'markExchangeStarted'
+  | 'clearExchangeStart'
+  | 'releaseRefreshLease'
+  | 'markAbandonedExchangeNeedsLogin'
+>;
+
+type Dependencies<S extends StoredSecret, R> = {
+  readonly repository: RefreshRepository;
   readonly options: CredentialRefreshOptions;
   readonly ring: CredentialKeyRing;
   readonly owner: string;
-  readonly openCurrent: (name: string, row: Row) => OpenedCurrent;
-  readonly protectSecrets: (secrets: CodexLoginSecret) => void;
+  readonly openCurrent: (name: string, row: Row) => OpenedCurrent<S, R>;
+  /** Sends one refresh request for the stored secret. */
+  readonly exchange: (row: Row, secrets: S) => Promise<GrantExchange<S>>;
+  readonly result: (saved: Row, secret: S) => R;
+  /** The access token of a result, for the check that a rejected one was replaced. */
+  readonly accessTokenOf: (result: R) => string | undefined;
+  /** A refresh answer that no row could take: its secrets are not stored. Not awaited. */
+  readonly discard?: (row: Row, secret: S) => void | Promise<void>;
 };
 
-type Received = Extract<CodexRefreshResult, { readonly outcome: 'refreshed' }>;
+type NotSent = Extract<GrantExchange<never>, { readonly outcome: 'not_sent' }>;
 
-type NotSent = Extract<CodexRefreshResult, { readonly outcome: 'not_sent' }>;
+type ExchangeResult<R> = RefreshOutcome<R> | NotSent | null;
 
-type ExchangeResult = RefreshOutcome | NotSent | null;
-
-type RefreshSingleFlightInput = {
+type RefreshSingleFlightInput<S> = {
   readonly name: string;
   readonly row: Row;
-  readonly secrets: CodexLoginSecret;
+  readonly secrets: S;
   readonly rejectedValue?: string;
   readonly versionHops?: number;
 };
 
-type RefreshOutcome = {
-  readonly credential: ResolvedCredential;
+type RefreshOutcome<R> = {
+  readonly credential: R;
   readonly exchanged: boolean;
 };
 
-function isNotSent(result: ExchangeResult): result is NotSent {
+function isNotSent<R>(result: ExchangeResult<R>): result is NotSent {
   return (
     result !== null && 'outcome' in result && result.outcome === 'not_sent'
   );
 }
 
-export class CodexRefresher {
-  private readonly flights = new Map<string, Promise<RefreshOutcome>>();
-  private readonly logger = new Logger(CodexRefresher.name);
+/**
+ * Refreshes one stored grant under the lease, the exchange marker, and the
+ * version-conditional write. The exchange itself is injected: Codex and MCP
+ * grants share every rule except how a refresh request is sent.
+ */
+export class GrantRefresher<S extends StoredSecret, R> {
+  private readonly flights = new Map<string, Promise<RefreshOutcome<R>>>();
+  private readonly logger = new Logger(GrantRefresher.name);
 
-  constructor(private readonly deps: Dependencies) {}
+  constructor(private readonly deps: Dependencies<S, R>) {}
 
-  refreshSingleFlight(
-    input: RefreshSingleFlightInput,
-  ): Promise<ResolvedCredential> {
+  refreshSingleFlight(input: RefreshSingleFlightInput<S>): Promise<R> {
     return this.refreshFlight(input).then((outcome) => {
       // Only a stored fallback is stale; an exchange may legitimately reuse the token.
       if (
         !outcome.exchanged &&
         input.rejectedValue !== undefined &&
-        outcome.credential.kind === 'openai-codex' &&
-        outcome.credential.accessToken === input.rejectedValue
+        this.deps.accessTokenOf(outcome.credential) === input.rejectedValue
       )
         throw new CredentialRefreshUnavailableError();
 
@@ -90,7 +121,7 @@ export class CodexRefresher {
     row,
     secrets,
     versionHops = 0,
-  }: RefreshSingleFlightInput): Promise<RefreshOutcome> {
+  }: RefreshSingleFlightInput<S>): Promise<RefreshOutcome<R>> {
     const key = `${row.id}:${row.version}`;
     const existing = this.flights.get(key);
 
@@ -110,9 +141,9 @@ export class CodexRefresher {
   private async refresh(
     name: string,
     row: Row,
-    secrets: CodexLoginSecret,
+    secrets: S,
     versionHops = 0,
-  ): Promise<RefreshOutcome> {
+  ): Promise<RefreshOutcome<R>> {
     const startedAt = Date.now();
     let current: Row;
 
@@ -143,7 +174,7 @@ export class CodexRefresher {
     name: string,
     row: Row,
     versionHops: number,
-  ): Promise<RefreshOutcome> {
+  ): Promise<RefreshOutcome<R>> {
     const current = await this.findById(name, row.id);
     const newer = await this.newerRow(name, row, current, versionHops);
 
@@ -170,15 +201,15 @@ export class CodexRefresher {
     oldRow: Row,
     current: Row,
     versionHops: number,
-  ): Promise<RefreshOutcome | null> {
+  ): Promise<RefreshOutcome<R> | null> {
     if (current.version <= oldRow.version) return null;
 
     if (versionHops >= 3) throw new CredentialRefreshUnavailableError();
     const opened = this.deps.openCurrent(name, current);
 
     if (
-      opened.expiresAt.getTime() >
-      Date.now() + this.deps.options.expiryMarginMs
+      opened.expiresAt === null ||
+      opened.expiresAt.getTime() > Date.now() + this.deps.options.expiryMarginMs
     )
       return { credential: opened.result, exchanged: false };
 
@@ -216,8 +247,8 @@ export class CodexRefresher {
   private async exchange(
     name: string,
     row: Row,
-    secrets: CodexLoginSecret,
-  ): Promise<ExchangeResult> {
+    secrets: S,
+  ): Promise<ExchangeResult<R>> {
     const renew = setInterval(() => {
       void this.renew(row).catch(() => undefined);
     }, this.deps.options.renewMs);
@@ -241,15 +272,15 @@ export class CodexRefresher {
   private async exchangeWithRetries(
     name: string,
     row: Row,
-    secrets: CodexLoginSecret,
-  ): Promise<ExchangeResult> {
+    secrets: S,
+  ): Promise<ExchangeResult<R>> {
     for (
       let attempt = 0;
       attempt < 1 + this.deps.options.preSendRetries;
       attempt += 1
     ) {
       if (!(await this.markStarted(row))) return this.readCurrent(name, row);
-      const outcome = await this.requestRefresh(secrets.refreshToken);
+      const outcome = await this.deps.exchange(row, secrets);
 
       if (outcome.outcome === 'not_sent') {
         this.logger.log(`Credential ${name} refresh ${outcome.outcome}`);
@@ -262,7 +293,7 @@ export class CodexRefresher {
       );
 
       if (outcome.outcome === 'refreshed')
-        return this.saveReplacement(name, row, secrets, outcome);
+        return this.saveReplacement(name, row, outcome);
 
       return this.markNeedsLogin(name, row);
     }
@@ -270,17 +301,6 @@ export class CodexRefresher {
     await this.release(row);
 
     return { outcome: 'not_sent' };
-  }
-
-  private requestRefresh(refreshToken: string): Promise<CodexRefreshResult> {
-    return refreshCodexToken(
-      {
-        issuer: this.deps.options.issuer,
-        timeoutMs: this.deps.options.exchangeTimeoutMs,
-        fetch: this.deps.options.fetch ?? fetch,
-      },
-      refreshToken,
-    );
   }
 
   private markStarted(row: Row): Promise<boolean> {
@@ -304,14 +324,14 @@ export class CodexRefresher {
   private async readCurrent(
     name: string,
     row: Row,
-  ): Promise<RefreshOutcome | null> {
+  ): Promise<RefreshOutcome<R> | null> {
     return this.newerRow(name, row, await this.findById(name, row.id), 0);
   }
 
   private async markNeedsLogin(
     name: string,
     row: Row,
-  ): Promise<RefreshOutcome | null> {
+  ): Promise<RefreshOutcome<R> | null> {
     const changed = await this.store(() =>
       this.deps.repository.markNeedsLogin({
         id: row.id,
@@ -327,12 +347,8 @@ export class CodexRefresher {
   private async saveReplacement(
     name: string,
     row: Row,
-    stored: CodexLoginSecret,
-    outcome: Received,
-  ): Promise<RefreshOutcome | null> {
-    const replacement = this.protectReceived(stored, outcome);
-
-    if (!replacement) return this.markNeedsLogin(name, row);
+    replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
+  ): Promise<RefreshOutcome<R> | null> {
     this.logger.log(`Credential ${name} refresh refreshed`);
 
     if (!this.deps.ring.primary) return this.markNeedsLogin(name, row);
@@ -346,14 +362,18 @@ export class CodexRefresher {
           id: row.id,
           expectedVersion: row.version,
           ...sealed,
-          expiresAt: replacement.claims.expiresAt,
-          accountLabel: replacement.claims.accountLabel,
+          expiresAt: replacement.expiresAt,
+          accountLabel: replacement.accountLabel,
         });
 
-        if (!saved) return this.readCurrent(name, row);
+        if (!saved) {
+          void this.deps.discard?.(row, replacement.secret);
+
+          return this.readCurrent(name, row);
+        }
 
         return {
-          credential: codexResult(saved.version, replacement.secret),
+          credential: this.deps.result(saved, replacement.secret),
           exchanged: true,
         };
       } catch {
@@ -363,44 +383,12 @@ export class CodexRefresher {
     }
   }
 
-  private async failWrite(name: string, row: Row): Promise<RefreshOutcome> {
+  private async failWrite(name: string, row: Row): Promise<RefreshOutcome<R>> {
     const newer = await this.markNeedsLogin(name, row);
 
     if (newer) return newer;
 
     throw new CredentialUnusableError(name, 'needs_login');
-  }
-
-  private protectReceived(stored: CodexLoginSecret, outcome: Received) {
-    protectStoredValue(this.deps.config.config, outcome.accessToken);
-
-    if (outcome.refreshToken !== null)
-      protectStoredValue(this.deps.config.config, outcome.refreshToken);
-
-    if (outcome.idToken !== null)
-      protectStoredValue(this.deps.config.config, outcome.idToken);
-
-    let claims: CodexTokenClaims;
-
-    try {
-      claims = codexTokenClaims(
-        outcome.accessToken,
-        outcome.idToken ?? stored.idToken,
-      );
-    } catch {
-      return null;
-    }
-
-    const secret: CodexLoginSecret = {
-      accessToken: outcome.accessToken,
-      refreshToken: outcome.refreshToken ?? stored.refreshToken,
-      idToken: outcome.idToken ?? stored.idToken,
-      accountId: claims.accountId ?? stored.accountId,
-    };
-
-    protectStoredValue(this.deps.config.config, secret.accountId);
-
-    return { claims, secret };
   }
 
   private lease(row: Row) {

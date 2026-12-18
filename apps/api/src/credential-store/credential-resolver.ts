@@ -14,7 +14,8 @@ import {
 import type { CodexLoginSecret } from './storage/credential-cipher';
 import { CREDENTIAL_KEY_RING } from './keys/credential-key-ring';
 import type { CredentialKeyRing } from './credential-keys';
-import { CodexRefresher } from './codex/codex-refresher';
+import { codexExchange } from './codex/codex-exchange';
+import { GrantRefresher } from './refresh/grant-refresher';
 import {
   CredentialStoreError,
   CredentialUnusableError,
@@ -67,7 +68,10 @@ type OpenedCredential =
 @Injectable()
 export class CredentialResolver {
   private readonly owner = `${hostname()}:${process.pid}:${randomUUID()}`;
-  private readonly refresher: CodexRefresher;
+  private readonly refresher: GrantRefresher<
+    CodexLoginSecret,
+    ResolvedCredential
+  >;
 
   constructor(
     @Inject(InstanceConfigService)
@@ -79,8 +83,7 @@ export class CredentialResolver {
     @Inject(CREDENTIAL_REFRESH_OPTIONS)
     private readonly options: CredentialRefreshOptions,
   ) {
-    this.refresher = new CodexRefresher({
-      config: instanceConfig,
+    this.refresher = new GrantRefresher({
       repository,
       options,
       ring: this.ring,
@@ -97,7 +100,13 @@ export class CredentialResolver {
           result: codexResult(opened.version, opened.secrets),
         };
       },
-      protectSecrets: (secrets) => this.protectSecrets(secrets),
+      exchange: codexExchange({
+        protect: (value) => protectStoredValue(instanceConfig.config, value),
+        options,
+      }),
+      result: (saved, secret) => codexResult(saved.version, secret),
+      accessTokenOf: (credential) =>
+        credential.kind === 'openai-codex' ? credential.accessToken : undefined,
     });
   }
 
