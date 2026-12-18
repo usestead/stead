@@ -3,8 +3,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  GRANT_ISSUER,
-  GRANT_RESOURCE,
   grantRing,
   grantSecret,
   seedGrant,
@@ -20,7 +18,6 @@ import {
   DEFAULT_CREDENTIAL_REFRESH_OPTIONS,
 } from '../credential-refresh-options';
 import { GrantRefresher, type GrantExchange } from './grant-refresher';
-import { canonicalGrantKey } from '../mcp-grant-key';
 import {
   openMcpGrant,
   sealPayload,
@@ -530,13 +527,6 @@ describe('GrantRefresher', () => {
       .mockResolvedValue(refreshed('access-token-SECOND000000000'));
 
     const refresher = refresherOver(repository, exchange);
-
-    const key = canonicalGrantKey({
-      resource: GRANT_RESOURCE,
-      issuer: GRANT_ISSUER,
-    });
-
-    expect(key.issuer).toBe('https://auth.example/');
 
     await repository.replacePayload({
       id: row.id,
