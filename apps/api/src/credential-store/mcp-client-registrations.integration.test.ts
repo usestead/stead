@@ -15,6 +15,7 @@ import {
   McpRegistrationBusyError,
 } from './mcp-client-registrations';
 import { CredentialOperations } from './operations/credential-operations';
+import { openMcpGrant, sealPayload } from './storage/credential-cipher';
 import { StoredCredentialRepository } from './storage/stored-credential.repository';
 
 type SqlClient = ReturnType<typeof postgres>;
@@ -308,6 +309,90 @@ describe('MCP rows of stored_credentials', () => {
 
       expect(JSON.stringify(lines)).not.toContain(ISSUER);
       expect(lines.map((line) => line.name)).toStrictEqual(['key']);
+    });
+  });
+
+  describe('rotation', () => {
+    it('moves an installation grant and a client registration to the primary key', async () => {
+      const oldRing = parseCredentialKeys([
+        Buffer.alloc(32, 3).toString('base64'),
+      ]);
+
+      const activeRing = parseCredentialKeys([
+        Buffer.alloc(32, 4).toString('base64'),
+        Buffer.alloc(32, 3).toString('base64'),
+      ]);
+
+      await new McpClientRegistrations(repository, oldRing).withLock(
+        { issuer: ISSUER, lockTimeoutMs: 1000 },
+        (locked) => locked.replace(client),
+      );
+
+      const id = randomUUID();
+      created.push(id);
+
+      const binding = {
+        id,
+        ownerUserId: null,
+        name: null,
+        service: 'mcp',
+        kind: 'oauth',
+        resource: 'https://r.test/mcp',
+        issuer: ISSUER,
+      } as const;
+
+      const grant = {
+        accessToken: 'access',
+        tokenType: 'Bearer',
+        resource: 'https://r.test/mcp/',
+        issuer: ISSUER,
+        tokenEndpoint: `${ISSUER}/token`,
+        clientId: 'client-1',
+        tokenEndpointAuthMethod: 'none',
+      } as const;
+
+      const sealed = sealPayload(oldRing, binding, grant);
+
+      await asSystem(
+        (tx) => tx`
+          insert into stored_credentials
+            (id, service, kind, key_id, payload_format, payload, resource, issuer, grant_generation)
+          values (${id}, 'mcp', 'oauth', ${sealed.keyId}, ${sealed.payloadFormat},
+            ${sealed.payload}, ${binding.resource}, ${binding.issuer}, 1)`,
+      );
+
+      const operations = new CredentialOperations(
+        repository,
+        activeRing,
+        new Map(),
+        { config: { ...BUILT_IN_DEFAULTS } },
+      );
+
+      expect(await operations.rotateKeys()).toStrictEqual({
+        rotated: 2,
+        skipped: [],
+        remaining: 0,
+      });
+
+      const rows = (await repository.listAllInstallationRows()).filter(
+        (row) => row.service === 'mcp',
+      );
+
+      expect(rows).toHaveLength(2);
+
+      for (const row of rows) expect(row.keyId).toBe(activeRing.primary?.id);
+
+      const moved = rows.find((row) => row.kind === 'oauth');
+      expect(moved && openMcpGrant(activeRing, moved, moved)).toStrictEqual(
+        grant,
+      );
+
+      const reopened = await new McpClientRegistrations(
+        repository,
+        activeRing,
+      ).find(ISSUER);
+
+      expect(reopened).toMatchObject(client);
     });
   });
 

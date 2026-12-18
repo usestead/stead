@@ -7,12 +7,15 @@ import { InstanceConfigService } from '../../instance-config/instance-config.ser
 import {
   CredentialDecryptError,
   openCodexLogin,
+  openMcpClient,
+  openMcpGrant,
   openStaticKey,
   sealPayload,
 } from '../storage/credential-cipher';
 import { revokeCodexRefreshToken } from '../codex/codex-login-client';
 import type { CodexOAuthEndpoint } from '../codex/codex-oauth';
 import { CREDENTIAL_KEY_RING } from '../keys/credential-key-ring';
+import type { StoredSecret } from '../storage/credential-cipher';
 import type { CredentialKeyRing } from '../credential-keys';
 import { DEFAULT_CREDENTIAL_REFRESH_OPTIONS } from '../credential-refresh-options';
 import type { CredentialKind } from '../credential-resolver';
@@ -66,6 +69,7 @@ export class CredentialOperations {
       StoredCredentialRepository,
       | 'findInstallationByName'
       | 'listInstallation'
+      | 'listAllInstallationRows'
       | 'deleteById'
       | 'keyIdsInUse'
       | 'markAbandonedExchangeNeedsLogin'
@@ -173,7 +177,7 @@ export class CredentialOperations {
     const skipped: Array<string> = [];
     let rotated = 0;
 
-    for (const row of await this.repository.listInstallation()) {
+    for (const row of await this.repository.listAllInstallationRows()) {
       const outcome = await this.rotateRow(row);
 
       if (outcome === 'rotated') rotated += 1;
@@ -307,12 +311,22 @@ export class CredentialOperations {
     return 'skipped';
   }
 
+  /** Picks the payload codec by service and kind; the row binds its own resource and issuer. */
+  private openForRotation(row: Row): StoredSecret {
+    if (row.service === 'mcp') {
+      return row.kind === 'oauth_client'
+        ? openMcpClient(this.ring, row, row)
+        : openMcpGrant(this.ring, row, row);
+    }
+
+    return storedKind(row) === 'api-key'
+      ? openStaticKey(this.ring, row, row)
+      : openCodexLogin(this.ring, row, row);
+  }
+
   private async reencryptRow(row: Row): Promise<boolean | 'skipped'> {
     try {
-      const secret =
-        storedKind(row) === 'api-key'
-          ? openStaticKey(this.ring, row, row)
-          : openCodexLogin(this.ring, row, row);
+      const secret = this.openForRotation(row);
 
       return (
         (await this.repository.reencrypt({

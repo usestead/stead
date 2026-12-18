@@ -244,7 +244,14 @@ export class StoredCredentialRepository {
     );
   }
 
-  /** The named installation rows: MCP grants and registrations are not listed. */
+  /** Every installation row, MCP grants and registrations included: rotation re-encrypts all of them. */
+  async listAllInstallationRows(): Promise<ReadonlyArray<Row>> {
+    return this.systemTransaction(async (tx) =>
+      tx.select().from(storedCredentials),
+    );
+  }
+
+  /** The named installation rows for status: MCP grants and registrations are not listed. */
   async listInstallation(): Promise<ReadonlyArray<Row>> {
     return this.systemTransaction(async (tx) =>
       tx

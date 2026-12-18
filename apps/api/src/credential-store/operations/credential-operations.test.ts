@@ -53,6 +53,7 @@ function setup(
   const repository = {
     findInstallationByName: vi.fn(() => Promise.resolve(options.found)),
     listInstallation: vi.fn(() => Promise.resolve(options.rows ?? [])),
+    listAllInstallationRows: vi.fn(() => Promise.resolve(options.rows ?? [])),
     deleteById: vi.fn(() => Promise.resolve(true)),
     keyIdsInUse: vi.fn(() => Promise.resolve(keyRows)),
     markAbandonedExchangeNeedsLogin: vi.fn(() => Promise.resolve(undefined)),
