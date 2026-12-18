@@ -5,6 +5,7 @@ import {
   InstanceConfigService,
   type InstanceConfigReader,
 } from '../instance-config/instance-config.service';
+import type { McpOAuthServerSettings } from '../instance-config/stead-config';
 import {
   McpRuntimeService,
   type McpRuntimeServerDefinition,
@@ -20,7 +21,7 @@ export const EMPTY_MCP_RUNTIME_SERVER_DEFINITIONS: Readonly<
 > = Object.freeze({});
 
 type MutableRemoteDefinition = {
-  oauth?: Readonly<{ scope?: string; authorizationServer?: string }>;
+  oauth?: McpOAuthServerSettings;
   url: string;
   headers?: Readonly<Record<string, string>>;
   protectedValues?: ReadonlyArray<string>;
