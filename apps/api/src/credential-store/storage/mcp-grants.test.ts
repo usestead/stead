@@ -172,20 +172,30 @@ describe('McpGrants', () => {
     expect(second?.expiresAt).toEqual(new Date(5));
   });
 
-  it('A second spelling of the key is the same grant', async () => {
+  it('A second spelling of the resource is the same grant', async () => {
     const { grants, calls } = setup();
 
     await grants.save(grant, null);
-    await grants.save(
-      {
-        ...grant,
-        resource: 'https://mcp.example/mcp',
-        issuer: 'https://auth.example',
-      },
-      null,
-    );
+    await grants.save({ ...grant, resource: 'https://mcp.example/mcp' }, null);
 
     expect(calls.filter((call) => call === 'insert')).toHaveLength(1);
+  });
+
+  it('A second spelling of the issuer is another grant', async () => {
+    const { grants, calls, current } = setup();
+
+    await grants.save(grant, null);
+    calls.length = 0;
+
+    // The one-row fake refuses a second row; the save must try to insert
+    // one under its own key, never replace the first grant.
+    await grants
+      .save({ ...grant, issuer: 'https://auth.example' }, null)
+      .catch(() => undefined);
+
+    expect(calls.slice(0, 2)).toStrictEqual(['find', 'insert']);
+    expect(calls).not.toContain('replace');
+    expect(current()?.issuer).toBe('https://auth.example/');
   });
 
   it('reads again after a lost insert race', async () => {
