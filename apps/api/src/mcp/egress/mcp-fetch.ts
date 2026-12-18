@@ -201,9 +201,9 @@ function isSchemeAllowed(url: URL, deps: McpFetchDeps): boolean {
   );
 }
 
-/** The caller's signal, plus the whole-request deadline of an OAuth request. */
-function withDeadline(mode: McpFetchMode, signal: AbortSignal): AbortSignal {
-  if (mode.kind !== 'oauth-request') return signal;
+/** The whole-request deadline of an OAuth request; a connection has none. */
+function deadlineOf(mode: McpFetchMode): AbortSignal | undefined {
+  if (mode.kind !== 'oauth-request') return undefined;
 
   const deadline = new AbortController();
 
@@ -213,7 +213,7 @@ function withDeadline(mode: McpFetchMode, signal: AbortSignal): AbortSignal {
 
   timer.unref();
 
-  return AbortSignal.any([signal, deadline.signal]);
+  return deadline.signal;
 }
 
 /** Resolves `url` once and returns the addresses that admission accepts. */
@@ -265,12 +265,9 @@ export function createMcpFetch(deps: McpFetchDeps): McpFetch {
       const target = new URL(String(input));
 
       // `dispose` aborts every request, including a stream on a closed agent.
-      const signal = withDeadline(
-        deps.mode,
-        AbortSignal.any(
-          init?.signal == null
-            ? [disposal.signal]
-            : [disposal.signal, init.signal],
+      const signal = AbortSignal.any(
+        [disposal.signal, init?.signal, deadlineOf(deps.mode)].filter(
+          (source): source is AbortSignal => source != null,
         ),
       );
 

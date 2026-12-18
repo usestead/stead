@@ -117,7 +117,10 @@ function dotted(high: number, low: number): string {
   return [high >>> 8, high & 0xff, low >>> 8, low & 0xff].join('.');
 }
 
-/** The IPv4 address that a mapped, compatible, NAT64, or 6to4 form embeds. */
+/**
+ * The IPv4 address that a compatible, NAT64, or 6to4 form embeds. The mapped
+ * form never arrives here: `canonicalAddress` already rewrote it to dotted IPv4.
+ */
 function embeddedIpv4(groups: ReadonlyArray<number>): string | undefined {
   const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] =
     groups;
@@ -130,7 +133,7 @@ function embeddedIpv4(groups: ReadonlyArray<number>): string | undefined {
 
   const zeroPrefix = g0 + g1 + g2 + g3 + g4 === 0;
 
-  if (zeroPrefix && (g5 === 0 || g5 === 0xff_ff)) return dotted(g6, g7);
+  if (zeroPrefix && g5 === 0) return dotted(g6, g7);
 
   return undefined;
 }
