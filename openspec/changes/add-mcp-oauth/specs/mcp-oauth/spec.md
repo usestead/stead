@@ -694,12 +694,18 @@ Stead MUST refresh a grant by the rules of `credential-refresh`. One process exc
 
 ### Requirement: A 403 insufficient_scope asks for a new login
 
-A `403` response with `insufficient_scope` MUST NOT start a refresh. Stead MUST record the scope of the challenge with the grant and make that server unavailable with the reason `auth`. The next login for that key MUST request that scope. The stored grant MUST stay until a new grant replaces it.
+A `403` response with `insufficient_scope` MUST NOT start a refresh. Stead MUST record the scope of the challenge with the grant and make that server unavailable with the reason `auth`. When a refresh of the grant is in progress or the grant changed after the request, so that Stead cannot record a valid scope, Stead MUST NOT give the server the reason `auth` for that challenge; the next request that gets the challenge records it. The next login for that key MUST request that scope. The stored grant MUST stay until a new grant replaces it.
 
 #### Scenario: A scope challenge starts no refresh
 
 - **WHEN** a request gets `403` with `insufficient_scope` and the scope `write`
 - **THEN** Stead sends no refresh request and the server is unavailable with the reason `auth`
+
+#### Scenario: A scope challenge during a refresh is met again
+
+- **WHEN** a request gets `403` with `insufficient_scope` and the scope `write` while another process refreshes the grant
+- **THEN** the server does not get the reason `auth`
+- **AND** the next request that gets the same challenge records the scope `write` and makes the server unavailable with the reason `auth`
 
 #### Scenario: The next login asks for the scope
 

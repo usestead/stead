@@ -302,6 +302,60 @@ describe('createOAuthConnectionFetch', () => {
     );
   });
 
+  it('A scope challenge during a peer refresh is not lost access, and the next challenge records the scope', async () => {
+    const challenge = () =>
+      new UndiciResponse('no', {
+        status: 403,
+        headers: {
+          'www-authenticate':
+            'Bearer error="insufficient_scope", scope="write"',
+        },
+      });
+
+    const { repository, seed, fetchOf, refreshes, lost } = setup(challenge);
+    const row = await seed();
+    const lease = { id: row.id, version: row.version, owner: 'peer' };
+
+    await repository.takeRefreshLease({ ...lease, leaseMs: 60_000 });
+    await fetchOf(GRANT_RESOURCE, post(CALL));
+
+    expect(lost).not.toHaveBeenCalled();
+    expect(
+      openMcpGrant(grantRing, repository.rows.get(row.id)!, row).challengeScope,
+    ).toBeUndefined();
+
+    await repository.releaseRefreshLease(lease);
+    await fetchOf(GRANT_RESOURCE, post(CALL));
+
+    const stored = repository.rows.get(row.id)!;
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(openMcpGrant(grantRing, stored, stored).challengeScope).toBe(
+      'write',
+    );
+    expect(refreshes).toStrictEqual([]);
+  });
+
+  it('A scope challenge whose write fails still withdraws the server', async () => {
+    const { repository, seed, fetchOf, lost } = setup(
+      () =>
+        new UndiciResponse('no', {
+          status: 403,
+          headers: {
+            'www-authenticate':
+              'Bearer error="insufficient_scope", scope="write"',
+          },
+        }),
+    );
+
+    await seed();
+    repository.replacePayloadWhenIdle = () =>
+      Promise.reject(new Error('db down'));
+
+    await fetchOf(GRANT_RESOURCE, post(CALL));
+
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
   it('An invalid scope is ignored and the server is still withdrawn', async () => {
     const challenge = () =>
       new UndiciResponse('no', {

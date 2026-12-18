@@ -192,12 +192,15 @@ class OAuthConnection {
 
     if (error !== 'insufficient_scope') return;
 
-    // The store keeps only a valid scope.
-    await this.deps.access.recordChallengeScope(grant, scope).catch(() => {
-      // The server is `auth` either way; the scope only helps the next login.
-    });
+    // The store keeps only a valid scope. A failed write leaves the server
+    // `auth`: the scope only helps the next login.
+    const settled = await this.deps.access
+      .recordChallengeScope(grant, scope)
+      .catch(() => true);
 
-    this.deps.onLostAccess();
+    // A scope that a peer's refresh kept from the store is met again by a
+    // later request, which records it: this challenge is not lost access.
+    if (settled) this.deps.onLostAccess();
   }
 }
 
