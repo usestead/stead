@@ -56,8 +56,7 @@ function spawnStdioChannels(options: StdioConnectionOptions): StdioChannels {
   };
 }
 
-function createTransport(input: Readable, output: Writable): Transport {
-  const duplex = Duplex.from({ readable: input, writable: output });
+function createTransport(duplex: Duplex): Transport {
   let used = false;
 
   return createGrpcTransport({
@@ -95,9 +94,19 @@ export function connectStdio(
         }
       : spawnStdioChannels(options);
 
-  const transport = createTransport(channels.input, channels.output);
+  const duplex = Duplex.from({
+    readable: channels.input,
+    writable: channels.output,
+  });
+
+  const transport = createTransport(duplex);
 
   const close = () => {
+    // Destroy the duplex before the peer's EOF half-closes it: Node's
+    // JSStreamSocket asserts when the HTTP/2 session writes after that
+    // shutdown. The abort reaches the RPC in flight as a ConnectError.
+    duplex.once("error", () => {});
+    duplex.destroy();
     channels.close?.();
 
     if (
