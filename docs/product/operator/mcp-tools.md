@@ -333,8 +333,47 @@ in `code_challenge_methods_supported`, and use `https` for every endpoint.
 Each request goes through address admission, and OAuth response bodies are
 limited to 256 KiB.
 
-This release stops at discovery. A server with `oauth` on opens no connection
-and reports `auth` ("login required"); the log names it once at startup.
+A server with `oauth` on opens no connection yet and reports `auth` ("login
+required"). The log names it once at startup with the command
+`mcp:login <server>`. A later release connects it with the stored grant.
+
+### Log in, check, and disconnect
+
+Run the commands on a host of the installation, from `apps/api`. They start no
+HTTP server and claim no queue job.
+
+```bash
+pnpm mcp:login docs        # prints the URL, waits for the completion value
+pnpm mcp:status            # one line per OAuth entry
+pnpm mcp:status docs
+pnpm mcp:disconnect docs
+```
+
+`mcp:login <server>` shows the server name, the origin that receives the token
+(the resource origin), and the issuer host beside the authorization URL, and
+flags the URL when the two hosts differ and neither is a subdomain of the
+other. Open the URL, approve the login, and the browser lands on
+`<first WEB_ORIGIN entry>/oauth/mcp/callback`. That page needs no sign-in. It
+shows a completion value and sends nothing to the API. Paste the value into
+the waiting command. The command checks the `state`, the issuer, the expiry
+(10 minutes), and the server definition, which it reads again from the
+configuration, then exchanges the code and stores the installation grant. It
+accepts one value and ends. A leaked authorization URL stores nothing, because
+only the waiting command holds the PKCE verifier.
+
+A new login for a stored grant keeps the old grant until the new one is
+saved. `mcp:login` needs a configured Credential key to store the grant.
+
+`mcp:status` discovers each entry and prints its state: `active`,
+`needs login`, `not stored`, or `key missing` (the key that encrypted the
+grant is no longer configured). It prints the issuer and the expiry time and
+never a token. `mcp:status` and `mcp:disconnect` start without the key.
+
+`mcp:disconnect <server>` deletes the grant and then asks the authorization
+server to revoke the refresh token, when its metadata lists a revocation
+endpoint. A failed revocation does not restore the grant and exits with 1.
+For a grant whose key is gone, it deletes the row and says that revocation was
+not attempted. Discovery has to succeed to find the grant of a server.
 
 ## OAuth address admission
 

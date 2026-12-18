@@ -277,6 +277,10 @@ server that advertises `iss` support, because one document serves every
 issuer and only the `iss` check then tells them apart. The operator can turn it
 off.
 
+An installation OAuth login lives only in the waiting `mcp:login` process: it
+holds the `state`, the PKCE verifier, the definition digest, and the expiry,
+and stores no row.
+
 The OAuth callback page (`/oauth/mcp/callback`, and the same page under each
 issuer segment) is outside the sign-in redirect and sees the `code`, the
 `state`, and the `iss` in its query. Its completion value also carries the
