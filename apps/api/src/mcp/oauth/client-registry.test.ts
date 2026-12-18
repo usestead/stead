@@ -2,6 +2,7 @@ import {
   OAuthError,
   type AuthorizationServerMetadata,
 } from '@modelcontextprotocol/client';
+import { Logger } from '@nestjs/common';
 import { Response } from 'undici';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { isString } from '@workspace/runtime-safety';
@@ -37,6 +38,7 @@ function metadata(
     token_endpoint: `${ISSUER}/token`,
     registration_endpoint: `${ISSUER}/register`,
     response_types_supported: ['code'],
+    token_endpoint_auth_methods_supported: ['none'],
     ...overrides,
   };
 }
@@ -428,8 +430,8 @@ describe('dynamic client registration', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a secret that the server returned under the method none', async () => {
-    const { resolveClient } = setup({
+  it('honours the method none and drops a secret the server returned with it', async () => {
+    const { resolveClient, current } = setup({
       answer: () =>
         registrationResponse({
           client_id: 'c3',
@@ -439,9 +441,19 @@ describe('dynamic client registration', () => {
         }),
     });
 
-    // A secret with the method none records basic: the secret is never dropped.
-    expect(await resolveClient()).toMatchObject({
-      tokenEndpointAuthMethod: 'client_secret_basic',
+    expect(await resolveClient()).toStrictEqual({
+      source: 'registered',
+      clientId: 'c3',
+      tokenEndpointAuthMethod: 'none',
+      redirectUri: REDIRECT,
+      registration: { id: 'row-c3', version: 1 },
+    });
+    expect(current()).toStrictEqual({
+      id: 'row-c3',
+      version: 1,
+      clientId: 'c3',
+      redirectUri: REDIRECT,
+      tokenEndpointAuthMethod: 'none',
     });
   });
 });
@@ -538,6 +550,7 @@ describe('the submitted registration', () => {
   });
 
   it.each([
+    [undefined, 'client_secret_basic'],
     [['client_secret_basic', 'none'], 'none'],
     [['client_secret_basic'], 'client_secret_basic'],
     [['client_secret_post', 'client_secret_basic'], 'client_secret_basic'],
@@ -760,14 +773,14 @@ describe('refusingRedirects', () => {
 describe('a registration that loses the lock', () => {
   function busyRegistry(
     found: McpClientRegistration | undefined,
-    error: Error,
+    error: unknown,
   ) {
     const find = vi.fn(() => Promise.resolve(found));
 
     const registry = new McpClientRegistry({
       store: {
         find,
-        withLock: () => Promise.reject(error),
+        withLock: vi.fn().mockRejectedValue(error),
         delete: () => Promise.resolve(true),
       },
       settings: { clients: [], clientMetadataDocument: false },
@@ -830,5 +843,47 @@ describe('a registration that loses the lock', () => {
       reason: 'request_failed',
     });
     expect(find).not.toHaveBeenCalled();
+  });
+
+  it('logs the class and code of an unexpected error, never its message', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
+
+    const { resolve } = busyRegistry(
+      row,
+      Object.assign(new RangeError(`leak ${RAW_BODY_MARKER}`), {
+        code: '23514',
+      }),
+    );
+
+    expect(await failureOf(resolve())).toMatchObject({
+      reason: 'request_failed',
+    });
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('RangeError'));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('23514'));
+    expect(String(error.mock.calls[0]?.[0])).not.toContain(RAW_BODY_MARKER);
+    error.mockRestore();
+  });
+
+  it('logs a thrown value that is not an Error', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
+
+    const { resolve } = busyRegistry(row, 'plain text');
+
+    await failureOf(resolve());
+
+    expect(error).toHaveBeenCalledWith('Client registration failed: non-Error');
+    error.mockRestore();
+  });
+
+  it('logs nothing for a failure with a closed reason', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
+
+    const { resolve } = busyRegistry(row, new McpRegistrationBusyError());
+
+    await failureOf(resolve());
+
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 });

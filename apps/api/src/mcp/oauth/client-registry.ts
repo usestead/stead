@@ -1,4 +1,5 @@
-import { isString } from '@workspace/runtime-safety';
+import { Logger } from '@nestjs/common';
+import { isRecord, isString } from '@workspace/runtime-safety';
 import {
   registerClient,
   type AuthorizationServerMetadata,
@@ -131,27 +132,27 @@ export function refusingRedirects(send: McpFetchFunction): FetchLike {
   };
 }
 
+/** An absent list means `client_secret_basic` (RFC 8414 section 2). */
 function chooseAuthMethod(
   metadata: AuthorizationServerMetadata,
 ): TokenEndpointAuthMethod {
-  const supported = metadata.token_endpoint_auth_methods_supported;
+  const supported = metadata.token_endpoint_auth_methods_supported ?? [
+    'client_secret_basic',
+  ];
 
-  if (supported === undefined || supported.includes('none')) return 'none';
+  if (supported.includes('none')) return 'none';
 
   return supported.includes('client_secret_basic')
     ? 'client_secret_basic'
     : 'client_secret_post';
 }
 
-function recordedAuthMethod(
-  answered: string | undefined,
-  hasSecret: boolean,
-): TokenEndpointAuthMethod {
-  if (answered === 'none' || answered === undefined) {
-    return hasSecret ? 'client_secret_basic' : 'none';
-  }
-
-  if (answered === 'client_secret_basic' || answered === 'client_secret_post') {
+function recordedAuthMethod(answered: string): TokenEndpointAuthMethod {
+  if (
+    answered === 'none' ||
+    answered === 'client_secret_basic' ||
+    answered === 'client_secret_post'
+  ) {
     return answered;
   }
 
@@ -177,6 +178,8 @@ function identityOf(registration: McpClientRegistration): McpClientIdentity {
  * installation registers once by dynamic client registration.
  */
 export class McpClientRegistry {
+  private readonly logger = new Logger(McpClientRegistry.name);
+
   constructor(private readonly deps: McpClientRegistryDeps) {}
 
   async resolveClient(request: McpClientRequest): Promise<McpClientIdentity> {
@@ -307,7 +310,19 @@ export class McpClientRegistry {
       if (current?.redirectUri === redirectUri) return identityOf(current);
     }
 
+    if (reason === 'request_failed') this.logUnexpected(error);
+
     throw new McpOAuthError(reason);
+  }
+
+  /** Logs the class and code of a fault that is not an OAuth failure, never its message. */
+  private logUnexpected(error: unknown): void {
+    const name = error instanceof Error ? error.name : 'non-Error';
+
+    const code =
+      isRecord(error) && isString(error.code) ? ` (code ${error.code})` : '';
+
+    this.logger.error(`Client registration failed: ${name}${code}`);
   }
 
   private async register(request: McpClientRequest, redirectUri: string) {
@@ -330,18 +345,19 @@ export class McpClientRegistry {
 
     const recorded = recordedAuthMethod(
       registered.token_endpoint_auth_method ?? method,
-      registered.client_secret !== undefined,
     );
 
-    if ((recorded === 'none') !== (registered.client_secret === undefined)) {
+    // The method none wins over a secret the server returned with it.
+    const clientSecret =
+      recorded === 'none' ? undefined : registered.client_secret;
+
+    if (recorded !== 'none' && clientSecret === undefined) {
       throw new McpOAuthError('invalid_response');
     }
 
     return {
       clientId: registered.client_id,
-      ...(registered.client_secret !== undefined && {
-        clientSecret: registered.client_secret,
-      }),
+      ...(clientSecret !== undefined && { clientSecret }),
       redirectUri,
       tokenEndpointAuthMethod: recorded,
     };
