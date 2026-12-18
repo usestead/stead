@@ -15,7 +15,7 @@ import {
   type McpFetchFunction,
 } from '../egress/mcp-fetch';
 import { oauthFetchLike } from './oauth-http';
-import type { RevocationClient } from './revocation';
+import { basicAuthorization, type RevocationClient } from './revocation';
 
 export type McpGrantExchangeDeps = {
   /** The admitted, redirect-free fetch of an `oauth-request` for this grant. */
@@ -60,10 +60,11 @@ function failure(error: unknown): GrantExchange<McpGrantSecret> {
 /** The recorded method, applied as it is: the token endpoint metadata is not read again. */
 function recordedAuthentication(
   client: RevocationClient,
-  basic: string | undefined,
+  authorization: string | undefined,
 ) {
   return (headers: Headers, params: URLSearchParams) => {
-    if (basic !== undefined) headers.set('authorization', `Basic ${basic}`);
+    if (authorization !== undefined)
+      headers.set('authorization', authorization);
     else params.set('client_id', client.clientId);
 
     if (
@@ -76,10 +77,6 @@ function recordedAuthentication(
 }
 
 const NEEDS_SECRET = new Set(['client_secret_basic', 'client_secret_post']);
-
-/** `application/x-www-form-urlencoded` of one value, as RFC 6749 section 2.3.1 asks of a Basic id and secret. */
-const formEncoded = (value: string) =>
-  new URLSearchParams({ v: value }).toString().slice(2);
 
 /** How the recorded method applies, or `undefined` when a secret is missing: nothing is sent then. */
 function authenticationFor(
@@ -98,7 +95,7 @@ function authenticationFor(
     client,
     client.tokenEndpointAuthMethod === 'client_secret_basic' &&
       clientSecret !== undefined
-      ? btoa(`${formEncoded(client.clientId)}:${formEncoded(clientSecret)}`)
+      ? basicAuthorization(client.clientId, clientSecret)
       : undefined,
   );
 }
