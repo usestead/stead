@@ -6,7 +6,10 @@ import {
   CredentialUnusableError,
 } from '../../credential-store/credential-refresh-options';
 import { parseCredentialKeys } from '../../credential-store/credential-keys';
-import { openMcpGrant } from '../../credential-store/storage/credential-cipher';
+import {
+  openMcpGrant,
+  sealPayload,
+} from '../../credential-store/storage/credential-cipher';
 import { createGrantRepositoryFake } from '../../testing/in-memory-grant-repository';
 import {
   GRANT_ISSUER,
@@ -256,6 +259,61 @@ describe('McpGrantStore.recover', () => {
     expect(repository.rows.get(row.id)?.status).toBe('needs_login');
   });
 
+  describe('a grant with no refresh token that a concurrent write moved', () => {
+    /** The `needs_login` write matches no row: a write stored `storedToken` first, or deleted the row. */
+    async function recoverAfterMove(storedToken: string | undefined) {
+      const { repository, access } = setup();
+      const { refreshToken: _unused, ...bare } = grantSecret();
+      const row = await seedGrant(repository, bare);
+      // The move lands first, so the write at the read version matches no row.
+      repository.markNeedsLogin = async () => {
+        if (storedToken === undefined) repository.rows.delete(row.id);
+        else
+          await repository.replaceGrant({
+            id: row.id,
+            expectedVersion: row.version,
+            ...sealPayload(grantRing, row, {
+              ...bare,
+              accessToken: storedToken,
+            }),
+            expiresAt: null,
+          });
+
+        return undefined;
+      };
+
+      const outcome = await access.recover(KEY, bare.accessToken).then(
+        (grant) => grant,
+        (error: unknown) => error,
+      );
+
+      return { status: repository.rows.get(row.id)?.status, outcome };
+    }
+
+    it('serves the token that a login stored', async () => {
+      const { status, outcome } = await recoverAfterMove(
+        'access-token-LOGIN000000000',
+      );
+
+      expect(outcome).toMatchObject({
+        accessToken: 'access-token-LOGIN000000000',
+        version: 2,
+      });
+      expect(status).toBe('active');
+    });
+
+    it.each([
+      ['the newer row keeps the rejected token', grantSecret().accessToken],
+      ['the row was deleted', undefined],
+    ])('still needs a login when %s', async (_name, storedToken) => {
+      const { outcome } = await recoverAfterMove(storedToken);
+
+      expect(outcome).toStrictEqual(
+        new CredentialUnusableError('mcp grant', 'needs_login'),
+      );
+    });
+  });
+
   it('A permanent refresh failure needs a login', async () => {
     const refusal = vi.fn(() =>
       Promise.resolve(answer({ error: 'invalid_grant' }, 400)),
@@ -318,6 +376,52 @@ describe('McpGrantStore writes', () => {
       'read write',
     );
   });
+
+  it.each(['read', 'a:b c/d', 'x'.repeat(1024)])(
+    'records the valid challenge scope %j',
+    async (scope) => {
+      const { repository, access } = setup();
+      const row = await seedGrant(repository);
+
+      await access.recordChallengeScope(await access.current(KEY), scope);
+
+      const stored = repository.rows.get(row.id)!;
+      expect(openMcpGrant(grantRing, stored, stored).challengeScope).toBe(
+        scope,
+      );
+    },
+  );
+
+  it.each([
+    undefined,
+    '',
+    ' read',
+    'read ',
+    'read  write',
+    'read "write"',
+    String.raw`read\write`,
+    'read\nwrite',
+    'café',
+    'x'.repeat(1025),
+  ])(
+    'records no invalid challenge scope %j and keeps the stored one',
+    async (scope) => {
+      const { repository, access } = setup();
+
+      const row = await seedGrant(
+        repository,
+        grantSecret({ challengeScope: 'write' }),
+      );
+
+      await access.recordChallengeScope(await access.current(KEY), scope);
+
+      const stored = repository.rows.get(row.id)!;
+      expect(stored.version).toBe(row.version);
+      expect(openMcpGrant(grantRing, stored, stored).challengeScope).toBe(
+        'write',
+      );
+    },
+  );
 
   it('records no challenge scope while a peer holds the refresh lease or has an exchange in flight', async () => {
     const { repository, access, send } = setup();

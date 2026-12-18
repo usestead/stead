@@ -26,6 +26,12 @@ import type {
 /** The name that a failure of a stored grant carries: never a URL or a server id. */
 const GRANT_NAME = 'mcp grant';
 
+/** RFC 6749 section 3.3: space-delimited tokens of printable ASCII except `"` and `\`. */
+const SCOPE_SYNTAX =
+  /^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/u;
+
+const SCOPE_LIMIT = 1024;
+
 export type McpAccessGrant = {
   readonly id: string;
   /** The row version this token was read at: a conditional write names it. */
@@ -123,11 +129,19 @@ export class McpGrantStore {
    * generation, so the write does not read as a new login. While a peer
    * holds a refresh lease or has an exchange in flight the write is skipped:
    * it would bump the version under that exchange and burn its refresh token.
+   * A scope that breaks the syntax or the size limit is ignored.
    */
   async recordChallengeScope(
     grant: McpAccessGrant,
-    scope: string,
+    scope: string | undefined,
   ): Promise<void> {
+    if (
+      scope === undefined ||
+      scope.length > SCOPE_LIMIT ||
+      !SCOPE_SYNTAX.test(scope)
+    )
+      return;
+
     const row = await this.deps.repository.findById(grant.id);
 
     if (row?.version !== grant.version) return;
@@ -263,6 +277,26 @@ export class McpGrantStore {
       expectedVersion: row.version,
     });
 
+    // A write that matched no row leaves a newer row, which may hold a login.
+    const newer = await this.newerToken(row, secret.accessToken);
+
+    if (newer !== undefined) return newer;
+
     throw new CredentialUnusableError(GRANT_NAME, 'needs_login');
+  }
+
+  /** A grant that a concurrent write stored after `row`, unless it keeps the unusable token. */
+  private async newerToken(
+    row: StoredCredentialRow,
+    unusable: string,
+  ): Promise<McpAccessGrant | undefined> {
+    const newer = await this.deps.repository.findById(row.id);
+
+    if (newer === undefined || newer.version <= row.version) return undefined;
+    const secret = this.open(newer);
+
+    return secret.accessToken === unusable
+      ? undefined
+      : this.grantOf(newer, secret);
   }
 }
