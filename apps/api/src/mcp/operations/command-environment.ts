@@ -8,7 +8,6 @@ import type { ResolveHost } from '../../web/egress';
 import {
   createMcpFetch,
   type McpFetch,
-  type McpFetchDeps,
   type McpFetchFunction,
 } from '../egress/mcp-fetch';
 import type { McpClientRegistry } from '../oauth/client-registry';
@@ -48,8 +47,6 @@ export type CommandEnvironment = {
   readonly config: SteadConfig;
   /** Reads the configuration from disk again: the completion's digest check compares against what is on disk now. */
   readonly reloadConfig: () => SteadConfig;
-  /** The fetch behind the admitted fetch; the real one when absent. */
-  readonly fetch?: McpFetchDeps['fetch'];
   readonly ring: CredentialKeyRing;
   readonly grants: Pick<McpGrants, 'summary' | 'remove' | 'save'>;
   readonly registrations: Pick<McpClientRegistrations, 'find'>;
@@ -115,7 +112,6 @@ function fetchFactory(env: CommandEnvironment, open: Array<McpFetch>) {
       },
       privateHosts: env.config.mcpOAuth.privateHosts,
       resolve: env.resolve,
-      ...(env.fetch !== undefined && { fetch: env.fetch }),
     });
 
     open.push(guarded);
@@ -153,6 +149,18 @@ function grantsAdapter(
   };
 }
 
+/**
+ * Adds a login secret to the configuration of the command's Nest context,
+ * the object that every reader of protected values consults. A reloaded
+ * configuration is a throwaway: protecting into it redacts nothing.
+ */
+export function protectLoginSecret(
+  env: Pick<CommandEnvironment, 'config'>,
+  value: string,
+): void {
+  protectStoredValue(env.config, value);
+}
+
 function loginStarter(
   env: CommandEnvironment,
   { fetchFor }: FetchSource,
@@ -167,7 +175,7 @@ function loginStarter(
         registry,
         grants: env.grants,
         fetch: fetchFor(server),
-        protect: (value) => protectStoredValue(env.config, value),
+        protect: (value) => protectLoginSecret(env, value),
         now: env.now ?? Date.now,
       },
       server,

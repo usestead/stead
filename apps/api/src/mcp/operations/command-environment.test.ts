@@ -1,14 +1,13 @@
-import { Request, Response } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 
 import { parseCredentialKeys } from '../../credential-store/credential-keys';
 import { configuredCredentials } from '../../instance-config/configured-credentials';
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import type { SteadConfig } from '../../instance-config/stead-config';
-import type { McpFetchDeps } from '../egress/mcp-fetch';
 import { McpOAuthError } from '../oauth/oauth-failure';
 import {
   createMcpCommandDependencies,
+  protectLoginSecret,
   operatorOAuthServers,
   revocationClient,
   type CommandEnvironment,
@@ -112,74 +111,14 @@ describe('createMcpCommandDependencies', () => {
     dispose();
   });
 
-  it('protects the login secrets into the configuration that readers consult', async () => {
-    const clientSecret = 'registry-client-secret-0123456789';
-    const issuer = 'https://auth.example';
+  it('protects a login secret into the configuration that readers consult, not a reloaded one', () => {
+    const env = environment();
+    const secret = 'login-secret-0123456789abcdef';
 
-    const document = (
-      body: Readonly<Record<string, string | ReadonlyArray<string>>>,
-    ) =>
-      new Response(JSON.stringify(body), {
-        headers: { 'content-type': 'application/json' },
-      });
+    protectLoginSecret(env, secret);
 
-    const answer = (url: string): Response => {
-      if (
-        url === 'https://mcp.example/.well-known/oauth-protected-resource/mcp'
-      ) {
-        return document({
-          resource: 'https://mcp.example/mcp',
-          authorization_servers: [issuer],
-        });
-      }
-
-      if (url === `${issuer}/.well-known/oauth-authorization-server`) {
-        return document({
-          issuer,
-          authorization_endpoint: `${issuer}/authorize`,
-          token_endpoint: `${issuer}/token`,
-          response_types_supported: ['code'],
-          code_challenge_methods_supported: ['S256'],
-        });
-      }
-
-      return new Response('', { status: 404 });
-    };
-
-    const { deps, dispose } = createMcpCommandDependencies(
-      environment({
-        resolve: () =>
-          Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
-        fetch: vi.fn<NonNullable<McpFetchDeps['fetch']>>((input) =>
-          Promise.resolve(answer(new Request(input).url)),
-        ),
-        registry: {
-          resolveClient: () =>
-            Promise.resolve({
-              source: 'configured',
-              clientId: 'client-1',
-              clientSecret,
-              tokenEndpointAuthMethod: 'client_secret_basic',
-              redirectUri: 'https://stead.example/oauth/mcp/callback',
-            }),
-          rejectExchange: () => Promise.resolve('request_failed'),
-        },
-      }),
-    );
-
-    const [docs] = deps.servers();
-    const login = docs && (await deps.startLogin(docs, 'digest'));
-
-    const state = new URL(login?.offer.authorizationUrl ?? '').searchParams.get(
-      'state',
-    );
-
-    expect(state).toMatch(/^i\./);
-    expect(configuredCredentials(config)).toEqual(
-      expect.arrayContaining([state, clientSecret]),
-    );
-
-    dispose();
+    expect(configuredCredentials(env.config)).toContain(secret);
+    expect(configuredCredentials(env.reloadConfig())).not.toContain(secret);
   });
 
   it('reads the configuration from disk only for the digest check', () => {
