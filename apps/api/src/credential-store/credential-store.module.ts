@@ -10,7 +10,7 @@ import {
   DEFAULT_CREDENTIAL_REFRESH_OPTIONS,
 } from './credential-refresh-options';
 import { CredentialKeyCheck } from './keys/credential-key-check';
-import { McpClientRegistrations } from './mcp-client-registrations';
+import { McpClientRegistrations } from './storage/mcp-client-registrations';
 import { StoredCredentialRepository } from './storage/stored-credential.repository';
 import { CREDENTIAL_REFERENCES } from './operations/credential-operations';
 
