@@ -75,7 +75,7 @@ const codexLoginSecretSchema = z
 const tokenEndpointAuthMethodSchema: z.ZodType<McpTokenEndpointAuthMethod> =
   z.enum(['none', 'client_secret_basic', 'client_secret_post']);
 
-/** A grant keeps the exact strings; its row keeps their canonical forms. */
+/** A grant keeps the exact strings; its row keeps the canonical resource and the exact issuer. */
 const mcpGrantSecretSchema = z
   .object({
     accessToken: z.string().min(1),

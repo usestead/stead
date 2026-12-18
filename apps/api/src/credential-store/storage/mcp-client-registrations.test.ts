@@ -22,7 +22,7 @@ const ring = parseCredentialKeys([Buffer.alloc(32, 1).toString('base64')]);
 const otherRing = parseCredentialKeys([Buffer.alloc(32, 2).toString('base64')]);
 
 const ISSUER = 'https://auth.example.test/realm';
-const ISSUER_SPELLING = 'HTTPS://Auth.Example.test:443/realm/';
+const ISSUER_SPELLING = 'https://auth.example.test/realm/';
 
 const client: McpClientSecret = {
   clientId: 'client-a',
@@ -110,13 +110,13 @@ function setup(options: { readonly row?: StoredCredentialRow } = {}) {
 
 describe('McpClientRegistrations', () => {
   describe('find', () => {
-    it('looks the registration up by the canonical issuer key', async () => {
+    it('looks the registration up by the exact issuer string', async () => {
       const { registrations, repository } = setup();
 
       await registrations.find(ISSUER_SPELLING);
 
       expect(repository.findClientByIssuer).toHaveBeenCalledExactlyOnceWith(
-        ISSUER,
+        ISSUER_SPELLING,
       );
     });
 
@@ -152,7 +152,7 @@ describe('McpClientRegistrations', () => {
   });
 
   describe('withLock', () => {
-    it('locks the canonical issuer with the given timeout and returns the work result', async () => {
+    it('locks the exact issuer with the given timeout and returns the work result', async () => {
       const { registrations, repository } = setup();
 
       const result = await registrations.withLock(
@@ -165,7 +165,7 @@ describe('McpClientRegistrations', () => {
       expect(repository.withClientIssuerLock).toHaveBeenCalledOnce();
 
       expect(repository.withClientIssuerLock.mock.calls[0]?.[0]).toEqual({
-        issuer: ISSUER,
+        issuer: ISSUER_SPELLING,
         lockTimeoutMs: 1234,
       });
     });
@@ -207,7 +207,7 @@ describe('McpClientRegistrations', () => {
       const { registrations, operations } = setup();
 
       const stored = await registrations.withLock(
-        { issuer: ISSUER_SPELLING, lockTimeoutMs: 1000 },
+        { issuer: ISSUER, lockTimeoutMs: 1000 },
         (locked) => locked.replace(client),
       );
 

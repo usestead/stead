@@ -4,7 +4,6 @@ import {
 } from '@workspace/config-interpolation';
 import { isString } from '@workspace/runtime-safety';
 
-import { canonicalIssuerKey } from '../../credential-store/mcp-grant-key';
 import type {
   McpOAuthClient,
   McpPrivateHost,
@@ -239,15 +238,15 @@ function resolveClients(
 
   return entries.map((entry, index) => {
     const client = resolveClient(entry, index, context);
-    const key = canonicalIssuerKey(client.issuer);
 
-    if (seen.has(key)) {
+    // Issuers compare exactly, as the registration and grant keys do.
+    if (seen.has(client.issuer)) {
       throw new InstanceConfigError(
         `mcpOAuth.clients[${index}]: a client for this issuer is already listed`,
       );
     }
 
-    seen.add(key);
+    seen.add(client.issuer);
 
     return client;
   });

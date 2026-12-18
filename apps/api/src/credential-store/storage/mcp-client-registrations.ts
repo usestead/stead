@@ -6,7 +6,6 @@ import { pgErrorCode } from '../../db/pg-error';
 
 import type { CredentialKeyRing } from '../credential-keys';
 import { CREDENTIAL_KEY_RING } from '../keys/credential-key-ring';
-import { canonicalIssuerKey } from '../mcp-grant-key';
 import {
   CredentialDecryptError,
   openMcpClient,
@@ -55,9 +54,7 @@ export class McpClientRegistrations {
   ) {}
 
   async find(issuer: string): Promise<McpClientRegistration | undefined> {
-    const row = await this.repository.findClientByIssuer(
-      canonicalIssuerKey(issuer),
-    );
+    const row = await this.repository.findClientByIssuer(issuer);
 
     return row === undefined ? undefined : this.open(row);
   }
@@ -71,7 +68,7 @@ export class McpClientRegistrations {
     input: { readonly issuer: string; readonly lockTimeoutMs: number },
     work: (locked: LockedMcpRegistration) => Promise<T>,
   ): Promise<T> {
-    const issuer = canonicalIssuerKey(input.issuer);
+    const { issuer } = input;
 
     try {
       return await this.repository.withClientIssuerLock(

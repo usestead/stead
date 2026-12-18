@@ -95,7 +95,7 @@ export const storedCredentials = pgTable(
     accountLabel: text('account_label'),
     /** The canonical resource of an MCP grant (see `mcp-grant-key.ts`). */
     resource: text('resource'),
-    /** The canonical issuer of an MCP grant or client registration. */
+    /** The exact issuer string of an MCP grant or client registration. */
     issuer: text('issuer'),
     /** Changes with each login of an MCP grant; a refresh keeps it. */
     grantGeneration: integer('grant_generation'),

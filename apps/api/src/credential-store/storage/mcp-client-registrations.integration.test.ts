@@ -397,15 +397,16 @@ describe('MCP rows of stored_credentials', () => {
   });
 
   describe('registrations', () => {
-    it('stores the client sealed and reads it back by either spelling', async () => {
+    it('stores the client sealed under the exact issuer, which another spelling does not find', async () => {
       const stored = await registrations.withLock(
         { issuer: `${ISSUER}/`, lockTimeoutMs: 1000 },
         (locked) => locked.replace(client),
       );
 
-      const found = await registrations.find('https://AUTH.mcp-rows.test:443');
+      const found = await registrations.find(`${ISSUER}/`);
 
       expect(found).toMatchObject({ ...client, id: stored.id });
+      await expect(registrations.find(ISSUER)).resolves.toBeUndefined();
 
       const [row] = await asSystem(
         (tx) => tx<Array<{ payload: Buffer; issuer: string }>>`

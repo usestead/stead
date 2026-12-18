@@ -368,12 +368,28 @@ describe('mcpOAuth.clients', () => {
     ).toHaveLength(1);
   });
 
-  it('rejects two spellings of one issuer', () => {
+  it('Two clients for one issuer fail startup', () => {
     expect(() =>
       resolveClients([
-        { issuer: 'https://Auth.example:443', clientId: 'a' },
-        { issuer: 'https://auth.example/', clientId: 'b' },
+        { issuer: 'https://auth.example/tenant', clientId: 'a' },
+        { issuer: 'https://auth.example/tenant', clientId: 'b' },
       ]),
-    ).toThrow(/already listed/u);
+    ).toThrow(
+      'mcpOAuth.clients[1]: a client for this issuer is already listed',
+    );
+  });
+
+  it('keeps two spellings of an issuer as two clients', () => {
+    expect(
+      resolveClients([
+        { issuer: 'https://auth.example/tenant', clientId: 'a' },
+        { issuer: 'https://auth.example/tenant/', clientId: 'b' },
+        { issuer: 'https://Auth.example:443/tenant', clientId: 'c' },
+      ]).mcpOAuth.clients.map((client) => client.issuer),
+    ).toStrictEqual([
+      'https://auth.example/tenant',
+      'https://auth.example/tenant/',
+      'https://Auth.example:443/tenant',
+    ]);
   });
 });

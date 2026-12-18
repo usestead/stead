@@ -1,4 +1,4 @@
-import { canonicalGrantKey, canonicalIssuerKey } from './mcp-grant-key';
+import { canonicalGrantKey } from './mcp-grant-key';
 
 describe('canonicalGrantKey', () => {
   it.each([
@@ -51,10 +51,10 @@ describe('canonicalGrantKey', () => {
     ],
     ['keeps an IPv6 host', 'https://[::1]:443/mcp/', 'https://[::1]/mcp'],
   ])('%s', (_name, resource, expected) => {
-    expect(canonicalGrantKey({ resource, issuer: resource }).resource).toBe(
-      expected,
-    );
-    expect(canonicalIssuerKey(resource)).toBe(expected);
+    expect(canonicalGrantKey({ resource, issuer: resource })).toStrictEqual({
+      resource: expected,
+      issuer: resource,
+    });
   });
 
   it('Two spellings are one key (credential-store)', () => {
@@ -71,17 +71,28 @@ describe('canonicalGrantKey', () => {
     expect(first).toStrictEqual(second);
   });
 
-  it('Two spellings are one key (mcp-oauth)', () => {
+  it('Two resource spellings are one key (mcp-oauth)', () => {
     expect(
       canonicalGrantKey({
-        resource: 'https://r.example/mcp',
-        issuer: 'https://Auth.example:443',
+        resource: 'https://Example.com:443/mcp/',
+        issuer: 'https://auth.example/tenant',
       }),
     ).toStrictEqual(
       canonicalGrantKey({
-        resource: 'https://r.example/mcp',
-        issuer: 'https://auth.example',
+        resource: 'https://example.com/mcp',
+        issuer: 'https://auth.example/tenant',
       }),
+    );
+  });
+
+  it.each([
+    ['https://auth.example/tenant', 'https://auth.example/tenant/'],
+    ['https://auth.example', 'https://Auth.example:443'],
+  ])('Two issuer spellings are two keys: %s and %s', (earlier, now) => {
+    const resource = 'https://r.example/mcp';
+
+    expect(canonicalGrantKey({ resource, issuer: now })).not.toStrictEqual(
+      canonicalGrantKey({ resource, issuer: earlier }),
     );
   });
 
@@ -105,7 +116,6 @@ describe('canonicalGrantKey', () => {
   });
 
   it('refuses a value that is not an absolute URL', () => {
-    expect(() => canonicalIssuerKey('not a url')).toThrow(TypeError);
     expect(() =>
       canonicalGrantKey({ resource: '/mcp', issuer: 'https://i.example' }),
     ).toThrow(TypeError);
