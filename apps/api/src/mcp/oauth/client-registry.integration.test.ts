@@ -228,4 +228,30 @@ describe('MCP client registry on the database', () => {
       clientId: client.clientId,
     });
   });
+
+  it('A late rejection keeps a newer registration', async () => {
+    const { send } = endpoint();
+    const request = { issuer: ISSUER, metadata, fetch: send };
+    const rejected = new OAuthError('invalid_client', 'rejected');
+
+    // Two logins start with the registration C1.
+    const first = await registry().resolveClient(request);
+    const second = await registry().resolveClient(request);
+
+    expect(second.registration).toStrictEqual(first.registration);
+
+    // The first exchange is rejected, and a new login registers C2.
+    await registry().rejectExchange(first, rejected);
+    const replacement = await registry().resolveClient(request);
+
+    expect(replacement.clientId).not.toBe(first.clientId);
+
+    // The second exchange of C1 is rejected late: C2 and its row stay.
+    await registry().rejectExchange(second, rejected);
+
+    expect(await store.find(ISSUER)).toMatchObject({
+      clientId: replacement.clientId,
+      redirectUri: replacement.redirectUri,
+    });
+  });
 });
