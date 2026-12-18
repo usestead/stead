@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   GRANT_ISSUER,
@@ -7,7 +9,10 @@ import {
   grantSecret,
   seedGrant,
 } from '../../testing/mcp-grant-fixtures';
-import { createGrantRepositoryFake } from '../../testing/in-memory-grant-repository';
+import {
+  createGrantRepositoryFake,
+  GrantRepositoryFake,
+} from '../../testing/in-memory-grant-repository';
 import {
   CredentialRefreshUnavailableError,
   CredentialStoreError,
@@ -18,6 +23,7 @@ import { GrantRefresher, type GrantExchange } from './grant-refresher';
 import { canonicalGrantKey } from '../mcp-grant-key';
 import {
   openMcpGrant,
+  sealPayload,
   type McpGrantSecret,
 } from '../storage/credential-cipher';
 
@@ -67,9 +73,10 @@ function refreshed(
   };
 }
 
-async function seeded(expiresIn = 60_000) {
-  const repository = createGrantRepositoryFake();
-
+async function seeded(
+  expiresIn = 60_000,
+  repository: GrantRepositoryFake = createGrantRepositoryFake(),
+) {
   const row = await seedGrant(
     repository,
     grantSecret(),
@@ -79,7 +86,51 @@ async function seeded(expiresIn = 60_000) {
   return { repository, row, secrets: grantSecret() };
 }
 
+/** Rejects the first writes of a replacement and notes when each attempt began. */
+class FailingWrites extends GrantRepositoryFake {
+  readonly attempts: Array<number> = [];
+
+  constructor(
+    private readonly failures: number,
+    private readonly onFailure: () => void,
+  ) {
+    super();
+  }
+
+  override replacePayload(
+    input: Parameters<GrantRepositoryFake['replacePayload']>[0],
+  ) {
+    this.attempts.push(performance.now());
+
+    if (this.attempts.length > this.failures)
+      return super.replacePayload(input);
+    this.onFailure();
+
+    return Promise.reject(new Error('db down'));
+  }
+}
+
+const REPLACEMENT_TOKEN = 'access-token-NEW0000000000';
+
+/** Pins `Date.now()`; the test moves it by hand. */
+function pinnedClock() {
+  const base = Date.now();
+  let now = base;
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+  return {
+    base,
+    set(value: number) {
+      now = value;
+    },
+  };
+}
+
 describe('GrantRefresher', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('seals and stores a refreshed secret, keeping the generation', async () => {
     const { repository, row, secrets } = await seeded();
 
@@ -463,5 +514,430 @@ describe('GrantRefresher', () => {
       refresher.refreshSingleFlight({ name: 'g', row, secrets }),
     ).resolves.toBe(secrets.accessToken);
     expect(exchange).not.toHaveBeenCalled();
+  });
+
+  it('starts a new flight once the previous one settled', async () => {
+    const { repository, row, secrets } = await seeded();
+
+    const refresher = refresherOver(
+      repository,
+      vi.fn().mockResolvedValue(refreshed(REPLACEMENT_TOKEN)),
+    );
+
+    await refresher.refreshSingleFlight({ name: 'g', row, secrets });
+    const stored = repository.rows.get(row.id)!;
+
+    const sealed = sealPayload(
+      grantRing,
+      stored,
+      grantSecret({ accessToken: 'access-token-PEER00000000000' }),
+    );
+
+    await repository.replacePayload({
+      id: row.id,
+      expectedVersion: stored.version,
+      ...sealed,
+      expiresAt: new Date(repository.clock + 3_600_000),
+      accountLabel: null,
+    });
+
+    // The same caller row names the same flight key: only a settled flight lets a fresh read through.
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).resolves.toBe('access-token-PEER00000000000');
+  });
+
+  it('keeps the stored token while a peer holds the lease, without a send or an abandonment mark', async () => {
+    const { repository, row, secrets } = await seeded(3_600_000);
+    repository.markExchangeStarted = () => Promise.resolve(false);
+    const abandoned = vi.spyOn(repository, 'markAbandonedExchangeNeedsLogin');
+    const exchange = vi.fn();
+    const refresher = refresherOver(repository, exchange);
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).resolves.toBe(secrets.accessToken);
+
+    expect(exchange).not.toHaveBeenCalled();
+    expect(abandoned).not.toHaveBeenCalled();
+  });
+
+  it('stops waiting once the wait time has exactly elapsed', async () => {
+    const { repository, row, secrets } = await seeded(3_600_000);
+    const clock = pinnedClock();
+
+    const takeLease = vi.fn(() => {
+      clock.set(clock.base + OPTIONS.waitMs);
+
+      return Promise.resolve(undefined);
+    });
+
+    repository.takeRefreshLease = takeLease;
+    const refresher = refresherOver(repository, vi.fn());
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).resolves.toBe(secrets.accessToken);
+    expect(takeLease).toHaveBeenCalledOnce();
+  });
+
+  it('treats a stored token that expires this very moment as expired', async () => {
+    const { repository, row, secrets } = await seeded();
+    const clock = pinnedClock();
+
+    repository.rows.set(row.id, {
+      ...repository.rows.get(row.id)!,
+      expiresAt: new Date(clock.base),
+    });
+
+    const refresher = refresherOver(
+      repository,
+      vi.fn().mockResolvedValue({ outcome: 'not_sent' }),
+    );
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).rejects.toBeInstanceOf(CredentialRefreshUnavailableError);
+  });
+
+  it('refreshes a newer row that expires exactly at the margin', async () => {
+    const { repository, row, secrets } = await seeded();
+    const clock = pinnedClock();
+
+    await repository.replacePayload({
+      id: row.id,
+      expectedVersion: row.version,
+      keyId: row.keyId,
+      payloadFormat: row.payloadFormat,
+      payload: row.payload,
+      expiresAt: new Date(clock.base + OPTIONS.expiryMarginMs),
+      accountLabel: null,
+    });
+
+    const exchange = vi.fn().mockResolvedValue(refreshed(REPLACEMENT_TOKEN));
+    const refresher = refresherOver(repository, exchange);
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).resolves.toBe(REPLACEMENT_TOKEN);
+    expect(exchange).toHaveBeenCalledOnce();
+  });
+
+  it('gives up after following newer rows three times', async () => {
+    const { repository, row, secrets } = await seeded();
+    repository.takeRefreshLease = () => Promise.resolve(undefined);
+    let peers = 0;
+
+    // Every read finds that a peer stored another nearly expired token.
+    repository.findById = async (id) => {
+      const current = repository.rows.get(id);
+
+      if (peers >= 4 || !current) return current;
+      peers += 1;
+
+      await repository.replacePayload({
+        id,
+        expectedVersion: current.version,
+        keyId: current.keyId,
+        payloadFormat: current.payloadFormat,
+        payload: current.payload,
+        expiresAt: new Date(repository.clock + 1000),
+        accountLabel: null,
+      });
+
+      return repository.rows.get(id);
+    };
+
+    const exchange = vi.fn();
+    const refresher = refresherOver(repository, exchange);
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).rejects.toBeInstanceOf(CredentialRefreshUnavailableError);
+
+    expect(peers).toBe(4);
+    expect(exchange).not.toHaveBeenCalled();
+  });
+
+  describe('the lease renewal', () => {
+    it('renews the lease while the exchange runs and stops afterwards', async () => {
+      const { repository, row, secrets } = await seeded();
+      const renew = vi.spyOn(repository, 'renewRefreshLease');
+
+      const exchange = vi.fn(async () => {
+        await sleep(60);
+
+        return refreshed(REPLACEMENT_TOKEN);
+      });
+
+      const refresher = refresherOver(repository, exchange, {
+        options: { ...OPTIONS, renewMs: 10 },
+      });
+
+      await refresher.refreshSingleFlight({ name: 'g', row, secrets });
+
+      expect(renew).toHaveBeenCalledWith({
+        id: row.id,
+        version: row.version,
+        owner: 'process-a',
+        leaseMs: OPTIONS.leaseMs,
+      });
+
+      const settled = renew.mock.calls.length;
+      await sleep(50);
+      expect(renew).toHaveBeenCalledTimes(settled);
+    });
+
+    it('carries on when a renewal fails', async () => {
+      const { repository, row, secrets } = await seeded();
+
+      const renew = vi
+        .spyOn(repository, 'renewRefreshLease')
+        .mockRejectedValue(new Error('db down'));
+
+      const refresher = refresherOver(
+        repository,
+        vi.fn(async () => {
+          await sleep(40);
+
+          return refreshed(REPLACEMENT_TOKEN);
+        }),
+        { options: { ...OPTIONS, renewMs: 10 } },
+      );
+
+      await expect(
+        refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+      ).resolves.toBe(REPLACEMENT_TOKEN);
+      expect(renew).toHaveBeenCalled();
+    });
+  });
+
+  describe('the log', () => {
+    it.each([
+      [
+        'a permanent answer',
+        { outcome: 'permanent', reason: 'invalid_grant' } as const,
+        ['Credential g refresh permanent (invalid_grant)'],
+      ],
+      [
+        'an unknown answer',
+        { outcome: 'unknown' } as const,
+        ['Credential g refresh unknown'],
+      ],
+      [
+        'a refreshed answer',
+        refreshed(REPLACEMENT_TOKEN),
+        ['Credential g refresh refreshed', 'Credential g refresh refreshed'],
+      ],
+      [
+        'answers that were not sent',
+        { outcome: 'not_sent' } as const,
+        Array.from(
+          { length: 1 + OPTIONS.preSendRetries },
+          () => 'Credential g refresh not_sent',
+        ),
+      ],
+    ])('names %s', async (_name, outcome, expected) => {
+      const { repository, row, secrets } = await seeded(3_600_000);
+      const log = vi.spyOn(Logger.prototype, 'log').mockReturnValue(undefined);
+
+      const refresher = refresherOver(
+        repository,
+        vi.fn().mockResolvedValue(outcome),
+      );
+
+      await refresher
+        .refreshSingleFlight({ name: 'g', row, secrets })
+        .catch(() => undefined);
+
+      expect(log.mock.calls).toStrictEqual(expected.map((line) => [line]));
+    });
+  });
+
+  it('uses the row a peer stored when the answer says permanent after the row moved', async () => {
+    const { repository, row, secrets } = await seeded();
+
+    const exchange = vi.fn(async () => {
+      await repository.replacePayload({
+        id: row.id,
+        expectedVersion: row.version,
+        keyId: row.keyId,
+        payloadFormat: row.payloadFormat,
+        payload: row.payload,
+        expiresAt: new Date(repository.clock + 3_600_000),
+        accountLabel: null,
+      });
+
+      return { outcome: 'permanent', reason: 'invalid_grant' } as const;
+    });
+
+    const refresher = refresherOver(repository, exchange);
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).resolves.toBe(secrets.accessToken);
+    expect(repository.rows.get(row.id)?.status).toBe('active');
+  });
+
+  describe('the write retries', () => {
+    const WRITE_OPTIONS = { ...OPTIONS, writeRetryMs: 1000 };
+
+    it('retries a failed write before the deadline', async () => {
+      const clock = pinnedClock();
+
+      const repository = new FailingWrites(2, () => {
+        clock.set(clock.base + 995);
+      });
+
+      const { row, secrets } = await seeded(60_000, repository);
+
+      const refresher = refresherOver(
+        repository,
+        vi.fn().mockResolvedValue(refreshed(REPLACEMENT_TOKEN)),
+        { options: WRITE_OPTIONS },
+      );
+
+      await expect(
+        refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+      ).resolves.toBe(REPLACEMENT_TOKEN);
+      expect(repository.attempts).toHaveLength(3);
+    });
+
+    it('stops retrying exactly at the deadline', async () => {
+      const clock = pinnedClock();
+
+      const repository = new FailingWrites(1, () => {
+        clock.set(clock.base + WRITE_OPTIONS.writeRetryMs);
+      });
+
+      const { row, secrets } = await seeded(60_000, repository);
+
+      const refresher = refresherOver(
+        repository,
+        vi.fn().mockResolvedValue(refreshed(REPLACEMENT_TOKEN)),
+        { options: WRITE_OPTIONS },
+      );
+
+      await expect(
+        refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+      ).rejects.toStrictEqual(new CredentialUnusableError('g', 'needs_login'));
+      expect(repository.attempts).toHaveLength(1);
+    });
+
+    it('waits 100 ms between writes while the deadline is far', async () => {
+      pinnedClock();
+
+      const repository = new FailingWrites(1, () => undefined);
+
+      const { row, secrets } = await seeded(60_000, repository);
+
+      const refresher = refresherOver(
+        repository,
+        vi.fn().mockResolvedValue(refreshed(REPLACEMENT_TOKEN)),
+        { options: WRITE_OPTIONS },
+      );
+
+      await refresher.refreshSingleFlight({ name: 'g', row, secrets });
+
+      const gap = repository.attempts[1] - repository.attempts[0];
+      expect(gap).toBeGreaterThanOrEqual(90);
+      expect(gap).toBeLessThan(500);
+    });
+
+    it('waits only the time left when the deadline is near', async () => {
+      const clock = pinnedClock();
+
+      const repository = new FailingWrites(1, () => {
+        clock.set(clock.base + WRITE_OPTIONS.writeRetryMs - 1);
+      });
+
+      const { row, secrets } = await seeded(60_000, repository);
+
+      const refresher = refresherOver(
+        repository,
+        vi.fn().mockResolvedValue(refreshed(REPLACEMENT_TOKEN)),
+        { options: WRITE_OPTIONS },
+      );
+
+      await refresher.refreshSingleFlight({ name: 'g', row, secrets });
+      expect(repository.attempts[1] - repository.attempts[0]).toBeLessThan(80);
+    });
+  });
+
+  it('discards an answer that repeats the stored token when no write could be shown to land', async () => {
+    const { repository, row, secrets } = await seeded();
+    const discard = vi.fn();
+    repository.replacePayload = () => Promise.reject(new Error('db down'));
+
+    const refresher = refresherOver(
+      repository,
+      vi.fn().mockResolvedValue(refreshed(secrets.accessToken)),
+      { discard },
+    );
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).rejects.toStrictEqual(new CredentialUnusableError('g', 'needs_login'));
+    expect(discard).toHaveBeenCalledOnce();
+  });
+
+  describe('a newer row that cannot be opened after the write matched no row', () => {
+    async function afterPeerMovedRow(opened: () => never) {
+      const { repository, row, secrets } = await seeded();
+      const discard = vi.fn();
+
+      const exchange = vi.fn(async () => {
+        await repository.replaceGrant({
+          id: row.id,
+          expectedVersion: row.version,
+          keyId: row.keyId,
+          payloadFormat: row.payloadFormat,
+          payload: row.payload,
+          expiresAt: new Date(repository.clock + 3_600_000),
+        });
+
+        return refreshed(REPLACEMENT_TOKEN);
+      });
+
+      const refresher = refresherOver(repository, exchange, {
+        discard,
+        openCurrent: (_name, current) => {
+          if (current.version > row.version) return opened();
+
+          return {
+            expiresAt: current.expiresAt,
+            secrets: openMcpGrant(grantRing, current, current),
+          };
+        },
+      });
+
+      const outcome = refresher.refreshSingleFlight({
+        name: 'g',
+        row,
+        secrets,
+      });
+
+      return { outcome, discard };
+    }
+
+    it('discards the answer when the row is unusable', async () => {
+      const { outcome, discard } = await afterPeerMovedRow(() => {
+        throw new CredentialUnusableError('g', 'needs_login');
+      });
+
+      await expect(outcome).rejects.toStrictEqual(
+        new CredentialUnusableError('g', 'needs_login'),
+      );
+      expect(discard).toHaveBeenCalledOnce();
+    });
+
+    it('rethrows any other failure without discarding', async () => {
+      const { outcome, discard } = await afterPeerMovedRow(() => {
+        throw new Error('boom');
+      });
+
+      await expect(outcome).rejects.toThrow('boom');
+      expect(discard).not.toHaveBeenCalled();
+    });
   });
 });
