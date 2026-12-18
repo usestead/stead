@@ -14,3 +14,8 @@
 - Add the `oauth` field to an operator remote `mcpServers` entry. A server with
   `oauth` on reports the unavailable reason `auth` ("login required") and opens
   no connection until a later release connects it with a stored grant.
+- Add the commands `mcp:login`, `mcp:status`, and `mcp:disconnect` and the
+  callback page `/oauth/mcp/callback`. `mcp:login <server>` prints an
+  authorization URL, waits for the completion value that the callback page
+  shows, and stores an installation grant that no server uses yet.
+  `mcp:status` and `mcp:disconnect` start without the Credential key.

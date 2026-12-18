@@ -69,7 +69,12 @@ export function oauthFetchLike(
     const response = await send(url, {
       method: init?.method ?? 'GET',
       headers: Object.fromEntries(new Headers(init?.headers)),
-      body: isString(init?.body) ? init.body : undefined,
+      body:
+        init?.body instanceof URLSearchParams
+          ? init.body.toString()
+          : isString(init?.body)
+            ? init.body
+            : undefined,
       signal: init?.signal ?? undefined,
     });
 

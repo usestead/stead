@@ -1,0 +1,293 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { parseCredentialKeys } from '../credential-keys';
+import { canonicalGrantKey } from '../mcp-grant-key';
+import { openMcpGrant, type McpGrantSecret } from './credential-cipher';
+import { McpGrants } from './mcp-grants';
+import type {
+  StoredCredentialRepository,
+  StoredCredentialRow,
+} from './stored-credential.repository';
+
+const KEY_A = Buffer.alloc(32, 1).toString('base64');
+const KEY_B = Buffer.alloc(32, 2).toString('base64');
+
+const grant: McpGrantSecret = {
+  accessToken: 'access-1',
+  refreshToken: 'refresh-1',
+  tokenType: 'Bearer',
+  resource: 'https://Mcp.example:443/mcp',
+  issuer: 'https://auth.example/',
+  tokenEndpoint: 'https://auth.example/token',
+  clientId: 'client-1',
+  tokenEndpointAuthMethod: 'none',
+};
+
+type Repository = Pick<
+  StoredCredentialRepository,
+  | 'findInstallationGrant'
+  | 'listInstallationGrants'
+  | 'insertInstallationGrant'
+  | 'replaceGrant'
+  | 'deleteById'
+>;
+
+/** A one-row table with the version and uniqueness rules the grants rely on. */
+function memoryRepository(options: { loseRaces?: number } = {}) {
+  let row: StoredCredentialRow | undefined;
+  let races = options.loseRaces ?? 0;
+  const calls: Array<string> = [];
+
+  const repository: Repository = {
+    findInstallationGrant: (key) => {
+      calls.push('find');
+
+      return Promise.resolve(
+        row?.resource === key.resource && row.issuer === key.issuer
+          ? row
+          : undefined,
+      );
+    },
+    listInstallationGrants: () =>
+      Promise.resolve(row === undefined ? [] : [row]),
+    insertInstallationGrant: (input) => {
+      calls.push('insert');
+
+      if (row !== undefined || races > 0) {
+        races = Math.max(0, races - 1);
+
+        return Promise.reject(
+          Object.assign(new Error('duplicate'), { code: '23505' }),
+        );
+      }
+
+      row = {
+        ...baseRow,
+        id: input.id,
+        resource: input.resource,
+        issuer: input.issuer,
+        keyId: input.keyId,
+        payloadFormat: input.payloadFormat,
+        payload: input.payload,
+        expiresAt: input.expiresAt,
+        grantGeneration: 1,
+      };
+
+      return Promise.resolve(row);
+    },
+    replaceGrant: (input) => {
+      calls.push('replace');
+
+      if (row === undefined || row.version !== input.expectedVersion) {
+        return Promise.resolve(undefined);
+      }
+
+      row = {
+        ...row,
+        keyId: input.keyId,
+        payload: input.payload,
+        expiresAt: input.expiresAt,
+        status: 'active',
+        version: row.version + 1,
+        grantGeneration: (row.grantGeneration ?? 0) + 1,
+      };
+
+      return Promise.resolve(row);
+    },
+    deleteById: (input) => {
+      calls.push('delete');
+      const hit = row?.id === input.id && row.version === input.expectedVersion;
+
+      if (hit) row = undefined;
+
+      return Promise.resolve(hit);
+    },
+  };
+
+  return {
+    repository,
+    calls,
+    current: () => row,
+    setRow: (next: StoredCredentialRow) => (row = next),
+  };
+}
+
+const baseRow: StoredCredentialRow = {
+  id: '',
+  ownerUserId: null,
+  name: null,
+  service: 'mcp',
+  kind: 'oauth',
+  status: 'active',
+  version: 1,
+  keyId: '',
+  payloadFormat: 1,
+  payload: Buffer.alloc(0),
+  expiresAt: null,
+  accountLabel: null,
+  resource: null,
+  issuer: null,
+  grantGeneration: 1,
+  refreshOwner: null,
+  refreshLeaseUntil: null,
+  exchangeVersion: null,
+  exchangeStartedAt: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+};
+
+function setup(keys = [KEY_A], options: { loseRaces?: number } = {}) {
+  const memory = memoryRepository(options);
+  const ring = parseCredentialKeys(keys);
+
+  const grants = new McpGrants(memory.repository, ring);
+
+  return { ...memory, grants, ring };
+}
+
+describe('McpGrants', () => {
+  it('stores a grant under the canonical key and seals the exact strings', async () => {
+    const { grants, current, ring } = setup();
+
+    await grants.save(grant, null);
+
+    const row = current();
+    expect(row).toMatchObject(canonicalGrantKey(grant));
+    expect(row?.resource).toBe('https://mcp.example/mcp');
+    expect(row && openMcpGrant(ring, row, row)).toEqual(grant);
+  });
+
+  it('A login updates the existing row and changes the generation', async () => {
+    const { grants, current } = setup();
+
+    await grants.save(grant, null);
+    const first = current();
+
+    await grants.save({ ...grant, accessToken: 'access-2' }, new Date(5));
+    const second = current();
+
+    expect(second?.id).toBe(first?.id);
+    expect(second?.version).toBe((first?.version ?? 0) + 1);
+    expect(second?.grantGeneration).toBe((first?.grantGeneration ?? 0) + 1);
+    expect(second?.expiresAt).toEqual(new Date(5));
+  });
+
+  it('A second spelling of the key is the same grant', async () => {
+    const { grants, calls } = setup();
+
+    await grants.save(grant, null);
+    await grants.save(
+      {
+        ...grant,
+        resource: 'https://mcp.example/mcp',
+        issuer: 'https://auth.example',
+      },
+      null,
+    );
+
+    expect(calls.filter((call) => call === 'insert')).toHaveLength(1);
+  });
+
+  it('reads again after a lost insert race', async () => {
+    const { grants, calls } = setup([KEY_A], { loseRaces: 1 });
+
+    expect(await grants.save(grant, null)).toBeDefined();
+    expect(calls.filter((call) => call === 'insert')).toHaveLength(2);
+  });
+
+  it('gives up after three lost writes', async () => {
+    const { grants } = setup([KEY_A], { loseRaces: 5 });
+
+    expect(await grants.save(grant, null)).toBeUndefined();
+  });
+
+  it('reports a replace that lost the version rule as a retry', async () => {
+    const { grants, repository, setRow, current } = setup();
+
+    await grants.save(grant, null);
+    const stored = current();
+
+    const replaceGrant = vi
+      .spyOn(repository, 'replaceGrant')
+      .mockResolvedValue(undefined);
+
+    if (stored) setRow(stored);
+
+    expect(await grants.save(grant, null)).toBeUndefined();
+    expect(replaceGrant).toHaveBeenCalledTimes(3);
+  });
+
+  it('summarizes a grant without opening it, and flags a missing key', async () => {
+    const { grants, setRow, current } = setup();
+    await grants.save(grant, null);
+
+    expect(await grants.summary(grant)).toMatchObject({
+      status: 'active',
+      keyConfigured: true,
+      issuer: 'https://auth.example/',
+    });
+
+    const row = current();
+
+    if (row) setRow({ ...row, keyId: 'removed', status: 'needs_login' });
+
+    expect(await grants.summary(grant)).toMatchObject({
+      status: 'needs_login',
+      keyConfigured: false,
+    });
+
+    expect(await grants.list()).toHaveLength(1);
+    expect(
+      await grants.summary({
+        resource: 'https://other.example/',
+        issuer: grant.issuer,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('remove returns the grant to revoke', async () => {
+    const { grants, current } = setup();
+    await grants.save(grant, null);
+
+    expect(await grants.remove(grant)).toEqual({ deleted: true, grant });
+    expect(current()).toBeUndefined();
+    expect(await grants.remove(grant)).toEqual({ deleted: false });
+  });
+
+  it('MCP disconnect after a lost key deletes the row and returns no grant', async () => {
+    const { grants, current, setRow } = setup();
+    await grants.save(grant, null);
+    const row = current();
+
+    if (row) setRow({ ...row, keyId: 'removed' });
+
+    expect(await grants.remove(grant)).toEqual({ deleted: true });
+    expect(current()).toBeUndefined();
+  });
+
+  it('opens nothing with another key, and rethrows nothing from the ring', async () => {
+    const { grants, repository } = setup();
+    await grants.save(grant, null);
+
+    const other = new McpGrants(repository, parseCredentialKeys([KEY_B]));
+
+    expect(await other.remove(grant)).toEqual({ deleted: true });
+  });
+
+  it('does not delete a row that changed after it was read', async () => {
+    const { grants, repository } = setup();
+    await grants.save(grant, null);
+    vi.spyOn(repository, 'deleteById').mockResolvedValue(false);
+
+    expect(await grants.remove(grant)).toEqual({ deleted: false });
+  });
+
+  it('rethrows an insert error that is not a unique violation', async () => {
+    const { grants, repository } = setup();
+    vi.spyOn(repository, 'insertInstallationGrant').mockRejectedValue(
+      new Error('down'),
+    );
+
+    await expect(grants.save(grant, null)).rejects.toThrow('down');
+  });
+});
