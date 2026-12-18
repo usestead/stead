@@ -38,11 +38,11 @@ describe('stored_credentials schema', () => {
     ).toEqual([
       {
         name: 'stored_credentials_service_check',
-        expression: `"stored_credentials"."service" in ('static', 'openai-codex')`,
+        expression: `"stored_credentials"."service" in ('static', 'openai-codex', 'mcp')`,
       },
       {
         name: 'stored_credentials_kind_check',
-        expression: `"stored_credentials"."kind" in ('api_key', 'oauth')`,
+        expression: `"stored_credentials"."kind" in ('api_key', 'oauth', 'oauth_client')`,
       },
       {
         name: 'stored_credentials_status_check',
@@ -52,21 +52,47 @@ describe('stored_credentials schema', () => {
         name: 'stored_credentials_name_check',
         expression: `"stored_credentials"."service" not in ('static', 'openai-codex') or "stored_credentials"."name" is not null`,
       },
+      {
+        name: 'stored_credentials_mcp_shape_check',
+        expression: `"stored_credentials"."service" <> 'mcp' or ("stored_credentials"."kind" in ('oauth', 'oauth_client') and "stored_credentials"."issuer" is not null and "stored_credentials"."name" is null)`,
+      },
+      {
+        name: 'stored_credentials_mcp_grant_check',
+        expression: `"stored_credentials"."service" <> 'mcp' or "stored_credentials"."kind" <> 'oauth' or ("stored_credentials"."resource" is not null and "stored_credentials"."grant_generation" is not null)`,
+      },
+      {
+        name: 'stored_credentials_mcp_client_check',
+        expression: `"stored_credentials"."kind" <> 'oauth_client' or ("stored_credentials"."service" = 'mcp' and "stored_credentials"."resource" is null and "stored_credentials"."owner_user_id" is null and "stored_credentials"."grant_generation" is null)`,
+      },
+      {
+        name: 'stored_credentials_non_mcp_check',
+        expression: `"stored_credentials"."service" = 'mcp' or ("stored_credentials"."resource" is null and "stored_credentials"."issuer" is null and "stored_credentials"."grant_generation" is null)`,
+      },
     ]);
 
-    const [index] = config.indexes;
-
-    if (index === undefined) throw new Error('installation name index missing');
-    expect(index.config.name).toBe(
-      'stored_credentials_installation_name_unique',
-    );
-
-    if (!is(index.config.where, SQL))
-      throw new Error('installation name predicate missing');
-
-    expect(sqlText(index.config.where)).toBe(
-      `"stored_credentials"."owner_user_id" is null and "stored_credentials"."name" is not null`,
-    );
+    expect(
+      config.indexes.map((index) => ({
+        name: index.config.name,
+        where: is(index.config.where, SQL) ? sqlText(index.config.where) : null,
+      })),
+    ).toEqual([
+      {
+        name: 'stored_credentials_installation_name_unique',
+        where: `"stored_credentials"."owner_user_id" is null and "stored_credentials"."name" is not null`,
+      },
+      {
+        name: 'stored_credentials_mcp_installation_grant_unique',
+        where: `"stored_credentials"."service" = 'mcp' and "stored_credentials"."kind" = 'oauth' and "stored_credentials"."owner_user_id" is null`,
+      },
+      {
+        name: 'stored_credentials_mcp_owner_grant_unique',
+        where: `"stored_credentials"."service" = 'mcp' and "stored_credentials"."kind" = 'oauth' and "stored_credentials"."owner_user_id" is not null`,
+      },
+      {
+        name: 'stored_credentials_mcp_client_unique',
+        where: `"stored_credentials"."service" = 'mcp' and "stored_credentials"."kind" = 'oauth_client'`,
+      },
+    ]);
   });
 
   it('limits row access to the marked system context', () => {
