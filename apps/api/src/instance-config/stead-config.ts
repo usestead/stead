@@ -473,6 +473,35 @@ export type RawBuiltInWebAdapterSettings = {
 /** The top-level `mcpOAuth` entry: operator-only settings for MCP OAuth. */
 export type RawMcpOAuthConfig = {
   privateHosts?: Array<string>;
+  clientMetadataDocument?: boolean;
+  clients?: Array<RawMcpOAuthClient>;
+};
+
+/** One client the operator registered with an authorization server by hand. */
+export type RawMcpOAuthClient = {
+  issuer: string;
+  clientId: string;
+  /** A whole-value `{env:}` or `{path:}` token. */
+  clientSecret?: string;
+  tokenEndpointAuthMethod?:
+    | 'none'
+    | 'client_secret_basic'
+    | 'client_secret_post';
+  /** The redirect URI registered with the issuer. */
+  redirectUri?: string;
+};
+
+/** A configured client with its defaults applied. It is never stored. */
+export type McpOAuthClient = {
+  /** The issuer exactly as the operator wrote it. */
+  readonly issuer: string;
+  readonly clientId: string;
+  readonly clientSecret?: string;
+  readonly tokenEndpointAuthMethod:
+    | 'none'
+    | 'client_secret_basic'
+    | 'client_secret_post';
+  readonly redirectUri?: string;
 };
 
 /** One exact host an operator exempts from MCP address admission. */
@@ -753,7 +782,12 @@ export type SteadConfig = {
   /** The GitHub installation token, sent only to api.github.com. */
   github: { readonly token?: string };
   /** Operator-only MCP OAuth settings. */
-  mcpOAuth: { readonly privateHosts: ReadonlyArray<McpPrivateHost> };
+  mcpOAuth: {
+    readonly privateHosts: ReadonlyArray<McpPrivateHost>;
+    /** Whether the installation serves and may use its client metadata document. */
+    readonly clientMetadataDocument: boolean;
+    readonly clients: ReadonlyArray<McpOAuthClient>;
+  };
   /** Operator-managed remote Streamable HTTP servers. Default: empty. */
   mcpServers: Readonly<Record<string, McpServerConfig>>;
   /** Optional process-local root for trusted Knowledge Space directories. */

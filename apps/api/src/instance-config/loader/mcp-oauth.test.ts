@@ -1,21 +1,44 @@
 import { InstanceConfigError } from '@workspace/config-interpolation';
 
+import { ConfiguredCredentialCollector } from '../configured-credentials';
+import type { RawMcpOAuthClient } from '../stead-config';
 import { resolveMcpOAuthConfig } from './mcp-oauth';
+
+const SECRET = 'oauth-client-secret-0123456789abcdef-xyz';
+
+function context(env: NodeJS.ProcessEnv = {}) {
+  return { env, credentials: new ConfiguredCredentialCollector(env) };
+}
 
 function resolve(privateHosts?: Array<string>) {
   return resolveMcpOAuthConfig(
     privateHosts === undefined
       ? { mcpOAuth: {} }
       : { mcpOAuth: { privateHosts } },
+    context(),
   );
+}
+
+function resolveClients(
+  clients: Array<RawMcpOAuthClient>,
+  env: NodeJS.ProcessEnv = {},
+) {
+  const loader = context(env);
+
+  return {
+    mcpOAuth: resolveMcpOAuthConfig({ mcpOAuth: { clients } }, loader),
+    protectedValues: loader.credentials.snapshot(),
+  };
 }
 
 describe('mcpOAuth.privateHosts', () => {
   it('defaults to no host', () => {
-    expect(resolveMcpOAuthConfig(undefined)).toStrictEqual({
+    expect(resolveMcpOAuthConfig(undefined, context())).toStrictEqual({
       privateHosts: [],
+      clientMetadataDocument: true,
+      clients: [],
     });
-    expect(resolve()).toStrictEqual({ privateHosts: [] });
+    expect(resolve().privateHosts).toStrictEqual([]);
   });
 
   it.each([
@@ -68,5 +91,122 @@ describe('mcpOAuth.privateHosts', () => {
 
   it('rejects a repeated entry', () => {
     expect(() => resolve(['mcp.lan', 'MCP.LAN'])).toThrow(/duplicate/u);
+  });
+});
+
+describe('mcpOAuth.clientMetadataDocument', () => {
+  it.each([true, false])('keeps %s', (value) => {
+    expect(
+      resolveMcpOAuthConfig(
+        { mcpOAuth: { clientMetadataDocument: value } },
+        context(),
+      ).clientMetadataDocument,
+    ).toBe(value);
+  });
+});
+
+describe('mcpOAuth.clients', () => {
+  const issuer = 'https://auth.example/';
+
+  it('resolves a public client with no secret', () => {
+    expect(
+      resolveClients([{ issuer, clientId: 'public' }]).mcpOAuth.clients,
+    ).toStrictEqual([
+      { issuer, clientId: 'public', tokenEndpointAuthMethod: 'none' },
+    ]);
+  });
+
+  it('interpolates the secret, defaults to basic, and protects the value', () => {
+    const { mcpOAuth, protectedValues } = resolveClients(
+      [
+        {
+          issuer,
+          clientId: 'confidential',
+          clientSecret: '{env:CLIENT_SECRET}',
+          redirectUri: 'https://stead.example/oauth/mcp/callback',
+        },
+      ],
+      { CLIENT_SECRET: SECRET },
+    );
+
+    expect(mcpOAuth.clients).toStrictEqual([
+      {
+        issuer,
+        clientId: 'confidential',
+        clientSecret: SECRET,
+        tokenEndpointAuthMethod: 'client_secret_basic',
+        redirectUri: 'https://stead.example/oauth/mcp/callback',
+      },
+    ]);
+    expect(protectedValues).toContain(SECRET);
+  });
+
+  it('keeps an explicit method', () => {
+    const { mcpOAuth } = resolveClients(
+      [
+        {
+          issuer,
+          clientId: 'c',
+          clientSecret: '{env:CLIENT_SECRET}',
+          tokenEndpointAuthMethod: 'client_secret_post',
+        },
+      ],
+      { CLIENT_SECRET: SECRET },
+    );
+
+    expect(mcpOAuth.clients[0]?.tokenEndpointAuthMethod).toBe(
+      'client_secret_post',
+    );
+  });
+
+  it.each([
+    ['an http issuer', { issuer: 'http://auth.example', clientId: 'c' }],
+    ['an issuer with a fragment', { issuer: `${issuer}#x`, clientId: 'c' }],
+    ['no URL', { issuer: 'auth', clientId: 'c' }],
+    [
+      'a literal secret',
+      { issuer, clientId: 'c', clientSecret: 'literal-secret-value' },
+    ],
+    [
+      'a secret with method none',
+      {
+        issuer,
+        clientId: 'c',
+        clientSecret: '{env:CLIENT_SECRET}',
+        tokenEndpointAuthMethod: 'none',
+      },
+    ],
+    [
+      'a method with no secret',
+      { issuer, clientId: 'c', tokenEndpointAuthMethod: 'client_secret_post' },
+    ],
+    [
+      'an http redirect URI that is not loopback',
+      { issuer, clientId: 'c', redirectUri: 'http://stead.lan/cb' },
+    ],
+  ] satisfies Array<[string, RawMcpOAuthClient]>)(
+    'rejects %s',
+    (_label, entry) => {
+      expect(() => resolveClients([entry], { CLIENT_SECRET: SECRET })).toThrow(
+        /mcpOAuth\.clients\[0\]/u,
+      );
+    },
+  );
+
+  it('accepts a loopback http redirect URI', () => {
+    expect(
+      resolveClients([
+        { issuer, clientId: 'c', redirectUri: 'http://localhost:3000/cb' },
+      ]).mcpOAuth.clients,
+    ).toHaveLength(1);
+  });
+
+  it('rejects two spellings of one issuer', () => {
+    expect(() =>
+      resolveClients([
+        { issuer: 'https://Auth.example:443', clientId: 'a' },
+        { issuer: 'https://auth.example/', clientId: 'b' },
+      ]),
+    ).toThrow(/already listed/u);
   });
 });

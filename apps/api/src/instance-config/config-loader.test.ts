@@ -1479,7 +1479,11 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
 
   describe('the top-level mcpOAuth entry', () => {
     it('defaults to no listed host', () => {
-      expect(loadInstanceConfig().mcpOAuth).toStrictEqual({ privateHosts: [] });
+      expect(loadInstanceConfig().mcpOAuth).toStrictEqual({
+        privateHosts: [],
+        clientMetadataDocument: true,
+        clients: [],
+      });
     });
 
     it('loads the listed hosts through the published schema', () => {
@@ -1495,8 +1499,33 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
       ]);
     });
 
+    it('loads the switch and a client through the published schema', () => {
+      writeConfig(
+        JSON.stringify({
+          mcpOAuth: {
+            clientMetadataDocument: false,
+            clients: [{ issuer: 'https://auth.example', clientId: 'c' }],
+          },
+        }),
+      );
+
+      const { mcpOAuth } = loadInstanceConfig();
+
+      expect(mcpOAuth.clientMetadataDocument).toBe(false);
+      expect(mcpOAuth.clients).toStrictEqual([
+        {
+          issuer: 'https://auth.example',
+          clientId: 'c',
+          tokenEndpointAuthMethod: 'none',
+        },
+      ]);
+    });
+
     it.each([
       { privateHosts: ['10.0.0.0/8'] },
+      { clientMetadataDocument: 'no' },
+      { clients: [{ issuer: 'https://a.example' }] },
+      { clients: [{ issuer: 'https://a.example', clientId: 'c', extra: 1 }] },
       { privateHosts: [7] },
       { privateHosts: [], cidr: true },
     ])('rejects %j', (mcpOAuth) => {

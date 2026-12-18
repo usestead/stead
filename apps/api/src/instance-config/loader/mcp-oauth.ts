@@ -1,10 +1,20 @@
-import { InstanceConfigError } from '@workspace/config-interpolation';
+import {
+  InstanceConfigError,
+  WHOLE_VALUE_TOKEN_PATTERN,
+} from '@workspace/config-interpolation';
 
+import { canonicalIssuerKey } from '../../credential-store/mcp-grant-key';
 import type {
+  McpOAuthClient,
   McpPrivateHost,
   RawInstanceConfig,
+  RawMcpOAuthClient,
   SteadConfig,
 } from '../stead-config';
+import {
+  type LoaderContext,
+  resolveInterpolatedWithSubstitutions,
+} from './primitives';
 
 const MAX_PORT = 65_535;
 
@@ -36,17 +46,12 @@ function parsePrivateHost(entry: string): McpPrivateHost | undefined {
   return port === undefined ? { host } : { host, port };
 }
 
-/**
- * Resolves `mcpOAuth.privateHosts`: the operator's exact hosts that skip the
- * fixed refusal set of MCP address admission. No range form exists.
- */
-export function resolveMcpOAuthConfig(
-  raw: RawInstanceConfig | undefined,
-): SteadConfig['mcpOAuth'] {
-  const entries = raw?.mcpOAuth?.privateHosts ?? [];
+function resolvePrivateHosts(
+  entries: ReadonlyArray<string>,
+): ReadonlyArray<McpPrivateHost> {
   const seen = new Set<string>();
 
-  const privateHosts = entries.map((entry, index) => {
+  return entries.map((entry, index) => {
     const parsed = parsePrivateHost(entry);
 
     if (parsed === undefined) {
@@ -67,6 +72,138 @@ export function resolveMcpOAuthConfig(
 
     return parsed;
   });
+}
 
-  return { privateHosts };
+function assertHttpsUrl(path: string, value: string): void {
+  const url = URL.parse(value);
+
+  if (
+    url === null ||
+    url.protocol !== 'https:' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.hash !== ''
+  ) {
+    throw new InstanceConfigError(
+      `${path}: must be an https URL without userinfo or a fragment`,
+    );
+  }
+}
+
+function resolveClientSecret(
+  path: string,
+  token: string,
+  { env, credentials }: LoaderContext,
+): string {
+  if (!WHOLE_VALUE_TOKEN_PATTERN.test(token)) {
+    throw new InstanceConfigError(
+      `${path}: must be a whole-value {env:}/{path:} token`,
+    );
+  }
+
+  const result = resolveInterpolatedWithSubstitutions(token, path, env);
+  const resolved = result.value.trim();
+
+  if (resolved === '') {
+    throw new InstanceConfigError(`${path}: must resolve to a nonblank string`);
+  }
+
+  credentials.addSecret(result);
+
+  return resolved;
+}
+
+function resolveClient(
+  entry: RawMcpOAuthClient,
+  index: number,
+  context: LoaderContext,
+): McpOAuthClient {
+  const path = `mcpOAuth.clients[${index}]`;
+  assertHttpsUrl(`${path}.issuer`, entry.issuer);
+
+  if (entry.redirectUri !== undefined) {
+    assertHttpsOrLoopbackUrl(`${path}.redirectUri`, entry.redirectUri);
+  }
+
+  const clientSecret =
+    entry.clientSecret === undefined
+      ? undefined
+      : resolveClientSecret(
+          `${path}.clientSecret`,
+          entry.clientSecret,
+          context,
+        );
+
+  const tokenEndpointAuthMethod =
+    entry.tokenEndpointAuthMethod ??
+    (clientSecret === undefined ? 'none' : 'client_secret_basic');
+
+  if ((tokenEndpointAuthMethod === 'none') !== (clientSecret === undefined)) {
+    throw new InstanceConfigError(
+      `${path}: clientSecret is required unless tokenEndpointAuthMethod is none, and is refused with it`,
+    );
+  }
+
+  return {
+    issuer: entry.issuer,
+    clientId: entry.clientId,
+    ...(clientSecret !== undefined && { clientSecret }),
+    tokenEndpointAuthMethod,
+    ...(entry.redirectUri !== undefined && { redirectUri: entry.redirectUri }),
+  };
+}
+
+/** The redirect URI of a loopback `WEB_ORIGIN` can use `http`. */
+function assertHttpsOrLoopbackUrl(path: string, value: string): void {
+  const url = URL.parse(value);
+
+  const loopback =
+    url?.hostname === 'localhost' ||
+    url?.hostname === '127.0.0.1' ||
+    url?.hostname === '[::1]';
+
+  if (
+    url === null ||
+    (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:'))
+  ) {
+    throw new InstanceConfigError(`${path}: must be an https URL`);
+  }
+}
+
+function resolveClients(
+  entries: ReadonlyArray<RawMcpOAuthClient>,
+  context: LoaderContext,
+): ReadonlyArray<McpOAuthClient> {
+  const seen = new Set<string>();
+
+  return entries.map((entry, index) => {
+    const client = resolveClient(entry, index, context);
+    const key = canonicalIssuerKey(client.issuer);
+
+    if (seen.has(key)) {
+      throw new InstanceConfigError(
+        `mcpOAuth.clients[${index}]: a client for this issuer is already listed`,
+      );
+    }
+
+    seen.add(key);
+
+    return client;
+  });
+}
+
+/**
+ * Resolves `mcpOAuth`: the operator's exact private hosts that skip the fixed
+ * refusal set of MCP address admission (no range form exists), the client
+ * metadata document switch, and the clients the operator registered by hand.
+ */
+export function resolveMcpOAuthConfig(
+  raw: RawInstanceConfig | undefined,
+  context: LoaderContext,
+): SteadConfig['mcpOAuth'] {
+  return {
+    privateHosts: resolvePrivateHosts(raw?.mcpOAuth?.privateHosts ?? []),
+    clientMetadataDocument: raw?.mcpOAuth?.clientMetadataDocument ?? true,
+    clients: resolveClients(raw?.mcpOAuth?.clients ?? [], context),
+  };
 }
