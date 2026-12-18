@@ -61,6 +61,24 @@ function assertSingleLine(key: string): void {
     throw new CredentialCommandError('the key must be one nonblank line');
 }
 
+/**
+ * What `rotateKeys` calls a row it skipped: the name, else for an MCP row the
+ * non-secret identifiers that tell the operator which server to clear.
+ */
+function rowLabel(row: Row): string {
+  if (row.name !== null) return row.name;
+
+  if (row.service === 'mcp' && row.kind === 'oauth') {
+    return `MCP grant ${row.resource ?? '?'} (issuer ${row.issuer ?? '?'})`;
+  }
+
+  if (row.service === 'mcp' && row.kind === 'oauth_client') {
+    return `MCP client registration (issuer ${row.issuer ?? '?'})`;
+  }
+
+  return '(unnamed)';
+}
+
 @Injectable()
 export class CredentialOperations {
   constructor(
@@ -182,7 +200,7 @@ export class CredentialOperations {
 
       if (outcome === 'rotated') rotated += 1;
 
-      if (outcome === 'skipped') skipped.push(row.name ?? '(unnamed)');
+      if (outcome === 'skipped') skipped.push(rowLabel(row));
     }
 
     const remaining = (await this.repository.keyIdsInUse()).filter(

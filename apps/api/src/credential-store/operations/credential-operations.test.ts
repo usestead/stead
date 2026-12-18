@@ -310,6 +310,38 @@ describe('CredentialOperations unit behavior', () => {
     expect(test.repository.reencrypt).not.toHaveBeenCalled();
   });
 
+  it('labels skipped MCP rows by their resource, issuer and kind', async () => {
+    const test = setup({
+      rows: [
+        row({
+          id: 'grant',
+          name: null,
+          service: 'mcp',
+          kind: 'oauth',
+          resource: 'https://mcp.example/mcp',
+          issuer: 'https://auth.example',
+        }),
+        row({
+          id: 'client',
+          name: null,
+          service: 'mcp',
+          kind: 'oauth_client',
+          issuer: 'https://auth.example',
+        }),
+      ],
+    });
+
+    test.repository.keyIdsInUse.mockResolvedValue([]);
+
+    const { skipped } = await test.operations.rotateKeys();
+
+    expect(skipped).toEqual([
+      'MCP grant https://mcp.example/mcp (issuer https://auth.example)',
+      'MCP client registration (issuer https://auth.example)',
+    ]);
+    expect(skipped.join(' ')).not.toContain('unnamed');
+  });
+
   it('Counts a successfully rotated credential', async () => {
     const fixture = oldKeyRow();
     const test = setup({ keys: fixture.keys, rows: [fixture.row] });
