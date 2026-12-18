@@ -112,6 +112,41 @@ class FailingWrites extends GrantRepositoryFake {
 
 const REPLACEMENT_TOKEN = 'access-token-NEW0000000000';
 
+/**
+ * The first write commits but its acknowledgment is lost; a peer then
+ * refreshes the committed version and stores `peer`.
+ */
+class LostWriteThenPeer extends GrantRepositoryFake {
+  private peerWrote = false;
+
+  constructor(private readonly peer: McpGrantSecret) {
+    super();
+    this.lostAcknowledgments = 1;
+  }
+
+  override async replacePayload(
+    input: Parameters<GrantRepositoryFake['replacePayload']>[0],
+  ) {
+    const first = super.replacePayload(input);
+
+    if (this.peerWrote) return first;
+
+    this.peerWrote = true;
+    await first.catch(() => undefined);
+    const committed = this.rows.get(input.id)!;
+
+    await super.replacePayload({
+      id: input.id,
+      expectedVersion: committed.version,
+      ...sealPayload(grantRing, committed, this.peer),
+      expiresAt: null,
+      accountLabel: null,
+    });
+
+    return first;
+  }
+}
+
 /** Pins `Date.now()`; the test moves it by hand. */
 function pinnedClock() {
   const base = Date.now();
@@ -318,6 +353,7 @@ describe('GrantRefresher', () => {
     expect(token).toBe(secrets.accessToken);
     expect(discard).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: 'access-token-LOST0000000000' }),
+      [secrets, secrets],
     );
     expect(repository.rows.get(row.id)?.grantGeneration).toBe(2);
   });
@@ -385,8 +421,37 @@ describe('GrantRefresher', () => {
     expect(discard).toHaveBeenCalledOnce();
     expect(discard).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: 'access-token-NEW0000000000' }),
+      [secrets],
     );
     expect(repository.rows.get(row.id)?.status).toBe('needs_login');
+  });
+
+  it('names the newer row as a holder when a later refresh kept the refresh token of a lost write', async () => {
+    const peer = grantSecret({
+      accessToken: 'access-token-PEER00000000000',
+      refreshToken: 'refresh-token-NEWNEWNEWNEW',
+    });
+
+    const { repository, row, secrets } = await seeded(
+      60_000,
+      new LostWriteThenPeer(peer),
+    );
+
+    const discard = vi.fn();
+
+    const refresher = refresherOver(
+      repository,
+      vi.fn().mockResolvedValue(refreshed(REPLACEMENT_TOKEN)),
+      { discard },
+    );
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).resolves.toBe(peer.accessToken);
+    expect(discard).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ accessToken: REPLACEMENT_TOKEN }),
+      [secrets, peer],
+    );
   });
 
   it('discards the answer when the database stays down for the check too', async () => {
@@ -967,6 +1032,7 @@ describe('GrantRefresher', () => {
     expect(discard).toHaveBeenCalledOnce();
     expect(discard).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: REPLACEMENT_TOKEN }),
+      [secrets],
     );
   });
 });

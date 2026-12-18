@@ -65,8 +65,16 @@ type Dependencies<S extends RefreshableSecret, R> = {
   readonly exchange: (secrets: S) => Promise<GrantExchange<S>>;
   /** The result for a row and the secret it holds. */
   readonly result: (row: Row, secret: S) => R;
-  /** A refresh answer that no row could take: its secrets are not stored. Not awaited. */
-  readonly discard?: (secret: S) => void | Promise<void>;
+  /**
+   * A refresh answer that no row could take: its secrets are not stored. Not
+   * awaited. `held` are the secrets a stored row may still hold: the one the
+   * exchange sent, and the newer row's when it could be read. A token of the
+   * answer that one of them carries is still in use.
+   */
+  readonly discard?: (
+    answer: S,
+    held: ReadonlyArray<S>,
+  ) => void | Promise<void>;
 };
 
 type NotSent = Extract<GrantExchange<never>, { readonly outcome: 'not_sent' }>;
@@ -303,7 +311,7 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
       );
 
       if (outcome.outcome === 'refreshed')
-        return this.saveReplacement(name, row, outcome);
+        return this.saveReplacement(name, row, secrets, outcome);
 
       return this.markNeedsLogin(name, row);
     }
@@ -357,6 +365,7 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
   private async saveReplacement(
     name: string,
     row: Row,
+    sent: S,
     replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
   ): Promise<RefreshOutcome<R> | null> {
     this.logger.log(`Credential ${name} refresh refreshed`);
@@ -376,14 +385,14 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
           accountLabel: replacement.accountLabel,
         });
 
-        if (!saved) return this.afterNoRowMatched(name, row, replacement);
+        if (!saved) return this.afterNoRowMatched(name, row, sent, replacement);
 
         return {
           credential: this.deps.result(saved, replacement.secret),
         };
       } catch {
         if (Date.now() >= deadline) {
-          return this.failWrite(name, row, replacement);
+          return this.failWrite(name, row, sent, replacement);
         }
 
         await delay(Math.min(100, Math.max(1, deadline - Date.now())));
@@ -395,35 +404,31 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
   private async afterNoRowMatched(
     name: string,
     row: Row,
+    sent: S,
     replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
   ): Promise<RefreshOutcome<R> | null> {
-    const took = await this.tookReplacement(name, row, replacement).catch(
-      (error: unknown) => {
-        // The token is not available after this throw: clean it up now.
-        if (error instanceof CredentialStoreError)
-          void this.deps.discard?.(replacement.secret);
+    const newer = await this.newerSecret(name, row).catch((error: unknown) => {
+      // The token is not available after this throw: clean it up now.
+      if (error instanceof CredentialStoreError)
+        this.discard(replacement, sent);
 
-        throw error;
-      },
-    );
+      throw error;
+    });
+
+    const took = this.took(replacement, newer);
 
     if (took) return took;
 
-    void this.deps.discard?.(replacement.secret);
+    this.discard(replacement, sent, newer);
 
     return this.readCurrent(name, row);
   }
 
-  /**
-   * A write whose acknowledgment was lost may have committed. Only a row
-   * newer than `row` that holds this very answer took it: discarding it then
-   * would revoke the token the row stores.
-   */
-  private async tookReplacement(
+  /** The usable row newer than `row`, opened; `undefined` when there is none. */
+  private async newerSecret(
     name: string,
     row: Row,
-    replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
-  ): Promise<RefreshOutcome<R> | undefined> {
+  ): Promise<{ readonly row: Row; readonly secrets: S } | undefined> {
     const current = await this.store(() =>
       this.deps.repository.findById(row.id),
     );
@@ -432,19 +437,42 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
       return undefined;
     }
 
-    let opened: OpenedCurrent<S>;
-
     try {
-      opened = this.deps.openCurrent(name, current);
+      return {
+        row: current,
+        secrets: this.deps.openCurrent(name, current).secrets,
+      };
     } catch (error) {
       if (error instanceof CredentialUnusableError) return undefined;
 
       throw error;
     }
+  }
 
-    return opened.secrets.accessToken === replacement.secret.accessToken
-      ? { credential: this.deps.result(current, opened.secrets) }
+  /**
+   * A write whose acknowledgment was lost may have committed. Only a newer
+   * row that holds this very answer took it: discarding it then would revoke
+   * the token the row stores.
+   */
+  private took(
+    replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
+    newer: { readonly row: Row; readonly secrets: S } | undefined,
+  ): RefreshOutcome<R> | undefined {
+    return newer?.secrets.accessToken === replacement.secret.accessToken
+      ? { credential: this.deps.result(newer.row, newer.secrets) }
       : undefined;
+  }
+
+  /** Hands the answer to cleanup with the secrets that stored rows may still hold. */
+  private discard(
+    replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
+    sent: S,
+    newer?: { readonly secrets: S },
+  ): void {
+    void this.deps.discard?.(
+      replacement.secret,
+      newer ? [sent, newer.secrets] : [sent],
+    );
   }
 
   /**
@@ -456,15 +484,15 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
   private async failWrite(
     name: string,
     row: Row,
+    sent: S,
     replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
   ): Promise<RefreshOutcome<R>> {
-    const took = await this.tookReplacement(name, row, replacement).catch(
-      () => undefined,
-    );
+    const stored = await this.newerSecret(name, row).catch(() => undefined);
+    const took = this.took(replacement, stored);
 
     if (took) return took;
 
-    void this.deps.discard?.(replacement.secret);
+    this.discard(replacement, sent, stored);
 
     const newer = await this.markNeedsLogin(name, row);
 
