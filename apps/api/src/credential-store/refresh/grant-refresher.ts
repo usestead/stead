@@ -397,7 +397,15 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
     row: Row,
     replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
   ): Promise<RefreshOutcome<R> | null> {
-    const took = await this.tookReplacement(name, row, replacement);
+    const took = await this.tookReplacement(name, row, replacement).catch(
+      (error: unknown) => {
+        // The token is not available after this throw: clean it up now.
+        if (error instanceof CredentialStoreError)
+          void this.deps.discard?.(replacement.secret);
+
+        throw error;
+      },
+    );
 
     if (took) return took;
 

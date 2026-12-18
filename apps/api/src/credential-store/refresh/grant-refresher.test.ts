@@ -940,4 +940,33 @@ describe('GrantRefresher', () => {
       expect(discard).not.toHaveBeenCalled();
     });
   });
+
+  it('discards the answer when the read after a write that matched no row fails', async () => {
+    const { repository, row, secrets } = await seeded();
+    const discard = vi.fn();
+
+    const exchange = vi.fn(async () => {
+      await repository.replaceGrant({
+        id: row.id,
+        expectedVersion: row.version,
+        keyId: row.keyId,
+        payloadFormat: row.payloadFormat,
+        payload: row.payload,
+        expiresAt: new Date(repository.clock + 3_600_000),
+      });
+      repository.findById = () => Promise.reject(new Error('db down'));
+
+      return refreshed(REPLACEMENT_TOKEN);
+    });
+
+    const refresher = refresherOver(repository, exchange, { discard });
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).rejects.toBeInstanceOf(CredentialStoreError);
+    expect(discard).toHaveBeenCalledOnce();
+    expect(discard).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: REPLACEMENT_TOKEN }),
+    );
+  });
 });
