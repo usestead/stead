@@ -15,7 +15,6 @@ const STORED: CodexLoginSecret = {
   accountId: 'acct-stored',
 };
 
-const ROW = { id: 'row-1' };
 const protect = vi.fn<(value: string) => void>();
 
 function exchangeWith(answer: () => Promise<Response>) {
@@ -47,7 +46,7 @@ describe('codexExchange', () => {
           id_token: id,
         }),
       ),
-    )(ROW, STORED);
+    )(STORED);
 
     expect(result).toStrictEqual({
       outcome: 'refreshed',
@@ -70,7 +69,7 @@ describe('codexExchange', () => {
 
     const result = await exchangeWith(() =>
       Promise.resolve(Response.json({ access_token: access })),
-    )(ROW, STORED);
+    )(STORED);
 
     expect(result).toMatchObject({
       outcome: 'refreshed',
@@ -88,7 +87,7 @@ describe('codexExchange', () => {
         Promise.resolve(
           new Response('{"error":"refresh_token_expired"}', { status: 401 }),
         ),
-      )(ROW, STORED),
+      )(STORED),
     ).resolves.toStrictEqual({
       outcome: 'permanent',
       reason: 'refresh_token_expired',
@@ -97,7 +96,7 @@ describe('codexExchange', () => {
     await expect(
       exchangeWith(() =>
         Promise.resolve(Response.json({ access_token: 'not-a-jwt' })),
-      )(ROW, STORED),
+      )(STORED),
     ).resolves.toStrictEqual({
       outcome: 'permanent',
       reason: 'invalid_token_claims',
@@ -111,7 +110,7 @@ describe('codexExchange', () => {
           cause: Object.assign(new Error('no route'), { code: 'ENOTFOUND' }),
         }),
       ),
-    )(ROW, STORED);
+    )(STORED);
 
     expect(result).toStrictEqual({ outcome: 'not_sent' });
   });

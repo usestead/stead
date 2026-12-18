@@ -15,12 +15,14 @@ import type { StoredCredentialRepository } from '../storage/stored-credential.re
 
 type Row = typeof storedCredentials.$inferSelect;
 
-type OpenedCurrent<S, R> = {
+type OpenedCurrent<S> = {
   /** `null`: the token does not expire by the clock, so only a rejection replaces it. */
   readonly expiresAt: Date | null;
   readonly secrets: S;
-  readonly result: R;
 };
+
+/** A stored secret that carries the access token a rejection names. */
+type RefreshableSecret = StoredSecret & { readonly accessToken: string };
 
 /**
  * What one exchange of a stored refresh token returned. The adapter has
@@ -53,19 +55,18 @@ export type RefreshRepository = Pick<
   | 'markAbandonedExchangeNeedsLogin'
 >;
 
-type Dependencies<S extends StoredSecret, R> = {
+type Dependencies<S extends RefreshableSecret, R> = {
   readonly repository: RefreshRepository;
   readonly options: CredentialRefreshOptions;
   readonly ring: CredentialKeyRing;
   readonly owner: string;
-  readonly openCurrent: (name: string, row: Row) => OpenedCurrent<S, R>;
+  readonly openCurrent: (name: string, row: Row) => OpenedCurrent<S>;
   /** Sends one refresh request for the stored secret. */
-  readonly exchange: (row: Row, secrets: S) => Promise<GrantExchange<S>>;
-  readonly result: (saved: Row, secret: S) => R;
-  /** The access token of a result, for the check that a rejected one was replaced. */
-  readonly accessTokenOf: (result: R) => string | undefined;
+  readonly exchange: (secrets: S) => Promise<GrantExchange<S>>;
+  /** The result for a row and the secret it holds. */
+  readonly result: (row: Row, secret: S) => R;
   /** A refresh answer that no row could take: its secrets are not stored. Not awaited. */
-  readonly discard?: (row: Row, secret: S) => void | Promise<void>;
+  readonly discard?: (secret: S) => void | Promise<void>;
 };
 
 type NotSent = Extract<GrantExchange<never>, { readonly outcome: 'not_sent' }>;
@@ -82,7 +83,8 @@ type RefreshSingleFlightInput<S> = {
 
 type RefreshOutcome<R> = {
   readonly credential: R;
-  readonly exchanged: boolean;
+  /** Set when the stored token was used as it stood, with no exchange. */
+  readonly storedAccessToken?: string;
 };
 
 function isNotSent<R>(result: ExchangeResult<R>): result is NotSent {
@@ -96,7 +98,7 @@ function isNotSent<R>(result: ExchangeResult<R>): result is NotSent {
  * version-conditional write. The exchange itself is injected: Codex and MCP
  * grants share every rule except how a refresh request is sent.
  */
-export class GrantRefresher<S extends StoredSecret, R> {
+export class GrantRefresher<S extends RefreshableSecret, R> {
   private readonly flights = new Map<string, Promise<RefreshOutcome<R>>>();
   private readonly logger = new Logger(GrantRefresher.name);
 
@@ -106,9 +108,8 @@ export class GrantRefresher<S extends StoredSecret, R> {
     return this.refreshFlight(input).then((outcome) => {
       // Only a stored fallback is stale; an exchange may legitimately reuse the token.
       if (
-        !outcome.exchanged &&
         input.rejectedValue !== undefined &&
-        this.deps.accessTokenOf(outcome.credential) === input.rejectedValue
+        outcome.storedAccessToken === input.rejectedValue
       )
         throw new CredentialRefreshUnavailableError();
 
@@ -181,10 +182,11 @@ export class GrantRefresher<S extends StoredSecret, R> {
     if (newer) return newer;
 
     if (current.expiresAt && current.expiresAt.getTime() > Date.now())
-      return {
-        credential: this.deps.openCurrent(name, current).result,
-        exchanged: false,
-      };
+      return this.unchanged(
+        current,
+        this.deps.openCurrent(name, current).secrets,
+      );
+
     throw new CredentialRefreshUnavailableError();
   }
 
@@ -211,7 +213,7 @@ export class GrantRefresher<S extends StoredSecret, R> {
       opened.expiresAt === null ||
       opened.expiresAt.getTime() > Date.now() + this.deps.options.expiryMarginMs
     )
-      return { credential: opened.result, exchanged: false };
+      return this.unchanged(current, opened.secrets);
 
     return this.refreshFlight({
       name,
@@ -219,6 +221,14 @@ export class GrantRefresher<S extends StoredSecret, R> {
       secrets: opened.secrets,
       versionHops: versionHops + 1,
     });
+  }
+
+  /** The stored secret of `row`, used as it stands. */
+  private unchanged(row: Row, secrets: S): RefreshOutcome<R> {
+    return {
+      credential: this.deps.result(row, secrets),
+      storedAccessToken: secrets.accessToken,
+    };
   }
 
   private takeLease(row: Row): Promise<boolean> {
@@ -280,7 +290,7 @@ export class GrantRefresher<S extends StoredSecret, R> {
       attempt += 1
     ) {
       if (!(await this.markStarted(row))) return this.readCurrent(name, row);
-      const outcome = await this.deps.exchange(row, secrets);
+      const outcome = await this.deps.exchange(secrets);
 
       if (outcome.outcome === 'not_sent') {
         this.logger.log(`Credential ${name} refresh ${outcome.outcome}`);
@@ -366,24 +376,88 @@ export class GrantRefresher<S extends StoredSecret, R> {
           accountLabel: replacement.accountLabel,
         });
 
-        if (!saved) {
-          void this.deps.discard?.(row, replacement.secret);
-
-          return this.readCurrent(name, row);
-        }
+        if (!saved) return this.afterNoRowMatched(name, row, replacement);
 
         return {
           credential: this.deps.result(saved, replacement.secret),
-          exchanged: true,
         };
       } catch {
-        if (Date.now() >= deadline) return this.failWrite(name, row);
+        if (Date.now() >= deadline) {
+          return this.failWrite(name, row, replacement);
+        }
+
         await delay(Math.min(100, Math.max(1, deadline - Date.now())));
       }
     }
   }
 
-  private async failWrite(name: string, row: Row): Promise<RefreshOutcome<R>> {
+  /** The write matched no row at the version: a peer or a disconnect moved it, or this write committed unacknowledged. */
+  private async afterNoRowMatched(
+    name: string,
+    row: Row,
+    replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
+  ): Promise<RefreshOutcome<R> | null> {
+    const took = await this.tookReplacement(name, row, replacement);
+
+    if (took) return took;
+
+    void this.deps.discard?.(replacement.secret);
+
+    return this.readCurrent(name, row);
+  }
+
+  /**
+   * A write whose acknowledgment was lost may have committed. Only a row
+   * newer than `row` that holds this very answer took it: discarding it then
+   * would revoke the token the row stores.
+   */
+  private async tookReplacement(
+    name: string,
+    row: Row,
+    replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
+  ): Promise<RefreshOutcome<R> | undefined> {
+    const current = await this.store(() =>
+      this.deps.repository.findById(row.id),
+    );
+
+    if (current === undefined || current.version <= row.version) {
+      return undefined;
+    }
+
+    let opened: OpenedCurrent<S>;
+
+    try {
+      opened = this.deps.openCurrent(name, current);
+    } catch (error) {
+      if (error instanceof CredentialUnusableError) return undefined;
+
+      throw error;
+    }
+
+    return opened.secrets.accessToken === replacement.secret.accessToken
+      ? { credential: this.deps.result(current, opened.secrets) }
+      : undefined;
+  }
+
+  /**
+   * Database errors outlasted the write retries. The answer is kept only when
+   * a row is shown to hold it. Otherwise it goes to cleanup, including when
+   * the check cannot read the row: a token that no row can be shown to hold
+   * must not stay live at the provider.
+   */
+  private async failWrite(
+    name: string,
+    row: Row,
+    replacement: Extract<GrantExchange<S>, { readonly outcome: 'refreshed' }>,
+  ): Promise<RefreshOutcome<R>> {
+    const took = await this.tookReplacement(name, row, replacement).catch(
+      () => undefined,
+    );
+
+    if (took) return took;
+
+    void this.deps.discard?.(replacement.secret);
+
     const newer = await this.markNeedsLogin(name, row);
 
     if (newer) return newer;

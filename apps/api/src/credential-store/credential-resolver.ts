@@ -97,7 +97,6 @@ export class CredentialResolver {
         return {
           expiresAt: opened.expiresAt,
           secrets: opened.secrets,
-          result: codexResult(opened.version, opened.secrets),
         };
       },
       exchange: codexExchange({
@@ -105,8 +104,6 @@ export class CredentialResolver {
         options,
       }),
       result: (saved, secret) => codexResult(saved.version, secret),
-      accessTokenOf: (credential) =>
-        credential.kind === 'openai-codex' ? credential.accessToken : undefined,
     });
   }
 

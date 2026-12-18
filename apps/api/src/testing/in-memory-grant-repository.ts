@@ -115,21 +115,31 @@ export class GrantRepositoryFake implements Pick<
     );
   }
 
+  /** The next replacements commit, then reject as a lost connection would. */
+  lostAcknowledgments = 0;
+
   replacePayload(input: Parameters<Repository['replacePayload']>[0]) {
     const row = this.at(input.id, input.expectedVersion);
 
-    return Promise.resolve(
+    const saved =
       row &&
-        this.bump(row, {
-          keyId: input.keyId,
-          payloadFormat: input.payloadFormat,
-          payload: input.payload,
-          expiresAt: input.expiresAt,
-          accountLabel: input.accountLabel,
-          status: 'active',
-          ...CLEARED,
-        }),
-    );
+      this.bump(row, {
+        keyId: input.keyId,
+        payloadFormat: input.payloadFormat,
+        payload: input.payload,
+        expiresAt: input.expiresAt,
+        accountLabel: input.accountLabel,
+        status: 'active',
+        ...CLEARED,
+      });
+
+    if (this.lostAcknowledgments > 0) {
+      this.lostAcknowledgments -= 1;
+
+      return Promise.reject(new Error('connection lost'));
+    }
+
+    return Promise.resolve(saved);
   }
 
   markNeedsLogin(input: { id: string; expectedVersion: number }) {

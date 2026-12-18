@@ -52,7 +52,6 @@ export function codexExchange(deps: {
   readonly options: CredentialRefreshOptions;
 }) {
   return async (
-    _row: { readonly id: string },
     stored: CodexLoginSecret,
   ): Promise<GrantExchange<CodexLoginSecret>> => {
     const result = await refreshCodexToken(

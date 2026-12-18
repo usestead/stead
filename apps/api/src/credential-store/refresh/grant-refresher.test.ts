@@ -20,7 +20,6 @@ import {
   openMcpGrant,
   type McpGrantSecret,
 } from '../storage/credential-cipher';
-import type { StoredCredentialRow } from '../storage/stored-credential.repository';
 
 const OPTIONS = {
   ...DEFAULT_CREDENTIAL_REFRESH_OPTIONS,
@@ -32,10 +31,7 @@ const OPTIONS = {
 
 function refresherOver(
   repository: ReturnType<typeof createGrantRepositoryFake>,
-  exchange: (
-    row: StoredCredentialRow,
-    secret: McpGrantSecret,
-  ) => Promise<GrantExchange<McpGrantSecret>>,
+  exchange: (secret: McpGrantSecret) => Promise<GrantExchange<McpGrantSecret>>,
   extra: Partial<
     ConstructorParameters<typeof GrantRefresher<McpGrantSecret, string>>[0]
   > = {},
@@ -49,11 +45,9 @@ function refresherOver(
     openCurrent: (_name, row) => ({
       expiresAt: row.expiresAt,
       secrets: openMcpGrant(grantRing, row, row),
-      result: openMcpGrant(grantRing, row, row).accessToken,
     }),
     exchange,
     result: (_saved, secret) => secret.accessToken,
-    accessTokenOf: (token) => token,
     ...extra,
   });
 }
@@ -272,7 +266,6 @@ describe('GrantRefresher', () => {
 
     expect(token).toBe(secrets.accessToken);
     expect(discard).toHaveBeenCalledWith(
-      expect.objectContaining({ id: row.id }),
       expect.objectContaining({ accessToken: 'access-token-LOST0000000000' }),
     );
     expect(repository.rows.get(row.id)?.grantGeneration).toBe(2);
@@ -296,6 +289,72 @@ describe('GrantRefresher', () => {
 
     expect(discard).toHaveBeenCalledTimes(1);
     expect(repository.rows.size).toBe(0);
+  });
+
+  describe('a replacement write whose acknowledgment was lost', () => {
+    const NEW_TOKEN = 'access-token-NEW0000000000';
+
+    it.each([
+      ['the retry finds no row at the old version', 1],
+      ['every write fails', Number.POSITIVE_INFINITY],
+    ])('keeps the token that committed when %s', async (_name, lost) => {
+      const { repository, row, secrets } = await seeded();
+      const discard = vi.fn();
+      repository.lostAcknowledgments = lost;
+
+      const refresher = refresherOver(
+        repository,
+        vi.fn().mockResolvedValue(refreshed(NEW_TOKEN)),
+        { discard },
+      );
+
+      await expect(
+        refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+      ).resolves.toBe(NEW_TOKEN);
+      expect(discard).not.toHaveBeenCalled();
+      expect(repository.rows.get(row.id)?.status).toBe('active');
+    });
+  });
+
+  it('discards the answer when database errors outlast the write retries', async () => {
+    const { repository, row, secrets } = await seeded();
+    const discard = vi.fn();
+    repository.replacePayload = () => Promise.reject(new Error('db down'));
+
+    const refresher = refresherOver(
+      repository,
+      vi.fn().mockResolvedValue(refreshed('access-token-NEW0000000000')),
+      { discard },
+    );
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).rejects.toStrictEqual(new CredentialUnusableError('g', 'needs_login'));
+
+    expect(discard).toHaveBeenCalledOnce();
+    expect(discard).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: 'access-token-NEW0000000000' }),
+    );
+    expect(repository.rows.get(row.id)?.status).toBe('needs_login');
+  });
+
+  it('discards the answer when the database stays down for the check too', async () => {
+    const { repository, row, secrets } = await seeded();
+    const discard = vi.fn();
+    repository.replacePayload = () => Promise.reject(new Error('db down'));
+    repository.findById = () => Promise.reject(new Error('db down'));
+
+    const refresher = refresherOver(
+      repository,
+      vi.fn().mockResolvedValue(refreshed('access-token-NEW0000000000')),
+      { discard },
+    );
+
+    await expect(
+      refresher.refreshSingleFlight({ name: 'g', row, secrets }),
+    ).rejects.toStrictEqual(new CredentialUnusableError('g', 'needs_login'));
+
+    expect(discard).toHaveBeenCalledOnce();
   });
 
   it('needs a login when no key can seal the answer', async () => {
