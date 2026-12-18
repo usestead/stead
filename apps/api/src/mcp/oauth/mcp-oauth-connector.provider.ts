@@ -1,19 +1,31 @@
 import type { McpClientRegistrations } from '../../credential-store/mcp-client-registrations';
-import type { McpGrantStore } from '../../credential-store/mcp-grant-store';
-import { DEFAULT_CREDENTIAL_REFRESH_OPTIONS } from '../../credential-store/credential-refresh-options';
+import {
+  McpGrantStore,
+  type McpGrantStoreRepository,
+} from '../../credential-store/mcp-grant-store';
+import type { CredentialKeyRing } from '../../credential-store/credential-keys';
+import type { CredentialRefreshOptions } from '../../credential-store/credential-refresh-options';
 import {
   configuredCredentials,
   protectStoredValue,
 } from '../../instance-config/configured-credentials';
 import type { SteadConfig } from '../../instance-config/stead-config';
 import { resolveHost } from '../../web/execute';
+import { operatorOAuthServers } from '../operations/command-environment';
 import { clientCredentialsOf } from './client-credentials';
-import { McpGrantAccess } from './grant-access';
+import { mcpGrantRefresh } from './grant-refresh-hooks';
 import {
   createOperatorConnector,
   type McpOAuthConnector,
 } from './operator-connector';
 import { McpRefreshFetches } from './refresh-fetches';
+
+export type OperatorOAuthStorage = {
+  readonly repository: McpGrantStoreRepository;
+  readonly ring: CredentialKeyRing;
+  readonly options: CredentialRefreshOptions;
+  readonly registrations: Pick<McpClientRegistrations, 'find'>;
+};
 
 /**
  * The OAuth side of the shared operator runtime, or `undefined` when no
@@ -21,35 +33,39 @@ import { McpRefreshFetches } from './refresh-fetches';
  */
 export function createOperatorOAuthConnector(
   config: SteadConfig,
-  store: McpGrantStore,
-  registrations: McpClientRegistrations,
+  storage: OperatorOAuthStorage,
 ): McpOAuthConnector | undefined {
-  const hasOAuthServer = Object.values(config.mcpServers).some(
-    (server) => server.type !== 'stdio' && server.oauth !== undefined,
-  );
+  if (operatorOAuthServers(config).length === 0) return undefined;
 
-  if (!hasOAuthServer) return undefined;
+  const protect = (value: string) => protectStoredValue(config, value);
 
   const fetches = new McpRefreshFetches({
     privateHosts: config.mcpOAuth.privateHosts,
     resolve: resolveHost,
-    deadlineMs: DEFAULT_CREDENTIAL_REFRESH_OPTIONS.exchangeTimeoutMs,
+    deadlineMs: storage.options.exchangeTimeoutMs,
   });
 
-  return createOperatorConnector({
-    access: new McpGrantAccess({
-      store,
+  const store = new McpGrantStore({
+    repository: storage.repository,
+    ring: storage.ring,
+    options: storage.options,
+    protect,
+    ...mcpGrantRefresh({
       fetches,
       client: (grant) =>
         clientCredentialsOf(
-          registrations,
+          storage.registrations,
           config.mcpOAuth.clients,
           grant,
           grant.tokenEndpointAuthMethod,
         ),
-      protect: (value) => protectStoredValue(config, value),
+      protect,
     }),
-    dispose: () => fetches.dispose(),
+  });
+
+  return createOperatorConnector({
+    access: store,
+    fetches,
     privateHosts: config.mcpOAuth.privateHosts,
     protectedValues: () => configuredCredentials(config),
     resolve: resolveHost,

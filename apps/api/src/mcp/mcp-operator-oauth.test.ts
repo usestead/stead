@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createGrantRepositoryFake } from '../testing/in-memory-grant-repository';
 import { grantSecret, seedGrant } from '../testing/mcp-grant-fixtures';
-import { grantAccessOver } from '../testing/mcp-grant-access-fixture';
+import { grantStoreOver } from '../testing/mcp-grant-store-fixture';
 import type { McpFetchFunction } from './egress/mcp-fetch';
 import {
   createMcpTestFixture,
@@ -58,7 +58,7 @@ async function setup(scripts: Parameters<typeof createMcpTestFixture>[0]) {
     ),
   );
 
-  const { access } = grantAccessOver(repository, refreshFetch, {
+  const { store: access } = grantStoreOver(repository, refreshFetch, {
     protect: (value) => protectedValues.push(value),
   });
 

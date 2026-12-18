@@ -120,6 +120,12 @@ type RuntimeCatalog = Readonly<{
 
 type OAuthConnection = Extract<McpOAuthOpening, { kind: 'connection' }>;
 
+/** The connector and the server of an OAuth entry that has a grant source. */
+type OAuthTarget = {
+  readonly connector: McpOAuthConnector;
+  readonly server: McpOAuthServer;
+};
+
 /** What a server in the state `auth` saw: the grants of its resource when it failed. */
 type AuthRecord = Readonly<{ resource: string; fingerprint: string }>;
 
@@ -128,6 +134,10 @@ type RuntimeOperation = {
   readonly controller: AbortController;
   client?: McpRuntimeClient;
   oauth?: OAuthConnection;
+  /** The connect of this operation, for an attempt that starts while it runs. */
+  connection?: Promise<void>;
+  /** Until when an attempt that finds `connection` in flight waits for it: the first attempt's deadline. */
+  graceUntil?: number;
 };
 
 type ServerRecord = {
@@ -146,10 +156,6 @@ type ServerRecord = {
   oauth?: OAuthConnection;
   /** Set while the server is `auth` and discovery named a resource. */
   auth?: AuthRecord;
-  /** The reconnect in flight, for an attempt that starts while it runs. */
-  connecting?: Promise<void>;
-  /** Until when an attempt that finds the reconnect in flight waits for it: the first attempt's deadline. */
-  graceUntil?: number;
   operation?: RuntimeOperation;
   timer?: ReturnType<typeof setTimeout>;
 };
@@ -312,7 +318,7 @@ export class McpRuntimeService
       generation: 0,
       // With no grant source, a server with `oauth` on opens no connection and
       // runs no reconnect timer: it reports `auth`.
-      ...(usesOAuth(definition) && options.oauth === undefined
+      ...(this.awaitsLogin(definition)
         ? {
             state: 'reconnecting' as const,
             unavailableReason: 'auth' as const,
@@ -336,7 +342,7 @@ export class McpRuntimeService
     if (this.shuttingDown) return;
 
     for (const record of this.records) {
-      if (usesOAuth(record.definition) && this.oauth === undefined) {
+      if (this.awaitsLogin(record.definition)) {
         this.warnNeedsLogin(record);
       }
     }
@@ -461,12 +467,18 @@ export class McpRuntimeService
     return parsed.success && parsed.serverId === record.serverId;
   }
 
-  private beginConnect(record: ServerRecord): Promise<void> | undefined {
+  /** An OAuth server with no grant source: it reports `auth` and opens no connection. */
+  private awaitsLogin(definition: McpRuntimeDefinition): boolean {
+    return usesOAuth(definition) && this.oauth === undefined;
+  }
+
+  private beginConnect(
+    record: ServerRecord,
+    graceUntil?: number,
+  ): Promise<void> | undefined {
     if (this.shuttingDown || record.operation !== undefined) return undefined;
 
-    if (usesOAuth(record.definition) && this.oauth === undefined) {
-      return undefined;
-    }
+    if (this.awaitsLogin(record.definition)) return undefined;
 
     if (record.timer !== undefined) {
       clearTimeout(record.timer);
@@ -479,11 +491,12 @@ export class McpRuntimeService
     const operation: RuntimeOperation = {
       generation: record.generation,
       controller: new AbortController(),
+      ...(graceUntil !== undefined && { graceUntil }),
     };
 
     record.operation = operation;
     const connection = this.connectAndDiscover(record, operation);
-    record.connecting = connection;
+    operation.connection = connection;
     this.trackOperation(connection);
 
     return connection;
@@ -568,12 +581,12 @@ export class McpRuntimeService
     let client: McpRuntimeClient | undefined;
 
     try {
-      const opener = this.oauthOpenerOf(record);
+      const target = this.oauthTargetOf(record);
 
       // No await for a server with no OAuth: its client starts in this tick.
       if (
-        opener !== undefined &&
-        !(await this.openOAuth(record, operation, opener))
+        target !== undefined &&
+        !(await this.openOAuth(record, operation, target))
       ) {
         return;
       }
@@ -597,10 +610,7 @@ export class McpRuntimeService
         closeWithoutWaiting(client);
       }
     } finally {
-      if (record.operation === operation) {
-        record.operation = undefined;
-        record.connecting = undefined;
-      }
+      if (record.operation === operation) record.operation = undefined;
     }
   }
 
@@ -788,13 +798,7 @@ export class McpRuntimeService
     });
   }
 
-  /**
-   * Discovers an OAuth server and reads its grant. `false`: the server is in
-   * the state `auth`, or the operation went stale, and nothing connects.
-   */
-  private oauthOpenerOf(
-    record: ServerRecord,
-  ): (() => Promise<McpOAuthOpening>) | undefined {
+  private oauthTargetOf(record: ServerRecord): OAuthTarget | undefined {
     const connector = this.oauth;
     const { definition } = record;
 
@@ -806,21 +810,26 @@ export class McpRuntimeService
       return undefined;
     }
 
-    const server: McpOAuthServer = {
-      serverId: record.serverId,
-      url: definition.url,
-      oauth: definition.oauth,
+    return {
+      connector,
+      server: {
+        serverId: record.serverId,
+        url: definition.url,
+        oauth: definition.oauth,
+      },
     };
-
-    return () => connector.open(server);
   }
 
+  /**
+   * Discovers an OAuth server and reads its grant. `false`: the server is in
+   * the state `auth`, or the operation went stale, and nothing connects.
+   */
   private async openOAuth(
     record: ServerRecord,
     operation: RuntimeOperation,
-    open: () => Promise<McpOAuthOpening>,
+    target: OAuthTarget,
   ): Promise<boolean> {
-    const opening = await open();
+    const opening = await target.connector.open(target.server);
 
     if (!this.isCurrentOperation(record, operation)) {
       if (opening.kind === 'connection') opening.dispose();
@@ -889,22 +898,20 @@ export class McpRuntimeService
     const changed = await this.changedGrants(connector, idle);
     const now = this.now();
 
-    const started = changed.flatMap((record) => {
-      const connect = this.beginConnect(record);
+    for (const record of changed) {
+      void this.beginConnect(record, now + DISCOVERY_DEADLINE_MS);
+    }
 
-      if (connect === undefined) return [];
-      record.graceUntil = now + DISCOVERY_DEADLINE_MS;
+    const pending = waiting.flatMap((record) => {
+      const operation = record.operation;
+      const until = operation?.graceUntil;
 
-      return [{ connect, until: record.graceUntil }];
+      return operation?.connection !== undefined &&
+        until !== undefined &&
+        until > now
+        ? [{ connect: operation.connection, until }]
+        : [];
     });
-
-    const inFlight = waiting.flatMap((record) =>
-      record.connecting !== undefined && (record.graceUntil ?? 0) > now
-        ? [{ connect: record.connecting, until: record.graceUntil ?? 0 }]
-        : [],
-    );
-
-    const pending = [...started, ...inFlight];
 
     if (pending.length === 0) return;
 

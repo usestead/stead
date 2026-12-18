@@ -673,6 +673,51 @@ describe('reconnectChangedGrants', () => {
     await stopUnderFakeTimers(runtime);
   });
 
+  it('does not wait for a connect whose operation ended in a disconnect', async () => {
+    vi.useFakeTimers();
+    let lost = false;
+    const { connector, state } = fakeConnector(authOpening('none'));
+    let disconnect: () => void = () => undefined;
+
+    const runtime = runtimeOf(connector, (config) => {
+      disconnect = () => config.onDisconnect?.();
+
+      return Promise.resolve({
+        discover: () => new Promise<never>(() => undefined),
+        close: vi.fn(() => Promise.resolve()),
+      });
+    });
+
+    await runtime.start();
+    state.fingerprint = 'grants-2';
+    state.opening = connection('grants-2', () => lost);
+
+    const first = runtime.reconnectChangedGrants();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    // The client is up and its discovery hangs; then access is lost.
+    lost = true;
+    disconnect();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(stateOf(runtime)).toMatchObject({ reason: 'auth' });
+
+    // The grants are as the server last saw them: nothing starts, and the
+    // ended operation's connect is not waited for.
+    let secondDone = false;
+
+    const second = runtime.reconnectChangedGrants().then(() => {
+      secondDone = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(secondDone).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(DISCOVERY_DEADLINE_MS);
+    await Promise.all([first, second]);
+    await stopUnderFakeTimers(runtime);
+  });
+
   it('does not wait when the attempt was cancelled, during the wait or before it', async () => {
     vi.useFakeTimers();
     const { connector, state } = fakeConnector(authOpening('none'));
