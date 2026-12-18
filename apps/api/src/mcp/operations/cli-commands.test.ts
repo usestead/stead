@@ -12,6 +12,7 @@ import { McpOAuthError } from '../oauth/oauth-failure';
 
 const DOCS: OperatorOAuthServer = {
   serverId: 'docs',
+  transport: 'streamable-http',
   url: 'https://mcp.example/mcp',
   oauth: {},
 };
@@ -74,6 +75,7 @@ function setup(
 
   const deps: McpCommandDependencies = {
     servers: () => [DOCS],
+    currentServers: () => [DOCS],
     digest: (server) => `digest:${server.url}`,
     startLogin,
     discover: () => Promise.resolve(discovery),
@@ -140,11 +142,11 @@ describe('mcp login', () => {
     expect(startLogin).not.toHaveBeenCalled();
   });
 
-  it('reads the configuration again when the value arrives', async () => {
+  it('reads the configuration from disk again when the value arrives', async () => {
     let url = DOCS.url;
 
     const { deps, complete } = setup({
-      servers: () => [{ ...DOCS, url }],
+      currentServers: () => [{ ...DOCS, url }],
       digest: (server) => `digest:${server.url}`,
     });
 
@@ -166,7 +168,7 @@ describe('mcp login', () => {
     let present = true;
 
     const { deps, complete } = setup({
-      servers: () => (present ? [DOCS] : []),
+      currentServers: () => (present ? [DOCS] : []),
     });
 
     complete.mockImplementation((_value, currentDigest) => {
@@ -181,15 +183,6 @@ describe('mcp login', () => {
       resource: 'removed',
       issuer: '',
     });
-  });
-
-  it('closes the input once it has a value', async () => {
-    const closeLines = vi.fn();
-    const { deps } = setup({ closeLines });
-
-    await runMcpCommand(['login', 'docs'], deps);
-
-    expect(closeLines).toHaveBeenCalledOnce();
   });
 
   it('fails without a value', async () => {

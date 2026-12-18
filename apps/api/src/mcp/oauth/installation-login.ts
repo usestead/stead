@@ -100,7 +100,6 @@ export function hostsDiffer(resourceHost: string, issuerHost: string): boolean {
 function assertAuthorizationUrl(url: URL, scope: string | undefined): void {
   if (
     url.href.length > AUTHORIZATION_URL_LIMIT ||
-    hasControlCharacter(url.href) ||
     (scope !== undefined && hasControlCharacter(scope))
   ) {
     throw new McpOAuthError('authorization_url_invalid');

@@ -8,6 +8,7 @@ import type { ResolveHost } from '../../web/egress';
 import {
   createMcpFetch,
   type McpFetch,
+  type McpFetchDeps,
   type McpFetchFunction,
 } from '../egress/mcp-fetch';
 import type { McpClientRegistry } from '../oauth/client-registry';
@@ -26,14 +27,29 @@ export function operatorOAuthServers(
 ): ReadonlyArray<OperatorOAuthServer> {
   return Object.entries(config.mcpServers).flatMap(([serverId, entry]) =>
     entry.type === 'streamable-http' && entry.oauth !== undefined
-      ? [{ serverId, url: entry.url, oauth: entry.oauth }]
+      ? [
+          {
+            serverId,
+            transport: entry.type,
+            url: entry.url,
+            oauth: entry.oauth,
+          },
+        ]
       : [],
   );
 }
 
 export type CommandEnvironment = {
-  /** Reads the configuration again: a login compares against what is on disk now. */
-  readonly loadConfig: () => SteadConfig;
+  /**
+   * The configuration of the command's Nest context, loaded once. It is the
+   * object every reader of protected values consults, so a secret protected
+   * here is redacted everywhere.
+   */
+  readonly config: SteadConfig;
+  /** Reads the configuration from disk again: the completion's digest check compares against what is on disk now. */
+  readonly reloadConfig: () => SteadConfig;
+  /** The fetch behind the admitted fetch; the real one when absent. */
+  readonly fetch?: McpFetchDeps['fetch'];
   readonly ring: CredentialKeyRing;
   readonly grants: Pick<McpGrants, 'summary' | 'remove' | 'save'>;
   readonly registrations: Pick<McpClientRegistrations, 'find'>;
@@ -44,7 +60,6 @@ export type CommandEnvironment = {
   >;
   readonly resolve: ResolveHost;
   readonly lines: AsyncIterable<string>;
-  readonly closeLines?: () => void;
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
   readonly now?: () => number;
@@ -98,8 +113,9 @@ function fetchFactory(env: CommandEnvironment, open: Array<McpFetch>) {
           authorizationServer: server.oauth.authorizationServer,
         }),
       },
-      privateHosts: env.loadConfig().mcpOAuth.privateHosts,
+      privateHosts: env.config.mcpOAuth.privateHosts,
       resolve: env.resolve,
+      ...(env.fetch !== undefined && { fetch: env.fetch }),
     });
 
     open.push(guarded);
@@ -146,14 +162,12 @@ function loginStarter(
 
     if (registry === undefined) throw new Error('no client registry');
 
-    const config = env.loadConfig();
-
     return startInstallationLogin(
       {
         registry,
         grants: env.grants,
         fetch: fetchFor(server),
-        protect: (value) => protectStoredValue(config, value),
+        protect: (value) => protectStoredValue(env.config, value),
         now: env.now ?? Date.now,
       },
       server,
@@ -172,7 +186,7 @@ function revoker(
       refreshToken: grant.refreshToken,
       client: await revocationClient(
         env,
-        env.loadConfig(),
+        env.config,
         { issuer: discovery.issuer, clientId: grant.clientId },
         grant.tokenEndpointAuthMethod,
       ),
@@ -189,13 +203,9 @@ export function createMcpCommandDependencies(env: CommandEnvironment) {
   const fetchFor = fetchFactory(env, open);
 
   const deps: McpCommandDependencies = {
-    servers: () => operatorOAuthServers(env.loadConfig()),
-    digest: (server) =>
-      definitionDigest(env.ring, {
-        serverId: server.serverId,
-        url: server.url,
-        oauth: server.oauth,
-      }),
+    servers: () => operatorOAuthServers(env.config),
+    currentServers: () => operatorOAuthServers(env.reloadConfig()),
+    digest: (server) => definitionDigest(env.ring, server),
     startLogin: loginStarter(env, { fetchFor }),
     discover: (server) =>
       discoverMcpOAuth({
@@ -208,7 +218,6 @@ export function createMcpCommandDependencies(env: CommandEnvironment) {
     grants: grantsAdapter(env),
     revoke: revoker(env, fetchFor),
     lines: env.lines,
-    ...(env.closeLines !== undefined && { closeLines: env.closeLines }),
     out: env.out,
     err: env.err,
   };

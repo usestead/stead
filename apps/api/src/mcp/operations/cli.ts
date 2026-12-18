@@ -14,6 +14,7 @@ import {
 import { BUILT_IN_FEATURES } from '../../features';
 import { installFeatures } from '../../features/registry';
 import { loadInstanceConfig } from '../../instance-config/config-loader';
+import { InstanceConfigService } from '../../instance-config/instance-config.service';
 import { resolveHost } from '../../web/execute';
 import { runMcpCommand } from './cli-commands';
 import { createMcpCommandDependencies } from './command-environment';
@@ -60,14 +61,14 @@ async function main(): Promise<number> {
   const input = lineInputFor(argv[0]);
 
   const { deps, dispose } = createMcpCommandDependencies({
-    loadConfig: () => loadInstanceConfig(),
+    config: app.get(InstanceConfigService).config,
+    reloadConfig: () => loadInstanceConfig(),
     ring: app.get<CredentialKeyRing>(CREDENTIAL_KEY_RING),
     grants: app.get(McpGrants),
     registrations: app.get(McpClientRegistrations),
     ...registryOf(app, isLogin),
     resolve: resolveHost,
     lines: input.lines,
-    closeLines: input.close,
     out: (line) => console.log(line),
     err: (line) => console.error(line),
   });

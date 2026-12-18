@@ -1,4 +1,8 @@
 import type { McpGrantSummary } from '../../credential-store/mcp-grants';
+import type {
+  McpOAuthServerSettings,
+  McpTokenEndpointAuthMethod,
+} from '../../instance-config/stead-config';
 import type { McpDiscoveryResult } from '../oauth/discovery';
 import type { InstallationLogin } from '../oauth/installation-login';
 import { McpOAuthError } from '../oauth/oauth-failure';
@@ -6,24 +10,25 @@ import { McpOAuthError } from '../oauth/oauth-failure';
 /** What an operator entry with `oauth` on offers the commands. */
 export type OperatorOAuthServer = {
   readonly serverId: string;
+  /** The entry's configured `type`. */
+  readonly transport: 'streamable-http';
   readonly url: string;
-  readonly oauth: Readonly<{ scope?: string; authorizationServer?: string }>;
+  readonly oauth: McpOAuthServerSettings;
 };
 
 export type RemovedGrant = {
   readonly refreshToken?: string;
   readonly clientId: string;
-  readonly tokenEndpointAuthMethod:
-    | 'none'
-    | 'client_secret_basic'
-    | 'client_secret_post';
+  readonly tokenEndpointAuthMethod: McpTokenEndpointAuthMethod;
 };
 
 export type RevocationOutcome = 'confirmed' | 'failed' | 'not_listed';
 
 export type McpCommandDependencies = {
-  /** Reads the configuration again each time it is called. */
+  /** The entries of the configuration this command loaded once. */
   readonly servers: () => ReadonlyArray<OperatorOAuthServer>;
+  /** Reads the configuration from disk again: only the completion's digest check uses it. */
+  readonly currentServers: () => ReadonlyArray<OperatorOAuthServer>;
   /** The keyed digest of one definition. Throws `key_missing` without a key. */
   readonly digest: (server: OperatorOAuthServer) => string;
   readonly startLogin: (
@@ -54,7 +59,6 @@ export type McpCommandDependencies = {
   ) => Promise<RevocationOutcome>;
   /** The lines the operator types, read after the URL is shown. */
   readonly lines: AsyncIterable<string>;
-  readonly closeLines?: () => void;
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
 };
@@ -69,10 +73,35 @@ function usage(err: (line: string) => void): number {
 }
 
 function findServer(
-  deps: McpCommandDependencies,
+  servers: ReadonlyArray<OperatorOAuthServer>,
   serverId: string,
 ): OperatorOAuthServer | undefined {
-  return deps.servers().find((server) => server.serverId === serverId);
+  return servers.find((server) => server.serverId === serverId);
+}
+
+const notFound = (serverId: string) =>
+  `No operator server named ${serverId} has oauth on.`;
+
+/** The server that `argv` names as its one argument, or the exit code that ends the command. */
+function requireServer(
+  argv: ReadonlyArray<string>,
+  deps: McpCommandDependencies,
+): { readonly server: OperatorOAuthServer } | { readonly exit: number } {
+  const serverId = argv[1];
+
+  if (argv.length !== 2 || serverId === undefined) {
+    return { exit: usage(deps.err) };
+  }
+
+  const server = findServer(deps.servers(), serverId);
+
+  if (server === undefined) {
+    deps.err(notFound(serverId));
+
+    return { exit: 1 };
+  }
+
+  return { server };
 }
 
 async function firstLine(
@@ -89,17 +118,12 @@ async function runLogin(
   argv: ReadonlyArray<string>,
   deps: McpCommandDependencies,
 ) {
-  const serverId = argv[1];
+  const required = requireServer(argv, deps);
 
-  if (argv.length !== 2 || serverId === undefined) return usage(deps.err);
+  if ('exit' in required) return required.exit;
 
-  const server = findServer(deps, serverId);
-
-  if (server === undefined) {
-    deps.err(`No operator server named ${serverId} has oauth on.`);
-
-    return 1;
-  }
+  const { server } = required;
+  const { serverId } = server;
 
   const login = await deps.startLogin(server, deps.digest(server));
   const { offer } = login;
@@ -122,7 +146,6 @@ async function runLogin(
   );
 
   const value = await firstLine(deps.lines);
-  deps.closeLines?.();
 
   if (value === undefined) {
     deps.err('No completion value was received.');
@@ -131,7 +154,7 @@ async function runLogin(
   }
 
   await login.complete(value, () => {
-    const current = findServer(deps, serverId);
+    const current = findServer(deps.currentServers(), serverId);
 
     // A removed or edited entry is a changed definition, not a missing one.
     return current === undefined ? 'removed' : deps.digest(current);
@@ -183,7 +206,7 @@ async function runStatus(
     .filter((server) => argv[1] === undefined || server.serverId === argv[1]);
 
   if (argv[1] !== undefined && servers.length === 0) {
-    deps.err(`No operator server named ${argv[1]} has oauth on.`);
+    deps.err(notFound(argv[1]));
 
     return 1;
   }
@@ -197,17 +220,12 @@ async function runDisconnect(
   argv: ReadonlyArray<string>,
   deps: McpCommandDependencies,
 ) {
-  const serverId = argv[1];
+  const required = requireServer(argv, deps);
 
-  if (argv.length !== 2 || serverId === undefined) return usage(deps.err);
+  if ('exit' in required) return required.exit;
 
-  const server = findServer(deps, serverId);
-
-  if (server === undefined) {
-    deps.err(`No operator server named ${serverId} has oauth on.`);
-
-    return 1;
-  }
+  const { server } = required;
+  const { serverId } = server;
 
   const discovery = await deps.discover(server);
   const removed = await deps.grants.remove(discovery);
