@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { proxy } from "./proxy";
 
@@ -31,6 +31,21 @@ describe("proxy: MCP OAuth callback", () => {
 
     expect(csp).toContain("default-src 'none'");
     expect(scriptSrc).toMatch(/^script-src 'self'( 'unsafe-(inline|eval)')*$/);
+  });
+
+  it("lets the page connect to its own origin and the API origin only", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.stead.example/");
+
+    try {
+      const response = proxy(new NextRequest(new URL(CALLBACK, ORIGIN)));
+      const csp = response.headers.get("content-security-policy") ?? "";
+
+      expect(csp.split("; ")).toContain(
+        "connect-src 'self' https://api.stead.example",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("still redirects a signed-out visitor from another page", () => {

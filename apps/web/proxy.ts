@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { getApiUrl } from "@/lib/api/url";
 import {
-  MCP_OAUTH_CALLBACK_HEADERS,
   isMcpOAuthCallbackPath,
+  mcpOAuthCallbackHeaders,
 } from "@/lib/services/mcp-oauth/callback-route";
 import {
   passwordDiscoveryPath,
@@ -33,7 +34,9 @@ export function proxy(req: NextRequest) {
   if (isMcpOAuthCallbackPath(nextUrl.pathname)) {
     const response = NextResponse.next();
 
-    for (const [name, value] of Object.entries(MCP_OAUTH_CALLBACK_HEADERS)) {
+    const headers = mcpOAuthCallbackHeaders(new URL(getApiUrl()).origin);
+
+    for (const [name, value] of Object.entries(headers)) {
       response.headers.set(name, value);
     }
 

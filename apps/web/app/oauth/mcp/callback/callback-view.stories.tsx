@@ -75,3 +75,39 @@ export const Pending: Story = {
   tags: ["ai-generated"],
   args: { state: { kind: "pending" } },
 };
+
+/** The API completed an owner login that started from a Workspace entry. */
+export const OwnerConnected: Story = {
+  tags: ["ai-generated"],
+  args: {
+    state: {
+      kind: "connected",
+      serverName: "docs",
+      chatId: "00000000-0000-4000-8000-000000000001",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(canvas.getByText("docs is connected.")).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: "Back to the Chat" }),
+    ).toHaveAttribute("href", "/chat/00000000-0000-4000-8000-000000000001");
+    await expect(canvas.queryByLabelText("Completion value")).toBeNull();
+  },
+};
+
+/** No session, no login of this session, or any other failure of an owner login. */
+export const OwnerFailed: Story = {
+  tags: ["ai-generated"],
+  parameters: contrastKnownIssue232,
+  args: { state: { kind: "failed" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.getByText("Sign in to Stead and select Connect again."),
+    ).toBeVisible();
+    await expect(canvas.queryByLabelText("Completion value")).toBeNull();
+  },
+};
