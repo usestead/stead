@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { isString } from '@workspace/runtime-safety';
 import { Headers, Response } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
@@ -324,6 +325,48 @@ describe('Connect', () => {
 
     expect(test.protectedValues).toContain(state);
     expect(test.protectedValues).toContain(offer.authorizationUrl);
+  });
+
+  it('No log line holds the state, the URL, or the code', async () => {
+    const logged: Array<string> = [];
+
+    const spies = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map(
+      (method) =>
+        vi
+          .spyOn(Logger.prototype, method)
+          .mockImplementation((...args: Array<unknown>) => {
+            logged.push(JSON.stringify(args));
+          }),
+    );
+
+    try {
+      const test = setup();
+      const offer = await test.connect();
+
+      const state =
+        new URL(offer.authorizationUrl).searchParams.get('state') ?? '';
+
+      await completeOwnerLogin(
+        test.deps,
+        OWNER,
+        callbackOf(offer.authorizationUrl),
+      );
+      await failureOf(
+        completeOwnerLogin(
+          test.deps,
+          OWNER,
+          callbackOf(offer.authorizationUrl),
+        ),
+      );
+
+      for (const line of logged) {
+        expect(line).not.toContain(state);
+        expect(line).not.toContain('code-1');
+        expect(line).not.toContain('authorize?');
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   it('Connect shows the requested scope and the tokens a challenge added', async () => {

@@ -26,6 +26,7 @@ import {
 } from '../oauth/definition-digest';
 import { discoverMcpOAuth, type McpDiscoveryResult } from '../oauth/discovery';
 import {
+  LOGIN_LIFETIME_MS,
   authorizeLogin,
   checkCallback,
   exchangeCode,
@@ -36,9 +37,6 @@ import { McpOAuthError } from '../oauth/oauth-failure';
 
 /** The `state` of an owner login starts with `o.`: the callback page sends it to the API. */
 const STATE_PREFIX = 'o.';
-
-/** The owner lifetime of a login, as `mcp_oauth_logins.expires_at` records it. */
-const LOGIN_LIFETIME_MS = 10 * 60 * 1000;
 
 /** The hub knows only that a Machine entry with `oauth` is remote HTTP. */
 const WORKSPACE_TRANSPORT = 'http';

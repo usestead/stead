@@ -28,12 +28,10 @@ import {
 } from './credential-cipher';
 import { inLane, type Transaction } from './credential-lane';
 import { canonicalGrantKey } from './mcp-grant-key';
-import type { McpGrantFence } from './mcp-grants';
+import { stillHolds, type McpGrantFence } from './mcp-grants';
+import { grantReplacement } from './grant-replacement';
 
 const UNIQUE_VIOLATION = '23505';
-
-/** The lifetime of an owner login, as of an installation login. */
-export const OWNER_LOGIN_LIFETIME_MS = 10 * 60 * 1000;
 
 /** The Machine and root path of a Workspace login, the target of its binding. */
 export type BindingTarget = {
@@ -156,37 +154,6 @@ function clientOf(row: McpOAuthLoginRow): OwnerLoginClient {
 
 type GrantRow = typeof storedCredentials.$inferSelect;
 
-/** Whether the grant of the key is still the one the login found at its start. */
-function fenceHolds(
-  current: GrantRow | undefined,
-  fence: McpGrantFence,
-): boolean {
-  if (current === undefined || fence === null) {
-    return current === undefined && fence === null;
-  }
-
-  return (
-    current.id === fence.id &&
-    (current.grantGeneration ?? 0) === fence.generation
-  );
-}
-
-/** A login replaces the grant: a new generation, active again, no refresh in flight. */
-function replacedGrant(sealed: SealedPayload, expiresAt: Date | null) {
-  return {
-    ...sealed,
-    expiresAt,
-    status: 'active' as const,
-    grantGeneration: sql`${storedCredentials.grantGeneration} + 1`,
-    version: sql`${storedCredentials.version} + 1`,
-    refreshOwner: null,
-    refreshLeaseUntil: null,
-    exchangeVersion: null,
-    exchangeStartedAt: null,
-    updatedAt: sql`now()`,
-  };
-}
-
 function loginRow(
   id: string,
   input: OwnerLoginStart,
@@ -277,25 +244,6 @@ export class OwnerMcpLogins {
     );
 
     return row;
-  }
-
-  /** The grant of the key now, for a login to record at its start. */
-  async fence(
-    ownerUserId: string,
-    key: { readonly resource: string; readonly issuer: string },
-  ): Promise<McpGrantFence> {
-    return inLane(this.db, { ownerUserId }, async (tx) => {
-      const row = await grantFence(
-        tx,
-        ownerUserId,
-        canonicalGrantKey(key),
-        false,
-      );
-
-      return row === undefined
-        ? null
-        : { id: row.id, generation: row.grantGeneration ?? 0 };
-    });
   }
 
   /** The scope of the last `insufficient_scope` challenge of the owner grant of the key. */
@@ -438,7 +386,7 @@ export class OwnerMcpLogins {
     const key = canonicalGrantKey(input.grant);
     const current = await grantFence(tx, ownerUserId, key, true);
 
-    if (!fenceHolds(current, input.fence)) return undefined;
+    if (!stillHolds(current, input.fence)) return undefined;
 
     const id = current?.id ?? randomUUID();
 
@@ -463,7 +411,7 @@ export class OwnerMcpLogins {
     } else {
       await tx
         .update(storedCredentials)
-        .set(replacedGrant(sealed, input.expiresAt))
+        .set(grantReplacement({ ...sealed, expiresAt: input.expiresAt }))
         .where(eq(storedCredentials.id, id));
     }
 

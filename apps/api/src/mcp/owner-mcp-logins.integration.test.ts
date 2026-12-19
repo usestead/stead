@@ -27,7 +27,9 @@ describe('owner MCP logins (HTTP)', () => {
   let cookieA = '';
   let cookieB = '';
   let userA = '';
+  let userB = '';
   let bindingA = '';
+  let chatA = '';
 
   async function register(email: string) {
     const res = await request(http)
@@ -76,7 +78,9 @@ describe('owner MCP logins (HTTP)', () => {
     const a = await register(`mcp-logins-a-${tag}@test.com`);
     cookieA = a.cookie;
     userA = a.userId;
-    cookieB = (await register(`mcp-logins-b-${tag}@test.com`)).cookie;
+    const b = await register(`mcp-logins-b-${tag}@test.com`);
+    cookieB = b.cookie;
+    userB = b.userId;
 
     await app.get(OwnerMcpLogins, { strict: false }).start({
       ownerUserId: userA,
@@ -113,6 +117,15 @@ describe('owner MCP logins (HTTP)', () => {
     );
 
     bindingA = binding?.id ?? '';
+    chatA = crypto.randomUUID();
+
+    await asOwner(
+      sql,
+      userA,
+      (tx) =>
+        tx`INSERT INTO chats (id, owner_user_id, title, workspace_root, workspace_executor_id)
+          VALUES (${chatA}, ${userA}, 'Workspace Chat', 'machine://devl/srv/work', 'devl')`,
+    );
   });
 
   afterAll(async () => {
@@ -155,6 +168,21 @@ describe('owner MCP logins (HTTP)', () => {
       .set('Cookie', cookieA)
       .send(body)
       .expect(404);
+  });
+
+  it('Connect for a Chat of another owner finds nothing and starts no login', async () => {
+    const res = await request(http)
+      .post('/api/v1/me/mcp/connect')
+      .set('Cookie', cookieB)
+      .send({ chatId: chatA, server: 'docs' })
+      .expect(404);
+
+    expect(JSON.stringify(res.body)).not.toContain('authorizationUrl');
+
+    await expect(
+      asOwner(sql, userB, (tx) => tx`select id from mcp_oauth_logins`),
+    ).resolves.toHaveLength(0);
+    await expect(loginsOfA()).resolves.toEqual([{ claimed: false }]);
   });
 
   it('A request names another root: the request is refused and starts no login', async () => {

@@ -1,9 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import type { OwnerMcpLogins } from '../../credential-store/mcp-grants';
 import { chats } from '../../db/schema';
 import type { TenantRunner } from '../../db/tenant-db.service';
-import type { McpClientRegistry } from '../oauth/client-registry';
 import {
   revokeOwnerGrant,
   type OwnerGrantDisconnectDeps,
@@ -25,8 +24,8 @@ export type OwnerLoginContext = Pick<OwnerLoginDeps, 'ring' | 'readEntry'>;
  */
 export function ownerLoginDeps(
   disconnect: OwnerGrantDisconnectDeps,
-  logins: OwnerMcpLogins,
-  registry: McpClientRegistry,
+  logins: OwnerLoginDeps['logins'],
+  registry: OwnerLoginDeps['registry'],
   context: OwnerLoginContext,
 ): OwnerLoginDeps {
   return {
@@ -67,7 +66,7 @@ export function ownerLoginRouteDeps(
         tx
           .select({ root: chats.workspaceRoot })
           .from(chats)
-          .where(eq(chats.id, chatId))
+          .where(and(eq(chats.id, chatId), eq(chats.ownerUserId, ownerUserId)))
           .limit(1),
       );
 

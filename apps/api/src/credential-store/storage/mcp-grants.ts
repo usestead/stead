@@ -45,7 +45,7 @@ export type McpGrantFence = {
   readonly generation: number | null;
 } | null;
 
-function stillHolds(
+export function stillHolds(
   current: StoredCredentialRow | undefined,
   fence: McpGrantFence,
 ): boolean {

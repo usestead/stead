@@ -179,6 +179,9 @@ Recorded while layer 2 was implemented. Each is a narrowing or a detail the deci
 - **N13. Until layer 3, an entry with `oauth` is unavailable as `this server needs a login`.** The hub sends no
   `mcp.open` for it and the daemon refuses one, so the interim state fails closed. Layer 3 replaces the reason with
   `auth` and opens the entry.
+- **N15. The Machine of a binding is the Machine name of the Workspace root.** D8 reads the binding target from
+  `chats.workspace_root` and `workspace_executor_id`. The executor id is the Machine name that the `machine://` locator
+  of the root names, so a login stores that name and the path of the locator, and layer 3 compares the same pair.
 - **N14. The registrable-domain warning ships with `owner-bindings`.** It needs the `tldts` entry of task 2.6, so the
   Connect response of the `owner-logins` half has no warning field.
 
