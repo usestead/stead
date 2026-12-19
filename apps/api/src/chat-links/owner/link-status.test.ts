@@ -11,6 +11,7 @@ import {
   compileToolPermissionMap,
   type ToolPermissionMap,
 } from '../../tools/permissions';
+import type { PullRequestStatus } from '../../github/pull-request-status';
 import type { ToolContext } from '../../tools/types';
 import {
   LinkStatusWindow,
@@ -237,6 +238,19 @@ describe('readLinkStatuses', () => {
     expect([...statuses.keys()]).toEqual(['link-8']);
   });
 
+  it('keeps both other statuses when one pull request of three is missing', async () => {
+    const { read } = setup({
+      respond: (call) => ({
+        data: { ...aliases(call), p1: { pullRequest: null } },
+      }),
+    });
+
+    const statuses = await read([link(7), link(8), link(9)]);
+
+    expect([...statuses.keys()]).toEqual(['link-7', 'link-9']);
+    expect(statuses.get('link-9')).toMatchObject({ number: 9 });
+  });
+
   it('keeps the other statuses when one pull request is missing', async () => {
     const { read } = setup({
       respond: (call) => ({
@@ -248,6 +262,19 @@ describe('readLinkStatuses', () => {
     const statuses = await read([link(7), link(8), link(9)]);
 
     expect([...statuses.keys()]).toEqual(['link-8']);
+  });
+
+  it('keeps both other statuses when one pull request of three is missing', async () => {
+    const { read } = setup({
+      respond: (call) => ({
+        data: { ...aliases(call), p1: { pullRequest: null } },
+      }),
+    });
+
+    const statuses = await read([link(7), link(8), link(9)]);
+
+    expect([...statuses.keys()]).toEqual(['link-7', 'link-9']);
+    expect(statuses.get('link-9')).toMatchObject({ number: 9 });
   });
 
   it('shows no status for an alias an error path names', async () => {
@@ -328,11 +355,31 @@ describe('LinkStatusWindow', () => {
   it('reads a new link at once', async () => {
     const { window, read, advance } = windowed();
 
+    const status = (n: number): PullRequestStatus => ({
+      url: pr(n),
+      title: `Title ${String(n)}`,
+      number: n,
+      state: 'OPEN',
+      isDraft: false,
+      additions: 1,
+      deletions: 0,
+      ci: null,
+    });
+
+    read.mockResolvedValueOnce(new Map([['link-7', status(7)]]));
+    read.mockResolvedValueOnce(
+      new Map([
+        ['link-7', status(7)],
+        ['link-8', status(8)],
+      ]),
+    );
+
     await window.statuses('chat', [link(7)], read);
     advance(10_000);
-    await window.statuses('chat', [link(7), link(8)], read);
+    const after = await window.statuses('chat', [link(7), link(8)], read);
     await window.statuses('chat', [link(7)], read);
 
+    expect(after.get('link-8')).toMatchObject({ number: 8 });
     expect(read).toHaveBeenCalledTimes(3);
   });
 

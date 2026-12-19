@@ -91,13 +91,26 @@ function applyChatUpserted(
   chat: Extract<LiveMessage, { type: "chat.upserted" }>["chat"],
 ): void {
   applyChat(queryClient, chat);
+  void queryClient.invalidateQueries({
+    queryKey: chatJobsQueryKeys.chat(chat.id),
+    exact: true,
+  });
+  void refreshLinks(queryClient, {
+    queryKey: chatLinksQueryKeys.chat(chat.id),
+    exact: true,
+  });
+}
 
-  for (const queryKey of [
-    chatJobsQueryKeys.chat(chat.id),
-    chatLinksQueryKeys.chat(chat.id),
-  ]) {
-    void queryClient.invalidateQueries({ queryKey, exact: true });
-  }
+/**
+ * A first links read still in flight may predate the change; without cached
+ * data, invalidation would reuse it, so cancel it before reading again.
+ */
+async function refreshLinks(
+  queryClient: QueryClient,
+  filters: { queryKey: ReadonlyArray<unknown>; exact?: boolean },
+): Promise<void> {
+  await queryClient.cancelQueries(filters);
+  await queryClient.invalidateQueries(filters);
 }
 
 /** Every owner-scoped cache a missed message could have changed. */
@@ -108,7 +121,6 @@ export function invalidateOwnerLists(queryClient: QueryClient): void {
   for (const queryKey of [
     chatQueryKeys.all,
     chatJobsQueryKeys.all,
-    chatLinksQueryKeys.all,
     machinesQueryKeys.list(),
     pinQueryKeys.list(),
     projectQueryKeys.lists(),
@@ -116,6 +128,8 @@ export function invalidateOwnerLists(queryClient: QueryClient): void {
   ]) {
     void queryClient.invalidateQueries({ queryKey });
   }
+
+  void refreshLinks(queryClient, { queryKey: chatLinksQueryKeys.all });
 }
 
 type PinFilter = "only" | "exclude" | "with" | undefined;

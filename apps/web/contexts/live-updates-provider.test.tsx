@@ -243,7 +243,7 @@ describe("LiveUpdatesProvider", () => {
     });
   });
 
-  it("writes a pushed chat record into the detail cache", () => {
+  it("writes a pushed chat record into the detail cache", async () => {
     const { queryClient, invalidate } = renderLive(<ConnectionProbe />);
     latestSocket().serverOpen();
     invalidate.mockClear();
@@ -276,10 +276,16 @@ describe("LiveUpdatesProvider", () => {
     expect(
       queryClient.getQueryData(chatQueryKeys.detail(chatId)),
     ).toMatchObject({ title: "Pushed" });
-    expect(invalidate.mock.calls).toEqual([
-      [{ queryKey: chatJobsQueryKeys.chat(chatId), exact: true }],
-      [{ queryKey: chatLinksQueryKeys.chat(chatId), exact: true }],
-    ]);
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: chatJobsQueryKeys.chat(chatId),
+      exact: true,
+    });
+    await waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: chatLinksQueryKeys.chat(chatId),
+        exact: true,
+      });
+    });
   });
 
   it("fans run progress out to subscribers and ignores malformed frames", () => {

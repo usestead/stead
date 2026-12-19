@@ -427,8 +427,9 @@ the detail.
   `read` admits in `default` mode, before the request and again for the URL
   GitHub returns. The title is author-controlled text; the web renders it
   as plain text, and status never enters model context. Each API process
-  sends at most one status request per Chat a minute and none during a rate
-  limit wait it knows. With N API processes the bound is N, and many open
+  sends at most one status request per Chat a minute, plus one each time
+  the Chat's set of links changes, and none during a rate limit wait it
+  knows. With N API processes the bound is N times that, and many open
   Chats add up, so status reads draw on the budget that every owner's
   monitors share.
 
