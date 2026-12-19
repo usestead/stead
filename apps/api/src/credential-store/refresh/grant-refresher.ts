@@ -12,6 +12,7 @@ import {
 } from '../credential-refresh-options';
 import type { CredentialRefreshOptions } from '../credential-refresh-options';
 import type { StoredCredentialRepository } from '../storage/stored-credential.repository';
+import { laneOf } from '../storage/credential-lane';
 
 type Row = typeof storedCredentials.$inferSelect;
 
@@ -166,7 +167,7 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
         if (refreshed) return refreshed;
       }
 
-      current = await this.findById(name, row.id);
+      current = await this.findById(name, row);
       const newer = await this.newerRow(name, row, current, versionHops);
 
       if (newer) return newer;
@@ -184,7 +185,7 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
     row: Row,
     versionHops: number,
   ): Promise<RefreshOutcome<R>> {
-    const current = await this.findById(name, row.id);
+    const current = await this.findById(name, row);
     const newer = await this.newerRow(name, row, current, versionHops);
 
     if (newer) return newer;
@@ -198,8 +199,11 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
     throw new CredentialRefreshUnavailableError();
   }
 
-  private async findById(name: string, id: string): Promise<Row> {
-    const current = await this.store(() => this.deps.repository.findById(id));
+  /** Reads `row` again on the lane of its holder. */
+  private async findById(name: string, row: Row): Promise<Row> {
+    const current = await this.store(() =>
+      this.deps.repository.findById(row.id, laneOf(row)),
+    );
 
     if (!current) throw new CredentialUnusableError(name, 'not_stored');
 
@@ -242,10 +246,10 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
   private takeLease(row: Row): Promise<boolean> {
     return this.store(
       async () =>
-        !!(await this.deps.repository.takeRefreshLease({
-          ...this.lease(row),
-          leaseMs: this.deps.options.leaseMs,
-        })),
+        !!(await this.deps.repository.takeRefreshLease(
+          { ...this.lease(row), leaseMs: this.deps.options.leaseMs },
+          laneOf(row),
+        )),
     );
   }
 
@@ -254,11 +258,14 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
 
     return this.store(
       async () =>
-        (await this.deps.repository.markAbandonedExchangeNeedsLogin({
-          id: row.id,
-          version: row.version,
-          abandonedMs: this.deps.options.abandonedMs,
-        })) !== undefined,
+        (await this.deps.repository.markAbandonedExchangeNeedsLogin(
+          {
+            id: row.id,
+            version: row.version,
+            abandonedMs: this.deps.options.abandonedMs,
+          },
+          laneOf(row),
+        )) !== undefined,
     );
   }
 
@@ -280,10 +287,10 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
 
   private renew(row: Row): Promise<void> {
     return this.store(async () => {
-      await this.deps.repository.renewRefreshLease({
-        ...this.lease(row),
-        leaseMs: this.deps.options.leaseMs,
-      });
+      await this.deps.repository.renewRefreshLease(
+        { ...this.lease(row), leaseMs: this.deps.options.leaseMs },
+        laneOf(row),
+      );
     });
   }
 
@@ -323,19 +330,25 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
 
   private markStarted(row: Row): Promise<boolean> {
     return this.store(() =>
-      this.deps.repository.markExchangeStarted(this.lease(row)),
+      this.deps.repository.markExchangeStarted(this.lease(row), laneOf(row)),
     );
   }
 
   private clearStarted(row: Row): Promise<void> {
     return this.store(async () => {
-      await this.deps.repository.clearExchangeStart(this.lease(row));
+      await this.deps.repository.clearExchangeStart(
+        this.lease(row),
+        laneOf(row),
+      );
     });
   }
 
   private release(row: Row): Promise<void> {
     return this.store(async () => {
-      await this.deps.repository.releaseRefreshLease(this.lease(row));
+      await this.deps.repository.releaseRefreshLease(
+        this.lease(row),
+        laneOf(row),
+      );
     });
   }
 
@@ -343,7 +356,7 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
     name: string,
     row: Row,
   ): Promise<RefreshOutcome<R> | null> {
-    return this.newerRow(name, row, await this.findById(name, row.id), 0);
+    return this.newerRow(name, row, await this.findById(name, row), 0);
   }
 
   private async markNeedsLogin(
@@ -351,15 +364,15 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
     row: Row,
   ): Promise<RefreshOutcome<R> | null> {
     const changed = await this.store(() =>
-      this.deps.repository.markNeedsLogin({
-        id: row.id,
-        expectedVersion: row.version,
-      }),
+      this.deps.repository.markNeedsLogin(
+        { id: row.id, expectedVersion: row.version },
+        laneOf(row),
+      ),
     );
 
     if (changed) throw new CredentialUnusableError(name, 'needs_login');
 
-    return this.newerRow(name, row, await this.findById(name, row.id), 0);
+    return this.newerRow(name, row, await this.findById(name, row), 0);
   }
 
   private async saveReplacement(
@@ -377,13 +390,16 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
 
     while (true) {
       try {
-        const saved = await this.deps.repository.replacePayload({
-          id: row.id,
-          expectedVersion: row.version,
-          ...sealed,
-          expiresAt: replacement.expiresAt,
-          accountLabel: replacement.accountLabel,
-        });
+        const saved = await this.deps.repository.replacePayload(
+          {
+            id: row.id,
+            expectedVersion: row.version,
+            ...sealed,
+            expiresAt: replacement.expiresAt,
+            accountLabel: replacement.accountLabel,
+          },
+          laneOf(row),
+        );
 
         if (!saved) return this.afterNoRowMatched(name, row, sent, replacement);
 
@@ -430,7 +446,7 @@ export class GrantRefresher<S extends RefreshableSecret, R> {
     row: Row,
   ): Promise<{ readonly row: Row; readonly secrets: S } | undefined> {
     const current = await this.store(() =>
-      this.deps.repository.findById(row.id),
+      this.deps.repository.findById(row.id, laneOf(row)),
     );
 
     if (current === undefined || current.version <= row.version) {

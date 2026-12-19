@@ -20,6 +20,16 @@ export type CredentialLane =
   | 'rotation'
   | { readonly ownerUserId: string };
 
+/**
+ * The lane of the holder of a row that a caller read: an owner row comes only
+ * from that owner's lane, so its owner id is the lane to write it on.
+ */
+export function laneOf(row: {
+  readonly ownerUserId: string | null;
+}): CredentialLane {
+  return row.ownerUserId === null ? 'system' : { ownerUserId: row.ownerUserId };
+}
+
 const SYSTEM_MARKER = sql`select set_config('app.credential_system', '1', true)`;
 
 /** Only `credential:rotate-keys` sets this marker: it opens owner rows to the re-key policy. */

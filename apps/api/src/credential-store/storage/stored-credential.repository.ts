@@ -128,6 +128,15 @@ type ReplaceGrantInput = SealedPayload & {
   readonly expiresAt: Date | null;
 };
 
+/** One process's hold on the refresh of one row version. */
+type LeaseHolder = {
+  readonly id: string;
+  readonly version: number;
+  readonly owner: string;
+};
+
+type LeaseRequest = LeaseHolder & { readonly leaseMs: number };
+
 type ReplacePayloadInput = SealedPayload & {
   readonly id: string;
   readonly expectedVersion: number;
@@ -143,7 +152,7 @@ export class StoredCredentialRepository {
   ) {}
 
   async findInstallationByName(name: string): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, 'system', async (tx) => {
       const [row] = await tx
         .select()
         .from(storedCredentials)
@@ -155,7 +164,7 @@ export class StoredCredentialRepository {
   }
 
   async insertInstallation(input: InsertInstallationInput): Promise<Row> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, 'system', async (tx) => {
       const rows = await tx
         .insert(storedCredentials)
         .values({
@@ -181,8 +190,11 @@ export class StoredCredentialRepository {
     });
   }
 
-  async replacePayload(input: ReplacePayloadInput): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+  async replacePayload(
+    input: ReplacePayloadInput,
+    lane: CredentialLane = 'system',
+  ): Promise<Row | undefined> {
+    return inLane(this.db, lane, async (tx) => {
       const [row] = await tx
         .update(storedCredentials)
         .set({
@@ -239,8 +251,9 @@ export class StoredCredentialRepository {
       readonly id: string;
       readonly expectedVersion: number;
     } & SealedPayload,
+    lane: CredentialLane = 'system',
   ): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, lane, async (tx) => {
       const [row] = await tx
         .update(storedCredentials)
         .set({
@@ -259,11 +272,14 @@ export class StoredCredentialRepository {
     });
   }
 
-  async markNeedsLogin(input: {
-    readonly id: string;
-    readonly expectedVersion: number;
-  }): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+  async markNeedsLogin(
+    input: {
+      readonly id: string;
+      readonly expectedVersion: number;
+    },
+    lane: CredentialLane = 'system',
+  ): Promise<Row | undefined> {
+    return inLane(this.db, lane, async (tx) => {
       const [row] = await tx
         .update(storedCredentials)
         .set({
@@ -283,7 +299,7 @@ export class StoredCredentialRepository {
     readonly id: string;
     readonly expectedVersion: number;
   }): Promise<boolean> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, 'system', async (tx) => {
       const deleted = await tx
         .delete(storedCredentials)
         .where(atVersion(input.id, input.expectedVersion));
@@ -318,7 +334,7 @@ export class StoredCredentialRepository {
 
   /** The named installation rows for status: MCP grants and registrations are not listed. */
   async listInstallation(): Promise<ReadonlyArray<Row>> {
-    return this.systemTransaction(async (tx) =>
+    return inLane(this.db, 'system', async (tx) =>
       tx
         .select()
         .from(storedCredentials)
@@ -327,7 +343,7 @@ export class StoredCredentialRepository {
   }
 
   async findClientByIssuer(issuer: string): Promise<Row | undefined> {
-    return this.systemTransaction((tx) =>
+    return inLane(this.db, 'system', (tx) =>
       clientRowOperations(tx, issuer).find(),
     );
   }
@@ -342,7 +358,7 @@ export class StoredCredentialRepository {
     input: { readonly issuer: string; readonly lockTimeoutMs: number },
     work: (operations: ClientRowOperations) => Promise<T>,
   ): Promise<T> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, 'system', async (tx) => {
       await tx.execute(
         sql`select set_config('lock_timeout', ${`${input.lockTimeoutMs}ms`}, true)`,
       );
@@ -360,7 +376,7 @@ export class StoredCredentialRepository {
     readonly resource: string;
     readonly issuer: string;
   }): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, 'system', async (tx) => {
       const [row] = await tx
         .select()
         .from(storedCredentials)
@@ -372,7 +388,7 @@ export class StoredCredentialRepository {
   }
 
   async listInstallationGrants(): Promise<ReadonlyArray<Row>> {
-    return this.systemTransaction(async (tx) =>
+    return inLane(this.db, 'system', async (tx) =>
       tx
         .select()
         .from(storedCredentials)
@@ -387,7 +403,7 @@ export class StoredCredentialRepository {
   }
 
   async insertInstallationGrant(input: InsertGrantInput): Promise<Row> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, 'system', async (tx) => {
       const [row] = await tx
         .insert(storedCredentials)
         .values({
@@ -415,7 +431,7 @@ export class StoredCredentialRepository {
 
   /** A login replaces the grant: a new generation, active again, no refresh in flight. */
   async replaceGrant(input: ReplaceGrantInput): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, 'system', async (tx) => {
       const [row] = await tx
         .update(storedCredentials)
         .set({
@@ -451,13 +467,11 @@ export class StoredCredentialRepository {
     });
   }
 
-  async takeRefreshLease(input: {
-    readonly id: string;
-    readonly version: number;
-    readonly owner: string;
-    readonly leaseMs: number;
-  }): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+  async takeRefreshLease(
+    input: LeaseRequest,
+    lane: CredentialLane = 'system',
+  ): Promise<Row | undefined> {
+    return inLane(this.db, lane, async (tx) => {
       const [row] = await tx
         .update(storedCredentials)
         .set({
@@ -474,13 +488,11 @@ export class StoredCredentialRepository {
     });
   }
 
-  async renewRefreshLease(input: {
-    readonly id: string;
-    readonly version: number;
-    readonly owner: string;
-    readonly leaseMs: number;
-  }): Promise<boolean> {
-    return this.systemTransaction(async (tx) => {
+  async renewRefreshLease(
+    input: LeaseRequest,
+    lane: CredentialLane = 'system',
+  ): Promise<boolean> {
+    return inLane(this.db, lane, async (tx) => {
       const rows = await tx
         .update(storedCredentials)
         .set({
@@ -495,12 +507,11 @@ export class StoredCredentialRepository {
     });
   }
 
-  async markExchangeStarted(input: {
-    readonly id: string;
-    readonly version: number;
-    readonly owner: string;
-  }): Promise<boolean> {
-    return this.systemTransaction(async (tx) => {
+  async markExchangeStarted(
+    input: LeaseHolder,
+    lane: CredentialLane = 'system',
+  ): Promise<boolean> {
+    return inLane(this.db, lane, async (tx) => {
       const rows = await tx
         .update(storedCredentials)
         .set({
@@ -517,12 +528,11 @@ export class StoredCredentialRepository {
     });
   }
 
-  async clearExchangeStart(input: {
-    readonly id: string;
-    readonly version: number;
-    readonly owner: string;
-  }): Promise<boolean> {
-    return this.systemTransaction(async (tx) => {
+  async clearExchangeStart(
+    input: LeaseHolder,
+    lane: CredentialLane = 'system',
+  ): Promise<boolean> {
+    return inLane(this.db, lane, async (tx) => {
       const rows = await tx
         .update(storedCredentials)
         .set({ exchangeVersion: null, exchangeStartedAt: null })
@@ -535,12 +545,11 @@ export class StoredCredentialRepository {
     });
   }
 
-  async releaseRefreshLease(input: {
-    readonly id: string;
-    readonly version: number;
-    readonly owner: string;
-  }): Promise<boolean> {
-    return this.systemTransaction(async (tx) => {
+  async releaseRefreshLease(
+    input: LeaseHolder,
+    lane: CredentialLane = 'system',
+  ): Promise<boolean> {
+    return inLane(this.db, lane, async (tx) => {
       const rows = await tx
         .update(storedCredentials)
         .set({ refreshOwner: null, refreshLeaseUntil: null })
@@ -578,11 +587,5 @@ export class StoredCredentialRepository {
 
       return row;
     });
-  }
-
-  private async systemTransaction<T>(
-    operation: (tx: Transaction) => Promise<T>,
-  ): Promise<T> {
-    return inLane(this.db, 'system', operation);
   }
 }

@@ -173,6 +173,7 @@ describe('McpGrantStore against the stored_credentials table', () => {
       // The peer has an exchange in flight at this version.
       const carried = {
         id: row?.id ?? '',
+        ownerUserId: null,
         version: row?.version ?? 0,
         generation: 1,
         accessToken: grant.accessToken,

@@ -80,6 +80,7 @@ describe('McpGrantStore.current', () => {
 
     expect(grant).toStrictEqual({
       id: row.id,
+      ownerUserId: null,
       version: 1,
       generation: 1,
       accessToken: grantSecret().accessToken,
@@ -591,6 +592,7 @@ describe('McpGrantStore.fingerprint and opening', () => {
     await access.current(KEY);
     await access.markNeedsLogin({
       id: row.id,
+      ownerUserId: null,
       version: 2,
       generation: 1,
       accessToken: 'x',
