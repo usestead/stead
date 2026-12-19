@@ -242,6 +242,64 @@ describe("applyLiveMessage", () => {
     );
   });
 
+  it("keeps a chat update that arrives while a list or detail read that started before it is in flight", async () => {
+    const client = seeded();
+    // The database row, and the reads in flight: each read takes its snapshot
+    // when it starts and answers only when released.
+    let title = "Chat 1";
+    const pending: Array<() => void> = [];
+
+    function read<T>(snapshot: () => T): () => Promise<T> {
+      return () => {
+        const value = snapshot();
+
+        return new Promise<T>((resolve) => pending.push(() => resolve(value)));
+      };
+    }
+
+    const reads = Promise.all([
+      client.prefetchInfiniteQuery({
+        queryKey: chatQueryKeys.infinite(),
+        queryFn: read(() => [
+          chat(ID.b, "2026-10-02T00:00:00.000Z"),
+          chat(ID.a, "2026-10-01T00:00:00.000Z", { title }),
+        ]),
+        initialPageParam: undefined,
+        getNextPageParam: () => undefined,
+      }),
+      client.prefetchQuery({
+        queryKey: chatQueryKeys.detail(ID.a),
+        queryFn: read(() => ({ id: ID.a, title })),
+      }),
+    ]);
+
+    // The rename commits after both reads took their snapshots, and its live
+    // message arrives before either read answers.
+    title = "Renamed";
+    applyLiveMessage(client, {
+      type: "chat.upserted",
+      chat: chat(ID.a, "2026-10-01T00:00:00.000Z", { title }),
+    });
+
+    for (let round = 0; round < 5; round += 1) {
+      pending.splice(0).forEach((release) => release());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    await reads;
+
+    expect(
+      client
+        .getQueryData<InfiniteData<Array<ChatResponse>>>(
+          chatQueryKeys.infinite(),
+        )
+        ?.pages[0]?.find((item) => item.id === ID.a)?.title,
+    ).toBe("Renamed");
+    expect(
+      client.getQueryData<ChatResponse>(chatQueryKeys.detail(ID.a))?.title,
+    ).toBe("Renamed");
+  });
+
   it("inserts a new chat only into the lists whose filters it matches", () => {
     const client = seeded();
 
