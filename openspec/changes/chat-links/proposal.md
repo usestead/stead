@@ -11,7 +11,7 @@ with the installation token. What is missing is the association itself.
 
 - A new Chat-owned record, the **Chat link**, says that one Chat worked on one external item.
   This change admits one kind of item: a GitHub pull request URL,
-  `https://github.com/<owner>/<repo>/pull/<n>`. The record is keyed by a canonical locator, so a
+  `https://github.com/<owner>/<repo>/pull/<n>`. The record is keyed by a link key: the URL with lowercase owner and repository, so a
   later change can admit issues or other URLs without a new table.
 - Two new tools, `link({ path })` and `unlink({ path })`, let the assistant add and remove a
   Chat link in its own Chat. Linking an existing link changes nothing and succeeds.
@@ -38,10 +38,11 @@ with the installation token. What is missing is the association itself.
 ## Assumptions
 
 - A Chat holds at most 50 links. The cap bounds a model loop; no current use comes near it.
-- The Changes row reads PR status on each request through the GitHub module's existing batch
-  read. One request costs one GraphQL point for up to 100 PRs
-  ([#2267](https://github.com/usestead/stead/issues/2267#issuecomment-7596356439)), so no cache
-  is added.
+- The Changes row reads PR status on each list request with one GraphQL query for all links of
+  the Chat. [#2267](https://github.com/usestead/stead/issues/2267#issuecomment-7596356439)
+  measured one point for a batch by node id; the cost of the aliased query by owner, repository,
+  and number is unmeasured. Layer 2 measures it, and no cache is added unless it costs more than
+  one point per list.
 
 ## Capabilities
 

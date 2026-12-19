@@ -26,14 +26,14 @@ attempt records) and gain nothing from a second copy.
 
 ## Decisions
 
-### D1. One table keyed by canonical locator, not by GitHub node id
+### D1. One table keyed by link key, not by GitHub node id
 
 ```text
 chat_links(
   id uuid pk,
   owner_user_id text not null,
   chat_id uuid not null,
-  locator text not null,          -- canonical, lowercase owner/repo
+  locator text not null,          -- link key: lowercase owner/repo
   origin text not null,           -- 'tool' | 'owner'; #2331 adds 'detected'
   run_id uuid null,               -- set when origin = 'tool'
   created_at timestamptz not null default now(),
@@ -48,12 +48,18 @@ The key is computed from the URL alone, so `link` works without a token and send
 **Alternative:** key on the pull request node id, as `monitors.source_key` does. Rejected: it
 needs a GitHub read at link time, so linking fails without a token or during a rate-limit wait,
 and the store would then depend on GitHub availability for a purely local fact.
-**Cost:** a repository rename or transfer gives a new canonical locator, so the old and new URLs
-can exist as two links. The owner removes one. A rename is rare enough that a merge step is not
-worth its code.
+**Cost:** a repository rename or transfer gives a new link key, so the old and new URLs can exist
+as two links. The owner removes one. A rename is rare enough that a merge step is not worth its
+code.
 
-`run_id` is a plain value with no foreign key, as copied assistant messages keep their Run id.
-A Run can be deleted with its Chat only, and the cascade removes the link first.
+"Link key" is deliberately not "canonical URL": `github-pull-request-monitoring` uses that name for
+the URL GitHub returns. A later join between a link and a monitor on the same PR (a "monitor
+this link" action, or [#2331](https://github.com/usestead/stead/issues/2331)) resolves the link
+key through GitHub and compares node ids, not text.
+
+`run_id` is a plain value with no foreign key, as copied assistant messages keep their Run id. It
+is provenance only, so a dangling value after a Run is removed is harmless. #2331's `detected`
+origin will relax the `origin`/`run_id` check in its own migration.
 
 ### D2. Generic `locator` column, PR-only admission
 
@@ -72,8 +78,13 @@ permission group. **Alternative:** `write_low_risk`. Rejected: it would block bo
 ### D4. Status is read per list request, gated by `read`
 
 `GET /chats/:chatId/links` loads the rows, then for each PR link asks `read` admission for the
-canonical URL in the `default` mode for that Chat, the same check `monitor` uses at disclosure.
-Admitted URLs go to GitHub as one GraphQL query with one aliased `repository(owner:, name:) { pullRequest(number:) }` field per link, since a link has no node id.
+link key in the `default` mode for that Chat. After the read it asks again for the URL GitHub
+returns, as `attach.ts` does for a monitor, and drops the status on a denial. A case-sensitive
+permission clause or a transferred repository therefore cannot disclose status that `read` denies
+for the real URL.
+Admitted URLs go to GitHub as one GraphQL query with one aliased copy of `ARM_QUERY`'s
+`repository(owner:, name:) { pullRequest(number:) }` field per link, since a link has no node id.
+Its point cost is unmeasured; layer 2 records it.
 A link with no token, a denial, a rate-limit wait, or a missing PR returns without `status`; the
 list never fails because of GitHub. **Alternative:** a cached status column refreshed by the
 monitor poller. Rejected: most links have no monitor, and a cache needs a refresh policy for no
@@ -88,14 +99,15 @@ returns the same `404` as a missing Chat. Add and remove check `archived` and re
 
 ### D6. Forks and shares
 
-Owner fork copies only the rows `owner-chat-forks` names, so the fork path needs no change; a
-test proves that `chat_links` stays out of the copy. Public share and shared-fork reads use their
-own projections, which never join `chat_links`.
+Owner fork copies the rows `owner-chat-forks` names, and that spec names no link, so the fork path
+should need no change. Public share and shared-fork reads have their own projections, which this
+change does not touch. Neither claim is verified against the code yet: layer 1 tests the owner fork
+and layer 2 tests the public share and the shared fork.
 
 ## Risks / Trade-offs
 
 - **[R1] A model-chosen URL becomes a clickable row in the owner's UI.** → Only the
-  `github.com/<owner>/<repo>/pull/<n>` form is admitted, the row renders the canonical locator,
+  `github.com/<owner>/<repo>/pull/<n>` form is admitted, the row renders the link key,
   and the link opens with `rel="noopener noreferrer"`. No free-form label is stored.
 - **[R2] The installation token makes PR status visible to every owner who links it.** → This is
   the accepted risk that `github-pull-request-monitoring` already added to the threat model. The

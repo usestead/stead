@@ -40,8 +40,8 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 ## 2. `chat-links/owner-surface`
 
-- [ ] 2.1 Add the owner routes under `/chats/:chatId/links` (D5). Verify with integration tests for "The owner removes a link that the assistant made", "An archived Chat refuses an add", and the API half of "Another owner lists the links".
-- [ ] 2.2 Add the status read through the GitHub module, gated by `read` admission in the `default` mode (D4). Verify with tests for "No token is configured", "Policy denies the pull request", and "GitHub does not return the pull request", including that a denied URL sends no request.
+- [ ] 2.1 Add the owner routes under `/chats/:chatId/links` (D5). Verify with integration tests for "The owner removes a link that the assistant made", "An archived Chat refuses an add", the API half of "Another owner lists the links", "A public share shows no links", and "A shared fork starts with no links".
+- [ ] 2.2 Add the status read through the GitHub module, gated by `read` admission in the `default` mode (D4). Verify with tests for "No token is configured", "Policy denies the pull request", "Policy denies the URL that GitHub returns", and "GitHub does not return the pull request", including that a denied link key sends no request. Record the measured GraphQL point cost of one list in the PR body.
 - [ ] 2.3 Regenerate OpenAPI and the web client. Verify OpenAPI lint and a clean second regeneration.
 - [ ] 2.4 Replace `DemoChangesSection` and its demo chip with the real **Changes** section: rows, add control, remove control, folded count, and the no-status row (requirement "The Changes section lists the links"). Verify with Storybook story tests for zero links, a link with status, and a link without status, and with the `apps/web` typecheck and tests.
 - [ ] 2.5 Update the GitHub operator page under `docs/product/operator/` to say that the token also feeds Chat link status, and amend the changeset. Verify `pnpm lint:markdown`.

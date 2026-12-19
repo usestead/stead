@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
-### Requirement: A Chat link names one pull request by its canonical locator
+### Requirement: A Chat link names one pull request by its link key
 
-A Chat link MUST name one GitHub pull request URL of the form `https://github.com/<owner>/<repo>/pull/<n>`. Stead MUST make the canonical locator from the URL without a GitHub request. The canonical locator MUST use the lowercase owner and repository names. Stead MUST refuse any other locator with `invalid_path`.
+A Chat link MUST name one GitHub pull request URL of the form `https://github.com/<owner>/<repo>/pull/<n>`. Stead MUST make the link key from the URL without a GitHub request. The link key MUST use the lowercase owner and repository names. Stead MUST refuse any other locator with `invalid_path`.
 
 #### Scenario: Two spellings name one link
 
 - **WHEN** the assistant links `https://github.com/Usestead/Stead/pull/7` and then `https://github.com/usestead/stead/pull/7`
 - **THEN** the Chat has one link
-- **AND** its canonical locator is `https://github.com/usestead/stead/pull/7`
+- **AND** its link key is `https://github.com/usestead/stead/pull/7`
 
 #### Scenario: A pull request sub-page is refused
 
@@ -38,7 +38,7 @@ The `link` tool MUST accept one `path` and add a Chat link to the Chat of its Ru
 
 ### Requirement: The unlink tool removes a link from its own Chat
 
-The `unlink` tool MUST accept one `path` and remove the Chat link with the same canonical locator from the Chat of its Run. If the Chat has no such link, the call MUST fail with `not_found`. The assistant MUST NOT add or remove a link of another Chat.
+The `unlink` tool MUST accept one `path` and remove the Chat link with the same link key from the Chat of its Run. If the Chat has no such link, the call MUST fail with `not_found`. The assistant MUST NOT add or remove a link of another Chat.
 
 #### Scenario: The assistant removes a wrong link
 
@@ -85,7 +85,7 @@ The owner MUST list, add, and remove the links of an owned Chat through the API.
 
 ### Requirement: The list shows pull request status only when read admits it
 
-A listed link MUST include its pull request status only when the GitHub token is configured and `read` admits the canonical URL in the `default` mode for that Chat. The status MUST contain the title, the number, the state, the added and deleted lines, and the CI rollup. In all other conditions, the link MUST show its URL and number only.
+A listed link MUST include its pull request status only when the GitHub token is configured and `read` admits the link key in the `default` mode for that Chat. `read` MUST also admit the URL that GitHub returns for the pull request. The status MUST contain the title, the number, the state, the added and deleted lines, and the CI rollup. In all other conditions, the link MUST show its URL and number only.
 
 #### Scenario: No token is configured
 
@@ -103,6 +103,11 @@ A listed link MUST include its pull request status only when the GitHub token is
 - **WHEN** GitHub returns no pull request for a link
 - **THEN** that link has no status
 - **AND** the list still returns every other link
+
+#### Scenario: Policy denies the URL that GitHub returns
+
+- **WHEN** a linked repository moved to an owner that the `read` policy rejects, and the owner lists the links
+- **THEN** that link has no status
 
 ### Requirement: The Changes section lists the links
 
@@ -128,3 +133,13 @@ Stead MUST keep each Chat link under forced row-level security for its owner. An
 - **WHEN** the owner forks a Chat that links two pull requests
 - **THEN** the fork has no links
 - **AND** the source Chat keeps both links
+
+#### Scenario: A public share shows no links
+
+- **WHEN** an anonymous visitor opens the public share of a Chat with links
+- **THEN** the share response contains no link and no link URL
+
+#### Scenario: A shared fork starts with no links
+
+- **WHEN** user B forks the public share of user A's Chat with links
+- **THEN** the fork has no links
