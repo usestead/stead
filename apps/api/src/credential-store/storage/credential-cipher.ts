@@ -5,6 +5,7 @@ import type {
   StoredCredentialKind,
   StoredCredentialService,
 } from '../../db/schema';
+import type { McpTokenEndpointAuthMethod } from '../../instance-config/stead-config';
 import type { CredentialKeyRing } from '../credential-keys';
 
 export const PAYLOAD_FORMAT = 1;
@@ -15,6 +16,9 @@ export type PayloadBinding = {
   readonly name: string | null;
   readonly service: StoredCredentialService;
   readonly kind: StoredCredentialKind;
+  /** Bound for MCP rows only. */
+  readonly resource?: string | null;
+  readonly issuer?: string | null;
 };
 
 export type SealedPayload = {
@@ -39,17 +43,22 @@ function associatedData(
   binding: PayloadBinding,
   payloadFormat: number,
 ): Buffer {
-  return Buffer.from(
-    JSON.stringify([
-      payloadFormat,
-      binding.id,
-      binding.ownerUserId ?? '',
-      binding.name ?? '',
-      binding.service,
-      binding.kind,
-    ]),
-    'utf8',
-  );
+  const fields = [
+    payloadFormat,
+    binding.id,
+    binding.ownerUserId ?? '',
+    binding.name ?? '',
+    binding.service,
+    binding.kind,
+  ];
+
+  // Appended for MCP rows only, so the bytes of every other service stay
+  // as they were and a grant moved to another resource or issuer fails.
+  if (binding.service === 'mcp') {
+    fields.push(binding.resource ?? '', binding.issuer ?? '');
+  }
+
+  return Buffer.from(JSON.stringify(fields), 'utf8');
 }
 
 const staticKeySecretSchema = z.object({ key: z.string().min(1) }).strict();
@@ -63,11 +72,46 @@ const codexLoginSecretSchema = z
   })
   .strict();
 
+const tokenEndpointAuthMethodSchema: z.ZodType<McpTokenEndpointAuthMethod> =
+  z.enum(['none', 'client_secret_basic', 'client_secret_post']);
+
+/** A grant keeps the exact strings; its row keeps the canonical resource and the exact issuer. */
+const mcpGrantSecretSchema = z
+  .object({
+    accessToken: z.string().min(1),
+    refreshToken: z.string().min(1).optional(),
+    tokenType: z.string().min(1),
+    scope: z.string().min(1).optional(),
+    resource: z.string().min(1),
+    issuer: z.string().min(1),
+    tokenEndpoint: z.string().min(1),
+    clientId: z.string().min(1),
+    tokenEndpointAuthMethod: tokenEndpointAuthMethodSchema,
+  })
+  .strict();
+
+const mcpClientSecretSchema = z
+  .object({
+    clientId: z.string().min(1),
+    clientSecret: z.string().min(1).optional(),
+    redirectUri: z.string().min(1),
+    tokenEndpointAuthMethod: tokenEndpointAuthMethodSchema,
+  })
+  .strict();
+
 export type StaticKeySecret = z.infer<typeof staticKeySecretSchema>;
+
+export type McpGrantSecret = z.infer<typeof mcpGrantSecretSchema>;
+
+export type McpClientSecret = z.infer<typeof mcpClientSecretSchema>;
 
 export type CodexLoginSecret = z.infer<typeof codexLoginSecretSchema>;
 
-export type StoredSecret = StaticKeySecret | CodexLoginSecret;
+export type StoredSecret =
+  | StaticKeySecret
+  | CodexLoginSecret
+  | McpGrantSecret
+  | McpClientSecret;
 
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
@@ -139,9 +183,16 @@ function openSecret<T extends z.ZodType>(
   ring: CredentialKeyRing,
   binding: PayloadBinding,
   sealed: SealedPayload,
-  options: { readonly expectedKind: string; readonly schema: T },
+  options: {
+    readonly expectedService: StoredCredentialService;
+    readonly expectedKind: StoredCredentialKind;
+    readonly schema: T;
+  },
 ): z.infer<T> {
-  if (binding.kind !== options.expectedKind) {
+  if (
+    binding.service !== options.expectedService ||
+    binding.kind !== options.expectedKind
+  ) {
     throw new CredentialDecryptError('unsupported_format');
   }
 
@@ -169,6 +220,7 @@ export function openStaticKey(
   sealed: SealedPayload,
 ): StaticKeySecret {
   return openSecret(ring, binding, sealed, {
+    expectedService: 'static',
     expectedKind: 'api_key',
     schema: staticKeySecretSchema,
   });
@@ -180,7 +232,32 @@ export function openCodexLogin(
   sealed: SealedPayload,
 ): CodexLoginSecret {
   return openSecret(ring, binding, sealed, {
+    expectedService: 'openai-codex',
     expectedKind: 'oauth',
     schema: codexLoginSecretSchema,
+  });
+}
+
+export function openMcpGrant(
+  ring: CredentialKeyRing,
+  binding: PayloadBinding,
+  sealed: SealedPayload,
+): McpGrantSecret {
+  return openSecret(ring, binding, sealed, {
+    expectedService: 'mcp',
+    expectedKind: 'oauth',
+    schema: mcpGrantSecretSchema,
+  });
+}
+
+export function openMcpClient(
+  ring: CredentialKeyRing,
+  binding: PayloadBinding,
+  sealed: SealedPayload,
+): McpClientSecret {
+  return openSecret(ring, binding, sealed, {
+    expectedService: 'mcp',
+    expectedKind: 'oauth_client',
+    schema: mcpClientSecretSchema,
   });
 }

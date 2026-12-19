@@ -1,0 +1,405 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "865e569f-ad7e-4c2a-8536-4de97a4b9869",
+  "prevIds": ["cd10754d-6f85-4f10-9d5f-0dd4ed25e1e1"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "stored_credentials", "resource"],
+      "writes": [
+        "s|col|public.stored_credentials.resource",
+        "n|col|public.stored_credentials.resource",
+        "e|col|public.stored_credentials.resource"
+      ],
+      "reads": ["n|tbl|public.stored_credentials", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "stored_credentials", "issuer"],
+      "writes": [
+        "s|col|public.stored_credentials.issuer",
+        "n|col|public.stored_credentials.issuer",
+        "e|col|public.stored_credentials.issuer"
+      ],
+      "reads": ["n|tbl|public.stored_credentials", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "stored_credentials",
+        "grant_generation"
+      ],
+      "writes": [
+        "s|col|public.stored_credentials.grant_generation",
+        "n|col|public.stored_credentials.grant_generation",
+        "e|col|public.stored_credentials.grant_generation"
+      ],
+      "reads": ["n|tbl|public.stored_credentials", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "stored_credentials",
+        "stored_credentials_mcp_installation_grant_unique"
+      ],
+      "writes": [
+        "s|idx|public.stored_credentials_mcp_installation_grant_unique",
+        "n|idx|public.stored_credentials_mcp_installation_grant_unique",
+        "e|idx|public.stored_credentials_mcp_installation_grant_unique",
+        "n|rel|public.stored_credentials_mcp_installation_grant_unique"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.resource",
+        "n|col|public.stored_credentials.issuer"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "stored_credentials",
+        "stored_credentials_mcp_owner_grant_unique"
+      ],
+      "writes": [
+        "s|idx|public.stored_credentials_mcp_owner_grant_unique",
+        "n|idx|public.stored_credentials_mcp_owner_grant_unique",
+        "e|idx|public.stored_credentials_mcp_owner_grant_unique",
+        "n|rel|public.stored_credentials_mcp_owner_grant_unique"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.owner_user_id",
+        "n|col|public.stored_credentials.resource",
+        "n|col|public.stored_credentials.issuer"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "stored_credentials",
+        "stored_credentials_mcp_client_unique"
+      ],
+      "writes": [
+        "s|idx|public.stored_credentials_mcp_client_unique",
+        "n|idx|public.stored_credentials_mcp_client_unique",
+        "e|idx|public.stored_credentials_mcp_client_unique",
+        "n|rel|public.stored_credentials_mcp_client_unique"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.issuer"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_mcp_shape_check",
+        "n|ck|public.stored_credentials.stored_credentials_mcp_shape_check",
+        "e|ck|public.stored_credentials.stored_credentials_mcp_shape_check",
+        "n|con|public.stored_credentials.stored_credentials_mcp_shape_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.service",
+        "n|col|public.stored_credentials.kind",
+        "n|col|public.stored_credentials.issuer",
+        "n|col|public.stored_credentials.name"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_mcp_grant_check",
+        "n|ck|public.stored_credentials.stored_credentials_mcp_grant_check",
+        "e|ck|public.stored_credentials.stored_credentials_mcp_grant_check",
+        "n|con|public.stored_credentials.stored_credentials_mcp_grant_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.service",
+        "n|col|public.stored_credentials.kind",
+        "n|col|public.stored_credentials.resource",
+        "n|col|public.stored_credentials.grant_generation"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_mcp_client_check",
+        "n|ck|public.stored_credentials.stored_credentials_mcp_client_check",
+        "e|ck|public.stored_credentials.stored_credentials_mcp_client_check",
+        "n|con|public.stored_credentials.stored_credentials_mcp_client_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.kind",
+        "n|col|public.stored_credentials.service",
+        "n|col|public.stored_credentials.resource",
+        "n|col|public.stored_credentials.owner_user_id",
+        "n|col|public.stored_credentials.grant_generation"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_non_mcp_check",
+        "n|ck|public.stored_credentials.stored_credentials_non_mcp_check",
+        "e|ck|public.stored_credentials.stored_credentials_non_mcp_check",
+        "n|con|public.stored_credentials.stored_credentials_non_mcp_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.service",
+        "n|col|public.stored_credentials.resource",
+        "n|col|public.stored_credentials.issuer",
+        "n|col|public.stored_credentials.grant_generation"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_service_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.service",
+        "e|col|public.stored_credentials.service"
+      ],
+      "sqlHash": "bb65fae821367042"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.kind",
+        "e|col|public.stored_credentials.kind"
+      ],
+      "sqlHash": "636f8fd52601a266"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "resource",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "issuer",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "grant_generation",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_mcp_installation_grant_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "resource",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "issuer",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"service\" = 'mcp' and \"kind\" = 'oauth' and \"owner_user_id\" is null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_mcp_owner_grant_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "owner_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "resource",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "issuer",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"service\" = 'mcp' and \"kind\" = 'oauth' and \"owner_user_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_mcp_client_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "issuer",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"service\" = 'mcp' and \"kind\" = 'oauth_client'",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_mcp_shape_check",
+        "value": "\"service\" <> 'mcp' or (\"kind\" in ('oauth', 'oauth_client') and \"issuer\" is not null and \"name\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_mcp_grant_check",
+        "value": "\"service\" <> 'mcp' or \"kind\" <> 'oauth' or (\"resource\" is not null and \"grant_generation\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_mcp_client_check",
+        "value": "\"kind\" <> 'oauth_client' or (\"service\" = 'mcp' and \"resource\" is null and \"owner_user_id\" is null and \"grant_generation\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_non_mcp_check",
+        "value": "\"service\" = 'mcp' or (\"resource\" is null and \"issuer\" is null and \"grant_generation\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"stored_credentials\",\"stored_credentials_service_check\"]",
+      "set": {
+        "value": "\"service\" in ('static', 'openai-codex', 'mcp')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"stored_credentials\",\"stored_credentials_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('api_key', 'oauth', 'oauth_client')"
+      }
+    }
+  ]
+}

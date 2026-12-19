@@ -18,6 +18,10 @@
         { "$ref": "#/$defs/interpolationToken" }
       ]
     },
+    "booleanOrToken": {
+      "description": "A boolean, or a whole-value interpolation token that resolves to `true` or `false`.",
+      "oneOf": [{ "type": "boolean" }, { "$ref": "#/$defs/interpolationToken" }]
+    },
     "machineNameOrToken": {
       "description": "A Machine name matching [a-z0-9-]{1,63}, or one whole-value {env:...} token that resolves to one. A {path:...} token is refused: this field names a Machine, never a secret.",
       "oneOf": [
@@ -907,6 +911,41 @@
           "type": "array",
           "description": "Exact host names or IP literals, each with an optional port (`10.0.0.5`, `mcp.lan:8443`), that skip the private-range refusal of MCP address admission. No range form exists. Cloud metadata and unspecified addresses stay refused, and https stays required. A Workspace file, an owner declaration, or server metadata cannot add to the list.",
           "items": { "type": "string", "minLength": 1, "maxLength": 261 }
+        },
+        "clientMetadataDocument": {
+          "$ref": "#/$defs/booleanOrToken",
+          "description": "Whether the installation serves its client metadata document at `/oauth/mcp/client.json` and presents it as the client to an authorization server that advertises support. Default `true`. Set `false` when authorization servers cannot fetch your web origin (an access proxy, an IP allowlist): the document answers `404` and Stead registers by dynamic client registration."
+        },
+        "clients": {
+          "type": "array",
+          "description": "Clients you registered by hand, one for each authorization server. A listed client is used before the client metadata document and before dynamic client registration, and Stead never stores it. Its secret stays in the environment.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["issuer", "clientId"],
+            "properties": {
+              "issuer": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The `issuer` of the authorization server metadata, an `https` URL."
+              },
+              "clientId": { "type": "string", "minLength": 1 },
+              "clientSecret": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A whole-value `{env:NAME}` or `{path:FILE}` token. Leave it out for a public client."
+              },
+              "tokenEndpointAuthMethod": {
+                "enum": ["none", "client_secret_basic", "client_secret_post"],
+                "description": "Default `none` for a public client and `client_secret_basic` when `clientSecret` is set."
+              },
+              "redirectUri": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The redirect URI you registered with the authorization server. When it differs from `<first WEB_ORIGIN entry>/oauth/mcp/callback`, a login fails with guidance, because Stead cannot change your registration."
+              }
+            }
+          }
         }
       }
     },

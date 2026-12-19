@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import {
@@ -39,6 +39,64 @@ type InsertInstallationInput = SealedPayload & {
   readonly expiresAt: Date | null;
   readonly accountLabel: string | null;
 };
+
+type ReplaceClientInput = SealedPayload & { readonly id: string };
+
+/** What one issuer's registration work may do while it holds the lock. */
+export type ClientRowOperations = {
+  readonly find: () => Promise<Row | undefined>;
+  /** Deletes the issuer's registration, if any, and stores this one. */
+  readonly replace: (input: ReplaceClientInput) => Promise<Row>;
+};
+
+/** The reads and writes of one issuer's registration, on the lock holder's transaction. */
+function clientRowOperations(
+  tx: Transaction,
+  issuer: string,
+): ClientRowOperations {
+  return {
+    find: async () => {
+      const [row] = await tx
+        .select()
+        .from(storedCredentials)
+        .where(clientOfIssuer(issuer))
+        .limit(1);
+
+      return row;
+    },
+    replace: async (replacement) => {
+      await tx.delete(storedCredentials).where(clientOfIssuer(issuer));
+
+      const [row] = await tx
+        .insert(storedCredentials)
+        .values({
+          id: replacement.id,
+          ownerUserId: null,
+          name: null,
+          service: 'mcp',
+          kind: 'oauth_client',
+          issuer,
+          keyId: replacement.keyId,
+          payloadFormat: replacement.payloadFormat,
+          payload: replacement.payload,
+        })
+        .returning();
+
+      if (row === undefined)
+        throw new Error('MCP client registration insert returned no row');
+
+      return row;
+    },
+  };
+}
+
+function clientOfIssuer(issuer: string) {
+  return and(
+    eq(storedCredentials.service, 'mcp'),
+    eq(storedCredentials.kind, 'oauth_client'),
+    eq(storedCredentials.issuer, issuer),
+  );
+}
 
 type ReplacePayloadInput = SealedPayload & {
   readonly id: string;
@@ -186,10 +244,50 @@ export class StoredCredentialRepository {
     );
   }
 
-  async listInstallation(): Promise<ReadonlyArray<Row>> {
+  /** Every installation row, MCP grants and registrations included: rotation re-encrypts all of them. */
+  async listAllInstallationRows(): Promise<ReadonlyArray<Row>> {
     return this.systemTransaction(async (tx) =>
       tx.select().from(storedCredentials),
     );
+  }
+
+  /** The named installation rows for status: MCP grants and registrations are not listed. */
+  async listInstallation(): Promise<ReadonlyArray<Row>> {
+    return this.systemTransaction(async (tx) =>
+      tx
+        .select()
+        .from(storedCredentials)
+        .where(ne(storedCredentials.service, 'mcp')),
+    );
+  }
+
+  async findClientByIssuer(issuer: string): Promise<Row | undefined> {
+    return this.systemTransaction((tx) =>
+      clientRowOperations(tx, issuer).find(),
+    );
+  }
+
+  /**
+   * Runs `work` in one transaction that holds the advisory lock of `issuer`.
+   * Waiters give up after `lockTimeoutMs` with a lock-timeout error. `work`
+   * may send one bounded request while the lock is held: no other path holds
+   * a transaction across an outbound request.
+   */
+  async withClientIssuerLock<T>(
+    input: { readonly issuer: string; readonly lockTimeoutMs: number },
+    work: (operations: ClientRowOperations) => Promise<T>,
+  ): Promise<T> {
+    return this.systemTransaction(async (tx) => {
+      await tx.execute(
+        sql`select set_config('lock_timeout', ${`${input.lockTimeoutMs}ms`}, true)`,
+      );
+
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${input.issuer}::text, 0))`,
+      );
+
+      return work(clientRowOperations(tx, input.issuer));
+    });
   }
 
   async findById(id: string): Promise<Row | undefined> {

@@ -11,7 +11,8 @@ request. Each is created and published with `$gh-stack`, implemented with `$open
 ```text
 master <- add-mcp-oauth/proposal
        <- add-mcp-oauth/operator-egress     (1)
-       <- add-mcp-oauth/operator-client     (2)
+       <- add-mcp-oauth/operator-storage    (2a)
+       <- add-mcp-oauth/operator-client     (2b)
        <- add-mcp-oauth/operator-login      (3)
        <- add-mcp-oauth/operator-runtime    (4)
        <- add-mcp-oauth/finalize            (8)
@@ -20,7 +21,8 @@ master <- add-mcp-oauth/proposal
 | Layer | Branch                           | Parent                           | Ownership                                                                                                                                                          | Estimate (authored lines) | Exit evidence                                                                                      | Closes           |
 | ----- | -------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------- | ---------------- |
 | 1     | `add-mcp-oauth/operator-egress`  | `add-mcp-oauth/proposal`         | The admitted MCP fetch, the fixed refusal set, the source rules, and `mcpOAuth.privateHosts`                                                                       | about 1,100               | table-driven refusal tests with a fake resolver; nothing calls the fetch yet                       | references #1844 |
-| 2     | `add-mcp-oauth/operator-client`  | `add-mcp-oauth/operator-egress`  | The shared row key, the grant and client rows and cipher, the client registry (configured, CIMD, DCR), and the client metadata document route                      | about 1,850               | migration checks; registry tests with two concurrent callers; document route tests                 | references #1844 |
+| 2a    | `add-mcp-oauth/operator-storage` | `add-mcp-oauth/operator-egress`  | Tasks 2.1–2.3: the shared row key, the grant and client rows, cipher and rotation, and the `mcpOAuth.clients` and `clientMetadataDocument` settings                | measured about 1,700      | migration checks; rotation and isolation tests                                                     | references #1844 |
+| 2b    | `add-mcp-oauth/operator-client`  | `add-mcp-oauth/operator-storage` | Tasks 2.4–2.5: the client registry (configured, CIMD, DCR) and the client metadata document route                                                                  | measured about 1,700      | registry tests with two concurrent callers; document route tests                                   | references #1844 |
 | 3     | `add-mcp-oauth/operator-login`   | `add-mcp-oauth/operator-client`  | Discovery, the installation login held in the `mcp:login` process, the callback page, the installation commands, the config fields, and the `auth` state           | about 2,350               | login against a fake authorization server; callback privacy test; an `oauth` server reports `auth` | references #1844 |
 | 4     | `add-mcp-oauth/operator-runtime` | `add-mcp-oauth/operator-login`   | The grant refresher, the fetch wrapper with the 401 rules, the connection of operator servers with a grant, the inline reconnect after a grant change, and secrecy | about 1,750               | two-process refresh test; fake MCP server; secrecy tests                                           | `Closes #1844`   |
 | 8     | `add-mcp-oauth/finalize`         | `add-mcp-oauth/operator-runtime` | Spec sync, task records, and archive                                                                                                                               | spec files only           | `openspec validate --specs --strict` and `--all --strict`                                          | none             |
@@ -33,9 +35,9 @@ After layer 3 an operator can store a grant that no server uses yet, and a serve
 opens no connection. Layer 4 connects it and closes #1844, because that issue asks for operator OAuth alone. The follow-up
 change closes #2335. No other cutover sub-issues exist (design OQ9).
 
-A layer is split again only if its measured diff exceeds about 2,000 authored lines at the publication check (E5). Layer 3
-can split by moving 3.1 and 3.4 (discovery and the `auth` state) ahead of 3.2 and 3.3 (login and commands). Neither group
-needs the other to merge.
+A layer is split again only if its measured diff exceeds about 2,000 authored lines at the publication check (E5). Layer 2
+measured about 3,460 authored lines and was split into 2a and 2b. Layer 3 can split by moving 3.1 and 3.4 (discovery and
+the `auth` state) ahead of 3.2 and 3.3 (login and commands). Neither group needs the other to merge.
 
 Every layer is stacked, not parallel, because each uses the code of the layer below. Each layer is a safe merge boundary.
 Layers 1 and 2 ship code that nothing calls yet. Layer 3 stores a grant that no server uses. Layer 4 ships operator OAuth.

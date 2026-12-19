@@ -215,11 +215,12 @@ function resolveSections(
     adminUserIds: resolveAdminUserIds(raw?.adminUserIds, env),
     ...resolveOperationalSections(raw, env, configPath),
     github: resolveGithubConfig(raw, { env, credentials }),
+    mcpOAuth: resolveMcpOAuthConfig(raw, { env, credentials }),
     mcpServers: resolveMcpServers(raw, { env, credentials }),
   };
 }
 
-/** The sections that name no credential: runs, http, MCP OAuth, db, knowledge, skills, remote hosts, workers. */
+/** The sections that name no credential: runs, http, db, knowledge, skills, remote hosts, workers. */
 function resolveOperationalSections(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
@@ -228,7 +229,6 @@ function resolveOperationalSections(
   return {
     runs: resolveRunsConfig(raw, env),
     http: resolveHttpConfig(raw, env),
-    mcpOAuth: resolveMcpOAuthConfig(raw),
     db: resolveDbConfig(raw, env),
     knowledge: resolveKnowledge(raw, env),
     skills: resolveSkillsConfig(raw, configPath),
