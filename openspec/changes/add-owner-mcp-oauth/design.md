@@ -1,0 +1,478 @@
+# Design
+
+## Decision record
+
+### Leo's decisions for this change (2026-12-19)
+
+Leo called these D1 to D6 in his message. They are L1 to L6 here, because D2 to D12 below name the decisions of this
+design and keep the numbers of `add-mcp-oauth`.
+
+- **L1. Change and issue.** One new change, `add-owner-mcp-oauth`, closes
+  [#2335](https://github.com/usestead/stead/issues/2335).
+- **L2. Layers.** In the planned order: `proposal`, `owner-grants`, `owner-workspace`, `owner-servers`, `finalize`.
+  `owner-workspace` holds D3 (the hub opens Workspace OAuth entries) and D8 (grant binding). `owner-servers` holds D9
+  (owner-declared servers) and the Settings UI. Each layer has an estimate of about 2,000 authored lines. A layer over
+  budget splits along a stated split point. The last layer that satisfies the acceptance of #2335 carries `Closes #2335`.
+- **L3. How an owner-declared server authenticates.** A declaration has one of three modes: OAuth, no authentication, or
+  one header value (D10).
+  - The header value is an owner Credential on the owner RLS lane, in `stored_credentials` with the shipped cipher.
+  - It is write-only. No API returns it, and Settings never shows it after the save. It never reaches the model, logs, or
+    errors.
+  - It goes only to the origin of the declared URL, never across a redirect.
+  - The header name is `Authorization` or an `X-` name, in any case. Hop-by-hop and reserved names are refused.
+  - A change of the URL origin needs the value again, or clears it.
+  - Owner-declared servers are remote only.
+  - A negative isolation test proves that another owner can never read, list, use, or overwrite the value.
+- **L4. A missing or lost grant.** The Run continues without the tools of that server, and nothing waits for a login.
+  A notice that only the owner sees names the server, says that it needs a login, and links to Connect in Settings. The
+  model never sees it, and no login material appears in the Chat. Workspace entries keep Connect and Confirm on their
+  entry result (D8). D11 names the carrier.
+- **L5. The two limits of the mix-up defense are accepted** (D12). The relay through the authorization endpoint of a
+  hostile issuer, and a hostile issuer that names the honest server for both endpoints, are accepted risks in
+  `docs/product/threat-model.md`. When the registrable domain of the issuer differs from that of the resource, the Connect
+  response shows `Login is handled by <issuer host>, not <resource host>` before the authorization URL. The Public Suffix
+  List decides the registrable domain.
+- **L6. Kept as decided earlier.**
+  - One grant for each owner, resource, and issuer, shared by every declaration (#2290 Q2).
+  - `mcpOwnerServers.allowCalls`, off by default, with the decision reason `owner_server_allow` (OQ2).
+  - The name-collision rules (OQ3).
+  - Owner grants serve only Runs whose origin is `owner` or `agent`.
+  - Grant binding (D8) for Workspace entries. Owner-declared servers need no binding.
+  - The Settings section "MCP servers" lists declarations, grants, and bindings, with Connect and Disconnect. Its layout is
+    a design step in `owner-servers` (OQ8).
+
+### Carried from `add-mcp-oauth`
+
+The archived design
+([`2026-12-19-add-mcp-oauth/design.md`](../archive/2026-12-19-add-mcp-oauth/design.md)) records each item below in full.
+This change builds on them and does not decide them again.
+
+- **R2.** The startup key check reads distinct `key_id` values through one aggregate function. Owner logins live on the
+  owner RLS lane and complete under the identity of the session.
+- **R4.** Owners see only their own grants. No operator command or endpoint reads an owner grant.
+- **E2.** A server in `auth` whose grant changed reconnects at attempt start, before the tool catalog, with a bounded wait.
+- **E3 (revised 2026-12-17).** A grant binding names the owner, the Machine, and the Workspace root path, with the resource,
+  the issuer, and a definition digest. It follows Claude Code's project approval.
+- **E4.** `mcp_oauth_logins` holds owner logins only.
+- **E5 and the 2026-12-17 split.** Owner work is three layers: `owner-grants`, `owner-workspace`, `owner-servers`.
+- **H2.** `credential:rotate-keys --purge-missing` deletes the rows of a removed key, matching `key_id` only.
+- **Round 4 (Stead's choices).** The callback page links back to the Chat. The definition digest is an HMAC with a key
+  derived from the first Credential key. Owner-grant sets reconnect only inside an attempt, and their wrapper refuses
+  requests outside one. The purge is a dry run unless `--confirm` is given. A binding for an entry that shadows an
+  operator server is refused, the binding is checked on each request, and it is unique per digest.
+- **Round 5.** An owner-grant reconnect for a changed grant stops when its attempt ends. The `owner_server_allow` exception
+  modifies `instance-config` too.
+- **Round 6.** A stopped owner-grant reconnect stays pending and runs again at each later attempt start, with the same
+  30-second wait. The omitted-permissions rule names the `owner_server_allow` exception. An owner completion deletes its
+  login row in the transaction that writes the grant and the binding, and a binding disconnect deletes the matching login
+  rows first. A completion claims its login row in one statement before it sends the code.
+- **Round 7.** The operator layers shipped the owner grant unique index of D4 and the `workspace` and `owner` sources of
+  the D5 fetch. The `owner` source has no caller until this change.
+- **Round 8.** The two mix-up limits are accepted for operator servers. Workspace and owner sources are decided here (L5).
+
+### The four review findings carried from `b8388c987f`
+
+- **C1. A grant disconnect fences pending logins.** An owner grant disconnect deletes the login rows of its key, claimed or
+  not, before it deletes the grant, in one transaction (D6). `mcp-oauth` "An owner disconnect cancels the logins of its
+  key".
+- **C2. Explicit Connect works outside a Run.** The four owner requests that run outside a Run are listed, and none sends a
+  stored token or header value to the MCP server (D7). `mcp-oauth` "Owner Credentials are used only inside a Run attempt".
+- **C3. The Connect response holds the `state`.** The secrecy rule allows the `state` only in the authorization URL that
+  goes back to the owner who requested it (D6). `mcp-oauth` "Grant secrets never escape", modified.
+- **C4. A binding is checked against operator names at each use.** An entry whose id equals an operator server id gets no
+  binding and is unavailable as `name_collision`, also when the operator adds that server later (D8). `mcp-oauth` "A
+  binding is checked at each use", and `tool-calling`.
+
+### Stead's choices in this proposal (not decisions by Leo)
+
+Each is an open question below with a recommended answer.
+
+- **S1.** The layers estimated over budget split now (`tasks.md`): `owner-workspace` into `owner-logins` and
+  `owner-workspace`, and `owner-servers` into `owner-servers` and `owner-settings` (OQ14).
+- **S2.** A header value cannot be cleared by an origin change. The update that changes the origin must carry a new value,
+  or Stead refuses it. L3 allows either form (OQ15).
+- **S3.** The login notice is a display-only part of the reply, like the step-cap notice. It is not a context item,
+  because the glossary defines a context item as model input (D11, OQ16).
+- **S4.** The login notice covers owner-declared servers only. A Workspace server keeps its entry result (OQ17).
+- **S5.** The owner Connect uses the registrable-domain warning. The operator flag of `mcp:login` keeps its shipped
+  subdomain rule (OQ18).
+- **S6.** A Workspace entry with `oauth` whose id equals an operator server id does not shadow it. It is unavailable as
+  `name_collision` (C4, OQ19).
+- **S7.** The reserved header names are hop-by-hop names, `X-Forwarded-*`, `X-Real-IP`, `X-HTTP-Method-Override`, and
+  `X-Method-Override` (OQ20).
+
+## Context
+
+Read `proposal.md` for the motivation and the scope. This file records how the owner layers work on top of the operator
+layers that shipped, and the threats.
+
+Observed state of `master` at `43aacc3572`:
+
+- The operator part of MCP OAuth shipped as `add-mcp-oauth` (archived 2026-12-19). The code is in `apps/api/src/mcp/oauth`
+  (discovery, client registry, installation login, refresh hooks, the connection fetch, revocation),
+  `apps/api/src/credential-store` (grant store, registrations, cipher), and `apps/web/app/oauth/mcp` (the callback page and
+  the client metadata document).
+- `stored_credentials` (`apps/api/src/db/schema/stored-credentials.ts`) allows the service `mcp` with the kinds `oauth` and
+  `oauth_client`. It already has the owner grant unique index `stored_credentials_mcp_owner_grant_unique`. Its only RLS
+  policy is `stored_credentials_system`, which sees rows with no owner. An owner row can be neither read nor written.
+- Every lease, marker, and `needs_login` method of `StoredCredentialRepository` runs in the system lane.
+- The callback page shows a completion value for every `state` and never calls the API.
+- `TOOL_UNAVAILABLE_REASONS` (`apps/api/src/tools/turn-tool-catalog.ts`) has `auth` and `name_collision`.
+- `runOrigin` (`apps/api/src/db/schema/chats.ts:346`) is `owner` or `agent`.
+- Every Workspace MCP server runs on its Machine. The daemon accepts only `type`, `url`, and `headers` on a remote entry
+  (`crates/machine-mcp`).
+- The step-cap notice is a display-only part, `data-cap-notice`. `model-call-finish.ts` writes it, request assembly omits
+  it (`context-injection` "Stored parts cross a minimal SDK conversion boundary"), `search-projection` excludes cap notices,
+  and `tool-cap-notice-part.tsx` renders it.
+- `tldts` 7.4.6 is in `pnpm-lock.yaml` only as a dependency of `tough-cookie`, under `jsdom`, a test dependency. No
+  workspace lists it. The shipped `hostsDiffer` in `installation-login.ts` compares hosts by subdomain, not by
+  registrable domain.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- An owner can use a remote MCP server that needs OAuth from a Workspace file or from their own Settings list.
+- One grant for each owner, resource, and issuer, on the owner RLS lane, with the shipped refresh rules.
+- No owner Credential leaves the hub, and none is used outside a Run attempt of that owner.
+- A repository cannot attach a standing owner grant without the approval of the owner.
+
+**Non-Goals:**
+
+- Owner-declared stdio servers, and OAuth for stdio servers.
+- Servers that only the network of a Machine reaches. They keep static headers.
+- Org-unit grants and per-owner grants on operator servers.
+- Any use of an owner Credential by a schedule, a monitor, or an automation.
+- A change to the operator flag of `mcp:login` (OQ18).
+
+## Decisions
+
+### D2. Owner grants refresh on the owner lane, and the wrapper refuses requests outside an attempt
+
+The shipped wrapper and refresher (archived D2) apply unchanged to owner grants, with two additions.
+
+1. **Owner-lane store methods.** `owner-grants` adds owner-lane variants of `takeRefreshLease`, `renewRefreshLease`,
+   `markExchangeStarted`, `clearExchangeStart`, `releaseRefreshLease`, `replacePayload`,
+   `markAbandonedExchangeNeedsLogin`, `markNeedsLogin`, and `findById`. They run under `runAs(owner)`. The refresher and
+   the wrapper choose the lane from the holder of the grant. The system policy is not widened.
+2. **Outside an attempt.** For an owner-scoped server, the wrapper refuses every request except the close of the
+   transport, with no token and no refresh. This covers the SSE re-GET that `@ai-sdk/mcp` schedules on its own timer.
+   The same wrapper attaches an owner header value (D10), so the rule covers every authentication mode.
+
+Alternative: close the transport at attempt end. It also works, but the wrapper rule is one check that covers timers the
+library owns.
+
+### D3. The hub opens a Workspace OAuth entry; the Machine still reads and resolves it
+
+The Machine keeps reading `.mcp.json` and `.stead/mcp.json` and resolving interpolation from its own environment. For a
+remote entry with `oauth`, `mcp.servers` also returns the resolved URL, the OAuth flag, and `protectedValues`, which lists
+the interpolated parts of the URL. The hub builds its own connection through the admitted fetch (archived D5, source
+`workspace`) and the wrapper. It sends no `mcp.open` for that entry.
+
+- The Machine never holds a token, a client secret, or an authorization URL. Model-run `bash` shares the OS user of the
+  daemon.
+- A Workspace entry with `oauth` carries no header. The Machine would have to send resolved headers to the hub, which
+  moves a Machine secret to the hub for no use.
+- A server that only the Machine reaches fails at the hub. There is no fallback to the relay, because that path has no
+  token.
+- Hub Sentry `http.client` spans record request URLs, and `urlQueryParams: false` (`apps/api/src/sentry-setup.ts`) removes
+  only the query. A `beforeSendSpan` hook redacts protected values from span URLs and names.
+- Wire change: `McpServerEntry` gains `url`, `oauth`, and `protectedValues` for such entries (`packages/machine-protocol`,
+  `crates/machine-protocol`). `crates/machine-mcp` and `packages/mcp-workspace` accept `oauth` in the remote shape. Machine
+  and hub ship from one tree, so the specs add no version negotiation. An older daemon rejects the field as unknown, and
+  the entry is unavailable with that diagnostic.
+
+### D4. The owner lane on `stored_credentials`, and the header row
+
+`owner-grants` adds, in one migration:
+
+- an owner policy on `stored_credentials` (`owner_user_id = app.current_user_id`, `using` and `with check`);
+- a system re-key policy that only `credential:rotate-keys` uses;
+- one key-id aggregate function (SECURITY DEFINER, pinned `search_path`, key ids only), with the provisioning catalog
+  assertion of `apps/api/src/db/AGENTS.md` P3;
+- the purge function of H2 (SECURITY DEFINER, owned by `app_rls`, pinned `search_path`, EXECUTE to `app`).
+
+The startup key check moves to the aggregate. Rotation re-encrypts owner rows through the re-key policy. The purge refuses
+to run with no configured key or an unreadable configuration, is a dry run unless `--confirm` is given, and passes the
+missing key ids explicitly. A provisioning catalog test asserts that the purge function is the only SECURITY DEFINER
+function that writes, and that it deletes only rows whose `key_id` is in its argument.
+
+The header row (L3, `owner-servers`) is a new kind of the service `mcp`:
+
+| Row                | `service` | `kind`         | `owner_user_id` | `resource`          | `issuer` | `name` |
+| ------------------ | --------- | -------------- | --------------- | ------------------- | -------- | ------ |
+| Owner grant        | `mcp`     | `oauth`        | set             | set                 | set      | null   |
+| Owner header value | `mcp`     | `header`       | set             | the declared origin | null     | null   |
+| Registration       | `mcp`     | `oauth_client` | null            | null                | set      | null   |
+
+- The shipped check `stored_credentials_mcp_shape_check` requires an issuer for every `mcp` row. The migration replaces it
+  with one check for each kind: `oauth` and `oauth_client` keep their shape, and `header` needs an owner, a `resource`,
+  a null `issuer`, a null `grant_generation`, and a null `name`. The kind check gains `header`.
+- `resource` holds the origin of the declared URL. The cipher already binds `resource` and `issuer` for `mcp` rows, so a
+  header row copied to another origin fails to decrypt. No cipher change is needed.
+- The declaration row references its header row by id. A delete of the declaration deletes the header row in the same
+  transaction, because a header value belongs to one declaration, unlike a shared grant.
+- The payload holds the header name and the value. A codec for the kind `header` joins rotation and the purge counts.
+
+Alternative: a separate owner secret table. Rejected by L3, which names `stored_credentials` and its cipher.
+
+### D6. Owner logins: the `o.` branch, the login row, and the fences
+
+The callback page gains the owner branch. With a signed-in session and a `state` that starts with `o.`, it calls
+`POST /mcp/oauth/complete` with `code`, `state`, `iss`, and the path segment. The API finds the login under the session
+identity and completes it. The page shows the result and, for a Workspace login, links back to the Chat. A link to
+Settings appears from `owner-settings` onward. An `i.` state still shows the completion value and sends nothing. The prefix
+only routes the page: a forged `o.` state finds no login.
+
+A Connect request (`owner-logins`) names a Workspace entry of a Chat or a declaration. For a Workspace entry, the API takes
+the Machine and the root from the `chats` row and reads the entry from the Machine. It runs discovery and, when needed,
+client registration (C2), applies the origin rule of the archived D6, stores the login row, and returns the
+authorization URL with the server name, the resource origin, the issuer host, the requested scope, and the warning of D12.
+That response is the one place where a `state` reaches owner output (C3). The URL is never logged, never put in a Run
+event, and never put in the entry result.
+
+`mcp_oauth_logins` holds, for an owner login: `state_hash` (SHA-256 of a 256-bit random state, unique), the owner, the
+exact and canonical resource, the exact issuer, the redirect URI, the client id, the row id and row version of a stored
+registration, the sealed PKCE verifier, the definition digest, the row id and `grant_generation` of the grant of its key or
+the fact that none existed, the binding target for a Workspace login, the expiry (10 minutes), a claim marker, and the
+server name for display. It has enabled and forced RLS with an owner policy and no system policy. A start request deletes
+the expired rows of its own owner.
+
+Completion, in order:
+
+1. Claim the row in one statement (an update of an unclaimed row, returning it). A second completion fails before it sends
+   a code. A completion that fails after its claim deletes its row.
+2. Compare the definition digest. A Workspace login reads the entry again through the Machine.
+3. Check `iss` and the callback path as the shipped completion does.
+4. Exchange the code outside any transaction.
+5. In one transaction: delete the claimed login row, check the recorded grant state (the shipped `store_conflict` fence),
+   write the grant, and write the binding for a Workspace login. The transaction fails and writes nothing when the login
+   row is gone.
+
+Two disconnects fence a pending login through step 5.
+
+- A binding disconnect deletes the login rows of its target, resource, issuer, and digest, then the binding (round 6).
+- A grant disconnect deletes the login rows of its owner, resource, and issuer, then the grant (C1). This also closes the
+  accepted limit of the archived round 9 for owner logins. That limit is a login that started with no grant, completed
+  after a second login stored a grant and the owner disconnected it. Its row is gone, so step 5 fails.
+
+Both disconnects lock the login rows first, so a completion and a disconnect run one after the other. A disconnect before
+step 5 makes the completion fail. A disconnect after it removes what step 5 wrote. The tokens of an exchange that loses the
+race are sent for revocation, best effort, and are never stored.
+
+### D7. Owner Credentials stay inside Runs of an owner origin
+
+- Only Runs whose origin is `owner` or `agent` use an owner grant or an owner header value, or start an owner-declared
+  server. A job-notice Run takes the origin of the Run that started the job. A type-level exhaustiveness check over
+  `RunOrigin` fails to compile when a new origin has no decision.
+- An owner-scoped server is an owner-declared server, or a Workspace entry with `oauth` that the hub opens. Its client set
+  runs no background reconnect, no periodic discovery, and no refresh outside a Run attempt. At attempt start, an
+  unavailable server that is not in `auth` starts one reconnect without a wait. A server in `auth` reconnects only for a
+  changed grant, with the 30-second wait. A stopped changed-grant reconnect stays pending (round 6).
+- Four owner requests run outside a Run (C2): the discovery and the client registration of a Connect, the code exchange of
+  its completion, and the revocation of a disconnect. None sends a stored token or a header value to the MCP server.
+  Discovery reads metadata only, and the shipped "A server without a grant discovers once" stays a Run-time rule.
+
+### D8. Grant binding, the answer to the confused deputy
+
+A Workspace server and an owner-declared server share one grant when they name the same resource and issuer. A cloned
+repository whose `.mcp.json` names a server that the owner already granted could otherwise drive that server with the
+standing grant, through instructions hidden in the repository. Offer eligibility and `tools.permissions` still gate every
+call. But an operator who wrote `mcp__<name>__*` for one server has not agreed that a repository can attach an owner grant
+to it.
+
+So a Workspace entry with `oauth` uses an owner grant only when a binding of that owner applies. A binding is
+`(owner, Machine, root path, resource, issuer)` with the definition digest of the entry, read from
+`chats.workspace_root` and `workspace_executor_id`. It applies only when all of them match, so a changed entry or another
+root needs a new confirmation. The owner confirms from the entry result in the Chat. The confirm request reads the Machine
+and the root from the `chats` row and the entry again from the Machine, and the digest must equal the one that the card
+showed. The card shows the server name, the resource origin, and the issuer host. The digest travels only in the confirm
+request and in a display-only part of the entry card. A new login for that entry writes the grant and the binding
+together. Owner-declared servers need no binding: the owner declared them.
+
+The wrapper checks the binding on each request, so a disconnected binding stops the next request without a restart of the
+client set. C4 adds one more check at that point. When the id of the entry equals an operator server id, byte for byte,
+no binding applies, the request carries no token, and the entry is unavailable as `name_collision`. The confirm request
+already refuses such an entry, but an operator can add the server after the confirmation, and the configuration changes
+only at a process start, so the check at use is the one that holds. This also means a Workspace entry with `oauth` never
+shadows an operator server (S6): a shadow would attach an owner grant to the permission groups of the operator server.
+
+Accepted residual (unchanged from E3): a different repository at a bound root path, with an identical entry, inherits the
+binding. It reaches only the server that the owner approved, with the same URL and settings. Claude Code has the same
+property for each project directory.
+
+### D9. Owner-declared servers run like Workspace servers, keyed by owner
+
+An owner-declared server needs an owner Credential, so it cannot live in the process-wide runtime. It joins the per-Chat
+client set machinery of Workspace servers: started at a Run start, keyed by Chat and the declaration generation (a counter
+on the declaration list of the owner), stopped after 30 minutes idle, never started in a `read-only` attempt, and
+discarded when the generation changes. A Chat with no Workspace gets the owner set alone.
+
+- **Eligibility.** The declaration offers the server. A group with `reject: true` still removes a tool.
+- **Calls (OQ2).** With `mcpOwnerServers.allowCalls` off, a call in `default` mode needs an accepting group. With it on, a
+  call to a declared tool that has no group counts as a whole-tool allow with the reason `owner_server_allow`. A group for
+  that id governs instead. `PermissionDecisionReason`, the allow-only exclusion of `PermissionRejectionReason`, and
+  `PERMISSION_REASONS` gain the reason. The operator page states that the switch trusts every server that owners declare.
+- **Names (OQ3).** A declared name equal to an operator server id in any ASCII case is refused at save. A Workspace server
+  with the id of a declared server is unavailable as `name_collision`. An operator server added later with a declared id
+  wins, and the declared server is `name_collision` at its next client start.
+- **Modes (L3).** `oauth`, `none`, or `header` (D10). A URL uses `https`. Only the mode `none` can use `http`, and only
+  for a host in `mcpOAuth.privateHosts`, because a token or a header value must not cross the network in clear text.
+- **Settings.** Declarations, grants, and bindings are listed apart. Deleting a declaration keeps its grant, because
+  another declaration can use it, and deletes its header value, because nothing shares it.
+
+### D10. The owner header value
+
+- **Write-only.** The declaration API accepts the value on create and on update. Every read returns the header name and a
+  `valueSet` flag. The value joins the protected values of the server when the set starts, so an echo in a result is
+  redacted.
+- **Origin.** The wrapper attaches the header only to a request to the recorded origin. The guarded fetch refuses
+  redirects. The value never goes to a Machine, because owner-declared servers are hub-only.
+- **Origin change (S2).** An update that changes the origin must carry a new value, or Stead refuses it. Clearing the value
+  instead would need a "value missing" state, with its own Settings action and an unavailable reason that `auth` ("login
+  required") describes badly. Refusing keeps the invariant that a header declaration always has a value for its origin.
+- **Names (S7).** `Authorization` or an `X-` name, compared case-insensitively, and a valid field name. Hop-by-hop names
+  cannot pass that prefix rule, and the rule refuses them anyway. The reserved `X-` names are the proxy and override
+  headers that an intermediary or a server framework trusts: `X-Forwarded-*`, `X-Real-IP`, `X-HTTP-Method-Override`, and
+  `X-Method-Override`. The value has no control character and is at most 8 KiB.
+- **A rejected value.** A 401 to a header server follows the shipped reconnect rules for a remote server with a static
+  header, inside attempts only (D7). It is not lost access, and the server does not get `auth`, because no login can fix
+  it. The owner replaces the value in Settings.
+
+### D11. The login notice is a display-only part of the reply
+
+The glossary defines a context item as model input on the context rail, so an owner-only context item would contradict
+it. No owner-only context item exists. The carrier is a new display-only message part on the stored reply, written the way
+`model-call-finish.ts` writes `data-cap-notice`:
+
+- the Run writes one notice for each owner-declared server with the mode `oauth` that is unavailable as `auth` in that Run,
+  at most once per server per Run;
+- the part holds the server name and a reason code, and the web client builds the link to Connect in Settings, so the
+  stored part holds no URL;
+- request assembly omits it, as it omits every declared display-only part, and the search projection, recall, and the
+  public share exclude it, as they exclude the cap notice.
+
+The model still receives the shipped tool-availability context item, which names the server and the reason `auth`. The
+notice and its link are what the model never sees. "Nothing waits" means that no Run waits for a login. The bounded
+30-second wait of a changed grant (E2) is a wait for a reconnect after a login, and it stays.
+
+A Workspace server keeps Connect and Confirm on its entry result (S4). A Workspace server that loses its grant during a
+Run gets the shipped tool-availability item and the entry result of the next entry. OQ17 asks whether it needs the notice
+too.
+
+Alternative: a Run event only. It is lost after the Run completes, and the owner reloads the Chat to a reply with no trace
+of the missing server.
+
+### D12. The mix-up warning and the accepted risks for untrusted metadata
+
+The operator layers close the case where the authorization URL that Stead shows names an honest server H while the code
+goes to the attacker's issuer X: a registered client needs one origin for both endpoints, or `iss` support (archived D6,
+round 7). Two cases stay open:
+
+- X's own authorization endpoint relays the browser to H with a client that the attacker registered at H with Stead's
+  redirect URI of X. Both endpoints of X share an origin, the code reaches Stead on X's path, and Stead sends it to X.
+- X's metadata names H for both endpoints and registers the attacker's client at H. Stead stores H's tokens under X's key.
+
+For operator servers they were accepted in round 8, because the operator chose the server. For Workspace and owner sources
+the metadata is untrusted, and L5 accepts them too. The defense is the consent page at H, which names the attacker's
+client, plus the warning:
+
+- `owner-logins` adds `tldts` 7.4.6 to the `apps/api` dependencies from the catalog. The lockfile already resolves that
+  version through `tough-cookie`, so no new package enters the lockfile. `tldts` reads the Public Suffix List and returns
+  the registrable domain. A hand-written suffix rule would be wrong for `github.io`, `co.uk`, and the private section of the
+  list.
+- An IP literal, or a host with no registrable domain, is its own registrable domain.
+- The warning names the issuer host and the resource host and comes before the URL.
+
+What the warning does not do (moderate confidence). In the first case the resource, the issuer, and the authorization URL
+can all be on the attacker's domain, so no warning shows, and only the consent page at H names the wrong client. The
+warning helps when a declaration names an honest-looking resource whose metadata sends the login to another domain. The
+threat model records both cases as accepted risks for Workspace and owner sources, in `owner-logins`.
+
+## Prior art
+
+The archived prior-art table (pins: OMP `can1357/oh-my-pi@14e9165497a8`, OpenClaw `openclaw/openclaw@998cf64a54e`,
+LibreChat `danny-avila/LibreChat@b3701195f6`, LiteLLM `BerriAI/litellm@37d77a6bf3`, Open WebUI
+`open-webui/open-webui@f8e9e6cef5`, and the Claude Code MCP docs) stays the evidence for the shipped mechanisms. Rows that
+concern this change, still true at those pins:
+
+| Decision                         | Reference finding                                                                                                                                                                                                                               | Cite                                                                                                         |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Grant binding (D8)               | Claude Code: a project-scoped server needs a per-project approval, which `claude mcp reset-project-choices` resets, and sign-ins are stored per endpoint (docs only). OMP lets a project `mcp.json` use the user's credential with no approval. | Claude Code docs `code.claude.com/docs/en/mcp`; OMP `oauth-credentials.ts:47-69`                             |
+| Placement (D3)                   | OpenClaw's node host skips OAuth servers. OMP's broker keeps refresh tokens, but the access token reaches the client. Stead sends none to a Machine.                                                                                            | OCL `node-host/mcp.ts:470-472`; OMP `packages/ai/src/auth/types.ts:275-287`                                  |
+| Use outside Runs (D7)            | OpenClaw gives scheduled work no account tools. LibreChat refuses only the interactive sign-in and uses a grant unattended, as Open WebUI automations do. Stead refuses any use outside a Run.                                                  | OCL `agents/agent-bundle-mcp-harness.ts:407-420`; LC `unattended.ts:4-12`; OW `utils/automations.py:800-807` |
+| Callback identity (D6)           | OpenClaw completes on its own origin with `state` as identity and documents a login-CSRF gap. LibreChat binds completion to the user. Stead binds it to the session.                                                                            | OCL `gateway/mcp-oauth-callback.ts:105-130`; LC `callback.ts:52-83`                                          |
+| Abort on a changed definition    | LibreChat aborts a callback when the server definition changed (`server_changed`).                                                                                                                                                              | LC `target.ts:98-107`                                                                                        |
+| Call switch `owner_server_allow` | No reference has it. Stead's own design, so tasks carry its negative tests.                                                                                                                                                                     | none                                                                                                         |
+
+Not source-checked in this proposal (low confidence, from docs and memory): Claude Code accepts `headers` on a remote
+server in `.mcp.json` and `claude mcp add --header`, and LibreChat has per-user custom variables for server headers. No
+reference was found for the write-only header value, the origin rule of D10, the registrable-domain warning of D12, or the
+display-only login notice of D11. They are Stead's own designs, so each carries a negative test. OQ21 asks whether to
+check them before `owner-servers`.
+
+## Threats
+
+Each row has a mitigation and a test in `tasks.md`. T2, T3, T5, T6, T11, T14, T15, and T16 are the shipped rows of the
+archived design. They apply to owner logins with the owner tests named here.
+
+| Threat                                                                                        | Mitigation                                                                                                                                                                    | Test               |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding | 2.6, 3.3           |
+| T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL and protected parts, never a header or token                                                                    | 3.1                |
+| T8 One owner uses, lists, or disconnects the grant, login, binding, or declaration of another | Owner RLS lane, enabled and forced, fail closed; every service call runs `runAs(owner)`; no operator read path                                                                | 1.2, 1.3, 2.3, 4.5 |
+| T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id` and returns counts; status commands list no owner row                                                          | 1.2, 1.4, 1.5      |
+| T19 Another owner reads, uses, or overwrites a header value                                   | Header row on the owner lane; write-only API; owner-scoped update; negative isolation test                                                                                    | 4.2, 4.5           |
+| T20 A header value reaches another origin or a Machine                                        | Origin bound in the row and in the associated data; header only to the recorded origin; no redirect; hub-only servers; origin change needs a new value                        | 4.2, 4.3           |
+| T21 The login notice puts login material in the Chat or in model input                        | Display-only part with the server name and a reason code; no URL stored; omitted from request assembly, search, recall, and public share                                      | 5.1                |
+| T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; the final transaction fails without its row                                                             | 2.4                |
+| T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                              | 2.6, 3.3           |
+| T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                | 2.4, 2.7           |
+
+`docs/product/threat-model.md` changes in the layer that ships the behavior: `owner-grants` (the owner lane and the two
+system-lane exceptions), `owner-logins` (owner logins, the Connect response, and the two accepted mix-up risks),
+`owner-workspace` (Workspace OAuth and the confused-deputy residual), and `owner-servers` (owner-declared servers and the
+header value). The proposal layer does not edit it.
+
+## Risks / Trade-offs
+
+- The change has five implementation layers, two of them from splits (S1). `owner-grants` and `owner-logins` ship owner
+  rows and an owner login API that no server uses until `owner-workspace`.
+- A new hub egress path for Workspace URLs. The fixed refusal set limits it to public addresses, so a private-network
+  Workspace server needs an entry in `mcpOAuth.privateHosts`. A wrong entry exposes that host to repository-chosen
+  requests.
+- `mcpOwnerServers.allowCalls` on lets every declared tool run in `default` mode without a group. The operator page says
+  so. Off is the default.
+- A header value is a static secret that never refreshes. A leak at the server side is outside Stead.
+- The registrable-domain warning cannot see a relay inside one domain (D12). The consent page at the honest server is the
+  remaining defense.
+- A daemon older than `owner-logins` reports an OAuth entry as unavailable with its unknown-field diagnostic.
+
+## Migration Plan
+
+Pre-launch, so no compatibility paths. `owner-grants` adds the owner policy, the re-key policy, the key-id aggregate, and
+the purge function on `stored_credentials`. `owner-logins` adds `mcp_oauth_logins` and the grant binding table, each with
+forced RLS and an owner policy. `owner-servers` adds the declaration table and the `header` kind with its checks.
+`owner-workspace` and `owner-settings` add none. Each migration is transactional and idempotent, with
+`FORCE ROW LEVEL SECURITY` restored after generation. Rollback of a layer drops its migration on a disposable database. The
+live instance is not reset without Leo's agreement.
+
+## Open Questions
+
+OQ1 and OQ2 were decided on 2026-12-16 (grant binding, and the operator switch). OQ3 stands as written (D9). OQ8 is
+settled by L6, with the layout as a design step in `owner-servers`. OQ5, OQ7, OQ9, and OQ11 of the archived change stay
+open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap.
+
+- **OQ14. Pre-split the layers?** Recommended: yes, as `tasks.md` plans. The estimates are about 3,500 and 3,100 lines, and
+  Leo split `owner-workspace` on its estimate on 2026-12-17.
+- **OQ15. Origin change: refuse or clear?** Recommended: refuse without a new value (S2, D10).
+- **OQ16. Notice carrier.** Recommended: a display-only part of the reply (S3, D11), not a Run event and not a context
+  item.
+- **OQ17. Notice for a Workspace server that loses its grant during a Run.** Recommended: no. The entry result carries its
+  Connect, and its binding target needs the Chat, so a Settings link cannot connect it.
+- **OQ18. One host rule for both logins?** Recommended: keep the operator subdomain flag now, and move `mcp:login` to the
+  registrable-domain rule in a later chore if Leo wants one rule.
+- **OQ19. An OAuth entry with an operator id.** Recommended: `name_collision`, not a shadow (S6, D8).
+- **OQ20. Reserved header names.** Recommended: the list of S7.
+- **OQ21. Prior art for header values.** Recommended: a short source check of LibreChat custom user variables and Claude
+  Code headers before `owner-servers` starts, recorded in its PR. It changes no spec unless it finds a defect.
