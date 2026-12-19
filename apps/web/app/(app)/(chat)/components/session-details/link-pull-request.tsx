@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -81,7 +81,9 @@ function useSwapFocus(open: boolean) {
   const inputRef = useRef<HTMLInputElement>(null);
   const refocusRef = useRef(false);
 
-  useEffect(() => {
+  // Before paint, in the commit that swaps them, so focus never rests on the
+  // page between the row and the field.
+  useLayoutEffect(() => {
     if (open) inputRef.current?.focus();
     else if (refocusRef.current) actionRef.current?.focus();
 
@@ -91,8 +93,10 @@ function useSwapFocus(open: boolean) {
   return {
     actionRef,
     inputRef,
+    // Only from the field itself: an add that settles after the owner moved
+    // on must not pull focus back from where they went.
     refocusOnClose: () => {
-      refocusRef.current = true;
+      refocusRef.current = document.activeElement === inputRef.current;
     },
   };
 }
@@ -120,9 +124,9 @@ function useLinkPullRequestEditor({
   };
 
   const submit = (text: string) => {
-    const pullRequest = parsePullRequestUrl(text);
-
     if (adding || text.trim() === "") return;
+
+    const pullRequest = parsePullRequestUrl(text);
 
     setAttempted(pullRequest === undefined);
 
@@ -233,9 +237,10 @@ function useFieldHandlers(editor: Omit<FieldProps, "inputRef">) {
       onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
         if (event.key !== "Escape") return;
 
-        // Claimed even while pending: Escape on the page stops the running
-        // reply, and that shortcut skips an event something already took.
-        event.preventDefault();
+        // Escape here cancels the field and nothing else, even while
+        // pending: the details Sheet closes on it, and the page's shortcut
+        // stops the running reply.
+        event.stopPropagation();
 
         if (!adding) close(true);
       },

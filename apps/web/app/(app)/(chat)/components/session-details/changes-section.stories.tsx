@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, mocked, userEvent, waitFor, within } from "storybook/test";
 
 import {
   Sidebar,
@@ -184,8 +184,7 @@ export const Basic: Story = {
     await expect(
       canvas.getByText("<b>fix</b>: a title is text, not markup"),
     ).toBeVisible();
-    await expect(canvas.getByText("+23.3K −478")).toBeVisible();
-    await expect(canvas.getByTitle("+23,332 −478")).toBeVisible();
+    await expect(canvas.getByText("+23,332 −478")).toBeVisible();
     await expect(canvas.getByTitle("CI passed 42 of 42")).toBeVisible();
     // A passed rollup is its mark alone.
     await expect(canvas.queryByText("42/42")).toBeNull();
@@ -240,6 +239,53 @@ export const PullRequestStates: Story = {
     await expect(
       canvas.getByText("github.com/usestead/stead/pull/7"),
     ).toBeVisible();
+  },
+};
+
+/**
+ * Use for the rows that hold the most: a running pull request with five-digit line counts, whose counts yield with an ellipsis and keep the exact numbers in their title, and a link without status in a long repository, whose name fades while its number stays whole.
+ *
+ * @summary What yields on a crowded row
+ */
+export const CrowdedRows: Story = {
+  tags: ["ai-generated"],
+  args: {
+    links: [
+      link({
+        url: "https://github.com/usestead/stead/pull/12880",
+        number: 12_880,
+        status: {
+          title: "refactor(api): split the run executor into attempt stages",
+          state: "OPEN",
+          isDraft: false,
+          additions: 48_215,
+          deletions: 31_904,
+          ci: { state: "PENDING", total: 240, passed: 118 },
+        },
+      }),
+      link({
+        id: "link-2",
+        url: "https://github.com/microsoft/vscode-remote-release/pull/10432",
+        number: 10_432,
+        status: null,
+      }),
+    ],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTitle("+48,215 −31,904")).toBeVisible();
+    await expect(
+      canvas.getByTitle("CI running, 118 of 240 passed"),
+    ).toBeVisible();
+
+    const unread = canvas.getByRole("link", {
+      name: "Pull request microsoft/vscode-remote-release#10432, opens in a new tab",
+    });
+
+    const number = within(unread).getByText("#10432");
+
+    await expect(number.getBoundingClientRect().right).toBeLessThanOrEqual(
+      unread.getBoundingClientRect().right,
+    );
   },
 };
 
@@ -355,11 +401,29 @@ export const Loading: Story = {
 };
 
 /**
- * Use for typing a URL that names a pull request, here without a scheme: the line under the field shows what it links, Enter links the normalized URL, and once it is linked the field closes and focus returns to its row.
+ * Use for typing a URL that names a pull request, here without a scheme and with a fragment: the line under the field shows the pull request it links, and the Enter key appears at the field's end.
  *
- * @summary A valid URL previews, and Enter links it
+ * @summary A valid URL previews what it links
  */
 export const AddValidValue: Story = {
+  tags: ["ai-generated"],
+  play: async ({ args, canvas }) => {
+    const input = await openField(canvas);
+
+    await userEvent.type(input, "github.com/usestead/stead/pull/2369#top");
+    await expect(input).toHaveAccessibleDescription("usestead/stead#2369");
+    await expect(input).toHaveAttribute("aria-invalid", "false");
+    await expect(canvas.getByText("↵")).toBeVisible();
+    await expect(args.onAdd).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * Use for linking with Enter: the URL goes out normalized to `https://`, and once it is linked the field closes and focus returns to its row.
+ *
+ * @summary Enter links the normalized URL
+ */
+export const AddWithEnter: Story = {
   tags: ["ai-generated"],
   args: {
     onAdd: fn((_url: string, onAdded: () => void) => onAdded()),
@@ -367,11 +431,7 @@ export const AddValidValue: Story = {
   play: async ({ args, canvas }) => {
     const input = await openField(canvas);
 
-    await userEvent.type(input, "github.com/usestead/stead/pull/2369#top");
-    await expect(input).toHaveAccessibleDescription("usestead/stead#2369");
-    await expect(input).toHaveAttribute("aria-invalid", "false");
-
-    await userEvent.keyboard("{Enter}");
+    await userEvent.type(input, "github.com/usestead/stead/pull/2369{Enter}");
     await expect(args.onAdd).toHaveBeenCalledOnce();
     await expect(args.onAdd).toHaveBeenCalledWith(
       "https://github.com/usestead/stead/pull/2369",
@@ -381,6 +441,31 @@ export const AddValidValue: Story = {
     await expect(
       canvas.getByRole("button", { name: "Link pull request" }),
     ).toHaveFocus();
+  },
+};
+
+/**
+ * Use for an add that settles after the owner moved elsewhere: the field closes, and focus stays where the owner put it.
+ *
+ * @summary A late link leaves focus alone
+ */
+export const AddSettledElsewhere: Story = {
+  tags: ["ai-generated"],
+  play: async ({ args, canvas, canvasElement }) => {
+    const input = await openField(canvas);
+
+    await userEvent.type(input, `${PR_URL}{Enter}`);
+    // Leaving a field that holds a URL keeps it open.
+    await userEvent.click(canvasElement.ownerDocument.body);
+    await expect(input).toBeVisible();
+
+    const [[, onAdded]] = mocked(args.onAdd).mock.calls;
+
+    onAdded();
+    await waitFor(() => expect(canvas.queryByRole("textbox")).toBeNull());
+    await expect(
+      canvas.getByRole("button", { name: "Link pull request" }),
+    ).not.toHaveFocus();
   },
 };
 
@@ -408,9 +493,11 @@ export const AddInvalidValue: Story = {
     );
     await expect(args.onAdd).not.toHaveBeenCalled();
 
-    // An edit takes the mark back off.
+    // An edit takes the mark back off, and the next Enter puts it back.
     await userEvent.type(input, "{Backspace}");
     await expect(input).toHaveAttribute("aria-invalid", "false");
+    await userEvent.type(input, "7{Enter}");
+    await expect(input).toHaveAttribute("aria-invalid", "true");
   },
 };
 
@@ -440,32 +527,36 @@ export const AddByPaste: Story = {
 };
 
 /**
- * Use for leaving the field without linking: Escape clears and closes it and returns focus to its row, without reaching the page's Escape shortcut that stops a running reply; leaving an empty field closes it too.
+ * Use for leaving the field without linking. Escape clears and closes it, returns focus to its row, and goes no further: neither the details Sheet nor the page's shortcut that stops a running reply sees it. Leaving an empty field closes it; leaving one that holds text does not.
  *
  * @summary Escape, or leaving an empty field, cancels
  */
 export const AddCancelled: Story = {
   tags: ["ai-generated"],
   play: async ({ args, canvas, canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
     const input = await openField(canvas);
-    const claimed: Array<boolean> = [];
+    const reached: Array<string> = [];
 
-    const record = (event: KeyboardEvent) =>
-      claimed.push(event.defaultPrevented);
+    const record = (event: KeyboardEvent) => reached.push(event.key);
 
     await userEvent.type(input, "github.com/usestead");
+    await userEvent.click(body);
+    await expect(input).toHaveValue("github.com/usestead");
+
+    await userEvent.click(input);
     document.addEventListener("keydown", record);
     await userEvent.keyboard("{Escape}");
     document.removeEventListener("keydown", record);
 
-    await expect(claimed).toEqual([true]);
+    await expect(reached).toEqual([]);
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(
       canvas.getByRole("button", { name: "Link pull request" }),
     ).toHaveFocus();
     await expect(await openField(canvas)).toHaveValue("");
 
-    await userEvent.click(canvasElement.ownerDocument.body);
+    await userEvent.click(body);
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(args.onAdd).not.toHaveBeenCalled();
   },
@@ -507,7 +598,7 @@ export const AddPending: Story = {
 };
 
 /**
- * Use for an add the API refused: its sentence takes the line under the field as an alert, and the field keeps the URL. Editing the URL retires the sentence.
+ * Use for an add the API refused: its sentence takes the line under the field as an alert, and the field keeps the URL. An edit retires the sentence, and the refused URL brings it back.
  *
  * @summary A refused add, in the server's words
  */
@@ -534,7 +625,10 @@ export const AddServerError: Story = {
     await expect(await canvas.findByRole("alert")).toHaveTextContent(REFUSAL);
     await expect(input).toHaveValue(PR_URL);
 
+    // An edit retires the sentence; the refused URL brings it back.
     await userEvent.type(input, "{Backspace}");
     await expect(canvas.queryByRole("alert")).toBeNull();
+    await userEvent.type(input, "9");
+    await expect(canvas.getByRole("alert")).toHaveTextContent(REFUSAL);
   },
 };

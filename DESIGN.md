@@ -235,6 +235,7 @@ Dialog, Popover, Dropdown menu, Sheet, Tooltip, Command (⌘K palette), Sonner (
 - Use the **semantic tokens** (`bg-primary`, `text-muted-foreground`, `border-input`, …) — never raw hex or one-off OKLCH in components.
 - Keep the interface **achromatic**; let user content and the chart ramp carry color, and status marks their one signal.
 - Reserve **Alert Red strictly for destructive actions, invalid states, and failure** — its scarcity is its signal.
+- Show **counts as counts**: a diff stat (`+1,376 −11`) is muted Slate on both sides, never green and red — added and removed lines are neither good nor bad.
 - Reserve **Signal Blue for small status marks** (dots, badges' marks) that ask for attention without alarm.
 - Reserve **Signal Green for small marks of a healthy live connection** (an online Machine's dot), always paired with text or an accessible name that says the state.
 - Stay on the **10px-derived radius scale**: `rounded-md` for controls, `rounded-xl` for cards/code.

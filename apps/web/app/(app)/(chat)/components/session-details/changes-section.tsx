@@ -339,28 +339,20 @@ function StatusLinkText({
   );
 }
 
-const COMPACT_COUNT = new Intl.NumberFormat("en-US", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
-
 /**
- * The added and deleted lines. Exact counts do not fit beside the CI mark on
- * the rail, and an ellipsis would cut a number mid-digit, so the row shows
- * them compact; the native title and screen readers get them exact.
+ * The added and deleted lines, exact. On a row too narrow for them, such as
+ * a running or failing one while its Unlink shows, they are what yields; the
+ * native title keeps them whole.
  */
 function LineCounts({
   additions,
   deletions,
 }: Pick<ChatLinkStatusResponse, "additions" | "deletions">) {
-  const exact = `+${additions.toLocaleString("en-US")} −${deletions.toLocaleString("en-US")}`;
+  const counts = `+${additions.toLocaleString("en-US")} −${deletions.toLocaleString("en-US")}`;
 
   return (
-    <span title={exact} className="min-w-0 truncate">
-      <span aria-hidden="true">
-        {`+${COMPACT_COUNT.format(additions)} −${COMPACT_COUNT.format(deletions)}`}
-      </span>
-      <span className="sr-only">{exact}</span>
+    <span title={counts} className="min-w-0 truncate">
+      {counts}
     </span>
   );
 }
@@ -421,14 +413,24 @@ function CiMark({ ci }: { ci: ChatLinkCiResponse }) {
 
 /**
  * A link without status: GitHub's short reference stands in for the title,
- * and the URL, of which a row shows only the start, sits below it.
+ * and the URL, of which a row shows only the start, sits below it. A long
+ * repository name fades; the number after it stays whole, as a badge does.
  */
 function UnreadLinkText({ link }: { link: ChatLinkResponse }) {
+  const pullRequest = parsePullRequestUrl(link.url);
+
   return (
     <>
       <GitPullRequestIcon aria-hidden="true" className={STATE_ICON_CLASS} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <SidebarRowTitle text={linkReference(link)} />
+        <span className="flex min-w-0">
+          {pullRequest && (
+            <SidebarRowTitle
+              text={`${pullRequest.owner}/${pullRequest.repo}`}
+            />
+          )}
+          <span className="shrink-0">#{link.number}</span>
+        </span>
         <span className="truncate text-xs text-muted-foreground">
           {link.url.replace(/^https:\/\//u, "")}
         </span>
