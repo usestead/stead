@@ -188,15 +188,30 @@ the interpolated parts of the URL. The hub builds its own connection through the
 `owner-grants` adds, in one migration:
 
 - an owner policy on `stored_credentials` (`owner_user_id = app.current_user_id`, `using` and `with check`);
-- a system re-key policy that only `credential:rotate-keys` uses;
+- a re-key policy on owner rows, gated on its own marker `app.credential_rekey`. Only `credential:rotate-keys` sets that
+  marker. The shipped system marker `app.credential_system` alone still sees no owner row;
 - one key-id aggregate function (SECURITY DEFINER, pinned `search_path`, key ids only), with the provisioning catalog
   assertion of `apps/api/src/db/AGENTS.md` P3;
-- the purge function of H2 (SECURITY DEFINER, owned by `app_rls`, pinned `search_path`, EXECUTE to `app`).
+- the purge function of H2 (SECURITY DEFINER, owned by `app_rls`, pinned `search_path`, EXECUTE revoked from `PUBLIC` and
+  granted to `app`). The function raises an error unless the purge marker `app.credential_purge` is set. It also raises an
+  error when an identity or the system marker is set. Only the purge command sets the purge marker.
 
 The startup key check moves to the aggregate. Rotation re-encrypts owner rows through the re-key policy. The purge refuses
 to run with no configured key or an unreadable configuration, is a dry run unless `--confirm` is given, and passes the
 missing key ids explicitly. A provisioning catalog test asserts that the purge function is the only SECURITY DEFINER
-function that writes, and that it deletes only rows whose `key_id` is in its argument.
+function that writes, and that it deletes only rows whose `key_id` is in its argument. A source test asserts that only the
+purge command sets `app.credential_purge`, and only the rotate command sets `app.credential_rekey`.
+
+Why a marker and not a separate role (F2). The finding offered both. Every request runs as `app`, and `app` sets
+`app.current_user_id` itself, so code that runs as `app` can already act as any owner. Row-level security here stops a
+wrong scope in Stead's code. It does not stop a compromised `app` session. A role that only the CLI uses would need a
+second login role and a second connection URL in every deployment. Today only `pnpm db:provision-rls` uses another role,
+the local superuser. The marker gives the same protection against a wrong code path at no operator cost:
+
+- A request path cannot call the purge, because no request path sets the marker.
+- The function refuses a call under an owner identity or under the system marker.
+
+Residual: code that runs as `app` can set the marker and pass every key id. OQ22 asks Leo whether that needs the role.
 
 The header row (L3, `owner-servers`) is a new kind of the service `mcp`:
 
@@ -213,6 +228,11 @@ The header row (L3, `owner-servers`) is a new kind of the service `mcp`:
   header row copied to another origin fails to decrypt. No cipher change is needed.
 - The declaration row references its header row by id. A delete of the declaration deletes the header row in the same
   transaction, because a header value belongs to one declaration, unlike a shared grant.
+- The purge can delete a header row that a declaration references (F7). The foreign key is `ON DELETE SET NULL`, so the
+  declaration stays and its header reference becomes null. Its server is then unavailable with the new reason
+  `header_missing`, which means that the value was removed and must be entered again. Settings shows the declaration
+  with "Value removed. Enter it again." The owner enters a new value with an update. No login fixes it, so the reason is
+  not `auth`.
 - The payload holds the header name and the value. A codec for the kind `header` joins rotation and the purge counts.
 
 Alternative: a separate owner secret table. Rejected by L3, which names `stored_credentials` and its cipher.
@@ -330,9 +350,9 @@ discarded when the generation changes. A Chat with no Workspace gets the owner s
   redacted.
 - **Origin.** The wrapper attaches the header only to a request to the recorded origin. The guarded fetch refuses
   redirects. The value never goes to a Machine, because owner-declared servers are hub-only.
-- **Origin change (S2).** An update that changes the origin must carry a new value, or Stead refuses it. Clearing the value
-  instead would need a "value missing" state, with its own Settings action and an unavailable reason that `auth` ("login
-  required") describes badly. Refusing keeps the invariant that a header declaration always has a value for its origin.
+- **Origin change (S2).** An update that changes the origin must carry a new value, or Stead refuses it. The purge can
+  already remove a value (F7, reason `header_missing`), so a "value missing" state exists. Refusing keeps an owner edit
+  from entering that state by accident: only the purge enters it, and an edit with a new value leaves it.
 - **Names (S7).** `Authorization` or an `X-` name, compared case-insensitively, and a valid field name. Hop-by-hop names
   cannot pass that prefix rule, and the rule refuses them anyway. The reserved `X-` names are the proxy and override
   headers that an intermediary or a server framework trusts: `X-Forwarded-*`, `X-Real-IP`, `X-HTTP-Method-Override`, and
@@ -430,7 +450,7 @@ archived design. They apply to owner logins with the owner tests named here.
 | T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding | 2.6, 3.3           |
 | T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL and protected parts, never a header or token                                                                    | 3.1                |
 | T8 One owner uses, lists, or disconnects the grant, login, binding, or declaration of another | Owner RLS lane, enabled and forced, fail closed; every service call runs `runAs(owner)`; no operator read path                                                                | 1.2, 1.3, 2.3, 4.5 |
-| T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id` and returns counts; status commands list no owner row                                                          | 1.2, 1.4, 1.5      |
+| T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id`, returns counts, and needs its own marker; re-key has its own marker; status commands list no owner row        | 1.2, 1.4, 1.5      |
 | T19 Another owner reads, uses, or overwrites a header value                                   | Header row on the owner lane; write-only API; owner-scoped update; negative isolation test                                                                                    | 4.2, 4.5           |
 | T20 A header value reaches another origin or a Machine                                        | Origin bound in the row and in the associated data; header only to the recorded origin; no redirect; hub-only servers; origin change needs a new value                        | 4.2, 4.3           |
 | T21 The login notice puts login material in the Chat or in model input                        | Display-only part with the server name and a reason code; no URL stored; omitted from request assembly, search, recall, and public share                                      | 5.1                |
@@ -486,3 +506,7 @@ open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap.
 - **OQ20. Reserved header names.** Recommended: the list of S7.
 - **OQ21. Prior art for header values.** Recommended: a short source check of LibreChat custom user variables and Claude
   Code headers before `owner-servers` starts, recorded in its PR. It changes no spec unless it finds a defect.
+- **OQ22. A role for the purge?** The purge is gated on a marker, and code that runs as `app` can set it (D4).
+  Recommended: keep the marker. A compromised `app` session can already set any owner identity, so a role adds a second
+  connection URL for every operator and closes no path that the owner lane leaves open. Revisit if Stead gains a database
+  role per process.

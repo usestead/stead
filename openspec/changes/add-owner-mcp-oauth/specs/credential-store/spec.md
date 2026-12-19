@@ -2,7 +2,7 @@
 
 ### Requirement: Owner Credentials are visible only to their owner
 
-An owner Credential MUST be visible only in a transaction with the identity of that owner. Owner MCP grants and owner header values are owner Credentials. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner Credential. The system context MUST NOT read an owner Credential, except for the two commands that "The startup key check reads only key ids" names.
+An owner Credential MUST be visible only in a transaction with the identity of that owner. Owner MCP grants and owner header values are owner Credentials. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner Credential. The system context MUST NOT read an owner Credential, except for the two commands that "The startup key check reads only key ids" names. Each of these commands MUST use its own marker: `app.credential_rekey` for rotation, and `app.credential_purge` for the purge. The system marker `app.credential_system` alone MUST NOT give access to an owner row. Code other than the rotate command MUST NOT set the re-key marker. Code other than the purge MUST NOT set the purge marker.
 
 #### Scenario: Another owner reads a grant
 
@@ -24,6 +24,11 @@ An owner Credential MUST be visible only in a transaction with the identity of t
 - **WHEN** a transaction with no identity and no system marker reads the table
 - **THEN** it sees no owner Credential
 
+#### Scenario: The system marker alone sees no owner row
+
+- **WHEN** a transaction sets the system marker `app.credential_system` and no other marker, and reads, updates, or deletes rows of the table
+- **THEN** it sees and changes no owner Credential
+
 ### Requirement: The startup key check reads only key ids
 
 The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context. The exceptions are `credential:rotate-keys` and its purge of rows of a removed key.
@@ -42,6 +47,8 @@ The startup key check MUST read the distinct `key_id` values of all rows through
 
 `credential:rotate-keys --purge-missing` MUST delete each Credential row whose `key_id` is not configured. This includes owner grants, owner header values, client registrations, and installation rows. It MUST match on `key_id` only and decrypt nothing. It MUST return no column other than the count for each kind.
 
+The purge MUST use one database function. `PUBLIC` MUST NOT have EXECUTE on it. The function MUST refuse to run unless the purge marker is set. It MUST also refuse to run when an owner identity or the system marker is set. A request path MUST NOT set the purge marker.
+
 #### Scenario: The purge lets startup succeed
 
 - **WHEN** an owner grant has the key id of a removed key and the operator runs the purge with `--confirm`
@@ -56,6 +63,16 @@ The startup key check MUST read the distinct `key_id` values of all rows through
 
 - **WHEN** the purge deletes owner grants
 - **THEN** the output shows counts for each kind and no owner id, server name, or row id
+
+#### Scenario: An owner identity cannot purge
+
+- **WHEN** a transaction of the runtime role with an owner identity calls the purge function with any key ids
+- **THEN** the call fails and no row changes
+
+#### Scenario: The system marker cannot purge
+
+- **WHEN** a transaction of the runtime role with the system marker and no purge marker calls the purge function
+- **THEN** the call fails and no row changes
 
 #### Scenario: An owner logs in again after a purge
 
@@ -166,7 +183,7 @@ Each MCP grant row MUST hold a `grant_generation`. A login for the key MUST chan
 
 ### Requirement: Key rotation re-encrypts MCP rows
 
-`credential:rotate-keys` MUST re-encrypt every MCP grant, every MCP client registration, and every owner header value under the first key. It MUST use the codec of the kind of each row. It MUST reach owner rows only through the system re-key policy, and it MUST show no owner row. `credential:status` MUST still list none of these kinds.
+`credential:rotate-keys` MUST re-encrypt every MCP grant, every MCP client registration, and every owner header value under the first key. It MUST use the codec of the kind of each row. It MUST reach owner rows only through the re-key policy, which needs the re-key marker. It MUST show no owner row. `credential:status` MUST still list none of these kinds.
 
 #### Scenario: An old key is retired after rotation with MCP rows
 
@@ -183,3 +200,38 @@ Each MCP grant row MUST hold a `grant_generation`. A login for the key MUST chan
 
 - **WHEN** the operator runs `credential:status` while owner grants exist
 - **THEN** the output holds no owner row
+
+### Requirement: The operator re-encrypts stored Credentials offline
+
+The rotate command MUST re-encrypt each stored Credential with the first Credential key, under the row-version rule. Its write MUST also require that no refresh lease or exchange start is held. It MUST skip and report a row that fails that condition. It MUST then report each row that another key encrypted. An interrupted rotation MUST leave each row decryptable with the configured keys. A second run MUST complete the rotation.
+
+The command MUST report an installation row by its service and kind, as before. It MUST report owner rows only as counts for each kind. It MUST NOT show an owner id, a server name, a resource, or a row id of an owner row. This applies to skipped rows and to rows on another key.
+
+#### Scenario: Rotation moves each row to the first key
+
+- **WHEN** `credentialStore.keys` holds a new key first and the old key second, and the operator runs `credential:rotate-keys`
+- **THEN** each row has the key id of the new key
+- **AND** the command reports zero rows on another key
+
+#### Scenario: An interrupted rotation completes on a second run
+
+- **WHEN** the rotate command stops after it re-encrypted part of the rows
+- **THEN** each row decrypts with the configured keys
+- **AND** a second run moves the other rows to the first key
+
+#### Scenario: A rotation during a refresh
+
+- **WHEN** the operator runs `credential:rotate-keys` while a process holds the refresh lease of a Credential
+- **THEN** the command skips that row and reports it
+- **AND** the refresh result stays stored, and a second run moves the row to the first key
+
+#### Scenario: A row that a stale writer wrote is reported
+
+- **WHEN** a process whose `credentialStore.keys` lists the old key first refreshes a Credential after the rotation
+- **THEN** a second run of the rotate command reports that row and moves it to the first key
+
+#### Scenario: A skipped owner row is only counted
+
+- **WHEN** the rotate command skips an owner grant because a process holds its refresh lease
+- **THEN** the output counts one skipped row of the kind `oauth`
+- **AND** it shows no owner id, server name, resource, or row id

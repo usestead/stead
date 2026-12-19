@@ -40,7 +40,7 @@ An owner declares a server with a name, a URL, and one authentication mode. A de
 
 ### Requirement: A declaration has one authentication mode
 
-Each declaration MUST have exactly one authentication mode: `oauth`, `none`, or `header`. The mode `oauth` uses the owner grant of `mcp-oauth`. The mode `none` sends no Credential. The mode `header` sends one header value of the owner. A declaration with the mode `header` MUST hold a value, and its URL MUST use `https`.
+Each declaration MUST have exactly one authentication mode: `oauth`, `none`, or `header`. The mode `oauth` uses the owner grant of `mcp-oauth`. The mode `none` sends no Credential. The mode `header` sends one header value of the owner. A save of a declaration with the mode `header` MUST hold a value, and its URL MUST use `https`. Only the purge can remove the value later.
 
 #### Scenario: A header declaration needs a value
 
@@ -112,6 +112,21 @@ An update that changes the origin of the URL of a declaration with the mode `hea
 
 - **WHEN** an owner changes the URL from `https://a.example/mcp` to `https://a.example/v2/mcp` and sends no value
 - **THEN** Stead stores the new URL and keeps the value
+
+### Requirement: A purged header value leaves the declaration
+
+The purge of `credential-store` can delete a header row that a declaration references. The declaration MUST stay, and its reference to the header row MUST become null in the same statement. Its server MUST then be unavailable with the reason `header_missing`. That reason means that the value was removed and the owner must enter it again. Stead MUST NOT give the server the reason `auth` for it. Settings MUST show that the value was removed and offer to enter a new one. An update with a new value MUST make the declaration usable again.
+
+#### Scenario: The purge removes a header value
+
+- **WHEN** the purge deletes the header row of the declaration `docs`
+- **THEN** the declaration `docs` stays and has no header value
+- **AND** in the next Run, `docs` is unavailable with the reason `header_missing`, and no request holds a header value
+
+#### Scenario: The owner enters the value again
+
+- **WHEN** the header value of `docs` was purged and the owner sends an update with a new value
+- **THEN** Settings shows that a value is set, and the next Run connects `docs` with the new value
 
 ### Requirement: Header values are visible only to their owner
 
