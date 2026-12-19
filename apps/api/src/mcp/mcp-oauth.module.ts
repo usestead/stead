@@ -105,12 +105,7 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
     },
     {
       provide: OWNER_BINDING_DEPS,
-      inject: [
-        OWNER_CONNECT_DEPS,
-        OwnerMcpGrants,
-        OwnerMcpBindings,
-        InstanceConfigService,
-      ],
+      inject: [OWNER_CONNECT_DEPS, OwnerMcpBindings, InstanceConfigService],
       useFactory: ownerBindingDeps,
     },
     {

@@ -18,10 +18,9 @@ function setup(
     ring: parseCredentialKeys([Buffer.alloc(32, 4).toString('base64')]),
     readEntry: () => Promise.resolve({ url: 'https://mcp.example/mcp' }),
     chatRoot: () => Promise.resolve(options.root ?? 'machine://devl/srv/work'),
-    grants: { list: () => Promise.resolve([]) },
     bindings: {
       ofTarget: () => Promise.resolve([]),
-      confirm: () => Promise.resolve(),
+      confirm: () => Promise.resolve(true),
       disconnect,
     },
     operatorServerIds: options.operatorServerIds ?? [],

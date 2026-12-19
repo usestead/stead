@@ -5,6 +5,7 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
   mcpGrantBindings,
   mcpOAuthLogins,
+  storedCredentials,
   type McpGrantBindingRow,
 } from '../../db/schema';
 import { inLane } from './credential-lane';
@@ -22,6 +23,16 @@ export type BindingConfirmation = BindingTarget & {
   readonly key: BindingKey;
   readonly digest: StoredDigest;
 };
+
+function ownerGrantOf(ownerUserId: string, key: BindingKey) {
+  return and(
+    eq(storedCredentials.service, 'mcp'),
+    eq(storedCredentials.kind, 'oauth'),
+    eq(storedCredentials.ownerUserId, ownerUserId),
+    eq(storedCredentials.resource, key.resource),
+    eq(storedCredentials.issuer, key.issuer),
+  );
+}
 
 /**
  * The grant bindings of owners (add-owner-mcp-oauth D8). Every method runs
@@ -60,16 +71,28 @@ export class OwnerMcpBindings {
   }
 
   /**
-   * Stores a confirmation in one transaction: it deletes the earlier
-   * bindings that it supersedes, then writes the new one. An equal binding
-   * stays as it is.
+   * Stores a confirmation in one transaction: it holds a share lock on the
+   * owner grant of the key, deletes the earlier bindings that it supersedes,
+   * then writes the new one. An equal binding stays as it is. Without that
+   * grant it writes nothing and returns `false`: a grant disconnect locks the
+   * grant before it deletes the bindings, so no binding outlives its grant.
    */
   async confirm(
     ownerUserId: string,
     binding: BindingConfirmation,
     supersededIds: ReadonlyArray<string>,
-  ): Promise<void> {
-    await inLane(this.db, { ownerUserId }, async (tx) => {
+  ): Promise<boolean> {
+    const key = canonicalGrantKey(binding.key);
+
+    return inLane(this.db, { ownerUserId }, async (tx) => {
+      const [grant] = await tx
+        .select({ id: storedCredentials.id })
+        .from(storedCredentials)
+        .where(ownerGrantOf(ownerUserId, key))
+        .for('share');
+
+      if (grant === undefined) return false;
+
       if (supersededIds.length > 0) {
         await tx
           .delete(mcpGrantBindings)
@@ -88,11 +111,13 @@ export class OwnerMcpBindings {
           machine: binding.machine,
           rootPath: binding.rootPath,
           serverName: binding.serverName,
-          ...canonicalGrantKey(binding.key),
+          ...key,
           definitionDigest: binding.digest.digest,
           digestKeyId: binding.digest.keyId,
         })
         .onConflictDoNothing();
+
+      return true;
     });
   }
 

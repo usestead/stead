@@ -84,7 +84,6 @@ export function ownerLoginRouteDeps(
 /** Confirm and disconnect of grant bindings, over the Connect steps. */
 export function ownerBindingDeps(
   route: OwnerLoginRouteDeps,
-  grants: OwnerBindingDeps['grants'],
   bindings: OwnerBindingDeps['bindings'],
   config: InstanceConfigReader,
 ): OwnerBindingDeps {
@@ -92,7 +91,6 @@ export function ownerBindingDeps(
     ring: route.login.ring,
     readEntry: route.readEntry,
     chatRoot: route.chatRoot,
-    grants,
     bindings,
     operatorServerIds: Object.keys(config.config.mcpServers),
   };

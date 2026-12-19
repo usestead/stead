@@ -22,7 +22,9 @@ import {
 } from '../../testing/owner-grant-rows';
 import { parseCredentialKeys } from '../credential-keys';
 import { purgeKeyIds } from './credential-lane';
+import { OwnerGrantRepository } from './owner-grant.repository';
 import { OwnerMcpBindings } from './owner-mcp-bindings';
+import { OwnerMcpGrants } from './owner-mcp-grants';
 import { OwnerMcpLogins, type OwnerLoginStart } from './owner-mcp-logins';
 
 const ROOT = { machine: 'devl', rootPath: '/srv/work' };
@@ -35,9 +37,16 @@ describe('grant bindings against the database', () => {
   const ring = parseCredentialKeys([randomBytes(32).toString('base64')]);
   const owners: Array<string> = [];
 
+  /** An owner who holds a grant of KEY, as a confirmation needs. */
   async function owner(tag: string): Promise<string> {
     const id = await insertUser(sql, tag);
     owners.push(id);
+
+    await insertOwnerGrant(sql, {
+      ownerUserId: id,
+      ring,
+      secret: grantSecret(),
+    });
 
     return id;
   }
@@ -184,7 +193,7 @@ describe('grant bindings against the database', () => {
       loginId: claimed?.id ?? '',
       grant: grantSecret(),
       expiresAt: null,
-      fence: null,
+      fence: claimed?.fence ?? null,
       binding: { ...ROOT, serverName: 'docs', digest: digest('d') },
     });
 
@@ -216,7 +225,8 @@ describe('grant bindings against the database', () => {
   });
 
   it('A purge keeps the binding of a purged grant', async () => {
-    const ownerA = await owner('bind-purge');
+    const ownerA = await insertUser(sql, 'bind-purge');
+    owners.push(ownerA);
 
     const removedRing = parseCredentialKeys([
       randomBytes(32).toString('base64'),
@@ -227,7 +237,7 @@ describe('grant bindings against the database', () => {
       ring: removedRing,
       secret: grantSecret(),
     });
-    await confirm(ownerA);
+    await expect(confirm(ownerA)).resolves.toBe(true);
 
     await purgeKeyIds(drizzle({ client: sql }), {
       missingKeyIds: [removedRing.primary?.id ?? ''],
@@ -242,5 +252,48 @@ describe('grant bindings against the database', () => {
 
     expect(grants).toHaveLength(0);
     expect((await rowsOf(ownerA)).bindings).toHaveLength(1);
+  });
+
+  it('A confirmation without a grant of its key writes no binding', async () => {
+    const ownerA = await insertUser(sql, 'bind-no-grant');
+    owners.push(ownerA);
+
+    await expect(confirm(ownerA)).resolves.toBe(false);
+    expect((await rowsOf(ownerA)).bindings).toEqual([]);
+  });
+
+  it('A grant disconnect waits for a confirmation and then removes its binding', async () => {
+    const ownerA = await owner('bind-race');
+    const db = drizzle({ client: sql });
+    const grants = new OwnerMcpGrants(new OwnerGrantRepository(db), ring);
+
+    const [grant] = await asOwner(
+      sql,
+      ownerA,
+      (tx) => tx<Array<{ id: string }>>`select id from stored_credentials`,
+    );
+
+    let disconnect: Promise<unknown> = Promise.resolve();
+
+    // The confirmation holds its share lock while the disconnect starts.
+    await asOwner(sql, ownerA, async (tx) => {
+      await tx`select id from stored_credentials where id = ${grant?.id ?? ''} for share`;
+
+      disconnect = grants.remove(ownerA, grant?.id ?? '');
+
+      // Give the disconnect time to reach the grant lock.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      await tx`INSERT INTO mcp_grant_bindings
+          (owner_user_id, machine, root_path, server_name, resource, issuer, definition_digest, digest_key_id)
+        VALUES (${ownerA}, ${ROOT.machine}, ${ROOT.rootPath}, 'docs', ${GRANT_RESOURCE}, ${GRANT_ISSUER}, 'x', 'k')`;
+    });
+
+    await disconnect;
+
+    expect((await rowsOf(ownerA)).bindings).toEqual([]);
+    await expect(
+      asOwner(sql, ownerA, (tx) => tx`select id from stored_credentials`),
+    ).resolves.toHaveLength(0);
   });
 });

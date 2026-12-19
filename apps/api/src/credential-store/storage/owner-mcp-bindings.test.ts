@@ -16,6 +16,7 @@ type Statement = {
   params?: Array<unknown>;
   values?: typeof mcpGrantBindings.$inferInsert;
   onConflict?: boolean;
+  lock?: string;
 };
 
 /** Records each statement; a select answers `selected`. */
@@ -30,6 +31,11 @@ function setup(selected: ReadonlyArray<{ readonly id: string }> = []) {
 
     return Object.assign(Promise.resolve(selected), {
       limit: () => Promise.resolve(selected.slice(0, 1)),
+      for: (strength: string) => {
+        statement.lock = strength;
+
+        return Promise.resolve(selected);
+      },
     });
   };
 
@@ -104,8 +110,41 @@ describe('OwnerMcpBindings', () => {
     });
   });
 
-  it('deletes the superseded bindings of the owner, then writes the new one', async () => {
+  it('writes nothing without an owner grant of the key', async () => {
     const test = setup();
+
+    await expect(
+      test.bindings.confirm(
+        OWNER,
+        {
+          ...ROOT,
+          serverName: 'docs',
+          key: KEY,
+          digest: { digest: 'd', keyId: 'k' },
+        },
+        ['old-1'],
+      ),
+    ).resolves.toBe(false);
+    expect(test.statements).toEqual([
+      {
+        op: 'select',
+        table: 'stored_credentials',
+        where:
+          '(("stored_credentials"."service" = $1) and ("stored_credentials"."kind" = $2) and ("stored_credentials"."owner_user_id" = $3) and ("stored_credentials"."resource" = $4) and ("stored_credentials"."issuer" = $5))',
+        params: [
+          'mcp',
+          'oauth',
+          OWNER,
+          'https://mcp.example/mcp',
+          'https://auth.example',
+        ],
+        lock: 'share',
+      },
+    ]);
+  });
+
+  it('deletes the superseded bindings of the owner, then writes the new one', async () => {
+    const test = setup([{ id: 'grant-1' }]);
 
     await test.bindings.confirm(
       OWNER,
@@ -118,7 +157,7 @@ describe('OwnerMcpBindings', () => {
       ['old-1', 'old-2'],
     );
 
-    expect(test.statements).toEqual([
+    expect(test.statements.slice(1)).toEqual([
       {
         op: 'delete',
         table: 'mcp_grant_bindings',
@@ -144,7 +183,7 @@ describe('OwnerMcpBindings', () => {
   });
 
   it('deletes nothing first when nothing is superseded', async () => {
-    const test = setup();
+    const test = setup([{ id: 'grant-1' }]);
 
     await test.bindings.confirm(
       OWNER,
@@ -157,7 +196,7 @@ describe('OwnerMcpBindings', () => {
       [],
     );
 
-    expect(test.statements.map(({ op }) => op)).toEqual(['insert']);
+    expect(test.statements.map(({ op }) => op)).toEqual(['select', 'insert']);
   });
 
   it('finds nothing to disconnect for an id the owner does not hold', async () => {

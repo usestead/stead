@@ -1,9 +1,7 @@
 import type { CredentialKeyRing } from '../../credential-store/credential-keys';
-import {
-  canonicalResourceKey,
-  type BindingTarget,
-  type OwnerGrantSummary,
-  type OwnerMcpBindings,
+import type {
+  BindingTarget,
+  OwnerMcpBindings,
 } from '../../credential-store/mcp-grants';
 import type { McpGrantBindingRow } from '../../db/schema';
 import {
@@ -64,11 +62,6 @@ export type OwnerBindingDeps = {
     ownerUserId: string,
     chatId: string,
   ) => Promise<string | null | undefined>;
-  readonly grants: {
-    readonly list: (
-      ownerUserId: string,
-    ) => Promise<ReadonlyArray<OwnerGrantSummary>>;
-  };
   readonly bindings: Pick<
     OwnerMcpBindings,
     'ofTarget' | 'confirm' | 'disconnect'
@@ -153,29 +146,17 @@ export async function confirmBinding(
     return 'server_changed';
   }
 
-  const grants = await deps.grants.list(ownerUserId);
   const key = { resource: request.resource, issuer: request.issuer };
-
-  if (!grants.some((grant) => holdsKey(grant, key))) return 'no_grant';
-
   const next = keyedDefinitionDigest(deps.ring, facts);
   const rows = await deps.bindings.ofTarget(ownerUserId, target, key);
 
-  await deps.bindings.confirm(
+  const confirmed = await deps.bindings.confirm(
     ownerUserId,
     { ...target, serverName: request.serverName, key, digest: next },
     supersededBindings(deps.ring, facts, rows, next),
   );
 
-  return 'confirmed';
-}
+  if (!confirmed) return 'no_grant';
 
-function holdsKey(
-  grant: OwnerGrantSummary,
-  key: { readonly resource: string; readonly issuer: string },
-): boolean {
-  return (
-    grant.issuer === key.issuer &&
-    grant.resource === canonicalResourceKey(key.resource)
-  );
+  return 'confirmed';
 }

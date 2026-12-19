@@ -79,13 +79,13 @@ function setup(
   options: {
     readonly root?: string | null;
     readonly entry?: typeof ENTRY;
-    readonly grants?: ReadonlyArray<{ resource: string; issuer: string }>;
+    readonly noGrant?: boolean;
     readonly rows?: ReadonlyArray<McpGrantBindingRow>;
     readonly operatorServerIds?: ReadonlyArray<string>;
   } = {},
 ) {
   const confirm = vi.fn<OwnerBindingDeps['bindings']['confirm']>(() =>
-    Promise.resolve(),
+    Promise.resolve(options.noGrant !== true),
   );
 
   const deps: OwnerBindingDeps = {
@@ -98,25 +98,6 @@ function setup(
         'root' in options ? options.root : 'machine://devl/srv/work',
       ),
     ),
-    grants: {
-      list: vi.fn(() =>
-        Promise.resolve(
-          (
-            options.grants ?? [
-              {
-                resource: 'https://mcp.example/mcp',
-                issuer: 'https://auth.example',
-              },
-            ]
-          ).map((grant) => ({
-            id: 'grant-1',
-            state: 'active' as const,
-            expiresAt: null,
-            ...grant,
-          })),
-        ),
-      ),
-    },
     bindings: {
       ofTarget: vi.fn(() => Promise.resolve(options.rows ?? [])),
       confirm,
@@ -230,15 +211,10 @@ describe('confirmBinding', () => {
   });
 
   it('needs a grant of the key that the card named', async () => {
-    const test = setup({
-      grants: [
-        { resource: 'https://mcp.example/mcp', issuer: 'https://other' },
-      ],
-    });
+    const test = setup({ noGrant: true });
 
     await expect(confirmBinding(test.deps, 'owner-a', request())).resolves.toBe(
       'no_grant',
     );
-    expect(test.confirm).not.toHaveBeenCalled();
   });
 });
