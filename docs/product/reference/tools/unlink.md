@@ -3,7 +3,7 @@ summary: "The unlink tool: removes one GitHub pull request link from the current
 read_when:
   - you need to know what a model's unlink call removes
   - you need to know why an unlink call is refused
-spec: tool-calling
+spec: chat-links
 configured_by: ../../operator/tool-call-permissions.md
 ---
 
