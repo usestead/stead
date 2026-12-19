@@ -1,4 +1,4 @@
-import { SQL } from 'drizzle-orm';
+import { getTableName, sql, SQL, type Table } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 import { OwnerGrantRepository } from './owner-grant.repository';
@@ -23,19 +23,20 @@ function render(fragment: SQL): Rendered {
   return { sql, params };
 }
 
-/** Records what the repository sends to its transaction. */
+/** Records what the repository sends to its transaction, table by table. */
 function setup(options: {
-  selected?: Array<{ id: string }>;
-  deleted?: number;
+  selected?: Array<{
+    id: string;
+    resource?: string | null;
+    issuer?: string | null;
+  }>;
+  removed?: Array<{ id: string }>;
 }) {
   const executed: Array<Rendered> = [];
   const wheres: Array<Rendered> = [];
+  const deletes: Array<{ table: string; where: Rendered }> = [];
   const limits: Array<number> = [];
   const selected = options.selected ?? [];
-
-  const where = (condition: SQL | undefined) => {
-    if (condition !== undefined) wheres.push(render(condition));
-  };
 
   const tx = {
     execute: (fragment: SQL) => {
@@ -46,7 +47,7 @@ function setup(options: {
     select: () => ({
       from: () => ({
         where: (condition: SQL | undefined) => {
-          where(condition);
+          if (condition !== undefined) wheres.push(render(condition));
 
           return Object.assign(Promise.resolve(selected), {
             limit: (count: number) => {
@@ -58,11 +59,18 @@ function setup(options: {
         },
       }),
     }),
-    delete: () => ({
+    delete: (table: Table) => ({
       where: (condition: SQL | undefined) => {
-        where(condition);
+        const entry = {
+          table: getTableName(table),
+          where: condition === undefined ? render(sql``) : render(condition),
+        };
 
-        return Promise.resolve({ count: options.deleted ?? 0 });
+        deletes.push(entry);
+
+        return Object.assign(Promise.resolve({ count: 1 }), {
+          returning: () => Promise.resolve(options.removed ?? []),
+        });
       },
     }),
   };
@@ -75,6 +83,7 @@ function setup(options: {
     repository: new OwnerGrantRepository(asDatabase(db)),
     executed,
     wheres,
+    deletes,
     limits,
   };
 }
@@ -96,12 +105,12 @@ describe('OwnerGrantRepository', () => {
     ]);
   });
 
-  it('finds one grant by id on the owner lane', async () => {
-    const test = setup({ selected: [{ id: 'g1' }, { id: 'g2' }] });
+  it('finds nothing to disconnect when no grant of the owner has the id', async () => {
+    const test = setup({});
 
-    await expect(test.repository.find(OWNER, 'g1')).resolves.toEqual({
-      id: 'g1',
-    });
+    await expect(
+      test.repository.disconnect(OWNER, 'g1'),
+    ).resolves.toBeUndefined();
     expect(test.executed).toEqual([IDENTITY]);
     expect(test.limits).toEqual([1]);
     expect(test.wheres).toEqual([
@@ -110,32 +119,47 @@ describe('OwnerGrantRepository', () => {
         params: ['mcp', 'oauth', OWNER, 'g1'],
       },
     ]);
+    expect(test.deletes).toEqual([]);
   });
 
-  it('finds nothing when no row is visible', async () => {
-    const test = setup({});
-
-    await expect(test.repository.find(OWNER, 'g1')).resolves.toBeUndefined();
-  });
-
-  it.each([
-    [1, true],
-    [0, false],
-  ])(
-    'deletes at the version it read (%i row) on the owner lane',
-    async (count, deleted) => {
-      const test = setup({ deleted: count });
-
-      await expect(
-        test.repository.delete(OWNER, { id: 'g1', expectedVersion: 4 }),
-      ).resolves.toBe(deleted);
-      expect(test.executed).toEqual([IDENTITY]);
-      expect(test.wheres).toEqual([
+  it('A grant disconnect removes the logins, then the bindings, then the grant', async () => {
+    const test = setup({
+      selected: [
         {
-          sql: `(((${OWNER_GRANTS})) and ("stored_credentials"."id" = $4 and "stored_credentials"."version" = $5))`,
-          params: ['mcp', 'oauth', OWNER, 'g1', 4],
+          id: 'g1',
+          resource: 'https://mcp.example/mcp',
+          issuer: 'https://auth.example',
         },
-      ]);
-    },
-  );
+      ],
+      removed: [{ id: 'g1' }],
+    });
+
+    await expect(test.repository.disconnect(OWNER, 'g1')).resolves.toEqual({
+      id: 'g1',
+    });
+    expect(test.executed).toEqual([IDENTITY]);
+    expect(test.deletes).toEqual([
+      {
+        table: 'mcp_oauth_logins',
+        where: {
+          sql: '(("mcp_oauth_logins"."owner_user_id" = $1) and ("mcp_oauth_logins"."resource_key" = $2) and ("mcp_oauth_logins"."issuer" = $3))',
+          params: [OWNER, 'https://mcp.example/mcp', 'https://auth.example'],
+        },
+      },
+      {
+        table: 'mcp_grant_bindings',
+        where: {
+          sql: '(("mcp_grant_bindings"."owner_user_id" = $1) and ("mcp_grant_bindings"."resource" = $2) and ("mcp_grant_bindings"."issuer" = $3))',
+          params: [OWNER, 'https://mcp.example/mcp', 'https://auth.example'],
+        },
+      },
+      {
+        table: 'stored_credentials',
+        where: {
+          sql: `(((${OWNER_GRANTS})) and ("stored_credentials"."id" = $4))`,
+          params: ['mcp', 'oauth', OWNER, 'g1'],
+        },
+      },
+    ]);
+  });
 });

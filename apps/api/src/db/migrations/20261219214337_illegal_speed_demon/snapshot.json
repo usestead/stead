@@ -1,0 +1,990 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "76a132fd-4aee-456c-87ab-5815c0b141f1",
+  "prevIds": ["d2008f8a-30ba-4c90-8bda-67e496db2bc9"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcp_grant_bindings"],
+      "writes": [
+        "s|tbl|public.mcp_grant_bindings",
+        "n|tbl|public.mcp_grant_bindings",
+        "e|tbl|public.mcp_grant_bindings",
+        "n|rel|public.mcp_grant_bindings",
+        "n|type|public.mcp_grant_bindings",
+        "n|rel|public.mcp_grant_bindings_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcp_oauth_logins"],
+      "writes": [
+        "s|tbl|public.mcp_oauth_logins",
+        "n|tbl|public.mcp_oauth_logins",
+        "e|tbl|public.mcp_oauth_logins",
+        "n|rel|public.mcp_oauth_logins",
+        "n|type|public.mcp_oauth_logins",
+        "n|rel|public.mcp_oauth_logins_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_grant_bindings",
+        "mcp_grant_bindings_unique"
+      ],
+      "writes": [
+        "s|idx|public.mcp_grant_bindings_unique",
+        "n|idx|public.mcp_grant_bindings_unique",
+        "e|idx|public.mcp_grant_bindings_unique",
+        "n|rel|public.mcp_grant_bindings_unique"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_grant_bindings",
+        "n|sch|public",
+        "n|col|public.mcp_grant_bindings.owner_user_id",
+        "n|col|public.mcp_grant_bindings.machine",
+        "n|col|public.mcp_grant_bindings.root_path",
+        "n|col|public.mcp_grant_bindings.resource",
+        "n|col|public.mcp_grant_bindings.issuer",
+        "n|col|public.mcp_grant_bindings.digest_key_id",
+        "n|col|public.mcp_grant_bindings.definition_digest"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_oauth_logins",
+        "mcp_oauth_logins_state_hash_unique"
+      ],
+      "writes": [
+        "s|idx|public.mcp_oauth_logins_state_hash_unique",
+        "n|idx|public.mcp_oauth_logins_state_hash_unique",
+        "e|idx|public.mcp_oauth_logins_state_hash_unique",
+        "n|rel|public.mcp_oauth_logins_state_hash_unique"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_logins",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_logins.state_hash"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_grant_bindings"],
+      "writes": [
+        "s|fk|public.mcp_grant_bindings.mcp_grant_bindings_owner_user_id_users_id_fkey",
+        "n|fk|public.mcp_grant_bindings.mcp_grant_bindings_owner_user_id_users_id_fkey",
+        "e|fk|public.mcp_grant_bindings.mcp_grant_bindings_owner_user_id_users_id_fkey",
+        "n|con|public.mcp_grant_bindings.mcp_grant_bindings_owner_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_grant_bindings",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.mcp_grant_bindings.owner_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_oauth_logins"],
+      "writes": [
+        "s|fk|public.mcp_oauth_logins.mcp_oauth_logins_owner_user_id_users_id_fkey",
+        "n|fk|public.mcp_oauth_logins.mcp_oauth_logins_owner_user_id_users_id_fkey",
+        "e|fk|public.mcp_oauth_logins.mcp_oauth_logins_owner_user_id_users_id_fkey",
+        "n|con|public.mcp_oauth_logins.mcp_oauth_logins_owner_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_logins",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_logins.owner_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_oauth_logins"],
+      "writes": [
+        "s|fk|public.mcp_oauth_logins.mcp_oauth_logins_chat_id_chats_id_fkey",
+        "n|fk|public.mcp_oauth_logins.mcp_oauth_logins_chat_id_chats_id_fkey",
+        "e|fk|public.mcp_oauth_logins.mcp_oauth_logins_chat_id_chats_id_fkey",
+        "n|con|public.mcp_oauth_logins.mcp_oauth_logins_chat_id_chats_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_logins",
+        "n|sch|public",
+        "n|tbl|public.chats",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_logins.chat_id",
+        "n|col|public.chats.id",
+        "e|uniqueness|public.chats.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "mcp_grant_bindings"],
+      "writes": [
+        "s|pol|public.mcp_grant_bindings.mcp_grant_bindings_owner",
+        "n|pol|public.mcp_grant_bindings.mcp_grant_bindings_owner",
+        "e|pol|public.mcp_grant_bindings.mcp_grant_bindings_owner"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_grant_bindings",
+        "n|sch|public",
+        "e|rls|public.mcp_grant_bindings"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "mcp_oauth_logins"],
+      "writes": [
+        "s|pol|public.mcp_oauth_logins.mcp_oauth_logins_owner",
+        "n|pol|public.mcp_oauth_logins.mcp_oauth_logins_owner",
+        "e|pol|public.mcp_oauth_logins.mcp_oauth_logins_owner"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_logins",
+        "n|sch|public",
+        "e|rls|public.mcp_oauth_logins"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcp_grant_bindings",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcp_oauth_logins",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "machine",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "root_path",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "server_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "resource",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "issuer",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "definition_digest",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "digest_key_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "state_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "server_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "resource",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "resource_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "issuer",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "issuer_metadata",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "redirect_uri",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "client_source",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "client_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "token_endpoint_auth_method",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "registration_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "registration_version",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "verifier_key_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "verifier",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "definition_digest",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "digest_key_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "grant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "grant_generation",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "machine",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "root_path",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "claimed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "mcp_grant_bindings_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "owner_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "machine",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "root_path",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "resource",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "issuer",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "digest_key_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "definition_digest",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_state_hash_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "state_hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "mcp_grant_bindings_owner_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_owner_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_chat_id_chats_id_fkey",
+        "nameExplicit": false,
+        "columns": ["chat_id"],
+        "schemaTo": "public",
+        "tableTo": "chats",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "mcp_grant_bindings_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_client_source_check",
+        "value": "\"client_source\" in ('configured', 'document', 'registered')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_registration_check",
+        "value": "(\"registration_id\" is null) = (\"registration_version\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_grant_check",
+        "value": "(\"grant_id\" is null) = (\"grant_generation\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_target_check",
+        "value": "(\"machine\" is null) = (\"root_path\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_grant_bindings",
+        "name": "mcp_grant_bindings_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"mcp_grant_bindings\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "withCheck": "\"mcp_grant_bindings\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_logins",
+        "name": "mcp_oauth_logins_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"mcp_oauth_logins\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "withCheck": "\"mcp_oauth_logins\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "entityType": "policies"
+      }
+    }
+  ]
+}

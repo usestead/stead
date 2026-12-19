@@ -22,6 +22,8 @@ export * from './machines-status';
 
 export * from './stored-credentials';
 
+export * from './mcp-oauth-logins';
+
 export * from './media';
 
 export * from './model-context';

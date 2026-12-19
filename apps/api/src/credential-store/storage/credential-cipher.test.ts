@@ -4,7 +4,9 @@ import {
   openCodexLogin,
   openMcpClient,
   openMcpGrant,
+  openLoginVerifier,
   openStaticKey,
+  sealLoginVerifier,
   sealPayload,
 } from './credential-cipher';
 import { parseCredentialKeys } from '../credential-keys';
@@ -475,5 +477,48 @@ describe('MCP payload binding', () => {
       idToken: 'it',
       accountId: 'acct',
     });
+  });
+});
+
+describe('owner login verifier', () => {
+  const login = { loginId: 'login-a', ownerUserId: 'owner-a' };
+
+  it('round trips the verifier of one login', () => {
+    const sealed = sealLoginVerifier(ringA, login, 'verifier-1');
+
+    expect(sealed.payload.toString('utf8')).not.toContain('verifier-1');
+    expect(openLoginVerifier(ringA, login, sealed)).toBe('verifier-1');
+  });
+
+  it.each([
+    ['another login', { ...login, loginId: 'login-b' }],
+    ['another owner', { ...login, ownerUserId: 'owner-b' }],
+  ])('does not decrypt for %s', (_name, moved) => {
+    const sealed = sealLoginVerifier(ringA, login, 'verifier-1');
+
+    expectDecryptError(
+      () => openLoginVerifier(ringA, moved, sealed),
+      'authentication_failed',
+    );
+  });
+
+  it('does not decrypt as a grant payload', () => {
+    const sealed = sealLoginVerifier(ringA, login, 'verifier-1');
+
+    expectDecryptError(
+      () =>
+        openMcpGrant(
+          ringA,
+          {
+            id: login.loginId,
+            ownerUserId: login.ownerUserId,
+            name: null,
+            service: 'mcp',
+            kind: 'oauth',
+          },
+          sealed,
+        ),
+      'authentication_failed',
+    );
   });
 });

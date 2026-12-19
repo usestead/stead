@@ -1,8 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
-import { storedCredentials } from '../../db/schema';
+import {
+  mcpGrantBindings,
+  mcpOAuthLogins,
+  storedCredentials,
+} from '../../db/schema';
 import { inLane } from './credential-lane';
 import type { StoredCredentialRow } from './stored-credential.repository';
 
@@ -32,38 +36,52 @@ export class OwnerGrantRepository {
     );
   }
 
-  /** One grant by id: another owner's id finds nothing. */
-  async find(
+  /**
+   * A grant disconnect, in one transaction: the login rows of the key first,
+   * claimed or not, then every binding of the key, then the grant (C1, L8).
+   * Returns the row it deleted, or `undefined` when the owner holds no grant
+   * with this id. A completion deletes its login row before it writes the
+   * grant, so the two run one after the other.
+   */
+  async disconnect(
     ownerUserId: string,
     id: string,
   ): Promise<StoredCredentialRow | undefined> {
     return inLane(this.db, { ownerUserId }, async (tx) => {
-      const [row] = await tx
+      const [grant] = await tx
         .select()
         .from(storedCredentials)
         .where(and(ownerGrantRows(ownerUserId), eq(storedCredentials.id, id)))
         .limit(1);
 
-      return row;
-    });
-  }
+      if (grant?.resource == null || grant.issuer === null) return undefined;
 
-  /** Deletes one grant at the version it read. */
-  async delete(
-    ownerUserId: string,
-    input: { readonly id: string; readonly expectedVersion: number },
-  ): Promise<boolean> {
-    return inLane(this.db, { ownerUserId }, async (tx) => {
-      const deleted = await tx
-        .delete(storedCredentials)
+      await tx
+        .delete(mcpOAuthLogins)
         .where(
           and(
-            ownerGrantRows(ownerUserId),
-            sql`${storedCredentials.id} = ${input.id} and ${storedCredentials.version} = ${input.expectedVersion}`,
+            eq(mcpOAuthLogins.ownerUserId, ownerUserId),
+            eq(mcpOAuthLogins.resourceKey, grant.resource),
+            eq(mcpOAuthLogins.issuer, grant.issuer),
           ),
         );
 
-      return (deleted.count ?? 0) > 0;
+      await tx
+        .delete(mcpGrantBindings)
+        .where(
+          and(
+            eq(mcpGrantBindings.ownerUserId, ownerUserId),
+            eq(mcpGrantBindings.resource, grant.resource),
+            eq(mcpGrantBindings.issuer, grant.issuer),
+          ),
+        );
+
+      const [removed] = await tx
+        .delete(storedCredentials)
+        .where(and(ownerGrantRows(ownerUserId), eq(storedCredentials.id, id)))
+        .returning();
+
+      return removed;
     });
   }
 }
