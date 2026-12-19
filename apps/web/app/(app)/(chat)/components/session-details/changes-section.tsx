@@ -9,7 +9,7 @@ import {
   GitPullRequestClosedIcon,
   GitPullRequestDraftIcon,
   GitPullRequestIcon,
-  Unlink2Icon,
+  XIcon,
 } from "lucide-react";
 
 import { Button } from "@workspace/ui/components/button";
@@ -312,8 +312,6 @@ function StatusLinkText({
 }) {
   const state = pullRequestState(status);
   const { StateIcon } = PULL_REQUEST_STATES[state];
-  const additions = status.additions.toLocaleString("en-US");
-  const deletions = status.deletions.toLocaleString("en-US");
 
   return (
     <>
@@ -330,13 +328,40 @@ function StatusLinkText({
         >
           <span className="shrink-0">#{number}</span>
           <span aria-hidden="true">·</span>
-          {/* What yields on a narrow row: the counts are on the pull request,
-              so an ellipsis is honest here. */}
-          <span className="min-w-0 truncate">{`+${additions} −${deletions}`}</span>
+          <LineCounts
+            additions={status.additions}
+            deletions={status.deletions}
+          />
           {status.ci && <CiMark ci={status.ci} />}
         </span>
       </span>
     </>
+  );
+}
+
+const COMPACT_COUNT = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/**
+ * The added and deleted lines. Exact counts do not fit beside the CI mark on
+ * the rail, and an ellipsis would cut a number mid-digit, so the row shows
+ * them compact; the native title and screen readers get them exact.
+ */
+function LineCounts({
+  additions,
+  deletions,
+}: Pick<ChatLinkStatusResponse, "additions" | "deletions">) {
+  const exact = `+${additions.toLocaleString("en-US")} −${deletions.toLocaleString("en-US")}`;
+
+  return (
+    <span title={exact} className="min-w-0 truncate">
+      <span aria-hidden="true">
+        {`+${COMPACT_COUNT.format(additions)} −${COMPACT_COUNT.format(deletions)}`}
+      </span>
+      <span className="sr-only">{exact}</span>
+    </span>
   );
 }
 
@@ -367,9 +392,11 @@ function ciPresentation({ state, passed, total }: ChatLinkCiResponse) {
 }
 
 /**
- * The CI rollup at the end of line two: a mark and passed of total. No
- * tooltip trigger can live inside the link, so the native title shows the
- * sentence that screen readers get.
+ * The CI rollup at the end of line two: a mark, and passed of total while CI
+ * runs or fails. A passed rollup is its mark alone, as in GitHub's pull
+ * request list, so the line counts keep their room. No tooltip trigger can
+ * live inside the link, so the native title shows the sentence that screen
+ * readers get.
  */
 function CiMark({ ci }: { ci: ChatLinkCiResponse }) {
   const { MarkIcon, label, failing } = ciPresentation(ci);
@@ -382,9 +409,11 @@ function CiMark({ ci }: { ci: ChatLinkCiResponse }) {
         aria-hidden="true"
         className={cn("size-3.5!", failing && "text-destructive")}
       />
-      <span aria-hidden="true">
-        {ci.passed}/{ci.total}
-      </span>
+      {ci.state !== "SUCCESS" && (
+        <span aria-hidden="true">
+          {ci.passed}/{ci.total}
+        </span>
+      )}
       <span className="sr-only">{label}</span>
     </span>
   );
@@ -438,7 +467,7 @@ function UnlinkButton({
           {removing ? (
             <Spinner aria-hidden="true" className="size-3" />
           ) : (
-            <Unlink2Icon aria-hidden="true" />
+            <XIcon aria-hidden="true" />
           )}
         </TooltipTrigger>
         <TooltipContent>Unlink</TooltipContent>

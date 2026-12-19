@@ -184,8 +184,11 @@ export const Basic: Story = {
     await expect(
       canvas.getByText("<b>fix</b>: a title is text, not markup"),
     ).toBeVisible();
-    await expect(canvas.getByText("+23,332 −478")).toBeVisible();
-    await expect(canvas.getByText("42/42")).toBeVisible();
+    await expect(canvas.getByText("+23.3K −478")).toBeVisible();
+    await expect(canvas.getByTitle("+23,332 −478")).toBeVisible();
+    await expect(canvas.getByTitle("CI passed 42 of 42")).toBeVisible();
+    // A passed rollup is its mark alone.
+    await expect(canvas.queryByText("42/42")).toBeNull();
   },
 };
 
@@ -208,7 +211,7 @@ export const NoLinks: Story = {
 };
 
 /**
- * Use for the states a row tells apart by its monochrome icon and its name: open, draft, merged, and closed (its title muted), CI passing, running, and failing (only the failure mark is red), and a link without status, which shows its short reference and its URL.
+ * Use for the states a row tells apart by its monochrome icon and its name: open, draft, merged, and closed (its title muted); CI passed (the mark alone), running, and failing (only the failure mark is red, beside passed of total); and a link without status, which shows its short reference and its URL.
  *
  * @summary Every pull request and CI state, and a link without status
  */
@@ -230,7 +233,7 @@ export const PullRequestStates: Story = {
     await expect(canvas.getByTitle("CI passed 42 of 42")).toBeVisible();
     await expect(
       canvas.getByTitle("CI running, 37 of 46 passed"),
-    ).toBeVisible();
+    ).toHaveTextContent(/^37\/46/u);
     await expect(
       canvas.getByTitle("CI failing, 37 of 46 passed"),
     ).toBeVisible();
@@ -393,7 +396,7 @@ export const AddInvalidValue: Story = {
 
     await userEvent.type(input, "github.com/usestead/stead/issues/7");
     await expect(input).toHaveAccessibleDescription(
-      "Use github.com/owner/repo/pull/number",
+      "Use github.com/owner/repo/pull/N",
     );
     await expect(input).toHaveAttribute("aria-invalid", "false");
     await expect(canvas.queryByRole("alert")).toBeNull();
@@ -401,7 +404,7 @@ export const AddInvalidValue: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Use github.com/owner/repo/pull/number",
+      "Use github.com/owner/repo/pull/N",
     );
     await expect(args.onAdd).not.toHaveBeenCalled();
 

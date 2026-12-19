@@ -172,10 +172,13 @@ function LinkPullRequestField({ inputRef, ...editor }: FieldProps) {
     <form onSubmit={handlers.onSubmit} className="flex flex-col gap-1">
       <InputGroup>
         <InputGroupAddon onMouseDown={keepFocus}>
-          <GitPullRequestIcon aria-hidden="true" />
+          {/* Pulled back by the field's 1px border, as the input is pushed
+              on, so the icon and the text sit in the rows' columns. */}
+          <GitPullRequestIcon aria-hidden="true" className="-ml-px" />
         </InputGroupAddon>
         <InputGroupInput
           ref={inputRef}
+          className="ml-0.5"
           type="text"
           inputMode="url"
           autoComplete="off"
@@ -277,7 +280,7 @@ function FieldLine({
 }) {
   if (error !== undefined) {
     return (
-      <p id={id} role="alert" className="pr-2 pl-8 text-xs text-destructive">
+      <p id={id} role="alert" className="px-2 text-xs text-destructive">
         {error}
       </p>
     );
@@ -285,7 +288,7 @@ function FieldLine({
 
   if (pullRequest) {
     return (
-      <p id={id} className="pr-2 pl-8 text-xs text-muted-foreground">
+      <p id={id} className="px-2 text-xs text-muted-foreground">
         {pullRequestReference(pullRequest)}
       </p>
     );
@@ -299,9 +302,9 @@ function FieldLine({
       key={attempted ? "refused" : "hint"}
       id={id}
       role={attempted ? "alert" : undefined}
-      className="pr-2 pl-8 text-xs text-muted-foreground"
+      className="px-2 text-xs text-muted-foreground"
     >
-      Use github.com/owner/repo/pull/number
+      Use github.com/owner/repo/pull/N
     </p>
   );
 }
