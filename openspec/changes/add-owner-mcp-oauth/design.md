@@ -278,7 +278,8 @@ the local superuser. The marker gives the same protection against a wrong code p
 - A request path cannot call the purge, because no request path sets the marker.
 - The function refuses a call under an owner identity or under the system marker.
 
-Residual: code that runs as `app` can set the marker and pass every key id. L12 accepts the marker without a role (OQ22).
+Residual: code that runs as `app` can set the marker and pass every key id. L12 accepts the marker without a role
+(OQ22).
 
 The header row (L3, `owner-servers`) is a new kind of the service `mcp`:
 
@@ -388,7 +389,7 @@ So a Workspace entry with `oauth` uses an owner grant only when a binding of tha
 root needs a new confirmation. The owner confirms from the entry card in the Chat, on the entry result or on a login notice (L7). The confirm request reads the Machine
 and the root from the `chats` row and the entry again from the Machine, and the digest must equal the one that the card
 showed. The card shows the server name, the resource origin, and the issuer host. The digest and its key id travel only
-in the confirm request, in a display-only part of the entry card, and in the owner's Run event that streams that card.
+in the confirm request and in the login card. The card travels as a display-only part and in its owner's Run event.
 
 The digest key (F3). The shipped `definitionDigest` (`apps/api/src/mcp/oauth/definition-digest.ts:28-31`) derives its
 HMAC key from `ring.primary`. A binding persists its digest, so with that rule a key rotation would void every binding.
@@ -462,17 +463,17 @@ transcript turns that event into the part in its in-memory parts list (`assistan
 stores the list, and the event streams the card to the open Chat without a reload. A Continue replays the kept card
 through `kept-parts-events.ts`, as it replays a cap notice.
 
-The dispatch transaction must not write the card into the stored reply (N1). Dispatch resets the reply parts to `[]`
+The dispatch transaction does not write the card into the stored reply (N1). Dispatch resets the reply parts to `[]`
 (`resetRunningReply` in `attempt-dispatch.ts`, `upsertRunningReply` in `running-reply-repository.ts`). Each step write
 then replaces every part with the in-memory list (`updateRunningReplyParts`, called from `attempt-run-records.ts`). A
-card written at dispatch would be lost at the first step write, while the notice state records it, so the no-repeat rule
-would suppress it for good.
+card written at dispatch would be lost at the first step write. The notice state would still record it, so the no-repeat
+rule would suppress it for good.
 
-Request assembly keeps text, reasoning, `data-context`, and tool parts and
-drops every other part (`StoredReplyProjection.appendPart` in `apps/api/src/chats/context-builder.ts`), so a new part type
-stays out of model input with no change to the builder. AGENTS.md needs a spec for any omission from replay, so
-`context-injection` declares the card display-only (L7). The layer adds tests for the other readers: compaction input,
-the search projection (which names cap notices explicitly), recall, the public share, and shared forks.
+Request assembly keeps text, reasoning, `data-context`, and tool parts and drops every other part
+(`StoredReplyProjection.appendPart` in `apps/api/src/chats/context-builder.ts`), so a new part type stays out of model
+input with no change to the builder. AGENTS.md needs a spec for any omission from replay, so `context-injection`
+declares the card display-only (L7). The layer adds tests for the other readers: compaction input, the search projection
+(which names cap notices explicitly), recall, the public share, and shared forks.
 
 One part type serves the entry result and the notice (L7):
 
@@ -481,24 +482,25 @@ One part type serves the entry result and the notice (L7):
   resource origin, the issuer host from the recorded grant key, and the L5 warning when it applies. It offers Connect or
   Confirm. A Confirm card holds the digest and its key id. Confirm from a notice follows D8: the Machine and the root
   come from the `chats` row, the entry is read again, and the digest must match the card.
-- **When.** At each Run attempt, before its first model request. The transaction that dispatches that request writes only
-  the notice state, as it writes the tool-availability reminder. The card enters the parts list through its Run event. The root can come from Chat creation, a Project start location, an owner fork, or an entry. An
-  entry during the Run shows the card on its entry result instead, and the notice state records it.
+- **When.** At each Run attempt, before its first model request. The transaction that dispatches that request writes
+  only the notice state, as it writes the tool-availability reminder. The card enters the parts list through its Run
+  event. The root can come from Chat creation, a Project start location, an owner fork, or an entry. An entry during the
+  Run shows the card on its entry result instead, and the notice state records it.
 - **Owner-declared servers** keep the L4 notice: the server name, the reason, and a link to Connect in Settings. The web
   client builds the link, so the stored part holds no URL.
 - Settings still offers Connect on a binding (S4), for a lost grant outside a Chat.
 
 No repeat (F4). The rule needs a store, because client sets are per process and stop when idle. The store is a new
 column `chats.mcp_login_notices`, a map from server id to the action of the last card and, for Confirm, its digest and
-key id. The `chats` row already has forced RLS with an owner policy, and single-flight leaves one Run that writes it. The
-dispatch transaction writes the map, and the attempt adds each card that it recorded to its parts list. An attempt that
-dispatches nothing writes neither. Each
-entry also records the Run that wrote the card. A retry resets the parts of its reply (`upsertRunningReply` in
-`apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`), so a retry adds again each card that its own Run
-recorded, and a later Run writes none for an unchanged entry. A new card is written when the server has no entry or the entry differs. An
-entry is removed when an attempt connects the server, or when the server leaves the declarations or the Workspace.
-An owner fork starts with an empty login-notice state (N5). `ChatInheritedValues` in `chats-repository.ts` names each copied
-column, and the new column is not one of them. Deriving the state from stored parts was rejected: the parts do not record that a server left `auth`.
+key id. The `chats` row already has forced RLS with an owner policy, and single-flight leaves one Run that writes it.
+The dispatch transaction writes the map, and the attempt adds each card that it recorded to its parts list. An attempt
+that dispatches nothing writes neither. Each entry also records the Run that wrote the card. A retry resets the parts of
+its reply (`upsertRunningReply` in `apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`), so a retry
+adds again each card that its own Run recorded, and a later Run adds none for an unchanged entry. A new card is added
+when the server has no entry or the entry differs. An entry is removed when an attempt connects the server, or when the
+server leaves the declarations or the Workspace. An owner fork starts with an empty login-notice state (N5).
+`ChatInheritedValues` in `chats-repository.ts` names each copied column, and the new column is not one of them. Deriving
+the state from stored parts was rejected: the parts do not record that a server left `auth`.
 
 Residual (moderate confidence). The map commits at dispatch, and the card reaches the stored reply at the next parts
 write. An attempt can end between the two, and its Run can end with no retry. Then the stored reply can lack a card that
@@ -511,8 +513,9 @@ modified so the record holds one server entry for such a server, and the reminde
 waits for a login. The bounded 30-second wait of a changed grant (E2) is a wait for a reconnect after a login, and it
 stays.
 
-Alternatives: a Run event with no stored part, which the transcript would have to read for finished Runs; or a card on the triggering
-user message beside the availability reminder, which would put an owner action inside the owner's own message.
+Alternatives: a Run event with no stored part, which the transcript would have to read for finished Runs; or a card on
+the triggering user message beside the availability reminder, which would put an owner action inside the owner's own
+message.
 
 ### D12. The mix-up warning and the accepted risks for untrusted metadata
 
@@ -604,18 +607,20 @@ header value). The proposal layer does not edit it.
 - `owner-workspace` shows the login card on the entry result only (L11). A Chat whose Workspace root came from Chat
   creation, a Project start location, or a fork has no card until `owner-notices` adds the notice. Its server stays
   unavailable as `auth`, so this gap fails closed.
-- A purge keeps the bindings of the grants that it deletes (L10). A binding confirmed under a new first key, for a grant
-  that stayed under the removed key, then applies to the next login of that key with no new Confirm.
+- A purge keeps the bindings of the grants that it deletes (L10). So a binding confirmed under a new first key can
+  survive while its grant stayed under the removed key. That binding applies to the next login of that key with no new
+  Confirm.
 - A daemon older than `owner-logins` reports an OAuth entry as unavailable with its unknown-field diagnostic.
 
 ## Migration Plan
 
-Pre-launch, so no compatibility paths. `owner-grants` adds the owner policy, the re-key policy, the key-id aggregate, and
-the purge function on `stored_credentials`, and grants `app_rls` `SELECT` and `DELETE` on that table. `owner-logins` adds `mcp_oauth_logins` and the grant binding table, each with
-forced RLS and an owner policy. `owner-servers` adds the declaration table and the `header` kind with its checks.
-`owner-notices` adds the column `chats.mcp_login_notices`, and `owner-workspace` adds none. Each migration is transactional and idempotent, with
-`FORCE ROW LEVEL SECURITY` restored after generation. Rollback of a layer drops its migration on a disposable database. The
-live instance is not reset without Leo's agreement.
+Pre-launch, so no compatibility paths. `owner-grants` adds the owner policy, the re-key policy, the key-id aggregate,
+and the purge function on `stored_credentials`, and grants `app_rls` `SELECT` and `DELETE` on that table. `owner-logins`
+adds `mcp_oauth_logins` and the grant binding table, each with forced RLS and an owner policy. `owner-servers` adds the
+declaration table and the `header` kind with its checks. `owner-notices` adds the column `chats.mcp_login_notices`, and
+`owner-workspace` adds none. Each migration is transactional and idempotent, with `FORCE ROW LEVEL SECURITY` restored
+after generation. Rollback of a layer drops its migration on a disposable database. The live instance is not reset
+without Leo's agreement.
 
 ## Open Questions
 
@@ -650,12 +655,12 @@ S13). L7 closes OQ17, and L9 closes OQ14. L10 to L12 close OQ16 and OQ22 to OQ28
   Layer 3 then merges with Workspace entries from Chat creation, a Project, or a fork that show no card until layer 5.
   Those servers stay `auth`, so the gap fails closed. The alternative moves task 5.1's Workspace part into layer 3, which
   is already about 2,800 lines.
-- **OQ25. Re-stamp bindings after a key rotation?** Closed by L12: no (S9). An operator removes an old key rarely, and the
-  card offers Confirm. A re-stamp adds a write to every request path for that case.
+- **OQ25. Re-stamp bindings after a key rotation?** Closed by L12: no (S9). An operator removes an old key rarely, and
+  the card offers Confirm. A re-stamp adds a write to every request path for that case.
 - **OQ26. The notice store.** Closed by L12: the `chats` column (S10). The row already has forced RLS, and single-flight
   gives it one writer. A separate table would add a policy and an isolation test for the same data.
-- **OQ27. A server entry for operator servers too?** Closed by L12: not in this change (S11). An operator server in `auth`
-  that never connected is equally invisible to the model today, but changing it is outside #2335.
+- **OQ27. A server entry for operator servers too?** Closed by L12: not in this change (S11). An operator server in
+  `auth` that never connected is equally invisible to the model today, but changing it is outside #2335.
 - **OQ28. Bindings after a purge.** Closed by L10: the purge keeps the bindings. The purge deletes a grant of a removed
-  key and leaves its bindings, so a later login of that key applies them with no new Confirm. The recommendation was to
+  key and leaves its bindings. A later login of that key applies them with no new Confirm. The recommendation was to
   delete them as a disconnect does (L8). Leo accepted the narrow residual of L10 instead.
