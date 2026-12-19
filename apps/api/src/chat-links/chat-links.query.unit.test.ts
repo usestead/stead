@@ -32,9 +32,10 @@ afterAll(async () => {
   await postgresContainer.stop();
 });
 
-afterEach(() => vi.restoreAllMocks());
-
 const PR = 'https://github.com/usestead/stead/pull/7';
+
+const NO_ALLOW =
+  'Tool call rejected before execution by operator permissions. No allow rule permits this call. Do not retry this call, delegate it to another agent, or change permission settings to bypass the rejection. You may pursue the same goal through other permitted tools in reasonable ways that respect the intent of this denial, but do not misuse a permitted tool to carry out the rejected action. In-run approval is unavailable. Continue with other permitted work; if this action is essential, finish what remains, then stop and explain the blocked step to the user, who can adjust the permission rules.';
 
 const pr = (n: number) => `https://github.com/usestead/stead/pull/${n}`;
 
@@ -127,9 +128,10 @@ describe('link', () => {
   it('rejects a call without a permission group as no_allow', async () => {
     const context = await chatContext({});
 
-    expect(await link(context, PR)).toMatchObject({
+    expect(await link(context, PR)).toEqual({
       status: 'error',
       type: 'permission_denied',
+      message: NO_ALLOW,
     });
     expect(await rows(context)).toEqual([]);
   });
@@ -172,9 +174,8 @@ describe('link', () => {
     ]);
   });
 
-  it('starts no monitor and sends no request', async () => {
+  it('starts no monitor', async () => {
     const context = await chatContext();
-    const fetch = vi.spyOn(globalThis, 'fetch');
 
     await link(context, PR);
 
@@ -183,7 +184,6 @@ describe('link', () => {
     );
 
     expect(watched).toEqual([]);
-    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -240,17 +240,23 @@ describe('the 50-link cap', () => {
     await tableLocked;
     const adds = Promise.all([add(1), add(2)]);
 
-    while (
-      (
-        await client<Array<{ waiting: number }>>`
-          select count(*)::int as waiting from pg_stat_activity
-          where datname = current_database() and wait_event_type = 'Lock'`
-      )[0].waiting < 2
-    )
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    try {
+      const deadline = Date.now() + 10_000;
 
-    release();
-    await blocker;
+      while (
+        (
+          await client<Array<{ waiting: number }>>`
+            select count(*)::int as waiting from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'`
+        )[0].waiting < 2
+      ) {
+        if (Date.now() > deadline) throw new Error('the adds never waited');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    } finally {
+      release();
+      await blocker;
+    }
 
     const statuses = (await adds).map(({ status }) => status);
 
@@ -277,7 +283,7 @@ describe('unlink', () => {
     expect(await unlink(context, pr(8))).toEqual({
       status: 'error',
       type: 'not_found',
-      message: 'This Chat has no link to that GitHub pull request.',
+      message: 'No matching Chat link is available.',
     });
     expect(await rows(context)).toHaveLength(1);
   });

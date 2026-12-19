@@ -294,6 +294,8 @@ describe('portable web address policy', () => {
       'exit_workspace',
       'stop',
       'monitor',
+      'link',
+      'unlink',
     ]);
     expect(PORTABLE_TOOL_PERMISSIONS).not.toHaveProperty(
       'search_conversations',
