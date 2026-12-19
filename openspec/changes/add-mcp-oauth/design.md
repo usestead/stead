@@ -112,6 +112,14 @@ day (#2290 comment 7786270224). They are renamed because D1 to D9 below name the
   attempt needs an exception for the discovery of an explicit owner Connect. The secrecy rule must allow `state` in the
   authorization URL of the requesting owner's Connect response. A Workspace OAuth binding confirmed before the operator adds
   a server with a byte-equal name must be checked again for that collision when it is used, not only when it is confirmed.
+- **Round 8 (Leo, 2026-12-19).** For operator-configured servers, the two remaining limits of the origin rule (D6) are
+  accepted risks: the relay from X's own authorization endpoint to H, and metadata that names H for both endpoints. Each
+  needs the configured server or its named authorization server to be hostile, which the operator chose, and the consent
+  page at H names the attacker's client. The case of untrusted metadata from Workspace and owner sources is decided in
+  #2335. An installation login records the grant row id and `grant_generation` of its key, or their absence, at its start,
+  and its completion writes only while that state holds, so a completion after `mcp:disconnect` inserts nothing. A server
+  without a grant runs one bounded discovery before it settles in `auth`. Attempts that overlap a changed-grant reconnect
+  share its bounded wait. `credential:rotate-keys` re-encrypts both MCP payload kinds, and status still hides them.
 
 ## Context
 
@@ -469,7 +477,7 @@ token request goes to H too, and X never receives the code or the verifier. The 
 well, because the attacker can answer a later login with the same metadata. A configured client is exempt: the operator
 registered it at that issuer, so the metadata cannot substitute another client. Leo approved the rule on 2026-12-19.
 
-Three limits stay, and Leo decides whether to close the second and the third. First, a split-host authorization server
+Three limits stay. Leo accepted the second and the third as risks for operator-configured servers in round 8. First, a split-host authorization server
 that sends no `iss`, for example an authorization page on one host and a token API on another, now needs a configured
 client. The failure names `mcpOAuth.clients` and the redirect URI to register. Second, the rule does not stop X's own
 authorization endpoint from relaying the browser to H with the attacker's client at H and Stead's redirect URI of X. The
@@ -479,7 +487,10 @@ metadata can name H for both the authorization and the token endpoint and regist
 endpoints share an origin, H sends no `iss`, and Stead stores H's tokens under X's key. "A token goes only to the resource
 origin" then sends H's access token to X's server, unless H binds the token to the `resource` that Stead sends (moderate
 confidence). In both cases the operator's only defense is the consent page at H, which names the attacker's client and not
-Stead. The rule closes the case where the authorization URL that Stead shows names H while the code goes to X.
+Stead. The rule closes the case where the authorization URL that Stead shows names H while the code goes to X. Both
+remaining cases need the configured server, or the authorization server that the operator named, to be hostile, and the
+operator chose that server, so Stead accepts them for operator-configured servers (round 8). The case of untrusted metadata
+from Workspace and owner sources is decided in #2335.
 
 The client metadata document client cannot use the per-issuer redirect URI: H accepts the one static document for every
 issuer, so the `iss` rule is its only defense, and that rule fails when H sends no `iss` and X does not advertise the field.
@@ -505,7 +516,8 @@ bound to the login by PKCE and `state`.
 The glossary already uses Attempt for a try at executing a Run, so this record is called an OAuth login, not a login attempt.
 
 An installation login has no row (E4). The waiting `mcp:login` process holds its `state`, PKCE verifier, definition digest,
-the row id and version of a stored registration, and expiry in memory, and nothing else can complete it. The definition
+the row id and version of a stored registration, the row id and `grant_generation` of the grant of its key or the fact
+that none existed, and expiry in memory, and nothing else can complete it. The definition
 digest is an HMAC-SHA-256 over the server id, the transport, the URL, and the `oauth` settings, as configured. Its key is
 derived with HKDF from the first configured Credential key, so the digest cannot be checked against a guessed URL without
 that key. The completion, in the waiting command:
@@ -517,7 +529,10 @@ that key. The completion, in the waiting command:
    sets `authorization_response_iss_parameter_supported`. The callback path must be the recorded redirect URI, so a segment
    of another issuer is refused.
 4. The exchange sends the recorded `resource`, `redirect_uri` and verifier, and the grant is written under the row-version
-   rule. A failed login leaves a stored grant as it was.
+   rule, only while the grant state recorded at the start still holds: the same row id and `grant_generation`, or still no
+   row. Else the login fails as `store_conflict` and writes nothing, so a completion after `mcp:disconnect` inserts no grant
+   and a completion after another login does not replace that login's grant (round 8). A failed login leaves a stored grant
+   as it was.
 
 The command accepts one completion value and then ends. It needs no running API process. It needs the web origin to serve
 the callback page.
@@ -545,7 +560,8 @@ Rejected unless Leo wants a dedicated origin setting (OQ5).
 D2:
 
 - No grant, or a grant in `needs_login`: the server is `unavailable` with `auth`, its catalog is withdrawn, and no
-  reconnect timer runs. Stead sends that server no automatic request until its grant changes. An explicit login, and
+  reconnect timer runs. Each connect runs one bounded discovery first, which records the resource and the issuer that the
+  grant check below needs; after it, Stead sends that server no automatic request until its grant changes. An explicit login, and
   `mcp:status` for an operator entry, can still read its protected resource and authorization server metadata. The
   reconnect requirement of `mcp-tools` is modified to say so, so no rule depends on precedence. A
   401 after a recovery leads to the same state (E1).
@@ -576,7 +592,9 @@ D2:
   first try consumes the change: the server leaves `auth` when its reconnect starts, so a later attempt does not wait again. It enters `auth`
   again only with a new failure, whose record follows the snapshot rule above. An `auth` server whose grant did not change gets
   no reconnect at attempt start. On the shared
-  operator runtime the reconnect is the existing single-flight reconnect, and concurrent attempts wait on the same one.
+  operator runtime the reconnect is the existing single-flight reconnect, and concurrent attempts wait on the same one: an
+  attempt that starts while it runs waits until the first attempt's 30 seconds end, and an attempt that starts after that
+  does not wait.
 - Guidance: the operator log names the server and the command `mcp:login <server>`, once per state change. The tool-availability
   item that the model sees carries the server name and the reason only, never a URL.
 - The Failure class `auth` of provider requests is unrelated. The side-lane reason `credential` (decision and rerank models)
@@ -634,6 +652,7 @@ Workspace OAuth entries and grant binding, and move to the follow-up change with
 | T15 A login completes against a server definition that changed after it started                                                                                              | The digest of the definition is compared at completion (`server_changed`)                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 3.3                     |
 | T16 The callback query leaks through the sign-in redirect, Sentry, Replay, or a referrer                                                                                     | Page exempt from the sign-in redirect; query removed on load; Sentry scrubbing; no-referrer; no-store; CSP; a payload test                                                                                                                                                                                                                                                                                                                                                                                                           | 3.2                     |
 | T17 An authorization server sends `authorization_response_iss_parameter_supported` as a non-boolean, which the SDK reads as "not advertised", so a stripped `iss` would pass | Stead parses the field itself as a strict boolean and fails the login on any other value; it always passes `metadata` to `exchangeAuthorization` (D1)                                                                                                                                                                                                                                                                                                                                                                                | 3.2                     |
+| T18 A login completes after `mcp:disconnect` and stores the grant again                                                                                                      | The login records the grant row id and `grant_generation`, or their absence, at its start, and the completion writes only while that state holds (`store_conflict`)                                                                                                                                                                                                                                                                                                                                                                  | 3.7                     |
 
 `docs/product/threat-model.md` changes in each layer that ships the matching behavior: `operator-egress` (hub egress rule),
 `operator-client` (the client registration, the public client metadata document, and the origin rule of a registered
@@ -655,6 +674,10 @@ layer does not edit it.
 - An authorization server whose authorization and token endpoints have different origins and that does not advertise `iss`
   support needs a configured client (D6, round 7). The failure `issuer_unverifiable` names the setting and the redirect URI
   to register.
+- Accepted risk (round 8): a hostile operator-configured server, or a hostile authorization server that the operator named,
+  can relay the browser from its own authorization endpoint to an honest server, or name that server for both endpoints.
+  The origin rule does not refuse either, and the consent page at the honest server names the attacker's client.
+  Workspace and owner sources, whose metadata the operator did not choose, are decided in #2335.
 
 ## Migration Plan
 

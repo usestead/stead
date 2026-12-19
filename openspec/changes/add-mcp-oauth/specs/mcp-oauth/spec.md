@@ -173,11 +173,13 @@ Stead MUST present one client for each installation and issuer. Stead MUST use t
 #### Scenario: A private origin falls back to DCR
 
 - **WHEN** the metadata sets `client_id_metadata_document_supported` and the origin resolves to a private address
+- **AND** the authorization endpoint and the token endpoint have the same origin, or the metadata sets `authorization_response_iss_parameter_supported` to `true`
 - **THEN** Stead registers by dynamic client registration
 
 #### Scenario: The server does not advertise CIMD
 
 - **WHEN** the metadata does not set `client_id_metadata_document_supported`
+- **AND** the authorization endpoint and the token endpoint have the same origin, or the metadata sets `authorization_response_iss_parameter_supported` to `true`
 - **THEN** Stead registers by dynamic client registration
 
 #### Scenario: No client is possible
@@ -232,11 +234,12 @@ The web origin MUST serve one static client metadata document at `/oauth/mcp/cli
 
 ### Requirement: The operator can turn the client metadata document off
 
-The operator can set `mcpOAuth.clientMetadataDocument` to `false`. The default is `true`. When it is `false`, the web origin MUST serve no document, and Stead MUST NOT use a client metadata document as a client. Stead MUST then register by dynamic client registration.
+The operator can set `mcpOAuth.clientMetadataDocument` to `false`. The default is `true`. When it is `false`, the web origin MUST serve no document, and Stead MUST NOT use a client metadata document as a client. Stead MUST then register by dynamic client registration, and the login MUST follow "A registered client needs one origin or an issuer check".
 
 #### Scenario: The switch is off
 
 - **WHEN** `mcpOAuth.clientMetadataDocument` is `false` and the metadata sets `client_id_metadata_document_supported`
+- **AND** the authorization endpoint and the token endpoint have the same origin, or the metadata sets `authorization_response_iss_parameter_supported` to `true`
 - **THEN** Stead registers by dynamic client registration and `/oauth/mcp/client.json` answers `404`
 
 ### Requirement: A stored registration follows the redirect URI
@@ -358,7 +361,7 @@ The `state` of an installation login MUST start with `i.`. The callback page MUS
 
 ### Requirement: An installation login has no stored row
 
-An installation login MUST exist only in the `mcp:login` process that started it. That process MUST hold the `state`, the PKCE verifier, the definition digest, the row id and row version of a stored registration, and the expiry. Stead MUST NOT store a row for an installation login.
+An installation login MUST exist only in the `mcp:login` process that started it. That process MUST hold the `state`, the PKCE verifier, the definition digest, the row id and row version of a stored registration, and the expiry. It MUST also hold the row id and `grant_generation` of the grant of its key, or the fact that no grant existed. Stead MUST NOT store a row for an installation login.
 
 #### Scenario: An installation login stores no row
 
@@ -407,6 +410,21 @@ A login for an existing grant key MUST keep the stored grant until the new grant
 
 - **WHEN** the code exchange of a second login for the same key fails
 - **THEN** the grant of the first login stays usable
+
+### Requirement: A login writes only while its grant state holds
+
+The completion MUST write only while the grant state that the login recorded at its start still holds. That state is the same row id and `grant_generation`, or still no row. Otherwise the login MUST fail with the reason `store_conflict`, and it MUST write nothing. A refresh keeps the generation, so a refresh during the login does not stop it.
+
+#### Scenario: A disconnect during an installation login keeps the grant removed
+
+- **WHEN** `mcp:login docs` starts while a grant exists, the operator runs `mcp:disconnect docs`, and the login then completes
+- **THEN** the login fails with the reason `store_conflict`
+- **AND** the store holds no grant for that key
+
+#### Scenario: Another login during an installation login wins
+
+- **WHEN** two `mcp:login docs` commands start for the same key and the second completes first
+- **THEN** the first completion fails with the reason `store_conflict` and the grant of the second stays
 
 ### Requirement: A login completes once
 
@@ -459,6 +477,16 @@ A login whose client comes from dynamic client registration MUST continue only w
 
 - **WHEN** `mcpOAuth.clients` lists a client for the issuer and the metadata names `https://h.example/authorize` and `https://x.example/token` without `iss` support
 - **THEN** Stead shows the authorization URL with the configured client
+
+### Requirement: A same-origin relay is an accepted risk for operator servers
+
+A login whose endpoints have the same origin MUST continue, also when that authorization endpoint relays the browser to another server. For an operator-configured server, this case is an accepted risk.
+
+#### Scenario: A same-origin relay is an accepted risk
+
+- **WHEN** an operator server's metadata names issuer X with `https://x.example/authorize` and `https://x.example/token` without `iss` support, and X's authorization endpoint relays the browser to an honest server H with a client that an attacker registered at H with Stead's redirect URI of X
+- **THEN** Stead registers at X, shows the authorization URL of X, and sends the completed code to X's token endpoint
+- **AND** the threat model records this case and metadata that names H for both endpoints as accepted risks for operator-configured servers
 
 ### Requirement: The authorization URL names the server, the resource, and the issuer
 

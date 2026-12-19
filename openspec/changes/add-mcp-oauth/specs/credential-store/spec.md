@@ -44,6 +44,16 @@ The store MUST hold at most one registered client for each issuer. The row MUST 
 - **WHEN** a transaction with the identity of an owner reads the client registration of an issuer
 - **THEN** it sees no row
 
+### Requirement: Key rotation re-encrypts MCP rows
+
+`credential:rotate-keys` MUST re-encrypt every MCP grant and every MCP client registration under the first key. It MUST use the codec of the kind of each row. `credential:status` MUST still list neither kind.
+
+#### Scenario: An old key is retired after rotation with MCP rows
+
+- **WHEN** an installation grant and a client registration are encrypted under a key that is no longer first, and the operator runs `credential:rotate-keys`
+- **THEN** both rows are encrypted under the first key and open with it
+- **AND** the command reports no row left under another key, so the operator can remove the old key
+
 ### Requirement: An MCP grant has a grant generation
 
 Each MCP grant row MUST hold a `grant_generation`. A login for the key MUST change it. A refresh MUST NOT change it. A disconnect deletes the row.

@@ -4,7 +4,7 @@
 
 ### Requirement: An OAuth server without a usable grant is unavailable as auth
 
-A server with `oauth` on and no usable grant MUST be unavailable with the reason `auth`. Stead MUST withdraw its tools. Stead MUST NOT schedule a reconnect for it, and Stead MUST NOT send it an automatic request until its grant changes. An explicit login, and `mcp:status` for an operator entry, can still read the protected resource metadata and the authorization server metadata of that server.
+A server with `oauth` on and no usable grant MUST be unavailable with the reason `auth`. Stead MUST withdraw its tools. Stead MUST NOT schedule a reconnect for it. Apart from the discovery that "A server without a grant discovers once" allows, Stead MUST NOT send it an automatic request until its grant changes. An explicit login, and `mcp:status` for an operator entry, can still read the protected resource metadata and the authorization server metadata of that server.
 
 #### Scenario: A server with no login is withdrawn
 
@@ -17,6 +17,16 @@ A server with `oauth` on and no usable grant MUST be unavailable with the reason
 - **WHEN** a server is unavailable with the reason `auth`
 - **THEN** Stead sends no automatic request to that server until its grant changes
 
+### Requirement: A server without a grant discovers once
+
+Each connect of a server with `oauth` on can first run one discovery of its protected resource metadata and its authorization server metadata. The OAuth request deadline MUST bound that discovery. The discovery records the resource and the issuer that "A grant change is found from the record" in `mcp-oauth` needs.
+
+#### Scenario: A server without a grant discovers once
+
+- **WHEN** a server with `oauth` on connects and no grant exists for it
+- **THEN** Stead reads its protected resource metadata and its authorization server metadata once and records the resource and the issuer
+- **AND** the server is unavailable with the reason `auth` and gets no further automatic request until its grant changes
+
 ### Requirement: A login applies without a restart
 
 At each attempt start, Stead MUST find each server in the state `auth` whose grant changed, as `mcp-oauth` defines. Stead MUST reconnect each such server, with fresh discovery, before it builds the tool catalog. Stead MUST reconnect these servers at the same time. This rule MUST apply to the shared runtime.
@@ -28,13 +38,23 @@ At each attempt start, Stead MUST find each server in the state `auth` whose gra
 
 ### Requirement: The wait for a changed grant is bounded
 
-An attempt MUST wait for the reconnect of a changed grant for at most 30 seconds, the connect deadline of an MCP client. After that time, the server MUST stay unavailable for that attempt. When the reconnect starts, the server MUST leave the state `auth`. On the shared runtime the reconnect MUST continue, its result MUST apply to a later attempt, and a later attempt MUST NOT wait again for that change. A reconnect that fails for a reason other than `auth` MUST follow the usual reconnect rules of its client set.
+An attempt MUST wait for the reconnect of a changed grant for at most 30 seconds, the connect deadline of an MCP client. After that time, the server MUST stay unavailable for that attempt. When the reconnect starts, it MUST consume the change. "Overlapping attempts share the wait" states how later attempts wait. On the shared runtime the reconnect MUST continue, its result MUST apply to a later attempt, and a later attempt MUST NOT wait again for that change. A reconnect that fails for a reason other than `auth` MUST follow the usual reconnect rules of its client set.
 
 #### Scenario: A slow reconnect does not hold the attempt
 
 - **WHEN** the reconnect of a changed grant on the shared runtime takes longer than 30 seconds
 - **THEN** the attempt continues with that server unavailable
 - **AND** a later attempt uses the server after the reconnect completes
+
+### Requirement: Overlapping attempts share the wait
+
+A later attempt MUST NOT start another reconnect for a change that a reconnect consumed. An attempt that starts while that reconnect runs MUST wait for it. That wait MUST end when the 30 seconds of the first attempt end. An attempt that starts after that time MUST NOT wait.
+
+#### Scenario: Overlapping attempts share the wait
+
+- **WHEN** an attempt starts a reconnect for a changed grant and a second attempt starts 10 seconds later while the reconnect runs
+- **THEN** the second attempt waits for the same reconnect for at most the remaining 20 seconds
+- **AND** an attempt that starts after the 30 seconds of the first attempt does not wait
 
 #### Scenario: A failed reconnect does not wait again
 
