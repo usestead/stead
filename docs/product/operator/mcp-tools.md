@@ -333,8 +333,52 @@ in `code_challenge_methods_supported`, and use `https` for every endpoint.
 Each request goes through address admission, and OAuth response bodies are
 limited to 256 KiB.
 
-This release stops at discovery. A server with `oauth` on opens no connection
-and reports `auth` ("login required"); the log names it once at startup.
+A server with `oauth` on opens no connection yet and reports `auth` ("login
+required"). The log names it once at startup with the command
+`mcp:login <server>`. A later release connects it with the stored grant.
+
+### Log in, check, and disconnect
+
+Run the commands on a host of the installation, from `apps/api`. They start no
+HTTP server and claim no queue job.
+
+```bash
+pnpm mcp:login docs        # prints the URL, waits for the completion value
+pnpm mcp:status            # one line per OAuth entry
+pnpm mcp:status docs
+pnpm mcp:disconnect docs
+```
+
+`mcp:login <server>` shows the server name, the origin that receives the token
+(the resource origin), and the issuer host beside the authorization URL, and
+flags the URL when the two hosts differ and neither is a subdomain of the
+other. Open the URL, approve the login, and the browser lands on
+`<first WEB_ORIGIN entry>/oauth/mcp/callback`. That page needs no sign-in. It
+shows a completion value and sends nothing to the API. Paste the value into
+the waiting command. The command checks the `state`, the issuer, the expiry
+(10 minutes), and the server definition, which it reads again from the
+configuration, then exchanges the code and stores the installation grant. It
+accepts one value and ends. A leaked authorization URL stores nothing, because
+only the waiting command holds the PKCE verifier.
+
+A new login for a stored grant keeps the old grant until the new one is
+saved. A login stores its grant only if the grant it found at its start is
+still there: when `mcp:disconnect` or another login changed it in between, the
+login fails with `store_conflict`, stores nothing, and you run it again.
+`mcp:login` needs a configured Credential key to store the grant.
+
+`mcp:status` discovers each entry and prints its state: `active`,
+`needs login`, `not stored`, or `key missing` (the key that encrypted the
+grant is no longer configured). It prints the issuer and the expiry time and
+never a token. Without a server name it also prints, for each client listed in
+`mcpOAuth.clients`, the redirect URI to register for it. `mcp:status` and
+`mcp:disconnect` start without the key.
+
+`mcp:disconnect <server>` deletes the grant and then asks the authorization
+server to revoke the refresh token, when its metadata lists a revocation
+endpoint. A failed revocation does not restore the grant and exits with 1.
+For a grant whose key is gone, it deletes the row and says that revocation was
+not attempted. Discovery has to succeed to find the grant of a server.
 
 ## OAuth address admission
 
@@ -415,10 +459,11 @@ These settings take effect with OAuth servers; nothing reads them before that.
 A listed or registered client uses a redirect URI for its issuer:
 `<first WEB_ORIGIN entry>/oauth/mcp/callback/<segment>`, where the segment is
 the unpadded base64url SHA-256 of the exact issuer string. Register that URI
-for a client you list. Only the client metadata
+for a client you list; `mcp:status` prints it. Only the client metadata
 document uses `/oauth/mcp/callback` with no segment. A separate URI for each
 issuer lets an authorization server refuse a login that another issuer's
-metadata steered to it. The redirect URI must use
+metadata steered to it, and a login refuses a callback that arrives on a path
+other than its own redirect URI. The redirect URI must use
 `https`; a loopback origin such as `http://localhost:3000` may use `http`. With
 any other `http` origin a login fails and says to use `https`. When you change
 the first `WEB_ORIGIN` entry, Stead registers a new client for new logins and
