@@ -1,17 +1,21 @@
+import { HttpException } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
+import { z } from 'zod';
 
 import { ChatsRepository } from '../chats/chats-repository';
 import { chatLinks, monitors, users } from '../db/schema';
 import { TenantDbService, bindOwnerRunner } from '../db/tenant-db.service';
 import { parsePullRequestLink } from '../github/pull-request-link';
+import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { startMigratedPostgres } from '../testing/migrated-postgres';
 import { linkTool, unlinkTool } from '../tools/link';
 import { compileToolPermissionMap } from '../tools/permissions';
 import { runTool } from '../tools/runner';
 import { type ToolContext } from '../tools/types';
 import { ChatLinkStore } from './chat-link-store';
+import { ChatLinksService } from './owner/chat-links.service';
 
 let postgresContainer: Awaited<ReturnType<typeof startMigratedPostgres>>;
 let client: Sql;
@@ -355,5 +359,132 @@ describe('a Chat the Run owner does not hold', () => {
       type: 'not_found',
     });
     expect(await rows(other)).toEqual([]);
+  });
+});
+
+describe('ChatLinksService', () => {
+  function service(context: ToolContext) {
+    // No GitHub token: every link lists without status and sends nothing.
+    const config = { config: BUILT_IN_DEFAULTS, productUserAgent: 'test' };
+
+    return {
+      links: new ChatLinksService(
+        tenantDb,
+        config,
+        compileToolPermissionMap({}, 'chat-links-service-test'),
+      ),
+      scope: { chatId: context.chatId, ownerUserId: context.userId },
+    };
+  }
+
+  /** The status and code of the refusal a call throws. */
+  async function refusal(call: Promise<unknown>) {
+    const thrown: unknown = await call.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    if (!(thrown instanceof HttpException)) throw new Error('no refusal');
+
+    const body = z.object({ code: z.string() }).safeParse(thrown.getResponse());
+
+    return {
+      status: thrown.getStatus(),
+      code: body.success ? body.data.code : undefined,
+    };
+  }
+
+  it('adds an owner link, then answers the same link for another spelling', async () => {
+    const context = await chatContext();
+    const { links, scope } = service(context);
+
+    const created = await links.add(scope, `${PR}#issuecomment-1`);
+
+    const again = await links.add(
+      scope,
+      'https://github.com/Usestead/Stead/pull/7',
+    );
+
+    expect(created).toMatchObject({
+      created: true,
+      link: { url: PR, number: 7, origin: 'owner', status: null },
+    });
+    expect(created.link.createdAt).toBeInstanceOf(Date);
+    expect(again).toEqual({ created: false, link: created.link });
+    expect(await rows(context)).toEqual([
+      expect.objectContaining({ origin: 'owner', runId: null }),
+    ]);
+  });
+
+  it('lists the links by creation time without status', async () => {
+    const context = await chatContext();
+    const { links, scope } = service(context);
+
+    await links.add(scope, pr(9));
+    await links.add(scope, 'https://github.com/acme/stead/pull/3');
+
+    expect(await links.list(scope)).toMatchObject([
+      { url: pr(9), number: 9, status: null },
+      { url: 'https://github.com/acme/stead/pull/3', number: 3, status: null },
+    ]);
+  });
+
+  it('refuses an invalid URL, the 51st link, and an archived Chat with their codes', async () => {
+    const context = await chatContext();
+    const { links, scope } = service(context);
+
+    expect(await refusal(links.add(scope, `${PR}/files`))).toEqual({
+      status: 400,
+      code: 'invalid_path',
+    });
+
+    await fill(context, 50);
+
+    expect(await refusal(links.add(scope, PR))).toEqual({
+      status: 409,
+      code: 'limit',
+    });
+
+    const [first] = await rows(context);
+
+    await archive(context);
+
+    expect(await refusal(links.add(scope, PR))).toEqual({
+      status: 409,
+      code: 'archived',
+    });
+    expect(await refusal(links.remove(scope, first?.id ?? ''))).toEqual({
+      status: 409,
+      code: 'archived',
+    });
+    expect(await rows(context)).toHaveLength(50);
+  });
+
+  it('removes by id only inside the named Chat', async () => {
+    const chatA = await chatContext();
+    const { links, scope } = service(chatA);
+    const chatB = { ...scope, chatId: (await chatContext()).chatId };
+    const { link: added } = await links.add(scope, PR);
+
+    // Another Chat of the same owner holds no such link.
+    const otherChat = await tenantDb.runAs(scope.ownerUserId, (tx) =>
+      new ChatsRepository(tx).create({
+        ownerUserId: scope.ownerUserId,
+        title: 'Other',
+      }),
+    );
+
+    expect(
+      await refusal(links.remove({ ...scope, chatId: otherChat.id }, added.id)),
+    ).toEqual({ status: 404, code: undefined });
+    expect(await rows(chatA)).toHaveLength(1);
+
+    await links.remove(scope, added.id);
+
+    expect(await rows(chatA)).toEqual([]);
+    expect(await refusal(links.list(chatB))).toEqual({
+      status: 404,
+      code: undefined,
+    });
   });
 });

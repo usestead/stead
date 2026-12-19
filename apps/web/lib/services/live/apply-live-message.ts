@@ -11,6 +11,7 @@ import {
   type ChatResponse,
 } from "../chat/queries";
 import type { ChatSearchResult } from "../chat/search";
+import { chatLinksQueryKeys } from "../chat-links/queries";
 import { chatJobsQueryKeys } from "../jobs/queries";
 import { machinesQueryKeys } from "../machines/queries";
 import { pinQueryKeys } from "../pins/queries";
@@ -55,13 +56,7 @@ export function applyLiveMessage(
 ): void {
   switch (message.type) {
     case "chat.upserted":
-      applyChat(queryClient, message.chat);
-      void queryClient.invalidateQueries({
-        queryKey: chatJobsQueryKeys.chat(message.chat.id),
-        exact: true,
-      });
-
-      return;
+      return applyChatUpserted(queryClient, message.chat);
     case "chat.deleted":
       return removeChat(queryClient, message.chatId);
     case "chat.deliveries":
@@ -90,6 +85,21 @@ export function applyLiveMessage(
   }
 }
 
+/** A changed Chat, and the jobs and links a Run of it may have changed. */
+function applyChatUpserted(
+  queryClient: QueryClient,
+  chat: Extract<LiveMessage, { type: "chat.upserted" }>["chat"],
+): void {
+  applyChat(queryClient, chat);
+
+  for (const queryKey of [
+    chatJobsQueryKeys.chat(chat.id),
+    chatLinksQueryKeys.chat(chat.id),
+  ]) {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+  }
+}
+
 /** Every owner-scoped cache a missed message could have changed. */
 export function invalidateOwnerLists(queryClient: QueryClient): void {
   // `chatQueryKeys.all` covers lists and every chat's detail and messages:
@@ -98,6 +108,7 @@ export function invalidateOwnerLists(queryClient: QueryClient): void {
   for (const queryKey of [
     chatQueryKeys.all,
     chatJobsQueryKeys.all,
+    chatLinksQueryKeys.all,
     machinesQueryKeys.list(),
     pinQueryKeys.list(),
     projectQueryKeys.lists(),

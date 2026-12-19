@@ -9,7 +9,8 @@ import {
 import { createAuthenticatedBrowserFetch } from "../../api/fetch";
 
 export const chatLinksQueryKeys = {
-  chat: (chatId: string) => ["chat-links", chatId] as const,
+  all: ["chat-links"] as const,
+  chat: (chatId: string) => [...chatLinksQueryKeys.all, chatId] as const,
 };
 
 /** The links of a Chat, read while its session details are open. */

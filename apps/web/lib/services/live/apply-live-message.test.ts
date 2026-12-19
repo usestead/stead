@@ -14,6 +14,7 @@ import { activeRunsQueryKeys } from "../chat/active-runs";
 import { chatQueryKeys, type ChatResponse } from "../chat/queries";
 import type { ChatSearchResult } from "../chat/search";
 import type { ChatDeliveriesResponse } from "../../api/generated/models";
+import { chatLinksQueryKeys } from "../chat-links/queries";
 import { chatJobsQueryKeys } from "../jobs/queries";
 import { machinesQueryKeys } from "../machines/queries";
 import { pinQueryKeys } from "../pins/queries";
@@ -222,6 +223,10 @@ describe("applyLiveMessage", () => {
     applyLiveMessage(client, { type: "chat.upserted", chat: updated });
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: chatJobsQueryKeys.chat(ID.a),
+      exact: true,
+    });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: chatLinksQueryKeys.chat(ID.a),
       exact: true,
     });
 
@@ -615,6 +620,7 @@ describe("applyLiveMessage", () => {
     expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toEqual([
       chatQueryKeys.all,
       chatJobsQueryKeys.all,
+      chatLinksQueryKeys.all,
       machinesQueryKeys.list(),
       pinQueryKeys.list(),
       projectQueryKeys.lists(),

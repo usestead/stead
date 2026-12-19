@@ -86,7 +86,8 @@ type WindowEntry = {
  * the request's promise, so concurrent lists share it and a failure is kept
  * like a result. Callers look it up only after the owner's rows load under
  * RLS, so an entry never serves another owner. A link set that differs from
- * the entry's, such as after a `link` call in a worker, is a miss.
+ * the entry's is a miss, so any add or remove ends the window, also one by
+ * `link` or `unlink` in another process.
  */
 export class LinkStatusWindow {
   private readonly entries = new Map<string, WindowEntry>();
@@ -121,11 +122,6 @@ export class LinkStatusWindow {
     });
 
     return result;
-  }
-
-  /** An add or a remove ends the Chat's window. */
-  end(chatId: string): void {
-    this.entries.delete(chatId);
   }
 
   /** How many Chats hold an entry; for tests of expired-entry removal. */

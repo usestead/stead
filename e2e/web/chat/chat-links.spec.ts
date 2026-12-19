@@ -42,6 +42,7 @@ test("a linked pull request shows in the Changes section", async ({
 
   // The section reads its links when it opens; a reload reads the new one.
   await page.reload();
+  await expect(page.getByRole("log").getByText(ANSWER)).toBeVisible();
 
   const showDetails = page.getByRole("button", {
     name: "Show session details",
