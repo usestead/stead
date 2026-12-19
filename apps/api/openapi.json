@@ -5412,6 +5412,32 @@
         "summary": "",
         "tags": ["permission-modes"]
       }
+    },
+    "/api/v1/oauth/mcp/client.json": {
+      "get": {
+        "operationId": "getMcpClientMetadataDocument",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpClientMetadataDocumentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "404": {
+            "description": "The operator turned the client metadata document off."
+          }
+        },
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
     }
   },
   "info": {
@@ -9865,6 +9891,55 @@
           }
         },
         "required": ["modes"]
+      },
+      "McpClientMetadataDocumentResponse": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "format": "uri",
+            "description": "The URL of this document, which is the client id."
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "redirect_uris": {
+            "description": "The callback URI only.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "grant_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "response_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "token_endpoint_auth_method": {
+            "type": "string",
+            "enum": ["none"]
+          },
+          "application_type": {
+            "type": "string",
+            "enum": ["web"]
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "redirect_uris",
+          "grant_types",
+          "response_types",
+          "token_endpoint_auth_method",
+          "application_type"
+        ]
       }
     }
   }

@@ -228,6 +228,55 @@ exempts its own host and port, and the host and port of its configured
 `authorizationServer`, in the same way. The rule takes effect with OAuth
 servers.
 
+One client registration serves each installation and authorization server,
+stored as an installation row that only the system context reads. A shared
+registration means one owner's login can fail for all of them if the server
+revokes it, so only a code exchange that returns `invalid_client` deletes it,
+and only the registration that exchange used, so a newer one stays. A replaced
+registration writes no grant, and no refresh touches it. A registered or
+configured client uses a redirect URI for each issuer, so the authorization
+server that holds a registration can refuse a request that names another
+issuer's URI. Stead
+sends no registration, token, or revocation request through a redirect, and
+it maps their failures to closed reasons: no SDK message and no response body
+reaches an error, a log, or owner output.
+
+The redirect URI of each issuer does not stop a mix-up on its own. An attacker
+can register a client at an honest server with Stead's redirect URI for a
+hostile issuer. That issuer's metadata then points the authorization endpoint
+at the honest server, keeps its own token endpoint, and returns the
+attacker's client id from dynamic client registration. The honest server
+accepts the redirect URI, so the code and the PKCE verifier would reach the
+hostile token endpoint. Stead therefore uses a registered client only when
+the authorization and token endpoints have the same origin, so the code can
+reach only the token endpoint of the server that issued it, or when the server
+advertises `iss` support, so a callback with another issuer's `iss` is refused
+before the exchange. Otherwise the login fails before Stead registers or
+builds an authorization URL. A configured client is exempt: the operator
+chose that issuer's client.
+
+Accepted risk: two mix-up cases remain for operator-configured servers. A
+hostile issuer whose authorization and token endpoints share an origin can
+relay the browser from its own authorization endpoint to the honest server,
+and its metadata can name the honest server for both endpoints. The origin
+rule refuses neither, and the code or the honest server's tokens can then
+reach the hostile issuer. Both need the configured server, or the
+authorization server the operator named, to be hostile, and the operator
+chose that server; the consent page at the honest server also names the
+attacker's client, not Stead. Metadata from Workspace and owner sources,
+which the operator did not choose, is decided with those sources in
+[#2335](https://github.com/usestead/stead/issues/2335).
+
+The installation also serves a public client metadata document at
+`/oauth/mcp/client.json`. It is static, holds no secret and no owner data, and
+the API builds it from the first `WEB_ORIGIN` entry, never from a request
+header, so a forged `Host` cannot change the client id or the redirect URI.
+It lists only the callback with no issuer segment, which no other client uses.
+Anyone can read it, as an authorization server must. Stead uses it only with a
+server that advertises `iss` support, because one document serves every
+issuer and only the `iss` check then tells them apart. The operator can turn it
+off.
+
 Owned by [MCP tools](operator/mcp-tools.md#workspace-mcp) and the
 [`mcp-tools`](../../openspec/specs/mcp-tools/spec.md) capability.
 

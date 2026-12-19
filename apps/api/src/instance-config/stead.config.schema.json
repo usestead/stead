@@ -927,7 +927,7 @@
               "issuer": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The `issuer` of the authorization server metadata, an `https` URL."
+                "description": "The `issuer` of the authorization server metadata, an `https` URL, compared as an exact string."
               },
               "clientId": { "type": "string", "minLength": 1 },
               "clientSecret": {
@@ -942,7 +942,7 @@
               "redirectUri": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The redirect URI you registered with the authorization server. When it differs from `<first WEB_ORIGIN entry>/oauth/mcp/callback`, a login fails with guidance, because Stead cannot change your registration."
+                "description": "The redirect URI you registered with the authorization server. It must be the redirect URI of the issuer, `<first WEB_ORIGIN entry>/oauth/mcp/callback/<unpadded base64url SHA-256 of the exact issuer>`; while it differs a login fails and shows that URI, because Stead cannot change your registration."
               }
             }
           }
