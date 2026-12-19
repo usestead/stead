@@ -93,7 +93,7 @@ export const storedCredentials = pgTable(
     payload: bytea('payload').notNull(),
     expiresAt: timestamptz('expires_at'),
     accountLabel: text('account_label'),
-    /** The canonical resource of an MCP grant (see `mcp-grant-key.ts`). */
+    /** The canonical resource of an MCP grant (see `credential-store/storage/mcp-grant-key.ts`). */
     resource: text('resource'),
     /** The exact issuer string of an MCP grant or client registration. */
     issuer: text('issuer'),
