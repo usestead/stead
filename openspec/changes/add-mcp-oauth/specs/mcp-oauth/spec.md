@@ -451,7 +451,7 @@ The completion MUST compare a present `iss` with the recorded issuer as exact st
 
 ### Requirement: A registered client needs one origin or an issuer check
 
-A login whose client comes from dynamic client registration MUST continue only when one of two conditions is true. The first condition is that the `authorization_endpoint` and the `token_endpoint` of the authorization server metadata have the same origin. The second condition is that the metadata sets `authorization_response_iss_parameter_supported` to `true`, and then "The completion checks the issuer" applies. This rule MUST apply to a new registration and to a stored registration that the login uses again, so each login judges the metadata again. When the metadata names no registration endpoint, the login MUST fail with the reason `no_client` before this rule applies. An endpoint that is not a URL, or whose origin is opaque, MUST count as an origin that differs from every other. When neither condition is true, the login MUST fail with the reason `issuer_unverifiable` and guidance to configure a client for that issuer. It MUST fail before Stead sends a registration request and before it shows an authorization URL. A configured client MUST NOT be subject to this rule. A client metadata document client already needs `iss` support, as "One client serves each installation and issuer" states.
+A login whose client comes from dynamic client registration MUST continue only when one of two conditions is true. The first condition is that the `authorization_endpoint` and the `token_endpoint` of the authorization server metadata have the same origin. The second condition is that the metadata sets `authorization_response_iss_parameter_supported` to `true`, and then "The completion checks the issuer" applies. This rule MUST apply to a new registration and to a stored registration that the login uses again. When neither condition is true, the login MUST fail with the reason `issuer_unverifiable` and guidance to configure a client for that issuer. It MUST fail before Stead sends a registration request and before it shows an authorization URL. A configured client MUST NOT be subject to this rule. A client metadata document client already needs `iss` support, as "One client serves each installation and issuer" states.
 
 #### Scenario: A registered client with one origin logs in
 
@@ -477,6 +477,20 @@ A login whose client comes from dynamic client registration MUST continue only w
 
 - **WHEN** `mcpOAuth.clients` lists a client for the issuer and the metadata names `https://h.example/authorize` and `https://x.example/token` without `iss` support
 - **THEN** Stead shows the authorization URL with the configured client
+
+### Requirement: The origin rule judges each login
+
+Each login MUST judge the metadata again under "A registered client needs one origin or an issuer check", also when it uses a stored registration. When the metadata names no registration endpoint, the login MUST fail with the reason `no_client` before that rule applies. An endpoint that is not a URL, or whose origin is opaque, MUST count as an origin that differs from every other.
+
+#### Scenario: A stored registration meets split origins
+
+- **WHEN** a registration is stored for the issuer, and the metadata now names `https://h.example/authorize` and `https://x.example/token` without `iss` support
+- **THEN** the login fails with the reason `issuer_unverifiable` and does not use the stored registration
+
+#### Scenario: An endpoint that is not a URL counts as another origin
+
+- **WHEN** the metadata names an authorization endpoint that is not a URL and does not set `authorization_response_iss_parameter_supported`
+- **THEN** the login fails with the reason `issuer_unverifiable`
 
 ### Requirement: A same-origin relay is an accepted risk for operator servers
 
