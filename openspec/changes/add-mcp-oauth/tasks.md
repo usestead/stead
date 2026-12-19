@@ -91,7 +91,7 @@ later layers amend it. `CHANGELOG.md` is not edited.
 Enter this layer with `$gh-stack` from the `add-mcp-oauth/operator-runtime` top before `$openspec-sync-specs` writes. Its
 self-review, GitHub review, and merge are gates after archive movement and are not tasks here.
 
-- [ ] 8.1 Run `$openspec-sync-specs`; check that the modified `mcp-tools`, `credential-store`, and `instance-config` requirements read consistently with the added ones; verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`
+- [x] 8.1 Run `$openspec-sync-specs`; check that the modified `mcp-tools`, `credential-store`, and `instance-config` requirements read consistently with the added ones; verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`
 - [ ] 8.2 Confirm `openspec status --change add-mcp-oauth --json` and this file show every task complete, read the head CI, bot reviews, unresolved threads, and proposal approval of each layer PR from GitHub and record them once as prose in the finalize commit, then run `$openspec-archive-change` and verify `git diff --check`
 
 ## Spec-to-test map
