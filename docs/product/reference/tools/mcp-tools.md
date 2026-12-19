@@ -65,6 +65,14 @@ A Workspace pin does not restrict MCP calls or change permission-mode rules.
 `bypass` skips permission-group evaluation. A tool that is not offered stays
 uncallable.
 
+## Servers that need a login
+
+A server whose entry turns OAuth on is unavailable with the reason `auth`
+(label "login required"): OAuth servers do not connect yet. Its tools are
+withdrawn, and the other MCP servers stay available. The recovery reason
+`authorized`, after the operator has logged in, arrives with the layer that
+connects OAuth servers.
+
 ## Configured by
 
 [MCP tools](../../operator/mcp-tools.md) — the servers, which tools are offered, and

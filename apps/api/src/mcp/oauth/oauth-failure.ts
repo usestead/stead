@@ -21,6 +21,11 @@ export type McpOAuthReason =
   | 'registration_rejected'
   | 'registration_busy'
   | 'invalid_response'
+  | 'response_too_large'
+  | 'discovery_failed'
+  | 'resource_mismatch'
+  | 'issuer_mismatch'
+  | 'pkce_unsupported'
   | 'invalid_client'
   | 'invalid_grant'
   | 'server_error'
@@ -41,6 +46,12 @@ const MESSAGES: Readonly<Record<McpOAuthReason, string>> = {
   registration_busy:
     'Another registration for this authorization server is in progress; try again.',
   invalid_response: 'The authorization server sent an invalid answer.',
+  response_too_large: 'The authorization server sent an oversized answer.',
+  discovery_failed: 'The server publishes no usable OAuth metadata.',
+  resource_mismatch:
+    'The protected resource metadata does not cover the server URL.',
+  issuer_mismatch: 'The authorization server metadata names another issuer.',
+  pkce_unsupported: 'The authorization server does not support PKCE S256.',
   invalid_client: 'The authorization server rejected the client; log in again.',
   invalid_grant: 'The authorization server rejected the grant.',
   server_error: 'The authorization server reported an error.',

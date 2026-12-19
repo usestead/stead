@@ -11,3 +11,6 @@
   the same origin, or that advertises `iss` support. `credential:status`
   lists no MCP client registration, and `credential:rotate-keys` re-encrypts
   it. All of it takes effect with OAuth servers.
+- Add the `oauth` field to an operator remote `mcpServers` entry. A server with
+  `oauth` on reports the unavailable reason `auth` ("login required") and opens
+  no connection until a later release connects it with a stored grant.

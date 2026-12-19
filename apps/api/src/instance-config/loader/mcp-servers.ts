@@ -1,4 +1,5 @@
 import {
+  type McpOAuthServerSettings,
   type McpRemoteServerConfig,
   type McpServerConfig,
   type McpStdioServerConfig,
@@ -75,6 +76,11 @@ function resolveRemoteMcpServer(
     url: resolvedUrl,
   };
 
+  if (entry.oauth !== undefined) {
+    assertNoAuthorizationHeader(serverPath, entry.headers);
+    remoteConfig.oauth = resolveOAuthSettings(serverPath, entry.oauth);
+  }
+
   if (headers !== undefined) {
     remoteConfig.headers = headers;
     protectedValues.push(...credentialHeaderValues(headers));
@@ -85,6 +91,46 @@ function resolveRemoteMcpServer(
   }
 
   return remoteConfig;
+}
+
+/** A static `Authorization` header and a grant would both claim the header. */
+function assertNoAuthorizationHeader(
+  serverPath: string,
+  headers: Record<string, string> | undefined,
+): void {
+  for (const name of Object.keys(headers ?? {})) {
+    if (asciiCaseFold(name) === 'authorization') {
+      throw new InstanceConfigError(
+        `${serverPath}.headers: a header named Authorization conflicts with oauth`,
+      );
+    }
+  }
+}
+
+function resolveOAuthSettings(
+  serverPath: string,
+  oauth: NonNullable<
+    Extract<RawMcpServerEntry, { type: 'http' | 'streamable-http' }>['oauth']
+  >,
+): McpOAuthServerSettings {
+  if (oauth === true) return Object.freeze({});
+
+  if (oauth.authorizationServer !== undefined) {
+    const parsed = URL.parse(oauth.authorizationServer);
+
+    if (parsed === null || parsed.username !== '' || parsed.password !== '') {
+      throw new InstanceConfigError(
+        `${serverPath}.oauth.authorizationServer: must be an absolute URL without userinfo`,
+      );
+    }
+  }
+
+  return Object.freeze({
+    ...(oauth.scope !== undefined && { scope: oauth.scope }),
+    ...(oauth.authorizationServer !== undefined && {
+      authorizationServer: oauth.authorizationServer,
+    }),
+  });
 }
 
 export function resolveMcpServers(

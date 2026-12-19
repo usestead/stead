@@ -240,6 +240,23 @@ describe('createToolAvailabilityItem', () => {
     );
   });
 
+  it('labels a login transition with its own words', () => {
+    const item = createToolAvailabilityItem({
+      runId: RUN_ID,
+      payload: payload({
+        unavailable: [{ id: 'docs_tool', reason: 'auth' }],
+        nowAvailable: [{ id: 'wiki_tool', reason: 'authorized' }],
+      }),
+    });
+
+    expect(item.data.text).toContain(
+      'Unavailable tools:\n- `docs_tool`: "login required"',
+    );
+    expect(item.data.text).toContain(
+      'Now available:\n- `wiki_tool`: "login completed"',
+    );
+  });
+
   it('renders the initial disclosure wording and rejects invalid payloads', () => {
     const item = createToolAvailabilityItem({
       runId: RUN_ID,

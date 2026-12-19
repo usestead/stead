@@ -521,6 +521,7 @@ describe('composeTurnToolCatalog', () => {
       'tool_missing',
       'declaration_refused',
       'name_collision',
+      'auth',
       'knowledge_space_not_configured',
       'knowledge_space_unavailable',
     ]);

@@ -11,6 +11,8 @@ export type McpRuntimeRemoteDefinition = Readonly<{
   headers?: Readonly<Record<string, string>>;
   protectedValues?: ReadonlyArray<string>;
   fetch?: typeof globalThis.fetch;
+  /** Operator entry with OAuth on: the server reports `auth` until a grant exists. */
+  oauth?: Readonly<{ scope?: string; authorizationServer?: string }>;
 }>;
 
 export type McpRuntimeStdioDefinition = Readonly<{
@@ -46,6 +48,7 @@ type MutableRemoteDefinition = {
   headers?: Readonly<Record<string, string>>;
   protectedValues?: ReadonlyArray<string>;
   fetch?: typeof globalThis.fetch;
+  oauth?: Readonly<{ scope?: string; authorizationServer?: string }>;
 };
 
 export function frozenRuntimeDefinition(
@@ -87,6 +90,10 @@ export function frozenRuntimeDefinition(
   }
 
   if (definition.fetch !== undefined) remote.fetch = definition.fetch;
+
+  if (definition.oauth !== undefined) {
+    remote.oauth = Object.freeze({ ...definition.oauth });
+  }
 
   return Object.freeze(remote);
 }
