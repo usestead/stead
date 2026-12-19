@@ -56,6 +56,11 @@ design and keep the numbers of `add-mcp-oauth`.
 - **L8. A grant disconnect removes its bindings (F14).** A grant disconnect deletes, in one transaction, the grant, every
   binding of that owner, resource, and issuer, and the pending login rows of that key. Afterwards every repository needs a
   fresh Confirm (D6).
+- **L9. Five layers with named seams (F16, OQ14).** Keep the five implementation layers and re-estimate at each layer
+  boundary. A layer that measures over the budget splits along a seam that `tasks.md` names in advance. `tasks.md` names
+  a seam for layers 1, 2, and 4, as L9 asks, and for layers 3 and 5, whose revised estimates are also over budget. The
+  revised estimates use the measured sizes of the merged `add-mcp-oauth` layers: #2343, #2347, and #2351, about 3,000,
+  2,700, and 3,000 authored lines.
 
 ### Carried from `add-mcp-oauth`
 
@@ -104,7 +109,7 @@ This change builds on them and does not decide them again.
 Each is an open question below with a recommended answer.
 
 - **S1.** The layers estimated over budget split now (`tasks.md`): `owner-workspace` into `owner-logins` and
-  `owner-workspace`, and `owner-servers` into `owner-servers` and `owner-settings` (OQ14).
+  `owner-workspace`, and `owner-servers` into `owner-servers` and `owner-settings` (OQ14, closed by L9).
 - **S2.** A header value cannot be cleared by an origin change. The update that changes the origin must carry a new value,
   or Stead refuses it. L3 allows either form (OQ15).
 - **S3.** The login notice is a new display-only part of the reply, like the step-cap notice. It is not a context item,
@@ -499,7 +504,7 @@ archived design. They apply to owner logins with the owner tests named here.
 
 | Threat                                                                                        | Mitigation                                                                                                                                                                        | Test               |
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding     | 2.6, 3.3           |
+| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding     | 3.2, 3.4           |
 | T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL with no interpolated part, never a header or token                                                                  | 3.1                |
 | T8 One owner uses, lists, or disconnects the grant, login, binding, or declaration of another | Owner RLS lane, enabled and forced, fail closed; every service call runs `runAs(owner)`; no operator read path                                                                    | 1.2, 1.3, 2.3, 4.5 |
 | T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id`, returns counts, and needs its own marker; re-key has its own marker; status commands list no owner row            | 1.2, 1.4, 1.5      |
@@ -507,8 +512,8 @@ archived design. They apply to owner logins with the owner tests named here.
 | T20 A header value reaches another origin or a Machine                                        | Origin bound in the row and in the associated data; header only to the recorded origin; no redirect; hub-only servers; origin change needs a new value                            | 4.2, 4.3           |
 | T21 The login notice puts login material in the Chat or in model input                        | Display-only login card declared in `context-injection`; no URL stored; digest only on a Confirm card; omitted from request assembly, compaction, search, recall, share, and fork | 5.1                |
 | T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; a grant disconnect also deletes its bindings (L8); the final transaction fails without its row              | 2.4                |
-| T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                                  | 2.6, 3.3           |
-| T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                    | 2.4, 2.7           |
+| T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                                  | 3.2, 3.4           |
+| T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                    | 2.4, 2.6           |
 
 `docs/product/threat-model.md` changes in the layer that ships the behavior: `owner-grants` (the owner lane and the two
 system-lane exceptions), `owner-logins` (owner logins, the Connect response, and the two accepted mix-up risks),
@@ -517,7 +522,8 @@ header value). The proposal layer does not edit it.
 
 ## Risks / Trade-offs
 
-- The change has five implementation layers, two of them from splits (S1). `owner-grants` and `owner-logins` ship owner
+- The change has five implementation layers, two of them from splits (S1). Each revised estimate is 2,400 to 3,000
+  lines, so up to ten pull requests can follow if every layer splits at its seam (L9). `owner-grants` and `owner-logins` ship owner
   rows and an owner login API that no server uses until `owner-workspace`.
 - A new hub egress path for Workspace and owner URLs. The fixed refusal set limits the MCP server URL to public
   addresses with no exemption, so a private-network Workspace or owner server with `oauth` cannot be used (F9, OQ23).
@@ -548,8 +554,8 @@ OQ1 and OQ2 were decided on 2026-12-16 (grant binding, and the operator switch).
 settled by L6, with the layout as a design step in `owner-servers`. OQ5, OQ7, OQ9, and OQ11 of the archived change stay
 open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. L7 closes OQ16 and OQ17, and L9 closes OQ14. OQ22 and OQ23 come from the self-review.
 
-- **OQ14. Pre-split the layers?** Recommended: yes, as `tasks.md` plans. The estimates are about 3,500 and 3,100 lines, and
-  Leo split `owner-workspace` on its estimate on 2026-12-17.
+- **OQ14. Pre-split the layers?** Closed by L9: five layers stay, each with a seam named in `tasks.md`, and a layer
+  splits only when its measured diff is over budget.
 - **OQ15. Origin change: refuse or clear?** Recommended: refuse without a new value (S2, D10).
 - **OQ16. Notice carrier.** Closed by L7: a display-only part of the reply, the login card (S3, D11).
 - **OQ17. Notice and Settings Connect for Workspace servers.** Closed by L7. A Workspace entry that needs an action gets

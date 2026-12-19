@@ -107,6 +107,11 @@ Each OAuth login row MUST have an owner. A row MUST be visible only under the id
 - **WHEN** owner B tries to delete the login row of owner A
 - **THEN** the statement changes no row
 
+#### Scenario: Another owner inserts a login for A
+
+- **WHEN** owner B inserts a login row whose owner is owner A
+- **THEN** the database refuses the insert
+
 #### Scenario: No identity sees no login
 
 - **WHEN** a transaction with no identity reads the OAuth login table

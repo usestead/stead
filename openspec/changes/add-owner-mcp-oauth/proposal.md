@@ -12,7 +12,7 @@ Decisions come from the [owner-scoped MCP map](https://github.com/usestead/stead
 [#2294](https://github.com/usestead/stead/issues/2294), [#2295](https://github.com/usestead/stead/issues/2295),
 [#2296](https://github.com/usestead/stead/issues/2296)), the round-6 combined proposal at `b8388c987f`, the archived
 operator change [`2026-12-19-add-mcp-oauth`](../archive/2026-12-19-add-mcp-oauth/proposal.md), and Leo's decisions of
-2026-12-19 (L1 to L6 in `design.md`).
+2026-12-19 (L1 to L9 in `design.md`).
 
 ## What Changes
 
@@ -49,14 +49,14 @@ L3.
 ### Modified Capabilities
 
 - `mcp-oauth`: owner logins and their fences, owner grants, grant binding, Run rules for owner Credentials, admission of
-  Workspace and owner URLs, the registrable-domain warning, and the accepted mix-up risks (ADDED). Thirteen requirements
+  Workspace and owner URLs, the registrable-domain warning, and the accepted mix-up risks (ADDED). Fourteen requirements
   are modified for owner and Workspace sources, among them "Grant secrets never escape" (the `state` in a Connect
   response) and "The authorization URL names the server, the resource, and the issuer".
 - `mcp-tools`: the hub opens a Workspace OAuth entry, the entry result offers Connect and Confirm, and a display-only
   login notice tells the owner about a missing grant (ADDED). Reconnect,
   the changed-grant recovery and its wait, eligibility, and Workspace configuration are modified for owner-scoped servers.
 - `credential-store`: owner Credential visibility, the key-id aggregate, the purge, login rows, and the header row
-  (ADDED). The grant row key, the grant generation, and key rotation are modified.
+  (ADDED). The grant row key, the grant generation, key rotation, and the offline re-encryption report are modified.
 - `instance-config`: `mcpOwnerServers.allowCalls` (ADDED). The permission and offered-tool requirements name the implicit
   allow and the offer of owner-declared servers.
 - `tool-call-permissions`: the implicit allow with the reason `owner_server_allow` (three modified requirements).
@@ -73,7 +73,7 @@ login card follows the display-only path of the step-cap notice.
 ## Impact
 
 - API: `apps/api/src/mcp/` (owner login, Connect, binding, hub-opened entries, owner client sets, the login notice),
-  `apps/api/src/credential-store/` (owner lane, purge, header codec), `apps/api/src/db/schema/` (three migrations),
+  `apps/api/src/credential-store/` (owner lane, purge, header codec), `apps/api/src/db/schema/` (four migrations),
   instance configuration (`mcpOwnerServers.allowCalls`), and permission reasons.
 - Dependency: `tldts` 7.4.6 becomes a direct dependency of `apps/api` through the catalog, for the Public Suffix List. The
   lockfile already resolves that version under `jsdom`, so no new package enters it (design D12).
@@ -103,8 +103,8 @@ schedule, a monitor, or an automation.
 
 ## Open questions
 
-Leo decided the scope on 2026-12-19 (L1 to L6). The design lists seven choices of this proposal (S1 to S7) and their
-questions OQ14 to OQ21, each with a recommended answer. None blocks the proposal review. OQ14 (pre-split layers) changes
-the stack shape, so it needs an answer before the first implementation branch.
+Leo decided the scope on 2026-12-19 (L1 to L6), and after the self-review (L7 to L9). The design lists seven choices
+of this proposal (S1 to S7) and the open questions OQ15 and OQ18 to OQ23, each with a recommended answer. L7 closed OQ16
+and OQ17, and L9 closed OQ14. None blocks the proposal review.
 
 The stack is in `tasks.md`. No implementation branch exists before Leo approves the proposal.

@@ -175,6 +175,11 @@ The table of declarations MUST have enabled and forced row-level security with a
 - **WHEN** owner B deletes the declaration `docs` of owner A
 - **THEN** the declaration of A stays
 
+#### Scenario: Another owner inserts a declaration for A
+
+- **WHEN** owner B inserts a declaration row whose owner is owner A
+- **THEN** the database refuses the insert
+
 #### Scenario: No identity sees no declaration
 
 - **WHEN** a transaction with no identity reads the table of declarations

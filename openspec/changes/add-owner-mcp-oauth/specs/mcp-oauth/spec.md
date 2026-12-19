@@ -319,6 +319,11 @@ The grant binding table MUST have enabled and forced row-level security with an 
 - **WHEN** owner B lists bindings and owner A has a binding
 - **THEN** the list of owner B holds no binding of owner A
 
+#### Scenario: Another owner inserts a binding for A
+
+- **WHEN** owner B inserts a binding row whose owner is owner A
+- **THEN** the database refuses the insert
+
 #### Scenario: No identity sees no binding
 
 - **WHEN** a transaction with no identity reads the binding table
