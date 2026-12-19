@@ -20,13 +20,15 @@ async function waitReady(port, child, getStderr) {
   const deadline = Date.now() + READY_DEADLINE_MS;
   while (Date.now() < deadline) {
     // An early exit (for example EADDRINUSE on a colliding port) never becomes ready.
-    if (child.exitCode !== null) {
+    if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(
-        `model server on :${port} exited with code ${child.exitCode} before becoming ready:\n${getStderr()}`,
+        `model server on :${port} exited (${child.exitCode ?? child.signalCode}) before becoming ready:\n${getStderr()}`,
       );
     }
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/ready`);
+      const response = await fetch(`http://127.0.0.1:${port}/ready`, {
+        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      });
       if (response.ok) return;
     } catch {
       // not listening yet
