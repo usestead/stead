@@ -11,12 +11,15 @@ with the installation token. What is missing is the association itself.
 
 - A new Chat-owned record, the **Chat link**, says that one Chat worked on one external item.
   This change admits one kind of item: a GitHub pull request URL,
-  `https://github.com/<owner>/<repo>/pull/<n>`. The record is keyed by a link key: the URL with lowercase owner and repository, so a
-  later change can admit issues or other URLs without a new table.
+  `https://github.com/<owner>/<repo>/pull/<n>`. The record keeps the URL as first added and a link key, the URL with lowercase owner and
+  repository, so two spellings make one link. Text columns let a later change admit issues or
+  other URLs without a new table.
 - Two new tools, `link({ path })` and `unlink({ path })`, let the assistant add and remove a
   Chat link in its own Chat. Linking an existing link changes nothing and succeeds.
 - The owner lists, adds, and removes the links of a Chat through the API and in the **Changes**
   section, which replaces the demo row.
+- Writes run under the Chat lock, so an archived Chat refuses them and the 50-link cap holds
+  under concurrent adds.
 - When the GitHub token is configured and `read` admits the PR, each row shows the PR title,
   number, state, added and deleted lines, and the CI rollup. Otherwise the row shows the URL and
   the number only.
@@ -32,17 +35,18 @@ with the installation token. What is missing is the association itself.
   contract ([#1754](https://github.com/usestead/stead/issues/1754#issuecomment-7851103627)).
 - Repositories, changed files, jobs, and monitors in the **Changes** section. They derive from
   data Stead already stores and need no link.
+  [#1356](https://github.com/usestead/stead/issues/1356) stays open for its changed-files half.
 - An action that starts a monitor from a link.
 - GitHub Enterprise hosts.
 
 ## Assumptions
 
 - A Chat holds at most 50 links. The cap bounds a model loop; no current use comes near it.
-- The Changes row reads PR status on each list request with one GraphQL query for all links of
-  the Chat. [#2267](https://github.com/usestead/stead/issues/2267#issuecomment-7596356439)
-  measured one point for a batch by node id; the cost of the aliased query by owner, repository,
-  and number is unmeasured. Layer 2 measures it, and no cache is added unless it costs more than
-  one point per list.
+- Status is read with one GraphQL query for all links of a Chat, at most once per Chat per
+  minute, because the installation token's budget is shared with every owner's monitors.
+  [#2267](https://github.com/usestead/stead/issues/2267#issuecomment-7596356439) measured one
+  point for a compact batch by node id; the aliased query by owner, repository, and number is
+  unmeasured, and layer 2 records its cost.
 
 ## Capabilities
 
@@ -53,8 +57,9 @@ with the installation token. What is missing is the association itself.
 
 ### Modified Capabilities
 
-None. The **Changes** section has no canonical spec yet, and
-[`item-archive`](../../specs/item-archive/spec.md) already refuses writes to an archived Chat.
+None. The **Changes** section has no canonical spec yet. The archive refusal for links is stated
+in `chat-links`, because [`item-archive`](../../specs/item-archive/spec.md) is enforced per
+route and archive does not stop a live Run.
 
 ## Impact
 
@@ -62,5 +67,10 @@ None. The **Changes** section has no canonical spec yet, and
   descriptions, owner routes under `/chats/:chatId/links`, the regenerated OpenAPI client, and
   a status read through `apps/api/src/github`.
 - `apps/web`: the Session details **Changes** section and its stories.
-- `docs/product/glossary.md`: the term **Chat link**.
-- No operator configuration and no new dependency.
+- `docs/product/glossary.md`: the terms **Chat link** and **Link key**.
+- `apps/api/stead.config.jsonc.example`: `link` and `unlink` allow groups. An existing
+  installation must add them, or the tools return `no_allow`.
+- `docs/product/reference/tools/`: `link.md` and `unlink.md`.
+- `docs/product/threat-model.md`: the installation-token entry gains Chat link status and its
+  budget use.
+- No new dependency.
