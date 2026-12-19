@@ -13,6 +13,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -61,6 +62,7 @@ export class OwnerMcpGrantsController {
 
   @Delete(':id')
   @ApiOperation({ operationId: 'disconnectOwnerMcpGrant' })
+  @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({ type: OwnerMcpGrantDisconnectResponse })
   @ApiUnauthorizedResponse()
   @ApiNotFoundResponse({ description: 'The caller has no grant with this id.' })

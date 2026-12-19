@@ -95,7 +95,7 @@ describe('stored_credentials schema', () => {
     ]);
   });
 
-  it('limits row access to the marked system context', () => {
+  it('limits row access to the system context, the owner, and the re-key marker', () => {
     const config = getTableConfig(storedCredentials);
 
     expect(config.enableRLS).toBe(true);
@@ -113,6 +113,24 @@ describe('stored_credentials schema', () => {
         for: 'all',
         using: `"stored_credentials"."owner_user_id" is null and current_setting('app.credential_system', true) = '1'`,
         withCheck: `"stored_credentials"."owner_user_id" is null and current_setting('app.credential_system', true) = '1'`,
+      },
+      {
+        name: 'stored_credentials_owner',
+        for: 'all',
+        using: `"stored_credentials"."owner_user_id" is not null and "stored_credentials"."owner_user_id" = current_setting('app.current_user_id', true)`,
+        withCheck: `"stored_credentials"."owner_user_id" is not null and "stored_credentials"."owner_user_id" = current_setting('app.current_user_id', true)`,
+      },
+      {
+        name: 'stored_credentials_rekey_select',
+        for: 'select',
+        using: `"stored_credentials"."owner_user_id" is not null and current_setting('app.credential_rekey', true) = '1'`,
+        withCheck: null,
+      },
+      {
+        name: 'stored_credentials_rekey_update',
+        for: 'update',
+        using: `"stored_credentials"."owner_user_id" is not null and current_setting('app.credential_rekey', true) = '1'`,
+        withCheck: `"stored_credentials"."owner_user_id" is not null and current_setting('app.credential_rekey', true) = '1'`,
       },
     ]);
   });
