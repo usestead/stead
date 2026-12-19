@@ -14,6 +14,8 @@ export const TOOL_PROMPT_IDS = [
   'web_search',
   'wait',
   'monitor',
+  'link',
+  'unlink',
   'glob',
 ] as const;
 

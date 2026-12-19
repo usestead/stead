@@ -49,6 +49,7 @@ const unitTest = {
   exclude: [
     'src/**/*.integration.test.ts',
     // Self-provisioned PostgreSQL query fixtures run outside ordinary units.
+    'src/chat-links/chat-links.query.unit.test.ts',
     'src/chats/chat-deliveries.query.unit.test.ts',
     'src/chats/chat-read.query.unit.test.ts',
     'src/db/schema/bash-monitors.query.unit.test.ts',
@@ -155,6 +156,7 @@ export default defineConfig({
                 'src/**/*.integration.test.ts',
                 'src/db/*.query.unit.test.ts',
                 'src/chats/recency-digest-upgrade/recency-digest-upgrade.query.unit.test.ts',
+                'src/chat-links/chat-links.query.unit.test.ts',
                 'src/chats/chat-read.query.unit.test.ts',
                 'src/db/schema/bash-monitors.query.unit.test.ts',
                 'src/github/pull-request/attach.query.unit.test.ts',

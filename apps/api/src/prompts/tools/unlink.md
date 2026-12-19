@@ -1,0 +1,1 @@
+Remove one GitHub pull request link from this Chat. Give the linked pull request URL, `https://github.com/OWNER/REPO/pull/N`, as `path`. A spelling that differs only in the case of OWNER or REPO removes the same link. The pull request itself does not change.

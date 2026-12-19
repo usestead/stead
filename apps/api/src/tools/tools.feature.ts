@@ -24,6 +24,7 @@ import {
 import { stopTool } from './stop';
 import { waitTool } from './wait';
 import { monitorTool } from './monitor';
+import { linkTool, unlinkTool } from './link';
 import { enterWorkspaceTool, exitWorkspaceTool } from './workspace';
 
 /**
@@ -43,6 +44,8 @@ export const toolsFeature = defineFeature({
       stopTool,
       waitTool,
       monitorTool,
+      linkTool,
+      unlinkTool,
       enterWorkspaceTool,
       exitWorkspaceTool,
     ].map((tool) => contribute(TOOL_POINT, tool)),

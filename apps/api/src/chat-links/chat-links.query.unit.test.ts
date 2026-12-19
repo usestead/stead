@@ -1,0 +1,353 @@
+import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres, { type Sql } from 'postgres';
+
+import { ChatsRepository } from '../chats/chats-repository';
+import { chatLinks, monitors, users } from '../db/schema';
+import { TenantDbService, bindOwnerRunner } from '../db/tenant-db.service';
+import { parsePullRequestLink } from '../github/pull-request-link';
+import { startMigratedPostgres } from '../testing/migrated-postgres';
+import { linkTool, unlinkTool } from '../tools/link';
+import { compileToolPermissionMap } from '../tools/permissions';
+import { runTool } from '../tools/runner';
+import { type ToolContext } from '../tools/types';
+import { ChatLinkStore } from './chat-link-store';
+
+let postgresContainer: Awaited<ReturnType<typeof startMigratedPostgres>>;
+let client: Sql;
+let tenantDb: TenantDbService;
+const owners: Array<string> = [];
+
+beforeAll(async () => {
+  postgresContainer = await startMigratedPostgres();
+  client = postgres(postgresContainer.url, { max: 4 });
+  tenantDb = new TenantDbService(drizzle({ client }));
+}, 300_000);
+
+afterAll(async () => {
+  for (const id of owners)
+    await tenantDb.runAs(id, (tx) => tx.delete(users).where(eq(users.id, id)));
+
+  await client.end();
+  await postgresContainer.stop();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+const PR = 'https://github.com/usestead/stead/pull/7';
+
+const pr = (n: number) => `https://github.com/usestead/stead/pull/${n}`;
+
+async function chatContext(
+  groups: Record<string, { allow: true }> = {
+    link: { allow: true },
+    unlink: { allow: true },
+  },
+): Promise<ToolContext & { runId: string }> {
+  const ownerUserId = crypto.randomUUID();
+
+  await tenantDb.runAs(ownerUserId, (tx) =>
+    tx.insert(users).values({ id: ownerUserId }),
+  );
+  owners.push(ownerUserId);
+
+  const chat = await tenantDb.runAs(ownerUserId, (tx) =>
+    new ChatsRepository(tx).create({ ownerUserId, title: 'Links' }),
+  );
+
+  return {
+    ownerDb: bindOwnerRunner(tenantDb, ownerUserId),
+    userId: ownerUserId,
+    chatId: chat.id,
+    runId: crypto.randomUUID(),
+    configuredCredentials: [],
+    permissionMode: 'read-only',
+    permissionPolicy: compileToolPermissionMap(groups, 'chat-links-test'),
+  };
+}
+
+const link = (context: ToolContext, path: string) =>
+  runTool(linkTool, { path }, context, 5);
+
+const unlink = (context: ToolContext, path: string) =>
+  runTool(unlinkTool, { path }, context, 5);
+
+function rows(context: ToolContext) {
+  return context.ownerDb.run((tx) =>
+    tx
+      .select()
+      .from(chatLinks)
+      .where(eq(chatLinks.chatId, context.chatId))
+      .orderBy(chatLinks.createdAt),
+  );
+}
+
+async function fill(context: ToolContext & { runId: string }, n: number) {
+  await context.ownerDb.run((tx) =>
+    tx.insert(chatLinks).values(
+      Array.from({ length: n }, (_, i) => ({
+        ownerUserId: context.userId,
+        chatId: context.chatId,
+        url: pr(1000 + i),
+        linkKey: pr(1000 + i),
+        origin: 'tool' as const,
+        runId: context.runId,
+      })),
+    ),
+  );
+}
+
+function archive(context: ToolContext) {
+  return context.ownerDb.run((tx) =>
+    tx.execute(
+      sql`update chats set archived_at = now() where id = ${context.chatId}`,
+    ),
+  );
+}
+
+describe('link', () => {
+  it('a read-only Run links a pull request and gets its URL', async () => {
+    const context = await chatContext();
+
+    expect(await link(context, `${PR}#issuecomment-1`)).toEqual({
+      status: 'success',
+      url: PR,
+    });
+    expect(await rows(context)).toEqual([
+      expect.objectContaining({
+        url: PR,
+        linkKey: PR,
+        origin: 'tool',
+        runId: context.runId,
+        ownerUserId: context.userId,
+      }),
+    ]);
+  });
+
+  it('rejects a call without a permission group as no_allow', async () => {
+    const context = await chatContext({});
+
+    expect(await link(context, PR)).toMatchObject({
+      status: 'error',
+      type: 'permission_denied',
+    });
+    expect(await rows(context)).toEqual([]);
+  });
+
+  it('refuses a pull request sub-page and adds no link', async () => {
+    const context = await chatContext();
+
+    expect(await link(context, `${PR}/files`)).toEqual({
+      status: 'error',
+      type: 'invalid_path',
+      message:
+        'Supply the URL of one GitHub pull request, https://github.com/OWNER/REPO/pull/N.',
+    });
+    expect(await rows(context)).toEqual([]);
+  });
+
+  it('keeps the first spelling when two spellings name one link', async () => {
+    const context = await chatContext();
+    const first = 'https://github.com/Usestead/Stead/pull/7';
+
+    expect(await link(context, first)).toEqual({
+      status: 'success',
+      url: first,
+    });
+    expect(await link(context, PR)).toEqual({ status: 'success', url: first });
+    expect((await rows(context)).map(({ url }) => url)).toEqual([first]);
+  });
+
+  it('changes nothing when the same pull request is linked again', async () => {
+    const context = await chatContext();
+    const firstRun = context.runId;
+
+    await link(context, PR);
+    expect(await link({ ...context, runId: crypto.randomUUID() }, PR)).toEqual({
+      status: 'success',
+      url: PR,
+    });
+    expect(await rows(context)).toEqual([
+      expect.objectContaining({ runId: firstRun }),
+    ]);
+  });
+
+  it('starts no monitor and sends no request', async () => {
+    const context = await chatContext();
+    const fetch = vi.spyOn(globalThis, 'fetch');
+
+    await link(context, PR);
+
+    const watched = await context.ownerDb.run((tx) =>
+      tx.select().from(monitors).where(eq(monitors.chatId, context.chatId)),
+    );
+
+    expect(watched).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('the 50-link cap', () => {
+  it('stops a loop at 50 links', async () => {
+    const context = await chatContext();
+    await fill(context, 49);
+
+    expect(await link(context, PR)).toEqual({ status: 'success', url: PR });
+    expect(await link(context, pr(8))).toEqual({
+      status: 'error',
+      type: 'limit',
+      message: 'This Chat already holds 50 links.',
+    });
+    expect(await rows(context)).toHaveLength(50);
+  });
+
+  it('lets a repeated link succeed at the cap', async () => {
+    const context = await chatContext();
+    await fill(context, 50);
+
+    expect(await link(context, pr(1000))).toEqual({
+      status: 'success',
+      url: pr(1000),
+    });
+  });
+
+  it('leaves exactly 50 links after two concurrent adds at 49', async () => {
+    const context = await chatContext();
+    await fill(context, 49);
+
+    const add = (n: number) =>
+      context.ownerDb.run((tx) =>
+        new ChatLinkStore(tx).add(
+          { chatId: context.chatId, ownerUserId: context.userId },
+          parsePullRequestLink(pr(n))!,
+          { origin: 'tool', runId: context.runId },
+        ),
+      );
+
+    // A table lock that blocks inserts but not reads holds both adds at their
+    // insert, so an add that counted without the Chat lock would count 49.
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked = () => {};
+    const tableLocked = new Promise<void>((resolve) => (locked = resolve));
+
+    const blocker = client.begin(async (tx) => {
+      await tx`lock table chat_links in share row exclusive mode`;
+      locked();
+      await released;
+    });
+
+    await tableLocked;
+    const adds = Promise.all([add(1), add(2)]);
+
+    while (
+      (
+        await client<Array<{ waiting: number }>>`
+          select count(*)::int as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`
+      )[0].waiting < 2
+    )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+    release();
+    await blocker;
+
+    const statuses = (await adds).map(({ status }) => status);
+
+    expect(statuses.toSorted()).toEqual(['created', 'limit']);
+    expect(await rows(context)).toHaveLength(50);
+  });
+});
+
+describe('unlink', () => {
+  it('removes a link named with a different spelling', async () => {
+    const context = await chatContext();
+    await link(context, PR);
+
+    expect(
+      await unlink(context, 'https://github.com/Usestead/Stead/pull/7'),
+    ).toEqual({ status: 'success', url: PR });
+    expect(await rows(context)).toEqual([]);
+  });
+
+  it('reports a link the Chat does not have as not_found', async () => {
+    const context = await chatContext();
+    await link(context, PR);
+
+    expect(await unlink(context, pr(8))).toEqual({
+      status: 'error',
+      type: 'not_found',
+      message: 'This Chat has no link to that GitHub pull request.',
+    });
+    expect(await rows(context)).toHaveLength(1);
+  });
+
+  it('refuses an invalid URL', async () => {
+    const context = await chatContext();
+
+    expect(
+      await unlink(context, 'https://github.com/usestead/stead/issues/7'),
+    ).toMatchObject({ status: 'error', type: 'invalid_path' });
+  });
+});
+
+describe('an archived Chat', () => {
+  async function archivedWithMonitor() {
+    const context = await chatContext();
+    await link(context, PR);
+
+    await context.ownerDb.run((tx) =>
+      tx.insert(monitors).values({
+        ownerUserId: context.userId,
+        chatId: context.chatId,
+        sourceKind: 'bash',
+        source: 'job://bash-1',
+        sourceKey: crypto.randomUUID(),
+        state: 'active',
+        expiresAt: new Date(Date.now() + 600_000),
+      }),
+    );
+    await archive(context);
+
+    return context;
+  }
+
+  const ARCHIVED = {
+    status: 'error',
+    type: 'archived',
+    message: 'This Chat is archived, so its links cannot change.',
+  };
+
+  it('refuses a link from a Run that continues after archive', async () => {
+    const context = await archivedWithMonitor();
+
+    expect(await link(context, pr(8))).toEqual(ARCHIVED);
+    expect(await rows(context)).toHaveLength(1);
+
+    const watched = await context.ownerDb.run((tx) =>
+      tx.select().from(monitors).where(eq(monitors.chatId, context.chatId)),
+    );
+
+    expect(watched.map(({ state }) => state)).toEqual(['active']);
+  });
+
+  it('refuses an unlink', async () => {
+    const context = await archivedWithMonitor();
+
+    expect(await unlink(context, PR)).toEqual(ARCHIVED);
+    expect(await rows(context)).toHaveLength(1);
+  });
+});
+
+describe('a Chat the Run owner does not hold', () => {
+  it('is not_found and gains no link', async () => {
+    const context = await chatContext();
+    const other = await chatContext();
+
+    expect(await link({ ...context, chatId: other.chatId }, PR)).toMatchObject({
+      status: 'error',
+      type: 'not_found',
+    });
+    expect(await rows(other)).toEqual([]);
+  });
+});
