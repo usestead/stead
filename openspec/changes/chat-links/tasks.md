@@ -37,7 +37,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 - [x] 1.5 Negative isolation: with no owner identity the table returns no rows, and owner B reads, inserts, and deletes no row of owner A. Verify the database half of "Another owner reads the links", "An owner fork starts with no links", "A public share shows no link records", and "A shared fork starts with no links" with integration tests.
 - [x] 1.6 Add `link` and `unlink` allow groups to `apps/api/stead.config.jsonc.example` beside `monitor`, and add `docs/product/reference/tools/link.md` and `unlink.md` linked from the tools index (D4). Verify that the config loader test parses the example and `pnpm lint:markdown`.
 - [x] 1.7 Add **Chat link** and **Link key** to `docs/product/glossary.md` and create `.changeset/chat-links.md`, naming the operator allow groups. Verify `pnpm lint:markdown`.
-- [ ] 1.8 Verify `pnpm --filter api lint`, `typecheck`, and `test:coverage`, the `chat-links` integration suite, `pnpm format:check`, and `git diff --check`.
+- [x] 1.8 Verify `pnpm --filter api lint`, `typecheck`, and `test:coverage`, the `chat-links` integration suite, `pnpm format:check`, and `git diff --check`.
 
 ## 2. `chat-links/owner-surface`
 
@@ -54,7 +54,7 @@ Create `chat-links/finalize` on top of `chat-links/owner-surface` with `$gh-stac
 `$openspec-sync-specs` writes. Record the CI evidence on the layer 2 head as prose in the finalize
 commit.
 
-- [ ] 3.1 Run `$openspec-sync-specs` for `chat-links`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [x] 3.1 Run `$openspec-sync-specs` for `chat-links`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
 - [ ] 3.2 Confirm archive readiness: every task above is checked, `openspec status --change chat-links` reports all artifacts done, and the feature issue is closed by layer 2.
 
 Archive movement follows the task above. Then publish the finalize draft, complete its

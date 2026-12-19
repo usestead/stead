@@ -3,7 +3,7 @@ summary: "The link tool: records that the current Chat is associated with one Gi
 read_when:
   - you need to know what a model's link call stores and returns
   - you need to know why a link call is refused
-spec: tool-calling
+spec: chat-links
 configured_by: ../../operator/tool-call-permissions.md
 ---
 

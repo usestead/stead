@@ -124,8 +124,8 @@ not, because no Run exists to own them.
 
 The result of each request, a failure included, is kept in process memory per Chat for 60
 seconds, and a list inside that window returns it without a request. Concurrent lists share one
-pending request. An add or a remove deletes the Chat's entry, so a new link gets its status on the
-next list. Each insert removes expired entries, so the map holds only Chats listed in the last
+pending request. Each entry is keyed on the Chat's set of link IDs, and a list whose set differs is
+a miss, so an add or a remove in any process gives a new link its status on the next list. Each insert removes expired entries, so the map holds only Chats listed in the last
 minute. The entry is read after the owner's rows load under RLS, so it never serves another
 owner. During the rate-limit wait that this process knows, the route sends nothing. This bounds
 one Chat to one request a minute for each API process; with N API replicas and no sticky
