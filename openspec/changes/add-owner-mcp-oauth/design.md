@@ -91,9 +91,10 @@ Each is an open question below with a recommended answer.
   `owner-workspace`, and `owner-servers` into `owner-servers` and `owner-settings` (OQ14).
 - **S2.** A header value cannot be cleared by an origin change. The update that changes the origin must carry a new value,
   or Stead refuses it. L3 allows either form (OQ15).
-- **S3.** The login notice is a display-only part of the reply, like the step-cap notice. It is not a context item,
+- **S3.** The login notice is a new display-only part of the reply, like the step-cap notice. It is not a context item,
   because the glossary defines a context item as model input (D11, OQ16).
-- **S4.** The login notice covers owner-declared servers only. A Workspace server keeps its entry result (OQ17).
+- **S4.** Settings offers Connect on a binding, which reads the entry from the Machine and root of the binding. So the
+  login notice covers a bound Workspace server too, and a lost Workspace grant has a Connect in Settings (OQ17).
 - **S5.** The owner Connect uses the registrable-domain warning. The operator flag of `mcp:login` keeps its shipped
   subdomain rule (OQ18).
 - **S6.** A Workspace entry with `oauth` whose id equals an operator server id does not shadow it. It is unavailable as
@@ -224,8 +225,9 @@ identity and completes it. The page shows the result and, for a Workspace login,
 Settings appears from `owner-settings` onward. An `i.` state still shows the completion value and sends nothing. The prefix
 only routes the page: a forged `o.` state finds no login.
 
-A Connect request (`owner-logins`) names a Workspace entry of a Chat or a declaration. For a Workspace entry, the API takes
-the Machine and the root from the `chats` row and reads the entry from the Machine. It runs discovery and, when needed,
+A Connect request (`owner-logins`) names a Workspace entry of a Chat, a binding, or a declaration. For a Workspace entry,
+the API takes the Machine and the root from the `chats` row; for a binding, from the binding row. It reads the entry from
+the Machine. It runs discovery and, when needed,
 client registration (C2), applies the origin rule of the archived D6, stores the login row, and returns the
 authorization URL with the server name, the resource origin, the issuer host, the requested scope, and the warning of D12.
 That response is the one place where a `state` reaches owner output (C3). The URL is never logged, never put in a Run
@@ -339,29 +341,35 @@ discarded when the generation changes. A Chat with no Workspace gets the owner s
   header, inside attempts only (D7). It is not lost access, and the server does not get `auth`, because no login can fix
   it. The owner replaces the value in Settings.
 
-### D11. The login notice is a display-only part of the reply
+### D11. The login notice is a new display-only part of the reply
 
-The glossary defines a context item as model input on the context rail, so an owner-only context item would contradict
-it. No owner-only context item exists. The carrier is a new display-only message part on the stored reply, written the way
-`model-call-finish.ts` writes `data-cap-notice`:
+L4 asks for a notice that only the owner sees. No existing carrier gives that. The glossary defines a context item as
+model input on the context rail. "Owner-only" context items exist, for example the recency digest, but owner-only means
+private to the owner: the model still reads them (`chat-recency-digest`). The shipped tool-availability item is model
+input too, and its manifest is keyed by tool id, not by server.
 
-- the Run writes one notice for each owner-declared server with the mode `oauth` that is unavailable as `auth` in that Run,
-  at most once per server per Run;
-- the part holds the server name and a reason code, and the web client builds the link to Connect in Settings, so the
-  stored part holds no URL;
-- request assembly omits it, as it omits every declared display-only part, and the search projection, recall, and the
-  public share exclude it, as they exclude the cap notice.
+So the carrier is a new display-only message part on the stored reply, written the way `model-call-finish.ts` writes
+`data-cap-notice`. Request assembly keeps text, reasoning, `data-context`, and tool parts and drops every other part
+(`StoredReplyProjection.appendPart` in `apps/api/src/chats/context-builder.ts`), so a new part type stays out of model
+input with no change to the builder. The layer adds tests for the other readers, which this proposal did not check:
+compaction input, the search projection (which names cap notices explicitly), recall, the public share, and shared forks.
 
-The model still receives the shipped tool-availability context item, which names the server and the reason `auth`. The
-notice and its link are what the model never sees. "Nothing waits" means that no Run waits for a login. The bounded
-30-second wait of a changed grant (E2) is a wait for a reconnect after a login, and it stays.
+- The Run writes the notice for an owner-scoped server with `oauth` that is unavailable as `auth`: an owner-declared
+  server, or a Workspace entry whose binding applies. A Workspace entry with no binding keeps Connect and Confirm on its
+  entry result instead.
+- No repeat: the Run writes no second notice for that server in that Chat until the server leaves `auth`. The rule mirrors
+  the shipped operator log, "once per state change".
+- The part holds the server name and a reason code. The web client builds the link to Connect in Settings, so the stored
+  part holds no URL.
+- Settings offers Connect on a binding (S4). The binding row holds the Machine and the root path, so Connect reads the
+  entry from them without a Chat. A lost grant of a Workspace server therefore has a Connect in Settings.
 
-A Workspace server keeps Connect and Confirm on its entry result (S4). A Workspace server that loses its grant during a
-Run gets the shipped tool-availability item and the entry result of the next entry. OQ17 asks whether it needs the notice
-too.
+The model still receives the shipped tool-availability item, which names the server and the reason `auth`. The notice and
+its link are what the model never sees. "Nothing waits" means that no Run waits for a login. The bounded 30-second wait of
+a changed grant (E2) is a wait for a reconnect after a login, and it stays.
 
-Alternative: a Run event only. It is lost after the Run completes, and the owner reloads the Chat to a reply with no trace
-of the missing server.
+Alternatives: render the link from the tool-availability item payload, which needs a per-server entry that the manifest
+does not have; or a Run event only, which the transcript would have to read for finished Runs (not checked here).
 
 ### D12. The mix-up warning and the accepted risks for untrusted metadata
 
@@ -377,7 +385,8 @@ For operator servers they were accepted in round 8, because the operator chose t
 the metadata is untrusted, and L5 accepts them too. The defense is the consent page at H, which names the attacker's
 client, plus the warning:
 
-- `owner-logins` adds `tldts` 7.4.6 to the `apps/api` dependencies from the catalog. The lockfile already resolves that
+- `owner-logins` adds a `tldts` 7.4.6 catalog entry to `pnpm-workspace.yaml` and lists it in `apps/api`. The lockfile
+  already resolves that
   version through `tough-cookie`, so no new package enters the lockfile. `tldts` reads the Public Suffix List and returns
   the registrable domain. A hand-written suffix rule would be wrong for `github.io`, `co.uk`, and the private section of the
   list.
@@ -468,8 +477,9 @@ open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap.
 - **OQ15. Origin change: refuse or clear?** Recommended: refuse without a new value (S2, D10).
 - **OQ16. Notice carrier.** Recommended: a display-only part of the reply (S3, D11), not a Run event and not a context
   item.
-- **OQ17. Notice for a Workspace server that loses its grant during a Run.** Recommended: no. The entry result carries its
-  Connect, and its binding target needs the Chat, so a Settings link cannot connect it.
+- **OQ17. Notice and Settings Connect for Workspace servers.** L4 reads as covering every owner login, and L6 puts Connect
+  in Settings. Recommended: yes, through Connect on a binding (S4, D11). The cost is that a Settings Connect needs the
+  Machine of the binding online to read the entry. A Workspace entry with no binding stays on its entry result.
 - **OQ18. One host rule for both logins?** Recommended: keep the operator subdomain flag now, and move `mcp:login` to the
   registrable-domain rule in a later chore if Leo wants one rule.
 - **OQ19. An OAuth entry with an operator id.** Recommended: `name_collision`, not a shadow (S6, D8).

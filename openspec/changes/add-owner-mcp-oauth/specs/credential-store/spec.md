@@ -7,11 +7,11 @@ An owner Credential MUST be visible only in a transaction with the identity of t
 #### Scenario: Another owner reads a grant
 
 - **WHEN** owner B reads the Credential table
-- **THEN** B sees no grant and no header value of owner A
+- **THEN** B sees no grant of owner A
 
 #### Scenario: Another owner changes or deletes a grant
 
-- **WHEN** owner B updates or deletes a row that holds a grant or a header value of owner A
+- **WHEN** owner B updates or deletes a row that holds a grant of owner A
 - **THEN** the statement changes no row
 
 #### Scenario: Another owner inserts a grant for A
@@ -54,7 +54,7 @@ The startup key check MUST read the distinct `key_id` values of all rows through
 
 #### Scenario: The purge output holds no owner id
 
-- **WHEN** the purge deletes owner grants and owner header values
+- **WHEN** the purge deletes owner grants
 - **THEN** the output shows counts for each kind and no owner id, server name, or row id
 
 #### Scenario: An owner logs in again after a purge
@@ -109,6 +109,21 @@ The header value of an owner-declared server MUST be one owner Credential row of
 - **WHEN** an owner deletes a declaration that has a header value
 - **THEN** the store holds no header row for that declaration
 
+#### Scenario: Another owner reads a header value
+
+- **WHEN** owner B reads the Credential table while owner A has a header value
+- **THEN** B sees no header row of owner A
+
+#### Scenario: Rotation moves a header value
+
+- **WHEN** the operator runs `credential:rotate-keys` with a new first key while header rows exist
+- **THEN** each header row has the key id of the new key, and `credential:status` lists none of them
+
+#### Scenario: The purge counts header rows
+
+- **WHEN** a header row has the key id of a removed key and the operator runs the purge
+- **THEN** the counts show that row under the kind `header` and no owner id
+
 ## MODIFIED Requirements
 
 ### Requirement: An MCP grant has one row for each holder, resource, and issuer
@@ -161,10 +176,10 @@ Each MCP grant row MUST hold a `grant_generation`. A login for the key MUST chan
 
 #### Scenario: Rotation moves an owner grant
 
-- **WHEN** the operator runs `credential:rotate-keys` with a new first key while owner grants and owner header values exist
+- **WHEN** the operator runs `credential:rotate-keys` with a new first key while owner grants exist
 - **THEN** each of those rows has the key id of the new key
 
 #### Scenario: Status lists no owner row
 
-- **WHEN** the operator runs `credential:status` while owner grants and owner header values exist
+- **WHEN** the operator runs `credential:status` while owner grants exist
 - **THEN** the output holds no owner row

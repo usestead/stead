@@ -31,7 +31,7 @@ operator change [`2026-12-19-add-mcp-oauth`](../archive/2026-12-19-add-mcp-oauth
   `default` mode without a permission group, with the reason `owner_server_allow`.
 - **Run rules.** Owner Credentials serve only Runs whose origin is `owner` or `agent`, and only inside a Run attempt. A
   server with no grant fails alone, the Run does not wait for a login, and a display-only login notice tells the owner
-  where to connect.
+  where to connect. Settings offers Connect on declarations and on grant bindings.
 - **Mix-up.** The Connect response warns when the issuer has another registrable domain than the resource. Two limits of
   the mix-up defense are accepted risks for Workspace and owner sources.
 
@@ -44,7 +44,7 @@ L3.
 ### New Capabilities
 
 - `owner-mcp-servers`: owner-declared remote servers, their authentication modes, the header value, isolation,
-  availability in every Chat of the owner, the login notice, and the Settings list.
+  availability in every Chat of the owner, and the Settings list and its actions.
 
 ### Modified Capabilities
 
@@ -52,7 +52,8 @@ L3.
   Workspace and owner URLs, the registrable-domain warning, and the accepted mix-up risks (ADDED). Thirteen requirements
   are modified for owner and Workspace sources, among them "Grant secrets never escape" (the `state` in a Connect
   response) and "The authorization URL names the server, the resource, and the issuer".
-- `mcp-tools`: the hub opens a Workspace OAuth entry, and the entry result offers Connect and Confirm (ADDED). Reconnect,
+- `mcp-tools`: the hub opens a Workspace OAuth entry, the entry result offers Connect and Confirm, and a display-only
+  login notice tells the owner about a missing grant (ADDED). Reconnect,
   the changed-grant recovery and its wait, eligibility, and Workspace configuration are modified for owner-scoped servers.
 - `credential-store`: owner Credential visibility, the key-id aggregate, the purge, login rows, and the header row
   (ADDED). The grant row key, the grant generation, and key rotation are modified.
@@ -62,6 +63,8 @@ L3.
 - `tool-calling`: name collisions with owner-declared servers, and no shadow by a Workspace OAuth entry (one modified
   requirement).
 - `remote-machines`: the Machine reports, and does not open, a Workspace entry with `oauth` (one modified requirement).
+- `permission-modes`: a `read-only` attempt also has no declaration of an owner-declared server (one modified
+  requirement, found by a conflict check of the shipped scenario "A read-only turn keeps the prompt prefix").
 
 `credential-refresh` and `search-projection` are unchanged. The refresh rules apply to owner grants by reference. The
 login notice follows the display-only path of the step-cap notice.

@@ -127,6 +127,16 @@ Only the owner of a declaration MUST read its header state, use its value, repla
 - **WHEN** owner B declares a server with the same URL as the header declaration of owner A
 - **THEN** no request of a Run of owner B holds the value of owner A
 
+### Requirement: A rejected header value needs no login
+
+A 401 response to a declared server with the mode `header` MUST NOT give the server the reason `auth`. Stead MUST NOT write a grant state for it. The server MUST follow the reconnect rules of a remote server with a static header, inside Run attempts only. The owner replaces the value in Settings.
+
+#### Scenario: A header server gets a 401
+
+- **WHEN** a declared server with the mode `header` answers the initialize request with HTTP 401
+- **THEN** the server is unavailable with a reason other than `auth`
+- **AND** the Run adds no login notice for it
+
 ### Requirement: Every connection of a declared server uses address admission
 
 Stead MUST apply the fixed refusal set of `mcp-oauth` to each connection of a declared server, in each authentication mode. Only a host in `mcpOAuth.privateHosts` MUST be exempt from that set. A declared server with the mode `oauth` or `header` MUST follow the `https` rule on every host.
@@ -252,39 +262,9 @@ Stead MUST key the set of declared servers by Chat and by the declaration genera
 - **WHEN** a declared server with the mode `header` disconnects while no attempt is active
 - **THEN** Stead sends no request with the header value until the next attempt starts
 
-### Requirement: A missing grant leaves a login notice for the owner
-
-A declared server with the mode `oauth` can be unavailable with the reason `auth` in a Run. Then Stead MUST add one login notice to the reply of that Run. The notice MUST name the server, state that it needs a login, and link to Connect in Settings. It MUST hold no authorization URL and no other login value. Stead MUST add at most one notice for each server in each Run.
-
-#### Scenario: A Run continues without the server
-
-- **WHEN** a Run starts and a declared server has no grant
-- **THEN** the Run continues with the other tools and does not wait for a login
-- **AND** the reply holds one login notice for that server with a link to Settings
-
-#### Scenario: A lost grant during a Run
-
-- **WHEN** the grant of a declared server gets the state `needs_login` during a Run
-- **THEN** the reply of that Run holds one login notice for that server
-
-### Requirement: The login notice is display-only
-
-The login notice MUST be a display-only part of the stored reply. Request assembly MUST omit it, so the model never receives the notice or its link. The notice MUST NOT enter the search projection, recall results, or a public share. The tool-availability context item that the model receives MUST still name the server and the reason `auth` only.
-
-#### Scenario: The model does not see the notice
-
-- **WHEN** the next Run of the Chat assembles its request
-- **THEN** the request holds no text of the login notice
-- **AND** the tool-availability context item names the server and the reason `auth`
-
-#### Scenario: A public share omits the notice
-
-- **WHEN** a visitor opens the public share of a Chat that holds a login notice
-- **THEN** the share shows no part of the notice
-
 ### Requirement: Settings lists declarations, grants, and bindings
 
-Settings MUST list the declarations of the owner. Each declaration with the mode `oauth` MUST show the state `active`, `needs login`, or `not stored`, as `credential:status` names them. The state MUST come from the grant that the recorded key of the declaration names, with no connection to the server. Settings MUST list the grants and the grant bindings of the owner apart from the declarations. Connect, Disconnect, and Delete MUST act on the rows of that owner only.
+Settings MUST list the declarations of the owner. Each declaration with the mode `oauth` MUST show the state `active`, `needs login`, or `not stored`, as `credential:status` names them. The state MUST come from the grant that the recorded key of the declaration names, with no connection to the server. Settings MUST list the grants and the grant bindings of the owner apart from the declarations.
 
 #### Scenario: A list opens no connection
 
@@ -306,3 +286,17 @@ Settings MUST list the declarations of the owner. Each declaration with the mode
 - **WHEN** an owner disconnects a grant that two declarations use
 - **THEN** both declarations show `not stored`
 - **AND** each is unavailable with the reason `auth` in the next Run
+
+### Requirement: Settings actions act on the rows of the owner
+
+Settings MUST offer Connect on declarations with the mode `oauth` and on bindings. It MUST offer Disconnect on grants and bindings, and Delete on declarations. Each action MUST act on the rows of that owner only. Settings MUST offer no Confirm, because a Workspace entry result owns it.
+
+#### Scenario: Connect on a binding
+
+- **WHEN** the owner selects Connect on a binding whose grant is `not stored`
+- **THEN** Stead starts an owner login for the entry of that binding
+
+#### Scenario: An action names a row of another owner
+
+- **WHEN** owner B sends Disconnect for a grant id of owner A
+- **THEN** the request changes no row

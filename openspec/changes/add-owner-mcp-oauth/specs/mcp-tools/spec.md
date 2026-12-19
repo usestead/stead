@@ -35,6 +35,46 @@ A Workspace entry result MUST report each server in the state `auth` with that r
 - **WHEN** the owner has a grant for the resource and issuer of the entry and no binding applies
 - **THEN** the entry result offers Confirm and holds no authorization URL
 
+### Requirement: A missing owner grant leaves a login notice
+
+An owner-scoped server with `oauth` can be unavailable with the reason `auth` in a Run. For a Workspace entry, this rule applies only when a binding applies to it. Then Stead MUST add one login notice to the reply of that Run. The notice MUST name the server, state that it needs a login, and link to Connect in Settings. It MUST hold no authorization URL and no other login value. Stead MUST NOT add another notice for that server in that Chat until the server leaves the state `auth`.
+
+#### Scenario: A Run continues without the server
+
+- **WHEN** a Run starts and a declared server has no grant
+- **THEN** the Run continues with the other tools and does not wait for a login
+- **AND** the reply holds one login notice for that server with a link to Settings
+
+#### Scenario: A lost grant during a Run
+
+- **WHEN** the grant of a bound Workspace server gets the state `needs_login` during a Run
+- **THEN** the reply of that Run holds one login notice for that server
+
+#### Scenario: No repeat while the server stays down
+
+- **WHEN** a second Run of the same Chat starts and the server is still in the state `auth`
+- **THEN** the reply of the second Run holds no login notice for that server
+
+#### Scenario: An entry without a binding gets no notice
+
+- **WHEN** a Workspace entry with `oauth` has no binding
+- **THEN** the entry result offers Connect or Confirm, and the reply holds no login notice
+
+### Requirement: The login notice is display-only
+
+The login notice MUST be a display-only part of the stored reply. Request assembly and compaction MUST omit it, so the model never receives the notice or its link. It MUST NOT enter the search projection, recall results, a public share, or a shared fork. The tool-availability context item that the model receives MUST still name the server and the reason `auth` only.
+
+#### Scenario: The model does not see the notice
+
+- **WHEN** the next Run of the Chat assembles its request
+- **THEN** the request holds no text of the login notice
+- **AND** the tool-availability context item names the server and the reason `auth`
+
+#### Scenario: A public share omits the notice
+
+- **WHEN** a visitor opens the public share of a Chat that holds a login notice
+- **THEN** the share shows no part of the notice
+
 ## MODIFIED Requirements
 
 ### Requirement: A login applies without a restart

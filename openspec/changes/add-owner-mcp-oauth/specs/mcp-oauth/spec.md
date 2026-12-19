@@ -2,7 +2,7 @@
 
 ### Requirement: An owner starts a login with Connect
 
-An owner MUST start an owner login with an authenticated Connect request. The request MUST name a Workspace entry of a Chat of that owner or a declaration of that owner. Stead MUST take the owner from the session. For a Workspace entry, Stead MUST take the Machine and the root from the Chat, never from the request.
+An owner MUST start an owner login with an authenticated Connect request. The request MUST name a Workspace entry of a Chat of that owner, a grant binding of that owner, or a declaration of that owner. Stead MUST take the owner from the session. For a Workspace entry, Stead MUST take the Machine and the root from the Chat. For a binding, it MUST take them from the binding. It MUST NOT take them from the request.
 
 #### Scenario: Connect for a Workspace entry
 
@@ -14,9 +14,14 @@ An owner MUST start an owner login with an authenticated Connect request. The re
 - **WHEN** a Connect request carries a Machine or a root that differs from the Chat
 - **THEN** Stead ignores those fields and uses the Machine and the root of the Chat
 
+#### Scenario: Connect from a binding in Settings
+
+- **WHEN** the grant of a bound Workspace entry has the state `needs_login` and the owner selects Connect on that binding in Settings
+- **THEN** Stead reads the entry from the Machine and root of the binding and returns an authorization URL
+
 ### Requirement: An owner login is stored before the URL is shown
 
-Stead MUST store each owner login before it shows an authorization URL. The row MUST hold a hash of the `state`, the owner, the exact and canonical resource, and the exact issuer. It MUST also hold the redirect URI, the client id, and the row id and row version of a stored registration. It MUST hold the encrypted PKCE verifier, the definition digest, and the expiry. It MUST hold the row id and `grant_generation` of the grant of its key, or the fact that no grant existed. The `state` MUST be random and MUST expire after 10 minutes.
+Stead MUST store each owner login before it shows an authorization URL. The row MUST hold a hash of the `state`, the owner, the exact and canonical resource, and the exact issuer. It MUST also hold the redirect URI, the client id, and the row id and row version of a stored registration. It MUST hold the encrypted PKCE verifier, the definition digest, and the expiry. The `state` MUST be random and MUST expire after 10 minutes.
 
 #### Scenario: The state is stored as a hash
 
@@ -27,6 +32,15 @@ Stead MUST store each owner login before it shows an authorization URL. The row 
 
 - **WHEN** the callback of an owner login arrives 11 minutes after the login started
 - **THEN** the login fails and no grant is stored
+
+### Requirement: An owner login records the grant state of its key
+
+An owner login row MUST hold the row id and `grant_generation` of the grant of its key, or the fact that no grant existed. "A login writes only while its grant state holds" then applies to the owner login.
+
+#### Scenario: A login that starts with a grant
+
+- **WHEN** an owner login starts while a grant of its key exists
+- **THEN** the login row holds the row id and the `grant_generation` of that grant
 
 ### Requirement: An owner login completes under the session of the owner
 
@@ -56,7 +70,7 @@ The API MUST complete an owner login under the identity of the authenticated ses
 
 ### Requirement: A Workspace login records its binding target
 
-An owner login that starts for a Workspace entry MUST record the binding target of its Workspace root. The completion MUST store the grant and the grant binding in one transaction. That transaction MUST also delete the login row, and it MUST fail and write nothing when the login row no longer exists. A login for an owner declaration MUST record no binding target.
+An owner login that starts for a Workspace entry or for a binding MUST record the binding target of its Workspace root. The completion MUST store the grant and the grant binding in one transaction. That transaction MUST also delete the login row, and it MUST fail and write nothing when the login row no longer exists. A login for an owner declaration MUST record no binding target.
 
 #### Scenario: A Workspace login stores a binding
 
@@ -133,8 +147,6 @@ Stead MUST use an owner grant or an owner header value only in a Run whose origi
 
 An owner-scoped server MUST NOT connect, discover again, or refresh a grant outside a Run attempt. Outside an attempt, its fetch wrapper MUST refuse every request except a close of the transport. It MUST attach no token and no header value to that close.
 
-Four owner requests can run outside a Run. They are the discovery and the client registration of a Connect, the code exchange of its completion, and the revocation of a disconnect. None of them sends a stored token or a header value to the MCP server.
-
 #### Scenario: An idle owner set sends no refresh
 
 - **WHEN** a client set of owner-scoped servers is idle and an access token expires
@@ -144,6 +156,10 @@ Four owner requests can run outside a Run. They are the discovery and the client
 
 - **WHEN** the transport of an owner-scoped server opens its SSE stream again while no attempt is active
 - **THEN** Stead refuses that request and sends no token and no refresh
+
+### Requirement: Four owner requests can run outside a Run
+
+The discovery and the client registration of a Connect can run outside a Run. The code exchange of its completion and the revocation of a disconnect can too. None of these requests MUST send a stored token or a header value to the MCP server.
 
 #### Scenario: Connect discovers outside a Run
 
@@ -237,8 +253,6 @@ A confirmation MUST take the Machine and the root from the Chat. It MUST read th
 
 A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Each binding MUST be unique for its owner, Machine, root path, resource, issuer, and digest. Stead MUST NOT use repository or checkout records for a binding.
 
-A binding disconnect MUST run in one transaction. It MUST first delete each login row of that owner with the same binding target, resource, issuer, and digest, claimed or not. It MUST then delete the binding.
-
 #### Scenario: A changed entry needs a new confirmation
 
 - **WHEN** the URL or the `oauth` settings of a bound entry change
@@ -263,6 +277,15 @@ A binding disconnect MUST run in one transaction. It MUST first delete each logi
 
 - **WHEN** a Workspace entry has no `oauth`
 - **THEN** Stead starts it as before, with no binding or approval
+
+### Requirement: A binding disconnect cancels the logins of its target
+
+A binding disconnect MUST run in one transaction. It MUST first delete each login row of that owner with the same binding target, resource, issuer, and digest, claimed or not. It MUST then delete the binding.
+
+#### Scenario: A disconnect deletes a pending login
+
+- **WHEN** an owner starts a login for a bound entry and then disconnects that binding
+- **THEN** the store holds no login row for that entry, and a later callback of that login stores nothing
 
 ### Requirement: Grant bindings are visible only to their owner
 
