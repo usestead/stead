@@ -309,6 +309,28 @@ durable results where present, and no recorded operation is invoked again. A
 Run with no native or MCP attempt may restart its tool loop from the first
 step. MCP calls have no automatic retry.
 
+## OAuth address admission
+
+`mcpOAuth.privateHosts` lists the hosts that MCP OAuth may reach on a private
+address. It takes effect with OAuth servers; nothing reads it before that.
+
+```jsonc
+{ "mcpOAuth": { "privateHosts": ["10.0.0.5", "mcp.lan:8443"] } }
+```
+
+- Each entry is one exact host name or IP literal with an optional port. An
+  entry without a port matches every port. A range such as `10.0.0.0/8` fails
+  startup.
+- Only this file can add to the list. A Workspace file, an owner declaration,
+  and server metadata cannot.
+- A listed host skips the refusal of private and reserved addresses. Cloud
+  metadata addresses (`169.254.169.254` and the equivalents of other clouds),
+  the unspecified addresses, and the host name `metadata.google.internal` stay
+  refused, and every OAuth URL must still use `https`.
+- A name is resolved once per request and the connection is pinned to the
+  addresses admission accepted. An unlisted name that resolves to a listed
+  address stays refused.
+
 ## Workspace entry migration
 
 **Breaking:** offering an MCP tool no longer attests that it is read-only. What

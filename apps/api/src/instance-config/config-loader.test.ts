@@ -1477,6 +1477,35 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
     expect(loadError()).toContain('github.token');
   });
 
+  describe('the top-level mcpOAuth entry', () => {
+    it('defaults to no listed host', () => {
+      expect(loadInstanceConfig().mcpOAuth).toStrictEqual({ privateHosts: [] });
+    });
+
+    it('loads the listed hosts through the published schema', () => {
+      writeConfig(
+        JSON.stringify({
+          mcpOAuth: { privateHosts: ['10.0.0.5', 'mcp.lan:8443'] },
+        }),
+      );
+
+      expect(loadInstanceConfig().mcpOAuth.privateHosts).toStrictEqual([
+        { host: '10.0.0.5' },
+        { host: 'mcp.lan', port: 8443 },
+      ]);
+    });
+
+    it.each([
+      { privateHosts: ['10.0.0.0/8'] },
+      { privateHosts: [7] },
+      { privateHosts: [], cidr: true },
+    ])('rejects %j', (mcpOAuth) => {
+      writeConfig(JSON.stringify({ mcpOAuth }));
+
+      expect(() => loadInstanceConfig()).toThrow(/mcpOAuth/u);
+    });
+  });
+
   describe('the top-level github entry', () => {
     function configureGithub(
       github: Record<string, string | Array<string>>,

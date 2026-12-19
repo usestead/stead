@@ -804,7 +804,7 @@ Address admission MUST refuse the special-purpose and reserved ranges that `desi
 
 ### Requirement: Admission depends on the source of the URL
 
-Each discovery, registration, token, and revocation request MUST use address admission, and each connection to an OAuth server MUST use it. Each URL that the metadata of an operator server names MUST get the fixed set. The exception is the host of the configured server or of its `authorizationServer`. A URL from any other source, and each URL that its metadata names, MUST get the fixed set with no exception. Metadata and unspecified addresses MUST be refused for every source.
+Each discovery, registration, token, and revocation request MUST use address admission, and each connection to an OAuth server MUST use it. Each URL that the metadata of an operator server names MUST get the fixed set. The exception is the host and port of the configured server or of its `authorizationServer`. A URL from any other source, and each URL that its metadata names, MUST get the fixed set with no exception. Metadata and unspecified addresses MUST be refused for every source.
 
 #### Scenario: A private authorization server that the operator named
 

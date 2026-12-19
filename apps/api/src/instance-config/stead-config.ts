@@ -470,6 +470,19 @@ export type RawBuiltInWebAdapterSettings = {
   hosts?: Array<string>;
 };
 
+/** The top-level `mcpOAuth` entry: operator-only settings for MCP OAuth. */
+export type RawMcpOAuthConfig = {
+  privateHosts?: Array<string>;
+};
+
+/** One exact host an operator exempts from MCP address admission. */
+export type McpPrivateHost = {
+  /** A lowercase host name, or an IP literal without brackets. */
+  readonly host: string;
+  /** Absent means every port. */
+  readonly port?: number;
+};
+
 /** The top-level `github` entry: the one token the web adapter and the
  *  monitor source share. */
 export type RawGithubConfig = {
@@ -528,6 +541,7 @@ export interface RawInstanceConfig extends Record<string, unknown> {
   machines?: RawMachinesConfig;
   ssh?: RawSshConfig;
   github?: RawGithubConfig;
+  mcpOAuth?: RawMcpOAuthConfig;
   workers?: Record<string, WorkerProfile>;
   providers?: Array<RawProviderEntry>;
   models?: Array<RawModelEntry>;
@@ -738,6 +752,8 @@ export type SteadConfig = {
   };
   /** The GitHub installation token, sent only to api.github.com. */
   github: { readonly token?: string };
+  /** Operator-only MCP OAuth settings. */
+  mcpOAuth: { readonly privateHosts: ReadonlyArray<McpPrivateHost> };
   /** Operator-managed remote Streamable HTTP servers. Default: empty. */
   mcpServers: Readonly<Record<string, McpServerConfig>>;
   /** Optional process-local root for trusted Knowledge Space directories. */
