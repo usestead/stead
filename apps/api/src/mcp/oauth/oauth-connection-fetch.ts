@@ -147,6 +147,8 @@ class OAuthConnection {
 
     const second = await this.sendWith(target, request, recovered.accessToken);
 
+    if (second.status === 403) await this.challenge(second, recovered);
+
     if (second.status === 401) {
       // Lost access is recorded first: a store error must not hide it.
       await this.loseAccess(recovered);

@@ -399,6 +399,35 @@ describe('createOAuthConnectionFetch', () => {
     expect(refreshes).toStrictEqual([]);
   });
 
+  it('A scope challenge on the recovered request records the scope and withdraws the server as auth', async () => {
+    const { repository, seed, fetchOf, sent, refreshes, lost } = setup(
+      (request) =>
+        request.auth === `Bearer ${NEW}`
+          ? new UndiciResponse('no', {
+              status: 403,
+              headers: {
+                'www-authenticate':
+                  'Bearer error="insufficient_scope", scope="write"',
+              },
+            })
+          : unauthorized(),
+    );
+
+    const row = await seed();
+
+    const response = await fetchOf(GRANT_RESOURCE, post(INITIALIZE));
+
+    expect(response.status).toBe(403);
+    expect(sent).toHaveLength(2);
+    expect(refreshes).toHaveLength(1);
+    expect(lost).toHaveBeenCalledTimes(1);
+
+    const stored = repository.rows.get(row.id)!;
+    expect(openMcpGrant(grantRing, stored, stored).challengeScope).toBe(
+      'write',
+    );
+  });
+
   it('A scope challenge whose write fails still withdraws the server', async () => {
     const { repository, seed, fetchOf, lost } = setup(
       () =>
