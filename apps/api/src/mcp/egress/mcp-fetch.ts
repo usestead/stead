@@ -47,8 +47,8 @@ export class McpEgressError extends Error {
  * `oauth-request`: discovery, registration, token, and revocation. Each is
  * bounded as a whole. `connection`: an MCP connection, whose headers may wait
  * for a slow call and whose SSE stream may idle, so only the caller's signal
- * bounds it. Only a `connection` of an owner declaration with `oauth` off may
- * use `http`, and only on a listed host.
+ * bounds it. Only a `connection` with `allowHttpForListedHost` may use `http`,
+ * and only on a listed host; no caller sets it yet.
  */
 export type McpFetchMode =
   | { readonly kind: 'oauth-request' }

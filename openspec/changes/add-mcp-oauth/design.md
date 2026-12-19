@@ -381,9 +381,9 @@ URL, never from the `AdmitAddress` locator, which carries the resolved address i
 The fetch has two modes. An `oauth-request` (discovery, registration, token, revocation) gets a 10 s header timeout and a
 15 s deadline over the whole request, body included, aligned with D4's registration timeout. A `connection` has no header
 timeout beyond undici's default and no idle body timeout, because a JSON-response server sends its headers only when a slow
-`tools/call` ends and an SSE stream can idle. The caller's signal bounds it. Only a `connection` of an owner declaration
-with `oauth` off may use `http`, and only on a listed host, with the fixed set still applied. One pinned `Agent` serves each
-host name, and a changed answer closes the previous one.
+`tools/call` ends and an SSE stream can idle. The caller's signal bounds it. Only a `connection` whose caller allows `http`
+may use it, and only on a listed host, with the fixed set still applied. No connection of this change allows it. One pinned
+`Agent` serves each host name, and a changed answer closes the previous one.
 
 All OAuth requests (protected resource metadata, authorization server metadata, registration, token, revocation) and every
 connection of an OAuth server use that fetch:
