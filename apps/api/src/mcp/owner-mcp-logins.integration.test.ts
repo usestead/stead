@@ -3,7 +3,10 @@
  * only from the session, a login of another owner is not found, and a request
  * cannot name a Machine or a root (add-owner-mcp-oauth T8, C3).
  */
+import { randomBytes } from 'node:crypto';
+
 import { INestApplication } from '@nestjs/common';
+import { drizzle } from 'drizzle-orm/postgres-js';
 import { Test } from '@nestjs/testing';
 import postgres, { type Sql } from 'postgres';
 import request from 'supertest';
@@ -11,6 +14,7 @@ import { z } from 'zod';
 
 import { AppModule } from '../app.module';
 import { configureApp } from '../app.setup';
+import { parseCredentialKeys } from '../credential-store/credential-keys';
 import { OwnerMcpLogins } from '../credential-store/mcp-grants';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
 import { asOwner } from '../testing/owner-grant-rows';
@@ -82,7 +86,13 @@ describe('owner MCP logins (HTTP)', () => {
     cookieB = b.cookie;
     userB = b.userId;
 
-    await app.get(OwnerMcpLogins, { strict: false }).start({
+    // Its own key: the installation of the test may configure none.
+    const logins = new OwnerMcpLogins(
+      drizzle({ client: sql }),
+      parseCredentialKeys([randomBytes(32).toString('base64')]),
+    );
+
+    await logins.start({
       ownerUserId: userA,
       state: STATE,
       serverName: 'docs',

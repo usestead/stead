@@ -3,10 +3,34 @@ import { vi } from 'vitest';
 
 import { parseCredentialKeys } from '../credential-store/credential-keys';
 import type { ClaimedOwnerLogin } from '../credential-store/mcp-grants';
+import { keyedDefinitionDigest } from './oauth/definition-digest';
 import { McpOAuthError } from './oauth/oauth-failure';
 import { OwnerMcpLoginsController } from './owner-mcp-logins.controller';
 import type { OwnerLoginRouteDeps } from './owner-logins/owner-connect';
 import type { OwnerConnectOffer } from './owner-logins/owner-login';
+
+const RING = parseCredentialKeys([Buffer.alloc(32, 1).toString('base64')]);
+
+/** A login that passes every check before the callback checks. */
+function liveLogin(): ClaimedOwnerLogin {
+  return {
+    ...expiredLogin(),
+    issuerMetadata: {
+      issuer: 'https://auth.example',
+      authorization_endpoint: 'https://auth.example/authorize',
+      token_endpoint: 'https://auth.example/token',
+      response_types_supported: ['code'],
+    },
+    digest: keyedDefinitionDigest(RING, {
+      serverId: 'docs',
+      transport: 'http',
+      url: 'https://mcp.example/mcp',
+      oauth: {},
+    }),
+    target: { machine: 'devl', rootPath: '/srv/work' },
+    expiresAt: new Date(10_000),
+  };
+}
 
 const OFFER: OwnerConnectOffer = {
   authorizationUrl: 'https://auth.example/authorize?state=o.x',
@@ -64,12 +88,12 @@ function setup(
       },
       registrations: { find: () => Promise.resolve(undefined) },
       clients: [],
-      ring: parseCredentialKeys([Buffer.alloc(32, 1).toString('base64')]),
+      ring: RING,
       fetchFor: () => ({
         fetch: () => Promise.reject(new Error('no network')),
         dispose: () => undefined,
       }),
-      readEntry: () => Promise.resolve(undefined),
+      readEntry: () => Promise.resolve({ url: 'https://mcp.example/mcp' }),
       discardTokens: () => undefined,
       protect: () => undefined,
       now: () => 1000,
@@ -172,5 +196,33 @@ describe('OwnerMcpLoginsController', () => {
     expect(
       error instanceof BadRequestException ? error.getResponse() : undefined,
     ).toStrictEqual({ reason: 'login_expired' });
+  });
+
+  it.each([
+    [
+      'passes the issuer segment of the path',
+      { segment: 'A'.repeat(43) },
+      'issuer_mismatch',
+    ],
+    [
+      'passes the iss of the callback',
+      { iss: 'https://other.example' },
+      'issuer_mismatch',
+    ],
+    ['sends the code when neither is wrong', {}, 'invalid_client'],
+  ])('%s to the completion', async (_name, extra, reason) => {
+    const test = setup({ claimed: liveLogin() });
+
+    const error = await rejectionOf(
+      test.controller.complete('owner-a', {
+        code: 'code-1',
+        state: 'o.state',
+        ...extra,
+      }),
+    );
+
+    expect(
+      error instanceof BadRequestException ? error.getResponse() : undefined,
+    ).toStrictEqual({ reason });
   });
 });

@@ -72,9 +72,17 @@ function setup(
     finish?: 'login_gone' | 'store_conflict';
     /** Holds the token answer until `release` is called. */
     holdToken?: boolean;
+    /** The token endpoint rejects the client. */
+    rejectClient?: boolean;
+    /** The configured client keeps a secret and authenticates with it. */
+    clientSecret?: string;
+    /** Connect from a binding: no Chat to link back to. */
+    noChat?: boolean;
   } = {},
 ) {
   const sent: Array<Sent> = [];
+  const deletedRegistrations: Array<{ id: string; version: number }> = [];
+  const disposed: Array<string> = [];
   const protectedValues: Array<string> = [];
   const finished: Array<OwnerLoginFinish> = [];
   const discarded: Array<string> = [];
@@ -121,6 +129,10 @@ function setup(
     if (url.endsWith('/token')) {
       if (options.holdToken) await held;
 
+      if (options.rejectClient) {
+        return json({ error: 'invalid_client' }, 401);
+      }
+
       return json({
         access_token: 'access-1',
         refresh_token: 'refresh-1',
@@ -143,7 +155,11 @@ function setup(
               ? Promise.resolve({ ...client, id: 'reg-new', version: 1 })
               : Promise.reject(new Error('no registration expected')),
         }),
-      delete: () => Promise.resolve(true),
+      delete: (registration) => {
+        deletedRegistrations.push(registration);
+
+        return Promise.resolve(true);
+      },
     },
     settings: {
       clients: options.document
@@ -152,7 +168,12 @@ function setup(
             {
               issuer: ISSUER,
               clientId: 'client-1',
-              tokenEndpointAuthMethod: 'none',
+              ...(options.clientSecret === undefined
+                ? { tokenEndpointAuthMethod: 'none' as const }
+                : {
+                    tokenEndpointAuthMethod: 'client_secret_post' as const,
+                    clientSecret: options.clientSecret,
+                  }),
             },
           ],
       clientMetadataDocument: options.document === true,
@@ -220,11 +241,19 @@ function setup(
           {
             issuer: ISSUER,
             clientId: 'client-1',
-            tokenEndpointAuthMethod: 'none',
+            ...(options.clientSecret === undefined
+              ? { tokenEndpointAuthMethod: 'none' as const }
+              : {
+                  tokenEndpointAuthMethod: 'client_secret_post' as const,
+                  clientSecret: options.clientSecret,
+                }),
           },
         ],
     ring,
-    fetchFor: () => ({ fetch: send, dispose: () => undefined }),
+    fetchFor: (serverUrl) => ({
+      fetch: send,
+      dispose: () => disposed.push(serverUrl),
+    }),
     readEntry: () => Promise.resolve(entry),
     discardTokens: (grant) => revoked.push(grant),
     protect: (value) => protectedValues.push(value),
@@ -237,12 +266,15 @@ function setup(
       serverName: 'docs',
       entry: options.entry ?? { url: SERVER },
       target: TARGET,
-      chatId: 'chat-1',
+      ...(options.noChat !== true && { chatId: 'chat-1' }),
     });
 
   return {
     deps,
     sent,
+    deletedRegistrations,
+    disposed,
+    clock: () => clock,
     rows,
     finished,
     discarded,
@@ -760,5 +792,182 @@ describe('ownerLoginFetch', () => {
     } finally {
       guarded.dispose();
     }
+  });
+});
+
+describe('the client and the result of a completion', () => {
+  it('records a registered client with its registration, and a configured one without', async () => {
+    const registered = setup({ document: true, registers: true });
+    const offer = await registered.connect();
+    const state = new URL(offer.authorizationUrl).searchParams.get('state');
+
+    const client = registered.rows.get(state ?? '')?.client;
+
+    expect(client).toMatchObject({
+      source: 'registered',
+      clientId: HONEST_CLIENT,
+      registration: { id: 'reg-new', version: 1 },
+    });
+
+    const configured = setup();
+    const second = await configured.connect();
+
+    const stored = configured.rows.get(
+      new URL(second.authorizationUrl).searchParams.get('state') ?? '',
+    );
+
+    expect(stored?.client).not.toHaveProperty('registration');
+  });
+
+  it('A login from a binding records no Chat and returns none', async () => {
+    const test = setup({ noChat: true });
+    const offer = await test.connect();
+    const state = new URL(offer.authorizationUrl).searchParams.get('state');
+
+    expect(test.rows.get(state ?? '')).not.toHaveProperty('chatId');
+    await expect(
+      completeOwnerLogin(test.deps, OWNER, callbackOf(offer.authorizationUrl)),
+    ).resolves.toStrictEqual({ serverName: 'docs' });
+  });
+
+  it('releases the fetch of a Connect and of a completion', async () => {
+    const test = setup();
+    const offer = await test.connect();
+
+    expect(test.disposed).toEqual([SERVER]);
+
+    await completeOwnerLogin(
+      test.deps,
+      OWNER,
+      callbackOf(offer.authorizationUrl),
+    );
+
+    expect(test.disposed).toEqual([SERVER, SERVER]);
+  });
+
+  it('A rejected client deletes the registration that the exchange used', async () => {
+    const test = setup({ document: true, registers: true, rejectClient: true });
+    const offer = await test.connect();
+
+    expect(
+      await failureOf(
+        completeOwnerLogin(
+          test.deps,
+          OWNER,
+          callbackOf(offer.authorizationUrl, undefined),
+        ),
+      ),
+    ).toBe('invalid_client');
+    expect(test.deletedRegistrations).toEqual([{ id: 'reg-new', version: 1 }]);
+  });
+
+  it('authenticates with the secret of the configured client', async () => {
+    const test = setup({ clientSecret: 'secret-1' });
+    const offer = await test.connect();
+
+    await completeOwnerLogin(
+      test.deps,
+      OWNER,
+      callbackOf(offer.authorizationUrl),
+    );
+
+    const [token] = tokenRequests(test.sent);
+
+    expect(new URLSearchParams(token?.body).get('client_secret')).toBe(
+      'secret-1',
+    );
+  });
+
+  it('A login exactly at its expiry still completes', async () => {
+    const test = setup();
+    const offer = await test.connect();
+    test.advance(10 * 60 * 1000);
+
+    await expect(
+      completeOwnerLogin(test.deps, OWNER, callbackOf(offer.authorizationUrl)),
+    ).resolves.toMatchObject({ serverName: 'docs' });
+  });
+
+  it('stores the expiry that the token answer names', async () => {
+    const test = setup();
+    const offer = await test.connect();
+
+    await completeOwnerLogin(
+      test.deps,
+      OWNER,
+      callbackOf(offer.authorizationUrl),
+    );
+
+    expect(test.finished[0]?.expiresAt).toEqual(
+      new Date(test.clock() + 3600 * 1000),
+    );
+  });
+
+  it.each([
+    [
+      'refuses an unknown token endpoint method',
+      'private_key_jwt',
+      'invalid_response',
+    ],
+    ['accepts client_secret_post', 'client_secret_post', undefined],
+  ])('%s', async (_name, method, reason) => {
+    const test = setup();
+    const offer = await test.connect();
+
+    const state =
+      new URL(offer.authorizationUrl).searchParams.get('state') ?? '';
+
+    const row = test.rows.get(state);
+
+    if (row !== undefined) {
+      test.rows.set(state, {
+        ...row,
+        client: { ...row.client, tokenEndpointAuthMethod: method },
+      });
+    }
+
+    const run = completeOwnerLogin(
+      test.deps,
+      OWNER,
+      callbackOf(offer.authorizationUrl),
+    );
+
+    if (reason === undefined) {
+      await expect(run).resolves.toMatchObject({ serverName: 'docs' });
+    } else {
+      expect(await failureOf(run)).toBe(reason);
+      expect(tokenRequests(test.sent)).toEqual([]);
+    }
+  });
+
+  it('passes client_secret_basic to the exchange', async () => {
+    const test = setup();
+    const offer = await test.connect();
+
+    const state =
+      new URL(offer.authorizationUrl).searchParams.get('state') ?? '';
+
+    const row = test.rows.get(state);
+
+    if (row !== undefined) {
+      test.rows.set(state, {
+        ...row,
+        client: {
+          ...row.client,
+          tokenEndpointAuthMethod: 'client_secret_basic',
+        },
+      });
+    }
+
+    // The method passes the check; the SDK refuses basic without a secret.
+    expect(
+      await failureOf(
+        completeOwnerLogin(
+          test.deps,
+          OWNER,
+          callbackOf(offer.authorizationUrl),
+        ),
+      ),
+    ).toBe('request_failed');
   });
 });

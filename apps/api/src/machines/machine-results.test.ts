@@ -511,6 +511,48 @@ describe('readFsBytesResult', () => {
 });
 
 describe('readMcpServersResult', () => {
+  it('keeps the OAuth fields of an available entry only', () => {
+    expect(
+      readMcpServersResult({
+        servers: [
+          {
+            name: 'docs',
+            state: 'available',
+            transport: 'http',
+            oauth: { url: 'https://mcp.example/mcp', scope: 'read' },
+          },
+          {
+            name: 'bare',
+            state: 'available',
+            oauth: { url: 'https://mcp.example/bare', scope: 7 },
+          },
+          {
+            name: 'down',
+            state: 'unavailable',
+            oauth: { url: 'https://mcp.example/down' },
+          },
+          { name: 'odd', state: 'available', oauth: { url: 7 } },
+        ],
+      }),
+    ).toStrictEqual({
+      servers: [
+        {
+          name: 'docs',
+          state: 'available',
+          transport: 'http',
+          oauth: { url: 'https://mcp.example/mcp', scope: 'read' },
+        },
+        {
+          name: 'bare',
+          state: 'available',
+          oauth: { url: 'https://mcp.example/bare' },
+        },
+        { name: 'down', state: 'unavailable' },
+        { name: 'odd', state: 'available' },
+      ],
+    });
+  });
+
   it('accepts entries with and without a transport, and diagnostics', () => {
     expect(
       readMcpServersResult({

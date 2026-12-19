@@ -119,7 +119,7 @@ describe('OwnerMcpGrants', () => {
 
     test.repository.disconnect.mockResolvedValue(ownerGrant());
 
-    await expect(test.grants.remove(OWNER, 'id')).resolves.toEqual({
+    await expect(test.grants.remove(OWNER, 'id')).resolves.toStrictEqual({
       deleted: true,
     });
   });

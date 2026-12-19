@@ -34,6 +34,10 @@ const OWNER = 'owner-a';
 
 type Rendered = { readonly sql: string; readonly params: Array<unknown> };
 
+type UpdatedValues =
+  | PgUpdateSetSource<typeof storedCredentials>
+  | PgUpdateSetSource<typeof mcpOAuthLogins>;
+
 type InsertedValues =
   | typeof mcpOAuthLogins.$inferInsert
   | typeof mcpGrantBindings.$inferInsert
@@ -44,8 +48,9 @@ type Statement = {
   readonly table: string;
   where?: Rendered;
   values?: InsertedValues;
-  set?: PgUpdateSetSource<typeof storedCredentials>;
+  set?: UpdatedValues;
   locked?: boolean;
+  returning?: ReadonlyArray<string>;
   onConflict?: boolean;
 };
 
@@ -121,7 +126,12 @@ function setup(
       const result = answer(statement.table, from);
 
       return Object.assign(Promise.resolve({ count: 0 }), {
-        returning: () => answer(statement.table, 'returned'),
+        returning: (columns?: Readonly<Record<string, { name: string }>>) => {
+          statement.returning =
+            columns === undefined ? ['*'] : Object.keys(columns);
+
+          return answer(statement.table, 'returned');
+        },
         limit: () =>
           Object.assign(result, {
             for: () => {
@@ -153,7 +163,7 @@ function setup(
     }),
     delete: (table: Table) => filter(record('delete', table), 'returned'),
     update: (table: Table) => ({
-      set: (values: PgUpdateSetSource<typeof storedCredentials>) => {
+      set: (values: UpdatedValues) => {
         const statement = record('update', table);
 
         statement.set = values;
@@ -315,6 +325,7 @@ describe('OwnerMcpLogins', () => {
         params: [OWNER],
       });
       expect(test.statements[1]?.where).toEqual(OWNER_GRANT_WHERE);
+      expect(test.statements[1]?.locked).toBeUndefined();
 
       const values = test.statements[2]?.values;
 
@@ -413,6 +424,30 @@ describe('OwnerMcpLogins', () => {
       });
     });
 
+    it('sets only the claim time, to the time of the database', async () => {
+      const test = setup({ returned: { mcp_oauth_logins: [loginRow()] } });
+
+      await test.logins.claim(OWNER, 'o.state-1');
+
+      const set = test.statements[0]?.set ?? {};
+      const claimedAt = 'claimedAt' in set ? set.claimedAt : undefined;
+
+      expect(Object.keys(set)).toEqual(['claimedAt']);
+      expect(claimedAt instanceof SQL ? render(claimedAt).sql : undefined).toBe(
+        'now()',
+      );
+    });
+
+    it('records no fence for a row with half of one', async () => {
+      const test = setup({
+        returned: { mcp_oauth_logins: [loginRow({ grantGeneration: 2 })] },
+      });
+
+      await expect(
+        test.logins.claim(OWNER, 'o.state-1'),
+      ).resolves.toHaveProperty('fence', null);
+    });
+
     it('maps a login with no grant, no target, and no Chat', async () => {
       const test = setup({ returned: { mcp_oauth_logins: [loginRow()] } });
 
@@ -490,11 +525,13 @@ describe('OwnerMcpLogins', () => {
   });
 
   it('reads the challenge scope of the owner grant, and nothing without one', async () => {
+    const test = setup({ selected: { stored_credentials: [grantRow()] } });
+
     await expect(
-      setup({
-        selected: { stored_credentials: [grantRow()] },
-      }).logins.challengeScope(OWNER, grantSecret()),
+      test.logins.challengeScope(OWNER, grantSecret()),
     ).resolves.toBe('write');
+    expect(test.statements[0]).toMatchObject({ where: OWNER_GRANT_WHERE });
+    expect(test.statements[0]?.locked).toBeUndefined();
     await expect(
       setup().logins.challengeScope(OWNER, grantSecret()),
     ).resolves.toBeUndefined();
@@ -512,7 +549,14 @@ describe('OwnerMcpLogins', () => {
       await expect(test.logins.finish(OWNER, finishInput())).resolves.toBe(
         'login_gone',
       );
-      expect(test.statements.map(({ op }) => op)).toEqual(['delete']);
+      expect(test.statements).toEqual([
+        {
+          op: 'delete',
+          table: 'mcp_oauth_logins',
+          where: { sql: '"mcp_oauth_logins"."id" = $1', params: ['login-1'] },
+          returning: ['id'],
+        },
+      ]);
     });
 
     it('inserts the first grant and the binding, after the login row and a locked read', async () => {
@@ -593,6 +637,13 @@ describe('OwnerMcpLogins', () => {
         refreshOwner: null,
         expiresAt: new Date('2030-01-01T01:00:00Z'),
       });
+
+      const set = test.statements[2]?.set ?? {};
+      const updatedAt = 'updatedAt' in set ? set.updatedAt : undefined;
+
+      expect(updatedAt instanceof SQL ? render(updatedAt).sql : undefined).toBe(
+        'now()',
+      );
     });
 
     it.each([

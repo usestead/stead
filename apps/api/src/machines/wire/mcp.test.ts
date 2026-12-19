@@ -60,6 +60,13 @@ describe('MCP wire handlers', () => {
           oauth: { scope: '' },
         },
         {
+          name: 'no-url',
+          transport: Transport.HTTP,
+          available: true,
+          url: '',
+          oauth: { scope: 'read' },
+        },
+        {
           name: 'down',
           transport: Transport.HTTP,
           available: false,
@@ -83,6 +90,7 @@ describe('MCP wire handlers', () => {
         state: 'available',
         oauth: { url: 'https://mcp.example/bare' },
       },
+      { name: 'no-url', transport: 'http', state: 'available' },
       {
         name: 'down',
         transport: 'http',

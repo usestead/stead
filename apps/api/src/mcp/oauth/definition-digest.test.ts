@@ -121,3 +121,18 @@ describe('definitionDigest', () => {
     });
   });
 });
+
+describe('the stored digest derivation', () => {
+  it('stays fixed for one key and one definition, since bindings persist it', () => {
+    const ring = parseCredentialKeys([Buffer.alloc(32, 1).toString('base64')]);
+
+    expect(
+      definitionDigest(ring, {
+        serverId: 'docs',
+        transport: 'http',
+        url: 'https://mcp.example/mcp',
+        oauth: {},
+      }),
+    ).toBe('07dc4f9044aa238a3d3d5c3fe0ea98f1eb14133c0bbdd3ffc72bd6b0fefa8787');
+  });
+});
