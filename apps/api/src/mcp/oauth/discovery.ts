@@ -162,6 +162,25 @@ async function resourceAndServer(
   return { resource: resource.resource, server };
 }
 
+const issFlag = z.looseObject({
+  authorization_response_iss_parameter_supported: z.boolean().optional(),
+});
+
+/** The document that produced the metadata may not carry a non-boolean flag. */
+function assertIssFlagIsBoolean(document: string | undefined): void {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(document ?? '');
+  } catch {
+    return;
+  }
+
+  if (!issFlag.safeParse(parsed).success) {
+    throw new McpOAuthError('invalid_response');
+  }
+}
+
 /** Shims S1 (exact issuer) and S2 (PKCE list required), and https for every endpoint. */
 function assertUsable(metadata: AuthorizationServerMetadata, server: string) {
   if (metadata.issuer !== server) throw new McpOAuthError('issuer_mismatch');
@@ -188,6 +207,9 @@ export async function discoverMcpOAuth(
 
     if (!isHttps(server)) throw new McpOAuthError('insecure_url');
 
+    // The SDK reads a non-boolean RFC 9207 flag as absent, so the raw
+    // document that produced the metadata (the last one fetched) is kept to
+    // check the flag as the strict boolean that T17 needs.
     let lastDocument: string | undefined;
     const fetchFn = oauthFetchLike(input.fetch, 'return');
 
@@ -205,6 +227,8 @@ export async function discoverMcpOAuth(
     if (found === undefined) throw new McpOAuthError('discovery_failed');
 
     const metadata = withRevocationEndpoint(found, lastDocument);
+
+    assertIssFlagIsBoolean(lastDocument);
 
     assertUsable(metadata, server);
 

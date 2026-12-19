@@ -26,6 +26,17 @@ export type McpOAuthReason =
   | 'resource_mismatch'
   | 'issuer_mismatch'
   | 'pkce_unsupported'
+  | 'authorization_url_invalid'
+  | 'callback_invalid'
+  | 'callback_too_large'
+  | 'duplicate_iss'
+  | 'iss_required'
+  | 'login_expired'
+  | 'login_completed'
+  | 'state_mismatch'
+  | 'server_changed'
+  | 'key_missing'
+  | 'store_conflict'
   | 'invalid_client'
   | 'invalid_grant'
   | 'server_error'
@@ -52,6 +63,18 @@ const MESSAGES: Readonly<Record<McpOAuthReason, string>> = {
     'The protected resource metadata does not cover the server URL.',
   issuer_mismatch: 'The authorization server metadata names another issuer.',
   pkce_unsupported: 'The authorization server does not support PKCE S256.',
+  authorization_url_invalid:
+    'The authorization URL is too long or holds a control character.',
+  callback_invalid: 'The completion value is not valid.',
+  callback_too_large: 'The completion value is too large.',
+  duplicate_iss: 'The callback holds more than one iss.',
+  iss_required: 'The authorization server requires an iss in the callback.',
+  login_expired: 'The login expired; start it again.',
+  login_completed: 'This login already received a completion value.',
+  state_mismatch: 'The completion value belongs to another login.',
+  server_changed: 'The server definition changed during the login.',
+  key_missing: 'No credential encryption key is configured.',
+  store_conflict: 'The stored grant changed during the login; log in again.',
   invalid_client: 'The authorization server rejected the client; log in again.',
   invalid_grant: 'The authorization server rejected the grant.',
   server_error: 'The authorization server reported an error.',
