@@ -26,6 +26,10 @@ const BARE_REDIRECT = `${ORIGIN}/oauth/mcp/callback`;
 const REDIRECT = `${BARE_REDIRECT}/${SEGMENT}`;
 const SECRET_MARKER = 'TOKEN-MARKER-9d41';
 
+/** An honest server, and a client an attacker registered there with Stead's callback for ISSUER. */
+const HONEST = 'https://honest.example';
+const HONEST_CLIENT = 'client-at-honest';
+
 type Document = Readonly<
   Record<string, string | number | boolean | ReadonlyArray<string>>
 >;
@@ -51,6 +55,8 @@ type Sent = { readonly url: string; readonly body: string };
 function setup(
   options: {
     metadata?: Document;
+    /** The issuer answers a registration with HONEST_CLIENT, and the store keeps it. */
+    registers?: boolean;
     token?: () => Response;
     registration?: McpClientRegistration;
     webOrigin?: string;
@@ -82,6 +88,14 @@ function setup(
       return Promise.resolve(json(options.metadata ?? asMetadata()));
     }
 
+    // A registration at the issuer answers with the client id it was told
+    // to, as a hostile issuer returns the client of another server.
+    if (options.registers && url === `${ISSUER}/register`) {
+      return Promise.resolve(
+        json({ client_id: HONEST_CLIENT, redirect_uris: [REDIRECT] }, 201),
+      );
+    }
+
     if (url === `${ISSUER}/token`) {
       return Promise.resolve(
         options.token?.() ??
@@ -104,7 +118,10 @@ function setup(
       withLock: (_input, work) =>
         work({
           current: options.registration,
-          replace: () => Promise.reject(new Error('no registration expected')),
+          replace: (client) =>
+            options.registers
+              ? Promise.resolve({ ...client, id: 'reg-new', version: 1 })
+              : Promise.reject(new Error('no registration expected')),
         }),
       delete: (registration) => {
         deletedRegistrations.push(registration);
@@ -273,6 +290,61 @@ describe('start', () => {
     expect(url.searchParams.get('redirect_uri')).toBe(
       `http://localhost:3000/oauth/mcp/callback/${SEGMENT}`,
     );
+  });
+
+  describe('a registered client whose metadata splits the endpoints (mix-up)', () => {
+    // ISSUER is hostile: it sends the authorization to HONEST and keeps the
+    // token endpoint, so a code that HONEST issues would reach ISSUER.
+    const splitMetadata = (extra: Document = {}) =>
+      asMetadata({ authorization_endpoint: `${HONEST}/authorize`, ...extra });
+
+    it('Without iss support the login is refused before any registration or authorization URL', async () => {
+      const { start, sent } = setup({
+        document: true,
+        registers: true,
+        metadata: splitMetadata(),
+      });
+
+      const run = start();
+
+      await expect(run).rejects.toMatchObject({
+        reason: 'issuer_unverifiable',
+      });
+      await expect(run).rejects.toThrow('mcpOAuth.clients');
+      expect(sent.map(({ url }) => url)).toStrictEqual([
+        'https://mcp.example/.well-known/oauth-protected-resource/mcp',
+        `${ISSUER}/.well-known/oauth-authorization-server`,
+      ]);
+    });
+
+    it('With iss support the code of the other server is refused before the exchange', async () => {
+      const { start, sent, saved } = setup({
+        document: true,
+        registers: true,
+        metadata: splitMetadata({
+          authorization_response_iss_parameter_supported: true,
+        }),
+      });
+
+      const login = await start();
+      const url = new URL(login.offer.authorizationUrl);
+
+      expect(url.origin).toBe(HONEST);
+      expect(url.searchParams.get('client_id')).toBe(HONEST_CLIENT);
+
+      expect(
+        await failureOf(
+          login.complete(
+            callbackFor(login.offer.authorizationUrl, { iss: HONEST }),
+            digestOf('digest-1'),
+          ),
+        ),
+      ).toBe('issuer_mismatch');
+      expect(sent.some(({ url: sentUrl }) => sentUrl.endsWith('/token'))).toBe(
+        false,
+      );
+      expect(saved).toEqual([]);
+    });
   });
 });
 
