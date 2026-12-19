@@ -68,19 +68,6 @@ export function useChatDeliveries(chatId: string, enabled: boolean) {
   return query.data?.items ?? NO_DELIVERIES;
 }
 
-/** Replaces the cached pending list, as a live `chat.deliveries` message or a
- *  settled action reports it. */
-export function setDeliveries(
-  queryClient: QueryClient,
-  chatId: string,
-  items: ChatDeliveriesResponse["items"],
-): void {
-  queryClient.setQueryData<ChatDeliveriesResponse>(
-    chatQueryKeys.deliveries(chatId),
-    { items },
-  );
-}
-
 /** Applies `change` to the cached pending list; a Chat with no cached list
  *  starts from an empty one. */
 export function updateDeliveries(

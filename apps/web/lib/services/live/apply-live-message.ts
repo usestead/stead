@@ -5,7 +5,6 @@ import type {
 } from "@tanstack/react-query";
 
 import { activeRunsQueryKeys } from "../chat/active-runs";
-import { setDeliveries } from "../chat/deliveries";
 import {
   chatListFiltersFromKey,
   chatQueryKeys,
@@ -66,7 +65,13 @@ export function applyLiveMessage(
     case "chat.deleted":
       return removeChat(queryClient, message.chatId);
     case "chat.deliveries":
-      return setDeliveries(queryClient, message.chatId, message.items);
+      return writeLiveData(
+        queryClient,
+        chatQueryKeys.deliveries(message.chatId),
+        {
+          items: message.items,
+        },
+      );
     case "machine.upserted":
       return applyMachine(queryClient, message.machine);
     case "machine.deleted":
