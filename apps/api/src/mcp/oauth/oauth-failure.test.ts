@@ -124,3 +124,31 @@ describe('mapOAuthFailure', () => {
     expect(mapOAuthFailure('timeout')).toBe('request_failed');
   });
 });
+
+describe('McpOAuthError for discovery reasons', () => {
+  it.each<[McpOAuthReason, string]>([
+    [
+      'response_too_large',
+      'The authorization server sent an oversized answer.',
+    ],
+    ['discovery_failed', 'The server publishes no usable OAuth metadata.'],
+    [
+      'resource_mismatch',
+      'The protected resource metadata does not cover the server URL.',
+    ],
+    [
+      'issuer_mismatch',
+      'The authorization server metadata names another issuer.',
+    ],
+    [
+      'pkce_unsupported',
+      'The authorization server does not support PKCE S256.',
+    ],
+  ])('names %s in its message', (reason, message) => {
+    const error = new McpOAuthError(reason);
+
+    expect(error.reason).toBe(reason);
+    expect(error.message).toBe(message);
+    expect(error.name).toBe('McpOAuthError');
+  });
+});

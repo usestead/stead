@@ -150,7 +150,15 @@ export type McpRemoteServerConfig = {
   url: string;
   headers?: Readonly<Record<string, string>>;
   protectedValues?: ReadonlyArray<string>;
+  /** Present when OAuth is on: the server uses an installation grant. */
+  oauth?: McpOAuthServerSettings;
 };
+
+/** The `oauth` field of an operator remote entry, `true` resolved to `{}`. */
+export type McpOAuthServerSettings = Readonly<{
+  scope?: string;
+  authorizationServer?: string;
+}>;
 
 /**
  * Resolved local stdio server configuration.
@@ -234,6 +242,7 @@ export type RawMcpServerEntry =
       type: 'http' | 'streamable-http';
       url: string;
       headers?: Record<string, string>;
+      oauth?: true | { scope?: string; authorizationServer?: string };
     }
   | {
       type: 'stdio';

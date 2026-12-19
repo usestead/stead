@@ -2939,3 +2939,100 @@ describe('McpRuntimeService Machine definitions', () => {
     await runtime.onModuleDestroy();
   });
 });
+
+describe('McpRuntimeService servers with oauth on (add-mcp-oauth 3.4)', () => {
+  const oauthServers = () =>
+    ({
+      docs: { url: 'https://docs.example.test/mcp', oauth: {} },
+      plain: { url: 'https://plain.example.test/mcp' },
+    }) satisfies Readonly<Record<string, McpRuntimeServerDefinition>>;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('A server needs a login: it is unavailable as auth and opens no connection', async () => {
+    const clientFactory = vi.fn<McpRuntimeClientFactory>(() =>
+      Promise.resolve(fakeClient()),
+    );
+
+    const runtime = new McpRuntimeService(oauthServers(), { clientFactory });
+    await runtime.start();
+
+    expect(runtime.snapshotServerStates()).toEqual([
+      { serverId: 'docs', state: 'unavailable', reason: 'auth' },
+      { serverId: 'plain', state: 'available' },
+    ]);
+
+    expect(clientFactory).toHaveBeenCalledTimes(1);
+    expect(clientFactory.mock.calls[0]?.[0]).toMatchObject({
+      serverId: 'plain',
+    });
+
+    await runtime.onModuleDestroy();
+  });
+
+  it('A server with no login does not block startup, and no reconnect timer runs', async () => {
+    vi.useFakeTimers();
+
+    const clientFactory = vi.fn<McpRuntimeClientFactory>(() =>
+      Promise.resolve(fakeClient()),
+    );
+
+    const runtime = new McpRuntimeService(
+      { docs: { url: 'https://docs.example.test/mcp', oauth: {} } },
+      { clientFactory },
+    );
+
+    await runtime.start();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE_MS);
+
+    expect(clientFactory).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+
+    await runtime.onModuleDestroy();
+    vi.useRealTimers();
+  });
+
+  it('logs one line that names the server and its need for a login, once for ten turns', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    const runtime = new McpRuntimeService(oauthServers(), {
+      clientFactory: () => Promise.resolve(fakeClient()),
+    });
+
+    // Ten turns while the server stays in `auth`: each one asks for its tools.
+    for (let turn = 0; turn < 10; turn += 1) {
+      await runtime.start();
+      runtime.snapshotCandidatesForServer('docs');
+    }
+
+    const lines = warn.mock.calls.map(([line]) => String(line));
+    expect(
+      lines.filter((line) =>
+        line.includes('MCP server "docs" needs an OAuth login'),
+      ),
+    ).toHaveLength(1);
+    expect(lines.filter((line) => line.includes('plain'))).toEqual([]);
+    expect(lines.join('\n')).not.toMatch(/https?:/);
+
+    await runtime.onModuleDestroy();
+  });
+
+  it('offers no tool of a server in auth', async () => {
+    const runtime = new McpRuntimeService(oauthServers(), {
+      clientFactory: () => Promise.resolve(fakeClient()),
+    });
+
+    await runtime.start();
+
+    expect(runtime.snapshotCandidatesForServer('docs')).toEqual([]);
+    expect(runtime.resolveDynamicTool('mcp__docs__x')).toEqual({
+      state: 'unavailable',
+    });
+
+    await runtime.onModuleDestroy();
+  });
+});

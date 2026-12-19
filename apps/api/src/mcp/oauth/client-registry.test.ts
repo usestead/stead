@@ -20,7 +20,6 @@ import { McpRegistrationBusyError } from '../../credential-store/storage/mcp-cli
 import {
   McpClientRegistry,
   isPublicHttpsOrigin,
-  refusingRedirects,
   type McpClientRegistryDeps,
 } from './client-registry';
 import { McpOAuthError } from './oauth-failure';
@@ -972,57 +971,6 @@ describe('isPublicHttpsOrigin', () => {
     expect(await isPublicHttpsOrigin(ORIGIN, resolveTo(PUBLIC_ADDRESS))).toBe(
       true,
     );
-  });
-});
-
-describe('refusingRedirects', () => {
-  const answerWith = (status: number) =>
-    vi.fn<McpFetchFunction>(() =>
-      Promise.resolve(new Response(status === 204 ? null : 'ok', { status })),
-    );
-
-  it('sends the method, headers, string body and signal it was given', async () => {
-    const send = answerWith(200);
-    const signal = new AbortController().signal;
-
-    await refusingRedirects(send)('https://auth.example/register', {
-      method: 'PUT',
-      headers: { 'x-a': 'b' },
-      body: 'payload',
-      signal,
-    });
-
-    const init = send.mock.calls[0]?.[1];
-
-    expect(init?.method).toBe('PUT');
-    expect(init?.headers).toStrictEqual({ 'x-a': 'b' });
-    expect(init?.body).toBe('payload');
-    expect(init?.signal).toBe(signal);
-  });
-
-  it('posts when no method is given', async () => {
-    const send = answerWith(200);
-
-    await refusingRedirects(send)('https://auth.example/register');
-
-    expect(send.mock.calls[0]?.[1]?.method).toBe('POST');
-    expect(send.mock.calls[0]?.[1]?.signal).toBeUndefined();
-  });
-
-  it.each([300, 301, 307, 399])('refuses status %d', async (status) => {
-    expect(
-      await failureOf(
-        refusingRedirects(answerWith(status))('https://a.example'),
-      ),
-    ).toMatchObject({ reason: 'redirect_refused' });
-  });
-
-  it.each([200, 204, 299, 400])('passes status %d', async (status) => {
-    const answer = await refusingRedirects(answerWith(status))(
-      'https://a.example',
-    );
-
-    expect(answer.status).toBe(status);
   });
 });
 

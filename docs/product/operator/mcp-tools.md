@@ -309,6 +309,33 @@ durable results where present, and no recorded operation is invoked again. A
 Run with no native or MCP attempt may restart its tool loop from the first
 step. MCP calls have no automatic retry.
 
+## OAuth servers
+
+An operator entry turns OAuth on with `oauth`: `true`, or an object with an
+optional `scope` (space-delimited tokens, RFC 6749 section 3.3) and an optional
+`authorizationServer` issuer URL for a server that publishes no protected
+resource metadata (RFC 9728). A stdio entry cannot set it, and an entry with
+`oauth` cannot carry a header named `Authorization`.
+
+```jsonc
+{
+  "mcpServers": {
+    "docs": { "type": "http", "url": "https://mcp.example/mcp", "oauth": true },
+  },
+}
+```
+
+Discovery fails closed. Stead reads the protected resource metadata, requires
+its `resource` to cover the server URL, and uses its first authorization
+server. It never falls back to the server origin. The authorization server
+metadata must name the issuer that fetched it, as an exact string, list `S256`
+in `code_challenge_methods_supported`, and use `https` for every endpoint.
+Each request goes through address admission, and OAuth response bodies are
+limited to 256 KiB.
+
+This release stops at discovery. A server with `oauth` on opens no connection
+and reports `auth` ("login required"); the log names it once at startup.
+
 ## OAuth address admission
 
 `mcpOAuth.privateHosts` lists the hosts that MCP OAuth may reach on a private
