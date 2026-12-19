@@ -18,7 +18,11 @@ const MINUTE_MS = 60_000;
 
 type Connection = Extract<McpOAuthOpening, { kind: 'connection' }>;
 
-function connection(fingerprint: string, lost = () => false): Connection {
+function connection(
+  fingerprint: string,
+  lost = () => false,
+  authFingerprint = () => fingerprint,
+): Connection {
   return {
     kind: 'connection',
     resource: RESOURCE,
@@ -26,6 +30,7 @@ function connection(fingerprint: string, lost = () => false): Connection {
     fetch: vi.fn<typeof fetch>(),
     protectedValues: () => ['token-value-0000000000'],
     lostAccess: lost,
+    authFingerprint,
     dispose: vi.fn(),
   };
 }
@@ -350,6 +355,40 @@ describe('lost access', () => {
 
     expect(fingerprint).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledTimes(1);
+
+    await runtime.stop();
+  });
+
+  it.each([
+    [
+      'A login after the failed request read its grant reconnects at the next attempt start',
+      'grants-2',
+      2,
+    ],
+    ['No login since the failed request reconnects nothing', 'grants-1', 1],
+  ])('%s', async (_name, now, opens) => {
+    let lost = false;
+
+    // The connection opened at grants-0; the failed request used grants-1.
+    const { connector, open, state } = fakeConnector(
+      connection(
+        'grants-0',
+        () => lost,
+        () => 'grants-1',
+      ),
+    );
+
+    const runtime = runtimeOf(connector, () => {
+      lost = true;
+
+      return Promise.reject(new Error('401'));
+    });
+
+    await runtime.start();
+    state.fingerprint = now;
+    await runtime.reconnectChangedGrants();
+
+    expect(open).toHaveBeenCalledTimes(opens);
 
     await runtime.stop();
   });

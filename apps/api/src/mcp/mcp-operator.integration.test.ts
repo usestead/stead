@@ -701,6 +701,7 @@ describe('operator-configured MCP production acceptance', () => {
           }),
           protectedValues: () => protectedValues,
           lostAccess: () => false,
+          authFingerprint: () => 'grants',
           dispose: () => undefined,
         }),
     };
