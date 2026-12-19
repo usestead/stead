@@ -47,15 +47,17 @@ sources:
 The map's subagent decisions assume that Stead's own model loop executes the child Run.[^map]
 This study grades five peer agent classes against 17 clauses of that contract.[^ticket]
 The five classes are three different relationships: a driven peer, an observed peer, and a remote opaque peer.
-Only a driven peer can execute a child Run. Codex App Server and the Claude Agent SDK meet almost every clause, and ACP meets the fewest.
+Only a driven peer can execute a child Run. Codex App Server and the Claude Agent SDK meet almost every clause.
+ACP leaves steer, complete approval, tool restriction, and subagent bounds unspecified. The Codex SDK rules out steer, interrupt, and per-call approval by design.
 No class lets Stead hold the only durable transcript and still resume the session.
-Stead has none of the four prerequisites today: a seam for an outside producer of a Reply, a daemon job with streaming stdin, a login per owner, and a held approval.
+Stead has none of the four prerequisites today: a seam for an outside producer of a Reply, a channel from a worker to a long-lived peer process on a Machine, a login per owner, and a held approval.
 
 ## Three relationships
 
 **Driven peer.** Stead starts the session, sends every prompt, reads a typed event stream, and answers the peer's requests.
 ACP, Codex App Server, the Claude Agent SDK, the Codex SDK, and a headless CLI over a JSON stream belong here.
-Each one is a child process beside the Workspace files that speaks framed messages on its standard streams.
+Each one is a child process beside the Workspace files that speaks framed messages, usually on its standard streams.
+Codex App Server also listens on a Unix socket or a WebSocket. The Codex SDK starts one process per turn and closes its stdin.
 The two TypeScript SDKs are wrappers that start the vendor CLI binary. They do not run a model loop in the host process ([agent SDKs](./agent-sdks.md)).
 
 **Observed peer.** The peer runs its own interactive session in a terminal, and the host learns its state from lifecycle hooks or the screen.
@@ -68,34 +70,42 @@ It never reaches a Stead Workspace or Machine. It behaves as an addressee of a m
 ## Capability matrix
 
 Grades: `N` native, `E` emulated by the host, `I` impossible by design, `?` not found.
-A cell with two grades gives the better and the worse vendor, or the two halves of a clause.
-Each class file holds the mechanism and the pinned source for every cell.
+`N*` marks a mechanism that upstream labels experimental or unstable.
+A cell with two grades gives the best and the worst vendor in that column.
+Five clauses have parts that differ, so each part has its own row and its own grade.
+The matrix grades each part from the mechanism text in the class file. The [ACP file](./acp.md) grades a whole clause by its weakest part, so its single grades read lower.
 
-| Id  | Clause               | [ACP](./acp.md) | [Codex App Server](./codex-app-server.md) | [Claude Agent SDK](./agent-sdks.md) | [Codex SDK](./agent-sdks.md) | [Headless CLI stream](./observed-cli-agents.md) | [Observed CLI](./observed-cli-agents.md) | [A2A](./a2a.md) |
-| --- | -------------------- | --------------- | ----------------------------------------- | ----------------------------------- | ---------------------------- | ----------------------------------------------- | ---------------------------------------- | --------------- |
-| C1  | Spawn                | N               | N                                         | N                                   | N                            | N                                               | N                                        | ?               |
-| C2  | Event stream         | N               | N                                         | N                                   | N                            | N                                               | E                                        | I               |
-| C3  | Delivery             | ?               | N                                         | N                                   | I                            | E                                               | E                                        | E               |
-| C4  | Resume               | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
-| C5  | Stop                 | N               | N                                         | N                                   | E                            | N / ?                                           | E                                        | E               |
-| C6  | Approvals            | ?               | N                                         | N                                   | I                            | N / E                                           | E                                        | I               |
-| C7  | Validated result     | E               | N                                         | N                                   | N                            | N                                               | E                                        | E               |
-| C8  | Needs input          | E               | N                                         | N                                   | I                            | N / ?                                           | E                                        | N               |
-| C9  | Revive               | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
-| C10 | Usage and cost       | E               | E                                         | N                                   | E                            | N                                               | ?                                        | ?               |
-| C11 | Model selection      | N               | N                                         | N                                   | E                            | E                                               | E                                        | ?               |
-| C12 | Fork                 | E               | N                                         | N                                   | ?                            | N / ?                                           | N / ?                                    | E               |
-| C13 | Transcript authority | I               | E                                         | E                                   | E                            | E                                               | I                                        | I               |
-| C14 | Nested subagents     | ?               | N                                         | N                                   | ?                            | N                                               | E                                        | I               |
-| C15 | Placement            | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
-| C16 | Host tools           | N               | N                                         | N                                   | E                            | N / ?                                           | N                                        | ?               |
-| C17 | Provider auth        | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
+| Id   | Clause                            | [ACP](./acp.md) | [Codex App Server](./codex-app-server.md) | [Claude Agent SDK](./agent-sdks.md) | [Codex SDK](./agent-sdks.md) | [Headless CLI stream](./observed-cli-agents.md) | [Observed CLI](./observed-cli-agents.md) | [A2A](./a2a.md) |
+| ---- | --------------------------------- | --------------- | ----------------------------------------- | ----------------------------------- | ---------------------------- | ----------------------------------------------- | ---------------------------------------- | --------------- |
+| C1   | Spawn                             | N               | N                                         | N                                   | N                            | N                                               | N                                        | ?               |
+| C2   | Event stream                      | N               | N                                         | N                                   | N                            | N                                               | E                                        | I               |
+| C3a  | Steer at a step boundary          | ?               | N                                         | N                                   | I                            | ?                                               | E                                        | ?               |
+| C3b  | Interrupt                         | E               | N                                         | N                                   | I                            | N / ?                                           | E                                        | E               |
+| C3c  | Queue after the turn              | E               | N\*                                       | N                                   | E                            | N / E                                           | E                                        | E               |
+| C4   | Resume                            | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
+| C5   | Stop                              | N               | N                                         | N                                   | E                            | N / ?                                           | E                                        | E               |
+| C6a  | Decide a call the peer asks about | N               | N                                         | N                                   | I                            | N / E                                           | E                                        | I               |
+| C6b  | Every call reaches the host       | ?               | ?                                         | N                                   | I                            | E                                               | E                                        | I               |
+| C6c  | Restrict the tool set             | ?               | N\*                                       | N                                   | ?                            | N / ?                                           | N / ?                                    | I               |
+| C7   | Validated result                  | E               | N                                         | N                                   | N                            | N                                               | E                                        | E               |
+| C8a  | Ask and pause                     | N               | N\*                                       | N                                   | I                            | N / ?                                           | E                                        | N               |
+| C8b  | The question survives a restart   | E               | ?                                         | N                                   | E                            | N / ?                                           | E                                        | N               |
+| C9   | Revive                            | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
+| C10  | Usage and cost                    | E               | E                                         | N                                   | E                            | N                                               | ?                                        | ?               |
+| C11  | Model selection                   | N               | N                                         | N                                   | E                            | E                                               | E                                        | ?               |
+| C12a | Fork a peer session               | N\*             | N                                         | N                                   | ?                            | N / ?                                           | N / ?                                    | ?               |
+| C12b | Start from host-supplied history  | ?               | E                                         | E                                   | ?                            | ?                                               | ?                                        | E               |
+| C13  | Transcript authority              | I               | E                                         | E                                   | E                            | E                                               | I                                        | I               |
+| C14a | See the peer's subagents          | N               | N                                         | N                                   | N                            | N                                               | E                                        | I               |
+| C14b | Bound or disable them             | ?               | N                                         | N                                   | ?                            | N / ?                                           | N / ?                                    | I               |
+| C15  | Placement                         | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
+| C16  | Host tools                        | N               | N\*                                       | N                                   | E                            | N / ?                                           | N                                        | ?               |
+| C17  | Provider auth                     | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
 
 Four cells need a caveat that the grade hides.
 
-- **C6 on every driven class.** Approval is cooperative. Codex never sends the host a command that its sandbox already allows.
-  An ACP agent may skip the request. Claude's `canUseTool` never sees a call that an allow rule approved.
-- **C8 and C16 on Codex App Server.** `item/tool/requestUserInput` and `dynamicTools` are marked experimental upstream.
+- **C6b on Codex App Server.** Codex never sends the host a command that its sandbox already allows, under any approval policy that was read.
+- **C6b on the Claude Agent SDK.** `canUseTool` skips a call that an allow rule approved. A `PreToolUse` hook sees every call, and the grade rests on that hook.
 - **C10 on the Claude Agent SDK.** The vendor calls `total_cost_usd` an estimate. It is cumulative and includes the peer's own subagents.
 - **C15 on A2A.** The placement is defined, but it is a remote URL with no access to the Workspace.
 
@@ -110,7 +120,8 @@ Stead can keep `messages.parts` as the record that the owner reads and searches.
 **F2. Reference harnesses use a native wire for the two major peers and ACP for the rest.**
 T3 Code runs Codex through `codex app-server`, Claude through the Claude Agent SDK, and Antigravity, Kiro, and fx through one ACP adapter ([Codex App Server](./codex-app-server.md)).
 CodexHost and Paseo make the same choice ([ACP](./acp.md)).
-ACP has no steer, no output schema, no tool restriction, and no bound on the peer's subagents, so one ACP adapter buys breadth and loses most of the contract.
+The ACP specification has no steer, no output schema, no tool restriction, and no bound on the peer's subagents.
+One ACP adapter reaches many agents, and each missing piece becomes a per-agent extension or a host tool.
 
 **F3. Hosts keep their own ids and declare capabilities per adapter.**
 T3 Code's provider rules make its own thread and run ids primary and the peer's ids references.
@@ -148,7 +159,9 @@ T3 Code reaches Antigravity through ACP.
 The [Stead baseline](./stead-baseline.md) cites each item at commit `c6ac00e0ad`.
 
 - **No seam.** `ModelClient` returns an AI SDK stream and takes Stead's own tools and step hooks. `RunExecutor` replaces the whole Run path. Neither serves "produce the next Reply".
-- **No daemon job with streaming stdin.** A Machine daemon job starts with stdin closed. `McpService.OpenSession` relays JSON-RPC lines, but it starts only declared MCP servers and kills the child when the stream closes.
+- **No channel to a long-lived peer process.** A Machine daemon job starts with stdin closed, so it cannot host a peer that speaks on its standard streams.
+  `McpService.OpenSession` relays JSON-RPC lines, but it starts only declared MCP servers and kills the child when the stream closes.
+  A daemon job outlives its connection, so it could start a Codex App Server that listens on a socket. No daemon call relays that socket to a worker.
 - **No login per owner.** Model credentials are installation-scoped. A peer CLI on a Machine reads one login directory under the daemon's `HOME`, so every owner would share it.
 - **No held approval.** `evaluatePermission` is a pure function, but permission groups match exact Stead tool ids and reject an unknown id. No path holds a call while the owner decides.
 - **No replay fence for peer side effects.** `outcome_unknown` fires only on a recorded native attempt or MCP dispatch. A redelivered peer turn would run again after the peer changed files.
@@ -200,21 +213,22 @@ A job of kind `agent`, new Run status values, and a peer session id are cheap to
 
 ## Where each wish lands
 
-| Wish                                         | Relationship  | Lands on                                                                                        |
-| -------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------- |
-| Agents and subagents through ACP             | Driven        | A peer-executed Run. One adapter reaches many agents with the weakest contract.                 |
-| Codex App Server                             | Driven        | A peer-executed Run. The strongest contract of any class.                                       |
-| Claude Agent SDK                             | Driven        | A peer-executed Run. Strong contract, and the binary must run on the Machine.                   |
-| Codex SDK                                    | Driven        | Nothing that the App Server does not do better. No reference harness uses it.                   |
-| Antigravity SDK                              | Driven        | No TypeScript SDK. ACP is the route that T3 Code uses.                                          |
-| CLI agents with hooks, as Shipyard runs them | Observed      | A board of sessions that Stead does not own. VISION rules out a second session system.[^vision] |
-| Outside agents through A2A                   | Remote opaque | Chat-to-Chat messaging: an outside sender or addressee, not a subagent.                         |
+| Wish                                         | Relationship  | Lands on                                                                                           |
+| -------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
+| Agents and subagents through ACP             | Driven        | A peer-executed Run. One adapter reaches many agents and leaves four sub-clauses unspecified.      |
+| Codex App Server                             | Driven        | A peer-executed Run. Every clause but cost, transcript authority, and complete approval is native. |
+| Claude Agent SDK                             | Driven        | A peer-executed Run. Strong contract, and the binary must run on the Machine.                      |
+| Codex SDK                                    | Driven        | Nothing that the App Server does not do better. No reference harness uses it.                      |
+| Antigravity SDK                              | Driven        | No TypeScript SDK. ACP is the route that T3 Code uses.                                             |
+| CLI agents with hooks, as Shipyard runs them | Observed      | A board of sessions that Stead does not own. VISION rules out a second session system.[^vision]    |
+| Outside agents through A2A                   | Remote opaque | Chat-to-Chat messaging: an outside sender or addressee, not a subagent.                            |
 
 VISION keeps these adapters as north-star compatibility work, and the subagent tracking issue states that it does not require ACP.[^vision][^issue-765]
 
 ## Unverified
 
 - Nothing was run. Every grade comes from source or documentation reading in the class files.
+- Whether a worker on the host Machine can reach a Codex App Server that a daemon job started on a socket.
 - Whether Codex `agents.*` settings can be set per thread, and whether a pending request survives an App Server restart.
 - Whether a Claude `SessionStore` accepts a transcript that the host wrote.
 - Whether ACP adapters report list price or real cost under a subscription.
