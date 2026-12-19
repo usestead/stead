@@ -58,7 +58,7 @@ with the installation token. What is missing is the association itself.
 ### Modified Capabilities
 
 None. The **Changes** section has no canonical spec yet. The archive refusal for links is stated
-in `chat-links`, because [`item-archive`](../../specs/item-archive/spec.md) is enforced per
+in `chat-links`, because [`item-archive`](../../../specs/item-archive/spec.md) is enforced per
 route and archive does not stop a live Run.
 
 ## Impact

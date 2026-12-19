@@ -1,5 +1,5 @@
 Track the chat-links feature issue ([#2367](https://github.com/usestead/stead/issues/2367)) through
-[Project tracking](../../../docs/development/project-tracking.md). Implementation waits for Leo's
+[Project tracking](../../../../docs/development/project-tracking.md). Implementation waits for Leo's
 approval of the published proposal revision. [#2331](https://github.com/usestead/stead/issues/2331)
 depends on this change and is not closed by it.
 
@@ -46,7 +46,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 - [x] 2.3 Regenerate OpenAPI and the web client. Verify OpenAPI lint and a clean second regeneration.
 - [x] 2.4 Replace `DemoChangesSection` and its demo chip with the real **Changes** section: rows, add control, remove control, folded count, plain-text titles, and the no-status row (requirement "The Changes section lists the links"). Verify with Storybook story tests for zero links, a link with status, and a link without status, and with the `apps/web` typecheck and tests.
 - [x] 2.5 Add Chat link status and its budget use, bounded per API process, to the installation-token entry in `docs/product/threat-model.md` (design R2, R3), update the GitHub operator page under `docs/product/operator/` to say that the token also feeds Chat link status, and amend the changeset. Verify `pnpm lint:markdown`.
-- [ ] 2.6 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, `pnpm --filter web lint` and `typecheck`, a focused product E2E that links a PR through the API and sees its row, `pnpm format:check`, and `git diff --check`.
+- [x] 2.6 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, `pnpm --filter web lint` and `typecheck`, a focused product E2E that links a PR through the API and sees its row, `pnpm format:check`, and `git diff --check`.
 
 ## 3. `chat-links/finalize`
 
@@ -55,7 +55,7 @@ Create `chat-links/finalize` on top of `chat-links/owner-surface` with `$gh-stac
 commit.
 
 - [x] 3.1 Run `$openspec-sync-specs` for `chat-links`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
-- [ ] 3.2 Confirm archive readiness: every task above is checked, `openspec status --change chat-links` reports all artifacts done, and the feature issue is closed by layer 2.
+- [x] 3.2 Confirm archive readiness: every task above is checked, `openspec status --change chat-links` reports all artifacts done, and the feature issue is closed by layer 2.
 
 Archive movement follows the task above. Then publish the finalize draft, complete its
-self-review, and run the review loop per [CONTRIBUTING.md](../../../CONTRIBUTING.md).
+self-review, and run the review loop per [CONTRIBUTING.md](../../../../CONTRIBUTING.md).
