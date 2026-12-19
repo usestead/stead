@@ -423,6 +423,15 @@ export type McpServerEntry = {
   readonly transport?: McpTransportKind;
   readonly state: McpServerState;
   readonly diagnostic?: string;
+  /** An available remote entry that turns OAuth on: the hub opens it with the
+   *  grant of the owner and never sends `mcp.open` for it. Its URL holds no
+   *  interpolated value, so the hub may show and store it. */
+  readonly oauth?: McpOAuthEntry;
+};
+
+export type McpOAuthEntry = {
+  readonly url: string;
+  readonly scope?: string;
 };
 
 export type McpServersParams = {

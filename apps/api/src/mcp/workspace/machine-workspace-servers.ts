@@ -19,6 +19,7 @@ import { parseMachineLocator } from '../../locators/machine-locator';
 import { readMcpServersResult } from '../../machines/machine-results';
 import {
   type JsonValue,
+  type McpOAuthEntry,
   type McpServerEntry,
 } from '@workspace/machine-protocol';
 
@@ -40,6 +41,9 @@ const MACHINE_MCP_ENVELOPE: MachineRequestEnvelope = Object.freeze({
 
 const UNAVAILABLE_ID = 'workspace';
 const UNAVAILABLE_REASON = 'Workspace MCP configuration unavailable';
+
+/** Until the hub opens Workspace OAuth entries, such an entry stays down and is never relayed. */
+const OAUTH_ENTRY_REASON = 'this server needs a login';
 
 /** The Machine and absolute path one Machine Workspace root names. */
 export type MachineWorkspaceTarget = Readonly<{
@@ -139,6 +143,37 @@ export async function readMachineServerConfigs(
 }
 
 /**
+ * The resolved URL and scope of one Workspace entry with `oauth`, as the
+ * Machine reports it now: `undefined` when the Machine cannot answer, the
+ * Workspace declares no such entry, or the entry is unavailable or has no
+ * `oauth`. A Connect and a confirmation read the entry again through this.
+ */
+export async function readMachineOAuthEntry(
+  connector: MachineConnector | undefined,
+  target: MachineWorkspaceTarget,
+  server: string,
+): Promise<McpOAuthEntry | undefined> {
+  if (connector === undefined || !connector.isConfigured(target.machine)) {
+    return undefined;
+  }
+
+  let answer: JsonValue;
+
+  try {
+    answer = await connector.request(target.machine, 'mcp.servers', {
+      envelope: MACHINE_MCP_ENVELOPE,
+      root: target.path,
+    });
+  } catch {
+    return undefined;
+  }
+
+  return readMcpServersResult(answer)?.servers.find(
+    (entry) => entry.name === server,
+  )?.oauth;
+}
+
+/**
  * How one Machine server's client is built: the MCP SDK client over the
  * relayed channel, with the definition's protected values and the channel's
  * liveness read from the transport itself.
@@ -187,6 +222,12 @@ function machineServerConfig(
       entry.name,
       entry.diagnostic ?? "the server's transport is unknown",
     );
+  }
+
+  // The hub opens an entry with `oauth` itself (D3), never through the
+  // Machine relay, so it gets no `machine` definition and no `mcp.open`.
+  if (entry.oauth !== undefined) {
+    return unavailableConfig(entry.name, OAUTH_ENTRY_REASON);
   }
 
   const definition: McpMachineRuntimeDefinition = Object.freeze({

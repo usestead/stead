@@ -41,4 +41,54 @@ describe('MCP wire handlers', () => {
       { name: 'unknown', state: 'unavailable' },
     ]);
   });
+
+  it('maps the URL and scope of an available entry with oauth only', () => {
+    const response = create(ListServersResponseSchema, {
+      servers: [
+        {
+          name: 'docs',
+          transport: Transport.HTTP,
+          available: true,
+          url: 'https://mcp.example/mcp',
+          oauth: { scope: 'read' },
+        },
+        {
+          name: 'bare',
+          transport: Transport.HTTP,
+          available: true,
+          url: 'https://mcp.example/bare',
+          oauth: { scope: '' },
+        },
+        {
+          name: 'down',
+          transport: Transport.HTTP,
+          available: false,
+          url: 'https://mcp.example/down',
+          oauth: { scope: '' },
+          diagnostic: 'refused',
+        },
+      ],
+    });
+
+    expect(mapMcpServers(response)).toEqual([
+      {
+        name: 'docs',
+        transport: 'http',
+        state: 'available',
+        oauth: { url: 'https://mcp.example/mcp', scope: 'read' },
+      },
+      {
+        name: 'bare',
+        transport: 'http',
+        state: 'available',
+        oauth: { url: 'https://mcp.example/bare' },
+      },
+      {
+        name: 'down',
+        transport: 'http',
+        state: 'unavailable',
+        diagnostic: 'refused',
+      },
+    ]);
+  });
 });

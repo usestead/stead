@@ -444,3 +444,55 @@ async fn streamable_http_forwards_protocol_and_session_headers() {
             .contains("mcp-session-id: session-secret-abc123")
     );
 }
+
+#[tokio::test]
+async fn reports_an_oauth_entry_and_refuses_to_open_it() {
+    let machine = common::Machine::new();
+    let config = serde_json::json!({
+        "mcpServers": {
+            "docs": {"type": "http", "url": "https://mcp.example/mcp", "oauth": {"scope": "read"}},
+            "plain": {"type": "http", "url": "https://mcp.example/plain"}
+        }
+    });
+    std::fs::write(
+        machine.root().join(".mcp.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+    let (_child, channel) = machine.attach().await;
+    let mut client = McpServiceClient::new(channel);
+    let listed = client
+        .list_servers(machine_protocol::v1::ListServersRequest {
+            workspace: machine.root().to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let docs = listed.servers.iter().find(|s| s.name == "docs").unwrap();
+    assert!(docs.available);
+    assert_eq!(docs.url, "https://mcp.example/mcp");
+    assert_eq!(docs.oauth.as_ref().map(|o| o.scope.as_str()), Some("read"));
+    let plain = listed.servers.iter().find(|s| s.name == "plain").unwrap();
+    assert_eq!(plain.url, "");
+    assert!(plain.oauth.is_none());
+
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    sender
+        .send(OpenSessionRequest {
+            message: Some(RequestMessage::Open(Open {
+                workspace: machine.root().to_string_lossy().into_owned(),
+                server: "docs".to_owned(),
+            })),
+        })
+        .await
+        .unwrap();
+    let mut stream = client
+        .open_session(ReceiverStream::new(receiver))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(matches!(
+        stream.message().await.unwrap().unwrap().message,
+        Some(ResponseMessage::Failure(_))
+    ));
+}
