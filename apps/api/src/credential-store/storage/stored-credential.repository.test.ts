@@ -596,3 +596,27 @@ describe('StoredCredentialRepository installation grants', () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe('StoredCredentialRepository.keyIdsInUse', () => {
+  it('reads the key ids through the aggregate function only', async () => {
+    const executed: Array<Rendered> = [];
+
+    const db = {
+      execute: (fragment: SQL) => {
+        executed.push(render(fragment));
+
+        return Promise.resolve([{ key_id: 'k1' }, { key_id: 'k2' }]);
+      },
+    };
+
+    await expect(
+      new StoredCredentialRepository(asDatabase(db)).keyIdsInUse(),
+    ).resolves.toEqual(['k1', 'k2']);
+    expect(executed).toEqual([
+      {
+        sql: 'select stead_stored_credential_key_ids() as key_id',
+        params: [],
+      },
+    ]);
+  });
+});

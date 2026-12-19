@@ -34,6 +34,12 @@ import { parseCredentialKeys } from '../credential-keys';
 import { sealPayload } from '../storage/credential-cipher';
 import { StoredCredentialRepository } from '../storage/stored-credential.repository';
 import { CredentialKeyCheckError } from '../keys/credential-key-check';
+import { grantSecret } from '../../testing/mcp-grant-fixtures';
+import {
+  asOwner,
+  insertOwnerGrant,
+  insertUser,
+} from '../../testing/owner-grant-rows';
 
 type SqlClient = ReturnType<typeof postgres>;
 
@@ -473,6 +479,12 @@ describe('credential CLI commands', () => {
 
   it('The purge lets startup succeed', async () => {
     const id = await seed('purged-key', 'static');
+    const owner = await insertUser(sql, 'purge-owner');
+    await insertOwnerGrant(sql, {
+      ownerUserId: owner,
+      ring: parseCredentialKeys([key]),
+      secret: grantSecret(),
+    });
     const path = join(tempDir, 'config-purge.jsonc');
     writeFileSync(
       path,
@@ -511,6 +523,11 @@ describe('credential CLI commands', () => {
     expect(out[0]).toMatch(/^Deleted [1-9]\d* rows of the kind api_key\.$/);
     expect(JSON.stringify(out)).not.toContain('purged-key');
     await expect(repository.findById(id)).resolves.toBeUndefined();
+    expect(out[1]).toMatch(/^Deleted [1-9]\d* rows of the kind oauth\.$/);
+    expect(JSON.stringify(out)).not.toContain(owner);
+    await expect(
+      asOwner(sql, owner, (tx) => tx`select id from stored_credentials`),
+    ).resolves.toEqual([]);
 
     const startup = await Test.createTestingModule({
       imports: [CoreInfraModule, CredentialCommandModule],
@@ -521,5 +538,6 @@ describe('credential CLI commands', () => {
 
     await startup.init();
     await startup.close();
+    await sql`DELETE FROM users WHERE id = ${owner}`;
   });
 });
