@@ -480,7 +480,7 @@ A login whose client comes from dynamic client registration MUST continue only w
 
 ### Requirement: The origin rule judges each login
 
-Each login MUST judge the metadata again under "A registered client needs one origin or an issuer check", also when it uses a stored registration. When the metadata names no registration endpoint, the login MUST fail with the reason `no_client` before that rule applies. An endpoint that is not a URL, or whose origin is opaque, MUST count as an origin that differs from every other.
+Each login MUST judge the metadata again under "A registered client needs one origin or an issuer check", also when it uses a stored registration. When a login would use dynamic client registration and the metadata names no registration endpoint, the login MUST fail with the reason `no_client` before that rule applies. An endpoint that is not a URL, or whose origin is opaque, MUST count as an origin that differs from every other.
 
 #### Scenario: A stored registration meets split origins
 
