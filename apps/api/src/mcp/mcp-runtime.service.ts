@@ -869,6 +869,19 @@ export class McpRuntimeService
     if (!wasAuth) this.warnNeedsLogin(record);
   }
 
+  /** A lost access records the grant that the failed request used, not the opening's read. */
+  private recordLostAccess(
+    record: ServerRecord,
+    oauth: OAuthConnection,
+    wasAuth: boolean,
+  ): void {
+    this.recordAuth(
+      record,
+      { resource: oauth.resource, fingerprint: oauth.authFingerprint() },
+      wasAuth,
+    );
+  }
+
   private warnNeedsLogin(record: ServerRecord): void {
     this.logger.warn(
       `MCP server "${record.serverId}" needs an OAuth login: run mcp:login ${record.serverId}`,
@@ -968,7 +981,7 @@ export class McpRuntimeService
     this.noteSessionEnded(record);
 
     if (lost && operation.oauth !== undefined) {
-      this.recordAuth(record, operation.oauth, wasAuth);
+      this.recordLostAccess(record, operation.oauth, wasAuth);
     } else {
       this.scheduleReconnect(record);
     }
@@ -1027,7 +1040,7 @@ export class McpRuntimeService
     this.noteSessionEnded(record);
 
     if (lost && oauth !== undefined) {
-      this.recordAuth(record, oauth, wasAuth);
+      this.recordLostAccess(record, oauth, wasAuth);
     } else {
       this.scheduleReconnect(record);
     }
