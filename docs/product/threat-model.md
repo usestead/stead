@@ -289,7 +289,11 @@ redirect URI before it sends the code anywhere. This closes the mix-up in
 which hostile metadata names its own issuer, points the authorization endpoint
 at an honest server, and receives the code at its token endpoint: the honest
 server refuses the hostile issuer's redirect URI, and a relayed request lands
-on the honest issuer's path, which the login did not record. It removes the
+on the honest issuer's path, which the login did not record. When the attacker
+has registered the hostile issuer's redirect URI at the honest server, the
+origin rule for registered clients above refuses the login, or, with `iss`
+support, the honest server's `iss` refuses the callback. The callback page
+removes the
 query on load, sends `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
 and a Content-Security-Policy, and is dropped from Sentry traces, scrubbed from
 Sentry events, and never installs session replay. For an installation login it
