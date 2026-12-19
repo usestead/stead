@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { isRecord } from '@workspace/runtime-safety';
 
+import { StoredCredentialRepository } from '../credential-store/storage/stored-credential.repository';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { MachineConnector } from '../machines/machine-connector.service';
@@ -15,6 +16,9 @@ import {
 import { McpRuntimeService } from './mcp-runtime.service';
 import { WorkspaceMcpClients } from './workspace-mcp-clients';
 
+/** The startup key check reads no row: this graph has no database. */
+const NO_STORED_CREDENTIALS = { keyIdsInUse: () => Promise.resolve([]) };
+
 describe('McpRuntimeModule', () => {
   it('keeps the default production runtime inert over the frozen empty definition map', async () => {
     const moduleRef = await Test.createTestingModule({
@@ -24,6 +28,8 @@ describe('McpRuntimeModule', () => {
       .useValue({
         config: { ...BUILT_IN_DEFAULTS, mcpServers: {} },
       })
+      .overrideProvider(StoredCredentialRepository)
+      .useValue(NO_STORED_CREDENTIALS)
       .compile();
 
     const definitions = moduleRef.get<
@@ -57,6 +63,8 @@ describe('McpRuntimeModule', () => {
           },
         },
       })
+      .overrideProvider(StoredCredentialRepository)
+      .useValue(NO_STORED_CREDENTIALS)
       .compile();
 
     const definitions = moduleRef.get<
@@ -122,6 +130,8 @@ describe('McpRuntimeModule', () => {
     })
       .overrideProvider(InstanceConfigService)
       .useValue({ config: { ...BUILT_IN_DEFAULTS, mcpServers: {} } })
+      .overrideProvider(StoredCredentialRepository)
+      .useValue(NO_STORED_CREDENTIALS)
       .compile();
 
     const secondGraph = await Test.createTestingModule({
@@ -129,6 +139,8 @@ describe('McpRuntimeModule', () => {
     })
       .overrideProvider(InstanceConfigService)
       .useValue({ config: { ...BUILT_IN_DEFAULTS, mcpServers: {} } })
+      .overrideProvider(StoredCredentialRepository)
+      .useValue(NO_STORED_CREDENTIALS)
       .compile();
 
     expect(firstGraph.get(McpRuntimeService)).toBe(
@@ -140,5 +152,38 @@ describe('McpRuntimeModule', () => {
 
     await firstGraph.close();
     await secondGraph.close();
+  });
+
+  it('builds the runtime with the OAuth connector when an operator server has oauth on', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [McpRuntimeModule],
+    })
+      .overrideProvider(InstanceConfigService)
+      .useValue({
+        config: {
+          ...BUILT_IN_DEFAULTS,
+          mcpServers: {
+            docs: {
+              type: 'streamable-http',
+              url: 'https://a.test/mcp',
+              oauth: {},
+            },
+            local: { type: 'stdio', command: 'node' },
+          },
+        },
+      })
+      .overrideProvider(StoredCredentialRepository)
+      .useValue(NO_STORED_CREDENTIALS)
+      .compile();
+
+    // Not started: with a grant source the server would discover over the network.
+    expect(
+      moduleRef.get(McpRuntimeService).snapshotServerStates(),
+    ).toStrictEqual([
+      { serverId: 'docs', state: 'unavailable', reason: 'source_connecting' },
+      { serverId: 'local', state: 'unavailable', reason: 'source_connecting' },
+    ]);
+
+    await moduleRef.close();
   });
 });

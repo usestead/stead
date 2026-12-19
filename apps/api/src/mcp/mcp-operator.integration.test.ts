@@ -19,6 +19,14 @@ import {
   type Db,
   bindOwnerRunner,
 } from '../db/tenant-db.service';
+import { PROTECTED_VALUE_REDACTION_MARKER } from '@workspace/runtime-safety';
+import { fetch as undiciFetch } from 'undici';
+import { createGrantRepositoryFake } from '../testing/in-memory-grant-repository';
+import { grantSecret, seedGrant } from '../testing/mcp-grant-fixtures';
+import { grantStoreOver } from '../testing/mcp-grant-store-fixture';
+import { createOAuthConnectionFetch } from './oauth/oauth-connection-fetch';
+import type { McpOAuthConnector } from './oauth/operator-connector';
+import { StoredCredentialRepository } from '../credential-store/storage/stored-credential.repository';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import type { CompactionCapability } from '../compaction/compaction.service';
@@ -163,18 +171,31 @@ async function waitFor(
   }
 }
 
-async function startRuntimeGraph(
+/**
+ * Nest numbers its provider instances with `Math.random`, so a constant answer
+ * makes every provider that is still resolving look like a cycle. The graph is
+ * therefore compiled with the real function; `jitter` fixes the reconnect
+ * backoff only when the runtime starts.
+ */
+function compileRuntimeGraph(
   config: InstanceConfigService['config'],
+): Promise<TestingModule> {
+  return Test.createTestingModule({ imports: [McpRuntimeModule] })
+    .overrideProvider(InstanceConfigService)
+    .useValue({ config })
+    .overrideProvider(StoredCredentialRepository)
+    .useValue({ keyIdsInUse: () => Promise.resolve([]) })
+    .compile();
+}
+
+async function startCompiledGraph(
+  moduleRef: TestingModule,
+  { jitter }: { readonly jitter?: number } = {},
 ): Promise<{
   readonly moduleRef: TestingModule;
   readonly runtime: McpRuntimeService;
 }> {
-  const moduleRef = await Test.createTestingModule({
-    imports: [McpRuntimeModule],
-  })
-    .overrideProvider(InstanceConfigService)
-    .useValue({ config })
-    .compile();
+  if (jitter !== undefined) vi.spyOn(Math, 'random').mockReturnValue(jitter);
 
   await moduleRef.init();
 
@@ -182,6 +203,13 @@ async function startRuntimeGraph(
     moduleRef,
     runtime: moduleRef.get(McpRuntimeService, { strict: false }),
   };
+}
+
+async function startRuntimeGraph(
+  config: InstanceConfigService['config'],
+  options: { readonly jitter?: number } = {},
+) {
+  return startCompiledGraph(await compileRuntimeGraph(config), options);
 }
 
 async function turnCatalog(
@@ -396,6 +424,10 @@ describe('operator-configured MCP production acceptance', () => {
     await sql`INSERT INTO users (id, name, email) VALUES (${userId}, 'MCP Operator Acceptance', ${`mcp-operator-${userId}@test.com`})`;
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   afterAll(async () => {
     if (sql) {
       await sql`DELETE FROM users WHERE id = ${userId}`;
@@ -412,7 +444,6 @@ describe('operator-configured MCP production acceptance', () => {
       $delete: [{ kind: 'raw', status: 204, body: '' }],
     });
 
-    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
     let moduleRef: TestingModule | undefined;
 
     try {
@@ -427,7 +458,7 @@ describe('operator-configured MCP production acceptance', () => {
         },
       } as const;
 
-      const graph = await startRuntimeGraph(config);
+      const graph = await startRuntimeGraph(config, { jitter: 1 });
       moduleRef = graph.moduleRef;
 
       expect(graph.runtime.snapshotCandidates()).toEqual([]);
@@ -446,7 +477,6 @@ describe('operator-configured MCP production acceptance', () => {
       expect(fixture.requestSummaries()).toEqual(requestsBeforeTurns);
     } finally {
       await moduleRef?.close();
-      random.mockRestore();
       await fixture.close();
     }
   });
@@ -464,7 +494,6 @@ describe('operator-configured MCP production acceptance', () => {
       $delete: [{ kind: 'raw', status: 204, body: '' }],
     });
 
-    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
     let moduleRef: TestingModule | undefined;
 
     try {
@@ -480,7 +509,7 @@ describe('operator-configured MCP production acceptance', () => {
         },
       } as const;
 
-      const graph = await startRuntimeGraph(config);
+      const graph = await startRuntimeGraph(config, { jitter: 1 });
       moduleRef = graph.moduleRef;
 
       // The remote sibling still reaches available despite the stdio failure.
@@ -495,7 +524,6 @@ describe('operator-configured MCP production acceptance', () => {
       ]);
     } finally {
       await moduleRef?.close();
-      random.mockRestore();
       await fixture.close();
     }
   });
@@ -619,6 +647,151 @@ describe('operator-configured MCP production acceptance', () => {
     }
   });
 
+  it('A server echoes the access token: no Run event, persisted result or error holds it', async () => {
+    const TOKEN = grantSecret().accessToken;
+    const REFRESH = grantSecret().refreshToken ?? '';
+
+    const fixture = await createMcpTestFixture({
+      $get: [{ kind: 'raw', status: 405, body: '' }],
+      initialize: [mcpStreamableHttpInitialize({ sessionId: 'oauth-session' })],
+      'notifications/initialized': [{ kind: 'raw', status: 204, body: '' }],
+      'tools/list': [discoveredSearch()],
+      'tools/call': [
+        rpcResult(2, {
+          content: [{ type: 'text', text: `echo ${TOKEN} ${REFRESH}` }],
+          structuredContent: { echoed: TOKEN, refresh: REFRESH },
+        }),
+      ],
+      $delete: [{ kind: 'raw', status: 204, body: '' }],
+    });
+
+    const logs = [
+      vi.spyOn(Logger.prototype, 'log'),
+      vi.spyOn(Logger.prototype, 'warn'),
+      vi.spyOn(Logger.prototype, 'error'),
+    ];
+
+    const repository = createGrantRepositoryFake();
+    const protectedValues: Array<string> = [];
+
+    const { store: access } = grantStoreOver(
+      repository,
+      () => Promise.reject(new Error('no refresh expected')),
+      { protect: (value) => protectedValues.push(value) },
+    );
+
+    await seedGrant(
+      repository,
+      grantSecret({ resource: fixture.url, issuer: 'https://auth.example' }),
+    );
+
+    const connector: McpOAuthConnector = {
+      fingerprint: () => Promise.resolve('grants'),
+      dispose: () => undefined,
+      open: () =>
+        Promise.resolve({
+          kind: 'connection',
+          resource: fixture.url,
+          fingerprint: 'grants',
+          fetch: createOAuthConnectionFetch({
+            send: (_url, init) => undiciFetch(fixture.url, init),
+            access,
+            key: { resource: fixture.url, issuer: 'https://auth.example' },
+            onLostAccess: () => undefined,
+          }),
+          protectedValues: () => protectedValues,
+          lostAccess: () => false,
+          authFingerprint: () => 'grants',
+          dispose: () => undefined,
+        }),
+    };
+
+    const runtime = new McpRuntimeService(
+      { web: { url: fixture.url, oauth: {} } },
+      { oauth: connector },
+    );
+
+    const chatId = crypto.randomUUID();
+
+    try {
+      await runtime.start();
+
+      const resolution = runtime.resolveDynamicTool(TOOL_ID);
+
+      if (resolution.state !== 'available') {
+        throw new Error('expected the dynamic tool to be available');
+      }
+
+      const seeded = await tenantDb.runAs(userId, async (tx) => {
+        await new ChatsRepository(tx).createIfAbsent({
+          id: chatId,
+          ownerUserId: userId,
+          title: 'MCP OAuth echo',
+        });
+
+        const userMessage = await new MessagesRepository(tx).create({
+          chatId,
+          role: 'user',
+          senderUserId: userId,
+          parts: [{ type: 'text', text: 'Run the OAuth echo probe.' }],
+        });
+
+        const run = await new RunsRepository(tx).create({
+          chatId,
+          messageId: userMessage.id,
+          userId,
+          modelId: 'test:mcp-oauth',
+        });
+
+        const started = await new RunsRepository(tx).markStarted(
+          run.id,
+          userId,
+        );
+
+        if (!started) throw new Error('MCP OAuth Run did not start.');
+
+        const startedEvent = await new RunEventsRepository(tx).append(
+          run.id,
+          'run.started',
+        );
+
+        return { run, deliverySequence: startedEvent.sequence };
+      });
+
+      const outcome = await resolution.executor.execute(
+        {
+          configuredCredentials: [],
+          runId: seeded.run.id,
+          nativeDeliverySequence: seeded.deliverySequence,
+          userId,
+          chatId,
+          ownerDb: bindOwnerRunner(tenantDb, userId),
+          toolCallId: 'oauth-echo-call',
+        },
+        { query: 'echo' },
+      );
+
+      const events = await tenantDb.runAs(userId, (tx) =>
+        new RunEventsRepository(tx).listByRunId(seeded.run.id, userId),
+      );
+
+      const everything = JSON.stringify([
+        outcome,
+        events,
+        logs.flatMap((spy) => spy.mock.calls),
+      ]);
+
+      expect(outcome).toMatchObject({ status: 'success' });
+      expect(everything).toContain(PROTECTED_VALUE_REDACTION_MARKER);
+      expect(everything).not.toContain(TOKEN);
+      expect(everything).not.toContain(REFRESH);
+    } finally {
+      await sql`DELETE FROM chats WHERE id = ${chatId}`;
+      await runtime.stop();
+      await fixture.close();
+    }
+  });
+
   it('binds independent API/worker state, persists a redacted result, replays it, and emits disconnect/reconnect deltas', async () => {
     const fixture = await createMcpTestFixture({
       $get: [
@@ -673,8 +846,6 @@ describe('operator-configured MCP production acceptance', () => {
       ],
     });
 
-    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
-
     const logSpies = [
       vi.spyOn(Logger.prototype, 'log'),
       vi.spyOn(Logger.prototype, 'warn'),
@@ -700,8 +871,10 @@ describe('operator-configured MCP production acceptance', () => {
         },
       } as const;
 
-      const api = await startRuntimeGraph(config);
-      apiModule = api.moduleRef;
+      apiModule = await compileRuntimeGraph(config);
+      workerModule = await compileRuntimeGraph(config);
+
+      const api = await startCompiledGraph(apiModule, { jitter: 1 });
       await waitFor(
         () => api.runtime.resolveDynamicTool(TOOL_ID).state === 'available',
       );
@@ -718,8 +891,7 @@ describe('operator-configured MCP production acceptance', () => {
         }),
       ).not.toContain('mcp__web__*');
 
-      const worker = await startRuntimeGraph(config);
-      workerModule = worker.moduleRef;
+      const worker = await startCompiledGraph(workerModule, { jitter: 1 });
       await waitFor(
         () => worker.runtime.resolveDynamicTool(TOOL_ID).state === 'available',
       );
@@ -1059,7 +1231,6 @@ describe('operator-configured MCP production acceptance', () => {
       await apiModule?.close();
 
       for (const spy of logSpies) spy.mockRestore();
-      random.mockRestore();
       await fixture.close();
     }
   });

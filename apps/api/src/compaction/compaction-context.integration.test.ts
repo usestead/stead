@@ -894,7 +894,10 @@ describeIfDb('snapshot-bound compaction continuity', () => {
       systemPrompts: new SystemPromptsService(),
       personalization: { resolvePromptUser: () => Promise.resolve(undefined) },
       knowledgeCandidates: options.knowledgeCandidates ?? knowledgeCandidates,
-      mcpRuntime: { snapshotCandidates: () => [] },
+      mcpRuntime: {
+        snapshotCandidates: () => [],
+        reconnectChangedGrants: () => Promise.resolve(),
+      },
       memory: new MemoryService(tenantDb),
       recencyDigest:
         options.recencyDigest ?? new RecencyDigestService(tenantDb),
