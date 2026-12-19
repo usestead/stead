@@ -182,6 +182,13 @@ Recorded while layer 2 was implemented. Each is a narrowing or a detail the deci
 - **N15. The Machine of a binding is the Machine name of the Workspace root.** D8 reads the binding target from
   `chats.workspace_root` and `workspace_executor_id`. The executor id is the Machine name that the `machine://` locator
   of the root names, so a login stores that name and the path of the locator, and layer 3 compares the same pair.
+- **N16. A confirmation names the grant key that its card named.** Until layer 3 records a grant key with each entry
+  result, the confirm request carries the resource and the issuer of the grant beside the digest. Stead needs a grant
+  of that owner for that key and a resource on the origin of the entry URL, so a request can bind an entry only to a
+  grant that the owner holds for that origin. Layer 3 can take the key from the recorded entry result instead.
+- **N17. Connect does not refuse an entry named like an operator server.** The confirm request refuses it, and the
+  check at use of task 3.2 makes any binding of such an entry inert, so a login for it stores a grant that no
+  connection of that entry uses.
 - **N14. The registrable-domain warning ships with `owner-bindings`.** It needs the `tldts` entry of task 2.6, so the
   Connect response of the `owner-logins` half has no warning field.
 

@@ -490,6 +490,11 @@ binding, from the Machine and root of that binding.
   receives the token, the issuer host, and the requested scope with the tokens
   that only the last `insufficient_scope` challenge added. Its `state` starts
   with `o.`. The answer is `no-store` and goes only to the owner who asked.
+- When the issuer host has another registrable domain than the resource host,
+  by the Public Suffix List with its private section, the answer starts with
+  the warning `Login is handled by <issuer host>, not <resource host>`. An IP
+  literal, or a host with no registrable domain, is its own domain. The
+  operator command `mcp:login` keeps its subdomain rule.
 - The callback page sends an `o.` callback to `POST /api/v1/mcp/oauth/complete`
   under the session of the browser. The API claims the login of that owner and
   `state` once, compares the definition digest with the entry that the Machine
@@ -501,6 +506,29 @@ binding, from the Machine and root of that binding.
 - A login of another owner, a forged `state`, or a callback with no session
   finds no login. The page then tells the owner to sign in and select Connect
   again, and it shows no completion value and never the `code`.
+
+### Grant bindings
+
+A grant binding is the approval of an owner for one Workspace entry with OAuth
+at one Workspace root. A login from a Workspace entry writes its binding with
+the grant. When the owner already holds a grant of that resource and issuer,
+`POST /api/v1/me/mcp/bindings` confirms its use for the entry of a Chat
+without a new login: the request names the Chat, the server, the resource and
+issuer of the grant, and the digest and key id that the entry card showed.
+
+- Stead takes the Machine and the root from the Chat and reads the entry again
+  from the Machine. The digest must name that entry under the key id the card
+  showed, and the resource must have the origin of the entry URL. A changed
+  entry answers `409` with `server_changed`.
+- An entry whose name equals an operator server name in any ASCII case is never
+  bound and answers `409` with `name_collision`. Without a grant of that key,
+  the request answers `409` with `no_grant`.
+- The new binding takes its digest under the first Credential key, and it
+  replaces the earlier bindings of the same entry under another key, or under
+  a key the operator removed. A login of the entry applies the same rule.
+- `DELETE /api/v1/me/mcp/bindings/<id>` deletes, in one transaction, the
+  pending logins of that root, resource, and issuer, whatever their digest,
+  and then the binding. A completion that raced it writes nothing.
 
 The definition digest is an HMAC under a key derived from the first Credential
 key, stored with the id of that key. A rotation that keeps the old key keeps
