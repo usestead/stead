@@ -35,8 +35,8 @@ export type OwnerGrantDisconnectDeps = {
  * only to the revocation endpoint that the issuer's metadata names, through
  * the admitted fetch of the `owner` source, and never to the MCP server.
  */
-async function revoke(
-  deps: OwnerGrantDisconnectDeps,
+export async function revokeOwnerGrant(
+  deps: Omit<OwnerGrantDisconnectDeps, 'grants'>,
   grant: McpGrantSecret & { readonly refreshToken: string },
 ): Promise<OwnerRevocation> {
   deps.protect(grant.refreshToken);
@@ -93,7 +93,7 @@ export async function disconnectOwnerGrant(
   if (grant?.refreshToken === undefined) return { revocation: 'not_attempted' };
 
   return {
-    revocation: await revoke(deps, {
+    revocation: await revokeOwnerGrant(deps, {
       ...grant,
       refreshToken: grant.refreshToken,
     }),

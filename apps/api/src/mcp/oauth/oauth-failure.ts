@@ -32,6 +32,7 @@ export type McpOAuthReason =
   | 'duplicate_iss'
   | 'iss_required'
   | 'login_expired'
+  | 'login_not_found'
   | 'login_completed'
   | 'state_mismatch'
   | 'server_changed'
@@ -70,6 +71,8 @@ const MESSAGES: Readonly<Record<McpOAuthReason, string>> = {
   duplicate_iss: 'The callback holds more than one iss.',
   iss_required: 'The authorization server requires an iss in the callback.',
   login_expired: 'The login expired; start it again.',
+  login_not_found:
+    'No login of this session matches the callback; sign in and select Connect again.',
   login_completed: 'This login already received a completion value.',
   state_mismatch: 'The completion value belongs to another login.',
   server_changed: 'The server definition changed during the login.',

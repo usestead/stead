@@ -1,0 +1,429 @@
+import type { AuthorizationServerMetadata } from '@modelcontextprotocol/client';
+import { z } from 'zod';
+
+import type { CredentialKeyRing } from '../../credential-store/credential-keys';
+import type { McpClientRegistrations } from '../../credential-store/mcp-client-registrations';
+import type {
+  BindingTarget,
+  ClaimedOwnerLogin,
+  McpGrantSecret,
+  OwnerMcpLogins,
+} from '../../credential-store/mcp-grants';
+import type { SteadConfig } from '../../instance-config/stead-config';
+import type { McpPrivateHost } from '../../instance-config/stead-config';
+import type { ResolveHost } from '../../web/egress';
+import { createMcpFetch, type McpFetch } from '../egress/mcp-fetch';
+import { clientCredentialsOf } from '../oauth/client-credentials';
+import type {
+  McpClientIdentity,
+  McpClientRegistry,
+} from '../oauth/client-registry';
+import type { CompletionValue } from '../oauth/completion-value';
+import {
+  definitionDigestMatches,
+  keyedDefinitionDigest,
+  type McpServerDefinitionFacts,
+} from '../oauth/definition-digest';
+import { discoverMcpOAuth, type McpDiscoveryResult } from '../oauth/discovery';
+import {
+  authorizeLogin,
+  checkCallback,
+  exchangeCode,
+  loginFailure,
+  offerFor,
+} from '../oauth/installation-login';
+import { McpOAuthError } from '../oauth/oauth-failure';
+
+/** The `state` of an owner login starts with `o.`: the callback page sends it to the API. */
+const STATE_PREFIX = 'o.';
+
+/** The owner lifetime of a login, as `mcp_oauth_logins.expires_at` records it. */
+const LOGIN_LIFETIME_MS = 10 * 60 * 1000;
+
+/** The hub knows only that a Machine entry with `oauth` is remote HTTP. */
+const WORKSPACE_TRANSPORT = 'http';
+
+/** A Workspace entry with `oauth`, as the Machine resolved it. */
+export type OwnerLoginEntry = {
+  readonly url: string;
+  readonly scope?: string;
+};
+
+/** What a Connect names, after the API took the Machine and the root from the Chat or the binding. */
+export type OwnerConnectRequest = {
+  readonly ownerUserId: string;
+  readonly serverName: string;
+  readonly entry: OwnerLoginEntry;
+  readonly target: BindingTarget;
+  readonly chatId?: string;
+};
+
+/** What the owner sees beside the URL. The URL holds the `state`, so it goes only to this owner. */
+export type OwnerConnectOffer = {
+  readonly authorizationUrl: string;
+  readonly serverName: string;
+  readonly resourceOrigin: string;
+  readonly issuerHost: string;
+  readonly scope?: { readonly requested: string; readonly added: string };
+};
+
+export type OwnerLoginDeps = {
+  readonly registry: Pick<
+    McpClientRegistry,
+    'resolveClient' | 'rejectExchange'
+  >;
+  readonly logins: Pick<
+    OwnerMcpLogins,
+    'challengeScope' | 'start' | 'claim' | 'discard' | 'finish'
+  >;
+  readonly registrations: Pick<McpClientRegistrations, 'find'>;
+  readonly clients: SteadConfig['mcpOAuth']['clients'];
+  readonly ring: CredentialKeyRing;
+  /**
+   * The admitted, redirect-free fetch of the owner requests of one server: no
+   * exemption for the MCP server URL, the listed private hosts for the
+   * authorization server (S13). The caller disposes of it.
+   */
+  readonly fetchFor: (serverUrl: string) => McpFetch;
+  /** Reads the Workspace entry of a login again, from its Machine and root. */
+  readonly readEntry: (
+    target: BindingTarget,
+    serverName: string,
+  ) => Promise<OwnerLoginEntry | undefined>;
+  /** Sends the tokens of an exchange that lost its race for revocation, best effort. */
+  readonly discardTokens: (grant: McpGrantSecret) => void;
+  readonly protect: (value: string) => void;
+  readonly now: () => number;
+};
+
+export type OwnerLoginResult = {
+  readonly serverName: string;
+  readonly chatId?: string;
+};
+
+/**
+ * The fetch of the owner requests of one Workspace server. A request to the
+ * origin of the MCP server URL gets the fixed set with no exemption; a request
+ * to the authorization server may use a host that the operator listed in
+ * `mcpOAuth.privateHosts` (S13). Both refuse redirects.
+ */
+export function ownerLoginFetch(
+  serverUrl: string,
+  privateHosts: ReadonlyArray<McpPrivateHost>,
+  resolve: ResolveHost,
+): McpFetch {
+  const serverOrigin = new URL(serverUrl).origin;
+
+  const open = (hosts: ReadonlyArray<McpPrivateHost>) =>
+    createMcpFetch({
+      mode: { kind: 'oauth-request' },
+      source: { kind: 'workspace' },
+      privateHosts: hosts,
+      resolve,
+    });
+
+  const server = open([]);
+  const issuer = open(privateHosts);
+
+  return {
+    fetch: (input, init) =>
+      new URL(input).origin === serverOrigin
+        ? server.fetch(input, init)
+        : issuer.fetch(input, init),
+    dispose: () => {
+      server.dispose();
+      issuer.dispose();
+    },
+  };
+}
+
+function factsOf(
+  serverName: string,
+  entry: OwnerLoginEntry,
+): McpServerDefinitionFacts {
+  return {
+    serverId: serverName,
+    transport: WORKSPACE_TRANSPORT,
+    url: entry.url,
+    oauth: entry.scope === undefined ? {} : { scope: entry.scope },
+  };
+}
+
+const strings = z.array(z.string()).optional();
+
+/** The fields of the stored metadata that the code exchange reads. */
+const storedMetadataSchema = z.object({
+  issuer: z.string(),
+  authorization_endpoint: z.string(),
+  token_endpoint: z.string(),
+  response_types_supported: z.array(z.string()),
+  registration_endpoint: z.string().optional(),
+  revocation_endpoint: z.string().optional(),
+  scopes_supported: strings,
+  grant_types_supported: strings,
+  token_endpoint_auth_methods_supported: strings,
+  code_challenge_methods_supported: strings,
+  authorization_response_iss_parameter_supported: z.boolean().optional(),
+});
+
+/** The metadata a login stored at its start, read back with the fields the exchange uses. */
+function storedMetadata(value: unknown): AuthorizationServerMetadata {
+  const parsed = storedMetadataSchema.safeParse(value);
+
+  if (!parsed.success) throw new McpOAuthError('invalid_response');
+
+  return parsed.data;
+}
+
+type Authorized = Awaited<ReturnType<typeof authorizeLogin>>;
+
+/** Stores the login before its URL is shown (design D6). */
+function recordLogin(
+  deps: OwnerLoginDeps,
+  request: OwnerConnectRequest,
+  discovery: McpDiscoveryResult,
+  authorized: Authorized,
+): Promise<void> {
+  const { client } = authorized;
+
+  return deps.logins.start({
+    ownerUserId: request.ownerUserId,
+    state: authorized.state,
+    serverName: request.serverName,
+    resource: discovery.resource,
+    issuer: discovery.issuer,
+    issuerMetadata: discovery.metadata,
+    client: {
+      source: client.source,
+      clientId: client.clientId,
+      redirectUri: client.redirectUri,
+      tokenEndpointAuthMethod: client.tokenEndpointAuthMethod,
+      ...(client.registration !== undefined && {
+        registration: client.registration,
+      }),
+    },
+    codeVerifier: authorized.codeVerifier,
+    digest: keyedDefinitionDigest(
+      deps.ring,
+      factsOf(request.serverName, request.entry),
+    ),
+    target: request.target,
+    ...(request.chatId !== undefined && { chatId: request.chatId }),
+    expiresAt: new Date(deps.now() + LOGIN_LIFETIME_MS),
+  });
+}
+
+async function connect(
+  deps: OwnerLoginDeps,
+  request: OwnerConnectRequest,
+  fetch: McpFetch['fetch'],
+): Promise<OwnerConnectOffer> {
+  const { ownerUserId, serverName, entry } = request;
+  const discovery = await discoverMcpOAuth({ serverUrl: entry.url, fetch });
+
+  const authorized = await authorizeLogin(
+    {
+      registry: deps.registry,
+      fetch,
+      protect: deps.protect,
+      challengeScope: (key) => deps.logins.challengeScope(ownerUserId, key),
+    },
+    { url: entry.url, oauth: factsOf(serverName, entry).oauth },
+    discovery,
+    STATE_PREFIX,
+  );
+
+  deps.protect(authorized.authorizationUrl.href);
+  await recordLogin(deps, request, discovery, authorized);
+
+  const offer = offerFor(
+    authorized.authorizationUrl,
+    discovery,
+    authorized.scope,
+  );
+
+  return {
+    authorizationUrl: offer.authorizationUrl,
+    serverName,
+    resourceOrigin: offer.resourceOrigin,
+    issuerHost: offer.issuerHost,
+    ...(offer.scope !== undefined && { scope: offer.scope }),
+  };
+}
+
+/**
+ * Starts an owner login: discovers the server outside any Run, picks the
+ * client, stores the login row with the hash of its `state`, and only then
+ * returns the authorization URL. The discovery changes no client set.
+ */
+export async function startOwnerLogin(
+  deps: OwnerLoginDeps,
+  request: OwnerConnectRequest,
+): Promise<OwnerConnectOffer> {
+  const guarded = deps.fetchFor(request.entry.url);
+
+  try {
+    return await connect(deps, request, guarded.fetch);
+  } catch (error) {
+    throw loginFailure(error);
+  } finally {
+    guarded.dispose();
+  }
+}
+
+/** The client of a claimed login, with the secret that its id has now. */
+async function clientOf(
+  deps: OwnerLoginDeps,
+  login: ClaimedOwnerLogin,
+): Promise<McpClientIdentity> {
+  const method = login.client.tokenEndpointAuthMethod;
+
+  if (
+    method !== 'none' &&
+    method !== 'client_secret_basic' &&
+    method !== 'client_secret_post'
+  ) {
+    throw new McpOAuthError('invalid_response');
+  }
+
+  const credentials = await clientCredentialsOf(
+    deps.registrations,
+    deps.clients,
+    { issuer: login.issuer, clientId: login.client.clientId },
+    method,
+  );
+
+  return {
+    source: login.client.source,
+    clientId: login.client.clientId,
+    ...(credentials.clientSecret !== undefined && {
+      clientSecret: credentials.clientSecret,
+    }),
+    tokenEndpointAuthMethod: method,
+    redirectUri: login.client.redirectUri,
+    ...(login.client.registration !== undefined && {
+      registration: login.client.registration,
+    }),
+  };
+}
+
+/** Every check before the code is sent anywhere: expiry, verifier, definition, callback. */
+async function checkClaimed(
+  deps: OwnerLoginDeps,
+  login: ClaimedOwnerLogin,
+  completion: CompletionValue,
+) {
+  if (deps.now() > login.expiresAt.getTime()) {
+    throw new McpOAuthError('login_expired');
+  }
+
+  if (login.codeVerifier === undefined) throw new McpOAuthError('key_missing');
+
+  const entry =
+    login.target === undefined
+      ? undefined
+      : await deps.readEntry(login.target, login.serverName);
+
+  if (
+    entry === undefined ||
+    !definitionDigestMatches(
+      deps.ring,
+      factsOf(login.serverName, entry),
+      login.digest,
+    )
+  ) {
+    throw new McpOAuthError('server_changed');
+  }
+
+  const discovery: McpDiscoveryResult = {
+    resource: login.resource,
+    issuer: login.issuer,
+    metadata: storedMetadata(login.issuerMetadata),
+  };
+
+  const client = await clientOf(deps, login);
+
+  checkCallback({ client, discovery }, completion);
+
+  return { discovery, client, codeVerifier: login.codeVerifier };
+}
+
+/** Exchanges the code and writes the grant and the binding, or revokes what it got. */
+async function exchangeAndWrite(
+  deps: OwnerLoginDeps,
+  ownerUserId: string,
+  login: ClaimedOwnerLogin,
+  input: {
+    readonly completion: CompletionValue;
+    readonly fetch: McpFetch['fetch'];
+  },
+): Promise<OwnerLoginResult> {
+  const held = await checkClaimed(deps, login, input.completion);
+
+  const { expiresIn, ...grant } = await exchangeCode(
+    { registry: deps.registry, fetch: input.fetch, protect: deps.protect },
+    held,
+    input.completion,
+  );
+
+  const written = await deps.logins.finish(ownerUserId, {
+    loginId: login.id,
+    grant,
+    expiresAt:
+      expiresIn === undefined ? null : new Date(deps.now() + expiresIn * 1000),
+    fence: login.fence,
+    ...(login.target !== undefined && {
+      binding: {
+        ...login.target,
+        serverName: login.serverName,
+        digest: login.digest,
+      },
+    }),
+  });
+
+  if (written === 'login_gone' || written === 'store_conflict') {
+    deps.discardTokens(grant);
+
+    throw new McpOAuthError('store_conflict');
+  }
+
+  return {
+    serverName: login.serverName,
+    ...(login.chatId !== undefined && { chatId: login.chatId }),
+  };
+}
+
+/**
+ * Completes an owner login under the identity of the session: it claims the
+ * login of this owner and `state` in one statement, checks it, exchanges the
+ * code outside any transaction, and writes the grant and the binding in one
+ * transaction that also deletes the login row. Another owner's `state` finds
+ * no login. A failure after the claim deletes the row.
+ */
+export async function completeOwnerLogin(
+  deps: OwnerLoginDeps,
+  ownerUserId: string,
+  completion: CompletionValue,
+): Promise<OwnerLoginResult> {
+  deps.protect(completion.code);
+  deps.protect(completion.state);
+
+  const login = await deps.logins.claim(ownerUserId, completion.state);
+
+  if (login === undefined) throw new McpOAuthError('login_not_found');
+
+  const guarded = deps.fetchFor(login.resource);
+
+  try {
+    return await exchangeAndWrite(deps, ownerUserId, login, {
+      completion,
+      fetch: guarded.fetch,
+    });
+  } catch (error) {
+    await deps.logins.discard(ownerUserId, login.id);
+
+    throw loginFailure(error);
+  } finally {
+    guarded.dispose();
+  }
+}

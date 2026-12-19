@@ -5692,6 +5692,184 @@
         "summary": "",
         "tags": ["mcp-oauth"]
       }
+    },
+    "/api/v1/me/mcp/connect": {
+      "post": {
+        "description": "Starts an owner login for a Workspace entry of a Chat. The Machine and the root come from the Chat.",
+        "operationId": "connectOwnerMcpServer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectOwnerMcpServerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpConnectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no such Chat, or its Workspace has no OAuth entry of that name."
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
+    },
+    "/api/v1/me/mcp/bindings/{id}/connect": {
+      "post": {
+        "description": "Starts an owner login for the entry of a grant binding, read from its Machine and root.",
+        "operationId": "connectOwnerMcpBinding",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpConnectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no such binding, or its entry is gone."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
+    },
+    "/api/v1/mcp/oauth/complete": {
+      "post": {
+        "description": "Completes an owner login from the callback page, under the identity of the session.",
+        "operationId": "completeOwnerMcpLogin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteOwnerMcpLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteOwnerMcpLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "No login of the caller matches the state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
     }
   },
   "info": {
@@ -10366,6 +10544,108 @@
           }
         },
         "required": ["revocation"]
+      },
+      "ConnectOwnerMcpServerRequest": {
+        "type": "object",
+        "properties": {
+          "chatId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "server": {
+            "type": "string",
+            "description": "The name of the Workspace MCP server."
+          }
+        },
+        "required": ["chatId", "server"],
+        "additionalProperties": false
+      },
+      "OwnerMcpScopeOffer": {
+        "type": "object",
+        "properties": {
+          "requested": {
+            "type": "string",
+            "description": "The scope that the authorization URL requests."
+          },
+          "added": {
+            "type": "string",
+            "description": "The tokens of that scope that only the last insufficient_scope challenge added, space separated; empty when none."
+          }
+        },
+        "required": ["requested", "added"]
+      },
+      "OwnerMcpConnectResponse": {
+        "type": "object",
+        "properties": {
+          "authorizationUrl": {
+            "type": "string"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "resourceOrigin": {
+            "type": "string",
+            "description": "The origin that receives the token."
+          },
+          "issuerHost": {
+            "type": "string",
+            "description": "The host of the authorization server."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/OwnerMcpScopeOffer"
+          }
+        },
+        "required": [
+          "authorizationUrl",
+          "serverName",
+          "resourceOrigin",
+          "issuerHost"
+        ]
+      },
+      "OwnerMcpLoginFailure": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "The closed reason of the failure."
+          }
+        },
+        "required": ["reason"]
+      },
+      "CompleteOwnerMcpLoginRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "iss": {
+            "type": "string"
+          },
+          "segment": {
+            "type": "string",
+            "description": "The issuer segment of the callback path."
+          }
+        },
+        "required": ["code", "state"],
+        "additionalProperties": false
+      },
+      "CompleteOwnerMcpLoginResponse": {
+        "type": "object",
+        "properties": {
+          "serverName": {
+            "type": "string"
+          },
+          "chatId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The Chat a Workspace login started from, for a link back."
+          }
+        },
+        "required": ["serverName", "chatId"]
       }
     }
   }

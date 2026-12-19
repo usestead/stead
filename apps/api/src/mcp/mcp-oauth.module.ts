@@ -2,11 +2,16 @@ import { Module } from '@nestjs/common';
 
 import { getAllowedWebOrigins } from '../app.setup';
 import {
+  CREDENTIAL_KEY_RING,
   CredentialStoreModule,
   OwnerGrantStoreModule,
 } from '../credential-store/credential-store.module';
 import { McpClientRegistrations } from '../credential-store/mcp-client-registrations';
-import { OwnerMcpGrants } from '../credential-store/mcp-grants';
+import { OwnerMcpGrants, OwnerMcpLogins } from '../credential-store/mcp-grants';
+import type { CredentialKeyRing } from '../credential-store/credential-keys';
+import { TenantDbService } from '../db/tenant-db.service';
+import { MachineConnector } from '../machines/machine-connector.service';
+import { MachinesModule } from '../machines/machines.module';
 import { protectStoredValue } from '../instance-config/configured-credentials';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { resolveHost } from '../web/execute';
@@ -17,10 +22,27 @@ import {
   OwnerMcpGrantsController,
 } from './owner-mcp-grants.controller';
 import type { OwnerGrantDisconnectDeps } from './owner-grants/owner-grant-disconnect';
+import {
+  OWNER_CONNECT_DEPS,
+  OwnerMcpLoginsController,
+} from './owner-mcp-logins.controller';
+import {
+  ownerLoginDeps,
+  ownerLoginRouteDeps,
+  type OwnerLoginContext,
+} from './owner-logins/owner-login-wiring';
+import { readMachineOAuthEntry } from './workspace/machine-workspace-servers';
+
+const OWNER_LOGIN_CONTEXT = Symbol('OWNER_LOGIN_CONTEXT');
+const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
 
 @Module({
-  imports: [CredentialStoreModule, OwnerGrantStoreModule],
-  controllers: [McpOAuthController, OwnerMcpGrantsController],
+  imports: [CredentialStoreModule, OwnerGrantStoreModule, MachinesModule],
+  controllers: [
+    McpOAuthController,
+    OwnerMcpGrantsController,
+    OwnerMcpLoginsController,
+  ],
   providers: [
     {
       provide: OWNER_GRANT_DISCONNECT_DEPS,
@@ -37,6 +59,37 @@ import type { OwnerGrantDisconnectDeps } from './owner-grants/owner-grant-discon
         resolve: resolveHost,
         protect: (value) => protectStoredValue(config.config, value),
       }),
+    },
+    {
+      provide: OWNER_LOGIN_CONTEXT,
+      inject: [CREDENTIAL_KEY_RING, MachineConnector],
+      useFactory: (
+        ring: CredentialKeyRing,
+        connector: MachineConnector,
+      ): OwnerLoginContext => ({
+        ring,
+        readEntry: (target, serverName) =>
+          readMachineOAuthEntry(
+            connector,
+            { machine: target.machine, path: target.rootPath },
+            serverName,
+          ),
+      }),
+    },
+    {
+      provide: OWNER_LOGIN_DEPS,
+      inject: [
+        OWNER_GRANT_DISCONNECT_DEPS,
+        OwnerMcpLogins,
+        McpClientRegistry,
+        OWNER_LOGIN_CONTEXT,
+      ],
+      useFactory: ownerLoginDeps,
+    },
+    {
+      provide: OWNER_CONNECT_DEPS,
+      inject: [OWNER_LOGIN_DEPS, OwnerMcpLogins, TenantDbService],
+      useFactory: ownerLoginRouteDeps,
     },
     {
       provide: MCP_WEB_ORIGIN,
