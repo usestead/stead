@@ -277,11 +277,23 @@ server that advertises `iss` support, because one document serves every
 issuer and only the `iss` check then tells them apart. The operator can turn it
 off.
 
+An installation OAuth login lives only in the waiting `mcp:login` process: it
+holds the `state`, the PKCE verifier, the definition digest, the row id and
+version of a stored registration, and the expiry, and stores no row.
+
 The OAuth callback page (`/oauth/mcp/callback`, and the same page under each
 issuer segment) is outside the sign-in redirect and sees the `code`, the
 `state`, and the `iss` in its query. Its completion value also carries the
-path segment, so the waiting login can refuse a callback on another issuer's
-path. It removes the
+path segment, and the waiting login refuses a callback on any path but its own
+redirect URI before it sends the code anywhere. This closes the mix-up in
+which hostile metadata names its own issuer, points the authorization endpoint
+at an honest server, and receives the code at its token endpoint: the honest
+server refuses the hostile issuer's redirect URI, and a relayed request lands
+on the honest issuer's path, which the login did not record. When the attacker
+has registered the hostile issuer's redirect URI at the honest server, the
+origin rule for registered clients above refuses the login, or, with `iss`
+support, the honest server's `iss` refuses the callback. The callback page
+removes the
 query on load, sends `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
 and a Content-Security-Policy, and is dropped from Sentry traces, scrubbed from
 Sentry events, and never installs session replay. For an installation login it

@@ -273,7 +273,7 @@ export class McpRuntimeService
     for (const record of this.records) {
       if (awaitsLogin(record.definition)) {
         this.logger.warn(
-          `MCP server "${record.serverId}" needs an OAuth login before it can connect`,
+          `MCP server "${record.serverId}" needs an OAuth login: run mcp:login ${record.serverId}`,
         );
       }
     }

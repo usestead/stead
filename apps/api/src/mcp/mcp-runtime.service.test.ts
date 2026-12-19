@@ -2994,7 +2994,7 @@ describe('McpRuntimeService servers with oauth on (add-mcp-oauth 3.4)', () => {
     vi.useRealTimers();
   });
 
-  it('logs one line that names the server and its need for a login, once for ten turns', async () => {
+  it('logs one line that names the server and the login command, once for ten turns', async () => {
     const warn = vi
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
@@ -3012,7 +3012,9 @@ describe('McpRuntimeService servers with oauth on (add-mcp-oauth 3.4)', () => {
     const lines = warn.mock.calls.map(([line]) => String(line));
     expect(
       lines.filter((line) =>
-        line.includes('MCP server "docs" needs an OAuth login'),
+        line.includes(
+          'MCP server "docs" needs an OAuth login: run mcp:login docs',
+        ),
       ),
     ).toHaveLength(1);
     expect(lines.filter((line) => line.includes('plain'))).toEqual([]);
