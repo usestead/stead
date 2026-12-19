@@ -15,8 +15,8 @@ export type McpServerDefinitionFacts = {
 };
 
 /**
- * The keyed digest of a server definition, shared by logins and grant
- * bindings: HMAC-SHA-256 over the server id, the transport, the URL, and the
+ * The keyed digest of a server definition that a login records:
+ * HMAC-SHA-256 over the server id, the transport, the URL, and the
  * `oauth` settings, under a key derived by HKDF from the first Credential
  * key. A guess at the URL cannot be checked without that key.
  */
