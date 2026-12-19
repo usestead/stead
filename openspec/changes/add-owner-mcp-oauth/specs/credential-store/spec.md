@@ -2,7 +2,7 @@
 
 ### Requirement: Owner Credentials are visible only to their owner
 
-An owner Credential MUST be visible only in a transaction with the identity of that owner. Owner MCP grants and owner header values are owner Credentials. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner Credential. The system context MUST NOT read an owner Credential, except for the two commands that "The startup key check reads only key ids" names. Each of these commands MUST use its own marker: `app.credential_rekey` for rotation, and `app.credential_purge` for the purge. The system marker `app.credential_system` alone MUST NOT give access to an owner row. Code other than the rotate command MUST NOT set the re-key marker. Code other than the purge MUST NOT set the purge marker.
+An owner Credential MUST be visible only in a transaction with the identity of that owner. Owner MCP grants and owner header values are owner Credentials. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner Credential. The system context MUST NOT read an owner Credential, except for the two commands that "The startup key check reads only key ids" names. Each of these commands MUST use its own marker: `app.credential_rekey` for rotation, and `app.credential_purge` for the purge. Each command MUST set its marker transaction-local, with `set_config(name, '1', true)`. The system marker `app.credential_system` alone MUST NOT give access to an owner row. Code other than the rotate command MUST NOT set the re-key marker. Code other than the purge MUST NOT set the purge marker.
 
 #### Scenario: Another owner reads a grant
 
@@ -47,7 +47,7 @@ The startup key check MUST read the distinct `key_id` values of all rows through
 
 `credential:rotate-keys --purge-missing` MUST delete each Credential row whose `key_id` is not configured. This includes owner grants, owner header values, client registrations, and installation rows. It MUST match on `key_id` only and decrypt nothing. It MUST return no column other than the count for each kind.
 
-The purge MUST use one database function. `PUBLIC` MUST NOT have EXECUTE on it. The function MUST refuse to run unless the purge marker is set. It MUST also refuse to run when an owner identity or the system marker is set. A request path MUST NOT set the purge marker.
+The purge MUST use one database function. `PUBLIC` MUST NOT have EXECUTE on it. The function MUST refuse to run unless the purge marker is set. It MUST also refuse to run when an owner identity or the system marker is set. A request path MUST NOT set the purge marker. The purge MUST set the marker transaction-local, so it ends with the purge transaction.
 
 #### Scenario: The purge lets startup succeed
 

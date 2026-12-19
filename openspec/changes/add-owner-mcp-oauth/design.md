@@ -255,13 +255,19 @@ remote entry with `oauth`, `mcp.servers` also returns the resolved URL and the O
   assertion of `apps/api/src/db/AGENTS.md` P3;
 - the purge function of H2 (SECURITY DEFINER, owned by `app_rls`, pinned `search_path`, EXECUTE revoked from `PUBLIC` and
   granted to `app`). The function raises an error unless the purge marker `app.credential_purge` is set. It also raises an
-  error when an identity or the system marker is set. Only the purge command sets the purge marker.
+  error when an identity or the system marker is set. Only the purge command sets the purge marker;
+- `GRANT SELECT, DELETE ON stored_credentials TO app_rls` (N2). Migrations grant table privileges to `app_rls`
+  explicitly, and `app_rls` has none on this table today. A SECURITY DEFINER function runs with the privileges of its
+  owner, so without the grant the aggregate and the purge fail with `permission denied`. `SELECT` serves both functions,
+  and `DELETE` serves the purge. `app_rls` gets no other write privilege.
 
 The startup key check moves to the aggregate. Rotation re-encrypts owner rows through the re-key policy. The purge refuses
 to run with no configured key or an unreadable configuration, is a dry run unless `--confirm` is given, and passes the
-missing key ids explicitly. A provisioning catalog test asserts that the purge function is the only SECURITY DEFINER
-function that writes, and that it deletes only rows whose `key_id` is in its argument. A source test asserts that only the
-purge command sets `app.credential_purge`, and only the rotate command sets `app.credential_rekey`.
+missing key ids explicitly. A provisioning catalog test asserts the privileges of `app_rls`: it holds no INSERT, UPDATE,
+or DELETE on any table, except DELETE on `stored_credentials`. It also asserts that the purge deletes only rows whose
+`key_id` is in its argument. Each command sets its marker transaction-local, with `set_config(name, '1', true)`, as
+`stored-credential.repository.ts` sets the system marker (N4). A source test asserts that only the purge command sets
+`app.credential_purge`, that only the rotate command sets `app.credential_rekey`, and that each call passes `true`.
 
 Why a marker and not a separate role (F2). The finding offered both. Every request runs as `app`, and `app` sets
 `app.current_user_id` itself, so code that runs as `app` can already act as any owner. Row-level security here stops a
@@ -604,7 +610,7 @@ header value). The proposal layer does not edit it.
 ## Migration Plan
 
 Pre-launch, so no compatibility paths. `owner-grants` adds the owner policy, the re-key policy, the key-id aggregate, and
-the purge function on `stored_credentials`. `owner-logins` adds `mcp_oauth_logins` and the grant binding table, each with
+the purge function on `stored_credentials`, and grants `app_rls` `SELECT` and `DELETE` on that table. `owner-logins` adds `mcp_oauth_logins` and the grant binding table, each with
 forced RLS and an owner policy. `owner-servers` adds the declaration table and the `header` kind with its checks.
 `owner-notices` adds the column `chats.mcp_login_notices`, and `owner-workspace` adds none. Each migration is transactional and idempotent, with
 `FORCE ROW LEVEL SECURITY` restored after generation. Rollback of a layer drops its migration on a disposable database. The
