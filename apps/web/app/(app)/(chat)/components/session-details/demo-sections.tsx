@@ -4,14 +4,6 @@
 // are mounted, so the sidebar can be judged with several sections before the
 // data exists. Each is replaced by its real section, then this file goes.
 
-import { GitPullRequestIcon } from "lucide-react";
-
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@workspace/ui/components/sidebar";
-
 import { DemoChip } from "@/app/shell/soon-chip";
 
 import type { SectionView } from "./section-list";
@@ -70,40 +62,9 @@ export function DemoContextSummary() {
   );
 }
 
-/** TODO(#1356): the open chat's changed files and linked pull request
- *  instead of this sample. */
-export function DemoChangesSection() {
-  return (
-    <>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          {/* Placeholder data with no action: not a button until one exists. */}
-          <SidebarMenuButton render={<div />}>
-            <GitPullRequestIcon />
-            <span>feat(machines): experimental remote Machines</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-      <div className="flex gap-2 px-2 pl-8 font-mono text-xs">
-        <span className="text-muted-foreground">#1339</span>
-        <span>+23,332</span>
-        <span className="text-destructive">−478</span>
-        <span className="ml-auto text-muted-foreground">CI 40/42</span>
-      </div>
-    </>
-  );
-}
-
 export const demoContextView = {
   title: "Context",
   badge: <DemoChip />,
   summary: <DemoContextSummary />,
   content: <DemoContextSection />,
-} satisfies SectionView;
-
-export const demoChangesView = {
-  title: "Changes",
-  badge: <DemoChip />,
-  summary: "1 pull request",
-  content: <DemoChangesSection />,
 } satisfies SectionView;
