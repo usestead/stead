@@ -1,4 +1,8 @@
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import type {
+  InfiniteData,
+  QueryClient,
+  QueryKey,
+} from "@tanstack/react-query";
 
 import { activeRunsQueryKeys } from "../chat/active-runs";
 import { setDeliveries } from "../chat/deliveries";
@@ -156,9 +160,30 @@ export function placeRecord<T extends { id: string; updatedAt: string }>(
     : [...rest.slice(0, at), record, ...rest.slice(at)];
 }
 
+/**
+ * Writes a live record into one cached query. The message reports a committed
+ * change, but a read already in flight may have taken its snapshot before that
+ * commit and would replace this write when it answers, so that read is
+ * restarted: the read that answers last then started after the change.
+ */
+function writeLiveData<T>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  data: T,
+): void {
+  queryClient.setQueryData(queryKey, data);
+  // Through the cache entry: `refetchQueries` skips a query whose observers
+  // are all disabled, and its read in flight still answers.
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+
+  if (query && query.state.fetchStatus !== "idle") {
+    query.fetch(undefined, { cancelRefetch: true }).catch(() => undefined);
+  }
+}
+
 function applyChat(queryClient: QueryClient, chat: ChatListItemResponse): void {
   const { lastMessage: _lastMessage, ...detail } = chat;
-  queryClient.setQueryData(chatQueryKeys.detail(chat.id), detail);
+  writeLiveData(queryClient, chatQueryKeys.detail(chat.id), detail);
   const pinnedIds = pinnedIdSet(queryClient);
 
   for (const [queryKey, data] of queryClient.getQueriesData<
@@ -178,7 +203,7 @@ function applyChat(queryClient: QueryClient, chat: ChatListItemResponse): void {
     }
 
     const sorted = filters.pinned !== "only";
-    queryClient.setQueryData<InfiniteData<Array<ChatResponse>>>(queryKey, {
+    writeLiveData<InfiniteData<Array<ChatResponse>>>(queryClient, queryKey, {
       ...data,
       pages: data.pages.map((page, index) =>
         index === 0
@@ -213,7 +238,7 @@ function removeChat(queryClient: QueryClient, chatId: string): void {
     InfiniteData<Array<ChatResponse>>
   >({ queryKey: chatQueryKeys.lists() })) {
     if (!chatListFiltersFromKey(queryKey) || !data) continue;
-    queryClient.setQueryData<InfiniteData<Array<ChatResponse>>>(queryKey, {
+    writeLiveData<InfiniteData<Array<ChatResponse>>>(queryClient, queryKey, {
       ...data,
       pages: data.pages.map((page) =>
         page.filter((item) => item.id !== chatId),
@@ -246,7 +271,8 @@ function applyProject(
       continue;
     }
 
-    queryClient.setQueryData(
+    writeLiveData(
+      queryClient,
       queryKey,
       placeRecord(data, project, member, filters.pinned !== "only"),
     );
@@ -273,7 +299,8 @@ function removeProject(queryClient: QueryClient, projectId: string): void {
     queryKey: projectQueryKeys.lists(),
   })) {
     if (data) {
-      queryClient.setQueryData(
+      writeLiveData(
+        queryClient,
         queryKey,
         data.filter((project) => project.id !== projectId),
       );
@@ -286,7 +313,7 @@ function removeProject(queryClient: QueryClient, projectId: string): void {
 }
 
 function applyPins(queryClient: QueryClient, items: Array<PinnedItem>): void {
-  queryClient.setQueryData(pinQueryKeys.list(), items);
+  writeLiveData(queryClient, pinQueryKeys.list(), items);
   // Pin-filtered lists change membership and order with the pin set.
   void queryClient.invalidateQueries({
     predicate: ({ queryKey }) =>
@@ -307,7 +334,8 @@ function applyMachine(
   if (!machines) return;
   // The API's list is in configuration order, which the client cannot know,
   // so a known Machine keeps its place and a new one is appended.
-  queryClient.setQueryData(
+  writeLiveData(
+    queryClient,
     key,
     machines.some((current) => current.name === machine.name)
       ? machines.map((current) =>
@@ -322,7 +350,8 @@ function removeMachine(queryClient: QueryClient, name: string): void {
   const machines = queryClient.getQueryData<Array<MachineResponse>>(key);
 
   if (!machines) return;
-  queryClient.setQueryData(
+  writeLiveData(
+    queryClient,
     key,
     machines.filter((machine) => machine.name !== name),
   );
@@ -340,7 +369,8 @@ function updateSearchResults(
   })) {
     if (queryKey[2] !== "search" || !data?.some((r) => r.id === chatId))
       continue;
-    queryClient.setQueryData(
+    writeLiveData(
+      queryClient,
       queryKey,
       data.flatMap((result) => {
         if (result.id !== chatId) return [result];
@@ -360,7 +390,8 @@ function updatePinCards(
   const pins = queryClient.getQueryData<Array<PinnedItem>>(pinQueryKeys.list());
 
   if (!pins?.some((pin) => pin.itemId === itemId)) return;
-  queryClient.setQueryData(
+  writeLiveData(
+    queryClient,
     pinQueryKeys.list(),
     pins.flatMap((pin) => {
       if (pin.itemId !== itemId) return [pin];

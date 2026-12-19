@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { QueryClient, type InfiniteData } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryObserver,
+  type InfiniteData,
+} from "@tanstack/react-query";
 
 import type {
   ChatListItemResponse,
@@ -240,6 +244,72 @@ describe("applyLiveMessage", () => {
     expect(ids(client, chatQueryKeys.infinite({ archived: "only" }))).toEqual(
       [],
     );
+  });
+
+  it("keeps a chat update that arrives while a list or detail read that started before it is in flight", async () => {
+    const client = seeded();
+    // The database row, and the reads in flight: each read takes its snapshot
+    // when it starts and answers only when released.
+    let title = "Chat 1";
+    const pending: Array<() => void> = [];
+
+    function read<T>(snapshot: () => T): () => Promise<T> {
+      return () => {
+        const value = snapshot();
+
+        return new Promise<T>((resolve) => pending.push(() => resolve(value)));
+      };
+    }
+
+    const reads = Promise.all([
+      client.prefetchInfiniteQuery({
+        queryKey: chatQueryKeys.infinite(),
+        queryFn: read(() => [
+          chat(ID.b, "2026-10-02T00:00:00.000Z"),
+          chat(ID.a, "2026-10-01T00:00:00.000Z", { title }),
+        ]),
+        initialPageParam: undefined,
+        getNextPageParam: () => undefined,
+      }),
+      client.prefetchQuery({
+        queryKey: chatQueryKeys.detail(ID.a),
+        queryFn: read(() => ({ id: ID.a, title })),
+      }),
+    ]);
+
+    // The open Chat page reads the detail from a list once the Chat is in one,
+    // so its detail observer is disabled while the read is in flight.
+    const unsubscribe = new QueryObserver(client, {
+      queryKey: chatQueryKeys.detail(ID.a),
+      enabled: false,
+    }).subscribe(() => undefined);
+
+    // The rename commits after both reads took their snapshots, and its live
+    // message arrives before either read answers.
+    title = "Renamed";
+    applyLiveMessage(client, {
+      type: "chat.upserted",
+      chat: chat(ID.a, "2026-10-01T00:00:00.000Z", { title }),
+    });
+
+    for (let round = 0; round < 5; round += 1) {
+      pending.splice(0).forEach((release) => release());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    await reads;
+    unsubscribe();
+
+    expect(
+      client
+        .getQueryData<InfiniteData<Array<ChatResponse>>>(
+          chatQueryKeys.infinite(),
+        )
+        ?.pages[0]?.find((item) => item.id === ID.a)?.title,
+    ).toBe("Renamed");
+    expect(
+      client.getQueryData<ChatResponse>(chatQueryKeys.detail(ID.a))?.title,
+    ).toBe("Renamed");
   });
 
   it("inserts a new chat only into the lists whose filters it matches", () => {

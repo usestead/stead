@@ -52,11 +52,6 @@ test("a second tab sees a new chat, its run progress, and a rename live", async 
       timeout: 10_000,
     });
 
-    // Titling runs after the Run completes and writes only an untitled Chat.
-    // Rename once tab B shows the generated title, so the rename cannot race
-    // that write or the refetches the Run's completion triggers.
-    await expect(row).toContainText("E2E Generated Title", { timeout: 15_000 });
-
     // Renamed elsewhere (API, as another device would): tab B shows the name.
     const renamed = `Live rename ${Date.now()}`;
 
