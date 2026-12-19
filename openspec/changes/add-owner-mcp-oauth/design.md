@@ -496,13 +496,18 @@ No repeat (F4). The rule needs a store, because client sets are per process and 
 column `chats.mcp_login_notices`, a map from server id to the action of the last card and, for Confirm, its digest and
 key id. The `chats` row already has forced RLS with an owner policy, and single-flight leaves one Run that writes it.
 The dispatch transaction writes the map, and the attempt adds each card that it recorded to its parts list. An attempt
-that dispatches nothing writes neither. Each entry also records the Run that wrote the card. A retry resets the parts of
-its reply (`upsertRunningReply` in `apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`), so a retry
-adds again each card that its own Run recorded, and a later Run adds none for an unchanged entry. A new card is added
-when the server has no entry or the entry differs. An entry is removed when an attempt connects the server, or when the
-server leaves the declarations or the Workspace. An owner fork starts with an empty login-notice state (N5).
-`ChatInheritedValues` in `chats-repository.ts` names each copied column, and the new column is not one of them. Deriving
-the state from stored parts was rejected: the parts do not record that a server left `auth`.
+that dispatches nothing writes neither. Each entry also records the reply message that holds the card (N8). A retry, a
+Continue, and a Regenerate all reset that one row (`upsertRunningReply` in
+`apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`, keyed on `in_reply_to`). So each attempt that
+writes a reply row adds again each card that the map records for that reply message. A later Run on another turn adds
+none for an unchanged entry. A new card is added when the server has no entry or the entry differs. An entry is removed
+when an attempt connects the server, or when the server leaves the declarations or the Workspace. An owner fork starts
+with an empty login-notice state (N5). `ChatInheritedValues` in `chats-repository.ts` names each copied column, and the
+new column is not one of them. Deriving the state from stored parts was rejected: the parts do not record that a server
+left `auth`. The map can carry the reply id: `resetRunningReply` gets the row from the upsert in the dispatch
+transaction, and `in_reply_to` is unique, so the answered user message id names the same row. A Regenerate keeps the
+card because it replaces the reply in place (turn-actions D7) while the server still needs the same action. Keying on
+the Run missed that case, since a Regenerate is a new Run.
 
 Residual (moderate confidence). The map commits at dispatch, and the card reaches the stored reply at the next parts
 write. An attempt can end between the two, and its Run can end with no retry. Then the stored reply can lack a card that

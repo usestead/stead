@@ -85,7 +85,7 @@ A Confirm from a notice MUST follow "A confirmation reads the entry again" in `m
 
 Stead MUST record each login notice in the login-notice state of the Chat, in the transaction that dispatches the first model request of the attempt. The state MUST be the column `chats.mcp_login_notices`. It maps a server id to the action of its last card, and for Confirm to its digest and key id. Stead MUST NOT add a notice for a server whose state has the same action, digest, and key id.
 
-Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded. An owner fork starts with an empty login-notice state. The state MUST record the Run that added each card. A retry of a Run resets its reply, so it MUST add again to its parts list each card that its Run recorded. The reply MUST hold one card for each server. An attempt that dispatches no model request MUST add no notice and MUST NOT change the state.
+Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded. An owner fork starts with an empty login-notice state. The state MUST record the reply message that holds each card. A retry, a Continue, and a Regenerate reset that reply row. So each attempt that writes a reply row MUST add again to its parts list each card that the state records for that reply message. The reply MUST hold one card for each server. An attempt that dispatches no model request MUST add no notice and MUST NOT change the state.
 
 #### Scenario: No repeat while the server stays down
 
@@ -106,7 +106,7 @@ Stead MUST remove the entry of a server when an attempt connects that server. It
 
 - **WHEN** a Run adds a login notice, makes three model requests with tool calls, and completes
 - **THEN** the stored reply of that Run holds the login notice once
-- **AND** the login-notice state records that Run for the server
+- **AND** the login-notice state records the reply message of that Run for the server
 
 #### Scenario: The notice shows live
 
@@ -117,6 +117,16 @@ Stead MUST remove the entry of a server when an attempt connects that server. It
 
 - **WHEN** an attempt dispatched a model request with a login notice, and a retry of the same Run starts
 - **THEN** the reply holds one login notice for that server
+
+#### Scenario: A Regenerate keeps the notice of the reply it replaces
+
+- **WHEN** a completed reply holds a login notice, the server still needs the same action, and the owner regenerates that reply
+- **THEN** the new reply holds the login notice once
+
+#### Scenario: A Continue keeps one notice
+
+- **WHEN** a reply holds a login notice, the server still needs the same action, and the owner continues that reply
+- **THEN** the continued reply holds the login notice once
 
 #### Scenario: A connected server can get a notice again
 
