@@ -1,5 +1,5 @@
 Track [#1844](https://github.com/usestead/stead/issues/1844) through
-[Project tracking](../../../docs/development/project-tracking.md). Keep live status in the Project.
+[Project tracking](../../../../docs/development/project-tracking.md). Keep live status in the Project.
 
 This change has ten implementation layers and a finalize layer in one linear stack. Leo decided six on 2026-12-16 (E5 in
 `design.md`). On 2026-12-19 he narrowed the change to operator servers, and the owner layers `owner-grants`,
@@ -91,8 +91,8 @@ later layers amend it. `CHANGELOG.md` is not edited.
 Enter this layer with `$gh-stack` from the `add-mcp-oauth/operator-runtime` top before `$openspec-sync-specs` writes. Its
 self-review, GitHub review, and merge are gates after archive movement and are not tasks here.
 
-- [ ] 8.1 Run `$openspec-sync-specs`; check that the modified `mcp-tools`, `credential-store`, and `instance-config` requirements read consistently with the added ones; verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`
-- [ ] 8.2 Confirm `openspec status --change add-mcp-oauth --json` and this file show every task complete, read the head CI, bot reviews, unresolved threads, and proposal approval of each layer PR from GitHub and record them once as prose in the finalize commit, then run `$openspec-archive-change` and verify `git diff --check`
+- [x] 8.1 Run `$openspec-sync-specs`; check that the modified `mcp-tools`, `credential-store`, and `instance-config` requirements read consistently with the added ones; verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`
+- [x] 8.2 Confirm `openspec status --change add-mcp-oauth --json` and this file show every task complete, read the head CI, bot reviews, unresolved threads, and proposal approval of each layer PR from GitHub and record them once as prose in the finalize commit, then run `$openspec-archive-change` and verify `git diff --check`
 
 ## Spec-to-test map
 
