@@ -234,4 +234,3 @@ describe('the configured clients of mcp:status', () => {
     ).toStrictEqual([{ issuer: 'https://auth.example' }]);
   });
 });
-
