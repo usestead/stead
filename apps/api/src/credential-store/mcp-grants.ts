@@ -9,6 +9,10 @@ export {
   type OwnerGrantSummary,
 } from './storage/owner-mcp-grants';
 
+export { canonicalResourceKey } from './storage/mcp-grant-key';
+
+export { OwnerMcpBindings } from './storage/owner-mcp-bindings';
+
 export {
   OwnerMcpLogins,
   type BindingTarget,

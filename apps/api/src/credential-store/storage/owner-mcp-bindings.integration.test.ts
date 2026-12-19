@@ -1,0 +1,246 @@
+/**
+ * Grant bindings against the real database with forced RLS
+ * (add-owner-mcp-oauth D6, D8, L10, T8, T22, T25): the binding disconnect
+ * fences pending logins, a confirmation replaces earlier bindings, another
+ * owner reaches no binding, and the purge of a removed key keeps a binding.
+ */
+import { randomBytes } from 'node:crypto';
+
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres, { type Sql } from 'postgres';
+import { z } from 'zod';
+
+import {
+  GRANT_ISSUER,
+  GRANT_RESOURCE,
+  grantSecret,
+} from '../../testing/mcp-grant-fixtures';
+import {
+  asOwner,
+  insertOwnerGrant,
+  insertUser,
+} from '../../testing/owner-grant-rows';
+import { parseCredentialKeys } from '../credential-keys';
+import { purgeKeyIds } from './credential-lane';
+import { OwnerMcpBindings } from './owner-mcp-bindings';
+import { OwnerMcpLogins, type OwnerLoginStart } from './owner-mcp-logins';
+
+const ROOT = { machine: 'devl', rootPath: '/srv/work' };
+const KEY = { resource: GRANT_RESOURCE, issuer: GRANT_ISSUER };
+
+describe('grant bindings against the database', () => {
+  let sql: Sql;
+  let bindings: OwnerMcpBindings;
+  let logins: OwnerMcpLogins;
+  const ring = parseCredentialKeys([randomBytes(32).toString('base64')]);
+  const owners: Array<string> = [];
+
+  async function owner(tag: string): Promise<string> {
+    const id = await insertUser(sql, tag);
+    owners.push(id);
+
+    return id;
+  }
+
+  const digest = (value: string, keyId = 'key-1') => ({
+    digest: value.repeat(64),
+    keyId,
+  });
+
+  function startInput(
+    ownerUserId: string,
+    state: string,
+    keyId = 'key-1',
+  ): OwnerLoginStart {
+    return {
+      ownerUserId,
+      state,
+      serverName: 'docs',
+      resource: GRANT_RESOURCE,
+      issuer: GRANT_ISSUER,
+      issuerMetadata: {
+        issuer: GRANT_ISSUER,
+        authorization_endpoint: `${GRANT_ISSUER}/authorize`,
+        token_endpoint: `${GRANT_ISSUER}/token`,
+        response_types_supported: ['code'],
+      },
+      client: {
+        source: 'document',
+        clientId: 'client-1',
+        redirectUri: 'https://stead.example/oauth/mcp/callback',
+        tokenEndpointAuthMethod: 'none',
+      },
+      codeVerifier: 'verifier',
+      digest: digest('d', keyId),
+      target: ROOT,
+      expiresAt: new Date(Date.now() + 600_000),
+    };
+  }
+
+  const confirm = (
+    ownerUserId: string,
+    value = 'a',
+    superseded: Array<string> = [],
+  ) =>
+    bindings.confirm(
+      ownerUserId,
+      { ...ROOT, serverName: 'docs', key: KEY, digest: digest(value) },
+      superseded,
+    );
+
+  const rowsOf = (ownerUserId: string) =>
+    asOwner(sql, ownerUserId, async (tx) => ({
+      bindings: await tx<
+        Array<{ id: string; definition_digest: string }>
+      >`select id, definition_digest from mcp_grant_bindings order by created_at`,
+      logins: await tx<Array<{ id: string }>>`select id from mcp_oauth_logins`,
+    }));
+
+  beforeAll(() => {
+    sql = postgres(z.string().min(1).parse(process.env.POSTGRES_URL), {
+      max: 4,
+    });
+    const db = drizzle({ client: sql });
+    bindings = new OwnerMcpBindings(db);
+    logins = new OwnerMcpLogins(db, ring);
+  });
+
+  afterAll(async () => {
+    if (sql) {
+      if (owners.length > 0) {
+        await sql`DELETE FROM users WHERE id IN ${sql(owners)}`;
+      }
+
+      await sql.end();
+    }
+  });
+
+  it('A Workspace login stores a binding for its target', async () => {
+    const ownerA = await owner('bind-target');
+    await confirm(ownerA);
+
+    await expect(bindings.ofTarget(ownerA, ROOT, KEY)).resolves.toMatchObject([
+      { ...ROOT, serverName: 'docs', resource: GRANT_RESOURCE },
+    ]);
+    await expect(
+      bindings.ofTarget(ownerA, { ...ROOT, rootPath: '/srv/other' }, KEY),
+    ).resolves.toEqual([]);
+  });
+
+  it('A confirmation replaces the bindings it supersedes and keeps an equal one', async () => {
+    const ownerA = await owner('bind-replace');
+    await confirm(ownerA, 'a');
+    const [old] = await bindings.ofTarget(ownerA, ROOT, KEY);
+
+    await confirm(ownerA, 'b', [old?.id ?? '']);
+    await confirm(ownerA, 'b');
+
+    const { bindings: rows } = await rowsOf(ownerA);
+
+    expect(rows.map((row) => row.definition_digest)).toEqual(['b'.repeat(64)]);
+    expect(rows[0]?.id).not.toBe(old?.id);
+  });
+
+  it('A disconnect deletes a pending login, and its later callback stores nothing', async () => {
+    const ownerA = await owner('bind-pending');
+    await confirm(ownerA);
+    await logins.start(startInput(ownerA, 'o.pending'));
+    const claimed = await logins.claim(ownerA, 'o.pending');
+    const [binding] = await bindings.ofTarget(ownerA, ROOT, KEY);
+
+    await expect(bindings.disconnect(ownerA, binding?.id ?? '')).resolves.toBe(
+      true,
+    );
+
+    await expect(
+      logins.finish(ownerA, {
+        loginId: claimed?.id ?? '',
+        grant: grantSecret(),
+        expiresAt: null,
+        fence: null,
+        binding: { ...ROOT, serverName: 'docs', digest: digest('d') },
+      }),
+    ).resolves.toBe('login_gone');
+    expect(await rowsOf(ownerA)).toEqual({ bindings: [], logins: [] });
+  });
+
+  it('A disconnect deletes a login with a digest under a newer key', async () => {
+    const ownerA = await owner('bind-newer-key');
+    await confirm(ownerA);
+    await logins.start(startInput(ownerA, 'o.newer', 'key-2'));
+    const [binding] = await bindings.ofTarget(ownerA, ROOT, KEY);
+
+    await bindings.disconnect(ownerA, binding?.id ?? '');
+
+    await expect(logins.claim(ownerA, 'o.newer')).resolves.toBeUndefined();
+  });
+
+  it('A disconnect after completion removes the binding', async () => {
+    const ownerA = await owner('bind-after');
+    await logins.start(startInput(ownerA, 'o.after'));
+    const claimed = await logins.claim(ownerA, 'o.after');
+
+    await logins.finish(ownerA, {
+      loginId: claimed?.id ?? '',
+      grant: grantSecret(),
+      expiresAt: null,
+      fence: null,
+      binding: { ...ROOT, serverName: 'docs', digest: digest('d') },
+    });
+
+    const [binding] = await bindings.ofTarget(ownerA, ROOT, KEY);
+
+    await bindings.disconnect(ownerA, binding?.id ?? '');
+    expect((await rowsOf(ownerA)).bindings).toEqual([]);
+  });
+
+  it('Another owner cannot find, disconnect, or replace a binding of A', async () => {
+    const ownerA = await owner('bind-cross-a');
+    const ownerB = await owner('bind-cross-b');
+    await confirm(ownerA);
+    const [binding] = await bindings.ofTarget(ownerA, ROOT, KEY);
+
+    await expect(bindings.ofTarget(ownerB, ROOT, KEY)).resolves.toEqual([]);
+    await expect(bindings.disconnect(ownerB, binding?.id ?? '')).resolves.toBe(
+      false,
+    );
+    await bindings.confirm(
+      ownerB,
+      { ...ROOT, serverName: 'docs', key: KEY, digest: digest('c') },
+      [binding?.id ?? ''],
+    );
+
+    expect((await rowsOf(ownerA)).bindings).toEqual([
+      { id: binding?.id, definition_digest: 'a'.repeat(64) },
+    ]);
+  });
+
+  it('A purge keeps the binding of a purged grant', async () => {
+    const ownerA = await owner('bind-purge');
+
+    const removedRing = parseCredentialKeys([
+      randomBytes(32).toString('base64'),
+    ]);
+
+    await insertOwnerGrant(sql, {
+      ownerUserId: ownerA,
+      ring: removedRing,
+      secret: grantSecret(),
+    });
+    await confirm(ownerA);
+
+    await purgeKeyIds(drizzle({ client: sql }), {
+      missingKeyIds: [removedRing.primary?.id ?? ''],
+      confirm: true,
+    });
+
+    const grants = await asOwner(
+      sql,
+      ownerA,
+      (tx) => tx`select id from stored_credentials`,
+    );
+
+    expect(grants).toHaveLength(0);
+    expect((await rowsOf(ownerA)).bindings).toHaveLength(1);
+  });
+});

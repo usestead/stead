@@ -10,6 +10,7 @@ import type {
   OwnerLoginStart,
 } from '../../credential-store/mcp-grants';
 import { parseCredentialKeys } from '../../credential-store/credential-keys';
+import type { McpGrantBindingRow } from '../../db/schema';
 import { McpNotSentError, type McpFetchFunction } from '../egress/mcp-fetch';
 import { McpClientRegistry } from '../oauth/client-registry';
 import { McpOAuthError, type McpOAuthReason } from '../oauth/oauth-failure';
@@ -82,6 +83,8 @@ function setup(
     clientSecret?: string;
     /** Connect from a binding: no Chat to link back to. */
     noChat?: boolean;
+    /** The bindings of the target and key before the completion writes. */
+    bindings?: ReadonlyArray<McpGrantBindingRow>;
   } = {},
 ) {
   const sent: Array<Sent> = [];
@@ -245,6 +248,7 @@ function setup(
         return Promise.resolve(options.finish ?? { grantId: 'grant-1' });
       },
     },
+    bindings: { ofTarget: () => Promise.resolve(options.bindings ?? []) },
     registrations: { find: () => Promise.resolve(undefined) },
     clients: options.document
       ? []
@@ -380,6 +384,15 @@ describe('Connect', () => {
     expect(test.protectedValues).toContain(offer.authorizationUrl);
   });
 
+  it('Another registrable domain gets a warning before the URL', async () => {
+    const offer = await setup().connect();
+
+    expect(Object.keys(offer)[0]).toBe('warning');
+    expect(offer.warning).toBe(
+      'Login is handled by auth.example, not mcp.example',
+    );
+  });
+
   it('No log line holds the state, the URL, or the code', async () => {
     const logged: Array<string> = [];
 
@@ -498,6 +511,7 @@ describe('completion', () => {
           ...TARGET,
           serverName: 'docs',
           digest: test.rows.get(state ?? '')?.digest,
+          supersededIds: [],
         },
       }),
     ]);
@@ -509,6 +523,41 @@ describe('completion', () => {
     expect(test.protectedValues).toEqual(
       expect.arrayContaining(['code-1', 'access-1', 'refresh-1']),
     );
+  });
+
+  it('A login replaces the earlier bindings of its entry and keeps the others', async () => {
+    const bound = (id: string, digest: { digest: string; keyId: string }) => ({
+      id,
+      ownerUserId: OWNER,
+      ...TARGET,
+      serverName: 'docs',
+      resource: SERVER,
+      issuer: ISSUER,
+      definitionDigest: digest.digest,
+      digestKeyId: digest.keyId,
+      createdAt: new Date(0),
+    });
+
+    const primary =
+      parseCredentialKeys([Buffer.alloc(32, 7).toString('base64')]).primary
+        ?.id ?? '';
+
+    const test = setup({
+      bindings: [
+        bound('removed-key', { digest: 'a'.repeat(64), keyId: 'gone' }),
+        bound('other-entry', { digest: 'b'.repeat(64), keyId: primary }),
+      ],
+    });
+
+    const offer = await test.connect();
+
+    await completeOwnerLogin(
+      test.deps,
+      OWNER,
+      callbackOf(offer.authorizationUrl),
+    );
+
+    expect(test.finished[0]?.binding?.supersededIds).toEqual(['removed-key']);
   });
 
   it.each([

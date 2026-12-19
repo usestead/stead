@@ -2,7 +2,7 @@ import type { AuthorizationServerMetadata } from '@modelcontextprotocol/client';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import {
@@ -97,6 +97,8 @@ export type OwnerLoginFinish = {
   readonly binding?: BindingTarget & {
     readonly serverName: string;
     readonly digest: StoredDigest;
+    /** Earlier bindings of the same entry under another key, or of a removed key. */
+    readonly supersededIds?: ReadonlyArray<string>;
   };
 };
 
@@ -195,6 +197,19 @@ async function insertBinding(
   grant: McpGrantSecret,
   binding: NonNullable<OwnerLoginFinish['binding']>,
 ): Promise<void> {
+  const superseded = binding.supersededIds ?? [];
+
+  if (superseded.length > 0) {
+    await tx
+      .delete(mcpGrantBindings)
+      .where(
+        and(
+          eq(mcpGrantBindings.ownerUserId, ownerUserId),
+          inArray(mcpGrantBindings.id, [...superseded]),
+        ),
+      );
+  }
+
   await tx
     .insert(mcpGrantBindings)
     .values({

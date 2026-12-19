@@ -5879,6 +5879,101 @@
         "summary": "",
         "tags": ["mcp-oauth"]
       }
+    },
+    "/api/v1/me/mcp/bindings": {
+      "post": {
+        "description": "Confirms the use of a standing owner grant for one Workspace entry of a Chat. The Machine and the root come from the Chat, and the entry is read again.",
+        "operationId": "confirmOwnerMcpBinding",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmOwnerMcpBindingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no such Chat, or its Workspace has no OAuth entry of that name."
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
+    },
+    "/api/v1/me/mcp/bindings/{id}": {
+      "delete": {
+        "description": "Deletes a grant binding and the pending logins of its target, resource, and issuer.",
+        "operationId": "disconnectOwnerMcpBinding",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no binding with this id."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
     }
   },
   "info": {
@@ -10588,6 +10683,11 @@
       "OwnerMcpConnectResponse": {
         "type": "object",
         "properties": {
+          "warning": {
+            "type": "string",
+            "nullable": true,
+            "description": "Shown before the URL when the issuer has another registrable domain than the resource: `Login is handled by <issuer host>, not <resource host>`."
+          },
           "authorizationUrl": {
             "type": "string"
           },
@@ -10607,6 +10707,7 @@
           }
         },
         "required": [
+          "warning",
           "authorizationUrl",
           "serverName",
           "resourceOrigin",
@@ -10664,6 +10765,44 @@
           }
         },
         "required": ["serverName", "chatId"]
+      },
+      "ConfirmOwnerMcpBindingRequest": {
+        "type": "object",
+        "properties": {
+          "chatId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "server": {
+            "type": "string",
+            "description": "The name of the Workspace MCP server."
+          },
+          "resource": {
+            "type": "string",
+            "description": "The resource of the grant the card named."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The issuer of the grant the card named."
+          },
+          "digest": {
+            "type": "string",
+            "description": "The definition digest the card showed."
+          },
+          "digestKeyId": {
+            "type": "string",
+            "description": "The id of the Credential key of that digest."
+          }
+        },
+        "required": [
+          "chatId",
+          "server",
+          "resource",
+          "issuer",
+          "digest",
+          "digestKeyId"
+        ],
+        "additionalProperties": false
       }
     }
   }

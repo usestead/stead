@@ -613,6 +613,37 @@ describe('OwnerMcpLogins', () => {
       });
     });
 
+    it('deletes the bindings that the new binding supersedes before it writes it', async () => {
+      const test = setup({
+        returned: { mcp_oauth_logins: [{ id: 'login-1' }] },
+      });
+
+      await test.logins.finish(
+        OWNER,
+        finishInput({
+          binding: {
+            machine: 'devl',
+            rootPath: '/srv/work',
+            serverName: 'docs',
+            digest: { digest: 'digest-1', keyId: 'key-1' },
+            supersededIds: ['old-1'],
+          },
+        }),
+      );
+
+      expect(test.statements.map(({ op, table }) => `${op} ${table}`)).toEqual([
+        'delete mcp_oauth_logins',
+        'select stored_credentials',
+        'insert stored_credentials',
+        'delete mcp_grant_bindings',
+        'insert mcp_grant_bindings',
+      ]);
+      expect(test.statements[3]?.where).toEqual({
+        sql: '(("mcp_grant_bindings"."owner_user_id" = $1) and ("mcp_grant_bindings"."id" in ($2)))',
+        params: [OWNER, 'old-1'],
+      });
+    });
+
     it('replaces the grant that the login recorded, with a new generation', async () => {
       const test = setup({
         returned: { mcp_oauth_logins: [{ id: 'login-1' }] },

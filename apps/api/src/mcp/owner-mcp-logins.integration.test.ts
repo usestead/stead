@@ -219,4 +219,44 @@ describe('owner MCP logins (HTTP)', () => {
       .post(`/api/v1/me/mcp/bindings/${bindingA}/connect`)
       .expect(401);
   });
+
+  it('A binding needs a session and a Chat of the caller to confirm', async () => {
+    const body = {
+      chatId: chatA,
+      server: 'docs',
+      resource: 'https://mcp.example/mcp',
+      issuer: 'https://auth.example',
+      digest: 'd'.repeat(64),
+      digestKeyId: 'k',
+    };
+
+    await request(http).post('/api/v1/me/mcp/bindings').send(body).expect(401);
+    await request(http)
+      .post('/api/v1/me/mcp/bindings')
+      .set('Cookie', cookieB)
+      .send(body)
+      .expect(404);
+  });
+
+  it('Another owner cannot disconnect a binding of A, and the disconnect of A deletes its pending login', async () => {
+    const bindingsOfA = () =>
+      asOwner(
+        sql,
+        userA,
+        (tx) => tx<Array<{ id: string }>>`select id from mcp_grant_bindings`,
+      );
+
+    await request(http)
+      .delete(`/api/v1/me/mcp/bindings/${bindingA}`)
+      .set('Cookie', cookieB)
+      .expect(404);
+    await expect(bindingsOfA()).resolves.toEqual([{ id: bindingA }]);
+
+    await request(http)
+      .delete(`/api/v1/me/mcp/bindings/${bindingA}`)
+      .set('Cookie', cookieA)
+      .expect(204);
+    await expect(bindingsOfA()).resolves.toEqual([]);
+    await expect(loginsOfA()).resolves.toEqual([]);
+  });
 });
