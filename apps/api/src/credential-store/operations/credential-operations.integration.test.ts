@@ -473,7 +473,12 @@ describe('credential operations', () => {
       ]),
     ).rotateKeys();
 
-    expect(result).toEqual({ rotated: 2, skipped: [], remaining: 0 });
+    expect(result).toEqual({
+      rotated: 2,
+      skipped: [],
+      skippedOwnerRows: {},
+      remaining: 0,
+    });
 
     for (const row of [one, two]) {
       const updated = await repository.findById(row.id);
@@ -498,7 +503,12 @@ describe('credential operations', () => {
       new Map<string, CredentialKind>([['expired', 'api-key']]),
     ).rotateKeys();
 
-    expect(result).toEqual({ rotated: 1, skipped: [], remaining: 0 });
+    expect(result).toEqual({
+      rotated: 1,
+      skipped: [],
+      skippedOwnerRows: {},
+      remaining: 0,
+    });
     const updated = await repository.findById(row.id);
 
     if (updated === undefined)
@@ -526,6 +536,7 @@ describe('credential operations', () => {
     expect(result).toEqual({
       rotated: 0,
       skipped: ['abandoned'],
+      skippedOwnerRows: {},
       remaining: 1,
     });
     const updated = await repository.findById(row.id);
@@ -581,7 +592,12 @@ describe('credential operations', () => {
       references,
     ).rotateKeys();
 
-    expect(second).toEqual({ rotated: 1, skipped: [], remaining: 0 });
+    expect(second).toEqual({
+      rotated: 1,
+      skipped: [],
+      skippedOwnerRows: {},
+      remaining: 0,
+    });
 
     for (const row of rows) {
       const updated = await repository.findById(row.id);
@@ -614,7 +630,12 @@ describe('credential operations', () => {
       accountLabel: null,
     });
     const result = await operation(repository, activeRing).rotateKeys();
-    expect(result).toEqual({ rotated: 1, skipped: [], remaining: 0 });
+    expect(result).toEqual({
+      rotated: 1,
+      skipped: [],
+      skippedOwnerRows: {},
+      remaining: 0,
+    });
   });
 
   it('Rotation skips a live lease', async () => {

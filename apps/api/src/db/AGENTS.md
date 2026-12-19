@@ -45,7 +45,12 @@ P3 - Cross-tenant discovery functions are `SECURITY DEFINER`, owned after
 provisioning by `app_rls` (`BYPASSRLS`), and return only identifiers,
 timestamps, or counts. Never `CREATE OR REPLACE` them from a later `app`
 migration. Add the sibling plus its ownership/execute grants to
-`docker/postgres/rls-function-owner.sql`, then reprovision.
+`docker/postgres/rls-function-owner.sql`, then reprovision. One function
+deletes: `stead_purge_stored_credentials` removes the stored Credentials of a
+removed key and refuses unless its transaction-local marker
+`app.credential_purge` is set and no identity or system marker is. Its
+`DELETE` on `stored_credentials` is the only write privilege `app_rls` holds;
+a catalog test in `owner-credential-lane.integration.test.ts` asserts it.
 
 P4 - Drizzle v1 stores each migration in its own timestamped directory with a
 `migration.sql` and `snapshot.json`; there is no shared `_journal.json`.

@@ -1,0 +1,95 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "d2008f8a-30ba-4c90-8bda-67e496db2bc9",
+  "prevIds": ["865e569f-ad7e-4c2a-8536-4de97a4b9869"],
+  "footprints": [
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|pol|public.stored_credentials.stored_credentials_owner",
+        "n|pol|public.stored_credentials.stored_credentials_owner",
+        "e|pol|public.stored_credentials.stored_credentials_owner"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "e|rls|public.stored_credentials"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|pol|public.stored_credentials.stored_credentials_rekey_select",
+        "n|pol|public.stored_credentials.stored_credentials_rekey_select",
+        "e|pol|public.stored_credentials.stored_credentials_rekey_select"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "e|rls|public.stored_credentials"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|pol|public.stored_credentials.stored_credentials_rekey_update",
+        "n|pol|public.stored_credentials.stored_credentials_rekey_update",
+        "e|pol|public.stored_credentials.stored_credentials_rekey_update"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "e|rls|public.stored_credentials"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"stored_credentials\".\"owner_user_id\" is not null and \"stored_credentials\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "withCheck": "\"stored_credentials\".\"owner_user_id\" is not null and \"stored_credentials\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_rekey_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": ["public"],
+        "using": "\"stored_credentials\".\"owner_user_id\" is not null and current_setting('app.credential_rekey', true) = '1'",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_rekey_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": ["public"],
+        "using": "\"stored_credentials\".\"owner_user_id\" is not null and current_setting('app.credential_rekey', true) = '1'",
+        "withCheck": "\"stored_credentials\".\"owner_user_id\" is not null and current_setting('app.credential_rekey', true) = '1'",
+        "entityType": "policies"
+      }
+    }
+  ]
+}

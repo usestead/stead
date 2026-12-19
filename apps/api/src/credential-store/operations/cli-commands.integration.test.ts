@@ -20,6 +20,7 @@ import { PgBossQueueService } from '../../queue/pgboss/pgboss-queue.service';
 import {
   CredentialCommandModule,
   CredentialMaintenanceModule,
+  credentialCommandModuleFor,
 } from './credential-operations.module';
 import { runCredentialCommand } from './cli-commands';
 import {
@@ -443,7 +444,7 @@ describe('credential CLI commands', () => {
     await expect(
       Promise.resolve().then(() => moduleRef.init()),
     ).rejects.toThrow(
-      `stored Credential key id ${row.keyId} used by rows removed-login-key has no configured key in credentialStore.keys`,
+      `stored Credential key id ${row.keyId} has no configured key in credentialStore.keys`,
     );
     // Nest's close() awaits the failed initialization and rethrows it.
     await expect(moduleRef.close()).rejects.toThrow(CredentialKeyCheckError);
@@ -468,5 +469,57 @@ describe('credential CLI commands', () => {
       'credentialStore.keys: required because the store holds Credentials',
     );
     await expect(moduleRef.close()).rejects.toThrow(CredentialKeyCheckError);
+  });
+
+  it('The purge lets startup succeed', async () => {
+    const id = await seed('purged-key', 'static');
+    const path = join(tempDir, 'config-purge.jsonc');
+    writeFileSync(
+      path,
+      JSON.stringify({ credentialStore: { keys: [alternateKey] } }),
+    );
+    process.env.STEAD_CONFIG_PATH = path;
+
+    const argv = ['rotate-keys', '--purge-missing', '--confirm'];
+    const purgeModule = credentialCommandModuleFor(argv);
+
+    expect(purgeModule).toBe(CredentialMaintenanceModule);
+
+    const purgeContext = await NestFactory.createApplicationContext(
+      purgeModule,
+      { logger: false },
+    );
+
+    const out: Array<string> = [];
+
+    try {
+      await expect(
+        runCredentialCommand(argv, {
+          operations: purgeContext.get(CredentialOperations),
+          login: purgeContext.get(CodexLoginService),
+          endpoint: { issuer: CODEX_ISSUER },
+          readAll: () => Promise.resolve(''),
+          lines: (async function* () {})(),
+          out: (line) => out.push(line),
+          err: () => undefined,
+        }),
+      ).resolves.toBe(0);
+    } finally {
+      await purgeContext.close();
+    }
+
+    expect(out[0]).toMatch(/^Deleted [1-9]\d* rows of the kind api_key\.$/);
+    expect(JSON.stringify(out)).not.toContain('purged-key');
+    await expect(repository.findById(id)).resolves.toBeUndefined();
+
+    const startup = await Test.createTestingModule({
+      imports: [CoreInfraModule, CredentialCommandModule],
+    })
+      .overrideProvider(CREDENTIAL_REFERENCES)
+      .useValue(new Map())
+      .compile();
+
+    await startup.init();
+    await startup.close();
   });
 });

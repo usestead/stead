@@ -137,7 +137,7 @@ describe('stored_credentials repository', () => {
     if (sql) await sql.end();
   });
 
-  it('The table enforces RLS for a non-bypass test role with one policy', async () => {
+  it('The table enforces RLS for a non-bypass test role with the system, owner, and re-key policies', async () => {
     const [role] = await sql`
       SELECT current_user, rolsuper, rolbypassrls
       FROM pg_roles
@@ -162,6 +162,9 @@ describe('stored_credentials repository', () => {
     `;
 
     expect(policies.map(({ polname }) => polname)).toEqual([
+      'stored_credentials_owner',
+      'stored_credentials_rekey_select',
+      'stored_credentials_rekey_update',
       'stored_credentials_system',
     ]);
   });

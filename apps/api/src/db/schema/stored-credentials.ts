@@ -73,6 +73,35 @@ function mcpIndexes(table: McpColumns) {
   ];
 }
 
+type PolicyColumns = Record<'ownerUserId', AnyPgColumn>;
+
+function credentialPolicies(table: PolicyColumns) {
+  return [
+    pgPolicy('stored_credentials_system', {
+      for: 'all',
+      using: sql`${table.ownerUserId} is null and current_setting('app.credential_system', true) = '1'`,
+      withCheck: sql`${table.ownerUserId} is null and current_setting('app.credential_system', true) = '1'`,
+    }),
+    // An owner row is visible only under its owner's identity (T8).
+    pgPolicy('stored_credentials_owner', {
+      for: 'all',
+      using: sql`${table.ownerUserId} is not null and ${table.ownerUserId} = current_setting('app.current_user_id', true)`,
+      withCheck: sql`${table.ownerUserId} is not null and ${table.ownerUserId} = current_setting('app.current_user_id', true)`,
+    }),
+    // Only `credential:rotate-keys` sets the re-key marker: it reads and
+    // re-encrypts owner rows, and can neither insert nor delete one (T13).
+    pgPolicy('stored_credentials_rekey_select', {
+      for: 'select',
+      using: sql`${table.ownerUserId} is not null and current_setting('app.credential_rekey', true) = '1'`,
+    }),
+    pgPolicy('stored_credentials_rekey_update', {
+      for: 'update',
+      using: sql`${table.ownerUserId} is not null and current_setting('app.credential_rekey', true) = '1'`,
+      withCheck: sql`${table.ownerUserId} is not null and current_setting('app.credential_rekey', true) = '1'`,
+    }),
+  ];
+}
+
 export const storedCredentials = pgTable(
   'stored_credentials',
   {
@@ -128,10 +157,6 @@ export const storedCredentials = pgTable(
       .on(table.name)
       .where(sql`${table.ownerUserId} is null and ${table.name} is not null`),
     ...mcpIndexes(table),
-    pgPolicy('stored_credentials_system', {
-      for: 'all',
-      using: sql`${table.ownerUserId} is null and current_setting('app.credential_system', true) = '1'`,
-      withCheck: sql`${table.ownerUserId} is null and current_setting('app.credential_system', true) = '1'`,
-    }),
+    ...credentialPolicies(table),
   ],
 ).enableRLS();

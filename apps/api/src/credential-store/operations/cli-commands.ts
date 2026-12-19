@@ -5,7 +5,7 @@ import {
   CredentialCommandError,
   CredentialOperations,
 } from './credential-operations';
-import type { CredentialStatusLine } from './credential-operations';
+import type { CredentialStatusLine, KindCounts } from './credential-operations';
 import type { CodexOAuthEndpoint } from '../codex/codex-oauth';
 
 export type CredentialCommandDependencies = {
@@ -16,6 +16,7 @@ export type CredentialCommandDependencies = {
     | 'status'
     | 'disconnect'
     | 'rotateKeys'
+    | 'purgeMissingKeys'
   >;
   readonly login: Pick<CodexLoginService, 'login'>;
   readonly endpoint: CodexOAuthEndpoint;
@@ -27,7 +28,10 @@ export type CredentialCommandDependencies = {
 };
 
 const USAGE =
-  'Usage: credential <login <name> [--device]|import <name>|status [<name>]|disconnect <name>|rotate-keys>';
+  'Usage: credential <login <name> [--device]|import <name>|status [<name>]|disconnect <name>|rotate-keys [--purge-missing [--confirm]]>';
+
+/** Every kind a purge reports, zero included, so the output never depends on which rows exist. */
+const PURGE_KINDS = ['api_key', 'oauth', 'oauth_client'] as const;
 
 function formatStatus(line: CredentialStatusLine): string {
   const account = line.accountLabel ?? '-';
@@ -128,20 +132,56 @@ async function runDisconnect(
   return result.revocation === 'failed' ? 1 : 0;
 }
 
+function ownerRowCount(counts: KindCounts): number {
+  return Object.values(counts).reduce((sum, count) => sum + count, 0);
+}
+
+async function runPurge(
+  confirm: boolean,
+  deps: CredentialCommandDependencies,
+): Promise<number> {
+  const result = await deps.operations.purgeMissingKeys(confirm);
+  const verb = result.confirmed ? 'Deleted' : 'Would delete';
+
+  for (const kind of PURGE_KINDS) {
+    deps.out(`${verb} ${result.deleted[kind] ?? 0} rows of the kind ${kind}.`);
+  }
+
+  if (!result.confirmed) deps.out('Dry run: run again with --confirm.');
+
+  return 0;
+}
+
 async function runRotate(
   argv: ReadonlyArray<string>,
   deps: CredentialCommandDependencies,
 ): Promise<number> {
-  if (argv.length !== 1) return usage(deps.err);
+  const options = argv.slice(1);
+
+  if (options[0] === '--purge-missing' && options.length <= 2) {
+    if (options.length === 2 && options[1] !== '--confirm')
+      return usage(deps.err);
+
+    return runPurge(options[1] === '--confirm', deps);
+  }
+
+  if (options.length !== 0) return usage(deps.err);
   const result = await deps.operations.rotateKeys();
+  const skippedOwner = ownerRowCount(result.skippedOwnerRows);
 
   deps.out(
-    `Rotated ${result.rotated}; skipped ${result.skipped.length}; remaining ${result.remaining}.`,
+    `Rotated ${result.rotated}; skipped ${result.skipped.length + skippedOwner}; remaining ${result.remaining}.`,
   );
 
   for (const name of result.skipped) deps.out(`Skipped ${name}.`);
 
-  return result.skipped.length > 0 || result.remaining > 0 ? 1 : 0;
+  for (const [kind, count] of Object.entries(result.skippedOwnerRows)) {
+    deps.out(`Skipped ${count} owner rows of the kind ${kind}.`);
+  }
+
+  return result.skipped.length > 0 || skippedOwner > 0 || result.remaining > 0
+    ? 1
+    : 0;
 }
 
 async function dispatch(

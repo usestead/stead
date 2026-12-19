@@ -5611,6 +5611,86 @@
         "summary": "",
         "tags": ["mcp-oauth"]
       }
+    },
+    "/api/v1/me/mcp/grants": {
+      "get": {
+        "operationId": "listOwnerMcpGrants",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpGrantListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
+    },
+    "/api/v1/me/mcp/grants/{id}": {
+      "delete": {
+        "operationId": "disconnectOwnerMcpGrant",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpGrantDisconnectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no grant with this id."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
     }
   },
   "info": {
@@ -10235,6 +10315,56 @@
           "token_endpoint_auth_method",
           "application_type"
         ]
+      },
+      "OwnerMcpGrantResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resource": {
+            "type": "string",
+            "description": "The canonical resource of the MCP server."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The exact issuer of the authorization server."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["active", "needs login", "key missing"]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": ["id", "resource", "issuer", "state", "expiresAt"]
+      },
+      "OwnerMcpGrantListResponse": {
+        "type": "object",
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerMcpGrantResponse"
+            }
+          }
+        },
+        "required": ["grants"]
+      },
+      "OwnerMcpGrantDisconnectResponse": {
+        "type": "object",
+        "properties": {
+          "revocation": {
+            "type": "string",
+            "enum": ["confirmed", "failed", "not_listed", "not_attempted"],
+            "description": "Whether the issuer confirmed the revocation of the refresh token. The grant is deleted in every case."
+          }
+        },
+        "required": ["revocation"]
       }
     }
   }

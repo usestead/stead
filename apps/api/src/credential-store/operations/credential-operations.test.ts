@@ -57,14 +57,17 @@ function setup(
     readonly keys?: ReadonlyArray<string>;
   } = {},
 ) {
-  const keyRows: Array<{ keyId: string; name: string | null }> = [];
+  const keyIds: Array<string> = [];
 
   const repository = {
     findInstallationByName: vi.fn(() => Promise.resolve(options.found)),
     listInstallation: vi.fn(() => Promise.resolve(options.rows ?? [])),
-    listAllInstallationRows: vi.fn(() => Promise.resolve(options.rows ?? [])),
+    listRowsForRotation: vi.fn(() => Promise.resolve(options.rows ?? [])),
     deleteById: vi.fn(() => Promise.resolve(true)),
-    keyIdsInUse: vi.fn(() => Promise.resolve(keyRows)),
+    keyIdsInUse: vi.fn(() => Promise.resolve(keyIds)),
+    purgeKeyIds: vi.fn<StoredCredentialRepository['purgeKeyIds']>(() =>
+      Promise.resolve({}),
+    ),
     markAbandonedExchangeNeedsLogin: vi.fn(() => Promise.resolve(undefined)),
     reencrypt: vi.fn<StoredCredentialRepository['reencrypt']>(() =>
       Promise.resolve(undefined),
@@ -298,13 +301,11 @@ describe('CredentialOperations unit behavior', () => {
   });
   it('reports missing-key rows as skipped during rotation', async () => {
     const test = setup({ rows: [row()] });
-    test.repository.keyIdsInUse.mockResolvedValue([
-      { keyId: 'old-key', name: 'codex' },
-    ]);
 
     await expect(test.operations.rotateKeys()).resolves.toEqual({
       rotated: 0,
       skipped: ['codex'],
+      skippedOwnerRows: {},
       remaining: 1,
     });
     expect(test.repository.reencrypt).not.toHaveBeenCalled();
@@ -331,8 +332,6 @@ describe('CredentialOperations unit behavior', () => {
       ],
     });
 
-    test.repository.keyIdsInUse.mockResolvedValue([]);
-
     const { skipped } = await test.operations.rotateKeys();
 
     expect(skipped).toEqual([
@@ -345,16 +344,83 @@ describe('CredentialOperations unit behavior', () => {
   it('Counts a successfully rotated credential', async () => {
     const fixture = oldKeyRow();
     const test = setup({ keys: fixture.keys, rows: [fixture.row] });
-    test.repository.reencrypt.mockResolvedValue(
-      row({ keyId: fixture.primaryId }),
-    );
+    const rotatedRow = row({ keyId: fixture.primaryId });
+    test.repository.reencrypt.mockResolvedValue(rotatedRow);
+    test.repository.listRowsForRotation
+      .mockResolvedValueOnce([fixture.row])
+      .mockResolvedValueOnce([rotatedRow]);
 
     await expect(test.operations.rotateKeys()).resolves.toEqual({
       rotated: 1,
       skipped: [],
+      skippedOwnerRows: {},
       remaining: 0,
     });
     expect(test.repository.reencrypt).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a skipped owner row by kind and never labels it', async () => {
+    const test = setup({
+      rows: [
+        row({
+          id: 'owner-grant',
+          name: null,
+          ownerUserId: 'owner-a',
+          service: 'mcp',
+          kind: 'oauth',
+          resource: 'https://mcp.example/mcp',
+          issuer: 'https://auth.example',
+        }),
+      ],
+    });
+
+    const result = await test.operations.rotateKeys();
+
+    expect(result.skipped).toEqual([]);
+    expect(result.skippedOwnerRows).toEqual({ oauth: 1 });
+    expect(JSON.stringify(result)).not.toContain('owner-a');
+    expect(JSON.stringify(result)).not.toContain('mcp.example');
+  });
+
+  describe('purgeMissingKeys', () => {
+    it('An empty key ring stops the purge', async () => {
+      const test = setup({ keys: [] });
+
+      await expect(test.operations.purgeMissingKeys(true)).rejects.toThrow(
+        'credentialStore.keys is necessary',
+      );
+      expect(test.repository.purgeKeyIds).not.toHaveBeenCalled();
+    });
+
+    it('passes only the key ids in use that no configured key covers', async () => {
+      const test = setup();
+
+      const configured =
+        parseCredentialKeys([Buffer.alloc(32, 1).toString('base64')]).primary
+          ?.id ?? '';
+
+      test.repository.keyIdsInUse.mockResolvedValue([configured, 'removed']);
+      test.repository.purgeKeyIds.mockResolvedValue({ oauth: 2 });
+
+      await expect(test.operations.purgeMissingKeys(false)).resolves.toEqual({
+        confirmed: false,
+        deleted: { oauth: 2 },
+      });
+      expect(test.repository.purgeKeyIds).toHaveBeenCalledWith({
+        missingKeyIds: ['removed'],
+        confirm: false,
+      });
+    });
+
+    it('The purge removes nothing when every key is present', async () => {
+      const test = setup();
+
+      await expect(test.operations.purgeMissingKeys(true)).resolves.toEqual({
+        confirmed: true,
+        deleted: {},
+      });
+      expect(test.repository.purgeKeyIds).not.toHaveBeenCalled();
+    });
   });
 
   describe('rotating rows of every codec', () => {
@@ -503,11 +569,14 @@ describe('CredentialOperations unit behavior', () => {
     });
     expect(
       test.repository.markAbandonedExchangeNeedsLogin,
-    ).toHaveBeenCalledWith({
-      id: fixture.row.id,
-      version: fixture.row.version,
-      abandonedMs: DEFAULT_CREDENTIAL_REFRESH_OPTIONS.abandonedMs,
-    });
+    ).toHaveBeenCalledWith(
+      {
+        id: fixture.row.id,
+        version: fixture.row.version,
+        abandonedMs: DEFAULT_CREDENTIAL_REFRESH_OPTIONS.abandonedMs,
+      },
+      'rotation',
+    );
     expect(test.repository.reencrypt).not.toHaveBeenCalled();
   });
 
@@ -516,14 +585,15 @@ describe('CredentialOperations unit behavior', () => {
       Buffer.alloc(32, 1).toString('base64'),
     ]).primary;
 
-    const test = setup({ rows: [row({ keyId: primary?.id ?? '' })] });
-    test.repository.keyIdsInUse.mockResolvedValue([
-      { keyId: 'obsolete', name: 'locked' },
-      { keyId: primary?.id ?? '', name: 'current' },
-    ]);
+    const current = row({ keyId: primary?.id ?? '' });
+    const test = setup({ rows: [current] });
+    test.repository.listRowsForRotation
+      .mockResolvedValueOnce([current])
+      .mockResolvedValueOnce([current, row({ id: 'late', keyId: 'obsolete' })]);
     await expect(test.operations.rotateKeys()).resolves.toEqual({
       rotated: 0,
       skipped: [],
+      skippedOwnerRows: {},
       remaining: 1,
     });
     expect(test.repository.reencrypt).not.toHaveBeenCalled();

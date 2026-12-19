@@ -12,6 +12,8 @@ import {
 import { CredentialKeyCheck } from './keys/credential-key-check';
 import { McpGrants } from './storage/mcp-grants';
 import { McpClientRegistrations } from './storage/mcp-client-registrations';
+import { OwnerGrantRepository } from './storage/owner-grant.repository';
+import { OwnerMcpGrants } from './storage/owner-mcp-grants';
 import { StoredCredentialRepository } from './storage/stored-credential.repository';
 import { CREDENTIAL_REFERENCES } from './operations/credential-operations';
 
@@ -75,3 +77,22 @@ export class CredentialStoreModule {}
   exports: [McpClientRegistrations, McpGrants, CREDENTIAL_KEY_RING],
 })
 export class McpGrantStoreModule {}
+
+/**
+ * The MCP grants of owners, on the owner RLS lane. Only owner HTTP routes
+ * import it; no operator command or the runtime reads an owner grant.
+ */
+@Module({
+  providers: [
+    OwnerGrantRepository,
+    OwnerMcpGrants,
+    {
+      provide: CREDENTIAL_KEY_RING,
+      inject: [InstanceConfigService],
+      useFactory: (config: InstanceConfigService) =>
+        parseCredentialKeys(config.config.credentialStore.keys),
+    },
+  ],
+  exports: [OwnerMcpGrants],
+})
+export class OwnerGrantStoreModule {}

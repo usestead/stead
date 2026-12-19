@@ -9,12 +9,20 @@ import {
 } from '../../db/schema';
 
 import type { SealedPayload } from './credential-cipher';
+import {
+  inLane,
+  purgeKeyIds,
+  type CredentialLane,
+  type PurgeCounts,
+  type PurgeInput,
+  type Transaction,
+} from './credential-lane';
+
+export type { CredentialLane, PurgeCounts } from './credential-lane';
 
 export type StoredCredentialRow = typeof storedCredentials.$inferSelect;
 
 type Row = StoredCredentialRow;
-
-const CREDENTIAL_SYSTEM_MARKER = sql`select set_config('app.credential_system', '1', true)`;
 
 const CLEAR_REFRESH_STATE = {
   refreshOwner: null,
@@ -26,10 +34,6 @@ const CLEAR_REFRESH_STATE = {
 function atVersion(id: string, version: number) {
   return sql`${storedCredentials.id} = ${id} and ${storedCredentials.version} = ${version}`;
 }
-
-type Transaction = Parameters<
-  Parameters<PostgresJsDatabase['transaction']>[0]
->[0];
 
 type InsertInstallationInput = SealedPayload & {
   readonly id: string;
@@ -204,7 +208,7 @@ export class StoredCredentialRepository {
       readonly expectedVersion: number;
     } & SealedPayload,
   ): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+    return inLane(this.db, 'rotation', async (tx) => {
       const [row] = await tx
         .update(storedCredentials)
         .set({
@@ -288,24 +292,28 @@ export class StoredCredentialRepository {
     });
   }
 
-  async keyIdsInUse(): Promise<
-    ReadonlyArray<{ keyId: string; name: string | null }>
-  > {
-    return this.systemTransaction(async (tx) =>
-      tx
-        .select({
-          keyId: storedCredentials.keyId,
-          name: storedCredentials.name,
-        })
-        .from(storedCredentials),
+  /**
+   * The distinct key ids of every row, owner rows included, through the
+   * aggregate function: no ciphertext, owner id, or row id (T13).
+   */
+  async keyIdsInUse(): Promise<ReadonlyArray<string>> {
+    const rows = await this.db.execute<{ key_id: string }>(
+      sql`select stead_stored_credential_key_ids() as key_id`,
+    );
+
+    return rows.map((row) => row.key_id);
+  }
+
+  /** Every row, owner rows included: rotation re-encrypts all of them. */
+  async listRowsForRotation(): Promise<ReadonlyArray<Row>> {
+    return inLane(this.db, 'rotation', async (tx) =>
+      tx.select().from(storedCredentials),
     );
   }
 
-  /** Every installation row, MCP grants and registrations included: rotation re-encrypts all of them. */
-  async listAllInstallationRows(): Promise<ReadonlyArray<Row>> {
-    return this.systemTransaction(async (tx) =>
-      tx.select().from(storedCredentials),
-    );
+  /** See `purgeKeyIds` of `credential-lane.ts`. */
+  async purgeKeyIds(input: PurgeInput): Promise<PurgeCounts> {
+    return purgeKeyIds(this.db, input);
   }
 
   /** The named installation rows for status: MCP grants and registrations are not listed. */
@@ -428,8 +436,11 @@ export class StoredCredentialRepository {
     });
   }
 
-  async findById(id: string): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+  async findById(
+    id: string,
+    lane: CredentialLane = 'system',
+  ): Promise<Row | undefined> {
+    return inLane(this.db, lane, async (tx) => {
       const [row] = await tx
         .select()
         .from(storedCredentials)
@@ -542,12 +553,15 @@ export class StoredCredentialRepository {
     });
   }
 
-  async markAbandonedExchangeNeedsLogin(input: {
-    readonly id: string;
-    readonly version: number;
-    readonly abandonedMs: number;
-  }): Promise<Row | undefined> {
-    return this.systemTransaction(async (tx) => {
+  async markAbandonedExchangeNeedsLogin(
+    input: {
+      readonly id: string;
+      readonly version: number;
+      readonly abandonedMs: number;
+    },
+    lane: CredentialLane = 'system',
+  ): Promise<Row | undefined> {
+    return inLane(this.db, lane, async (tx) => {
       const [row] = await tx
         .update(storedCredentials)
         .set({
@@ -569,10 +583,6 @@ export class StoredCredentialRepository {
   private async systemTransaction<T>(
     operation: (tx: Transaction) => Promise<T>,
   ): Promise<T> {
-    return this.db.transaction(async (tx) => {
-      await tx.execute(CREDENTIAL_SYSTEM_MARKER);
-
-      return operation(tx);
-    });
+    return inLane(this.db, 'system', operation);
   }
 }

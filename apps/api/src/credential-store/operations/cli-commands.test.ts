@@ -22,7 +22,15 @@ function harness() {
       Promise.resolve({ deleted: false, revocation: 'not_attempted' }),
     ),
     rotateKeys: vi.fn<CredentialOperations['rotateKeys']>(() =>
-      Promise.resolve({ rotated: 2, skipped: [], remaining: 0 }),
+      Promise.resolve({
+        rotated: 2,
+        skipped: [],
+        skippedOwnerRows: {},
+        remaining: 0,
+      }),
+    ),
+    purgeMissingKeys: vi.fn<CredentialOperations['purgeMissingKeys']>(() =>
+      Promise.resolve({ confirmed: false, deleted: {} }),
     ),
   };
 
@@ -73,7 +81,7 @@ describe('runCredentialCommand', () => {
 
     expect(code).toBe(2);
     expect(test.err).toEqual([
-      'Usage: credential <login <name> [--device]|import <name>|status [<name>]|disconnect <name>|rotate-keys>',
+      'Usage: credential <login <name> [--device]|import <name>|status [<name>]|disconnect <name>|rotate-keys [--purge-missing [--confirm]]>',
     ]);
     expect(test.operations.importStaticKey).not.toHaveBeenCalled();
   });
@@ -128,6 +136,7 @@ describe('runCredentialCommand', () => {
     test.operations.rotateKeys.mockResolvedValue({
       rotated: 1,
       skipped: ['locked'],
+      skippedOwnerRows: {},
       remaining: 2,
     });
     const code = await runCredentialCommand(['rotate-keys'], test.deps);
@@ -178,7 +187,7 @@ describe('runCredentialCommand', () => {
 
     await expect(runCredentialCommand(argv, test.deps)).resolves.toBe(2);
     expect(test.err).toEqual([
-      'Usage: credential <login <name> [--device]|import <name>|status [<name>]|disconnect <name>|rotate-keys>',
+      'Usage: credential <login <name> [--device]|import <name>|status [<name>]|disconnect <name>|rotate-keys [--purge-missing [--confirm]]>',
     ]);
   });
 
@@ -270,9 +279,10 @@ describe('runCredentialCommand', () => {
 
   it('fails rotation for skipped rows or remaining non-primary keys', async () => {
     const cases = [
-      { rotated: 0, skipped: ['locked'], remaining: 0 },
-      { rotated: 0, skipped: [], remaining: 1 },
-    ] as const;
+      { rotated: 0, skipped: ['locked'], skippedOwnerRows: {}, remaining: 0 },
+      { rotated: 0, skipped: [], skippedOwnerRows: {}, remaining: 1 },
+      { rotated: 0, skipped: [], skippedOwnerRows: { oauth: 1 }, remaining: 0 },
+    ];
 
     for (const result of cases) {
       const test = harness();
@@ -289,11 +299,84 @@ describe('runCredentialCommand', () => {
     test.operations.rotateKeys.mockResolvedValue({
       rotated: 0,
       skipped: [],
+      skippedOwnerRows: {},
       remaining: 0,
     });
 
     await expect(
       runCredentialCommand(['rotate-keys'], test.deps),
     ).resolves.toBe(0);
+  });
+
+  it('A skipped owner row is only counted', async () => {
+    const test = harness();
+    test.operations.rotateKeys.mockResolvedValue({
+      rotated: 3,
+      skipped: [],
+      skippedOwnerRows: { oauth: 1 },
+      remaining: 0,
+    });
+
+    await expect(
+      runCredentialCommand(['rotate-keys'], test.deps),
+    ).resolves.toBe(1);
+    expect(test.out).toEqual([
+      'Rotated 3; skipped 1; remaining 0.',
+      'Skipped 1 owner rows of the kind oauth.',
+    ]);
+  });
+
+  it('A dry run deletes nothing and prints the counts', async () => {
+    const test = harness();
+    test.operations.purgeMissingKeys.mockResolvedValue({
+      confirmed: false,
+      deleted: { oauth: 2 },
+    });
+
+    await expect(
+      runCredentialCommand(['rotate-keys', '--purge-missing'], test.deps),
+    ).resolves.toBe(0);
+    expect(test.operations.purgeMissingKeys).toHaveBeenCalledWith(false);
+    expect(test.out).toEqual([
+      'Would delete 0 rows of the kind api_key.',
+      'Would delete 2 rows of the kind oauth.',
+      'Would delete 0 rows of the kind oauth_client.',
+      'Dry run: run again with --confirm.',
+    ]);
+  });
+
+  it('The purge deletes with --confirm', async () => {
+    const test = harness();
+    test.operations.purgeMissingKeys.mockResolvedValue({
+      confirmed: true,
+      deleted: { oauth_client: 1 },
+    });
+
+    await expect(
+      runCredentialCommand(
+        ['rotate-keys', '--purge-missing', '--confirm'],
+        test.deps,
+      ),
+    ).resolves.toBe(0);
+    expect(test.operations.purgeMissingKeys).toHaveBeenCalledWith(true);
+    expect(test.out).toEqual([
+      'Deleted 0 rows of the kind api_key.',
+      'Deleted 0 rows of the kind oauth.',
+      'Deleted 1 rows of the kind oauth_client.',
+    ]);
+  });
+
+  it('refuses unknown purge options', async () => {
+    for (const argv of [
+      ['rotate-keys', '--confirm'],
+      ['rotate-keys', '--purge-missing', '--force'],
+      ['rotate-keys', '--purge-missing', '--confirm', 'x'],
+    ]) {
+      const test = harness();
+
+      await expect(runCredentialCommand(argv, test.deps)).resolves.toBe(2);
+      expect(test.operations.purgeMissingKeys).not.toHaveBeenCalled();
+      expect(test.operations.rotateKeys).not.toHaveBeenCalled();
+    }
   });
 });

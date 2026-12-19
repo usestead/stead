@@ -21,10 +21,7 @@ describe('assertKeysCoverStore', () => {
 
   it('requires a key ring when stored rows use credentials', () => {
     const error = captureError(() =>
-      assertKeysCoverStore(
-        [{ keyId: 'legacy-id', name: 'production' }],
-        parseCredentialKeys([]),
-      ),
+      assertKeysCoverStore(['legacy-id'], parseCredentialKeys([])),
     );
 
     expect(error.name).toBe('Error');
@@ -33,23 +30,16 @@ describe('assertKeysCoverStore', () => {
     );
   });
 
-  it('reports each name using an unavailable key id', () => {
+  it('names the unavailable key id', () => {
     const ring = parseCredentialKeys([Buffer.alloc(32, 1).toString('base64')]);
 
     const error = captureError(() =>
-      assertKeysCoverStore(
-        [
-          { keyId: 'missing-id', name: 'alpha' },
-          { keyId: 'missing-id', name: null },
-          { keyId: 'missing-id', name: 'beta' },
-        ],
-        ring,
-      ),
+      assertKeysCoverStore([ring.primary?.id ?? '', 'missing-id'], ring),
     );
 
     expect(error.name).toBe('Error');
     expect(error.message).toBe(
-      'stored Credential key id missing-id used by rows alpha, (unnamed), beta has no configured key in credentialStore.keys',
+      'stored Credential key id missing-id has no configured key in credentialStore.keys',
     );
   });
 
@@ -64,11 +54,8 @@ describe('assertKeysCoverStore', () => {
     expect(() =>
       assertKeysCoverStore(
         [
-          { keyId: ring.primary?.id ?? '', name: null },
-          {
-            keyId: parseCredentialKeys([values[1] ?? '']).primary?.id ?? '',
-            name: 'named',
-          },
+          ring.primary?.id ?? '',
+          parseCredentialKeys([values[1] ?? '']).primary?.id ?? '',
         ],
         ring,
       ),

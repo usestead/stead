@@ -137,17 +137,37 @@ This prevents an old process from writing with the previous first key.
 5. Restart the API and all workers with the updated configuration.
 6. Keep the old keys while backups encrypted with them remain available.
 
-Rotation encrypts each row with the first key. The command reports rows it skips
-and returns `1` if any row remains on another key. Run it again after no process
-holds a refresh lease. Do not remove an old key until no live row or retained
-backup needs it.
+Rotation encrypts each row with the first key, owner MCP grants included. The
+command reports rows it skips and returns `1` if any row remains on another
+key. It names a skipped installation row, and reports skipped owner rows only
+as a count for each kind, with no owner, server, or row id. Run it again after
+no process holds a refresh lease. Do not remove an old key until no live row or
+retained backup needs it.
 
 ## Lost encryption key
 
 If a stored row needs a key that is not configured, startup fails and names the
-key id. `credential:status` shows `key missing`. `credential:disconnect <name>`
-deletes the row without that key. A backup that contains the row still needs
-the old key to decrypt it.
+key id. The check reads only the key ids of the store, so it covers owner rows
+without reading them. `credential:status` shows `key missing`.
+`credential:disconnect <name>` deletes the row without that key. A backup that
+contains the row still needs the old key to decrypt it.
+
+When the key is gone for good, the purge deletes every row that it encrypted,
+owner grants and MCP client registrations included:
+
+```bash
+pnpm --filter api credential:rotate-keys --purge-missing            # dry run
+pnpm --filter api credential:rotate-keys --purge-missing --confirm
+```
+
+The purge starts without the startup key check, so it runs while startup fails.
+It refuses to run when `credentialStore.keys` is empty or the configuration
+cannot be read. It deletes the rows whose key id is in use but not configured,
+matches on the key id only, and decrypts nothing. Without `--confirm` it deletes
+nothing and prints the counts that it would delete. It prints only a count for
+each kind, never an owner, a server, or a row id. An owner whose grant it
+deleted sees no grant and logs in again. A deleted row is gone: nothing revokes
+its token, because nothing can decrypt it.
 
 ## Provider failure
 

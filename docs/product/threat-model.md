@@ -359,6 +359,21 @@ capability, and [web reads](operator/web-read.md#threat-model).
 - Stead never writes a resolved secret value into logs, errors, model
   context, receipts, or owner output itself. Tool output that prints one is
   redacted on a best-effort basis, as the accepted risks below say.
+- An owner Credential, such as an owner MCP grant, is visible only in a
+  transaction with that owner's identity, under enabled and forced row-level
+  security. No identity sees no owner row, and the installation's system lane
+  alone sees none either. Owner grant requests always run as the owner from
+  the session.
+- Two operator commands are the only system-lane exceptions, each behind its own
+  transaction-local marker. Key rotation reads and re-encrypts owner rows and
+  can neither insert nor delete one. The purge of rows of a removed key is a
+  database function that refuses under an owner identity or the system
+  marker, matches the key id only, and returns counts for each kind. Both
+  report owner rows only as counts. The startup key check reads key ids
+  through an aggregate that returns nothing else. Code that runs as the
+  database role of the installation can still set any marker or identity:
+  row-level security here stops a wrong scope in Stead's own code, not a
+  compromised process.
 
 Owned by [Credential store](operator/credential-store.md), the
 [`credential-store`](../../openspec/specs/credential-store/spec.md) and

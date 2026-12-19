@@ -10,15 +10,10 @@ import { CodexLoginService } from '../codex/codex-login';
 import { CredentialKeyCheckError } from '../keys/credential-key-check';
 import { CredentialOperations } from './credential-operations';
 import { runCredentialCommand } from './cli-commands';
-import {
-  CredentialCommandModule,
-  CredentialMaintenanceModule,
-} from './credential-operations.module';
+import { credentialCommandModuleFor } from './credential-operations.module';
 import { readImportKey } from './read-import-key';
 
 config({ path: '.env.local' });
-
-const MAINTENANCE_COMMANDS = new Set(['status', 'disconnect']);
 
 type LineInput = {
   readonly lines: AsyncIterable<string>;
@@ -38,9 +33,7 @@ function lineInputFor(command: string | undefined): LineInput {
 async function main(): Promise<number> {
   const argv = process.argv.slice(2);
 
-  const applicationModule = MAINTENANCE_COMMANDS.has(argv[0] ?? '')
-    ? CredentialMaintenanceModule
-    : CredentialCommandModule;
+  const applicationModule = credentialCommandModuleFor(argv);
 
   installFeatures(BUILT_IN_FEATURES);
 

@@ -168,6 +168,11 @@ const SYSTEM_MARKER = {
   params: [],
 };
 
+const REKEY_MARKER = {
+  sql: "select set_config('app.credential_rekey', '1', true)",
+  params: [],
+};
+
 describe('StoredCredentialRepository MCP client rows', () => {
   describe('findClientByIssuer', () => {
     it('selects the one oauth_client row of the issuer in the system context', async () => {
@@ -209,14 +214,14 @@ describe('StoredCredentialRepository MCP client rows', () => {
     });
   });
 
-  describe('listAllInstallationRows', () => {
+  describe('listRowsForRotation', () => {
     it('lists every row, MCP rows included, without a filter', async () => {
       const rows = [row(), row({ id: 'row-2', service: 'static' })];
       const { repository, executed, wheres } = setup({ selected: rows });
 
-      await expect(repository.listAllInstallationRows()).resolves.toEqual(rows);
+      await expect(repository.listRowsForRotation()).resolves.toEqual(rows);
 
-      expect(executed).toEqual([SYSTEM_MARKER]);
+      expect(executed).toEqual([SYSTEM_MARKER, REKEY_MARKER]);
       expect(wheres).toEqual([]);
     });
   });

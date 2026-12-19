@@ -86,3 +86,12 @@ GRANT EXECUTE ON FUNCTION llame_search_projection_coverage_v2(integer) TO app;
 -- Idempotent; safe to re-run on every migrate.
 ALTER FUNCTION llame_org_unit_is_fresh_root(uuid) OWNER TO app_rls;
 GRANT EXECUTE ON FUNCTION llame_org_unit_is_fresh_root(uuid) TO app;
+-- add-owner-mcp-oauth (D4): the stored Credential key-id aggregate and the
+-- purge of rows of a removed key must run AS app_rls (BYPASSRLS) to see owner
+-- rows under FORCE RLS. The aggregate returns key ids only; the purge refuses
+-- without its transaction-local marker and returns counts for each kind. Both
+-- refuse to run until this transfer. Idempotent; safe to re-run on every migrate.
+ALTER FUNCTION stead_stored_credential_key_ids() OWNER TO app_rls;
+GRANT EXECUTE ON FUNCTION stead_stored_credential_key_ids() TO app;
+ALTER FUNCTION stead_purge_stored_credentials(text[]) OWNER TO app_rls;
+GRANT EXECUTE ON FUNCTION stead_purge_stored_credentials(text[]) TO app;
