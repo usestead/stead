@@ -159,6 +159,30 @@ function recordedAuthMethod(answered: string): TokenEndpointAuthMethod {
   throw new McpOAuthError('invalid_response');
 }
 
+function sameOrigin(left: string, right: string): boolean {
+  const origin = URL.parse(left)?.origin;
+
+  // An opaque origin serializes as "null" and matches nothing.
+  return (
+    origin !== undefined &&
+    origin !== 'null' &&
+    origin === URL.parse(right)?.origin
+  );
+}
+
+/**
+ * Hostile metadata can name a client that an attacker registered at another
+ * server with this issuer's redirect URI. The code then reaches only the
+ * token endpoint of the server that issued it when both endpoints share an
+ * origin, or when the callback's `iss` must name this issuer.
+ */
+function issuerVerifiable(metadata: AuthorizationServerMetadata): boolean {
+  return (
+    metadata.authorization_response_iss_parameter_supported === true ||
+    sameOrigin(metadata.authorization_endpoint, metadata.token_endpoint)
+  );
+}
+
 function identityOf(registration: McpClientRegistration): McpClientIdentity {
   return {
     source: 'registered',
@@ -277,6 +301,10 @@ export class McpClientRegistry {
   ): Promise<McpClientIdentity> {
     if (request.metadata.registration_endpoint === undefined) {
       throw new McpOAuthError('no_client');
+    }
+
+    if (!issuerVerifiable(request.metadata)) {
+      throw new McpOAuthError('issuer_unverifiable');
     }
 
     try {

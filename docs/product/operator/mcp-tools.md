@@ -344,6 +344,11 @@ client for each installation and authorization server, chosen in this order:
    for it.
 3. A client that Stead registers once by dynamic client registration and stores
    encrypted. Two owners who start at a new server share that one registration.
+   Stead uses a registered client only when the server's
+   `authorization_endpoint` and `token_endpoint` have the same origin, or the
+   server advertises `authorization_response_iss_parameter_supported`.
+   Otherwise the login fails with `issuer_unverifiable` before Stead registers,
+   and you list a client for that issuer.
 
 If none is possible, the login fails and says to list a client for that server.
 These settings take effect with OAuth servers; nothing reads them before that.

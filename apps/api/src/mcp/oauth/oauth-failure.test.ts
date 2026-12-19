@@ -41,6 +41,10 @@ const MESSAGES: ReadonlyArray<readonly [McpOAuthReason, string]> = [
     'No client is available for this authorization server; configure one in mcpOAuth.clients.',
   ],
   [
+    'issuer_unverifiable',
+    'The authorization server sends authorization and token requests to different origins and does not advertise iss, so a registered client could be used against another server; configure a client for this issuer in mcpOAuth.clients.',
+  ],
+  [
     'configured_redirect_mismatch',
     'The configured client lists another redirect URI than the one of its issuer.',
   ],

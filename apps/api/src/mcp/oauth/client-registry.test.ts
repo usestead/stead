@@ -206,6 +206,7 @@ describe('the client order', () => {
   it.each([undefined, false])(
     'CIMD without iss support uses DCR (iss support %s)',
     async (issSupported) => {
+      // The endpoints share an origin, so the origin rule allows DCR.
       const { resolveClient, send } = setup();
 
       const client = await resolveClient(
@@ -229,7 +230,13 @@ describe('the client order', () => {
 
     const client = await registry.resolveClient({
       issuer: hostile,
-      metadata: metadata({ issuer: hostile }),
+      // The authorization endpoint stays at the honest server; with iss
+      // support the origin rule lets the login reach the redirect URI.
+      metadata: metadata({
+        issuer: hostile,
+        token_endpoint: `${hostile}/token`,
+        authorization_response_iss_parameter_supported: true,
+      }),
       fetch: send,
     });
 
@@ -246,7 +253,14 @@ describe('the client order', () => {
         }),
     });
 
-    expect(await resolveClient()).toMatchObject({
+    const client = await resolveClient(
+      metadata({
+        authorization_endpoint: 'https://honest.example/authorize',
+        authorization_response_iss_parameter_supported: true,
+      }),
+    );
+
+    expect(client).toMatchObject({
       source: 'registered',
       clientId: `${ORIGIN}/oauth/mcp/client.json`,
       redirectUri: REDIRECT,
@@ -519,6 +533,139 @@ describe('dynamic client registration', () => {
       redirectUri: REDIRECT,
       tokenEndpointAuthMethod: 'none',
     });
+  });
+});
+
+describe('a registered client and split endpoints (mix-up)', () => {
+  const MESSAGE =
+    'The authorization server sends authorization and token requests to different origins and does not advertise iss, so a registered client could be used against another server; configure a client for this issuer in mcpOAuth.clients.';
+
+  const split = (overrides: Partial<AuthorizationServerMetadata> = {}) =>
+    metadata({
+      authorization_endpoint: 'https://login.example/authorize',
+      ...overrides,
+    });
+
+  it('registers when both endpoints share an origin', async () => {
+    const { resolveClient, send } = setup();
+
+    const client = await resolveClient(
+      metadata({
+        authorization_endpoint: `${ISSUER}/oauth/authorize`,
+        token_endpoint: `${ISSUER}/v2/token`,
+      }),
+    );
+
+    expect(client.source).toBe('registered');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another host', 'https://login.example/authorize'],
+    ['another port', 'https://auth.example:8443/authorize'],
+    ['another scheme', 'http://auth.example/authorize'],
+  ])(
+    'refuses %s without iss support and sends no registration',
+    async (_name, authorizationEndpoint) => {
+      const { resolveClient, send, current } = setup();
+
+      const error = await failureOf(
+        resolveClient(
+          metadata({ authorization_endpoint: authorizationEndpoint }),
+        ),
+      );
+
+      expect(error).toBeInstanceOf(McpOAuthError);
+      expect(error).toMatchObject({ reason: 'issuer_unverifiable' });
+      expect(error.message).toBe(MESSAGE);
+      expect(send).not.toHaveBeenCalled();
+      expect(current()).toBeUndefined();
+    },
+  );
+
+  it('refuses an iss flag that is false', async () => {
+    const { resolveClient, send } = setup();
+
+    expect(
+      await failureOf(
+        resolveClient(
+          split({ authorization_response_iss_parameter_supported: false }),
+        ),
+      ),
+    ).toMatchObject({ reason: 'issuer_unverifiable' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stored registration: the metadata is judged at every login', async () => {
+    const { resolveClient, send } = setup({
+      initial: {
+        id: 'row-1',
+        version: 3,
+        clientId: 'stored-1',
+        redirectUri: REDIRECT,
+        tokenEndpointAuthMethod: 'none',
+      },
+    });
+
+    expect(await failureOf(resolveClient(split()))).toMatchObject({
+      reason: 'issuer_unverifiable',
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['unparsable endpoints', 'not a url', 'also not a url'],
+    ['an unparsable token endpoint', `${ISSUER}/authorize`, 'not a url'],
+    ['opaque origins', 'custom:authorize', 'custom:token'],
+  ])('treats %s as split', async (_name, authorization, token) => {
+    const { resolveClient } = setup();
+
+    expect(
+      await failureOf(
+        resolveClient(
+          metadata({
+            authorization_endpoint: authorization,
+            token_endpoint: token,
+          }),
+        ),
+      ),
+    ).toMatchObject({ reason: 'issuer_unverifiable' });
+  });
+
+  it('registers when the server advertises iss support', async () => {
+    const { resolveClient, send } = setup();
+
+    const client = await resolveClient(
+      split({ authorization_response_iss_parameter_supported: true }),
+    );
+
+    expect(client).toMatchObject({
+      source: 'registered',
+      clientId: 'registered-1',
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('A configured client is exempt', async () => {
+    const { resolveClient, send } = setup({
+      settings: { clients: [configured] },
+    });
+
+    expect(await resolveClient(split())).toMatchObject({
+      source: 'configured',
+      clientId: 'configured-1',
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('A server with no registration endpoint still says no_client', async () => {
+    const { resolveClient } = setup();
+
+    expect(
+      await failureOf(
+        resolveClient(split({ registration_endpoint: undefined })),
+      ),
+    ).toMatchObject({ reason: 'no_client' });
   });
 });
 

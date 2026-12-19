@@ -241,6 +241,20 @@ sends no registration, token, or revocation request through a redirect, and
 it maps their failures to closed reasons: no SDK message and no response body
 reaches an error, a log, or owner output.
 
+The redirect URI of each issuer does not stop a mix-up on its own. An attacker
+can register a client at an honest server with Stead's redirect URI for a
+hostile issuer. That issuer's metadata then points the authorization endpoint
+at the honest server, keeps its own token endpoint, and returns the
+attacker's client id from dynamic client registration. The honest server
+accepts the redirect URI, so the code and the PKCE verifier would reach the
+hostile token endpoint. Stead therefore uses a registered client only when
+the authorization and token endpoints have the same origin, so the code can
+reach only the token endpoint of the server that issued it, or when the server
+advertises `iss` support, so a callback with another issuer's `iss` is refused
+before the exchange. Otherwise the login fails before Stead registers or
+builds an authorization URL. A configured client is exempt: the operator
+chose that issuer's client.
+
 The installation also serves a public client metadata document at
 `/oauth/mcp/client.json`. It is static, holds no secret and no owner data, and
 the API builds it from the first `WEB_ORIGIN` entry, never from a request
