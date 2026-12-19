@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { parseCredentialKeys } from '../credential-keys';
-import { canonicalGrantKey } from '../mcp-grant-key';
+import { canonicalGrantKey } from './mcp-grant-key';
 import { openMcpGrant, type McpGrantSecret } from './credential-cipher';
 import { McpGrants } from './mcp-grants';
 import type {

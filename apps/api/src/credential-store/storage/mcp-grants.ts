@@ -5,7 +5,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { pgErrorCode } from '../../db/pg-error';
 import type { CredentialKeyRing } from '../credential-keys';
 import { CREDENTIAL_KEY_RING } from '../keys/credential-key-ring';
-import { canonicalGrantKey } from '../mcp-grant-key';
+import { canonicalGrantKey } from './mcp-grant-key';
 import {
   CredentialDecryptError,
   openMcpGrant,
