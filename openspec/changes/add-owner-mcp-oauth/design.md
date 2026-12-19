@@ -458,10 +458,12 @@ model input on the context rail. "Owner-only" context items exist, for example t
 private to the owner: the model still reads them (`chat-recency-digest`).
 
 So the carrier is a new display-only part on the stored reply, the login card. It travels the path of the step-cap
-notice. The attempt enqueues a Run event, as `attempt-call-stream.ts` enqueues `run.step_cap_reached`. The attempt
-transcript turns that event into the part in its in-memory parts list (`assistant-transcript.ts`). Each step write then
-stores the list, and the event streams the card to the open Chat without a reload. A Continue replays the kept card
-through `kept-parts-events.ts`, as it replays a cap notice.
+notice, with two duties. The attempt adds the part to its in-memory parts list, as `model-call-finish.ts` adds the cap
+notice to the collector. The attempt also enqueues a Run event, as `attempt-call-stream.ts` enqueues
+`run.step_cap_reached`. Each step write then stores the list, and the event streams the card to the open Chat without a
+reload. The event-to-part mapping of `assistant-transcript.ts` rebuilds the card when a transcript is read from events.
+A Continue replays the kept card through `kept-parts-events.ts`, as it replays a cap notice. `run_events` has an owner
+policy, and the public share reads no Run event, so the event reaches only the owner.
 
 The dispatch transaction does not write the card into the stored reply (N1). Dispatch resets the reply parts to `[]`
 (`resetRunningReply` in `attempt-dispatch.ts`, `upsertRunningReply` in `running-reply-repository.ts`). Each step write
@@ -504,7 +506,8 @@ the state from stored parts was rejected: the parts do not record that a server 
 
 Residual (moderate confidence). The map commits at dispatch, and the card reaches the stored reply at the next parts
 write. An attempt can end between the two, and its Run can end with no retry. Then the stored reply can lack a card that
-the map records, until the server connects or its action changes. Connect in Settings stays available in that case.
+the map records, until the server connects or its action changes. A bound Workspace server and a declared server keep
+Connect in Settings in that case. An unbound Workspace entry shows its card again at the next entry.
 
 The model does not see the card (F5). The shipped tool-availability record is keyed by tool id, so it cannot name a server
 that never connected: an owner-scoped server that is `auth` from its first attempt has no tool id. `tool-calling` is
@@ -586,7 +589,8 @@ archived design. They apply to owner logins with the owner tests named here.
 | T25 A purge keeps a binding that the next login of its key applies                            | Accepted (L10): only a binding confirmed under a new first key survives; a binding under the removed key is void (S9); recorded in the threat model                                                                   | 2.5                |
 
 `docs/product/threat-model.md` changes in the layer that ships the behavior: `owner-grants` (the owner lane and the two
-system-lane exceptions), `owner-logins` (owner logins, the Connect response, and the two accepted mix-up risks),
+system-lane exceptions), `owner-logins` (owner logins, the Connect response, the two accepted mix-up risks, and the binding
+that a purge keeps, L10),
 `owner-workspace` (Workspace OAuth and the confused-deputy residual), and `owner-servers` (owner-declared servers and the
 header value). The proposal layer does not edit it.
 

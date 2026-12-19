@@ -42,7 +42,7 @@ A Workspace entry result MUST report each server in the state `auth` with that r
 
 ### Requirement: A server that needs a login leaves a login notice
 
-Stead MUST check each owner-scoped server with `oauth` at the start of each Run attempt. It MUST add a login notice for each such server that needs an action of the owner. It MUST add the notice to the in-memory parts list of the attempt through a Run event, as for the step-cap notice. The Run event MUST stream the notice to the open Chat. The transaction that dispatches the first model request MUST NOT write the notice into the stored reply. Each later write of the reply parts MUST store it. The Run MUST continue without that server and MUST NOT wait for a login.
+Stead MUST check each owner-scoped server with `oauth` at the start of each Run attempt. It MUST add a login notice for each such server that needs an action of the owner. It MUST add the notice to the in-memory parts list of the attempt, as for the step-cap notice. It MUST also emit a Run event for the notice, and that event MUST stream it to the open Chat. The transaction that dispatches the first model request MUST NOT write the notice into the stored reply. Each later write of the reply parts MUST store it. The Run MUST continue without that server and MUST NOT wait for a login.
 
 A Workspace entry needs an action when it has no grant, or its grant has the state `needs_login`. It also needs an action when a usable grant exists and no binding applies, also after its digest changed. Its notice MUST carry the login card of "The entry result offers Connect and Confirm for a server in the state auth". This MUST apply whatever set the Workspace root: Chat creation, a Project start location, an owner fork, or an entry.
 
