@@ -483,21 +483,21 @@ describe("applyLiveMessage", () => {
     expect(refetched).toEqual([JSON.stringify(pinnedKey)]);
   });
 
+  const item = {
+    id: ID.b,
+    chatId: ID.a,
+    producer: "owner" as const,
+    mode: "queue" as const,
+    command: null,
+    state: "pending" as const,
+    parts: [{ type: "text", text: "later" }],
+    selector: "system:openai:model-one",
+    permissionMode: "default" as const,
+    createdAt: "2026-10-01T00:00:00.000Z",
+  };
+
   it("replaces the pending items of the Chat a chat.deliveries message names", () => {
     const client = new QueryClient();
-
-    const item = {
-      id: ID.b,
-      chatId: ID.a,
-      producer: "owner" as const,
-      mode: "queue" as const,
-      command: null,
-      state: "pending" as const,
-      parts: [{ type: "text", text: "later" }],
-      selector: "system:openai:model-one",
-      permissionMode: "default" as const,
-      createdAt: "2026-10-01T00:00:00.000Z",
-    };
 
     client.setQueryData(chatQueryKeys.deliveries(ID.a), { items: [] });
     client.setQueryData(chatQueryKeys.deliveries(ID.c), { items: [] });
@@ -518,6 +518,43 @@ describe("applyLiveMessage", () => {
         chatQueryKeys.deliveries(ID.c),
       ),
     ).toEqual({ items: [] });
+  });
+
+  it("keeps a chat.deliveries message that arrives while a read that started before it is in flight", async () => {
+    const client = new QueryClient();
+    // The stored pending items, and the read in flight: it takes its snapshot
+    // when it starts and answers only when released.
+    let items: ChatDeliveriesResponse["items"] = [];
+    const pending: Array<() => void> = [];
+
+    const read = client.prefetchQuery({
+      queryKey: chatQueryKeys.deliveries(ID.a),
+      queryFn: () => {
+        const value = { items };
+
+        return new Promise<ChatDeliveriesResponse>((resolve) =>
+          pending.push(() => resolve(value)),
+        );
+      },
+    });
+
+    // The item is stored after the read took its snapshot, and its live
+    // message arrives before the read answers.
+    items = [item];
+    applyLiveMessage(client, { type: "chat.deliveries", chatId: ID.a, items });
+
+    for (let round = 0; round < 5; round += 1) {
+      pending.splice(0).forEach((release) => release());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    await read;
+
+    expect(
+      client.getQueryData<ChatDeliveriesResponse>(
+        chatQueryKeys.deliveries(ID.a),
+      ),
+    ).toEqual({ items: [item] });
   });
 
   it("replaces a Machine in place, appends a new one, and leaves an unfetched list alone", () => {
