@@ -304,12 +304,18 @@ A binding MUST name the owner, the Machine, the Workspace root path, the resourc
 
 ### Requirement: A binding disconnect cancels the logins of its target
 
-A binding disconnect MUST run in one transaction. It MUST first delete each login row of that owner with the same binding target, resource, issuer, and digest, claimed or not. It MUST then delete the binding.
+A binding disconnect MUST run in one transaction. It MUST first delete each login row of that owner with the same binding target, resource, and issuer, claimed or not, whatever its digest. A login that started after a key rotation stores a digest under another key, so a digest match would miss it. It MUST then delete the binding.
 
 #### Scenario: A disconnect deletes a pending login
 
 - **WHEN** an owner starts a login for a bound entry and then disconnects that binding
 - **THEN** the store holds no login row for that entry, and a later callback of that login stores nothing
+
+#### Scenario: A disconnect deletes a login with a digest under a newer key
+
+- **WHEN** a new Credential key is put first, a login for a bound entry stores its digest under that key, and the owner then disconnects the binding
+- **THEN** the disconnect deletes that login row
+- **AND** a later callback of that login writes no grant and no binding
 
 ### Requirement: Grant bindings are visible only to their owner
 

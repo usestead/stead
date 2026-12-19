@@ -138,7 +138,7 @@ replace that baseline. The runtime
 catalog and safe current reasons MUST remain in memory; only actual persisted
 reminder text can retain its rendered explanation.
 
-One exception holds for an owner-scoped MCP server, as `mcp-tools` defines it. Such a server can be in the state `auth` with no committed tool id. Then the record MUST hold one server entry for it: the server id and the state `unavailable`. A server entry MUST NOT hold a tool id, a reason text, a URL, or login material. It leaves the record when a tool id of that server is committed, or when the server is no longer offered.
+One exception holds for an owner-scoped MCP server, as `mcp-tools` defines it. Such a server can be in the state `auth` with no committed tool id. Then the record MUST hold one server entry for it: the server id, the state `unavailable`, and the reason code. A server entry MUST NOT hold a tool id, a reason text, a URL, or login material. A change of the reason code, such as from `auth` to a connection failure after a login, MUST count as a change of state, so the next attempt discloses it. It leaves the record when a tool id of that server is committed, or when the server is no longer offered.
 
 #### Scenario: Worker handoff preserves comparisons
 
@@ -182,7 +182,7 @@ The first turn that dispatches a model request at or after a newly published che
 
 At authoring time, the reminder MUST instruct the model not to simulate removed or unavailable tools or invent their results. Tool ids and reason prose MUST be rendered only from validated ids and closed server-authored reason codes. Its persisted position relative to other context items MUST follow the `context-injection` capability's author-time order, and later replay MUST preserve that stored position without re-rendering or re-sorting it.
 
-A server entry of the record MUST compare like a tool id. The reminder MUST name it under the heading of its group as the MCP server `<server id>` with the reason `auth`. When the tools of that server become known, the server entry MUST leave the record with no Removed tools line. Its tools MUST follow the usual groups. The reminder MUST NOT hold a login card, an authorization URL, a digest, or a link.
+A server entry of the record MUST compare like a tool id. The reminder MUST name it under the heading of its group as the MCP server `<server id>` with its reason code, such as `auth`. When the tools of that server become known, the server entry MUST leave the record with no Removed tools line. Its tools MUST follow the usual groups. The reminder MUST NOT hold a login card, an authorization URL, a digest, or a link.
 
 #### Scenario: Initial turn starts degraded
 
