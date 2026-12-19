@@ -255,6 +255,18 @@ before the exchange. Otherwise the login fails before Stead registers or
 builds an authorization URL. A configured client is exempt: the operator
 chose that issuer's client.
 
+Accepted risk: two mix-up cases remain for operator-configured servers. A
+hostile issuer whose authorization and token endpoints share an origin can
+relay the browser from its own authorization endpoint to the honest server,
+and its metadata can name the honest server for both endpoints. The origin
+rule refuses neither, and the code or the honest server's tokens can then
+reach the hostile issuer. Both need the configured server, or the
+authorization server the operator named, to be hostile, and the operator
+chose that server; the consent page at the honest server also names the
+attacker's client, not Stead. Metadata from Workspace and owner sources,
+which the operator did not choose, is decided with those sources in
+[#2335](https://github.com/usestead/stead/issues/2335).
+
 The installation also serves a public client metadata document at
 `/oauth/mcp/client.json`. It is static, holds no secret and no owner data, and
 the API builds it from the first `WEB_ORIGIN` entry, never from a request
