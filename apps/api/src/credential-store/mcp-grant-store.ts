@@ -11,7 +11,10 @@ import {
   type GrantExchange,
   type RefreshRepository,
 } from './refresh/grant-refresher';
-import { canonicalGrantKey, canonicalResourceKey } from './mcp-grant-key';
+import {
+  canonicalGrantKey,
+  canonicalResourceKey,
+} from './storage/mcp-grant-key';
 import {
   CredentialDecryptError,
   openMcpGrant,
