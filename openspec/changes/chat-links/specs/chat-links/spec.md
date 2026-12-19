@@ -61,7 +61,7 @@ A Chat MUST hold a maximum of 50 links. An add of a new link to a Chat with 50 l
 
 ### Requirement: The unlink tool removes a link from its own Chat
 
-The `unlink` tool MUST accept one `path` and remove the link with the same link key from the Chat of its Run. If the Chat has no such link, the call MUST fail with `not_found`.
+The `unlink` tool MUST accept one `path` and remove the link with the same link key from the Chat of its Run. An invalid URL MUST fail with `invalid_path`. If the Chat has no such link, the call MUST fail with `not_found`.
 
 #### Scenario: The assistant removes a link with a different spelling
 
@@ -75,7 +75,7 @@ The `unlink` tool MUST accept one `path` and remove the link with the same link 
 
 ### Requirement: An archived Chat refuses link changes
 
-Stead MUST refuse each add and each remove of a link on an archived Chat. The `link` and `unlink` tools MUST fail with `archived`. The API MUST respond `409`. Stead MUST check the archive state under the Chat lock.
+Stead MUST refuse each add and each remove of a link on an archived Chat. The `link` and `unlink` tools MUST fail with `archived`. The API MUST respond `409` with `archived`. A live Run that continues after archive MUST get the same refusal.
 
 #### Scenario: A live Run links after archive
 
@@ -86,12 +86,12 @@ Stead MUST refuse each add and each remove of a link on an archived Chat. The `l
 #### Scenario: An archived Chat refuses an owner add
 
 - **WHEN** the owner adds a link to an archived Chat through the API
-- **THEN** the API responds `409`
+- **THEN** the API responds `409` with `archived`
 - **AND** the Chat has no new link
 
 ### Requirement: A link does not watch or read the pull request
 
-A Chat link MUST NOT start a monitor. The `link` and `unlink` tools MUST NOT send a GitHub request. A link MUST NOT change a `read` permission decision.
+A Chat link MUST NOT start a monitor. The `link` and `unlink` tools MUST NOT send a GitHub request.
 
 #### Scenario: A link starts no monitor
 
@@ -101,7 +101,7 @@ A Chat link MUST NOT start a monitor. The `link` and `unlink` tools MUST NOT sen
 
 ### Requirement: The link tools are read-only for permission modes
 
-The `link` and `unlink` tools MUST declare the read-only classification, as `monitor` does. A `read-only` Run MUST admit them. The operator's permission group for each tool MUST apply to each call. A call without an allowing group MUST fail as other tools fail.
+The `link` and `unlink` tools MUST declare the read-only classification, as `monitor` does. A `read-only` Run MUST admit them. The operator's permission group for each tool MUST apply to each call. A call without an allowing group MUST be rejected as `no_allow`.
 
 #### Scenario: A read-only Run links a pull request
 
@@ -111,11 +111,11 @@ The `link` and `unlink` tools MUST declare the read-only classification, as `mon
 #### Scenario: No group rejects the call
 
 - **WHEN** the operator configures no `link` group and a Run calls `link`
-- **THEN** the call is rejected with `no_allow`
+- **THEN** the call is rejected as `no_allow` with `permission_denied`
 
 ### Requirement: The owner manages the links of a Chat
 
-The owner MUST list, add, and remove the links of an owned Chat through the API. An owner add MUST follow the URL, link key, and limit rules of the `link` tool. An owner add MUST record its origin as `owner`. The list MUST order the links by creation time and then by link ID.
+The API MUST let the owner list, add, and remove the links of an owned Chat. An owner add MUST follow the URL, link key, and limit rules of the `link` tool. An owner add MUST record its origin as `owner`. The list MUST order the links by creation time and then by link ID.
 
 #### Scenario: The owner removes a link that the assistant made
 
@@ -124,7 +124,7 @@ The owner MUST list, add, and remove the links of an owned Chat through the API.
 
 ### Requirement: The owner API reports each add result
 
-A new link MUST return `201`. An add of a link that the Chat has MUST return `200` and that link. An invalid URL MUST return `400` with `invalid_path`. An add above the limit MUST return `409` with `limit`. A remove MUST name the Chat and the link ID. A link ID of another Chat MUST return `404`.
+A new link MUST return `201`. An add of a link that the Chat has MUST return `200` and that link. An invalid URL MUST return `400` with `invalid_path`. An add above the limit MUST return `409` with `limit`. A remove MUST name the Chat and the link ID and MUST return `204`. A link ID that the Chat does not have MUST return `404`.
 
 #### Scenario: A link ID from another Chat of the owner
 
@@ -134,12 +134,18 @@ A new link MUST return `201`. An add of a link that the Chat has MUST return `20
 
 ### Requirement: The list shows pull request status only when read admits it
 
-The list MUST include the status of a link only when the GitHub token is set and `read` admits the link URL. `read` MUST also admit the URL that GitHub returns. Each decision MUST use the `default` mode for that Chat. The status MUST contain the title, the number, the state, the added and deleted lines, and the CI rollup. Without status, a link MUST show its URL and its number.
+The list MUST include the status of a link only when the GitHub token is set, `read` is offered, and `read` admits the link URL. `read` MUST also admit the URL that GitHub returns. Each decision MUST use the `default` mode for that Chat. The status MUST contain the title, the number, the state, the added and deleted lines, and the CI rollup. Without status, a link MUST show its URL and its number.
 
 #### Scenario: No token is configured
 
 - **WHEN** the operator configures no GitHub token and the owner lists the links of a Chat
 - **THEN** each link has its URL and its number and has no status
+
+#### Scenario: The read tool is not offered
+
+- **WHEN** the operator configures a GitHub token but `read` is not offered, and the owner lists the links
+- **THEN** no link has status
+- **AND** Stead sends no GitHub request
 
 #### Scenario: Policy denies the link URL
 
@@ -160,12 +166,17 @@ The list MUST include the status of a link only when the GitHub token is set and
 
 ### Requirement: Status reads stay inside the shared GitHub budget
 
-Stead MUST send a maximum of one status request for one Chat in 60 seconds. In that period, the list MUST return the last status. During a GitHub rate limit wait, the list MUST send no request and MUST return the links. The status MUST NOT enter model context. The web client MUST show the title as plain text.
+Each API process MUST send a maximum of one status request for one Chat in 60 seconds. In that period, the list MUST return the result of the last request. An add or a remove of a link MUST end the period for its Chat. During a known GitHub rate limit wait, the list MUST send no request and MUST return the links. The status MUST NOT enter model context.
 
 #### Scenario: Two lists in one minute
 
-- **WHEN** the owner lists the links of a Chat two times in 10 seconds
+- **WHEN** the owner lists the links of a Chat two times in 10 seconds through one API process
 - **THEN** Stead sends one status request
+
+#### Scenario: A new link gets its status at once
+
+- **WHEN** the owner lists the links of a Chat, adds a link, and lists again in 10 seconds
+- **THEN** the second list has the status of the new link
 
 #### Scenario: A list during a rate limit wait
 
@@ -175,7 +186,7 @@ Stead MUST send a maximum of one status request for one Chat in 60 seconds. In t
 
 ### Requirement: The Changes section lists the links
 
-The Session details **Changes** section MUST show one row for each link of the open Chat. The owner MUST add a link from a pull request URL and remove a link from its row. The folded summary MUST show the number of links.
+The Session details **Changes** section MUST show one row for each link of the open Chat. The section MUST let the owner add a link from a pull request URL and remove a link from its row. The folded summary MUST show the number of links. The section MUST show the title as plain text.
 
 #### Scenario: A Chat with no links
 

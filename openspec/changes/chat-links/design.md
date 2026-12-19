@@ -5,15 +5,16 @@ See [proposal.md](proposal.md) for the motivation. The existing pieces this chan
 - `apps/api/src/db/schema/monitors.ts` is the nearest Chat-owned table: `owner_user_id` plus a
   composite foreign key `(chat_id, owner_user_id) → chats(id, owner_user_id)` with
   `on delete cascade`, under forced RLS.
-- `apps/api/src/github/api/url.ts` `parseGithubUrl` parses public GitHub locators from the
-  pathname only, so a query and a fragment never reach it. Its thread path accepts numbers up to
+- `apps/api/src/github/api/url.ts` `parseGithubUrl` parses a pull request URL from the pathname
+  only, so its query and fragment are ignored. Its thread path accepts numbers up to
   ten digits and does not check reserved owners; GitHub answers such an owner with not found.
 - `apps/api/src/github/pull-request/queries.ts` reads pull requests with the installation token.
   Its `PROJECTION` serves monitoring and has no title or line counts.
 - `apps/api/src/github/pull-request/source.ts` judges a URL outside a Run: it builds a context per
   Chat scope and calls the `read` admission with no Run and no recorded decision.
-- `apps/api/src/runs/monitor-store.ts` `lockChat` locks the Chat row and refuses an archived Chat
-  inside the tool transaction. `monitor` relies on it, because archive does not stop a live Run.
+- `apps/api/src/runs/monitor-store.ts` `lockChat` locks the Chat row through `ChatsRepository.lock`
+  and treats an archived Chat as missing inside the tool transaction, because archive does not
+  stop a live Run. It also retires the Chat's monitors, and its callers report `not_found`.
 - `apps/api/src/tools/monitor.ts` declares `classification: 'read_only'` although it writes a
   Chat-owned row.
 - A tool with no permission group is rejected with `no_allow`; `monitor` works on a stock install
@@ -60,10 +61,9 @@ and the store would then depend on GitHub availability for a purely local fact.
 as two links. The owner removes one. A rename is rare enough that a merge step is not worth its
 code.
 
-The row keeps the supplied `url` as well as the key, because `read` matches web locators with a
-case-sensitive path (`tool-call-permissions`). Admission therefore judges the spelling the model or
-owner gave, as `attach.ts` judges the supplied URL, and not a lowercase form that a reject clause
-written in the real case would miss.
+The row keeps the first added `url` as well as the key, because `read` matches web locators with a
+case-sensitive path (`tool-call-permissions`). Admission therefore judges the first added spelling
+and the lowercase key as reject texts, and after the read the URL GitHub returns.
 
 "Link key" is deliberately not "canonical URL": `github-pull-request-monitoring` uses that name for
 the URL GitHub returns. A later join between a link and a monitor on the same PR resolves the link
@@ -83,11 +83,16 @@ fail the batched status query. The table carries no `kind` column: the URL's for
 
 ### D3. Writes run under the Chat lock
 
-Every add and remove, from a tool or the owner, locks the Chat row first, refuses an archived Chat,
-then inserts with `on conflict (chat_id, link_key) do nothing`. A conflict returns the existing
-row. Only a real insert checks the count, so a repeated link succeeds at the cap, and the lock makes
-the count exact under concurrent adds. This is the `monitor-store` pattern; a live Run that outlasts
-an archive therefore gets `archived` from the tool.
+Every add and remove, from a tool or the owner, calls `ChatsRepository.lock` first. A missing Chat
+is `not_found`; an archived Chat is a new error type, `archived`, for the tool and the API. An add
+then looks up the link key, returns an existing row, counts the Chat's links, refuses the 51st with
+`limit`, and only then inserts. The lock makes the count exact under concurrent adds, and the
+lookup comes first, so a repeated link succeeds at the cap. Links do not reuse `MonitorStore`,
+whose `lockChat` reports an archived Chat as missing and retires its monitors.
+
+The transaction locks `chats` and then `chat_links` and takes no `runs` lock, so it forms no cycle
+with a send (chats then runs) or a Chat delete (runs then chats). Owner routes already lock the
+Chat row, for example `workspace-binding.repository.ts`.
 
 ### D4. Tools are `link` and `unlink`, classified `read_only`
 
@@ -102,7 +107,9 @@ example configuration ships `"link": { "allow": true }` and `"unlink": { "allow"
 
 `GET /chats/:chatId/links` loads the rows, then builds a context for the Chat scope as
 `source.ts` does, with no Run, and asks the `read` admission in the `default` mode for each stored
-`url`. Only the `read` group decides; the `monitor` group plays no part. Admitted links go to
+`url`, passing the link key as a reject text, as `admitDerivedCall` allows. `read` must also be
+offered, as `allowsGithubMonitorSource` requires through `artifactReadable`; that helper is not
+reused because it also requires the `monitor` group, which plays no part here. Admitted links go to
 GitHub through a fetch session built with `createAddressAdmission` in `default` mode, as
 `attach.ts` builds it, in one GraphQL query with one aliased
 `repository(owner:, name:) { pullRequest(number:) { … } }` field per link. The field uses a new
@@ -115,9 +122,14 @@ denial. Each alias is judged alone: a null alias or an alias with an error path 
 and the other aliases keep theirs. These list-time decisions are not recorded, as the poller's are
 not, because no Run exists to own them.
 
-The result is kept in process memory per Chat for 60 seconds, and a list inside that window
-returns it without a request. During the credential's rate-limit wait the route sends nothing. This
-bounds one Chat to one request a minute regardless of client refetches. **Alternative:** a stored
+The result of each request, a failure included, is kept in process memory per Chat for 60
+seconds, and a list inside that window returns it without a request. Concurrent lists share one
+pending request. An add or a remove deletes the Chat's entry, so a new link gets its status on the
+next list. Each insert removes expired entries, so the map holds only Chats listed in the last
+minute. The entry is read after the owner's rows load under RLS, so it never serves another
+owner. During the rate-limit wait that this process knows, the route sends nothing. This bounds
+one Chat to one request a minute for each API process; with N API replicas and no sticky
+sessions, the bound is N. The rate-limit wait is per process too, as the monitoring spec states. **Alternative:** a stored
 status column refreshed by the monitor poller. Rejected: most links have no monitor, and a stored
 cache needs a refresh job. **Alternative:** no cache. Rejected: the web refetches on live updates,
 and one owner could exhaust the installation budget that every owner's monitors share, which the
@@ -136,8 +148,8 @@ in the spec requirement "The owner API reports each add result".
 
 ### D7. Forks and shares
 
-`fork-copy.ts` and `fork-writer.ts` copy Chat and message rows only, so the owner fork needs no
-change. Public share and shared-fork reads have their own projections, which this change does not
+`fork-copy.ts` and `fork-writer.ts` copy the Chat row, its messages, and cited artifacts, and the
+fork keeps the Workspace binding; neither copies links, so the owner fork needs no change. Public share and shared-fork reads have their own projections, which this change does not
 touch. Layer 1 tests all three paths, because the table ships there.
 
 ## Risks / Trade-offs
@@ -153,8 +165,9 @@ touch. Layer 1 tests all three paths, because the table ships there.
   to that entry. The PR title is attacker-controlled text: the web renders it as plain text, and it
   never enters model context.
 - **[R3] Status reads drain the shared GitHub budget.** → D5's per-Chat window and the rate-limit
-  wait bound it to one request per Chat per minute. Many open Chats still add up; layer 2 adds this
-  to the threat-model entry.
+  wait bound it to one request per Chat per minute for each API process. Many open Chats and N
+  replicas still add up; layer 2 adds this to the threat-model entry. A Postgres-held window is
+  the upgrade if a measured installation needs it.
 - **[R4] Cross-owner leak through the new table.** → Forced RLS plus the composite foreign key;
   the negative isolation test covers API and direct database reads.
 - **[R5] Peer executors cannot call `link`.** → Accepted for this change. Detection in

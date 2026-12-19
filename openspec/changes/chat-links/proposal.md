@@ -43,7 +43,7 @@ with the installation token. What is missing is the association itself.
 
 - A Chat holds at most 50 links. The cap bounds a model loop; no current use comes near it.
 - Status is read with one GraphQL query for all links of a Chat, at most once per Chat per
-  minute, because the installation token's budget is shared with every owner's monitors.
+  minute in each API process, because the installation token's budget is shared with every owner's monitors.
   [#2267](https://github.com/usestead/stead/issues/2267#issuecomment-7596356439) measured one
   point for a compact batch by node id; the aliased query by owner, repository, and number is
   unmeasured, and layer 2 records its cost.
