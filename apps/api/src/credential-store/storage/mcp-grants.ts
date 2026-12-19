@@ -36,6 +36,43 @@ export type McpGrantKey = {
   readonly issuer: string;
 };
 
+/**
+ * What a login found of its grant at its start: the row and its generation,
+ * or no row. Its completion writes only while this still holds.
+ */
+export type McpGrantFence = {
+  readonly id: string;
+  readonly generation: number | null;
+} | null;
+
+function stillHolds(
+  current: StoredCredentialRow | undefined,
+  fence: McpGrantFence,
+): boolean {
+  if (current === undefined || fence === null) {
+    return current === undefined && fence === null;
+  }
+
+  return (
+    current.id === fence.id && current.grantGeneration === fence.generation
+  );
+}
+
+/** The row fields an installation grant's ciphertext is bound to. */
+function grantBinding(
+  id: string,
+  key: McpGrantKey,
+): Parameters<typeof sealPayload>[1] {
+  return {
+    id,
+    ownerUserId: null,
+    name: null,
+    service: 'mcp',
+    kind: 'oauth',
+    ...key,
+  };
+}
+
 type GrantRepository = Pick<
   StoredCredentialRepository,
   | 'findInstallationGrant'
@@ -69,33 +106,38 @@ export class McpGrants {
     return rows.map((row) => this.summarize(row));
   }
 
+  async fence(key: McpGrantKey): Promise<McpGrantFence> {
+    const row = await this.repository.findInstallationGrant(
+      canonicalGrantKey(key),
+    );
+
+    return row === undefined
+      ? null
+      : { id: row.id, generation: row.grantGeneration };
+  }
+
   /**
    * Stores a login's grant. A stored grant stays until this write succeeds:
    * it replaces the row at the version it read, or inserts, and a lost race
-   * reads again. Returns `undefined` when three attempts all lost.
+   * reads again. It writes only while `fence`, what the login found at its
+   * start, still holds, so a login cannot recreate a grant that a disconnect
+   * deleted or replace another login's grant. A refresh keeps the generation.
+   * Returns `undefined` when the fence fails or three attempts all lost.
    */
   async save(
     grant: McpGrantSecret,
     expiresAt: Date | null,
+    fence: McpGrantFence,
   ): Promise<{ readonly id: string } | undefined> {
     const key = canonicalGrantKey(grant);
 
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
       const current = await this.repository.findInstallationGrant(key);
-      const id = current?.id ?? randomUUID();
 
-      const sealed = sealPayload(
-        this.ring,
-        {
-          id,
-          ownerUserId: null,
-          name: null,
-          service: 'mcp',
-          kind: 'oauth',
-          ...key,
-        },
-        grant,
-      );
+      if (!stillHolds(current, fence)) return undefined;
+
+      const id = current?.id ?? randomUUID();
+      const sealed = sealPayload(this.ring, grantBinding(id, key), grant);
 
       if (current === undefined) {
         const inserted = await this.insert({

@@ -46,7 +46,7 @@ describe('McpGrants against the stored_credentials table', () => {
   });
 
   it('inserts a grant at generation 1 and finds it by the canonical resource and the exact issuer', async () => {
-    await grants.save(grant, null);
+    await grants.save(grant, null, null);
 
     const row = await repository.findInstallationGrant({
       resource: 'https://grants.test/mcp',
@@ -64,7 +64,7 @@ describe('McpGrants against the stored_credentials table', () => {
   });
 
   it('A login updates the existing row, changes the generation, and reactivates it', async () => {
-    await grants.save(grant, null);
+    await grants.save(grant, null, null);
     const first = await grants.summary(grant);
 
     if (first === undefined) throw new Error('no grant');
@@ -76,6 +76,7 @@ describe('McpGrants against the stored_credentials table', () => {
     await grants.save(
       { ...grant, accessToken: 'access-2' },
       new Date('2030-01-01'),
+      { id: first.id, generation: 1 },
     );
 
     const row = await repository.findInstallationGrant({
@@ -94,25 +95,59 @@ describe('McpGrants against the stored_credentials table', () => {
     expect(await grants.list()).toHaveLength(1);
   });
 
-  it('two concurrent first logins leave one row', async () => {
+  it('two concurrent first logins leave one row, and the later one fails', async () => {
     const results = await Promise.all([
-      grants.save(grant, null),
-      grants.save({ ...grant, accessToken: 'access-2' }, null),
+      grants.save(grant, null, null),
+      grants.save({ ...grant, accessToken: 'access-2' }, null, null),
     ]);
 
-    expect(results.every((result) => result !== undefined)).toBe(true);
+    expect(results.filter((result) => result !== undefined)).toHaveLength(1);
     expect(await grants.list()).toHaveLength(1);
   });
 
+  it('A disconnect during an installation login keeps the grant removed', async () => {
+    await grants.save(grant, null, null);
+    const fence = await grants.fence(grant);
+
+    await grants.remove(grant);
+
+    expect(
+      await grants.save({ ...grant, accessToken: 'access-2' }, null, fence),
+    ).toBeUndefined();
+    expect(await grants.summary(grant)).toBeUndefined();
+  });
+
+  it('Another login during an installation login wins', async () => {
+    await grants.save(grant, null, null);
+    const fence = await grants.fence(grant);
+
+    await grants.save({ ...grant, accessToken: 'access-2' }, null, fence);
+
+    const second = await repository.findInstallationGrant({
+      resource: 'https://grants.test/mcp',
+      issuer: 'https://auth.grants.test',
+    });
+
+    expect(
+      await grants.save({ ...grant, accessToken: 'access-3' }, null, fence),
+    ).toBeUndefined();
+    expect(
+      await repository.findInstallationGrant({
+        resource: 'https://grants.test/mcp',
+        issuer: 'https://auth.grants.test',
+      }),
+    ).toStrictEqual(second);
+  });
+
   it('deletes at the version it read and returns the grant to revoke', async () => {
-    await grants.save(grant, null);
+    await grants.save(grant, null, null);
 
     expect(await grants.remove(grant)).toEqual({ deleted: true, grant });
     expect(await grants.summary(grant)).toBeUndefined();
   });
 
   it('a grant is not listed by status of the named credentials', async () => {
-    await grants.save(grant, null);
+    await grants.save(grant, null, null);
 
     expect(await repository.listInstallation()).toEqual([]);
   });
