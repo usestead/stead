@@ -13,7 +13,7 @@ tickets it links: [#1860](https://github.com/usestead/stead/issues/1860) (client
 [#1849](https://github.com/usestead/stead/issues/1849) and [#2005](https://github.com/usestead/stead/issues/2005) (refresh),
 [#2293](https://github.com/usestead/stead/issues/2293) (one client for each installation and issuer), and
 [#2273](https://github.com/usestead/stead/issues/2273#issuecomment-7772901696) (owner Credential lane). Research:
-[MCP OAuth on a self-hosted installation](../../../docs/research/credentials/2026-11-20-mcp-oauth-self-hosted.md).
+[MCP OAuth on a self-hosted installation](../../../../docs/research/credentials/2026-11-20-mcp-oauth-self-hosted.md).
 
 ## What Changes
 
