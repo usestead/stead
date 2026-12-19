@@ -83,6 +83,7 @@ describe('McpGrantStore against the stored_credentials table', () => {
     await new McpGrants(repository, ring).save(
       grant,
       new Date(Date.now() + 30_000),
+      null,
     );
     const tokenRequests: Array<string> = [];
     const gate = Promise.withResolvers<void>();
@@ -121,6 +122,7 @@ describe('McpGrantStore against the stored_credentials table', () => {
     await new McpGrants(repository, ring).save(
       grant,
       new Date(Date.now() + 30_000),
+      null,
     );
     const tokenRequests: Array<string> = [];
 
@@ -150,6 +152,7 @@ describe('McpGrantStore against the stored_credentials table', () => {
     await new McpGrants(repository, ring).save(
       grant,
       new Date(Date.now() + 30_000),
+      null,
     );
 
     const row = await repository.findInstallationGrant({
