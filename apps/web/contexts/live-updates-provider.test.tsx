@@ -26,6 +26,7 @@ import {
   syncRunHistory,
 } from "@/lib/services/chat/active-runs";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
+import { chatLinksQueryKeys } from "@/lib/services/chat-links/queries";
 import { chatJobsQueryKeys } from "@/lib/services/jobs/queries";
 import type {
   RunMessage,
@@ -275,10 +276,10 @@ describe("LiveUpdatesProvider", () => {
     expect(
       queryClient.getQueryData(chatQueryKeys.detail(chatId)),
     ).toMatchObject({ title: "Pushed" });
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-      queryKey: chatJobsQueryKeys.chat(chatId),
-      exact: true,
-    });
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: chatJobsQueryKeys.chat(chatId), exact: true }],
+      [{ queryKey: chatLinksQueryKeys.chat(chatId), exact: true }],
+    ]);
   });
 
   it("fans run progress out to subscribers and ignores malformed frames", () => {
