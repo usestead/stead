@@ -61,6 +61,29 @@ design and keep the numbers of `add-mcp-oauth`.
   point for each of layers 1, 2, and 4. Revise the estimates with the measured sizes of the merged `add-mcp-oauth`
   layers: #2343, #2347, and #2351, about 3,000, 2,700, and 3,000 authored lines.
 
+### Leo's decisions on the open questions (2026-12-19)
+
+- **L10. A purge keeps the bindings of the grants that it deletes (OQ28).** Leo accepts the risk.
+  - A purge is an operator action against a lost key. It is not a revocation by the owner.
+  - The owner already approved the exact entry and digest of each binding.
+  - So the purge deletes no binding, unlike a grant disconnect (L8).
+  - Residual: a binding survives only in one narrow case. An operator put a new key first, and the grant was not
+    re-encrypted. The owner confirmed the binding after that key change, so its digest uses the new key. The purge then
+    deletes the grant, and the next login of that key applies the binding with no new Confirm.
+  - A binding whose digest used the removed key is already void (S9), so it cannot survive.
+  - OQ28 is closed.
+- **L11. The login card and the server entry ship in layer 5 (OQ24).** Leo accepts the plan of S8.
+  - Interim gap between layers 3 and 5: a Chat whose root came from Chat creation, a Project, or a fork shows no card.
+  - Its Workspace OAuth servers stay unavailable as `auth`, so the gap fails closed.
+  - OQ24 is closed.
+- **L12. The recommendations of OQ22, OQ23, OQ25, OQ26, and OQ27 are accepted.**
+  - OQ22: the purge uses its own marker, not a role (S12).
+  - OQ23: a Workspace `oauth` entry with a private-host MCP server URL is refused (S13).
+  - OQ25: no binding is re-stamped after a key change (S9).
+  - OQ26: the no-repeat store is the column `chats.mcp_login_notices` (S10).
+  - OQ27: operator servers get no server entry in this change (S11).
+  - OQ16 is closed too, because L7 answers it.
+
 ### Carried from `add-mcp-oauth`
 
 The archived design
@@ -105,7 +128,7 @@ This change builds on them and does not decide them again.
 
 ### Stead's choices in this proposal (not decisions by Leo)
 
-Each is an open question below with a recommended answer.
+Each has an open question below. L7, L9, and L12 close OQ14, OQ16, and OQ17. OQ15 and OQ18 to OQ20 stay open.
 
 - **S1.** The layers estimated over budget split now (`tasks.md`): `owner-workspace` into `owner-logins` and
   `owner-workspace`, and `owner-servers` into `owner-servers` and `owner-settings` (OQ14, closed by L9).
@@ -123,7 +146,7 @@ Each is an open question below with a recommended answer.
 - **S7.** The reserved header names are hop-by-hop names, `X-Forwarded-*`, `X-Real-IP`, `X-HTTP-Method-Override`, and
   `X-Method-Override` (OQ20).
 
-Choices made while applying L7 to L9 and the self-review findings, each with an open question:
+Choices made while applying L7 to L9 and the self-review findings. L11 and L12 accept each of them:
 
 - **S8.** `tasks.md` also names seams for layers 3 and 5, because their revised estimates are over budget too. The login
   notice and the F5 server entry ship in layer 5 with the declared-server notice, so layer 3 shows the card on the entry
@@ -249,7 +272,7 @@ the local superuser. The marker gives the same protection against a wrong code p
 - A request path cannot call the purge, because no request path sets the marker.
 - The function refuses a call under an owner identity or under the system marker.
 
-Residual: code that runs as `app` can set the marker and pass every key id. OQ22 asks Leo whether that needs the role.
+Residual: code that runs as `app` can set the marker and pass every key id. L12 accepts the marker without a role (OQ22).
 
 The header row (L3, `owner-servers`) is a new kind of the service `mcp`:
 
@@ -319,6 +342,11 @@ Two disconnects fence a pending login through step 5.
   approval of the owner. This also closes the
   accepted limit of the archived round 9 for owner logins. That limit is a login that started with no grant, completed
   after a second login stored a grant and the owner disconnected it. Its row is gone, so step 5 fails.
+
+The purge of a removed key is not a disconnect, and it deletes no binding (L10). The owner approved the entry and digest
+of each binding, and the operator removed the key, not the owner. Only a binding confirmed under the new first key can
+survive while its grant stayed under the removed key. The next login of that key then applies it with no new Confirm.
+`owner-logins` records this residual in the threat model.
 
 Both disconnects lock the login rows first, so a completion and a disconnect run one after the other. A disconnect before
 step 5 makes the completion fail. A disconnect after it removes what step 5 wrote. The tokens of an exchange that loses the
@@ -529,6 +557,7 @@ archived design. They apply to owner logins with the owner tests named here.
 | T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; a grant disconnect also deletes its bindings (L8); the final transaction fails without its row              | 2.4                |
 | T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                                  | 3.2, 3.4           |
 | T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                    | 2.4, 2.6           |
+| T25 A purge keeps a binding that the next login of its key applies                            | Accepted (L10): only a binding confirmed under a new first key survives; a binding under the removed key is void (S9); recorded in the threat model                               | 2.5                |
 
 `docs/product/threat-model.md` changes in the layer that ships the behavior: `owner-grants` (the owner lane and the two
 system-lane exceptions), `owner-logins` (owner logins, the Connect response, and the two accepted mix-up risks),
@@ -549,9 +578,11 @@ header value). The proposal layer does not edit it.
 - A header value is a static secret that never refreshes. A leak at the server side is outside Stead.
 - The registrable-domain warning cannot see a relay inside one domain (D12). The consent page at the honest server is the
   remaining defense.
-- `owner-workspace` shows the login card on the entry result only. A Chat whose Workspace root came from Chat creation, a
-  Project start location, or a fork has no card until `owner-settings` adds the notice. Its server stays unavailable as
-  `auth`, so this gap fails closed.
+- `owner-workspace` shows the login card on the entry result only (L11). A Chat whose Workspace root came from Chat
+  creation, a Project start location, or a fork has no card until `owner-notices` adds the notice. Its server stays
+  unavailable as `auth`, so this gap fails closed.
+- A purge keeps the bindings of the grants that it deletes (L10). A binding confirmed under a new first key, for a grant
+  that stayed under the removed key, then applies to the next login of that key with no new Confirm.
 - A daemon older than `owner-logins` reports an OAuth entry as unavailable with its unknown-field diagnostic.
 
 ## Migration Plan
@@ -559,7 +590,7 @@ header value). The proposal layer does not edit it.
 Pre-launch, so no compatibility paths. `owner-grants` adds the owner policy, the re-key policy, the key-id aggregate, and
 the purge function on `stored_credentials`. `owner-logins` adds `mcp_oauth_logins` and the grant binding table, each with
 forced RLS and an owner policy. `owner-servers` adds the declaration table and the `header` kind with its checks.
-`owner-settings` adds the column `chats.mcp_login_notices`, and `owner-workspace` adds none. Each migration is transactional and idempotent, with
+`owner-notices` adds the column `chats.mcp_login_notices`, and `owner-workspace` adds none. Each migration is transactional and idempotent, with
 `FORCE ROW LEVEL SECURITY` restored after generation. Rollback of a layer drops its migration on a disposable database. The
 live instance is not reset without Leo's agreement.
 
@@ -567,13 +598,14 @@ live instance is not reset without Leo's agreement.
 
 OQ1 and OQ2 were decided on 2026-12-16 (grant binding, and the operator switch). OQ3 stands as written (D9). OQ8 is
 settled by L6, with the layout as a design step in `owner-servers`. OQ5, OQ7, OQ9, and OQ11 of the archived change stay
-open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. L7 closes OQ17, and L9 closes OQ14. OQ22 to OQ28 come from the self-review (S8 to S13).
+open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. OQ22 to OQ28 come from the self-review (S8 to
+S13). L7 closes OQ17, and L9 closes OQ14. L10 to L12 close OQ16 and OQ22 to OQ28. OQ15 and OQ18 to OQ21 stay open.
 
 - **OQ14. Pre-split the layers?** Closed by L9: five layers stay, each with a seam named in `tasks.md`, and a layer
   splits only when its measured diff is over budget.
 - **OQ15. Origin change: refuse or clear?** Recommended: refuse without a new value (S2, D10).
-- **OQ16. Notice carrier.** Recommended: close it. L7 makes the notice a display-only part that carries the login card,
-  which is the answer of S3 and D11.
+- **OQ16. Notice carrier.** Closed by L12. L7 makes the notice a display-only part that carries the login card, which is
+  the answer of S3 and D11.
 - **OQ17. Notice and Settings Connect for Workspace servers.** Closed by L7. A Workspace entry that needs an action gets
   the entry card as its login notice, and Settings keeps Connect on a binding (S4) for a lost grant outside a Chat.
 - **OQ18. One host rule for both logins?** Recommended: keep the operator subdomain flag now, and move `mcp:login` to the
@@ -582,26 +614,25 @@ open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. L7 closes
 - **OQ20. Reserved header names.** Recommended: the list of S7.
 - **OQ21. Prior art for header values.** Recommended: a short source check of LibreChat custom user variables and Claude
   Code headers before `owner-servers` starts, recorded in its PR. It changes no spec unless it finds a defect.
-- **OQ22. A role for the purge?** The purge is gated on a marker, and code that runs as `app` can set it (D4).
-  Recommended: keep the marker. A compromised `app` session can already set any owner identity, so a role adds a second
+- **OQ22. A role for the purge?** Closed by L12: keep the marker. The purge is gated on a marker, and code that runs as
+  `app` can set it (D4). A compromised `app` session can already set any owner identity, so a role adds a second
   connection URL for every operator and closes no path that the owner lane leaves open. Revisit if Stead gains a database
   role per process.
 - **OQ23. A private MCP server URL for Workspace and owner sources?** F9 limits the `privateHosts` exemption of these
   sources to authorization-server requests. One reading of the finding would still let a Workspace entry with `oauth` use
   a listed host as its MCP server URL. This revision refuses it, so the MCP server URL of every Workspace and owner source
-  gets the fixed set with no exemption. Recommended: keep the refusal. A login does not make a repository-chosen URL
+  gets the fixed set with no exemption. Closed by L12: keep the refusal. A login does not make a repository-chosen URL
   safer to send requests to, and an operator who needs a private server can configure it in `mcpServers`.
-- **OQ24. Where do the notice and the server entry ship?** Recommended: layer 5, with seams for layers 3 and 5 (S8).
+- **OQ24. Where do the notice and the server entry ship?** Closed by L11: layer 5, with seams for layers 3 and 5 (S8).
   Layer 3 then merges with Workspace entries from Chat creation, a Project, or a fork that show no card until layer 5.
   Those servers stay `auth`, so the gap fails closed. The alternative moves task 5.1's Workspace part into layer 3, which
   is already about 2,800 lines.
-- **OQ25. Re-stamp bindings after a key rotation?** Recommended: no (S9). An operator removes an old key rarely, and the
+- **OQ25. Re-stamp bindings after a key rotation?** Closed by L12: no (S9). An operator removes an old key rarely, and the
   card offers Confirm. A re-stamp adds a write to every request path for that case.
-- **OQ26. The notice store.** Recommended: the `chats` column (S10). The row already has forced RLS, and single-flight
+- **OQ26. The notice store.** Closed by L12: the `chats` column (S10). The row already has forced RLS, and single-flight
   gives it one writer. A separate table would add a policy and an isolation test for the same data.
-- **OQ27. A server entry for operator servers too?** Recommended: not in this change (S11). An operator server in `auth`
+- **OQ27. A server entry for operator servers too?** Closed by L12: not in this change (S11). An operator server in `auth`
   that never connected is equally invisible to the model today, but changing it is outside #2335.
-- **OQ28. Bindings after a purge.** The purge deletes a grant of a removed key and leaves its bindings, so a later login
-  of that key would apply them with no new Confirm. L8 removes bindings with a disconnect for that reason. Recommended:
-  the purge function also deletes the bindings of the owner, resource, and issuer of each grant that it deletes, in the
-  same statement, from layer 2 on. This revision does not specify it yet.
+- **OQ28. Bindings after a purge.** Closed by L10: the purge keeps the bindings. The purge deletes a grant of a removed
+  key and leaves its bindings, so a later login of that key applies them with no new Confirm. The recommendation was to
+  delete them as a disconnect does (L8). Leo accepted the narrow residual of L10 instead.

@@ -91,7 +91,7 @@ An owner login that starts for a Workspace entry or for a binding MUST record th
 
 ### Requirement: An owner disconnect cancels the logins of its key
 
-An owner grant disconnect MUST run in one transaction. It MUST first delete each login row of that owner with the same canonical resource and exact issuer, claimed or not. It MUST then delete each grant binding of that owner, resource, and issuer. It MUST then delete the grant. After a disconnect, each Workspace entry of that key MUST need a new confirmation. A completion and a disconnect MUST lock the login row first, so they run one after the other. The code exchange stays outside both transactions.
+An owner grant disconnect MUST run in one transaction. It MUST first delete each login row of that owner with the same canonical resource and exact issuer, claimed or not. It MUST then delete each grant binding of that owner, resource, and issuer. It MUST then delete the grant. After a disconnect, each Workspace entry of that key MUST need a new confirmation. A purge of a removed key is not a disconnect, and it MUST NOT delete a grant binding (design L10). A completion and a disconnect MUST lock the login row first, so they run one after the other. The code exchange stays outside both transactions.
 
 #### Scenario: A disconnect during an owner login stores no grant
 
@@ -104,6 +104,12 @@ An owner grant disconnect MUST run in one transaction. It MUST first delete each
 - **WHEN** an owner has a grant and bindings of its key for two Workspace roots, and disconnects the grant
 - **THEN** the store holds no grant, no binding, and no login row of that key
 - **AND** after a new login from a declaration, both Workspace entries are unavailable with the reason `auth` until the owner confirms each
+
+#### Scenario: A purge keeps the binding of a purged grant
+
+- **WHEN** an owner has a grant and a binding of its key, and the purge deletes the grant because its key was removed
+- **THEN** the binding stays in the store
+- **AND** after a new login of that key, the bound entry connects with no new Confirm when the digest key of the binding is configured
 
 #### Scenario: A disconnect with no grant cancels the login
 

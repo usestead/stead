@@ -104,9 +104,8 @@ schedule, a monitor, or an automation.
 
 ## Open questions
 
-Leo decided the scope on 2026-12-19 (L1 to L6), and after the self-review (L7 to L9). The design lists thirteen choices
-of this proposal (S1 to S13) and the open questions OQ15, OQ16, and OQ18 to OQ28, each with a recommended answer. L7
-closed OQ17, and L9 closed OQ14. None blocks the proposal review. OQ24 changes what layer 3 ships, so it needs an answer
-before that layer starts.
+Leo decided the scope on 2026-12-19 (L1 to L6), after the self-review (L7 to L9), and on the open questions (L10 to
+L12). The design lists thirteen choices of this proposal (S1 to S13). L7, L9, and L10 to L12 close OQ14, OQ16, OQ17, and
+OQ22 to OQ28. OQ15 and OQ18 to OQ21 stay open, each with a recommended answer. None blocks the proposal review.
 
 The stack is in `tasks.md`. No implementation branch exists before Leo approves the proposal.
