@@ -296,3 +296,7 @@ providers; shipped profiles leave them unmounted),
 The [multi-device placement study](../product-vision/2026-10-18-multi-device-execution-placement.md)
 compares these mechanisms with OpenClaw nodes, Home Assistant voice satellites,
 Coder, and hosted cloud environments, and maps them to Stead's Node direction.
+
+## Specialized harnesses
+
+- [Codex Security](./codex-security.md). Defensive repository review with an explicit scan identity, scope manifest, and findings. The local CLI, SDK, and plugin are separate from the hosted service.
