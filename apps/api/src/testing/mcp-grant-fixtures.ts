@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { parseCredentialKeys } from '../credential-store/credential-keys';
 import type { GrantRepositoryFake } from './in-memory-grant-repository';
-import { canonicalGrantKey } from '../credential-store/mcp-grant-key';
+import { canonicalGrantKey } from '../credential-store/storage/mcp-grant-key';
 import type { McpGrantSecret } from '../credential-store/mcp-grants';
 import { sealPayload } from '../credential-store/storage/credential-cipher';
 import type { StoredCredentialRow } from '../credential-store/storage/stored-credential.repository';
