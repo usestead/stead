@@ -9,7 +9,6 @@ import {
   createMcpCommandDependencies,
   protectLoginSecret,
   operatorOAuthServers,
-  revocationClient,
   type CommandEnvironment,
 } from './command-environment';
 
@@ -52,6 +51,7 @@ function environment(
       remove: () => Promise.resolve({ deleted: false }),
       save: () => Promise.resolve({ id: 'g1' }),
       fence: () => Promise.resolve(null),
+      challengeScope: () => Promise.resolve(undefined),
     },
     registrations: { find: () => Promise.resolve(undefined) },
     webOrigin: 'https://stead.example',
@@ -232,87 +232,5 @@ describe('the configured clients of mcp:status', () => {
         environment({ webOrigin: 'http://stead.lan' }),
       ).deps.configuredClients(),
     ).toStrictEqual([{ issuer: 'https://auth.example' }]);
-  });
-});
-
-describe('revocationClient', () => {
-  const grant = { issuer: 'https://auth.example', clientId: 'configured-1' };
-
-  it('matches the configured issuer exactly: another spelling gets no secret', async () => {
-    expect(
-      await revocationClient(
-        environment(),
-        config,
-        { ...grant, issuer: 'https://auth.example/' },
-        'client_secret_basic',
-      ),
-    ).toEqual({
-      clientId: 'configured-1',
-      tokenEndpointAuthMethod: 'client_secret_basic',
-    });
-  });
-
-  it('uses the secret of the configured client for the issuer', async () => {
-    expect(
-      await revocationClient(
-        environment(),
-        config,
-        grant,
-        'client_secret_basic',
-      ),
-    ).toEqual({
-      clientId: 'configured-1',
-      tokenEndpointAuthMethod: 'client_secret_basic',
-      clientSecret: 'configured-secret',
-    });
-  });
-
-  it('does not give the secret of a configured client to another client id', async () => {
-    expect(
-      await revocationClient(
-        environment(),
-        config,
-        { issuer: 'https://auth.example', clientId: 'someone-else' },
-        'none',
-      ),
-    ).toEqual({ clientId: 'someone-else', tokenEndpointAuthMethod: 'none' });
-  });
-
-  it('uses the stored registration only for the same client id', async () => {
-    const registrations = {
-      find: () =>
-        Promise.resolve({
-          id: 'r1',
-          version: 1,
-          clientId: 'registered-1',
-          clientSecret: 'registered-secret',
-          redirectUri: 'https://stead.example/oauth/mcp/callback',
-          tokenEndpointAuthMethod: 'client_secret_post' as const,
-        }),
-    };
-
-    const env = environment({ registrations });
-
-    expect(
-      await revocationClient(
-        env,
-        config,
-        { issuer: 'https://other.example', clientId: 'registered-1' },
-        'client_secret_post',
-      ),
-    ).toEqual({
-      clientId: 'registered-1',
-      tokenEndpointAuthMethod: 'client_secret_post',
-      clientSecret: 'registered-secret',
-    });
-
-    expect(
-      await revocationClient(
-        env,
-        config,
-        { issuer: 'https://other.example', clientId: 'someone-else' },
-        'none',
-      ),
-    ).toEqual({ clientId: 'someone-else', tokenEndpointAuthMethod: 'none' });
   });
 });

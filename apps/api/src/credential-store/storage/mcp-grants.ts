@@ -116,6 +116,15 @@ export class McpGrants {
       : { id: row.id, generation: row.grantGeneration };
   }
 
+  /** The scope that the last `insufficient_scope` challenge asked for, for the next login. */
+  async challengeScope(key: McpGrantKey): Promise<string | undefined> {
+    const row = await this.repository.findInstallationGrant(
+      canonicalGrantKey(key),
+    );
+
+    return row === undefined ? undefined : this.open(row)?.challengeScope;
+  }
+
   /**
    * Stores a login's grant. A stored grant stays until this write succeeds:
    * it replaces the row at the version it read, or inserts, and a lost race
