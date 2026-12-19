@@ -13,17 +13,31 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const modelServer = path.join(root, "e2e/support/model-server.ts");
 
-async function waitReady(port, attempts = 40) {
-  for (let i = 0; i < attempts; i++) {
+// A cold `tsx` load on a loaded runner can take several seconds.
+const READY_DEADLINE_MS = 15_000;
+
+async function waitReady(port, child, getStderr) {
+  const deadline = Date.now() + READY_DEADLINE_MS;
+  while (Date.now() < deadline) {
+    // An early exit (for example EADDRINUSE on a colliding port) never becomes ready.
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(
+        `model server on :${port} exited (${child.exitCode ?? child.signalCode}) before becoming ready:\n${getStderr()}`,
+      );
+    }
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/ready`);
+      const response = await fetch(`http://127.0.0.1:${port}/ready`, {
+        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      });
       if (response.ok) return;
     } catch {
       // not listening yet
     }
     await delay(50);
   }
-  throw new Error(`model server on :${port} never became ready`);
+  throw new Error(
+    `model server on :${port} not ready within ${READY_DEADLINE_MS} ms:\n${getStderr()}`,
+  );
 }
 
 async function withModelServer(run) {
@@ -38,7 +52,7 @@ async function withModelServer(run) {
     stderr += chunk.toString();
   });
   try {
-    await waitReady(port);
+    await waitReady(port, child, () => stderr);
     await run(port);
   } finally {
     child.kill("SIGTERM");
