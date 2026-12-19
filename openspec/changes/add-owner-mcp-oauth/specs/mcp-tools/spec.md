@@ -17,7 +17,7 @@ For a remote Workspace entry with `oauth`, the Machine MUST resolve the declarat
 
 ### Requirement: The entry result offers Connect and Confirm for a server in the state auth
 
-A Workspace entry result MUST report each server in the state `auth` with that reason. The owner MUST see a login card for each such server with `oauth`. The card MUST show the server name, the resource origin, and the issuer host. It MUST show the warning of "Connect warns when the issuer has another registrable domain" in `mcp-oauth` when it applies. The card MUST offer Connect when no grant exists or the grant has the state `needs_login`. It MUST offer Confirm when a usable grant exists and no binding applies. A Confirm card MUST hold the definition digest and its key id. The model MUST NOT receive the card, an authorization URL, a definition digest, or either action. Only an authenticated request of the owner MUST create the URL.
+A Workspace entry result MUST report each server in the state `auth` with that reason. The owner MUST see a login card for each such server with `oauth`. The card MUST show the server name, the resource origin, and the issuer host. It MUST show the warning of "Connect warns when the issuer has another registrable domain" in `mcp-oauth` when it applies. The card MUST offer Connect when no grant exists or the grant has the state `needs_login`. It MUST offer Confirm when a usable grant exists and no binding applies. A Confirm card MUST hold the definition digest and its key id. The model MUST NOT receive the card, an authorization URL, a definition digest, or either action. Stead MUST create the URL only for an authenticated request of the owner.
 
 #### Scenario: The entry result names the reason auth
 
@@ -85,7 +85,7 @@ A Confirm from a notice MUST follow "A confirmation reads the entry again" in `m
 
 Stead MUST record each login card in the login-notice state of the Chat, in the transaction that writes it. The state MUST be the column `chats.mcp_login_notices`. It maps a server id to the action of its last card, and for Confirm to its digest and key id. Stead MUST NOT add a notice for a server whose state has the same action, digest, and key id.
 
-Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded. A retry of a Run MUST keep a notice that the Run already stored, and MUST NOT add a second one. An attempt that dispatches no model request MUST write no notice and MUST NOT change the state.
+Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded. The state MUST record the Run that wrote each card. A retry of a Run resets its reply, so it MUST write again each card that its Run recorded. The reply MUST hold one card for each server. An attempt that dispatches no model request MUST write no notice and MUST NOT change the state.
 
 #### Scenario: No repeat while the server stays down
 
@@ -458,3 +458,64 @@ A malformed Workspace MCP file, an invalid server name or entry, an unsupported 
 - **WHEN** a Workspace MCP file is malformed or contains an invalid server name or entry
 - **THEN** Workspace entry succeeds
 - **AND** each affected server is reported unavailable rather than partially admitted
+
+### Requirement: Workspace MCP servers share MCP bounds and defer mid-Run shadowing
+
+Workspace MCP servers MUST use the same supported protocol revisions, tool-id composition, declaration admission and neutralization, discovery and per-operation bounds, protected-value handling, result handling, per-call timeout, transport-specific availability and retry behavior as operator MCP servers, except that Workspace entries follow the Workspace interpolation protection and unresolvable-token behavior specified by `Workspace MCP configuration is portable and protects interpolated values` and `Secret interpolation marks a stdio value as protected`. MCP tool calls MUST NOT be automatically retried on any transport. Workspace tools MUST pass the same offer eligibility and `tools.permissions` authorization gates as operator tools; Workspace configuration, transport type, annotations, descriptions, and server claims MUST grant no additional execution authority.
+
+For a Chat, a started Workspace server MUST shadow an operator-configured server only when their server ids are byte-equal. If the Workspace server starts while an operator server's tools are already declared in the running attempt, the Workspace server MUST contribute no tools in that attempt, the operator tools MUST retain their executors for the rest of that attempt, and the entry result MUST report `shadows from the next Run`. From the next attempt that composes the live binding, including a retry attempt of the same Run, the started Workspace server MUST provide its admitted tools under the applicable namespaced ids and exact-id permission groups. A Workspace server whose id differs from an operator server id only by ASCII letter case MUST be reported unavailable with reason `case-only collision with an operator server` and MUST contribute no tools; the operator tools MUST remain unaffected. A Workspace server that has failed to start or is otherwise unavailable MUST NOT shadow the operator server, whose tools remain available under the usual gates.
+
+Two exceptions apply to the shadow rule above. A Workspace entry with `oauth` MUST NOT shadow an operator server. When its id equals an operator server id in any ASCII case, it MUST be unavailable with the reason `name_collision`. "A binding is checked at each use" in `mcp-oauth` states this rule. A Workspace server whose id equals an owner-declared server id in any ASCII case MUST also be unavailable with the reason `name_collision`, as `owner-mcp-servers` states.
+
+When an id is already present in the running attempt and is re-added after a Chat exits and re-enters or switches between roots defining the same server, the trusted in-Run tool-addition behavior in the `tool-calling` capability MUST apply. The new executor MUST be bound only when the newly admitted declaration is byte-for-byte identical to the retained in-memory declaration; otherwise that id MUST contribute no executor in this attempt and the entry result MUST report `available from the next Run`. Declarations MUST never be replaced or removed within the attempt, and the declaration comparison MUST remain in memory rather than being persisted.
+
+#### Scenario: Mid-Run Workspace shadowing is deferred
+
+- **WHEN** a Workspace server starts during an attempt, its id is byte-equal to an operator server id, and the operator server's tools are already declared
+- **THEN** the Workspace server contributes no tools to that attempt
+- **AND** the operator tools retain their executors for the rest of that attempt
+- **AND** the entry result reports `shadows from the next Run`
+- **AND** the next attempt, including a retry of the same Run, composes the started Workspace server from the live binding
+
+#### Scenario: Case-only Workspace server collision is unavailable
+
+- **WHEN** an operator server is named `web` and a started Workspace server is named `WEB`
+- **THEN** the Workspace server is reported unavailable with reason `case-only collision with an operator server`
+- **AND** it contributes no tools and leaves the operator server's tools unaffected
+
+#### Scenario: Started Workspace server shadows operator server on the next attempt
+
+- **WHEN** a Workspace MCP server is started before an attempt and has a byte-equal server id to an operator MCP server
+- **THEN** that Chat's next attempt uses the Workspace server's admitted tools under the applicable namespaced ids
+- **AND** the same exact-id permission groups apply
+
+#### Scenario: Failed Workspace server does not shadow operator server
+
+- **WHEN** a Workspace server has the same id as an operator server but the Workspace server failed to start
+- **THEN** the Workspace server is reported unavailable and does not shadow
+- **AND** the Chat can use the operator server's admitted tools under the usual gates
+
+#### Scenario: Re-adding an identical declaration restores its executor
+
+- **WHEN** a Chat exits and re-enters, or switches between Workspaces, during an attempt and the newly admitted declaration has an id already retained in the attempt with a byte-for-byte identical in-memory declaration
+- **THEN** the new Workspace executor is bound to the retained declaration
+- **AND** the declaration is not replaced or persisted for comparison
+
+#### Scenario: Re-adding a changed declaration waits for the next attempt
+
+- **WHEN** a Chat exits and re-enters, or switches between Workspaces, during an attempt and the newly admitted declaration has an id already retained in the attempt with a different in-memory declaration
+- **THEN** that id contributes no executor in the current attempt
+- **AND** the entry result reports `available from the next Run`
+- **AND** the retained declaration remains unchanged
+
+#### Scenario: Workspace MCP calls do not retry automatically
+
+- **WHEN** a Workspace MCP tool call fails with a transient transport error
+- **THEN** the call settles as one failed call without an automatic replay
+- **AND** any server recovery follows the existing transport-specific MCP retry behavior
+
+#### Scenario: A Workspace entry with oauth never shadows
+
+- **WHEN** an operator server is named `docs` and a started Workspace entry `docs` turns `oauth` on
+- **THEN** the Workspace entry is unavailable with the reason `name_collision` and contributes no tools
+- **AND** the next attempt still uses the tools of the operator server

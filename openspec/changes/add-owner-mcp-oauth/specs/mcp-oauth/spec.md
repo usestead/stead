@@ -235,7 +235,7 @@ A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding
 
 ### Requirement: A binding is checked at each use
 
-Stead MUST check the binding on each request of a Workspace entry with `oauth`. A disconnected binding MUST stop the next request. The id of the entry MUST NOT equal an operator server id in any ASCII case. When it does, no binding MUST apply, Stead MUST send no token, and the entry MUST be unavailable with the reason `name_collision`. This check MUST apply also when the operator adds the server after the confirmation.
+Stead MUST check the binding on each request of a Workspace entry with `oauth`. A disconnected binding MUST stop the next request. The id of the entry MUST NOT equal an operator server id in any ASCII case. When it does, a binding MUST NOT apply, Stead MUST send no token, and the entry MUST be unavailable with the reason `name_collision`. This check MUST apply also when the operator adds the server after the confirmation.
 
 #### Scenario: An operator server added after the confirmation
 
@@ -331,7 +331,7 @@ The grant binding table MUST have enabled and forced row-level security with an 
 
 ### Requirement: Operators have no read path to owner Credentials
 
-Only the owner of a grant MUST list, check, or disconnect it. `mcp:status` and `credential:status` MUST show no owner grant, owner header value, owner login, or binding. An operator command or endpoint MUST NOT read the content of an owner Credential. `credential:rotate-keys` and its purge are the two exceptions, and they show no owner row.
+A user other than the owner of a grant MUST NOT list, check, or disconnect it. `mcp:status` and `credential:status` MUST show no owner grant, owner header value, owner login, or binding. An operator command or endpoint MUST NOT read the content of an owner Credential. `credential:rotate-keys` and its purge are the two exceptions, and they show no owner row.
 
 #### Scenario: Operator status shows no owner row
 
@@ -621,13 +621,19 @@ Stead MUST add each token, client secret, header value, `code`, `state`, complet
 
 ### Requirement: The redirect URI is on the installation origin
 
-The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`, and the issuer segment for a registered or configured client. For an installation login, the page MUST NOT complete the login through the API, and it MUST show a completion value. For an owner login, the page MUST complete the login through the API, as "An owner login completes under the session of the owner" states. The API can find no owner login for an `o.` state. Then the page MUST show a failure that tells the owner to sign in and select Connect again. It MUST show no completion value, and it MUST NOT show the `code`.
+The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`, and the issuer segment for a registered or configured client. For an installation login, the page MUST NOT complete the login through the API, and it MUST show a completion value. For an owner login, the page MUST complete the login through the API, as "An owner login completes under the session of the owner" states. The API can find no owner login for an `o.` state. Then the page MUST show a failure that tells the owner to sign in and select Connect again. The page MUST show no completion value for an `o.` state in any outcome, also with no session. It MUST NOT show the `code`.
 
 #### Scenario: The callback page shows a value for an installation login
 
 - **WHEN** the browser reaches the callback page for an installation login
 - **THEN** the page shows one completion value
 - **AND** Stead stores no grant
+
+#### Scenario: An owner state with no session shows a failure
+
+- **WHEN** the browser reaches the callback page with an `o.` state, and no session is signed in
+- **THEN** the page tells the owner to sign in and select Connect again
+- **AND** the page shows no completion value and no `code`
 
 #### Scenario: An owner state with no login shows a failure
 

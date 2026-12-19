@@ -57,10 +57,9 @@ design and keep the numbers of `add-mcp-oauth`.
   binding of that owner, resource, and issuer, and the pending login rows of that key. Afterwards every repository needs a
   fresh Confirm (D6).
 - **L9. Five layers with named seams (F16, OQ14).** Keep the five implementation layers and re-estimate at each layer
-  boundary. A layer that measures over the budget splits along a seam that `tasks.md` names in advance. `tasks.md` names
-  a seam for layers 1, 2, and 4, as L9 asks, and for layers 3 and 5, whose revised estimates are also over budget. The
-  revised estimates use the measured sizes of the merged `add-mcp-oauth` layers: #2343, #2347, and #2351, about 3,000,
-  2,700, and 3,000 authored lines.
+  boundary. A layer that measures over the budget splits along a seam that `tasks.md` names in advance. Name a split
+  point for each of layers 1, 2, and 4. Revise the estimates with the measured sizes of the merged `add-mcp-oauth`
+  layers: #2343, #2347, and #2351, about 3,000, 2,700, and 3,000 authored lines.
 
 ### Carried from `add-mcp-oauth`
 
@@ -113,7 +112,7 @@ Each is an open question below with a recommended answer.
 - **S2.** A header value cannot be cleared by an origin change. The update that changes the origin must carry a new value,
   or Stead refuses it. L3 allows either form (OQ15).
 - **S3.** The login notice is a new display-only part of the reply, like the step-cap notice. It is not a context item,
-  because the glossary defines a context item as model input (D11, OQ16, closed by L7).
+  because the glossary defines a context item as model input (D11, OQ16).
 - **S4.** Settings offers Connect on a binding, which reads the entry from the Machine and root of the binding. So the
   login notice covers a bound Workspace server too, and a lost Workspace grant has a Connect in Settings (OQ17). L7 now
   gives every Workspace entry that needs an action the entry card as its notice, and Connect on a binding stays.
@@ -123,6 +122,20 @@ Each is an open question below with a recommended answer.
   `name_collision` (C4, OQ19).
 - **S7.** The reserved header names are hop-by-hop names, `X-Forwarded-*`, `X-Real-IP`, `X-HTTP-Method-Override`, and
   `X-Method-Override` (OQ20).
+
+Choices made while applying L7 to L9 and the self-review findings, each with an open question:
+
+- **S8.** `tasks.md` also names seams for layers 3 and 5, because their revised estimates are over budget too. The login
+  notice and the F5 server entry ship in layer 5 with the declared-server notice, so layer 3 shows the card on the entry
+  result only, and its gap fails closed (OQ24).
+- **S9.** Removing an old Credential key voids the bindings whose digest it keyed, and the owner confirms again. Bindings
+  are not re-stamped at use (F3, OQ25).
+- **S10.** The no-repeat store of the notice is the column `chats.mcp_login_notices` (F4, OQ26).
+- **S11.** The server entry of the availability record covers owner-scoped servers only. An operator server in `auth`
+  that never connected keeps the shipped behavior (F5, OQ27).
+- **S12.** The purge is gated on its own marker, not on a role that only the CLI uses (F2, OQ22).
+- **S13.** `privateHosts` exempts only authorization-server requests of Workspace and owner sources, so their MCP server
+  URLs get no exemption in any mode (F9, OQ23).
 
 ## Context
 
@@ -433,8 +446,10 @@ One part type serves the entry result and the notice (L7):
 No repeat (F4). The rule needs a store, because client sets are per process and stop when idle. The store is a new
 column `chats.mcp_login_notices`, a map from server id to the action of the last card and, for Confirm, its digest and
 key id. The `chats` row already has forced RLS with an owner policy, and single-flight leaves one Run that writes it. The
-dispatch transaction writes the card and the map together, so an attempt that dispatches nothing writes neither, and a
-retry finds the map and adds no second card. A new card is written when the server has no entry or the entry differs. An
+dispatch transaction writes the card and the map together, so an attempt that dispatches nothing writes neither. Each
+entry also records the Run that wrote the card. A retry resets the parts of its reply (`upsertRunningReply` in
+`apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`), so a retry writes again each card that its own Run
+recorded, and a later Run writes none for an unchanged entry. A new card is written when the server has no entry or the entry differs. An
 entry is removed when an attempt connects the server, or when the server leaves the declarations or the Workspace.
 Deriving the state from stored parts was rejected: the parts do not record that a server left `auth`.
 
@@ -552,12 +567,13 @@ live instance is not reset without Leo's agreement.
 
 OQ1 and OQ2 were decided on 2026-12-16 (grant binding, and the operator switch). OQ3 stands as written (D9). OQ8 is
 settled by L6, with the layout as a design step in `owner-servers`. OQ5, OQ7, OQ9, and OQ11 of the archived change stay
-open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. L7 closes OQ16 and OQ17, and L9 closes OQ14. OQ22 and OQ23 come from the self-review.
+open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. L7 closes OQ17, and L9 closes OQ14. OQ22 to OQ28 come from the self-review (S8 to S13).
 
 - **OQ14. Pre-split the layers?** Closed by L9: five layers stay, each with a seam named in `tasks.md`, and a layer
   splits only when its measured diff is over budget.
 - **OQ15. Origin change: refuse or clear?** Recommended: refuse without a new value (S2, D10).
-- **OQ16. Notice carrier.** Closed by L7: a display-only part of the reply, the login card (S3, D11).
+- **OQ16. Notice carrier.** Recommended: close it. L7 makes the notice a display-only part that carries the login card,
+  which is the answer of S3 and D11.
 - **OQ17. Notice and Settings Connect for Workspace servers.** Closed by L7. A Workspace entry that needs an action gets
   the entry card as its login notice, and Settings keeps Connect on a binding (S4) for a lost grant outside a Chat.
 - **OQ18. One host rule for both logins?** Recommended: keep the operator subdomain flag now, and move `mcp:login` to the
@@ -575,3 +591,17 @@ open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. L7 closes
   a listed host as its MCP server URL. This revision refuses it, so the MCP server URL of every Workspace and owner source
   gets the fixed set with no exemption. Recommended: keep the refusal. A login does not make a repository-chosen URL
   safer to send requests to, and an operator who needs a private server can configure it in `mcpServers`.
+- **OQ24. Where do the notice and the server entry ship?** Recommended: layer 5, with seams for layers 3 and 5 (S8).
+  Layer 3 then merges with Workspace entries from Chat creation, a Project, or a fork that show no card until layer 5.
+  Those servers stay `auth`, so the gap fails closed. The alternative moves task 5.1's Workspace part into layer 3, which
+  is already about 2,800 lines.
+- **OQ25. Re-stamp bindings after a key rotation?** Recommended: no (S9). An operator removes an old key rarely, and the
+  card offers Confirm. A re-stamp adds a write to every request path for that case.
+- **OQ26. The notice store.** Recommended: the `chats` column (S10). The row already has forced RLS, and single-flight
+  gives it one writer. A separate table would add a policy and an isolation test for the same data.
+- **OQ27. A server entry for operator servers too?** Recommended: not in this change (S11). An operator server in `auth`
+  that never connected is equally invisible to the model today, but changing it is outside #2335.
+- **OQ28. Bindings after a purge.** The purge deletes a grant of a removed key and leaves its bindings, so a later login
+  of that key would apply them with no new Confirm. L8 removes bindings with a disconnect for that reason. Recommended:
+  the purge function also deletes the bindings of the owner, resource, and issuer of each grant that it deletes, in the
+  same statement, from layer 2 on. This revision does not specify it yet.

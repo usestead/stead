@@ -68,7 +68,7 @@ The header name MUST be `Authorization` or MUST start with `X-`, compared in any
 
 ### Requirement: A header value is write-only
 
-Stead MUST store the header value as an owner Credential, as `credential-store` defines. No API response MUST hold the value after the save. Settings MUST show only that a value is set. The value MUST join the protected values of the server. It MUST NOT appear in model context, owner output, logs, Run events, or persisted errors.
+Stead MUST store the header value as an owner Credential, as `credential-store` defines. An API response MUST NOT hold the value after the save. Settings MUST show only that a value is set. The value MUST join the protected values of the server. It MUST NOT appear in model context, owner output, logs, Run events, or persisted errors.
 
 #### Scenario: A read returns no value
 
@@ -120,7 +120,7 @@ The purge of `credential-store` can delete a header row that a declaration refer
 
 ### Requirement: Header values are visible only to their owner
 
-Only the owner of a declaration MUST read its header state, use its value, replace it, or delete it. Another owner MUST NOT read, list, use, or overwrite the value through the API, Settings, a Run, or the store.
+A user other than the owner of a declaration MUST NOT read its header state, use its value, replace it, or delete it. Another owner MUST NOT read, list, use, or overwrite the value through the API, Settings, a Run, or the store.
 
 #### Scenario: Another owner cannot overwrite the value
 
@@ -310,7 +310,7 @@ Settings MUST list the declarations of the owner. Each declaration with the mode
 
 ### Requirement: Settings actions act on the rows of the owner
 
-Settings MUST offer Connect on declarations with the mode `oauth` and on bindings. It MUST offer Disconnect on grants and bindings, and Delete on declarations. Each action MUST act on the rows of that owner only. Settings MUST offer no Confirm, because a Workspace entry result owns it.
+Settings MUST offer Connect on declarations with the mode `oauth` and on bindings. It MUST offer Disconnect on grants and bindings, and Delete on declarations. Each action MUST act on the rows of that owner only. Settings MUST offer no Confirm, because the login card in the Chat owns it.
 
 #### Scenario: Connect on a binding
 

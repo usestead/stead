@@ -54,7 +54,8 @@ L3.
   response) and "The authorization URL names the server, the resource, and the issuer".
 - `mcp-tools`: the hub opens a Workspace OAuth entry, the entry result offers Connect and Confirm, and a display-only
   login notice tells the owner about a missing grant (ADDED). Reconnect,
-  the changed-grant recovery and its wait, eligibility, and Workspace configuration are modified for owner-scoped servers.
+  the changed-grant recovery and its wait, eligibility, Workspace configuration, and the Workspace shadow rule are
+  modified for owner-scoped servers.
 - `credential-store`: owner Credential visibility, the key-id aggregate, the purge, login rows, and the header row
   (ADDED). The grant row key, the grant generation, key rotation, and the offline re-encryption report are modified.
 - `instance-config`: `mcpOwnerServers.allowCalls` (ADDED). The permission and offered-tool requirements name the implicit
@@ -103,8 +104,9 @@ schedule, a monitor, or an automation.
 
 ## Open questions
 
-Leo decided the scope on 2026-12-19 (L1 to L6), and after the self-review (L7 to L9). The design lists seven choices
-of this proposal (S1 to S7) and the open questions OQ15 and OQ18 to OQ23, each with a recommended answer. L7 closed OQ16
-and OQ17, and L9 closed OQ14. None blocks the proposal review.
+Leo decided the scope on 2026-12-19 (L1 to L6), and after the self-review (L7 to L9). The design lists thirteen choices
+of this proposal (S1 to S13) and the open questions OQ15, OQ16, and OQ18 to OQ28, each with a recommended answer. L7
+closed OQ17, and L9 closed OQ14. None blocks the proposal review. OQ24 changes what layer 3 ships, so it needs an answer
+before that layer starts.
 
 The stack is in `tasks.md`. No implementation branch exists before Leo approves the proposal.

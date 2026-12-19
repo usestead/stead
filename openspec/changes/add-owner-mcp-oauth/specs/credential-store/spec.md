@@ -31,7 +31,7 @@ An owner Credential MUST be visible only in a transaction with the identity of t
 
 ### Requirement: The startup key check reads only key ids
 
-The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context. The exceptions are `credential:rotate-keys` and its purge of rows of a removed key.
+The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. Other code MUST NOT read owner rows in the system context. The exceptions are `credential:rotate-keys` and its purge of rows of a removed key.
 
 #### Scenario: A removed key of an owner grant stops startup
 
