@@ -39,7 +39,7 @@ At each attempt start, Stead MUST find each server in the state `auth` whose gra
 
 ### Requirement: The wait for a changed grant is bounded
 
-An attempt MUST wait for the reconnect of a changed grant for at most 30 seconds, the connect deadline of an MCP client. After that time, the server MUST stay unavailable for that attempt. When the reconnect starts, the server MUST leave the state `auth`, so a later attempt MUST NOT wait again for the same change. On the shared runtime the reconnect MUST continue, and its result MUST apply to a later attempt. In a client set that uses an owner grant, the reconnect MUST stop when the attempt ends, and the next attempt start MUST reconnect the server without a wait. A reconnect that fails for a reason other than `auth` MUST follow the usual reconnect rules of its client set.
+An attempt MUST wait for the reconnect of a changed grant for at most 30 seconds, the connect deadline of an MCP client. After that time, the server MUST stay unavailable for that attempt. When the reconnect starts, the server MUST leave the state `auth`. On the shared runtime the reconnect MUST continue, its result MUST apply to a later attempt, and a later attempt MUST NOT wait again for that change. In a client set that uses an owner grant, the reconnect MUST stop when the attempt ends. That stop MUST NOT consume the change: the server MUST keep a pending changed-grant reconnect until one reconnect connects or fails. At each later attempt start, Stead MUST reconnect a server with a pending changed-grant reconnect, and the attempt MUST wait for it for at most the same 30 seconds. A `read-only` attempt MUST NOT reconnect an owner-declared server, and the change stays pending. The wait comes before the tool catalog, so short attempts cannot stop every reconnect before it can finish. An owner grant MUST still be used only inside an attempt. A reconnect that fails for a reason other than `auth` MUST follow the usual reconnect rules of its client set.
 
 #### Scenario: A slow reconnect does not hold the attempt
 
@@ -49,13 +49,19 @@ An attempt MUST wait for the reconnect of a changed grant for at most 30 seconds
 
 #### Scenario: An owner-grant reconnect stops with its attempt
 
-- **WHEN** the reconnect of a changed owner grant takes longer than 30 seconds and the attempt ends
+- **WHEN** the reconnect of a changed owner grant takes longer than 30 seconds and the attempt ends before the reconnect connects or fails
 - **THEN** the reconnect stops
-- **AND** the next attempt start reconnects the server and does not wait for it
+- **AND** the next attempt start reconnects the server and waits for it for at most 30 seconds
+
+#### Scenario: Short attempts do not prevent an owner-grant reconnect
+
+- **WHEN** several attempts in a row end before the reconnect of a changed owner grant connects or fails
+- **THEN** each next attempt start reconnects the server and waits for it for at most 30 seconds before it builds the tool catalog
+- **AND** no request with the owner grant is sent while no attempt is active
 
 #### Scenario: A failed reconnect does not wait again
 
-- **WHEN** the reconnect of a changed grant fails and the grant does not change again
+- **WHEN** the reconnect of a changed grant fails before its attempt ends and the grant does not change again
 - **THEN** the next attempt does not wait for that server
 - **AND** a failure other than `auth` follows the usual reconnect rules of its client set
 
@@ -104,7 +110,7 @@ While ready, each instance-managed server MUST undergo complete discovery period
 
 A new turn MUST perform no MCP network I/O. The one exception is the bounded reconnect of a server whose grant changed, as "A login applies without a restart" states. It MUST bind the latest atomically published catalog at once, even if a refresh is in flight. A successful refresh MUST publish only after complete pagination and admission. Declaration additions, removals, and drift become visible to the next turn after that atomic publication. A discovery failure MUST withdraw the affected server at once. It MUST NOT retain a catalog that is known to have failed.
 
-A client set that uses an owner grant MUST suspend its reconnect timer and its periodic discovery outside a Run attempt. At attempt start, an unavailable server of such a set that is not in the state `auth` MUST start one reconnect, and the attempt MUST NOT wait for it. A server in the state `auth` MUST reconnect at attempt start only when its grant changed, as "A login applies without a restart" states. Every reconnect of such a set MUST stop when the attempt ends. A `read-only` attempt MUST NOT start an owner-declared server and MUST NOT run an attempt-start reconnect for one.
+A client set that uses an owner grant MUST suspend its reconnect timer and its periodic discovery outside a Run attempt. At attempt start, an unavailable server of such a set that is not in the state `auth` and has no pending changed-grant reconnect MUST start one reconnect, and the attempt MUST NOT wait for it. A server in the state `auth` MUST reconnect at attempt start only when its grant changed, as "A login applies without a restart" states. Every reconnect of such a set MUST stop when the attempt ends. A server with a pending changed-grant reconnect MUST reconnect at the next attempt start, and the attempt MUST wait for it, as "The wait for a changed grant is bounded" states. A `read-only` attempt MUST NOT start an owner-declared server and MUST NOT run an attempt-start reconnect for one.
 
 Within an attempt, source-declaration equality and executor and lifecycle checks MUST stay in memory. A new queue attempt MUST resolve fresh and MUST NOT restore a declaration from the database. An attempt that fails before it dispatches a model request MUST NOT create an availability comparison baseline.
 

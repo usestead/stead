@@ -63,7 +63,7 @@ Added behavior beyond the briefs, each decided by Leo on 2026-12-16 or 2026-12-1
   MCP row (one modified requirement).
 - `remote-machines`: the Machine no longer opens a Workspace entry that turns `oauth` on (one modified requirement).
 - `tool-call-permissions`: the implicit allow of the owner-server switch, with the decision reason `owner_server_allow`
-  (two modified requirements).
+  (three modified requirements).
 - `instance-config`: the remote entry accepts `oauth`, the operator permission and offered-tool requirements name the
   implicit allow of the owner-server switch and the offer of owner-declared servers (three modified requirements), and
   `mcpOAuth` and `mcpOwnerServers.allowCalls` are added (two added requirements).

@@ -406,12 +406,21 @@ An installation login MUST exist only in the `mcp:login` process that started it
 
 ### Requirement: A Workspace login records its binding target
 
-An OAuth login that starts for a Workspace entry MUST record the binding target of its Workspace root. The start request MUST take the Machine and the root from the Chat. A completion of that login MUST store the grant and the grant binding in one transaction. A login for another source MUST record no binding target.
+An OAuth login that starts for a Workspace entry MUST record the binding target of its Workspace root. The start request MUST take the Machine and the root from the Chat. A completion of that login MUST store the grant and the grant binding in one transaction. That transaction MUST also consume the login row, and it MUST fail and write nothing when the login row no longer exists. A login for another source MUST record no binding target.
 
 #### Scenario: A Workspace login stores a binding
 
 - **WHEN** an owner completes a login that started from a Workspace entry
 - **THEN** the grant and a binding for that target and definition digest exist
+
+#### Scenario: A disconnect during completion keeps the binding removed
+
+- **WHEN** an owner starts a login for a bound Workspace entry and disconnects the binding while the completion waits or its code exchange is in progress
+- **THEN** the completion fails, and it stores no grant and no binding
+- **AND** a grant that existed before the login stays as it was
+- **AND** the next request of that server carries no token, and the server is unavailable with the reason `auth`
+- **WHEN** the owner disconnects the binding after the completion wrote the grant and the binding
+- **THEN** the disconnect removes the binding
 
 ### Requirement: The definition digest stays on the server
 
@@ -471,12 +480,17 @@ A login for an existing grant key MUST keep the stored grant until the new grant
 
 ### Requirement: A login completes once
 
-Stead MUST find an owner login by the hash of the `state` and MUST consume it once. The `mcp:login` command MUST accept one completion value and then end. A second completion with the same `state` MUST fail. An unknown `state` MUST fail and MUST change no row.
+Stead MUST find an owner login by the hash of the `state`. Before it sends the code, Stead MUST claim the login in one statement, and only one completion can claim it. Stead MUST consume the claimed login in the transaction that writes the grant. That transaction MUST fail and write nothing when the login row no longer exists. A completion that fails after its claim MUST delete its login row. The `mcp:login` command MUST accept one completion value and then end. A second completion with the same `state` MUST fail and MUST send no code. An unknown `state` MUST fail and MUST change no row.
 
 #### Scenario: A replayed completion fails
 
 - **WHEN** a completion with a valid `state` succeeds and the same completion arrives again
 - **THEN** the second completion fails and the grant stays as the first completion wrote it
+
+#### Scenario: A completion during another exchange sends no code
+
+- **WHEN** a completion claimed a login and its code exchange is in progress, and a second completion with the same `state` arrives
+- **THEN** the second completion fails and sends no code to a token endpoint
 
 ### Requirement: The completion checks the issuer
 
@@ -531,6 +545,21 @@ Stead MUST show the server name, the origin of the resource, and the issuer host
 - **WHEN** a Workspace entry reports a server that needs login
 - **THEN** the result names the server and the reason `auth`
 - **AND** the result holds no authorization URL
+
+### Requirement: A login shows the scope that it requests
+
+Before Stead shows an authorization URL, it MUST show the scope that the URL requests. When the last `insufficient_scope` challenge of the server added scope tokens to that scope, Stead MUST name the tokens that only that challenge added. This MUST apply to `mcp:login` and to the response of an owner Connect. A login that requests no scope MUST show no scope line.
+
+#### Scenario: A login names the scope that a challenge added
+
+- **WHEN** the configured scope of `docs` is `read`, the last challenge of `docs` named `write`, and the operator runs `mcp:login docs`
+- **THEN** the output shows the requested scope `read write` before the URL
+- **AND** it names `write` as the scope that the last challenge of the server added
+
+#### Scenario: Connect shows the requested scope
+
+- **WHEN** an owner selects Connect for a server whose login requests a scope
+- **THEN** the response shows that scope with the URL and names any tokens that only the last challenge added
 
 ### Requirement: The operator logs in from the installation command
 
@@ -674,7 +703,7 @@ A server that uses an owner grant MUST NOT reconnect, discover again, or refresh
 
 ### Requirement: A server records its grant key
 
-Stead MUST record the exact and canonical resource and the exact issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and the `grant_generation` of the grant, or that none exists. The recorded `grant_generation` MUST be the value that Stead read before the failed request read the grant. Stead MUST NOT record the value of the row at the time it writes the record. For a Workspace entry, it MUST also record the row id of the binding that applied, or that none applied. Recovery and the owner list MUST use this record.
+Stead MUST record the exact and canonical resource and the exact issuer of each OAuth server at each discovery and each login. For a failure in the state `auth`, it MUST also record the row id and the `grant_generation` of the grant, or that none exists. The recorded row id and `grant_generation` MUST come from the same grant snapshot that the failed request used. Stead MUST NOT record a value from an earlier read, and it MUST NOT record the value of the row at the time it writes the record. After a 401 recovery, the failed request is the request that Stead sent again. For a Workspace entry, it MUST also record the row id of the binding that applied, or that none applied. Recovery and the owner list MUST use this record.
 
 #### Scenario: A grant appears
 
@@ -691,6 +720,12 @@ Stead MUST record the exact and canonical resource and the exact issuer of each 
 - **WHEN** a request reads the grant, a login then stores a new grant, and the request fails and the server becomes `auth`
 - **THEN** the record holds the generation that the request read
 - **AND** the next attempt start reconnects the server
+
+#### Scenario: The grant that the failed request used is no change
+
+- **WHEN** a login stores a new grant before a request reads the grant, the request uses that new grant, and the request fails and the server becomes `auth`
+- **THEN** the record holds the generation of the new grant
+- **AND** the next attempt start does not reconnect the server
 
 ### Requirement: A grant change is found from the record
 
@@ -1001,7 +1036,7 @@ A confirmation MUST take the Machine and the root from the Chat. It MUST read th
 
 ### Requirement: A grant binding names the Workspace root
 
-A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Each binding MUST be unique for its owner, Machine, root path, resource, issuer, and digest. Stead MUST NOT use repository or checkout records for a binding. Disconnect of a binding MUST remove that approval.
+A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Each binding MUST be unique for its owner, Machine, root path, resource, issuer, and digest. Stead MUST NOT use repository or checkout records for a binding. Disconnect of a binding MUST remove that approval. In the same transaction, the disconnect MUST first delete each login row of that owner that has the same binding target, resource, issuer, and definition digest, claimed or not, and then delete the binding. A completion and a disconnect MUST serialize on the login row.
 
 #### Scenario: A changed entry needs a new confirmation
 

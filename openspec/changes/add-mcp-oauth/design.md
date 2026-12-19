@@ -1,8 +1,8 @@
 # Design
 
-Leo decided the blocking and review items on 2026-12-16, 2026-12-17, and 2026-12-18. The decision record below lists them. This file treats them as settled.
+Leo decided the blocking and review items on 2026-12-16, 2026-12-17, 2026-12-18, and 2026-12-19. The decision record below lists them. This file treats them as settled.
 
-## Decision record (Leo, 2026-12-16 to 2026-12-18)
+## Decision record (Leo, 2026-12-16 to 2026-12-19)
 
 R1 to R4 are Leo's review items, called D1 to D4 in the message of that day. E1 to E5 are his round-2 decisions of the same
 day (#2290 comment 7786270224). They are renamed because D1 to D9 below name the decisions of this design.
@@ -78,6 +78,24 @@ day (#2290 comment 7786270224). They are renamed because D1 to D9 below name the
   issuer, `mcp:status` and the configuration guidance show the redirect URI of a configured client, and the completion
   compares the callback path with the recorded redirect URI (D6). The registration key, the registration lock, and the
   `mcpOAuth.clients` match use the exact issuer too (D4). A server leaves `auth` when its changed-grant reconnect starts (D7).
+- **Round 6 (Leo, 2026-12-19).** The `auth` record takes the grant row id and `grant_generation` from the same grant
+  snapshot that the failed request used, so the grant that request used is no change and a later login is one (D7). An
+  owner-grant changed-grant reconnect that an attempt end stopped runs again at each later attempt start, with the same
+  30-second wait, until one try connects or fails, and the owner grant stays inside attempts (D7). The omitted-permissions
+  rule of `tool-call-permissions` names the `owner_server_allow` exception in `default` mode (D9). Task 3.2 uses the
+  issuer-segment redirect URI for registered and configured clients and the bare callback for the CIMD client (D6). An
+  owner-login completion deletes its login row in the transaction that writes the grant and the binding, and a binding
+  disconnect deletes the matching login rows first, so a disconnect during a login keeps the binding removed (D6, D8). The
+  owner-login tests include the full hostile-metadata flow at an honest issuer that sends no `iss` (task 6.4).
+  Rejected: scoping a `403 insufficient_scope` recovery hint to the declaration that returned it. The grant is shared by
+  key. Every login shows the scope it requests before the URL and names the tokens that only the last challenge added
+  (Leo, Q4 of 2026-12-18: show only the challenge scope; `mcp:login` ships it, and round 6 writes it into `mcp-oauth` for
+  `mcp:login` and the owner Connect). The issuer decides what to grant. No other spec change.
+- **Stead's choices in round 6 (not decisions by Leo).** A completion claims its login row in one statement before it
+  sends the code, so a replayed completion sends no code twice, and the final transaction deletes the claimed row. A
+  completion that fails after its claim deletes its row. A binding disconnect deletes the login rows of the same entry
+  (target, resource, issuer, and definition digest), so another entry at that root keeps its login. The omitted-map
+  scenarios of `tool-call-permissions` name `allowCalls` off, and one scenario covers it on.
 
 ## Context
 
@@ -497,7 +515,8 @@ An owner login is a row of `mcp_oauth_logins`, which `owner-workspace` creates. 
 
 - `state_hash`: SHA-256 of a 256-bit random state. The state is never stored in clear. Unique.
 - the owner (`owner_user_id`, not null), the exact and canonical `resource`, the exact `issuer`, the redirect URI, the client id
-  used, for a stored registration its row id and row version, and `expires_at` (10 minutes).
+  used, for a stored registration its row id and row version, `expires_at` (10 minutes), and a claim marker that the
+  completion sets (round 6).
 - the PKCE verifier sealed with the Credential cipher.
 - the definition digest at start. One function computes it for logins and bindings: HMAC-SHA-256 over the server id, the
   transport, the URL, and the `oauth` settings, as configured or as the Machine resolved them. The key is derived with HKDF
@@ -513,10 +532,11 @@ An owner login is a row of `mcp_oauth_logins`, which `owner-workspace` creates. 
 
 Lanes (R2 and E4 of the record). The table has an owner policy and no system policy, with enabled and forced RLS. The
 completion request runs under the identity of the session, so owner B's request does not see owner A's login, finds no
-`state_hash`, and fails without consuming it. A start request deletes the expired rows of its own owner, so no system reader
+`state_hash`, and fails without claiming it. A start request deletes the expired rows of its own owner, so no system reader
 is needed for cleanup.
 
-`POST /mcp/oauth/complete` (owner logins only; `owner-workspace`) consumes the login in one statement (delete returning). Then:
+`POST /mcp/oauth/complete` (owner logins only; `owner-workspace`) claims the login in one statement (an update of an
+unclaimed row, returning it), so a second completion fails before it sends a code. A completion that fails after its claim deletes its login row. Then:
 
 1. The identity comes from the session. The owner never comes from `state`, `code`, or any body field.
 2. The digest of the current server definition must equal the recorded digest. Else the login fails as `server_changed` and
@@ -524,10 +544,12 @@ is needed for cleanup.
 3. A present `iss` must equal the recorded issuer as an exact string. An absent `iss` is refused when the issuer's metadata
    sets `authorization_response_iss_parameter_supported`. The callback path must be the recorded redirect URI, so a segment
    of another issuer is refused.
-4. The exchange sends the recorded `resource`, `redirect_uri` and verifier, then writes the grant row. For a login with a
-   binding target it writes the binding in the same transaction. A failed login leaves a stored grant as it was.
+4. The exchange sends the recorded `resource`, `redirect_uri` and verifier. Then one transaction deletes the claimed login
+   row, writes the grant row, and, for a login with a binding target, writes the binding. The transaction fails and writes
+   nothing when the delete finds no row, so a binding disconnect that removed the login first wins (D8, round 6). A failed
+   login leaves a stored grant as it was.
 
-For an installation login the waiting command does the same checks (steps 2 to 4) with the `state`, verifier, and digest it
+For an installation login the waiting command does the same checks (steps 2 to 4, with no login row to delete) with the `state`, verifier, and digest it
 holds. It accepts one completion value and then ends. It needs no running API process. It needs the web origin to serve the callback page.
 
 Callback input. The API refuses a callback URL longer than 8 KiB and a callback with more than one `iss`. Each comparison of a
@@ -561,10 +583,10 @@ D2:
   attempt) and each login. For an operator server this is runtime state. For an owner declaration it is also stored on the
   declaration row, so the Settings list does not connect. For a Workspace entry it is in the binding row. A
   failure in the `auth` state also records the grant's row id and `grant_generation`, or that no grant existed, and for a
-  Workspace entry the row id of the binding that applied, or that none applied. The recorded generation is the one that the
-  failed request read before it read the grant (the operator connector reads the generation before `isUsable`), never the
-  value of the row when the record is written. So a login that completes after the failed request read the grant counts as
-  a change at the next attempt start. A confirmation of a binding counts as a change. When a later discovery
+  Workspace entry the row id of the binding that applied, or that none applied. The recorded row id and generation come from the
+  same grant snapshot that the failed request used (round 6), never from an earlier read and never from the row when the
+  record is written. So a login that completes after the failed request read the grant counts as a change at the next
+  attempt start, and the grant that the failed request used does not. A confirmation of a binding counts as a change. When a later discovery
   names another issuer, the key changes, no grant exists for it, and the server is `auth`; the old grant stays until its holder
   disconnects it. The refresher uses only the recorded token endpoint and client id. A discovery that now names another issuer
   for a stored grant sends no token and no refresh to either issuer. `mcp:status` runs discovery for each operator entry, as a
@@ -582,18 +604,20 @@ D2:
   applies that deadline to initialization (`:820-823`) and again to tool discovery (`:1321-1324`); the attempt uses it once
   for its whole wait, which is a reading of E2's "existing connect timeout". A server not ready by then stays unavailable
   for that attempt. On the shared runtime its reconnect continues under its own deadlines and applies to a later attempt.
-  An owner-grant set stops it when the attempt ends (below). The first try consumes
-  the change: the server leaves `auth` when its reconnect starts, so a later attempt does not wait again. It enters `auth`
-  again only with a new failure, whose record follows the read order above. An `auth` server whose grant did not change gets
+  An owner-grant set stops it when the attempt ends (below). On the shared runtime the
+  first try consumes the change: the server leaves `auth` when its reconnect starts, so a later attempt does not wait again. It enters `auth`
+  again only with a new failure, whose record follows the snapshot rule above. An `auth` server whose grant did not change gets
   no reconnect at attempt start. On the shared
   operator runtime the reconnect is the existing single-flight reconnect, and concurrent attempts wait on the same one.
 - Owner grants stay inside Runs. A client set that uses an owner grant runs no background reconnect,
   no periodic discovery, and no refresh outside a Run attempt. It reconnects and refreshes only at attempt start or during a
-  Run. At attempt start an unavailable server of such a set that is not in `auth` starts one reconnect, and the attempt does not
-  wait for it. A server in `auth` reconnects only for a changed grant, and the attempt waits for it (E2). Every reconnect of
+  Run. At attempt start an unavailable server of such a set that is not in `auth` and has no pending changed-grant reconnect
+  starts one reconnect, and the attempt does not wait for it. A server in `auth` reconnects only for a changed grant, and the attempt waits for it (E2). Every reconnect of
   such a set stops when the attempt ends, a changed-grant reconnect that passed the 30-second wait included (Stead's choice,
-  round 4, made explicit in round 5). That server has left `auth`, so the next attempt start runs its one reconnect without
-  a second wait. A `read-only` attempt starts no owner-declared server and runs no attempt-start reconnect for one, so it does
+  round 4, made explicit in round 5). That stop does not consume the change (round 6): the server keeps a pending changed-grant
+  reconnect until one try connects or fails, and each attempt start that is not `read-only` for an owner-declared server runs it again and waits for it for at most the same 30 seconds. The wait comes
+  before the tool catalog, so a series of short attempts cannot stop every try before it can finish, and the owner grant
+  is still used only inside an attempt. A `read-only` attempt starts no owner-declared server and runs no attempt-start reconnect for one, so it does
   not consume a change. The owner's own
   disconnect is the one exception: its revocation request, and the revocation of a token that a racing refresh returned,
   run outside a Run. Its idle stop closes the transport, and the close sends no refresh. A shared operator runtime keeps its background
@@ -639,6 +663,15 @@ This follows Claude Code, the model Leo chose: a project-scoped server needs a p
 reset-project-choices` resets it, and OAuth sign-ins are stored per endpoint (code.claude.com/docs/en/mcp, docs only). The
 binding is narrower than that approval. It covers only the reuse of an owner grant by an entry with `oauth`; a Workspace
 server without `oauth` starts with no approval, as it does today.
+
+Disconnect during a login (round 6). An owner can start a login for a bound entry and disconnect the binding while the
+completion waits or its code exchange is in progress. The digest, the issuer, and the grant row do not change, so without a
+fence the completion would write the binding back without a new Connect. The completion therefore deletes its claimed login
+row in the transaction that writes the grant and the binding, and that transaction fails when the row is gone. A binding
+disconnect deletes the login rows of its target, resource, issuer, and definition digest, claimed or not, before it
+deletes the binding, in one transaction. Both transactions lock the login row first, so they serialize on it: a disconnect before the final write
+makes the completion fail, and a disconnect after it removes the binding that the completion wrote. The code exchange is a
+network call and stays outside both transactions. The tokens of an exchange that loses this race are never stored.
 
 Accepted residual. A different repository placed at a bound root path, with an identical entry, inherits the binding. It can
 reach only the server the owner approved, with the same URL and settings. Claude Code has the same property for each project
