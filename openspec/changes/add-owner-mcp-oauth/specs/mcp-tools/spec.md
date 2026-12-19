@@ -42,7 +42,7 @@ A Workspace entry result MUST report each server in the state `auth` with that r
 
 ### Requirement: A server that needs a login leaves a login notice
 
-Stead MUST check each owner-scoped server with `oauth` at the start of each Run attempt. It MUST add a login notice for each such server that needs an action of the owner. It MUST add the notice to the in-memory parts list of the attempt, as for the step-cap notice. It MUST also emit a Run event for the notice, and that event MUST stream it to the open Chat. The transaction that dispatches the first model request MUST NOT write the notice into the stored reply. Each later write of the reply parts MUST store it. The Run MUST continue without that server and MUST NOT wait for a login.
+Stead MUST check each owner-scoped server with `oauth` at the start of each Run attempt. It MUST add a login notice for each such server that needs an action of the owner. It MUST add the notice to the in-memory parts list of the attempt, as for the step-cap notice. It MUST also append a Run event for the notice in the transaction that dispatches the first model request, after `model.requested`. That event MUST stream the notice to the open Chat. That transaction MUST NOT write the notice into the stored reply. Each later write of the reply parts MUST store it. The Run MUST continue without that server and MUST NOT wait for a login.
 
 A Workspace entry needs an action when it has no grant, or its grant has the state `needs_login`. It also needs an action when a usable grant exists and no binding applies, also after its digest changed. Its notice MUST carry the login card of "The entry result offers Connect and Confirm for a server in the state auth". This MUST apply whatever set the Workspace root: Chat creation, a Project start location, an owner fork, or an entry.
 
@@ -83,9 +83,9 @@ A Confirm from a notice MUST follow "A confirmation reads the entry again" in `m
 
 ### Requirement: A login notice is written once for each needed action
 
-Stead MUST record each login notice in the login-notice state of the Chat, in the transaction that dispatches the first model request of the attempt. The state MUST be the column `chats.mcp_login_notices`. It maps a server id to the action of its last card, and for Confirm to its digest and key id. Stead MUST NOT add a notice for a server whose state has the same action, digest, and key id.
+Stead MUST record each login notice in the login-notice state of the Chat, in the transaction that dispatches the first model request of the attempt. The state and the Run event of the notice MUST commit together. The state MUST be the column `chats.mcp_login_notices`. It maps a server id to the action of its last card, and for Confirm to its digest and key id. Stead MUST NOT add a notice for a server whose state has the same action, digest, and key id.
 
-Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded. An owner fork starts with an empty login-notice state. The state MUST record the reply message that holds each card. A retry, a Continue, and a Regenerate reset that reply row. So each attempt that writes a reply row MUST add again to its parts list each card that the state records for that reply message. The reply MUST hold one card for each server. An attempt that dispatches no model request MUST add no notice and MUST NOT change the state.
+Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded, in the transaction that stores the tool result of that entry. An owner fork starts with an empty login-notice state. The state MUST record the reply message that holds each card. A retry, a Continue, and a Regenerate reset that reply row. So each attempt that writes a reply row MUST add again to its parts list each card that the state records for that reply message. A reply MUST hold at most one card for each server. A re-added card MUST replace a kept card for the same server, so the newest state wins. This applies when the collector is seeded with the kept parts of a Continue. It also applies when the finalizer joins the kept and rebuilt parts. A delivery at a step boundary that resets the reply without a dispatch MUST re-add the recorded cards under the same rule. It MUST append their Run events in the transaction that resets the reply. An attempt that dispatches no model request MUST add no notice and MUST NOT change the state.
 
 #### Scenario: No repeat while the server stays down
 
@@ -127,6 +127,17 @@ Stead MUST remove the entry of a server when an attempt connects that server. It
 
 - **WHEN** a reply holds a login notice, the server still needs the same action, and the owner continues that reply
 - **THEN** the continued reply holds the login notice once
+
+#### Scenario: A Continue replaces a kept card
+
+- **WHEN** the source reply holds a login card with Confirm and a settled tool call, the entry digest then changes, and the owner continues that reply
+- **THEN** the continued reply holds exactly one card for that server
+- **AND** that card offers Confirm with the current digest
+
+#### Scenario: A retry keeps one entry-result card
+
+- **WHEN** an entry result showed a card during an attempt, and a retry of the same Run starts
+- **THEN** the reply holds one card for that server
 
 #### Scenario: A connected server can get a notice again
 

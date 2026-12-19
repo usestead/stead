@@ -131,7 +131,8 @@ This change builds on them and does not decide them again.
 Each has an open question below. L7, L9, and L12 close OQ14, OQ16, and OQ17. OQ15 and OQ18 to OQ20 stay open.
 
 - **S1.** The layers estimated over budget split now (`tasks.md`): `owner-workspace` into `owner-logins` and
-  `owner-workspace`, and `owner-servers` into `owner-servers` and `owner-settings` (OQ14, closed by L9).
+  `owner-workspace`, and `owner-servers` into `owner-servers` and `owner-settings` (OQ14, closed by L9). This
+  records how the five layers came about; L9 keeps five layers with named seams.
 - **S2.** A header value cannot be cleared by an origin change. The update that changes the origin must carry a new value,
   or Stead refuses it. L3 allows either form (OQ15).
 - **S3.** The login notice is a new display-only part of the reply, like the step-cap notice. It is not a context item,
@@ -459,11 +460,12 @@ private to the owner: the model still reads them (`chat-recency-digest`).
 
 So the carrier is a new display-only part on the stored reply, the login card. It travels the path of the step-cap
 notice, with two duties. The attempt adds the part to its in-memory parts list, as `model-call-finish.ts` adds the cap
-notice to the collector. The attempt also enqueues a Run event, as `attempt-call-stream.ts` enqueues
-`run.step_cap_reached`. Each step write then stores the list, and the event streams the card to the open Chat without a
-reload. The event-to-part mapping of `assistant-transcript.ts` rebuilds the card when a transcript is read from events.
-A Continue replays the kept card through `kept-parts-events.ts`, as it replays a cap notice. `run_events` has an owner
-policy, and the public share reads no Run event, so the event reaches only the owner.
+notice to the collector. The attempt also appends a Run event for the card in the dispatch transaction, after
+`model.requested` (`attempt-dispatch.ts`), so the notice state and the event commit together (L5). Each step write then
+stores the list, and the event streams the card to the open Chat without a reload. The event-to-part mapping of
+`assistant-transcript.ts` rebuilds the card when a transcript is read from events. A Continue replays the kept card
+through `kept-parts-events.ts`, as it replays a cap notice. `run_events` has an owner policy, and the public share reads
+no Run event, so the event reaches only the owner.
 
 The dispatch transaction does not write the card into the stored reply (N1). Dispatch resets the reply parts to `[]`
 (`resetRunningReply` in `attempt-dispatch.ts`, `upsertRunningReply` in `running-reply-repository.ts`). Each step write
@@ -484,10 +486,10 @@ One part type serves the entry result and the notice (L7):
   resource origin, the issuer host from the recorded grant key, and the L5 warning when it applies. It offers Connect or
   Confirm. A Confirm card holds the digest and its key id. Confirm from a notice follows D8: the Machine and the root
   come from the `chats` row, the entry is read again, and the digest must match the card.
-- **When.** At each Run attempt, before its first model request. The transaction that dispatches that request writes
-  only the notice state, as it writes the tool-availability reminder. The card enters the parts list through its Run
-  event. The root can come from Chat creation, a Project start location, an owner fork, or an entry. An entry during the
-  Run shows the card on its entry result instead, and the notice state records it.
+- **When.** At each Run attempt, before its first model request. The attempt adds the card to its parts list and emits
+  its Run event. The dispatch transaction writes the notice state and the event, and no card into the stored reply. The
+  root can come from Chat creation, a Project start location, an owner fork, or an entry. An entry during the Run shows
+  the card on its entry result instead, and the notice state records it.
 - **Owner-declared servers** keep the L4 notice: the server name, the reason, and a link to Connect in Settings. The web
   client builds the link, so the stored part holds no URL.
 - Settings still offers Connect on a binding (S4), for a lost grant outside a Chat.
@@ -496,23 +498,27 @@ No repeat (F4). The rule needs a store, because client sets are per process and 
 column `chats.mcp_login_notices`, a map from server id to the action of the last card and, for Confirm, its digest and
 key id. The `chats` row already has forced RLS with an owner policy, and single-flight leaves one Run that writes it.
 The dispatch transaction writes the map, and the attempt adds each card that it recorded to its parts list. An attempt
-that dispatches nothing writes neither. Each entry also records the reply message that holds the card (N8). A retry, a
-Continue, and a Regenerate all reset that one row (`upsertRunningReply` in
-`apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`, keyed on `in_reply_to`). So each attempt that
-writes a reply row adds again each card that the map records for that reply message. A later Run on another turn adds
-none for an unchanged entry. A new card is added when the server has no entry or the entry differs. An entry is removed
-when an attempt connects the server, or when the server leaves the declarations or the Workspace. An owner fork starts
-with an empty login-notice state (N5). `ChatInheritedValues` in `chats-repository.ts` names each copied column, and the
-new column is not one of them. Deriving the state from stored parts was rejected: the parts do not record that a server
-left `auth`. The map can carry the reply id: `resetRunningReply` gets the row from the upsert in the dispatch
-transaction, and `in_reply_to` is unique, so the answered user message id names the same row. A Regenerate keeps the
-card because it replaces the reply in place (turn-actions D7) while the server still needs the same action. Keying on
-the Run missed that case, since a Regenerate is a new Run.
-
-Residual (moderate confidence). The map commits at dispatch, and the card reaches the stored reply at the next parts
-write. An attempt can end between the two, and its Run can end with no retry. Then the stored reply can lack a card that
-the map records, until the server connects or its action changes. A bound Workspace server and a declared server keep
-Connect in Settings in that case. An unbound Workspace entry shows its card again at the next entry.
+that dispatches nothing writes neither. An entry-result card is recorded in the transaction that stores the tool result
+of that entry. Each entry also records the reply message that holds the card (N8). A retry, a Continue, and a Regenerate
+all reset that one row (`upsertRunningReply` in `apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`,
+keyed on `in_reply_to`). So each attempt that writes a reply row adds again each card that the map records for that
+reply message. One card per server (M1). A Continue keeps the parts up to the last settled tool part
+(`continue-kept-parts.ts`), seeds the collector with them (`run-execution.service.ts`), and the finalizer joins the kept
+and rebuilt parts (`run-reply-finalizer.ts`). A kept card plus the re-add would make two cards, and a kept Confirm card
+can hold a stale digest. So a reply holds at most one card for each server, and the re-added card replaces a kept card
+for that server. The rule applies at the collector seed and at the finalizer merge, and to an entry-result card that a
+retry re-adds. A delivery at a step boundary (`deliverStartedCallBoundary` in `wake-boundary.service.ts`) resets the
+reply without a dispatch. Its closed reply holds the kept parts of the wake checkpoint, which hold a card only before
+the last settled tool part. So the delivered segment re-adds the recorded cards under the same rule, with their events
+in the delivery transaction (L4). A later Run on another turn adds none for an unchanged entry. A new card is added when
+the server has no entry or the entry differs. An entry is removed when an attempt connects the server, or when the
+server leaves the declarations or the Workspace. An owner fork starts with an empty login-notice state (N5).
+`ChatInheritedValues` in `chats-repository.ts` names each copied column, and the new column is not one of them. Deriving
+the state from stored parts was rejected: the parts do not record that a server left `auth`. The map can carry the reply
+id: `resetRunningReply` gets the row from the upsert in the dispatch transaction, and `in_reply_to` is unique, so the
+answered user message id names the same row. A Regenerate keeps the card because it replaces the reply in place
+(turn-actions D7) while the server still needs the same action. Keying on the Run missed that case, since a Regenerate
+is a new Run.
 
 The model does not see the card (F5). The shipped tool-availability record is keyed by tool id, so it cannot name a server
 that never connected: an owner-scoped server that is `auth` from its first attempt has no tool id. `tool-calling` is
@@ -614,7 +620,7 @@ header value). The proposal layer does not edit it.
 - The registrable-domain warning cannot see a relay inside one domain (D12). The consent page at the honest server is the
   remaining defense.
 - `owner-workspace` shows the login card on the entry result only (L11). A Chat whose Workspace root came from Chat
-  creation, a Project start location, or a fork has no card until `owner-notices` adds the notice. Its server stays
+  creation, a Project start location, or a fork has no card until layer 5 (`owner-notices` if it splits) adds the notice. Its server stays
   unavailable as `auth`, so this gap fails closed.
 - A purge keeps the bindings of the grants that it deletes (L10). So a binding confirmed under a new first key can
   survive while its grant stayed under the removed key. That binding applies to the next login of that key with no new
@@ -626,10 +632,10 @@ header value). The proposal layer does not edit it.
 Pre-launch, so no compatibility paths. `owner-grants` adds the owner policy, the re-key policy, the key-id aggregate,
 and the purge function on `stored_credentials`, and grants `app_rls` `SELECT` and `DELETE` on that table. `owner-logins`
 adds `mcp_oauth_logins` and the grant binding table, each with forced RLS and an owner policy. `owner-servers` adds the
-declaration table and the `header` kind with its checks. `owner-notices` adds the column `chats.mcp_login_notices`, and
-`owner-workspace` adds none. Each migration is transactional and idempotent, with `FORCE ROW LEVEL SECURITY` restored
-after generation. Rollback of a layer drops its migration on a disposable database. The live instance is not reset
-without Leo's agreement.
+declaration table and the `header` kind with its checks. Layer 5 (`owner-notices` if it splits) adds the column
+`chats.mcp_login_notices`, and `owner-workspace` adds none. Each migration is transactional and idempotent, with `FORCE
+ROW LEVEL SECURITY` restored after generation. Rollback of a layer drops its migration on a disposable database. The
+live instance is not reset without Leo's agreement.
 
 ## Open Questions
 
