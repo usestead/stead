@@ -69,7 +69,8 @@ L3.
   requirement, found by a conflict check of the shipped scenario "A read-only turn keeps the prompt prefix").
 
 `credential-refresh` and `search-projection` are unchanged. The refresh rules apply to owner grants by reference. The
-login card follows the display-only path of the step-cap notice.
+login card follows the display-only path of the step-cap notice. The search projection indexes text parts only, through
+`visibleMessageText` in `apps/api/src/chats/conversation-evidence.ts`, so it never reads a login card.
 
 ## Impact
 

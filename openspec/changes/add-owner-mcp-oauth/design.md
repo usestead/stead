@@ -497,7 +497,8 @@ entry also records the Run that wrote the card. A retry resets the parts of its 
 `apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`), so a retry adds again each card that its own Run
 recorded, and a later Run writes none for an unchanged entry. A new card is written when the server has no entry or the entry differs. An
 entry is removed when an attempt connects the server, or when the server leaves the declarations or the Workspace.
-Deriving the state from stored parts was rejected: the parts do not record that a server left `auth`.
+An owner fork starts with an empty login-notice state (N5). `ChatInheritedValues` in `chats-repository.ts` names each copied
+column, and the new column is not one of them. Deriving the state from stored parts was rejected: the parts do not record that a server left `auth`.
 
 Residual (moderate confidence). The map commits at dispatch, and the card reaches the stored reply at the next parts
 write. An attempt can end between the two, and its Run can end with no retry. Then the stored reply can lack a card that
