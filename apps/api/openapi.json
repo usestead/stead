@@ -5900,7 +5900,7 @@
             "description": ""
           },
           "400": {
-            "description": "The request failed validation."
+            "description": "The request is malformed."
           },
           "401": {
             "description": ""
@@ -5954,7 +5954,7 @@
             "description": ""
           },
           "400": {
-            "description": "The request failed validation."
+            "description": "Malformed binding id"
           },
           "401": {
             "description": ""
@@ -10775,23 +10775,32 @@
           },
           "server": {
             "type": "string",
-            "description": "The name of the Workspace MCP server."
+            "description": "The name of the Workspace MCP server.",
+            "minLength": 1,
+            "maxLength": 56
           },
           "resource": {
             "type": "string",
-            "description": "The resource of the grant the card named."
+            "description": "The resource of the grant the card named.",
+            "minLength": 1,
+            "maxLength": 8192
           },
           "issuer": {
             "type": "string",
-            "description": "The issuer of the grant the card named."
+            "description": "The issuer of the grant the card named.",
+            "minLength": 1,
+            "maxLength": 8192
           },
           "digest": {
             "type": "string",
-            "description": "The definition digest the card showed."
+            "description": "The definition digest the card showed.",
+            "pattern": "^[0-9a-f]{64}$"
           },
           "digestKeyId": {
             "type": "string",
-            "description": "The id of the Credential key of that digest."
+            "description": "The id of the Credential key of that digest.",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [

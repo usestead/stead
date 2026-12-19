@@ -149,29 +149,48 @@ export class ConfirmOwnerMcpBindingRequest {
   @IsUUID()
   chatId!: string;
 
-  @ApiProperty({ description: 'The name of the Workspace MCP server.' })
+  @ApiProperty({
+    description: 'The name of the Workspace MCP server.',
+    minLength: 1,
+    maxLength: 56,
+  })
   @IsString()
   @MinLength(1)
   @MaxLength(56)
   server!: string;
 
-  @ApiProperty({ description: 'The resource of the grant the card named.' })
+  @ApiProperty({
+    description: 'The resource of the grant the card named.',
+    minLength: 1,
+    maxLength: CALLBACK_FIELD_LIMIT,
+  })
   @IsString()
   @MinLength(1)
   @MaxLength(CALLBACK_FIELD_LIMIT)
   resource!: string;
 
-  @ApiProperty({ description: 'The issuer of the grant the card named.' })
+  @ApiProperty({
+    description: 'The issuer of the grant the card named.',
+    minLength: 1,
+    maxLength: CALLBACK_FIELD_LIMIT,
+  })
   @IsString()
   @MinLength(1)
   @MaxLength(CALLBACK_FIELD_LIMIT)
   issuer!: string;
 
-  @ApiProperty({ description: 'The definition digest the card showed.' })
+  @ApiProperty({
+    description: 'The definition digest the card showed.',
+    pattern: '^[0-9a-f]{64}$',
+  })
   @Matches(/^[0-9a-f]{64}$/u)
   digest!: string;
 
-  @ApiProperty({ description: 'The id of the Credential key of that digest.' })
+  @ApiProperty({
+    description: 'The id of the Credential key of that digest.',
+    minLength: 1,
+    maxLength: 128,
+  })
   @IsString()
   @MinLength(1)
   @MaxLength(128)

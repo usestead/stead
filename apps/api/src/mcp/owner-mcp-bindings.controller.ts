@@ -11,6 +11,7 @@ import {
   Post,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCookieAuth,
@@ -58,6 +59,7 @@ export class OwnerMcpBindingsController {
     description:
       'The caller has no such Chat, or its Workspace has no OAuth entry of that name.',
   })
+  @ApiBadRequestResponse({ description: 'The request is malformed.' })
   @ApiConflictResponse({ type: OwnerMcpLoginFailure })
   @ApiUnauthorizedResponse()
   async confirm(
@@ -86,6 +88,7 @@ export class OwnerMcpBindingsController {
   })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiNoContentResponse()
+  @ApiBadRequestResponse({ description: 'Malformed binding id' })
   @ApiNotFoundResponse({
     description: 'The caller has no binding with this id.',
   })

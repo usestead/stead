@@ -8,14 +8,33 @@
 
 export interface ConfirmOwnerMcpBindingRequest {
   chatId: string;
-  /** The name of the Workspace MCP server. */
+  /**
+   * The name of the Workspace MCP server.
+   * @minLength 1
+   * @maxLength 56
+   */
   server: string;
-  /** The resource of the grant the card named. */
+  /**
+   * The resource of the grant the card named.
+   * @minLength 1
+   * @maxLength 8192
+   */
   resource: string;
-  /** The issuer of the grant the card named. */
+  /**
+   * The issuer of the grant the card named.
+   * @minLength 1
+   * @maxLength 8192
+   */
   issuer: string;
-  /** The definition digest the card showed. */
+  /**
+   * The definition digest the card showed.
+   * @pattern ^[0-9a-f]{64}$
+   */
   digest: string;
-  /** The id of the Credential key of that digest. */
+  /**
+   * The id of the Credential key of that digest.
+   * @minLength 1
+   * @maxLength 128
+   */
   digestKeyId: string;
 }
