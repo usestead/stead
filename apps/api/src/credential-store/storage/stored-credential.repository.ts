@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import {
@@ -97,6 +97,32 @@ function clientOfIssuer(issuer: string) {
     eq(storedCredentials.issuer, issuer),
   );
 }
+
+function installationGrantOf(key: {
+  readonly resource: string;
+  readonly issuer: string;
+}) {
+  return and(
+    eq(storedCredentials.service, 'mcp'),
+    eq(storedCredentials.kind, 'oauth'),
+    isNull(storedCredentials.ownerUserId),
+    eq(storedCredentials.resource, key.resource),
+    eq(storedCredentials.issuer, key.issuer),
+  );
+}
+
+type InsertGrantInput = SealedPayload & {
+  readonly id: string;
+  readonly resource: string;
+  readonly issuer: string;
+  readonly expiresAt: Date | null;
+};
+
+type ReplaceGrantInput = SealedPayload & {
+  readonly id: string;
+  readonly expectedVersion: number;
+  readonly expiresAt: Date | null;
+};
 
 type ReplacePayloadInput = SealedPayload & {
   readonly id: string;
@@ -287,6 +313,87 @@ export class StoredCredentialRepository {
       );
 
       return work(clientRowOperations(tx, input.issuer));
+    });
+  }
+
+  /** The installation grant of one canonical resource and issuer. */
+  async findInstallationGrant(key: {
+    readonly resource: string;
+    readonly issuer: string;
+  }): Promise<Row | undefined> {
+    return this.systemTransaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(storedCredentials)
+        .where(installationGrantOf(key))
+        .limit(1);
+
+      return row;
+    });
+  }
+
+  async listInstallationGrants(): Promise<ReadonlyArray<Row>> {
+    return this.systemTransaction(async (tx) =>
+      tx
+        .select()
+        .from(storedCredentials)
+        .where(
+          and(
+            eq(storedCredentials.service, 'mcp'),
+            eq(storedCredentials.kind, 'oauth'),
+            isNull(storedCredentials.ownerUserId),
+          ),
+        ),
+    );
+  }
+
+  async insertInstallationGrant(input: InsertGrantInput): Promise<Row> {
+    return this.systemTransaction(async (tx) => {
+      const [row] = await tx
+        .insert(storedCredentials)
+        .values({
+          id: input.id,
+          ownerUserId: null,
+          name: null,
+          service: 'mcp',
+          kind: 'oauth',
+          resource: input.resource,
+          issuer: input.issuer,
+          grantGeneration: 1,
+          keyId: input.keyId,
+          payloadFormat: input.payloadFormat,
+          payload: input.payload,
+          expiresAt: input.expiresAt,
+        })
+        .returning();
+
+      if (row === undefined)
+        throw new Error('MCP grant insert returned no row');
+
+      return row;
+    });
+  }
+
+  /** A login replaces the grant: a new generation, active again, no refresh in flight. */
+  async replaceGrant(input: ReplaceGrantInput): Promise<Row | undefined> {
+    return this.systemTransaction(async (tx) => {
+      const [row] = await tx
+        .update(storedCredentials)
+        .set({
+          keyId: input.keyId,
+          payloadFormat: input.payloadFormat,
+          payload: input.payload,
+          expiresAt: input.expiresAt,
+          status: 'active',
+          grantGeneration: sql`${storedCredentials.grantGeneration} + 1`,
+          version: sql`${storedCredentials.version} + 1`,
+          ...CLEAR_REFRESH_STATE,
+          updatedAt: sql`now()`,
+        })
+        .where(atVersion(input.id, input.expectedVersion))
+        .returning();
+
+      return row;
     });
   }
 

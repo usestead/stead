@@ -4,13 +4,16 @@
 
 import * as Sentry from "@sentry/nextjs";
 
+import { callbackPrivacyOptions } from "@/lib/sentry-callback-privacy";
+
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
   // See sentry.client.config.ts.
   environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT || "local",
 
-  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
+  // Drops the MCP OAuth callback (its query holds an authorization code) from
+  // traces and scrubs it from events; everything else is fully sampled.
+  ...callbackPrivacyOptions,
 
   integrations: [
     Sentry.vercelAIIntegration(),

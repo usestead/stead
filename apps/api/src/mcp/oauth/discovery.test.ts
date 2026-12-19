@@ -32,7 +32,9 @@ const PRM = {
   authorization_servers: [ISSUER],
 };
 
-type Document = Readonly<Record<string, string | ReadonlyArray<string>>>;
+type Document = Readonly<
+  Record<string, string | boolean | ReadonlyArray<string>>
+>;
 
 const json = (body: Document) =>
   new Response(JSON.stringify(body), {
@@ -350,6 +352,38 @@ describe('discoverMcpOAuth', () => {
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
     });
+  });
+
+  it('A non-boolean RFC 9207 flag fails at discovery', async () => {
+    const { send } = network({
+      ...STANDARD,
+      'https://auth.example/.well-known/oauth-authorization-server': () =>
+        json({
+          ...AS_METADATA,
+          authorization_response_iss_parameter_supported: 'true',
+        }),
+    });
+
+    expect(
+      await reasonOf(discoverMcpOAuth({ serverUrl: SERVER, fetch: send })),
+    ).toBe('invalid_response');
+  });
+
+  it('A boolean RFC 9207 flag is kept', async () => {
+    const { send } = network({
+      ...STANDARD,
+      'https://auth.example/.well-known/oauth-authorization-server': () =>
+        json({
+          ...AS_METADATA,
+          authorization_response_iss_parameter_supported: true,
+        }),
+    });
+
+    const found = await discoverMcpOAuth({ serverUrl: SERVER, fetch: send });
+
+    expect(found.metadata.authorization_response_iss_parameter_supported).toBe(
+      true,
+    );
   });
 
   it('Metadata that holds a body over the limit fails', async () => {
