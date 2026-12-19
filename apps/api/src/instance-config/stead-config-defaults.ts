@@ -75,6 +75,7 @@ export const BUILT_IN_DEFAULTS: SteadConfig = {
     webAdapters: [],
   },
   github: {},
+  mcpOAuth: { privateHosts: [] },
   mcpServers: {},
   knowledge: {},
   skills: { directories: [] },
