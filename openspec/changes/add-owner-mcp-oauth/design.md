@@ -41,6 +41,19 @@ design and keep the numbers of `add-mcp-oauth`.
   - The Settings section "MCP servers" lists declarations, grants, and bindings, with Connect and Disconnect. Its layout is
     a design step in `owner-servers` (OQ8).
 
+### Leo's decisions after the self-review (2026-12-19)
+
+- **L7. The login notice carries the entry card (F1).** For a Workspace OAuth entry that needs an action, the display-only
+  login notice carries the same card as the `enter_workspace` entry result (D11).
+  - The card shows the server name, the resource origin, the issuer host, and the L5 warning when it applies.
+  - It offers Confirm when a grant exists and no binding applies, and Connect when no grant exists or the grant was lost.
+  - The notice is written at Run attempt start, wherever the Workspace root came from: Chat creation, a Project start
+    location, an owner fork, or a changed entry digest.
+  - Owner-declared servers keep the notice that links to Connect in Settings (L4).
+  - Confirm from the notice follows the rules of Confirm from the entry card (D8). The Machine and the root come from the
+    `chats` row, the entry is read again, and the digest must match the card.
+  - `context-injection` declares the card, its digest, and its action fields display-only.
+
 ### Carried from `add-mcp-oauth`
 
 The archived design
@@ -92,9 +105,10 @@ Each is an open question below with a recommended answer.
 - **S2.** A header value cannot be cleared by an origin change. The update that changes the origin must carry a new value,
   or Stead refuses it. L3 allows either form (OQ15).
 - **S3.** The login notice is a new display-only part of the reply, like the step-cap notice. It is not a context item,
-  because the glossary defines a context item as model input (D11, OQ16).
+  because the glossary defines a context item as model input (D11, OQ16, closed by L7).
 - **S4.** Settings offers Connect on a binding, which reads the entry from the Machine and root of the binding. So the
-  login notice covers a bound Workspace server too, and a lost Workspace grant has a Connect in Settings (OQ17).
+  login notice covers a bound Workspace server too, and a lost Workspace grant has a Connect in Settings (OQ17). L7 now
+  gives every Workspace entry that needs an action the entry card as its notice, and Connect on a binding stays.
 - **S5.** The owner Connect uses the registrable-domain warning. The operator flag of `mcp:login` keeps its shipped
   subdomain rule (OQ18).
 - **S6.** A Workspace entry with `oauth` whose id equals an operator server id does not shadow it. It is unavailable as
@@ -313,7 +327,7 @@ to it.
 So a Workspace entry with `oauth` uses an owner grant only when a binding of that owner applies. A binding is
 `(owner, Machine, root path, resource, issuer)` with the definition digest of the entry, read from
 `chats.workspace_root` and `workspace_executor_id`. It applies only when all of them match, so a changed entry or another
-root needs a new confirmation. The owner confirms from the entry result in the Chat. The confirm request reads the Machine
+root needs a new confirmation. The owner confirms from the entry card in the Chat, on the entry result or on a login notice (L7). The confirm request reads the Machine
 and the root from the `chats` row and the entry again from the Machine, and the digest must equal the one that the card
 showed. The card shows the server name, the resource origin, and the issuer host. The digest and its key id travel only
 in the confirm request and in a display-only part of the entry card.
@@ -378,35 +392,50 @@ discarded when the generation changes. A Chat with no Workspace gets the owner s
   header, inside attempts only (D7). It is not lost access, and the server does not get `auth`, because no login can fix
   it. The owner replaces the value in Settings.
 
-### D11. The login notice is a new display-only part of the reply
+### D11. The login notice carries the login card (L7)
 
 L4 asks for a notice that only the owner sees. No existing carrier gives that. The glossary defines a context item as
 model input on the context rail. "Owner-only" context items exist, for example the recency digest, but owner-only means
-private to the owner: the model still reads them (`chat-recency-digest`). The shipped tool-availability item is model
-input too, and its manifest is keyed by tool id, not by server.
+private to the owner: the model still reads them (`chat-recency-digest`).
 
-So the carrier is a new display-only message part on the stored reply, written the way `model-call-finish.ts` writes
-`data-cap-notice`. Request assembly keeps text, reasoning, `data-context`, and tool parts and drops every other part
-(`StoredReplyProjection.appendPart` in `apps/api/src/chats/context-builder.ts`), so a new part type stays out of model
-input with no change to the builder. The layer adds tests for the other readers, which this proposal did not check:
-compaction input, the search projection (which names cap notices explicitly), recall, the public share, and shared forks.
+So the carrier is a new display-only part on the stored reply, the login card, emitted the way the Run emits
+`data-cap-notice` and persisted with the reply. Request assembly keeps text, reasoning, `data-context`, and tool parts and
+drops every other part (`StoredReplyProjection.appendPart` in `apps/api/src/chats/context-builder.ts`), so a new part type
+stays out of model input with no change to the builder. AGENTS.md needs a spec for any omission from replay, so
+`context-injection` declares the card display-only (L7). The layer adds tests for the other readers: compaction input,
+the search projection (which names cap notices explicitly), recall, the public share, and shared forks.
 
-- The Run writes the notice for an owner-scoped server with `oauth` that is unavailable as `auth`: an owner-declared
-  server, or a Workspace entry whose binding applies. A Workspace entry with no binding keeps Connect and Confirm on its
-  entry result instead.
-- No repeat: the Run writes no second notice for that server in that Chat until the server leaves `auth`. The rule mirrors
-  the shipped operator log, "once per state change".
-- The part holds the server name and a reason code. The web client builds the link to Connect in Settings, so the stored
-  part holds no URL.
-- Settings offers Connect on a binding (S4). The binding row holds the Machine and the root path, so Connect reads the
-  entry from them without a Chat. A lost grant of a Workspace server therefore has a Connect in Settings.
+One part type serves the entry result and the notice (L7):
 
-The model still receives the shipped tool-availability item, which names the server and the reason `auth`. The notice and
-its link are what the model never sees. "Nothing waits" means that no Run waits for a login. The bounded 30-second wait of
-a changed grant (E2) is a wait for a reconnect after a login, and it stays.
+- **Workspace entries.** An entry with `oauth` needs an action when it has no grant, when its grant is `needs_login`, or
+  when a usable grant exists and no binding applies, a changed digest included. The card shows the server name, the
+  resource origin, the issuer host from the recorded grant key, and the L5 warning when it applies. It offers Connect or
+  Confirm. A Confirm card holds the digest and its key id. Confirm from a notice follows D8: the Machine and the root
+  come from the `chats` row, the entry is read again, and the digest must match the card.
+- **When.** At each Run attempt, in the transaction that dispatches its first model request, as the tool-availability
+  reminder is written. The root can come from Chat creation, a Project start location, an owner fork, or an entry. An
+  entry during the Run shows the card on its entry result instead, and the notice state records it.
+- **Owner-declared servers** keep the L4 notice: the server name, the reason, and a link to Connect in Settings. The web
+  client builds the link, so the stored part holds no URL.
+- Settings still offers Connect on a binding (S4), for a lost grant outside a Chat.
 
-Alternatives: render the link from the tool-availability item payload, which needs a per-server entry that the manifest
-does not have; or a Run event only, which the transcript would have to read for finished Runs (not checked here).
+No repeat (F4). The rule needs a store, because client sets are per process and stop when idle. The store is a new
+column `chats.mcp_login_notices`, a map from server id to the action of the last card and, for Confirm, its digest and
+key id. The `chats` row already has forced RLS with an owner policy, and single-flight leaves one Run that writes it. The
+dispatch transaction writes the card and the map together, so an attempt that dispatches nothing writes neither, and a
+retry finds the map and adds no second card. A new card is written when the server has no entry or the entry differs. An
+entry is removed when an attempt connects the server, or when the server leaves the declarations or the Workspace.
+Deriving the state from stored parts was rejected: the parts do not record that a server left `auth`.
+
+The model does not see the card (F5). The shipped tool-availability record is keyed by tool id, so it cannot name a server
+that never connected: an owner-scoped server that is `auth` from its first attempt has no tool id. `tool-calling` is
+modified so the record holds one server entry for such a server, and the reminder names the server with the reason
+`auth`. The card, its action, its digest, and its link are what the model never sees. "Nothing waits" means that no Run
+waits for a login. The bounded 30-second wait of a changed grant (E2) is a wait for a reconnect after a login, and it
+stays.
+
+Alternatives: a Run event only, which the transcript would have to read for finished Runs; or a card on the triggering
+user message beside the availability reminder, which would put an owner action inside the owner's own message.
 
 ### D12. The mix-up warning and the accepted risks for untrusted metadata
 
@@ -462,18 +491,18 @@ check them before `owner-servers`.
 Each row has a mitigation and a test in `tasks.md`. T2, T3, T5, T6, T11, T14, T15, and T16 are the shipped rows of the
 archived design. They apply to owner logins with the owner tests named here.
 
-| Threat                                                                                        | Mitigation                                                                                                                                                                    | Test               |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding | 2.6, 3.3           |
-| T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL with no interpolated part, never a header or token                                                              | 3.1                |
-| T8 One owner uses, lists, or disconnects the grant, login, binding, or declaration of another | Owner RLS lane, enabled and forced, fail closed; every service call runs `runAs(owner)`; no operator read path                                                                | 1.2, 1.3, 2.3, 4.5 |
-| T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id`, returns counts, and needs its own marker; re-key has its own marker; status commands list no owner row        | 1.2, 1.4, 1.5      |
-| T19 Another owner reads, uses, or overwrites a header value                                   | Header row on the owner lane; write-only API; owner-scoped update; negative isolation test                                                                                    | 4.2, 4.5           |
-| T20 A header value reaches another origin or a Machine                                        | Origin bound in the row and in the associated data; header only to the recorded origin; no redirect; hub-only servers; origin change needs a new value                        | 4.2, 4.3           |
-| T21 The login notice puts login material in the Chat or in model input                        | Display-only part with the server name and a reason code; no URL stored; omitted from request assembly, search, recall, and public share                                      | 5.1                |
-| T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; the final transaction fails without its row                                                             | 2.4                |
-| T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                              | 2.6, 3.3           |
-| T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                | 2.4, 2.7           |
+| Threat                                                                                        | Mitigation                                                                                                                                                                        | Test               |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding     | 2.6, 3.3           |
+| T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL with no interpolated part, never a header or token                                                                  | 3.1                |
+| T8 One owner uses, lists, or disconnects the grant, login, binding, or declaration of another | Owner RLS lane, enabled and forced, fail closed; every service call runs `runAs(owner)`; no operator read path                                                                    | 1.2, 1.3, 2.3, 4.5 |
+| T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id`, returns counts, and needs its own marker; re-key has its own marker; status commands list no owner row            | 1.2, 1.4, 1.5      |
+| T19 Another owner reads, uses, or overwrites a header value                                   | Header row on the owner lane; write-only API; owner-scoped update; negative isolation test                                                                                        | 4.2, 4.5           |
+| T20 A header value reaches another origin or a Machine                                        | Origin bound in the row and in the associated data; header only to the recorded origin; no redirect; hub-only servers; origin change needs a new value                            | 4.2, 4.3           |
+| T21 The login notice puts login material in the Chat or in model input                        | Display-only login card declared in `context-injection`; no URL stored; digest only on a Confirm card; omitted from request assembly, compaction, search, recall, share, and fork | 5.1                |
+| T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; the final transaction fails without its row                                                                 | 2.4                |
+| T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                                  | 2.6, 3.3           |
+| T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                    | 2.4, 2.7           |
 
 `docs/product/threat-model.md` changes in the layer that ships the behavior: `owner-grants` (the owner lane and the two
 system-lane exceptions), `owner-logins` (owner logins, the Connect response, and the two accepted mix-up risks),
@@ -493,6 +522,9 @@ header value). The proposal layer does not edit it.
 - A header value is a static secret that never refreshes. A leak at the server side is outside Stead.
 - The registrable-domain warning cannot see a relay inside one domain (D12). The consent page at the honest server is the
   remaining defense.
+- `owner-workspace` shows the login card on the entry result only. A Chat whose Workspace root came from Chat creation, a
+  Project start location, or a fork has no card until `owner-settings` adds the notice. Its server stays unavailable as
+  `auth`, so this gap fails closed.
 - A daemon older than `owner-logins` reports an OAuth entry as unavailable with its unknown-field diagnostic.
 
 ## Migration Plan
@@ -500,7 +532,7 @@ header value). The proposal layer does not edit it.
 Pre-launch, so no compatibility paths. `owner-grants` adds the owner policy, the re-key policy, the key-id aggregate, and
 the purge function on `stored_credentials`. `owner-logins` adds `mcp_oauth_logins` and the grant binding table, each with
 forced RLS and an owner policy. `owner-servers` adds the declaration table and the `header` kind with its checks.
-`owner-workspace` and `owner-settings` add none. Each migration is transactional and idempotent, with
+`owner-settings` adds the column `chats.mcp_login_notices`, and `owner-workspace` adds none. Each migration is transactional and idempotent, with
 `FORCE ROW LEVEL SECURITY` restored after generation. Rollback of a layer drops its migration on a disposable database. The
 live instance is not reset without Leo's agreement.
 
@@ -508,16 +540,14 @@ live instance is not reset without Leo's agreement.
 
 OQ1 and OQ2 were decided on 2026-12-16 (grant binding, and the operator switch). OQ3 stands as written (D9). OQ8 is
 settled by L6, with the layout as a design step in `owner-servers`. OQ5, OQ7, OQ9, and OQ11 of the archived change stay
-open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap.
+open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. L7 closes OQ16 and OQ17, and L9 closes OQ14. OQ22 and OQ23 come from the self-review.
 
 - **OQ14. Pre-split the layers?** Recommended: yes, as `tasks.md` plans. The estimates are about 3,500 and 3,100 lines, and
   Leo split `owner-workspace` on its estimate on 2026-12-17.
 - **OQ15. Origin change: refuse or clear?** Recommended: refuse without a new value (S2, D10).
-- **OQ16. Notice carrier.** Recommended: a display-only part of the reply (S3, D11), not a Run event and not a context
-  item.
-- **OQ17. Notice and Settings Connect for Workspace servers.** L4 reads as covering every owner login, and L6 puts Connect
-  in Settings. Recommended: yes, through Connect on a binding (S4, D11). The cost is that a Settings Connect needs the
-  Machine of the binding online to read the entry. A Workspace entry with no binding stays on its entry result.
+- **OQ16. Notice carrier.** Closed by L7: a display-only part of the reply, the login card (S3, D11).
+- **OQ17. Notice and Settings Connect for Workspace servers.** Closed by L7. A Workspace entry that needs an action gets
+  the entry card as its login notice, and Settings keeps Connect on a binding (S4) for a lost grant outside a Chat.
 - **OQ18. One host rule for both logins?** Recommended: keep the operator subdomain flag now, and move `mcp:login` to the
   registrable-domain rule in a later chore if Leo wants one rule.
 - **OQ19. An OAuth entry with an operator id.** Recommended: `name_collision`, not a shadow (S6, D8).

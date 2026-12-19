@@ -30,8 +30,8 @@ operator change [`2026-12-19-add-mcp-oauth`](../archive/2026-12-19-add-mcp-oauth
   servers are available in every Chat of the owner. `mcpOwnerServers.allowCalls`, off by default, lets their tools run in
   `default` mode without a permission group, with the reason `owner_server_allow`.
 - **Run rules.** Owner Credentials serve only Runs whose origin is `owner` or `agent`, and only inside a Run attempt. A
-  server with no grant fails alone, the Run does not wait for a login, and a display-only login notice tells the owner
-  where to connect. Settings offers Connect on declarations and on grant bindings.
+  server with no grant fails alone, and the Run does not wait for a login. A display-only login notice tells the owner
+  where to connect. For a Workspace entry it carries the Connect or Confirm card of the entry result (L7). Settings offers Connect on declarations and on grant bindings.
 - **Mix-up.** The Connect response warns when the issuer has another registrable domain than the resource. Two limits of
   the mix-up defense are accepted risks for Workspace and owner sources.
 
@@ -60,14 +60,15 @@ L3.
 - `instance-config`: `mcpOwnerServers.allowCalls` (ADDED). The permission and offered-tool requirements name the implicit
   allow and the offer of owner-declared servers.
 - `tool-call-permissions`: the implicit allow with the reason `owner_server_allow` (three modified requirements).
-- `tool-calling`: name collisions with owner-declared servers, and no shadow by a Workspace OAuth entry (one modified
-  requirement).
+- `tool-calling`: name collisions with owner-declared servers, and no shadow by a Workspace OAuth entry. The availability
+  record and reminder name an owner-scoped server in `auth` that has no tool id yet (three modified requirements).
+- `context-injection`: the MCP login card is a declared display-only part (ADDED).
 - `remote-machines`: the Machine reports, and does not open, a Workspace entry with `oauth` (one modified requirement).
 - `permission-modes`: a `read-only` attempt also has no declaration of an owner-declared server (one modified
   requirement, found by a conflict check of the shipped scenario "A read-only turn keeps the prompt prefix").
 
 `credential-refresh` and `search-projection` are unchanged. The refresh rules apply to owner grants by reference. The
-login notice follows the display-only path of the step-cap notice.
+login card follows the display-only path of the step-cap notice.
 
 ## Impact
 

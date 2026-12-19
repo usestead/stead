@@ -17,13 +17,13 @@ For a remote Workspace entry with `oauth`, the Machine MUST resolve the declarat
 
 ### Requirement: The entry result offers Connect and Confirm for a server in the state auth
 
-A Workspace entry result MUST report each server in the state `auth` with that reason. The result MUST offer the owner Connect when no grant exists, and Confirm when a grant exists and no binding applies. The model MUST NOT receive an authorization URL, a definition digest, or either action. Only an authenticated request of the owner MUST create the URL.
+A Workspace entry result MUST report each server in the state `auth` with that reason. The owner MUST see a login card for each such server with `oauth`. The card MUST show the server name, the resource origin, and the issuer host. It MUST show the warning of "Connect warns when the issuer has another registrable domain" in `mcp-oauth` when it applies. The card MUST offer Connect when no grant exists or the grant has the state `needs_login`. It MUST offer Confirm when a usable grant exists and no binding applies. A Confirm card MUST hold the definition digest and its key id. The model MUST NOT receive the card, an authorization URL, a definition digest, or either action. Only an authenticated request of the owner MUST create the URL.
 
 #### Scenario: The entry result names the reason auth
 
 - **WHEN** an owner enters a Workspace whose OAuth server has no grant
 - **THEN** the entry result reports the server as `unavailable` with the reason `auth`
-- **AND** the owner sees Connect for that server
+- **AND** the owner sees a card with Connect for that server
 
 #### Scenario: The owner connects from the result
 
@@ -33,11 +33,22 @@ A Workspace entry result MUST report each server in the state `auth` with that r
 #### Scenario: The owner confirms from the result
 
 - **WHEN** the owner has a grant for the resource and issuer of the entry and no binding applies
-- **THEN** the entry result offers Confirm and holds no authorization URL
+- **THEN** the card offers Confirm and holds no authorization URL
 
-### Requirement: A missing owner grant leaves a login notice
+#### Scenario: A card names another registrable domain
 
-An owner-scoped server with `oauth` can be unavailable with the reason `auth` in a Run. For a Workspace entry, this rule applies only when a binding applies to it. Then Stead MUST add one login notice to the reply of that Run. The notice MUST name the server, state that it needs a login, and link to Connect in Settings. It MUST hold no authorization URL and no other login value. Stead MUST NOT add another notice for that server in that Chat until the server leaves the state `auth`.
+- **WHEN** the resource host is `mcp.example.com` and the recorded issuer host is `login.other.net`
+- **THEN** the card shows "Login is handled by login.other.net, not mcp.example.com"
+
+### Requirement: A server that needs a login leaves a login notice
+
+Stead MUST check each owner-scoped server with `oauth` at the start of each Run attempt. It MUST add a login notice for each such server that needs an action of the owner. It MUST write the notice in the transaction that dispatches the first model request of the attempt. The Run MUST continue without that server and MUST NOT wait for a login.
+
+A Workspace entry needs an action when it has no grant, or its grant has the state `needs_login`. It also needs an action when a usable grant exists and no binding applies, also after its digest changed. Its notice MUST carry the login card of "The entry result offers Connect and Confirm for a server in the state auth". This MUST apply whatever set the Workspace root: Chat creation, a Project start location, an owner fork, or an entry.
+
+An owner-declared server needs an action when it is unavailable with the reason `auth`. Its notice MUST name the server, state that it needs a login, and link to Connect in Settings. A notice MUST NOT hold an authorization URL or another login value.
+
+A Confirm from a notice MUST follow "A confirmation reads the entry again" in `mcp-oauth`. Stead MUST take the Machine and the root from the Chat and read the entry again. The digest MUST equal the digest that the card showed.
 
 #### Scenario: A Run continues without the server
 
@@ -45,24 +56,65 @@ An owner-scoped server with `oauth` can be unavailable with the reason `auth` in
 - **THEN** the Run continues with the other tools and does not wait for a login
 - **AND** the reply holds one login notice for that server with a link to Settings
 
-#### Scenario: A lost grant during a Run
+#### Scenario: A Chat starts in a Workspace that needs a Confirm
+
+- **WHEN** a Chat starts from a Project start location with an `oauth` entry, and the owner has a grant but no binding
+- **THEN** the reply of the first Run holds a login card with Confirm for that entry
+
+#### Scenario: A forked Chat gets its own notice
+
+- **WHEN** an owner forks a Chat whose Workspace has an entry with `oauth` and no grant
+- **THEN** the reply of the first Run of the fork holds a login card with Connect for that entry
+
+#### Scenario: A lost grant of a bound Workspace server
 
 - **WHEN** the grant of a bound Workspace server gets the state `needs_login` during a Run
-- **THEN** the reply of that Run holds one login notice for that server
+- **THEN** the reply of the next Run holds one login card with Connect for that server
+
+#### Scenario: The owner confirms from a notice
+
+- **WHEN** the owner selects Confirm on a login card of a notice, and the entry is unchanged
+- **THEN** Stead stores the binding, and the next attempt connects the server with the grant
+
+#### Scenario: A changed entry refuses a Confirm from a notice
+
+- **WHEN** the owner selects Confirm on a login card of a notice, and the Workspace file changed after the card was written
+- **THEN** Stead refuses the confirmation and stores no binding
+
+### Requirement: A login notice is written once for each needed action
+
+Stead MUST record each login card in the login-notice state of the Chat, in the transaction that writes it. The state MUST be the column `chats.mcp_login_notices`. It maps a server id to the action of its last card, and for Confirm to its digest and key id. Stead MUST NOT add a notice for a server whose state has the same action, digest, and key id.
+
+Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded. A retry of a Run MUST keep a notice that the Run already stored, and MUST NOT add a second one. An attempt that dispatches no model request MUST write no notice and MUST NOT change the state.
 
 #### Scenario: No repeat while the server stays down
 
-- **WHEN** a second Run of the same Chat starts and the server is still in the state `auth`
+- **WHEN** a second Run of the same Chat starts and the server still needs the same action
 - **THEN** the reply of the second Run holds no login notice for that server
 
-#### Scenario: An entry without a binding gets no notice
+#### Scenario: A changed digest gets a new card
 
-- **WHEN** a Workspace entry with `oauth` has no binding
-- **THEN** the entry result offers Connect or Confirm, and the reply holds no login notice
+- **WHEN** a notice offered Confirm for an entry, and the entry changes before the owner confirms
+- **THEN** the next Run holds a new card with Confirm for the new digest
+
+#### Scenario: An entry result card is not repeated
+
+- **WHEN** an owner enters a Workspace during a Run, and the entry result shows a card for a server
+- **THEN** the next Run start adds no notice for that server while it needs the same action
+
+#### Scenario: A retry keeps one notice
+
+- **WHEN** an attempt dispatched a model request with a login notice, and a retry of the same Run starts
+- **THEN** the reply holds one login notice for that server
+
+#### Scenario: A connected server can get a notice again
+
+- **WHEN** a server had a notice, an attempt connected it, and its grant later gets the state `needs_login`
+- **THEN** the next Run holds a new login notice for that server
 
 ### Requirement: The login notice is display-only
 
-The login notice MUST be a display-only part of the stored reply. Request assembly and compaction MUST omit it, so the model never receives the notice or its link. It MUST NOT enter the search projection, recall results, a public share, or a shared fork. The tool-availability context item that the model receives MUST still name the server and the reason `auth` only.
+The login notice and the login card MUST be display-only parts of the stored reply, as `context-injection` declares. Request assembly and compaction MUST omit them, so the model never receives a card, its action, its digest, or its link. They MUST NOT enter the search projection, recall results, a public share, or a shared fork. The tool-availability context item that the model receives MUST still name the server and the reason `auth` only, as `tool-calling` states.
 
 #### Scenario: The model does not see the notice
 
