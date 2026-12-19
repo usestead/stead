@@ -210,6 +210,7 @@ describe('OwnerMcpBindings', () => {
     const binding = {
       id: 'b1',
       ...ROOT,
+      serverName: 'docs',
       resource: 'https://mcp.example/mcp',
       issuer: 'https://auth.example',
     };
@@ -234,8 +235,16 @@ describe('OwnerMcpBindings', () => {
       {
         op: 'delete',
         table: 'mcp_grant_bindings',
-        where: '"mcp_grant_bindings"."id" = $1',
-        params: ['b1'],
+        where:
+          '(("mcp_grant_bindings"."owner_user_id" = $1) and ("mcp_grant_bindings"."machine" = $2) and ("mcp_grant_bindings"."root_path" = $3) and ("mcp_grant_bindings"."server_name" = $4) and ("mcp_grant_bindings"."resource" = $5) and ("mcp_grant_bindings"."issuer" = $6))',
+        params: [
+          OWNER,
+          'devl',
+          '/srv/work',
+          'docs',
+          'https://mcp.example/mcp',
+          'https://auth.example',
+        ],
       },
     ]);
   });

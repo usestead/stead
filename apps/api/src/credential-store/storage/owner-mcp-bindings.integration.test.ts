@@ -296,4 +296,40 @@ describe('grant bindings against the database', () => {
       asOwner(sql, ownerA, (tx) => tx`select id from stored_credentials`),
     ).resolves.toHaveLength(0);
   });
+
+  it('A disconnect that waits on a completion also removes the replacement it wrote', async () => {
+    const ownerA = await owner('bind-replacement');
+    await confirm(ownerA, 'a');
+    await bindings.confirm(
+      ownerA,
+      { ...ROOT, serverName: 'wiki', key: KEY, digest: digest('c') },
+      [],
+    );
+    await logins.start(startInput(ownerA, 'o.replacing', 'key-2'));
+
+    const [old] = (await bindings.ofTarget(ownerA, ROOT, KEY)).filter(
+      (row) => row.serverName === 'docs',
+    );
+
+    let disconnect: Promise<boolean> = Promise.resolve(false);
+
+    // The final write of a completion: it holds the login row while the
+    // disconnect reads the old binding and then waits on that row.
+    await asOwner(sql, ownerA, async (tx) => {
+      await tx`delete from mcp_oauth_logins where owner_user_id = ${ownerA}`;
+
+      disconnect = bindings.disconnect(ownerA, old?.id ?? '');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      await tx`delete from mcp_grant_bindings where id = ${old?.id ?? ''}`;
+      await tx`INSERT INTO mcp_grant_bindings
+          (owner_user_id, machine, root_path, server_name, resource, issuer, definition_digest, digest_key_id)
+        VALUES (${ownerA}, ${ROOT.machine}, ${ROOT.rootPath}, 'docs', ${GRANT_RESOURCE}, ${GRANT_ISSUER}, ${'b'.repeat(64)}, 'key-2')`;
+    });
+
+    await expect(disconnect).resolves.toBe(true);
+    expect(
+      (await bindings.ofTarget(ownerA, ROOT, KEY)).map((row) => row.serverName),
+    ).toEqual(['wiki']);
+  });
 });

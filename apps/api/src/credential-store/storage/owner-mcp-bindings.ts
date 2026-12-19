@@ -155,9 +155,20 @@ export class OwnerMcpBindings {
           ),
         );
 
+      // A completion that waited on those login rows may have replaced the
+      // binding with a row of the same entry under another key: it goes too.
       await tx
         .delete(mcpGrantBindings)
-        .where(eq(mcpGrantBindings.id, binding.id));
+        .where(
+          and(
+            eq(mcpGrantBindings.ownerUserId, ownerUserId),
+            eq(mcpGrantBindings.machine, binding.machine),
+            eq(mcpGrantBindings.rootPath, binding.rootPath),
+            eq(mcpGrantBindings.serverName, binding.serverName),
+            eq(mcpGrantBindings.resource, binding.resource),
+            eq(mcpGrantBindings.issuer, binding.issuer),
+          ),
+        );
 
       return true;
     });
