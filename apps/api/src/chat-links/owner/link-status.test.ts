@@ -336,6 +336,37 @@ describe('LinkStatusWindow', () => {
     expect(read).toHaveBeenCalledTimes(3);
   });
 
+  it('reads again when another link replaces the only one', async () => {
+    const { window, read } = windowed();
+
+    await window.statuses('chat', [link(7)], read);
+    await window.statuses('chat', [link(8)], read);
+
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells link sets apart by each id, not their concatenation', async () => {
+    const { window, read } = windowed();
+    const named = (id: string) => ({ ...link(7), id });
+
+    await window.statuses('chat', [named('a'), named('bc')], read);
+    await window.statuses('chat', [named('ab'), named('c')], read);
+
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an unexpired entry when another Chat inserts', async () => {
+    const { window, read, advance } = windowed();
+
+    await window.statuses('chat-a', [link(7)], read);
+    advance(10_000);
+    await window.statuses('chat-b', [link(7)], read);
+    await window.statuses('chat-a', [link(7)], read);
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(window.size).toBe(2);
+  });
+
   it('shares one pending request among concurrent lists', async () => {
     const { window } = windowed();
     let release = (_value: Map<string, never>) => {};
