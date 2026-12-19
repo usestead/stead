@@ -42,7 +42,7 @@ A Workspace entry result MUST report each server in the state `auth` with that r
 
 ### Requirement: A server that needs a login leaves a login notice
 
-Stead MUST check each owner-scoped server with `oauth` at the start of each Run attempt. It MUST add a login notice for each such server that needs an action of the owner. It MUST write the notice in the transaction that dispatches the first model request of the attempt. The Run MUST continue without that server and MUST NOT wait for a login.
+Stead MUST check each owner-scoped server with `oauth` at the start of each Run attempt. It MUST add a login notice for each such server that needs an action of the owner. It MUST add the notice to the in-memory parts list of the reply of the attempt, through a Run event, as it adds the step-cap notice. The Run event MUST stream the notice to the open Chat. The transaction that dispatches the first model request MUST NOT write the notice into the stored reply. Each later write of the reply parts MUST store it. The Run MUST continue without that server and MUST NOT wait for a login.
 
 A Workspace entry needs an action when it has no grant, or its grant has the state `needs_login`. It also needs an action when a usable grant exists and no binding applies, also after its digest changed. Its notice MUST carry the login card of "The entry result offers Connect and Confirm for a server in the state auth". This MUST apply whatever set the Workspace root: Chat creation, a Project start location, an owner fork, or an entry.
 
@@ -83,9 +83,9 @@ A Confirm from a notice MUST follow "A confirmation reads the entry again" in `m
 
 ### Requirement: A login notice is written once for each needed action
 
-Stead MUST record each login card in the login-notice state of the Chat, in the transaction that writes it. The state MUST be the column `chats.mcp_login_notices`. It maps a server id to the action of its last card, and for Confirm to its digest and key id. Stead MUST NOT add a notice for a server whose state has the same action, digest, and key id.
+Stead MUST record each login notice in the login-notice state of the Chat, in the transaction that dispatches the first model request of the attempt. The state MUST be the column `chats.mcp_login_notices`. It maps a server id to the action of its last card, and for Confirm to its digest and key id. Stead MUST NOT add a notice for a server whose state has the same action, digest, and key id.
 
-Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded. The state MUST record the Run that wrote each card. A retry of a Run resets its reply, so it MUST write again each card that its Run recorded. The reply MUST hold one card for each server. An attempt that dispatches no model request MUST write no notice and MUST NOT change the state.
+Stead MUST remove the entry of a server when an attempt connects that server. It MUST also remove it when the server is no longer declared or in the bound Workspace. A card that an entry result shows during a Run MUST also be recorded. The state MUST record the Run that added each card. A retry of a Run resets its reply, so it MUST add again to its parts list each card that its Run recorded. The reply MUST hold one card for each server. An attempt that dispatches no model request MUST add no notice and MUST NOT change the state.
 
 #### Scenario: No repeat while the server stays down
 
@@ -102,6 +102,17 @@ Stead MUST remove the entry of a server when an attempt connects that server. It
 - **WHEN** an owner enters a Workspace during a Run, and the entry result shows a card for a server
 - **THEN** the next Run start adds no notice for that server while it needs the same action
 
+#### Scenario: A multi-step Run keeps its notice
+
+- **WHEN** a Run adds a login notice, makes three model requests with tool calls, and completes
+- **THEN** the stored reply of that Run holds the login notice once
+- **AND** the login-notice state records that Run for the server
+
+#### Scenario: The notice shows live
+
+- **WHEN** a Run adds a login notice and the owner has the Chat open
+- **THEN** the Chat shows the notice from the Run event stream, before the Run ends and without a reload
+
 #### Scenario: A retry keeps one notice
 
 - **WHEN** an attempt dispatched a model request with a login notice, and a retry of the same Run starts
@@ -114,7 +125,7 @@ Stead MUST remove the entry of a server when an attempt connects that server. It
 
 ### Requirement: The login notice is display-only
 
-The login notice and the login card MUST be display-only parts of the stored reply, as `context-injection` declares. Request assembly and compaction MUST omit them, so the model never receives a card, its action, its digest, or its link. They MUST NOT enter the search projection, recall results, a public share, or a shared fork. The tool-availability context item that the model receives MUST still name the server and the reason `auth` only, as `tool-calling` states.
+The login notice and the login card MUST be display-only parts of the stored reply, as `context-injection` declares. The Run event of a card MUST hold only the fields of the card, and no URL. Request assembly and compaction MUST omit them, so the model never receives a card, its action, its digest, or its link. They MUST NOT enter the search projection, recall results, a public share, or a shared fork. The tool-availability context item that the model receives MUST still name the server and the reason `auth` only, as `tool-calling` states.
 
 #### Scenario: The model does not see the notice
 

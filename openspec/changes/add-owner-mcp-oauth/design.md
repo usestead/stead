@@ -382,7 +382,7 @@ So a Workspace entry with `oauth` uses an owner grant only when a binding of tha
 root needs a new confirmation. The owner confirms from the entry card in the Chat, on the entry result or on a login notice (L7). The confirm request reads the Machine
 and the root from the `chats` row and the entry again from the Machine, and the digest must equal the one that the card
 showed. The card shows the server name, the resource origin, and the issuer host. The digest and its key id travel only
-in the confirm request and in a display-only part of the entry card.
+in the confirm request, in a display-only part of the entry card, and in the owner's Run event that streams that card.
 
 The digest key (F3). The shipped `definitionDigest` (`apps/api/src/mcp/oauth/definition-digest.ts:28-31`) derives its
 HMAC key from `ring.primary`. A binding persists its digest, so with that rule a key rotation would void every binding.
@@ -450,8 +450,19 @@ L4 asks for a notice that only the owner sees. No existing carrier gives that. T
 model input on the context rail. "Owner-only" context items exist, for example the recency digest, but owner-only means
 private to the owner: the model still reads them (`chat-recency-digest`).
 
-So the carrier is a new display-only part on the stored reply, the login card, emitted the way the Run emits
-`data-cap-notice` and persisted with the reply. Request assembly keeps text, reasoning, `data-context`, and tool parts and
+So the carrier is a new display-only part on the stored reply, the login card. It travels the path of the step-cap
+notice. The attempt enqueues a Run event, as `attempt-call-stream.ts` enqueues `run.step_cap_reached`. The attempt
+transcript turns that event into the part in its in-memory parts list (`assistant-transcript.ts`). Each step write then
+stores the list, and the event streams the card to the open Chat without a reload. A Continue replays the kept card
+through `kept-parts-events.ts`, as it replays a cap notice.
+
+The dispatch transaction must not write the card into the stored reply (N1). Dispatch resets the reply parts to `[]`
+(`resetRunningReply` in `attempt-dispatch.ts`, `upsertRunningReply` in `running-reply-repository.ts`). Each step write
+then replaces every part with the in-memory list (`updateRunningReplyParts`, called from `attempt-run-records.ts`). A
+card written at dispatch would be lost at the first step write, while the notice state records it, so the no-repeat rule
+would suppress it for good.
+
+Request assembly keeps text, reasoning, `data-context`, and tool parts and
 drops every other part (`StoredReplyProjection.appendPart` in `apps/api/src/chats/context-builder.ts`), so a new part type
 stays out of model input with no change to the builder. AGENTS.md needs a spec for any omission from replay, so
 `context-injection` declares the card display-only (L7). The layer adds tests for the other readers: compaction input,
@@ -464,8 +475,8 @@ One part type serves the entry result and the notice (L7):
   resource origin, the issuer host from the recorded grant key, and the L5 warning when it applies. It offers Connect or
   Confirm. A Confirm card holds the digest and its key id. Confirm from a notice follows D8: the Machine and the root
   come from the `chats` row, the entry is read again, and the digest must match the card.
-- **When.** At each Run attempt, in the transaction that dispatches its first model request, as the tool-availability
-  reminder is written. The root can come from Chat creation, a Project start location, an owner fork, or an entry. An
+- **When.** At each Run attempt, before its first model request. The transaction that dispatches that request writes only
+  the notice state, as it writes the tool-availability reminder. The card enters the parts list through its Run event. The root can come from Chat creation, a Project start location, an owner fork, or an entry. An
   entry during the Run shows the card on its entry result instead, and the notice state records it.
 - **Owner-declared servers** keep the L4 notice: the server name, the reason, and a link to Connect in Settings. The web
   client builds the link, so the stored part holds no URL.
@@ -474,12 +485,17 @@ One part type serves the entry result and the notice (L7):
 No repeat (F4). The rule needs a store, because client sets are per process and stop when idle. The store is a new
 column `chats.mcp_login_notices`, a map from server id to the action of the last card and, for Confirm, its digest and
 key id. The `chats` row already has forced RLS with an owner policy, and single-flight leaves one Run that writes it. The
-dispatch transaction writes the card and the map together, so an attempt that dispatches nothing writes neither. Each
+dispatch transaction writes the map, and the attempt adds each card that it recorded to its parts list. An attempt that
+dispatches nothing writes neither. Each
 entry also records the Run that wrote the card. A retry resets the parts of its reply (`upsertRunningReply` in
-`apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`), so a retry writes again each card that its own Run
+`apps/api/src/chats/running-reply-repository.ts` sets `parts` to `[]`), so a retry adds again each card that its own Run
 recorded, and a later Run writes none for an unchanged entry. A new card is written when the server has no entry or the entry differs. An
 entry is removed when an attempt connects the server, or when the server leaves the declarations or the Workspace.
 Deriving the state from stored parts was rejected: the parts do not record that a server left `auth`.
+
+Residual (moderate confidence). The map commits at dispatch, and the card reaches the stored reply at the next parts
+write. An attempt can end between the two, and its Run can end with no retry. Then the stored reply can lack a card that
+the map records, until the server connects or its action changes. Connect in Settings stays available in that case.
 
 The model does not see the card (F5). The shipped tool-availability record is keyed by tool id, so it cannot name a server
 that never connected: an owner-scoped server that is `auth` from its first attempt has no tool id. `tool-calling` is
@@ -488,7 +504,7 @@ modified so the record holds one server entry for such a server, and the reminde
 waits for a login. The bounded 30-second wait of a changed grant (E2) is a wait for a reconnect after a login, and it
 stays.
 
-Alternatives: a Run event only, which the transcript would have to read for finished Runs; or a card on the triggering
+Alternatives: a Run event with no stored part, which the transcript would have to read for finished Runs; or a card on the triggering
 user message beside the availability reminder, which would put an owner action inside the owner's own message.
 
 ### D12. The mix-up warning and the accepted risks for untrusted metadata
@@ -545,19 +561,19 @@ check them before `owner-servers`.
 Each row has a mitigation and a test in `tasks.md`. T2, T3, T5, T6, T11, T14, T15, and T16 are the shipped rows of the
 archived design. They apply to owner logins with the owner tests named here.
 
-| Threat                                                                                        | Mitigation                                                                                                                                                                        | Test               |
-| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding     | 3.2, 3.4           |
-| T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL with no interpolated part, never a header or token                                                                  | 3.1                |
-| T8 One owner uses, lists, or disconnects the grant, login, binding, or declaration of another | Owner RLS lane, enabled and forced, fail closed; every service call runs `runAs(owner)`; no operator read path                                                                    | 1.2, 1.3, 2.3, 4.5 |
-| T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id`, returns counts, and needs its own marker; re-key has its own marker; status commands list no owner row            | 1.2, 1.4, 1.5      |
-| T19 Another owner reads, uses, or overwrites a header value                                   | Header row on the owner lane; write-only API; owner-scoped update; negative isolation test                                                                                        | 4.2, 4.5           |
-| T20 A header value reaches another origin or a Machine                                        | Origin bound in the row and in the associated data; header only to the recorded origin; no redirect; hub-only servers; origin change needs a new value                            | 4.2, 4.3           |
-| T21 The login notice puts login material in the Chat or in model input                        | Display-only login card declared in `context-injection`; no URL stored; digest only on a Confirm card; omitted from request assembly, compaction, search, recall, share, and fork | 5.1                |
-| T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; a grant disconnect also deletes its bindings (L8); the final transaction fails without its row              | 2.4                |
-| T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                                  | 3.2, 3.4           |
-| T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                    | 2.4, 2.6           |
-| T25 A purge keeps a binding that the next login of its key applies                            | Accepted (L10): only a binding confirmed under a new first key survives; a binding under the removed key is void (S9); recorded in the threat model                               | 2.5                |
+| Threat                                                                                        | Mitigation                                                                                                                                                                                                            | Test               |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding                                         | 3.2, 3.4           |
+| T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL with no interpolated part, never a header or token                                                                                                      | 3.1                |
+| T8 One owner uses, lists, or disconnects the grant, login, binding, or declaration of another | Owner RLS lane, enabled and forced, fail closed; every service call runs `runAs(owner)`; no operator read path                                                                                                        | 1.2, 1.3, 2.3, 4.5 |
+| T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id`, returns counts, and needs its own marker; re-key has its own marker; status commands list no owner row                                                | 1.2, 1.4, 1.5      |
+| T19 Another owner reads, uses, or overwrites a header value                                   | Header row on the owner lane; write-only API; owner-scoped update; negative isolation test                                                                                                                            | 4.2, 4.5           |
+| T20 A header value reaches another origin or a Machine                                        | Origin bound in the row and in the associated data; header only to the recorded origin; no redirect; hub-only servers; origin change needs a new value                                                                | 4.2, 4.3           |
+| T21 The login notice puts login material in the Chat or in model input                        | Display-only login card declared in `context-injection`; no URL stored or streamed; digest only on a Confirm card and its owner Run event; omitted from request assembly, compaction, search, recall, share, and fork | 5.1                |
+| T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; a grant disconnect also deletes its bindings (L8); the final transaction fails without its row                                                  | 2.4                |
+| T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                                                                      | 3.2, 3.4           |
+| T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                                                        | 2.4, 2.6           |
+| T25 A purge keeps a binding that the next login of its key applies                            | Accepted (L10): only a binding confirmed under a new first key survives; a binding under the removed key is void (S9); recorded in the threat model                                                                   | 2.5                |
 
 `docs/product/threat-model.md` changes in the layer that ships the behavior: `owner-grants` (the owner lane and the two
 system-lane exceptions), `owner-logins` (owner logins, the Connect response, and the two accepted mix-up risks),
