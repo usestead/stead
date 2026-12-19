@@ -3581,6 +3581,176 @@
         "tags": ["memory"]
       }
     },
+    "/api/v1/chats/{chatId}/links": {
+      "get": {
+        "operationId": "listChatLinks",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatLinksResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed chat id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat not found or not owned"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      },
+      "post": {
+        "operationId": "addChatLink",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddChatLinkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Chat already had the link; it is unchanged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatLinkResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatLinkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a pull request URL (`invalid_path`), or a malformed id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat not found or not owned"
+          },
+          "409": {
+            "description": "The Chat holds 50 links (`limit`) or is archived (`archived`)"
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
+    "/api/v1/chats/{chatId}/links/{linkId}": {
+      "delete": {
+        "operationId": "removeChatLink",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "linkId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The link was removed."
+          },
+          "400": {
+            "description": "Malformed id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat or link not found in this Chat"
+          },
+          "409": {
+            "description": "The Chat is archived (`archived`)"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
     "/api/v1/repositories": {
       "post": {
         "operationId": "createRepository",
@@ -8821,6 +8991,126 @@
             "description": "Share your other Chats' titles, activity dates, message counts, chat:// locators, canonical Workspace roots or unbound state, and bounded opening and latest visible-text excerpts with the model provider configured by the operator. The latest excerpt can include assistant text. In a multi-user instance, the provider may be a third party with no relationship to you. Enabling is retroactive over your existing eligible Chats. Disabling stops new baselines, refreshes, and notices, but existing baseline items continue to replay, including through compaction. Deleting a source Chat does not erase its disclosure from other Chats' persisted context items or historical receipts. Defaults to false."
           }
         },
+        "additionalProperties": false
+      },
+      "ChatLinkCiResponse": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "example": "SUCCESS",
+            "description": "The CI rollup state."
+          },
+          "total": {
+            "type": "number",
+            "description": "Check runs and status contexts of the head."
+          },
+          "passed": {
+            "type": "number",
+            "description": "The checks among them that passed."
+          }
+        },
+        "required": ["state", "total", "passed"]
+      },
+      "ChatLinkStatusResponse": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Author-controlled text: render it as plain text."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["OPEN", "CLOSED", "MERGED"]
+          },
+          "isDraft": {
+            "type": "boolean"
+          },
+          "additions": {
+            "type": "number"
+          },
+          "deletions": {
+            "type": "number"
+          },
+          "ci": {
+            "nullable": true,
+            "description": "Null while the head has no check.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatLinkCiResponse"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "state",
+          "isDraft",
+          "additions",
+          "deletions",
+          "ci"
+        ]
+      },
+      "ChatLinkResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string",
+            "example": "https://github.com/usestead/stead/pull/7"
+          },
+          "number": {
+            "type": "number",
+            "example": 7
+          },
+          "origin": {
+            "type": "string",
+            "enum": ["tool", "owner"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "nullable": true,
+            "description": "Null without a GitHub token, without `read`, when `read` refuses the URL, or when GitHub returned no pull request.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatLinkStatusResponse"
+              }
+            ]
+          }
+        },
+        "required": ["id", "url", "number", "origin", "createdAt", "status"]
+      },
+      "ChatLinksResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The links of the Chat, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatLinkResponse"
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "AddChatLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "https://github.com/usestead/stead/pull/7",
+            "description": "A pull request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`."
+          }
+        },
+        "required": ["url"],
         "additionalProperties": false
       },
       "CreateRepositoryDto": {

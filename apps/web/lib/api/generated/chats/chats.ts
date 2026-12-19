@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1
  */
 import type {
+  AddChatLinkDto,
   ChangeChatDeliveryDto,
   ChangeChatJobDto,
   ChatCreationRecordResponse,
@@ -15,6 +16,8 @@ import type {
   ChatJobStoredOutputResponse,
   ChatJobUnavailableOutputResponse,
   ChatJobsResponse,
+  ChatLinkResponse,
+  ChatLinksResponse,
   ChatListItemResponse,
   ChatMessagesResponse,
   ChatMonitorsResponse,
@@ -885,5 +888,124 @@ export const forkSharedChat = async (
     throw err;
   }
   const data: ChatResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type listChatLinksError = void | void | void;
+
+export const getListChatLinksUrl = (chatId: string) => {
+  return `/api/v1/chats/${chatId}/links`;
+};
+
+export const listChatLinks = async (
+  chatId: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<ChatLinksResponse> => {
+  const res = await fetchFn(getListChatLinksUrl(chatId), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listChatLinksError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListChatLinksUrl(chatId)} failed (${res.status})`,
+    );
+    const data: listChatLinksError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: ChatLinksResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type addChatLinkError = void | void | void | void | void;
+
+export const getAddChatLinkUrl = (chatId: string) => {
+  return `/api/v1/chats/${chatId}/links`;
+};
+
+export const addChatLink = async (
+  chatId: string,
+  addChatLinkDto: AddChatLinkDto,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<ChatLinkResponse> => {
+  const res = await fetchFn(getAddChatLinkUrl(chatId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(addChatLinkDto),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: addChatLinkError; status?: number } =
+      new globalThis.Error(
+        `POST ${getAddChatLinkUrl(chatId)} failed (${res.status})`,
+      );
+    const data: addChatLinkError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: ChatLinkResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type removeChatLinkError = void | void | void | void;
+
+export const getRemoveChatLinkUrl = (chatId: string, linkId: string) => {
+  return `/api/v1/chats/${chatId}/links/${linkId}`;
+};
+
+export const removeChatLink = async (
+  chatId: string,
+  linkId: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<void> => {
+  const res = await fetchFn(getRemoveChatLinkUrl(chatId, linkId), {
+    ...options,
+    method: "DELETE",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: removeChatLinkError;
+      status?: number;
+    } = new globalThis.Error(
+      `DELETE ${getRemoveChatLinkUrl(chatId, linkId)} failed (${res.status})`,
+    );
+    const data: removeChatLinkError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
   return data;
 };
