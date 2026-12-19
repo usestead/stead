@@ -19,12 +19,12 @@ A server with `oauth` on and no usable grant MUST be unavailable with the reason
 
 ### Requirement: A server without a grant discovers once
 
-Each connect of a server with `oauth` on can first run one discovery of its protected resource metadata and its authorization server metadata. The OAuth request deadline MUST bound that discovery. The discovery records the resource and the issuer that "A grant change is found from the record" in `mcp-oauth` needs.
+Each connect of a server with `oauth` on can first run one discovery, as `mcp-oauth` defines it. An entry that names `authorizationServer` skips the protected resource metadata and reads the metadata of that issuer. The OAuth request deadline MUST bound that discovery. The discovery records the resource and the issuer that "A grant change is found from the record" in `mcp-oauth` needs.
 
 #### Scenario: A server without a grant discovers once
 
 - **WHEN** a server with `oauth` on connects and no grant exists for it
-- **THEN** Stead reads its protected resource metadata and its authorization server metadata once and records the resource and the issuer
+- **THEN** Stead runs that discovery once and records the resource and the issuer
 - **AND** the server is unavailable with the reason `auth` and gets no further automatic request until its grant changes
 
 ### Requirement: A login applies without a restart

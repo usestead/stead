@@ -678,6 +678,10 @@ layer does not edit it.
   can relay the browser from its own authorization endpoint to an honest server, or name that server for both endpoints.
   The origin rule does not refuse either, and the consent page at the honest server names the attacker's client.
   Workspace and owner sources, whose metadata the operator did not choose, are decided in #2335.
+- Accepted limit (round 9): the fence of a login that started with no grant is the absence of a row. If a second login
+  stores a grant and the operator disconnects it before the first login completes, the first login still sees no row and
+  stores its grant. This needs two concurrent operator logins and a disconnect between them, and the stored grant comes
+  from a consent the operator gave. A fence that survives deletion would need a key-level counter that outlives the row.
 
 ## Migration Plan
 

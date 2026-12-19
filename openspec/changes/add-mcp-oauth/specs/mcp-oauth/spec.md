@@ -172,13 +172,13 @@ Stead MUST present one client for each installation and issuer. Stead MUST use t
 
 #### Scenario: A private origin falls back to DCR
 
-- **WHEN** the metadata sets `client_id_metadata_document_supported` and the origin resolves to a private address
+- **WHEN** the issuer has no configured client, the metadata sets `client_id_metadata_document_supported`, and the origin resolves to a private address
 - **AND** the authorization endpoint and the token endpoint have the same origin, or the metadata sets `authorization_response_iss_parameter_supported` to `true`
 - **THEN** Stead registers by dynamic client registration
 
 #### Scenario: The server does not advertise CIMD
 
-- **WHEN** the metadata does not set `client_id_metadata_document_supported`
+- **WHEN** the issuer has no configured client and the metadata does not set `client_id_metadata_document_supported`
 - **AND** the authorization endpoint and the token endpoint have the same origin, or the metadata sets `authorization_response_iss_parameter_supported` to `true`
 - **THEN** Stead registers by dynamic client registration
 
@@ -234,11 +234,11 @@ The web origin MUST serve one static client metadata document at `/oauth/mcp/cli
 
 ### Requirement: The operator can turn the client metadata document off
 
-The operator can set `mcpOAuth.clientMetadataDocument` to `false`. The default is `true`. When it is `false`, the web origin MUST serve no document, and Stead MUST NOT use a client metadata document as a client. Stead MUST then register by dynamic client registration, and the login MUST follow "A registered client needs one origin or an issuer check".
+The operator can set `mcpOAuth.clientMetadataDocument` to `false`. The default is `true`. When it is `false`, the web origin MUST serve no document, and Stead MUST NOT use a client metadata document as a client. Without a configured client of the issuer, Stead MUST then register by dynamic client registration, and the login MUST follow "A registered client needs one origin or an issuer check".
 
 #### Scenario: The switch is off
 
-- **WHEN** `mcpOAuth.clientMetadataDocument` is `false` and the metadata sets `client_id_metadata_document_supported`
+- **WHEN** `mcpOAuth.clientMetadataDocument` is `false`, the issuer has no configured client, and the metadata sets `client_id_metadata_document_supported`
 - **AND** the authorization endpoint and the token endpoint have the same origin, or the metadata sets `authorization_response_iss_parameter_supported` to `true`
 - **THEN** Stead registers by dynamic client registration and `/oauth/mcp/client.json` answers `404`
 
