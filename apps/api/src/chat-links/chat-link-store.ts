@@ -1,4 +1,4 @@
-import { and, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq, type SQL } from 'drizzle-orm';
 
 import { ChatsRepository } from '../chats/chats-repository';
 import { chatLinks, type ChatLink } from '../db/schema';
@@ -17,11 +17,10 @@ type ChatLinkTarget = {
   readonly linkKey: string;
 };
 
-/** Who adds the link. Only the `link` tool adds links in this layer. */
-type ChatLinkAuthor = {
-  readonly origin: 'tool';
-  readonly runId: string;
-};
+/** Who adds the link: the `link` tool in a Run, or the owner. */
+type ChatLinkAuthor =
+  | { readonly origin: 'tool'; readonly runId: string }
+  | { readonly origin: 'owner'; readonly runId: null };
 
 type ChatLinkRefusal = 'not_found' | 'archived';
 
@@ -70,9 +69,31 @@ export class ChatLinkStore {
     return { status: 'created', link };
   }
 
-  async remove(
+  /** Removes the link with this link key, as `unlink` names it. */
+  remove(scope: ChatLinkScope, linkKey: string): Promise<ChatLinkRemoveResult> {
+    return this.removeWhere(scope, eq(chatLinks.linkKey, linkKey));
+  }
+
+  /** Removes the link with this id, as the owner names it. */
+  removeById(
     scope: ChatLinkScope,
-    linkKey: string,
+    linkId: string,
+  ): Promise<ChatLinkRemoveResult> {
+    return this.removeWhere(scope, eq(chatLinks.id, linkId));
+  }
+
+  /** The links of the Chat, oldest first, then by id. */
+  list(scope: ChatLinkScope): Promise<Array<ChatLink>> {
+    return this.tx
+      .select()
+      .from(chatLinks)
+      .where(this.inChat(scope))
+      .orderBy(asc(chatLinks.createdAt), asc(chatLinks.id));
+  }
+
+  private async removeWhere(
+    scope: ChatLinkScope,
+    target: SQL,
   ): Promise<ChatLinkRemoveResult> {
     const refusal = await this.lockChat(scope);
 
@@ -80,7 +101,7 @@ export class ChatLinkStore {
 
     const [link] = await this.tx
       .delete(chatLinks)
-      .where(and(this.inChat(scope), eq(chatLinks.linkKey, linkKey)))
+      .where(and(this.inChat(scope), target))
       .returning();
 
     return link === undefined

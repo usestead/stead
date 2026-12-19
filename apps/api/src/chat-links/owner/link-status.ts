@@ -1,0 +1,135 @@
+import type { ChatLink } from '../../db/schema';
+import {
+  readPullRequestStatuses,
+  type PullRequestStatus,
+  type PullRequestStatusDeps,
+} from '../../github/pull-request-status';
+import {
+  DEFAULT_PERMISSION_MODE,
+  admitDerivedCall,
+} from '../../tools/permissions';
+import type { ToolContext } from '../../tools/types';
+
+/** How long one API process serves a Chat's last status result. */
+export const STATUS_WINDOW_MS = 60_000;
+
+type StatusLink = Pick<ChatLink, 'id' | 'url' | 'linkKey'>;
+
+/** The statuses of one list, by link id. A link without one has no entry. */
+export type LinkStatuses = ReadonlyMap<string, PullRequestStatus>;
+
+export type LinkStatusDeps = Omit<PullRequestStatusDeps, 'token'> & {
+  readonly token: string | undefined;
+  /** Whether the operator offers `read` (the `artifactReadable` rule). */
+  readonly readOffered: boolean;
+};
+
+/** `read` admits the URL in `default` mode, whatever any Run of the Chat uses. */
+function admits(
+  context: ToolContext,
+  url: string,
+  rejectTexts: ReadonlyArray<string> = [],
+): boolean {
+  return (
+    admitDerivedCall(
+      { ...context, permissionMode: DEFAULT_PERMISSION_MODE },
+      { tool: 'read', args: { path: url }, rejectTexts },
+    )?.decision === 'allow'
+  );
+}
+
+/**
+ * The status of each link `read` admits, before the request for the stored
+ * URL and its link key, and after it for the URL GitHub returns (chat-links
+ * design D5). No token, no `read`, or no admitted link sends nothing.
+ */
+export async function readLinkStatuses(
+  context: ToolContext,
+  links: ReadonlyArray<StatusLink>,
+  deps: LinkStatusDeps,
+): Promise<LinkStatuses> {
+  const { token } = deps;
+
+  if (token === undefined || !deps.readOffered) return new Map();
+
+  const admitted = links.filter((link) =>
+    admits(context, link.url, [link.linkKey]),
+  );
+
+  if (admitted.length === 0) return new Map();
+
+  const statuses = await readPullRequestStatuses(
+    admitted.map(({ url }) => url),
+    { ...deps, token },
+  );
+
+  return new Map(
+    admitted.flatMap((link, index) => {
+      const status = statuses[index];
+
+      return status !== undefined && admits(context, status.url)
+        ? [[link.id, status] as const]
+        : [];
+    }),
+  );
+}
+
+type WindowEntry = {
+  readonly expiresAt: number;
+  /** The links the result was read for; a different set is a miss. */
+  readonly linkIds: string;
+  readonly result: Promise<LinkStatuses>;
+};
+
+/**
+ * One status request per Chat per window in this process. The entry holds
+ * the request's promise, so concurrent lists share it and a failure is kept
+ * like a result. Callers look it up only after the owner's rows load under
+ * RLS, so an entry never serves another owner. A link set that differs from
+ * the entry's, such as after a `link` call in a worker, is a miss.
+ */
+export class LinkStatusWindow {
+  private readonly entries = new Map<string, WindowEntry>();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  statuses(
+    chatId: string,
+    links: ReadonlyArray<StatusLink>,
+    read: () => Promise<LinkStatuses>,
+  ): Promise<LinkStatuses> {
+    const now = this.now();
+    const linkIds = links.map(({ id }) => id).join(',');
+    const entry = this.entries.get(chatId);
+
+    if (
+      entry !== undefined &&
+      entry.expiresAt > now &&
+      entry.linkIds === linkIds
+    )
+      return entry.result;
+
+    for (const [id, { expiresAt }] of this.entries)
+      if (expiresAt <= now) this.entries.delete(id);
+
+    const result = read().catch((): LinkStatuses => new Map());
+
+    this.entries.set(chatId, {
+      expiresAt: now + STATUS_WINDOW_MS,
+      linkIds,
+      result,
+    });
+
+    return result;
+  }
+
+  /** An add or a remove ends the Chat's window. */
+  end(chatId: string): void {
+    this.entries.delete(chatId);
+  }
+
+  /** How many Chats hold an entry; for tests of expired-entry removal. */
+  get size(): number {
+    return this.entries.size;
+  }
+}
