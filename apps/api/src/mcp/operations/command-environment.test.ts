@@ -51,6 +51,7 @@ function environment(
       summary: () => Promise.resolve(undefined),
       remove: () => Promise.resolve({ deleted: false }),
       save: () => Promise.resolve({ id: 'g1' }),
+      fence: () => Promise.resolve(null),
     },
     registrations: { find: () => Promise.resolve(undefined) },
     webOrigin: 'https://stead.example',

@@ -51,7 +51,7 @@ export type CommandEnvironment = {
   /** Reads the configuration from disk again: the completion's digest check compares against what is on disk now. */
   readonly reloadConfig: () => SteadConfig;
   readonly ring: CredentialKeyRing;
-  readonly grants: Pick<McpGrants, 'summary' | 'remove' | 'save'>;
+  readonly grants: Pick<McpGrants, 'summary' | 'remove' | 'save' | 'fence'>;
   readonly registrations: Pick<McpClientRegistrations, 'find'>;
   /** Absent for `status` and `disconnect`, which register no client. */
   readonly registry?: Pick<

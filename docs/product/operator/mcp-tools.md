@@ -362,7 +362,10 @@ accepts one value and ends. A leaked authorization URL stores nothing, because
 only the waiting command holds the PKCE verifier.
 
 A new login for a stored grant keeps the old grant until the new one is
-saved. `mcp:login` needs a configured Credential key to store the grant.
+saved. A login stores its grant only if the grant it found at its start is
+still there: when `mcp:disconnect` or another login changed it in between, the
+login fails with `store_conflict`, stores nothing, and you run it again.
+`mcp:login` needs a configured Credential key to store the grant.
 
 `mcp:status` discovers each entry and prints its state: `active`,
 `needs login`, `not stored`, or `key missing` (the key that encrypted the

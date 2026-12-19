@@ -1,4 +1,8 @@
-export { McpGrants, type McpGrantSummary } from './storage/mcp-grants';
+export {
+  McpGrants,
+  type McpGrantFence,
+  type McpGrantSummary,
+} from './storage/mcp-grants';
 
 export type { McpGrantSecret } from './storage/credential-cipher';
 

@@ -3,7 +3,10 @@ import { Response } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { McpClientRegistration } from '../../credential-store/mcp-client-registrations';
-import type { McpGrantSecret } from '../../credential-store/mcp-grants';
+import type {
+  McpGrantFence,
+  McpGrantSecret,
+} from '../../credential-store/mcp-grants';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 import { McpClientRegistry } from './client-registry';
 import {
@@ -61,6 +64,8 @@ function setup(
     registration?: McpClientRegistration;
     webOrigin?: string;
     lostSave?: boolean;
+    /** The grant row of the key when the login starts; absent, there is none. */
+    grant?: { readonly id: string; readonly generation: number };
     /** No configured client: the client metadata document applies. */
     document?: boolean;
     redirectUri?: string;
@@ -149,13 +154,27 @@ function setup(
     resolve: () => Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
   });
 
+  // The grant row of the key, as the fence of McpGrants reads it.
+  let stored: McpGrantFence = options.grant ?? null;
+
   const deps: InstallationLoginDeps = {
     registry,
     grants: {
-      save: (grant, expiresAt) => {
-        saved.push({ grant, expiresAt });
+      fence: () => Promise.resolve(stored),
+      save: (grant, expiresAt, fence) => {
+        if (fence === undefined) throw new Error('the login passed no fence');
 
-        return Promise.resolve(options.lostSave ? undefined : { id: 'row-1' });
+        if (
+          options.lostSave ||
+          JSON.stringify(fence) !== JSON.stringify(stored)
+        ) {
+          return Promise.resolve(undefined);
+        }
+
+        saved.push({ grant, expiresAt });
+        stored = { id: 'row-1', generation: (stored?.generation ?? 0) + 1 };
+
+        return Promise.resolve({ id: 'row-1' });
       },
     },
     fetch: send,
@@ -169,6 +188,9 @@ function setup(
     saved,
     deletedRegistrations,
     protectedValues,
+    disconnect: () => {
+      stored = null;
+    },
     advance: (ms: number) => {
       clock += ms;
     },
@@ -387,6 +409,39 @@ describe('complete', () => {
     expect(protectedValues).toEqual(
       expect.arrayContaining(['access-1', 'refresh-1', 'code-1']),
     );
+  });
+
+  it('A disconnect during the login fails it and stores nothing', async () => {
+    const { start, saved, disconnect, sent } = setup({
+      grant: { id: 'row-1', generation: 1 },
+    });
+
+    const login = await start();
+    disconnect();
+
+    expect(
+      await failureOf(
+        login.complete(
+          callbackFor(login.offer.authorizationUrl),
+          digestOf('digest-1'),
+        ),
+      ),
+    ).toBe('store_conflict');
+    expect(saved).toEqual([]);
+    expect(sent.some(({ url }) => url.endsWith('/token'))).toBe(true);
+  });
+
+  it('A login that found a grant replaces it when nothing changed', async () => {
+    const { start, saved } = setup({ grant: { id: 'row-1', generation: 1 } });
+
+    const login = await start();
+
+    await login.complete(
+      callbackFor(login.offer.authorizationUrl),
+      digestOf('digest-1'),
+    );
+
+    expect(saved).toHaveLength(1);
   });
 
   it('A grant that lost every write race fails the login', async () => {

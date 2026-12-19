@@ -7,7 +7,10 @@ import {
 import { z } from 'zod';
 
 import type { McpGrantSecret } from '../../credential-store/mcp-grants';
-import type { McpGrants } from '../../credential-store/mcp-grants';
+import type {
+  McpGrantFence,
+  McpGrants,
+} from '../../credential-store/mcp-grants';
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 import type { McpClientIdentity, McpClientRegistry } from './client-registry';
 import { CALLBACK_PATH } from './client-document';
@@ -45,7 +48,7 @@ export type InstallationLoginDeps = {
     McpClientRegistry,
     'resolveClient' | 'rejectExchange'
   >;
-  readonly grants: Pick<McpGrants, 'save'>;
+  readonly grants: Pick<McpGrants, 'save' | 'fence'>;
   /** The admitted, redirect-free fetch of an `oauth-request`. */
   readonly fetch: McpFetchFunction;
   /** Adds a secret to the protected values before it is sent or stored. */
@@ -114,6 +117,8 @@ type Held = {
   readonly digest: string;
   readonly discovery: McpDiscoveryResult;
   readonly client: McpClientIdentity;
+  /** The grant of the key at the start: the completion writes only while it holds. */
+  readonly fence: McpGrantFence;
 };
 
 function requestTokens(
@@ -237,6 +242,7 @@ async function finish(
   const saved = await deps.grants.save(
     grant,
     expiresIn === undefined ? null : new Date(deps.now() + expiresIn * 1000),
+    held.fence,
   );
 
   if (saved === undefined) throw new McpOAuthError('store_conflict');
@@ -326,7 +332,10 @@ export async function startInstallationLogin(
       discovery,
     );
 
+    const fence = await deps.grants.fence(discovery);
+
     const held: Held = {
+      fence,
       state,
       codeVerifier,
       expiresAt: deps.now() + LOGIN_LIFETIME_MS,
