@@ -21,7 +21,8 @@ MUST keep their executors for the rest of that attempt. The next attempt that co
 binding can be a retry of the same Run. From that attempt, the started Workspace server MUST shadow
 the operator server under the same tool ids and exact-id permission groups. A Workspace entry with
 `oauth` is the exception. It MUST NOT shadow an operator server, and "A binding is checked at each
-use" in `mcp-oauth` states its reason.
+use" in `mcp-oauth` states its reason. Such an entry whose id equals an operator server id in any ASCII
+case MUST be unavailable with the reason `name_collision`, which replaces the case-only reason for it.
 
 A Workspace server id can differ from an operator server id only by ASCII case. Then Stead MUST
 report the Workspace server unavailable with the reason "case-only collision with an operator
@@ -104,3 +105,8 @@ NOT depend on the state of an earlier attempt or Run.
 - **WHEN** an operator server is named `docs` and a Workspace entry `docs` turns `oauth` on
 - **THEN** the Workspace entry is unavailable with the reason `name_collision` and contributes no tools
 - **AND** the operator tools of `docs` keep their executors and permission groups
+
+#### Scenario: A Workspace entry with oauth that differs only by case
+
+- **WHEN** an operator server is named `docs` and a Workspace entry `Docs` turns `oauth` on
+- **THEN** the Workspace entry is unavailable with the reason `name_collision` and contributes no tools

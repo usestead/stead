@@ -2,7 +2,7 @@
 
 ### Requirement: The hub opens a Workspace entry that turns OAuth on
 
-For a remote Workspace entry with `oauth`, the Machine MUST resolve the declaration and report its URL and the protected parts of that URL. The hub MUST open the connection. A URL that the hub cannot reach MUST make the server unavailable.
+For a remote Workspace entry with `oauth`, the Machine MUST resolve the declaration and report its URL. The hub MUST open the connection. A URL that the hub cannot reach MUST make the server unavailable.
 
 #### Scenario: The hub connects with the grant
 
@@ -296,7 +296,7 @@ Workspace server string values MUST support `${VAR}`, `${VAR:-default}`, `{env:â
 
 An unset variable without a default, or a file that cannot be read, MUST make the affected server unavailable. Its diagnostic MUST name the variable or the file location but never the resolved value. Command and argument fields MUST pass as literal text. A shell MUST NOT interpret them. A token can read the environment of the Machine daemon and pass a selected value to a Workspace server. That is an accepted risk of entry into an audited Workspace.
 
-Every non-empty resolved interpolation value MUST join the protected-value set of that Workspace server. A literal that is only the `:-default` fallback in a stdio `command`, `args`, or `env` field, or in a remote `headers` entry, is the exception. A remote `headers` substitution MUST join in its trimmed form, as the HTTP runtime sends it. The non-empty trimmed whole value of a Workspace remote `Authorization`, `Proxy-Authorization`, or `Cookie` header MUST also join the protected-value set, whether literal or interpolated. Header names match ASCII case-insensitively. Each resolved part of the URL of an entry with `oauth` MUST also join the protected-value set.
+Every non-empty resolved interpolation value MUST join the protected-value set of that Workspace server. A literal that is only the `:-default` fallback in a stdio `command`, `args`, or `env` field, or in a remote `headers` entry, is the exception. A remote `headers` substitution MUST join in its trimmed form, as the HTTP runtime sends it. The non-empty trimmed whole value of a Workspace remote `Authorization`, `Proxy-Authorization`, or `Cookie` header MUST also join the protected-value set, whether literal or interpolated. Header names match ASCII case-insensitively. A remote entry with `oauth` MUST NOT use an interpolation token anywhere in its URL. This includes a token with a `:-default` fallback. The Machine MUST report such an entry as unavailable with a configuration diagnostic. It MUST NOT report the resolved URL of that entry. So no protected value reaches the card, the Connect response, or a stored `resource` column.
 
 Literal stdio `command`, `args`, and `env` text, and literal text of another remote header, MUST NOT join the protected-value set only because it is literal. The system MUST redact protected values of that server before they reach its output. This output is its declarations, call arguments, results, diagnostics, entry result, receipts, persisted errors, and model-facing content. This guarantee covers output from that server and the disclosure surfaces above, logs included. It does not cover the configured transport: Stead MUST send each configured header and the resolved URL to that server as configured. Another tool that reads the same source separately is outside this guarantee.
 
@@ -318,6 +318,12 @@ A malformed Workspace MCP file, an invalid server name or entry, an unsupported 
 
 - **WHEN** a Workspace entry has `type: "http"`, a URL, and `"oauth": true`
 - **THEN** it loads as a remote entry that the hub opens with the grant of the owner
+
+#### Scenario: An OAuth URL with interpolation is refused
+
+- **WHEN** a Workspace entry with `"oauth": true` has the URL `https://{env:TENANT}.mcp.example/mcp`
+- **THEN** Workspace entry succeeds, and that server is unavailable with a configuration diagnostic that names the URL field
+- **AND** the hub receives no resolved URL for it, and no request goes to the server
 
 #### Scenario: Relative stdio cwd resolves from the Workspace root
 

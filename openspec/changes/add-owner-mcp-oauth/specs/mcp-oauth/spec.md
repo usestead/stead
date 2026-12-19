@@ -133,6 +133,8 @@ A server that a Workspace or an owner declares MUST use the grant of the owner o
 
 Stead MUST use an owner grant or an owner header value only in a Run whose origin is `owner` or `agent`. A job-notice Run that takes such an origin is included. A Run origin that a later change adds MUST NOT use an owner Credential until a change allows it.
 
+Two owner requests are exceptions, and neither runs in a Run. The code exchange of an owner completion uses the PKCE verifier and the client of its login. The revocation of an owner disconnect sends the token that it revokes to the revocation endpoint. "Four owner requests can run outside a Run" limits both.
+
 #### Scenario: A job-notice Run inherits the origin
 
 - **WHEN** a job-notice Run takes the origin `owner`
@@ -145,7 +147,7 @@ Stead MUST use an owner grant or an owner header value only in a Run whose origi
 
 ### Requirement: Owner Credentials are used only inside a Run attempt
 
-An owner-scoped server MUST NOT connect, discover again, or refresh a grant outside a Run attempt. Outside an attempt, its fetch wrapper MUST refuse every request except a close of the transport. It MUST attach no token and no header value to that close.
+The client set of an owner-scoped server MUST NOT connect, discover again, or refresh a grant outside a Run attempt. The discovery of a Connect is not a discovery of the client set. It changes no client set, as "Four owner requests can run outside a Run" states. Outside an attempt, its fetch wrapper MUST refuse every request except a close of the transport. It MUST attach no token and no header value to that close.
 
 #### Scenario: An idle owner set sends no refresh
 
@@ -159,7 +161,7 @@ An owner-scoped server MUST NOT connect, discover again, or refresh a grant outs
 
 ### Requirement: Four owner requests can run outside a Run
 
-The discovery and the client registration of a Connect can run outside a Run. The code exchange of its completion and the revocation of a disconnect can too. None of these requests MUST send a stored token or a header value to the MCP server.
+The discovery and the client registration of a Connect can run outside a Run. The code exchange of its completion and the revocation of a disconnect can too. These requests MUST NOT send a stored token or a header value to the MCP server. A Connect discovery MUST NOT start, stop, or change a client set.
 
 #### Scenario: Connect discovers outside a Run
 
@@ -183,7 +185,7 @@ Stead MUST NOT send an access token, a refresh token, a client secret, or an aut
 
 ### Requirement: Workspace and owner URLs get the fixed set
 
-A Workspace entry with `oauth`, an owner declaration, and each URL that their metadata names MUST get the fixed refusal set of address admission. Only a host in `mcpOAuth.privateHosts` MUST be exempt from it. A Workspace file, an owner declaration, and server metadata MUST NOT change that list.
+A Workspace entry with `oauth`, an owner declaration, and each URL that their metadata names MUST get the fixed refusal set of address admission. A host in `mcpOAuth.privateHosts` MUST be exempt only for an authorization-server request of these sources. These requests are the discovery of the authorization server, the client registration, the token request, and the revocation. The connection to the MCP server URL MUST NOT be exempt, in any authentication mode. A Workspace file, an owner declaration, and server metadata MUST NOT change that list.
 
 #### Scenario: A Workspace names a loopback server
 
@@ -195,10 +197,15 @@ A Workspace entry with `oauth`, an owner declaration, and each URL that their me
 - **WHEN** the metadata of a Workspace server names a token endpoint on a private address that the operator did not list
 - **THEN** the login fails and Stead sends no request to that address
 
-#### Scenario: A listed private host works for a Workspace entry
+#### Scenario: A listed private authorization server works for a Workspace entry
+
+- **WHEN** the operator lists `10.0.0.5:8443` and the metadata of a Workspace server names the token endpoint `https://10.0.0.5:8443/token`
+- **THEN** Stead sends the token request to that host
+
+#### Scenario: A listed private host is not a Workspace MCP server
 
 - **WHEN** the operator lists `10.0.0.5:8443` and a Workspace entry with `oauth` names `https://10.0.0.5:8443/mcp`
-- **THEN** Stead connects to that host
+- **THEN** the server is unavailable and Stead sends no request to that address
 
 #### Scenario: A Workspace file cannot extend the list
 
@@ -222,7 +229,7 @@ A Workspace entry with `oauth` MUST NOT use an owner grant until a grant binding
 
 ### Requirement: A binding is checked at each use
 
-Stead MUST check the binding on each request of a Workspace entry with `oauth`. A disconnected binding MUST stop the next request. The id of the entry MUST NOT equal an operator server id, byte for byte. When it does, no binding MUST apply, Stead MUST send no token, and the entry MUST be unavailable with the reason `name_collision`. This check MUST apply also when the operator adds the server after the confirmation.
+Stead MUST check the binding on each request of a Workspace entry with `oauth`. A disconnected binding MUST stop the next request. The id of the entry MUST NOT equal an operator server id in any ASCII case. When it does, no binding MUST apply, Stead MUST send no token, and the entry MUST be unavailable with the reason `name_collision`. This check MUST apply also when the operator adds the server after the confirmation.
 
 #### Scenario: An operator server added after the confirmation
 
@@ -232,7 +239,7 @@ Stead MUST check the binding on each request of a Workspace entry with `oauth`. 
 
 ### Requirement: A confirmation reads the entry again
 
-A confirmation MUST take the Machine and the root from the Chat. It MUST read the entry again from the Machine. That digest MUST equal the digest that the card showed, under the key id that the card showed. The card MUST show the server name, the resource origin, and the issuer host. Stead MUST refuse a binding for an entry whose id equals an operator server id.
+A confirmation MUST take the Machine and the root from the Chat. It MUST read the entry again from the Machine. That digest MUST equal the digest that the card showed, under the key id that the card showed. The card MUST show the server name, the resource origin, and the issuer host. Stead MUST refuse a binding for an entry whose id equals an operator server id in any ASCII case.
 
 #### Scenario: The entry changed after the card was shown
 
@@ -251,7 +258,7 @@ A confirmation MUST take the Machine and the root from the Chat. It MUST read th
 
 #### Scenario: A shadowing entry cannot be bound
 
-- **WHEN** a Workspace entry with `oauth` has the id of an operator server and the owner confirms it
+- **WHEN** a Workspace entry with `oauth` has the id `Docs` and an operator server is named `docs`, and the owner confirms it
 - **THEN** Stead refuses the confirmation and stores no binding
 
 ### Requirement: A grant binding names the Workspace root
@@ -603,10 +610,40 @@ Stead MUST add each token, client secret, header value, `code`, `state`, complet
 
 ### Requirement: The redirect URI is on the installation origin
 
-The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`, and the issuer segment for a registered or configured client. For an installation login, the page MUST NOT complete the login through the API, and it MUST show a completion value. For an owner login, the page MUST complete the login through the API, as "An owner login completes under the session of the owner" states. The page MUST show a completion value when the API finds no owner login.
+The redirect URI MUST be the first `WEB_ORIGIN` entry followed by `/oauth/mcp/callback`, and the issuer segment for a registered or configured client. For an installation login, the page MUST NOT complete the login through the API, and it MUST show a completion value. For an owner login, the page MUST complete the login through the API, as "An owner login completes under the session of the owner" states. The API can find no owner login for an `o.` state. Then the page MUST show a failure that tells the owner to sign in and select Connect again. It MUST show no completion value, and it MUST NOT show the `code`.
 
 #### Scenario: The callback page shows a value for an installation login
 
 - **WHEN** the browser reaches the callback page for an installation login
 - **THEN** the page shows one completion value
 - **AND** Stead stores no grant
+
+#### Scenario: An owner state with no login shows a failure
+
+- **WHEN** the browser reaches the callback page with an `o.` state, and the API finds no login for it
+- **THEN** the page tells the owner to sign in and select Connect again
+- **AND** the page shows no completion value and no `code`
+
+### Requirement: Admission depends on the source of the URL
+
+Each discovery, registration, token, and revocation request MUST use address admission, and each connection to an OAuth server MUST use it. Each URL that the metadata of an operator server names MUST get the fixed set. The exception is the host and port of the configured server or of its `authorizationServer`. A URL from a Workspace entry or an owner declaration, and each URL that its metadata names, MUST get the fixed set. "Workspace and owner URLs get the fixed set" states the one exemption for these sources: a host in `mcpOAuth.privateHosts`, for an authorization-server request only. A URL from any other source MUST get the fixed set with no exception. Metadata and unspecified addresses MUST be refused for every source.
+
+#### Scenario: A private authorization server that the operator named
+
+- **WHEN** an operator entry sets `authorizationServer` to `https://keycloak.lan/realms/x` and its metadata names a token endpoint on `keycloak.lan`
+- **THEN** Stead uses that endpoint, although `keycloak.lan` is private
+
+#### Scenario: An operator server on a private network
+
+- **WHEN** an operator server with `oauth` has a private address
+- **THEN** Stead connects to it, as for an operator server without `oauth`
+
+#### Scenario: An operator server names another private host
+
+- **WHEN** the metadata of an operator server names a token endpoint on another private host that the operator did not list
+- **THEN** the login fails and Stead sends no request to that host
+
+#### Scenario: A metadata address is refused for an operator server
+
+- **WHEN** an operator entry names `https://169.254.169.254/mcp`
+- **THEN** the server is unavailable and Stead sends no request to that address

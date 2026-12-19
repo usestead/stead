@@ -6,7 +6,7 @@ An owner declares remote MCP servers in Settings. Stead offers their tools in ev
 
 ### Requirement: An owner declares remote servers
 
-An owner declares a server with a name, a URL, and one authentication mode. A declaration MUST NOT have a command, an argument, an environment, or `authorizationServer`. Stead MUST refuse a name that is not a valid server id. The URL MUST use `https`. A declaration with the mode `none` can use `http` for a host in `mcpOAuth.privateHosts`.
+An owner declares a server with a name, a URL, and one authentication mode. A declaration MUST NOT have a command, an argument, an environment, or `authorizationServer`. Stead MUST refuse a name that is not a valid server id. The URL MUST use `https` in every authentication mode.
 
 #### Scenario: A valid declaration is saved
 
@@ -20,17 +20,12 @@ An owner declares a server with a name, a URL, and one authentication mode. A de
 
 #### Scenario: An http URL is refused
 
-- **WHEN** an owner submits the URL `http://mcp.example/mcp` and the host is not listed
+- **WHEN** an owner submits the URL `http://mcp.example/mcp`
 - **THEN** Stead refuses it and stores nothing
 
-#### Scenario: A declaration on a listed host can use http
+#### Scenario: A listed host does not allow http
 
 - **WHEN** the operator lists `mcp.lan` and an owner submits `http://mcp.lan/mcp` with the mode `none`
-- **THEN** Stead stores the declaration
-
-#### Scenario: An OAuth declaration on a listed host needs https
-
-- **WHEN** the operator lists `mcp.lan` and an owner submits `http://mcp.lan/mcp` with the mode `oauth`
 - **THEN** Stead refuses it and stores nothing
 
 #### Scenario: A declaration names an authorization server
@@ -45,11 +40,6 @@ Each declaration MUST have exactly one authentication mode: `oauth`, `none`, or 
 #### Scenario: A header declaration needs a value
 
 - **WHEN** an owner saves a declaration with the mode `header` and no value
-- **THEN** Stead refuses it and stores nothing
-
-#### Scenario: A header declaration on a listed http host is refused
-
-- **WHEN** the operator lists `mcp.lan` and an owner submits `http://mcp.lan/mcp` with the mode `header`
 - **THEN** Stead refuses it and stores nothing
 
 ### Requirement: A header name follows a fixed rule
@@ -154,11 +144,16 @@ A 401 response to a declared server with the mode `header` MUST NOT give the ser
 
 ### Requirement: Every connection of a declared server uses address admission
 
-Stead MUST apply the fixed refusal set of `mcp-oauth` to each connection of a declared server, in each authentication mode. Only a host in `mcpOAuth.privateHosts` MUST be exempt from that set. A declared server with the mode `oauth` or `header` MUST follow the `https` rule on every host.
+Stead MUST apply the fixed refusal set of `mcp-oauth` to each connection of a declared server, in each authentication mode. A host in `mcpOAuth.privateHosts` MUST NOT be exempt for a connection to the declared URL. For a declaration with the mode `oauth`, `mcp-oauth` exempts a listed host only for an authorization-server request.
 
 #### Scenario: A declared server names loopback
 
 - **WHEN** an owner declares `https://127.0.0.1:8080/mcp` with the mode `none`
+- **THEN** the server is unavailable and Stead sends no request to that address
+
+#### Scenario: A declared server names a listed private host
+
+- **WHEN** the operator lists `10.0.0.5` and an owner declares `https://10.0.0.5/mcp` with the mode `none` or `header`
 - **THEN** the server is unavailable and Stead sends no request to that address
 
 #### Scenario: A declared server redirects to a private address
@@ -206,12 +201,17 @@ Stead MUST start the declared servers of an owner at the start of each Run whose
 
 ### Requirement: A declared server needs its own name
 
-Stead MUST refuse a declared name that equals an operator server id in any ASCII case. An operator server MUST keep its tools and its permission groups. A declared name MUST be unique for its owner. A Workspace server with the id of a declared server MUST be unavailable with the reason `name_collision`. A declared server MUST be unavailable with that reason when the operator later adds an operator server with its id.
+Stead MUST refuse a declared name that equals an operator server id in any ASCII case. An operator server MUST keep its tools and its permission groups. A declared name MUST be unique for its owner in any ASCII case. A Workspace server whose id equals a declared id in any ASCII case MUST be unavailable with the reason `name_collision`. A declared server MUST be unavailable with that reason when the operator later adds a server whose id equals its id in any ASCII case.
 
 #### Scenario: A name collides with an operator server
 
 - **WHEN** an operator server is named `web` and an owner saves a declaration named `WEB`
 - **THEN** Stead refuses the declaration
+
+#### Scenario: Two declarations differ only by case
+
+- **WHEN** an owner has the declaration `docs` and saves another declaration named `DOCS`
+- **THEN** Stead refuses the second declaration
 
 #### Scenario: An operator server is added later
 
@@ -221,7 +221,7 @@ Stead MUST refuse a declared name that equals an operator server id in any ASCII
 
 #### Scenario: A Workspace server cannot take a declared id
 
-- **WHEN** an owner declares `docs` and a Workspace entry is also named `docs`
+- **WHEN** an owner declares `docs` and a Workspace entry is named `Docs`
 - **THEN** the Workspace entry is unavailable with the reason `name_collision`
 - **AND** the tools of the declared `docs` keep their ids and permission groups
 

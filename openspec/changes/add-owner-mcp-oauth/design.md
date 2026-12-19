@@ -19,7 +19,7 @@ design and keep the numbers of `add-mcp-oauth`.
   - It is write-only. No API returns it, and Settings never shows it after the save. It never reaches the model, logs, or
     errors.
   - It goes only to the origin of the declared URL, never across a redirect.
-  - The header name is `Authorization` or an `X-` name, in any case. Hop-by-hop and reserved names are refused.
+  - The header name is `Authorization` or an `X-` name, in any ASCII case. Hop-by-hop and reserved names are refused.
   - A change of the URL origin needs the value again, or clears it.
   - Owner-declared servers are remote only.
   - A negative isolation test proves that another owner can never read, list, use, or overwrite the value.
@@ -166,8 +166,7 @@ library owns.
 ### D3. The hub opens a Workspace OAuth entry; the Machine still reads and resolves it
 
 The Machine keeps reading `.mcp.json` and `.stead/mcp.json` and resolving interpolation from its own environment. For a
-remote entry with `oauth`, `mcp.servers` also returns the resolved URL, the OAuth flag, and `protectedValues`, which lists
-the interpolated parts of the URL. The hub builds its own connection through the admitted fetch (archived D5, source
+remote entry with `oauth`, `mcp.servers` also returns the resolved URL and the OAuth flag. The hub builds its own connection through the admitted fetch (archived D5, source
 `workspace`) and the wrapper. It sends no `mcp.open` for that entry.
 
 - The Machine never holds a token, a client secret, or an authorization URL. Model-run `bash` shares the OS user of the
@@ -176,9 +175,13 @@ the interpolated parts of the URL. The hub builds its own connection through the
   moves a Machine secret to the hub for no use.
 - A server that only the Machine reaches fails at the hub. There is no fallback to the relay, because that path has no
   token.
-- Hub Sentry `http.client` spans record request URLs, and `urlQueryParams: false` (`apps/api/src/sentry-setup.ts`) removes
-  only the query. A `beforeSendSpan` hook redacts protected values from span URLs and names.
-- Wire change: `McpServerEntry` gains `url`, `oauth`, and `protectedValues` for such entries (`packages/machine-protocol`,
+- No interpolation in the URL (F8). The Machine refuses a remote entry with `oauth` whose URL holds an interpolation token
+  anywhere, a `:-default` fallback included. It reports the entry unavailable with a configuration diagnostic and does not
+  report the URL. An interpolated value is protected, but the hub shows the resource origin on the card and in the
+  Connect response, and stores it in the `resource` column of a grant and a binding. Redaction and display cannot both
+  hold for one value, so no protected value enters an OAuth URL. This also removes the `protectedValues` wire field and
+  the Sentry span redaction that an earlier revision needed.
+- Wire change: `McpServerEntry` gains `url` and `oauth` for such entries (`packages/machine-protocol`,
   `crates/machine-protocol`). `crates/machine-mcp` and `packages/mcp-workspace` accept `oauth` in the remote shape. Machine
   and hub ship from one tree, so the specs add no version negotiation. An older daemon rejects the field as unknown, and
   the entry is unavailable with that diagnostic.
@@ -241,7 +244,8 @@ Alternative: a separate owner secret table. Rejected by L3, which names `stored_
 
 The callback page gains the owner branch. With a signed-in session and a `state` that starts with `o.`, it calls
 `POST /mcp/oauth/complete` with `code`, `state`, `iss`, and the path segment. The API finds the login under the session
-identity and completes it. The page shows the result and, for a Workspace login, links back to the Chat. A link to
+identity and completes it. When the API finds no login, the page shows a failure that tells the owner to sign in and
+select Connect again. It shows no completion value and never the `code` (F11). The page shows the result and, for a Workspace login, links back to the Chat. A link to
 Settings appears from `owner-settings` onward. An `i.` state still shows the completion value and sends nothing. The prefix
 only routes the page: a forged `o.` state finds no login.
 
@@ -294,6 +298,9 @@ race are sent for revocation, best effort, and are never stored.
 - Four owner requests run outside a Run (C2): the discovery and the client registration of a Connect, the code exchange of
   its completion, and the revocation of a disconnect. None sends a stored token or a header value to the MCP server.
   Discovery reads metadata only, and the shipped "A server without a grant discovers once" stays a Run-time rule.
+- F10 names the two exceptions in the specs. The code exchange and the revocation use owner Credential material outside a
+  Run: the verifier and client of a login, and the token that a disconnect revokes. The Connect discovery changes no
+  client set, so the rule that an owner-scoped client set never discovers again outside an attempt still holds.
 
 ### D8. Grant binding, the answer to the confused deputy
 
@@ -322,8 +329,8 @@ the request path for a state that a Confirm already repairs. A new login for tha
 together. Owner-declared servers need no binding: the owner declared them.
 
 The wrapper checks the binding on each request, so a disconnected binding stops the next request without a restart of the
-client set. C4 adds one more check at that point. When the id of the entry equals an operator server id, byte for byte,
-no binding applies, the request carries no token, and the entry is unavailable as `name_collision`. The confirm request
+client set. C4 adds one more check at that point. When the id of the entry equals an operator server id in any ASCII
+case (F13), no binding applies, the request carries no token, and the entry is unavailable as `name_collision`. The confirm request
 already refuses such an entry, but an operator can add the server after the confirmation, and the configuration changes
 only at a process start, so the check at use is the one that holds. This also means a Workspace entry with `oauth` never
 shadows an operator server (S6): a shadow would attach an owner grant to the permission groups of the operator server.
@@ -347,8 +354,9 @@ discarded when the generation changes. A Chat with no Workspace gets the owner s
 - **Names (OQ3).** A declared name equal to an operator server id in any ASCII case is refused at save. A Workspace server
   with the id of a declared server is unavailable as `name_collision`. An operator server added later with a declared id
   wins, and the declared server is `name_collision` at its next client start.
-- **Modes (L3).** `oauth`, `none`, or `header` (D10). A URL uses `https`. Only the mode `none` can use `http`, and only
-  for a host in `mcpOAuth.privateHosts`, because a token or a header value must not cross the network in clear text.
+- **Modes (L3).** `oauth`, `none`, or `header` (D10). A URL uses `https` in every mode. Each connection gets the fixed
+  refusal set with no exemption (F9). `mcpOAuth.privateHosts` exempts only an authorization-server request of an
+  `oauth` declaration, so an owner cannot reach a private host that the operator listed for a login.
 - **Settings.** Declarations, grants, and bindings are listed apart. Deleting a declaration keeps its grant, because
   another declaration can use it, and deletes its header value, because nothing shares it.
 
@@ -457,7 +465,7 @@ archived design. They apply to owner logins with the owner tests named here.
 | Threat                                                                                        | Mitigation                                                                                                                                                                    | Test               |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 | T1 Confused deputy: a cloned `.mcp.json` names a server the owner already granted             | Grant binding per Machine and root path with a definition digest (D8). Accepted residual: a different repository at a bound root with an identical entry inherits the binding | 2.6, 3.3           |
-| T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL and protected parts, never a header or token                                                                    | 3.1                |
+| T7 A token reaches a Machine, where model-run `bash` shares the OS user                       | The hub opens OAuth entries (D3); `mcp.servers` carries a URL with no interpolated part, never a header or token                                                              | 3.1                |
 | T8 One owner uses, lists, or disconnects the grant, login, binding, or declaration of another | Owner RLS lane, enabled and forced, fail closed; every service call runs `runAs(owner)`; no operator read path                                                                | 1.2, 1.3, 2.3, 4.5 |
 | T13 The startup key check or an operator command exposes owner data                           | One aggregate returns key ids only; the purge matches `key_id`, returns counts, and needs its own marker; re-key has its own marker; status commands list no owner row        | 1.2, 1.4, 1.5      |
 | T19 Another owner reads, uses, or overwrites a header value                                   | Header row on the owner lane; write-only API; owner-scoped update; negative isolation test                                                                                    | 4.2, 4.5           |
@@ -476,9 +484,10 @@ header value). The proposal layer does not edit it.
 
 - The change has five implementation layers, two of them from splits (S1). `owner-grants` and `owner-logins` ship owner
   rows and an owner login API that no server uses until `owner-workspace`.
-- A new hub egress path for Workspace URLs. The fixed refusal set limits it to public addresses, so a private-network
-  Workspace server needs an entry in `mcpOAuth.privateHosts`. A wrong entry exposes that host to repository-chosen
-  requests.
+- A new hub egress path for Workspace and owner URLs. The fixed refusal set limits the MCP server URL to public
+  addresses with no exemption, so a private-network Workspace or owner server with `oauth` cannot be used (F9, OQ23).
+  `mcpOAuth.privateHosts` exempts only authorization-server requests. A wrong entry exposes that authorization server to
+  metadata that a repository or an owner chooses.
 - `mcpOwnerServers.allowCalls` on lets every declared tool run in `default` mode without a group. The operator page says
   so. Off is the default.
 - A header value is a static secret that never refreshes. A leak at the server side is outside Stead.
@@ -519,3 +528,8 @@ open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap.
   Recommended: keep the marker. A compromised `app` session can already set any owner identity, so a role adds a second
   connection URL for every operator and closes no path that the owner lane leaves open. Revisit if Stead gains a database
   role per process.
+- **OQ23. A private MCP server URL for Workspace and owner sources?** F9 limits the `privateHosts` exemption of these
+  sources to authorization-server requests. One reading of the finding would still let a Workspace entry with `oauth` use
+  a listed host as its MCP server URL. This revision refuses it, so the MCP server URL of every Workspace and owner source
+  gets the fixed set with no exemption. Recommended: keep the refusal. A login does not make a repository-chosen URL
+  safer to send requests to, and an operator who needs a private server can configure it in `mcpServers`.
