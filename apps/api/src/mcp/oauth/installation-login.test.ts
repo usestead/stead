@@ -69,6 +69,7 @@ function setup(
     /** No configured client: the client metadata document applies. */
     document?: boolean;
     redirectUri?: string;
+    challengeScope?: string;
   } = {},
 ) {
   const sent: Array<Sent> = [];
@@ -160,6 +161,7 @@ function setup(
   const deps: InstallationLoginDeps = {
     registry,
     grants: {
+      challengeScope: () => Promise.resolve(options.challengeScope),
       fence: () => Promise.resolve(stored),
       save: (grant, expiresAt, fence) => {
         if (fence === undefined) throw new Error('the login passed no fence');
@@ -236,6 +238,67 @@ async function failureOf(run: Promise<unknown>): Promise<McpOAuthReason> {
 const digestOf = (value: string) => () => value;
 
 describe('start', () => {
+  it('The next login asks for the scope of the last challenge', async () => {
+    const { start } = setup({ challengeScope: 'write read' });
+
+    const login = await start({ scope: 'read admin' });
+
+    expect(
+      new URL(login.offer.authorizationUrl).searchParams.get('scope'),
+    ).toBe('read admin write');
+  });
+
+  it('offers the scope and names the tokens that only the challenge added', async () => {
+    const { start } = setup({ challengeScope: 'write read' });
+
+    const login = await start({ scope: 'read admin' });
+
+    expect(login.offer.scope).toStrictEqual({
+      requested: 'read admin write',
+      added: 'write',
+    });
+  });
+
+  it('adds nothing to the offer when no challenge was recorded', async () => {
+    const { start } = setup();
+
+    expect((await start({ scope: 'read' })).offer.scope).toStrictEqual({
+      requested: 'read',
+      added: '',
+    });
+
+    expect((await start()).offer.scope).toBeUndefined();
+  });
+
+  it('lists every token that only the challenge added, separated by spaces', async () => {
+    const { start } = setup({ challengeScope: 'write read audit' });
+
+    const login = await start({ scope: 'read' });
+
+    expect(login.offer.scope).toStrictEqual({
+      requested: 'read write audit',
+      added: 'write audit',
+    });
+  });
+
+  it('leaves the scope out of the offer when no scope is requested', async () => {
+    const { start } = setup();
+
+    const login = await start();
+
+    expect(Object.hasOwn(login.offer, 'scope')).toBe(false);
+  });
+
+  it('asks for the challenge scope alone when the entry sets none', async () => {
+    const { start } = setup({ challengeScope: 'write' });
+
+    const login = await start();
+
+    expect(
+      new URL(login.offer.authorizationUrl).searchParams.get('scope'),
+    ).toBe('write');
+  });
+
   it('builds the authorization URL for the resource, S256 and an i. state, and stores nothing', async () => {
     const { start, saved } = setup();
 
@@ -275,7 +338,7 @@ describe('start', () => {
   it('An authorization URL with a control character is refused', async () => {
     const { start } = setup();
 
-    expect(await failureOf(start({ scope: 'read\nwrite' }))).toBe(
+    expect(await failureOf(start({ scope: 'read\u0001write' }))).toBe(
       'authorization_url_invalid',
     );
   });

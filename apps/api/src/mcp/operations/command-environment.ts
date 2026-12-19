@@ -21,7 +21,8 @@ import type {
 import { definitionDigest } from '../oauth/definition-digest';
 import { discoverMcpOAuth } from '../oauth/discovery';
 import { startInstallationLogin } from '../oauth/installation-login';
-import { revokeRefreshToken, type RevocationClient } from '../oauth/revocation';
+import { clientCredentialsOf } from '../oauth/client-credentials';
+import { revokeRefreshToken } from '../oauth/revocation';
 
 /** The operator entries that have `oauth` on. */
 export function operatorOAuthServers(
@@ -51,7 +52,10 @@ export type CommandEnvironment = {
   /** Reads the configuration from disk again: the completion's digest check compares against what is on disk now. */
   readonly reloadConfig: () => SteadConfig;
   readonly ring: CredentialKeyRing;
-  readonly grants: Pick<McpGrants, 'summary' | 'remove' | 'save' | 'fence'>;
+  readonly grants: Pick<
+    McpGrants,
+    'summary' | 'remove' | 'save' | 'fence' | 'challengeScope'
+  >;
   readonly registrations: Pick<McpClientRegistrations, 'find'>;
   /** Absent for `status` and `disconnect`, which register no client. */
   readonly registry?: Pick<
@@ -66,35 +70,6 @@ export type CommandEnvironment = {
   readonly err: (line: string) => void;
   readonly now?: () => number;
 };
-
-/** The client credentials a revocation presents: configured, else the stored registration. */
-export async function revocationClient(
-  env: CommandEnvironment,
-  config: SteadConfig,
-  grant: { readonly issuer: string; readonly clientId: string },
-  method: RevocationClient['tokenEndpointAuthMethod'],
-): Promise<RevocationClient> {
-  const configured = config.mcpOAuth.clients.find(
-    (client) =>
-      client.issuer === grant.issuer && client.clientId === grant.clientId,
-  );
-
-  const secret =
-    configured?.clientSecret ??
-    (await env.registrations
-      .find(grant.issuer)
-      .then((registration) =>
-        registration?.clientId === grant.clientId
-          ? registration.clientSecret
-          : undefined,
-      ));
-
-  return {
-    clientId: grant.clientId,
-    tokenEndpointAuthMethod: method,
-    ...(secret !== undefined && { clientSecret: secret }),
-  };
-}
 
 type FetchSource = {
   readonly fetchFor: (server: OperatorOAuthServer) => McpFetchFunction;
@@ -194,9 +169,9 @@ function revoker(
     revokeRefreshToken({
       metadata: discovery.metadata,
       refreshToken: grant.refreshToken,
-      client: await revocationClient(
-        env,
-        env.config,
+      client: await clientCredentialsOf(
+        env.registrations,
+        env.config.mcpOAuth.clients,
         { issuer: discovery.issuer, clientId: grant.clientId },
         grant.tokenEndpointAuthMethod,
       ),

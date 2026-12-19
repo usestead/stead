@@ -248,6 +248,10 @@ So Stead passes no `authProvider`. A Stead fetch wrapper around the guarded fetc
 4. A `403` with `insufficient_scope` starts no refresh. The wrapper records the challenge scope in the grant payload (a
    version-conditional write) and marks that server `auth`. The grant stays. That write keeps `grant_generation`, so it does
    not read as a new grant, and two processes that see the same challenge do not undo each other's `auth` state. The next login requests that scope with `oauth.scope`.
+   The write is skipped while a peer holds the refresh lease or an exchange marker, because it would bump the version under
+   that exchange, and it matches no row once the version moved on. The store reports such a skipped write, and the wrapper
+   then reports no lost access, so the server does not get the reason `auth`: the reconnect or the next request meets the
+   challenge again and records the scope.
 
 The wrapper sets `Authorization` only on a request to the origin of the recorded resource. The guarded fetch refuses
 redirects, so a hop to another origin carries no header.

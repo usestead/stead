@@ -35,6 +35,12 @@ const SCOPE_SYNTAX =
 
 const SCOPE_LIMIT = 1024;
 
+/** The row id and grant generation of one grant, as one read found it. */
+export type McpGrantSnapshot = {
+  readonly id: string;
+  readonly generation: number;
+};
+
 export type McpAccessGrant = {
   readonly id: string;
   /** The row version this token was read at: a conditional write names it. */
@@ -74,6 +80,22 @@ export type McpGrantStoreDeps = {
 
 type Key = { readonly resource: string; readonly issuer: string };
 
+/** The row ids and generations of the grants of one resource. */
+function fingerprintOf(rows: ReadonlyArray<StoredCredentialRow>): string {
+  return fingerprintOfGrants(rows.map(snapshotOf));
+}
+
+function fingerprintOfGrants(grants: ReadonlyArray<McpGrantSnapshot>): string {
+  return grants
+    .map((grant) => `${grant.id}:${grant.generation}`)
+    .toSorted()
+    .join(',');
+}
+
+function snapshotOf(row: StoredCredentialRow): McpGrantSnapshot {
+  return { id: row.id, generation: row.grantGeneration ?? 0 };
+}
+
 /**
  * The installation grants of OAuth MCP servers, as a connection reads them:
  * the token of a grant on each request, its refresh under the shared lease,
@@ -104,11 +126,14 @@ export class McpGrantStore {
   /** The token to send now, refreshed first when it expires within the margin. */
   async current(key: Key): Promise<McpAccessGrant> {
     const row = await this.find(key);
-    const secret = this.open(row);
 
-    if (!this.isExpiring(row)) return this.grantOf(row, secret);
+    return this.reportingRow(row, async () => {
+      const secret = this.open(row);
 
-    return this.refresh(row, secret);
+      if (!this.isExpiring(row)) return this.grantOf(row, secret);
+
+      return this.refresh(row, secret);
+    });
   }
 
   /**
@@ -117,11 +142,59 @@ export class McpGrantStore {
    */
   async recover(key: Key, rejected: string): Promise<McpAccessGrant> {
     const row = await this.find(key);
-    const secret = this.open(row);
 
-    if (secret.accessToken !== rejected) return this.grantOf(row, secret);
+    return this.reportingRow(row, async () => {
+      const secret = this.open(row);
 
-    return this.refresh(row, secret, rejected);
+      if (secret.accessToken !== rejected) return this.grantOf(row, secret);
+
+      return this.refresh(row, secret, rejected);
+    });
+  }
+
+  /**
+   * The fingerprint of the resource of `key` now, with the row of `key` as a
+   * failed request found it: `seen`, or no row when it found none. A login
+   * after that request changes the row, so the fingerprint then differs.
+   */
+  async fingerprintAsSeen(
+    key: Key,
+    seen: McpGrantSnapshot | undefined,
+  ): Promise<string> {
+    const canonical = canonicalGrantKey(key);
+
+    const others = (await this.deps.repository.listInstallationGrants()).filter(
+      (row) =>
+        row.resource === canonical.resource && row.issuer !== canonical.issuer,
+    );
+
+    return fingerprintOfGrants([
+      ...others.map(snapshotOf),
+      ...(seen === undefined ? [] : [seen]),
+    ]);
+  }
+
+  /** An unusable grant names the row this read found. */
+  private async reportingRow(
+    row: StoredCredentialRow,
+    work: () => Promise<McpAccessGrant>,
+  ): Promise<McpAccessGrant> {
+    try {
+      return await work();
+    } catch (error) {
+      if (
+        error instanceof CredentialUnusableError &&
+        error.grant === undefined
+      ) {
+        throw new CredentialUnusableError(
+          error.credentialName,
+          error.reason,
+          snapshotOf(row),
+        );
+      }
+
+      throw error;
+    }
   }
 
   /** Gives the version that a request carried the state `needs_login`; a newer version stays. */
@@ -178,21 +251,33 @@ export class McpGrantStore {
     const canonical = canonicalResourceKey(resource);
     const rows = await this.deps.repository.listInstallationGrants();
 
-    return rows
-      .filter((row) => row.resource === canonical)
-      .map((row) => `${row.id}:${row.grantGeneration ?? 0}`)
-      .toSorted()
-      .join(',');
+    return fingerprintOf(rows.filter((row) => row.resource === canonical));
   }
 
-  /** The grant exists and is not waiting for a login. */
-  async isUsable(key: Key): Promise<boolean> {
-    const row = await this.deps.repository.findInstallationGrant(
-      canonicalGrantKey(key),
+  /**
+   * Whether the grant of `key` is usable, and the fingerprint of its
+   * resource, from one read: a login that lands after it is a change of
+   * that fingerprint, and one that lands before it is the grant it reports.
+   */
+  async opening(
+    key: Key,
+  ): Promise<{ readonly usable: boolean; readonly fingerprint: string }> {
+    const canonical = canonicalGrantKey(key);
+
+    const rows = (await this.deps.repository.listInstallationGrants()).filter(
+      (row) => row.resource === canonical.resource,
     );
 
-    if (row === undefined) return false;
+    const row = rows.find((candidate) => candidate.issuer === canonical.issuer);
 
+    return {
+      usable: row !== undefined && this.opens(row),
+      fingerprint: fingerprintOf(rows),
+    };
+  }
+
+  /** The row holds a grant this process can use: active and decryptable. */
+  private opens(row: StoredCredentialRow): boolean {
     try {
       this.open(row);
 
