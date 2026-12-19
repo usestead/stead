@@ -4,7 +4,7 @@
 
 ### Requirement: An MCP grant has one row for each holder, resource, and issuer
 
-The store MUST hold at most one MCP grant for each holder, resource, and issuer. The holder is the installation or one owner. Stead MUST key a grant by the canonical form of `resource` and by the exact `issuer` string. A login for an existing key MUST update that row under the row-version rule.
+The store MUST hold at most one MCP grant for each holder, resource, and issuer. The holder is the installation or one owner, and Stead writes only installation grants. Stead MUST key a grant by the canonical form of `resource` and by the exact `issuer` string. A login for an existing key MUST update that row under the row-version rule.
 
 #### Scenario: A direct second insert fails
 
@@ -20,11 +20,6 @@ The store MUST hold at most one MCP grant for each holder, resource, and issuer.
 
 - **WHEN** a login stores a grant for the resource `https://Example.com:443/mcp/` and another login uses `https://example.com/mcp` with the same issuer
 - **THEN** the second login updates the grant of the first, and the store holds one row
-
-#### Scenario: Two owners hold separate grants
-
-- **WHEN** two owners log in to the same resource and issuer
-- **THEN** the store holds two rows, one for each owner
 
 ### Requirement: An MCP grant payload records its origin
 
@@ -49,99 +44,9 @@ The store MUST hold at most one registered client for each issuer. The row MUST 
 - **WHEN** a transaction with the identity of an owner reads the client registration of an issuer
 - **THEN** it sees no row
 
-### Requirement: Owner grants are visible only to their owner
-
-An owner grant MUST be visible only in a transaction with the identity of that owner. The table MUST keep enabled and forced row-level security. A transaction with no identity MUST see no owner grant. The system context MUST NOT use an owner grant. There are two exceptions: `credential:rotate-keys`, which re-encrypts owner rows and shows nothing, and the purge of rows of a removed key.
-
-#### Scenario: Another owner reads a grant
-
-- **WHEN** owner B reads the Credential table
-- **THEN** B sees no grant of owner A
-
-#### Scenario: Another owner changes or deletes a grant
-
-- **WHEN** owner B updates or deletes a row that holds a grant of owner A
-- **THEN** the statement changes no row
-
-#### Scenario: Another owner inserts a grant for A
-
-- **WHEN** owner B inserts a row whose owner is owner A
-- **THEN** the database refuses the insert
-
-#### Scenario: No identity sees no grant
-
-- **WHEN** a transaction with no identity and no system marker reads the table
-- **THEN** it sees no owner grant
-
-### Requirement: The startup key check reads only key ids
-
-The startup key check MUST read the distinct `key_id` values of all rows through one aggregate function. The function MUST return key ids only. It MUST return no ciphertext, owner id, or row id. It MUST pin its `search_path`. No other code MUST read owner rows in the system context. The exceptions are `credential:rotate-keys` and its purge of rows of a removed key.
-
-#### Scenario: A removed key of an owner grant stops startup
-
-- **WHEN** an owner grant has the key id of a key that the operator removed
-- **THEN** startup fails and names that key id
-
-#### Scenario: The aggregate exposes only key ids
-
-- **WHEN** a test calls the aggregate function with owner grants present
-- **THEN** the result holds key ids and nothing else
-
-### Requirement: The rotate command re-encrypts owner grants
-
-The rotate command `credential:rotate-keys` MUST re-encrypt each owner grant under the row-version rule. It and its purge are the only system-context paths to owner rows. `credential:status` MUST NOT list an owner grant.
-
-#### Scenario: Rotation moves an owner grant
-
-- **WHEN** the operator runs `credential:rotate-keys` with a new first key
-- **THEN** each owner grant has the key id of the new key
-
-#### Scenario: Status lists no owner row
-
-- **WHEN** the operator runs `credential:status` while owner grants exist
-- **THEN** the output holds no owner grant
-
-### Requirement: The rotate command can purge rows of a removed key
-
-`credential:rotate-keys --purge-missing` MUST delete each Credential row whose `key_id` is not configured. This includes owner grants, client registrations, and installation rows. It MUST match on `key_id` only and decrypt nothing. It MUST return no column other than the count for each kind.
-
-#### Scenario: The purge lets startup succeed
-
-- **WHEN** an owner grant has the key id of a removed key and the operator runs the purge with `--confirm`
-- **THEN** the row is deleted and the next startup succeeds
-
-#### Scenario: The purge removes nothing when every key is present
-
-- **WHEN** every row has the key id of a configured key and the operator runs the purge with `--confirm`
-- **THEN** no row is deleted and each count is zero
-
-#### Scenario: The purge output holds no owner id
-
-- **WHEN** the purge deletes owner grants
-- **THEN** the output shows counts for each kind and no owner id, server name, or row id
-
-#### Scenario: An owner logs in again after a purge
-
-- **WHEN** the purge deleted the grant of an owner
-- **THEN** the owner sees `not stored` and can log in again
-
-### Requirement: The purge is safe to run
-
-The purge MUST refuse to run when no key is configured or the configuration cannot be read. Without `--confirm` it MUST delete nothing and print the counts that it would delete. It MUST pass the missing key ids explicitly: the key ids in use minus the configured keys.
-
-#### Scenario: An empty key ring stops the purge
-
-- **WHEN** the operator runs the purge with no configured key
-- **THEN** the command fails and deletes nothing
-
-#### Scenario: A dry run deletes nothing
-
-- **WHEN** the operator runs the purge without `--confirm` and rows of a removed key exist
-- **THEN** the command prints the counts and deletes no row
-
 ### Requirement: An MCP grant has a grant generation
 
-Each MCP grant row MUST hold a `grant_generation`. A login for the key MUST change it. A refresh MUST NOT change it. A binding confirmation writes the binding row and MUST NOT write the grant row. A disconnect deletes the row.
+Each MCP grant row MUST hold a `grant_generation`. A login for the key MUST change it. A refresh MUST NOT change it. A disconnect deletes the row.
 
 #### Scenario: A refresh keeps the generation
 
@@ -152,25 +57,6 @@ Each MCP grant row MUST hold a `grant_generation`. A login for the key MUST chan
 
 - **WHEN** a new login replaces the tokens of an existing grant
 - **THEN** its `grant_generation` changes
-
-### Requirement: OAuth login rows belong to one owner
-
-Each OAuth login row MUST have an owner. A row MUST be visible only under the identity of that owner, with enabled and forced row-level security. A transaction with no identity MUST see no login row. An installation login MUST have no row.
-
-#### Scenario: Another owner reads a login
-
-- **WHEN** owner B reads the OAuth login table
-- **THEN** B sees no login of owner A
-
-#### Scenario: Another owner consumes a login
-
-- **WHEN** owner B tries to delete the login row of owner A
-- **THEN** the statement changes no row
-
-#### Scenario: No identity sees no login
-
-- **WHEN** a transaction with no identity reads the OAuth login table
-- **THEN** it sees no row
 
 ## MODIFIED Requirements
 
