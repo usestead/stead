@@ -53,6 +53,9 @@ design and keep the numbers of `add-mcp-oauth`.
   - Confirm from the notice follows the rules of Confirm from the entry card (D8). The Machine and the root come from the
     `chats` row, the entry is read again, and the digest must match the card.
   - `context-injection` declares the card, its digest, and its action fields display-only.
+- **L8. A grant disconnect removes its bindings (F14).** A grant disconnect deletes, in one transaction, the grant, every
+  binding of that owner, resource, and issuer, and the pending login rows of that key. Afterwards every repository needs a
+  fresh Confirm (D6).
 
 ### Carried from `add-mcp-oauth`
 
@@ -292,7 +295,10 @@ Completion, in order:
 Two disconnects fence a pending login through step 5.
 
 - A binding disconnect deletes the login rows of its target, resource, issuer, and digest, then the binding (round 6).
-- A grant disconnect deletes the login rows of its owner, resource, and issuer, then the grant (C1). This also closes the
+- A grant disconnect deletes, in one transaction, the login rows of its owner, resource, and issuer, every binding of
+  that owner, resource, and issuer, and then the grant (C1, L8). Every repository then needs a fresh Confirm after the
+  next login. A binding left without its grant would attach the next grant of that key to a repository with no new
+  approval of the owner. This also closes the
   accepted limit of the archived round 9 for owner logins. That limit is a login that started with no grant, completed
   after a second login stored a grant and the owner disconnected it. Its row is gone, so step 5 fails.
 
@@ -500,7 +506,7 @@ archived design. They apply to owner logins with the owner tests named here.
 | T19 Another owner reads, uses, or overwrites a header value                                   | Header row on the owner lane; write-only API; owner-scoped update; negative isolation test                                                                                        | 4.2, 4.5           |
 | T20 A header value reaches another origin or a Machine                                        | Origin bound in the row and in the associated data; header only to the recorded origin; no redirect; hub-only servers; origin change needs a new value                            | 4.2, 4.3           |
 | T21 The login notice puts login material in the Chat or in model input                        | Display-only login card declared in `context-injection`; no URL stored; digest only on a Confirm card; omitted from request assembly, compaction, search, recall, share, and fork | 5.1                |
-| T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; the final transaction fails without its row                                                                 | 2.4                |
+| T22 A completion after a disconnect stores the grant again (C1)                               | Grant and binding disconnects delete the login rows of the key first; a grant disconnect also deletes its bindings (L8); the final transaction fails without its row              | 2.4                |
 | T23 A repository attaches an owner grant to the permission groups of an operator server (C4)  | No binding applies to an entry whose id equals an operator server id, checked at each request; such an entry is `name_collision`                                                  | 2.6, 3.3           |
 | T24 Mix-up through untrusted metadata of Workspace and owner sources                          | The shipped origin rule and `iss` rules; the registrable-domain warning; two cases accepted as risks in the threat model (D12)                                                    | 2.4, 2.7           |
 

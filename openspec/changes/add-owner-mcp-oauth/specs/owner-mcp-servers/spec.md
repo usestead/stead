@@ -301,6 +301,7 @@ Settings MUST list the declarations of the owner. Each declaration with the mode
 - **WHEN** an owner disconnects a grant that two declarations use
 - **THEN** both declarations show `not stored`
 - **AND** each is unavailable with the reason `auth` in the next Run
+- **AND** Settings lists no binding of that grant
 
 ### Requirement: Settings actions act on the rows of the owner
 
