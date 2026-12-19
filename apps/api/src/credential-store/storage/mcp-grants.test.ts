@@ -165,7 +165,7 @@ describe('McpGrants', () => {
 
     await expect(grants.challengeScope(grant)).resolves.toBeUndefined();
 
-    await grants.save({ ...grant, challengeScope: 'write' }, null);
+    await grants.save({ ...grant, challengeScope: 'write' }, null, ABSENT);
 
     await expect(grants.challengeScope(grant)).resolves.toBe('write');
   });
