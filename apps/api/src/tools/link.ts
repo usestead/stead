@@ -4,7 +4,12 @@ import { ChatLinkStore } from '../chat-links/chat-link-store';
 import { parsePullRequestLink } from '../github/pull-request-link';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import { loadPackagedToolDescription } from '../prompts/tool-descriptions';
-import { type Tool, type ToolContext, type ToolResult } from './types';
+import {
+  type InterruptFate,
+  type Tool,
+  type ToolContext,
+  type ToolResult,
+} from './types';
 
 type LinkInput = { path: string };
 
@@ -30,6 +35,12 @@ function failure(type: LinkFailure): ToolResult {
   };
 }
 
+/**
+ * A read-only call cancels on an interrupt by default, but these calls write a
+ * row: finishing keeps the reported result equal to what committed.
+ */
+const finishOnInterrupt = (): InterruptFate => 'finish';
+
 function scopeOf(context: ToolContext) {
   return { chatId: context.chatId, ownerUserId: context.userId };
 }
@@ -42,6 +53,7 @@ export const linkTool: Tool<LinkInput> = {
   id: 'link',
   description: loadPackagedToolDescription('link'),
   classification: 'read_only',
+  interruptFate: finishOnInterrupt,
   inputSchema,
   async execute(context, input) {
     const target = parsePullRequestLink(input.path);
@@ -69,6 +81,7 @@ export const unlinkTool: Tool<LinkInput> = {
   id: 'unlink',
   description: loadPackagedToolDescription('unlink'),
   classification: 'read_only',
+  interruptFate: finishOnInterrupt,
   inputSchema,
   async execute(context, input) {
     const target = parsePullRequestLink(input.path);

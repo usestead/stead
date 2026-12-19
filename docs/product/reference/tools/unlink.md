@@ -34,8 +34,9 @@ repository removes the same link. `unlink` is read-only for
 
 Any URL other than one pull request URL is `invalid_path`. A pull request that
 the Chat does not link is `not_found`. An unlink on an archived Chat is
-`archived`. A call without an allowing `unlink` permission group is rejected
-as `permission_denied`.
+`archived`. In a `default` or `read-only` Run, a call without an allowing
+`unlink` permission group is rejected as `permission_denied`. A `bypass` Run
+does not consult the group.
 
 ## Configured by
 

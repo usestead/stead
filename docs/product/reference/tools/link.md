@@ -11,8 +11,8 @@ configured_by: ../../operator/tool-call-permissions.md
 
 ## Purpose
 
-`link` adds a Chat link from the current Chat to one GitHub pull request, so
-the owner can find the pull request from the Chat. A link stores a record only.
+`link` adds a Chat link from the current Chat to one GitHub pull request, to
+record that the Chat worked on it. A link stores a record only.
 It does not read or watch the pull request, and it sends no GitHub request. To
 watch a pull request, use [`monitor`](monitor.md).
 
@@ -47,8 +47,9 @@ at that limit. The pull request number is at most 2,147,483,647.
 
 Any URL other than one pull request URL is `invalid_path`. A new link on a Chat
 with 50 links is `limit`. A link on an archived Chat is `archived`, also from a
-Run that continues after the archive. A call without an allowing `link`
-permission group is rejected as `permission_denied`.
+Run that continues after the archive. In a `default` or `read-only` Run, a call
+without an allowing `link` permission group is rejected as `permission_denied`.
+A `bypass` Run does not consult the group.
 
 ## Configured by
 

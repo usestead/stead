@@ -101,7 +101,7 @@ A Chat link MUST NOT start a monitor. The `link` and `unlink` tools MUST NOT sen
 
 ### Requirement: The link tools are read-only for permission modes
 
-The `link` and `unlink` tools MUST declare the read-only classification, as `monitor` does. A `read-only` Run MUST admit them. The operator's permission group for each tool MUST apply to each call. A call without an allowing group MUST be rejected as `no_allow`.
+The `link` and `unlink` tools MUST declare the read-only classification, as `monitor` does. A `read-only` Run MUST admit them. In `default` and `read-only` Runs, the operator's permission group for each tool MUST apply to each call. There, a call without an allowing group MUST be rejected as `no_allow`.
 
 #### Scenario: A read-only Run links a pull request
 
