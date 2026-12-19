@@ -21,7 +21,7 @@ An owner MUST start an owner login with an authenticated Connect request. The re
 
 ### Requirement: An owner login is stored before the URL is shown
 
-Stead MUST store each owner login before it shows an authorization URL. The row MUST hold a hash of the `state`, the owner, the exact and canonical resource, and the exact issuer. It MUST also hold the redirect URI, the client id, and the row id and row version of a stored registration. It MUST hold the encrypted PKCE verifier, the definition digest, and the expiry. The `state` MUST be random and MUST expire after 10 minutes.
+Stead MUST store each owner login before it shows an authorization URL. The row MUST hold a hash of the `state`, the owner, the exact and canonical resource, and the exact issuer. It MUST also hold the redirect URI, the client id, and the row id and row version of a stored registration. It MUST hold the encrypted PKCE verifier, the definition digest and its key id, and the expiry. The `state` MUST be random and MUST expire after 10 minutes.
 
 #### Scenario: The state is stored as a hash
 
@@ -232,12 +232,17 @@ Stead MUST check the binding on each request of a Workspace entry with `oauth`. 
 
 ### Requirement: A confirmation reads the entry again
 
-A confirmation MUST take the Machine and the root from the Chat. It MUST read the entry again from the Machine. That digest MUST equal the digest that the card showed. The card MUST show the server name, the resource origin, and the issuer host. Stead MUST refuse a binding for an entry whose id equals an operator server id.
+A confirmation MUST take the Machine and the root from the Chat. It MUST read the entry again from the Machine. That digest MUST equal the digest that the card showed, under the key id that the card showed. The card MUST show the server name, the resource origin, and the issuer host. Stead MUST refuse a binding for an entry whose id equals an operator server id.
 
 #### Scenario: The entry changed after the card was shown
 
 - **WHEN** the owner confirms, and the Workspace file changed after the entry card showed its digest
 - **THEN** Stead refuses the confirmation and stores no binding
+
+#### Scenario: A confirmation after a rotation leaves one binding
+
+- **WHEN** a binding has a digest under an old key, a new key is first, and the owner confirms the same entry again
+- **THEN** one binding for that entry exists, with a digest under the new key
 
 #### Scenario: The card names the origins
 
@@ -251,7 +256,7 @@ A confirmation MUST take the Machine and the root from the Chat. It MUST read th
 
 ### Requirement: A grant binding names the Workspace root
 
-A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Each binding MUST be unique for its owner, Machine, root path, resource, issuer, and digest. Stead MUST NOT use repository or checkout records for a binding.
+A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry and the key id of that digest. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Each binding MUST be unique for its owner, Machine, root path, resource, issuer, digest key id, and digest. A confirmation MUST delete each earlier binding of the same target, resource, and issuer that matches the same entry under its own key. It MUST also delete such a binding whose key is no longer configured. Stead MUST NOT use repository or checkout records for a binding.
 
 #### Scenario: A changed entry needs a new confirmation
 
@@ -434,10 +439,23 @@ The `state` of an owner login MUST start with `o.`. The `state` of an installati
 
 The OAuth login MUST hold the definition digest at its start. The definition digest MUST be a keyed HMAC over the server id, the transport, the URL, and the `oauth` settings, as resolved. Logins and grant bindings MUST use one digest function. The completion MUST compare the digest with the current definition. It MUST fail and store no grant when they differ.
 
+The HMAC key MUST come from one configured Credential key. A new digest MUST use the first key. An owner login row and a grant binding MUST store the key id of the digest with the digest. Stead MUST check a stored digest with the key that its key id names, also when that key is no longer first. A stored digest whose key is no longer configured MUST NOT match.
+
 #### Scenario: The URL changes during a login
 
 - **WHEN** the operator changes the URL of `docs` after `mcp:login docs` started and then pastes the completion value
 - **THEN** the command fails with the reason `server_changed` and stores no grant
+
+#### Scenario: A rotation keeps a binding
+
+- **WHEN** a binding has a digest under the old key, and the operator puts a new key first and keeps the old key
+- **THEN** the binding still applies to the unchanged entry
+
+#### Scenario: A removed digest key voids a binding
+
+- **WHEN** the operator removes the key that the digest of a binding names
+- **THEN** that binding does not apply, and the server is unavailable with the reason `auth` until the owner confirms again
+- **AND** the new binding has a digest under the first key
 
 #### Scenario: A Workspace entry changes
 

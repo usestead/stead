@@ -57,7 +57,7 @@ This change builds on them and does not decide them again.
 - **E5 and the 2026-12-17 split.** Owner work is three layers: `owner-grants`, `owner-workspace`, `owner-servers`.
 - **H2.** `credential:rotate-keys --purge-missing` deletes the rows of a removed key, matching `key_id` only.
 - **Round 4 (Stead's choices).** The callback page links back to the Chat. The definition digest is an HMAC with a key
-  derived from the first Credential key. Owner-grant sets reconnect only inside an attempt, and their wrapper refuses
+  derived from the first Credential key. D8 adds its key id, so a rotation keeps a binding (F3). Owner-grant sets reconnect only inside an attempt, and their wrapper refuses
   requests outside one. The purge is a dry run unless `--confirm` is given. A binding for an entry that shadows an
   operator server is refused, the binding is checked on each request, and it is unique per digest.
 - **Round 5.** An owner-grant reconnect for a changed grant stops when its attempt ends. The `owner_server_allow` exception
@@ -255,7 +255,7 @@ event, and never put in the entry result.
 
 `mcp_oauth_logins` holds, for an owner login: `state_hash` (SHA-256 of a 256-bit random state, unique), the owner, the
 exact and canonical resource, the exact issuer, the redirect URI, the client id, the row id and row version of a stored
-registration, the sealed PKCE verifier, the definition digest, the row id and `grant_generation` of the grant of its key or
+registration, the sealed PKCE verifier, the definition digest and its key id, the row id and `grant_generation` of the grant of its key or
 the fact that none existed, the binding target for a Workspace login, the expiry (10 minutes), a claim marker, and the
 server name for display. It has enabled and forced RLS with an owner policy and no system policy. A start request deletes
 the expired rows of its own owner.
@@ -308,8 +308,17 @@ So a Workspace entry with `oauth` uses an owner grant only when a binding of tha
 `chats.workspace_root` and `workspace_executor_id`. It applies only when all of them match, so a changed entry or another
 root needs a new confirmation. The owner confirms from the entry result in the Chat. The confirm request reads the Machine
 and the root from the `chats` row and the entry again from the Machine, and the digest must equal the one that the card
-showed. The card shows the server name, the resource origin, and the issuer host. The digest travels only in the confirm
-request and in a display-only part of the entry card. A new login for that entry writes the grant and the binding
+showed. The card shows the server name, the resource origin, and the issuer host. The digest and its key id travel only
+in the confirm request and in a display-only part of the entry card.
+
+The digest key (F3). The shipped `definitionDigest` (`apps/api/src/mcp/oauth/definition-digest.ts:28-31`) derives its
+HMAC key from `ring.primary`. A binding persists its digest, so with that rule a key rotation would void every binding.
+A login row and a binding therefore store the key id with the digest. A new digest uses the first key, and a check uses
+the key that the stored key id names. A rotation that keeps the old key keeps every binding. Removing the old key voids
+the bindings under it, and the card offers Confirm again. The unique key of a binding includes the digest key id. A
+confirmation deletes the earlier bindings of its target that match the same entry under their own key, or whose key is
+gone, so a confirmation after a rotation leaves one row. Re-stamping a binding at use was rejected: it adds a write to
+the request path for a state that a Confirm already repairs. A new login for that entry writes the grant and the binding
 together. Owner-declared servers need no binding: the owner declared them.
 
 The wrapper checks the binding on each request, so a disconnected binding stops the next request without a restart of the
