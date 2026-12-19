@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 
 import { McpRegistrationBusyError } from '../../credential-store/storage/mcp-client-registrations';
-import { McpEgressError } from '../egress/mcp-fetch';
+import { McpEgressError, McpNotSentError } from '../egress/mcp-fetch';
 import {
   McpOAuthError,
   mapOAuthFailure,
@@ -80,6 +80,17 @@ describe('mapOAuthFailure', () => {
   it('keeps the code of an egress failure', () => {
     expect(mapOAuthFailure(new McpEgressError('address_refused'))).toBe(
       'address_refused',
+    );
+  });
+
+  it('maps a not-sent wrapper by its cause', () => {
+    expect(
+      mapOAuthFailure(
+        new McpNotSentError(new DOMException('slow', 'TimeoutError')),
+      ),
+    ).toBe('timeout');
+    expect(mapOAuthFailure(new McpNotSentError(new Error('other')))).toBe(
+      'request_failed',
     );
   });
 

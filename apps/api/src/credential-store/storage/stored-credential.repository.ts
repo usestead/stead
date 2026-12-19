@@ -224,6 +224,37 @@ export class StoredCredentialRepository {
     });
   }
 
+  /**
+   * Rewrites only the sealed payload, and only while no refresh holds a lease
+   * or has an exchange in flight: such a write bumps `version`, which would
+   * strand a peer's exchange and burn a rotating refresh token. The status,
+   * the generation and the expiry stay as they are.
+   */
+  async replacePayloadWhenIdle(
+    input: {
+      readonly id: string;
+      readonly expectedVersion: number;
+    } & SealedPayload,
+  ): Promise<Row | undefined> {
+    return this.systemTransaction(async (tx) => {
+      const [row] = await tx
+        .update(storedCredentials)
+        .set({
+          keyId: input.keyId,
+          payloadFormat: input.payloadFormat,
+          payload: input.payload,
+          version: sql`${storedCredentials.version} + 1`,
+          updatedAt: sql`now()`,
+        })
+        .where(sql`${atVersion(input.id, input.expectedVersion)}
+          and ${storedCredentials.exchangeVersion} is null
+          and (${storedCredentials.refreshLeaseUntil} is null or ${storedCredentials.refreshLeaseUntil} <= now())`)
+        .returning();
+
+      return row;
+    });
+  }
+
   async markNeedsLogin(input: {
     readonly id: string;
     readonly expectedVersion: number;

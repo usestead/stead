@@ -27,3 +27,8 @@ export function canonicalGrantKey(input: {
     issuer: input.issuer,
   };
 }
+
+/** The `resource` column form of one resource, for every grant that names it. */
+export function canonicalResourceKey(resource: string): string {
+  return canonicalUrlKey(resource);
+}

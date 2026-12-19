@@ -118,7 +118,10 @@ export class GrantRepositoryFake implements Pick<
   /** The next replacements commit, then reject as a lost connection would. */
   lostAcknowledgments = 0;
 
-  replacePayload(input: Parameters<Repository['replacePayload']>[0]) {
+  /** Every replacement commits, then waits for this before it answers. */
+  heldAcknowledgment: Promise<void> | undefined;
+
+  async replacePayload(input: Parameters<Repository['replacePayload']>[0]) {
     const row = this.at(input.id, input.expectedVersion);
 
     const saved =
@@ -133,13 +136,36 @@ export class GrantRepositoryFake implements Pick<
         ...CLEARED,
       });
 
+    await this.heldAcknowledgment;
+
     if (this.lostAcknowledgments > 0) {
       this.lostAcknowledgments -= 1;
 
-      return Promise.reject(new Error('connection lost'));
+      throw new Error('connection lost');
     }
 
-    return Promise.resolve(saved);
+    return saved;
+  }
+
+  replacePayloadWhenIdle(
+    input: Parameters<Repository['replacePayloadWhenIdle']>[0],
+  ) {
+    const row = this.at(input.id, input.expectedVersion);
+
+    const idle =
+      row?.exchangeVersion === null &&
+      (row.refreshLeaseUntil === null ||
+        row.refreshLeaseUntil.getTime() <= this.clock);
+
+    return Promise.resolve(
+      idle
+        ? this.bump(row, {
+            keyId: input.keyId,
+            payloadFormat: input.payloadFormat,
+            payload: input.payload,
+          })
+        : undefined,
+    );
   }
 
   markNeedsLogin(input: { id: string; expectedVersion: number }) {
