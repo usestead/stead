@@ -45,6 +45,8 @@ const SECRET_POSITIONS: ReadonlyArray<SecretPosition> = [
   { pointer: '/github/token', semantics: 'whole' },
   // loader/runtime.ts: onSecret
   { pointer: '/credentialStore/keys/*', semantics: 'whole' },
+  // loader/mcp-oauth.ts: addSecret
+  { pointer: '/mcpOAuth/clients/*/clientSecret', semantics: 'whole' },
   // loader/mcp-servers.ts: addSubstitutions
   { pointer: '/mcpServers/*/headers/*', semantics: 'substitutions' },
   { pointer: '/mcpServers/*/env/*', semantics: 'substitutions' },
@@ -324,6 +326,19 @@ describe('instance configuration secret positions', () => {
         },
         github: {
           token: place('/github/token', '/github/token', 'token'),
+        },
+        mcpOAuth: {
+          clients: [
+            {
+              issuer: 'https://auth.example.test',
+              clientId: 'fixture-client',
+              clientSecret: place(
+                '/mcpOAuth/clients/*/clientSecret',
+                '/mcpOAuth/clients/0/clientSecret',
+                'token',
+              ),
+            },
+          ],
         },
         mcpServers: {
           remote: {

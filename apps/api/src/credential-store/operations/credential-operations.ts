@@ -7,12 +7,15 @@ import { InstanceConfigService } from '../../instance-config/instance-config.ser
 import {
   CredentialDecryptError,
   openCodexLogin,
+  openMcpClient,
+  openMcpGrant,
   openStaticKey,
   sealPayload,
 } from '../storage/credential-cipher';
 import { revokeCodexRefreshToken } from '../codex/codex-login-client';
 import type { CodexOAuthEndpoint } from '../codex/codex-oauth';
 import { CREDENTIAL_KEY_RING } from '../keys/credential-key-ring';
+import type { StoredSecret } from '../storage/credential-cipher';
 import type { CredentialKeyRing } from '../credential-keys';
 import { DEFAULT_CREDENTIAL_REFRESH_OPTIONS } from '../credential-refresh-options';
 import type { CredentialKind } from '../credential-resolver';
@@ -58,6 +61,24 @@ function assertSingleLine(key: string): void {
     throw new CredentialCommandError('the key must be one nonblank line');
 }
 
+/**
+ * What `rotateKeys` calls a row it skipped: the name, else for an MCP row the
+ * non-secret identifiers that tell the operator which server to clear.
+ */
+function rowLabel(row: Row): string {
+  if (row.name !== null) return row.name;
+
+  if (row.service === 'mcp' && row.kind === 'oauth') {
+    return `MCP grant ${row.resource ?? '?'} (issuer ${row.issuer ?? '?'})`;
+  }
+
+  if (row.service === 'mcp' && row.kind === 'oauth_client') {
+    return `MCP client registration (issuer ${row.issuer ?? '?'})`;
+  }
+
+  return '(unnamed)';
+}
+
 @Injectable()
 export class CredentialOperations {
   constructor(
@@ -66,6 +87,7 @@ export class CredentialOperations {
       StoredCredentialRepository,
       | 'findInstallationByName'
       | 'listInstallation'
+      | 'listAllInstallationRows'
       | 'deleteById'
       | 'keyIdsInUse'
       | 'markAbandonedExchangeNeedsLogin'
@@ -173,12 +195,12 @@ export class CredentialOperations {
     const skipped: Array<string> = [];
     let rotated = 0;
 
-    for (const row of await this.repository.listInstallation()) {
+    for (const row of await this.repository.listAllInstallationRows()) {
       const outcome = await this.rotateRow(row);
 
       if (outcome === 'rotated') rotated += 1;
 
-      if (outcome === 'skipped') skipped.push(row.name ?? '(unnamed)');
+      if (outcome === 'skipped') skipped.push(rowLabel(row));
     }
 
     const remaining = (await this.repository.keyIdsInUse()).filter(
@@ -307,12 +329,22 @@ export class CredentialOperations {
     return 'skipped';
   }
 
+  /** Picks the payload codec by service and kind; the row binds its own resource and issuer. */
+  private openForRotation(row: Row): StoredSecret {
+    if (row.service === 'mcp') {
+      return row.kind === 'oauth_client'
+        ? openMcpClient(this.ring, row, row)
+        : openMcpGrant(this.ring, row, row);
+    }
+
+    return storedKind(row) === 'api-key'
+      ? openStaticKey(this.ring, row, row)
+      : openCodexLogin(this.ring, row, row);
+  }
+
   private async reencryptRow(row: Row): Promise<boolean | 'skipped'> {
     try {
-      const secret =
-        storedKind(row) === 'api-key'
-          ? openStaticKey(this.ring, row, row)
-          : openCodexLogin(this.ring, row, row);
+      const secret = this.openForRotation(row);
 
       return (
         (await this.repository.reencrypt({

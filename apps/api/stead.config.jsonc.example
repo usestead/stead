@@ -17,7 +17,13 @@
 
   // Optional. Exact hosts (no ranges) that MCP OAuth may reach on a private address.
   // Cloud metadata addresses stay refused and https stays required.
-  // "mcpOAuth": { "privateHosts": ["mcp.lan:8443"] },
+  // A client you registered by hand with an authorization server wins over the client
+  // metadata document and over dynamic client registration, and Stead never stores it.
+  // Set "clientMetadataDocument": false when authorization servers cannot fetch your web origin.
+  // "mcpOAuth": {
+  //   "privateHosts": ["mcp.lan:8443"],
+  //   "clients": [{ "issuer": "https://auth.example", "clientId": "stead", "clientSecret": "{env:MCP_AUTH_CLIENT_SECRET}" }]
+  // },
 
   "defaults": {
     "selector": "{env:DEFAULT_MODEL_ID:-system:openai:gpt-5.4-mini}",
