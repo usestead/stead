@@ -51,7 +51,11 @@ export class McpEgressError extends Error {
  * and only on a listed host; no caller sets it yet.
  */
 export type McpFetchMode =
-  | { readonly kind: 'oauth-request' }
+  | {
+      readonly kind: 'oauth-request';
+      /** The bound of one request; a refresh exchange passes the design's 45 s. */
+      readonly deadlineMs?: number;
+    }
   | { readonly kind: 'connection'; readonly allowHttpForListedHost?: boolean };
 
 export type McpFetchDeps = {
@@ -146,8 +150,8 @@ export function agentOptionsFor(
   const timeouts =
     mode.kind === 'oauth-request'
       ? {
-          headersTimeout: OAUTH_HEADERS_TIMEOUT_MS,
-          bodyTimeout: OAUTH_REQUEST_DEADLINE_MS,
+          headersTimeout: mode.deadlineMs ?? OAUTH_HEADERS_TIMEOUT_MS,
+          bodyTimeout: mode.deadlineMs ?? OAUTH_REQUEST_DEADLINE_MS,
         }
       : { bodyTimeout: NO_BODY_TIMEOUT };
 
@@ -209,7 +213,7 @@ function deadlineOf(mode: McpFetchMode): AbortSignal | undefined {
 
   const timer = setTimeout(() => {
     deadline.abort(new DOMException('The request timed out.', 'TimeoutError'));
-  }, OAUTH_REQUEST_DEADLINE_MS);
+  }, mode.deadlineMs ?? OAUTH_REQUEST_DEADLINE_MS);
 
   timer.unref();
 
@@ -249,6 +253,45 @@ async function admitRequest(
 }
 
 /**
+ * A failure before any byte of the request left, wrapped per call. The cause
+ * can be an abort reason that other requests on the same signal share, so the
+ * mark lives on this wrapper and never on the cause.
+ */
+export class McpNotSentError extends Error {
+  constructor(cause: unknown) {
+    super('The MCP request failed before it was sent.', { cause });
+    this.name = 'McpNotSentError';
+  }
+}
+
+/** Admission: a failure here sent nothing. */
+async function admitBeforeSend(
+  url: URL,
+  signal: AbortSignal,
+  deps: McpFetchDeps,
+): Promise<Array<ResolvedAddress>> {
+  try {
+    return await admitRequest(url, signal, deps);
+  } catch (error) {
+    // An egress refusal is already a per-call object that names its cause.
+    throw error instanceof McpEgressError ? error : new McpNotSentError(error);
+  }
+}
+
+/**
+ * The last check before dispatch. Nothing awaits between it and `send`, so an
+ * abort that lands while the admission result was travelling back still reads
+ * as not sent. A disposed fetch creates no agent and dispatches nothing.
+ */
+function assertNotAborted(signal: AbortSignal): void {
+  try {
+    signal.throwIfAborted();
+  } catch (error) {
+    throw new McpNotSentError(error);
+  }
+}
+
+/**
  * The fetch for OAuth requests and connections of an MCP server. It resolves
  * the host once per request, judges every address, and pins the socket to the
  * admitted set. It follows no redirect: a 3xx answer comes back as it is, and
@@ -271,10 +314,9 @@ export function createMcpFetch(deps: McpFetchDeps): McpFetch {
         ),
       );
 
-      const admitted = await admitRequest(target, signal, deps);
+      const admitted = await admitBeforeSend(target, signal, deps);
 
-      // A disposed fetch creates no agent and dispatches nothing.
-      signal.throwIfAborted();
+      assertNotAborted(signal);
 
       return send(target.href, {
         ...init,

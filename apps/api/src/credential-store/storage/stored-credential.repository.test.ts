@@ -536,4 +536,58 @@ describe('StoredCredentialRepository installation grants', () => {
       }),
     ).resolves.toBeUndefined();
   });
+
+  it('replacePayloadWhenIdle rewrites only the payload, and only while no lease or exchange is held', async () => {
+    const stored = grantRow({ version: 4 });
+    const { repository, updates, wheres } = setup({ updated: [stored] });
+
+    await expect(
+      repository.replacePayloadWhenIdle({
+        id: 'g1',
+        expectedVersion: 3,
+        ...SEALED,
+      }),
+    ).resolves.toBe(stored);
+
+    const [where] = wheres;
+
+    expect(where?.params).toEqual(['g1', 3]);
+    expect(where?.sql).toContain(
+      '"stored_credentials"."exchange_version" is null',
+    );
+    expect(where?.sql).toContain(
+      '"stored_credentials"."refresh_lease_until" is null or',
+    );
+    expect(where?.sql).toContain(
+      '"stored_credentials"."refresh_lease_until" <= now()',
+    );
+
+    const [set] = updates;
+
+    expect(set).toMatchObject({
+      keyId: 'key-1',
+      payloadFormat: 1,
+      payload: SEALED.payload,
+    });
+    // It reactivates nothing, advances no generation, and clears no lease.
+    expect(Object.keys(set ?? {}).toSorted()).toEqual([
+      'keyId',
+      'payload',
+      'payloadFormat',
+      'updatedAt',
+      'version',
+    ]);
+  });
+
+  it('replacePayloadWhenIdle returns undefined when the row is busy or its version moved', async () => {
+    const { repository } = setup({ updated: [] });
+
+    await expect(
+      repository.replacePayloadWhenIdle({
+        id: 'g1',
+        expectedVersion: 3,
+        ...SEALED,
+      }),
+    ).resolves.toBeUndefined();
+  });
 });
