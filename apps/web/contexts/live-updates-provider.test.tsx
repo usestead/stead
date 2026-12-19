@@ -26,6 +26,7 @@ import {
   syncRunHistory,
 } from "@/lib/services/chat/active-runs";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
+import { chatLinksQueryKeys } from "@/lib/services/chat-links/queries";
 import { chatJobsQueryKeys } from "@/lib/services/jobs/queries";
 import type {
   RunMessage,
@@ -242,7 +243,7 @@ describe("LiveUpdatesProvider", () => {
     });
   });
 
-  it("writes a pushed chat record into the detail cache", () => {
+  it("writes a pushed chat record into the detail cache", async () => {
     const { queryClient, invalidate } = renderLive(<ConnectionProbe />);
     latestSocket().serverOpen();
     invalidate.mockClear();
@@ -275,9 +276,15 @@ describe("LiveUpdatesProvider", () => {
     expect(
       queryClient.getQueryData(chatQueryKeys.detail(chatId)),
     ).toMatchObject({ title: "Pushed" });
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
+    expect(invalidate).toHaveBeenCalledWith({
       queryKey: chatJobsQueryKeys.chat(chatId),
       exact: true,
+    });
+    await waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: chatLinksQueryKeys.chat(chatId),
+        exact: true,
+      });
     });
   });
 

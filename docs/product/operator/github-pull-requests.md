@@ -4,6 +4,7 @@ read_when:
   - you are enabling `monitor` on GitHub pull request URLs
   - a pull request monitor is stale or lost access
   - you are rolling back the pull request monitor source
+  - a Chat link in the Changes section shows no status
 behavior:
   - ../reference/tools/monitor.md
 ---
@@ -64,6 +65,19 @@ reviews, or of comments, each page of up to 100 checks or 20 items one more
 point. Measured on a controlled repository, polls ran about 61 s apart while a
 check was pending and 300 s apart when idle, and a change reached its Chat 45 s
 to 4.5 minutes after GitHub recorded it.
+
+## Chat link status
+
+The token also feeds Chat link status. `GET /api/v1/chats/:chatId/links`,
+which the Session details **Changes** section reads, shows each linked pull
+request's title, state, line counts, and CI rollup when `github.token` is set,
+`read` is offered, and the `read` group admits the link URL in `default` mode
+and again the URL GitHub returns. Otherwise the link shows only its URL and
+number. A list sends one GraphQL request for all of a Chat's admitted links.
+Each API process sends at most one such request per Chat a minute, unless
+the Chat's links change, and none while it knows a rate limit wait; with
+several API processes, each keeps its own minute. The point cost of the
+request is not yet measured.
 
 ## Staleness
 

@@ -11,6 +11,7 @@ import {
   type ChatResponse,
 } from "../chat/queries";
 import type { ChatSearchResult } from "../chat/search";
+import { chatLinksQueryKeys } from "../chat-links/queries";
 import { chatJobsQueryKeys } from "../jobs/queries";
 import { machinesQueryKeys } from "../machines/queries";
 import { pinQueryKeys } from "../pins/queries";
@@ -55,13 +56,7 @@ export function applyLiveMessage(
 ): void {
   switch (message.type) {
     case "chat.upserted":
-      applyChat(queryClient, message.chat);
-      void queryClient.invalidateQueries({
-        queryKey: chatJobsQueryKeys.chat(message.chat.id),
-        exact: true,
-      });
-
-      return;
+      return applyChatUpserted(queryClient, message.chat);
     case "chat.deleted":
       return removeChat(queryClient, message.chatId);
     case "chat.deliveries":
@@ -90,6 +85,34 @@ export function applyLiveMessage(
   }
 }
 
+/** A changed Chat, and the jobs and links a Run of it may have changed. */
+function applyChatUpserted(
+  queryClient: QueryClient,
+  chat: Extract<LiveMessage, { type: "chat.upserted" }>["chat"],
+): void {
+  applyChat(queryClient, chat);
+  void queryClient.invalidateQueries({
+    queryKey: chatJobsQueryKeys.chat(chat.id),
+    exact: true,
+  });
+  void refreshLinks(queryClient, {
+    queryKey: chatLinksQueryKeys.chat(chat.id),
+    exact: true,
+  });
+}
+
+/**
+ * A first links read still in flight may predate the change; without cached
+ * data, invalidation would reuse it, so cancel it before reading again.
+ */
+async function refreshLinks(
+  queryClient: QueryClient,
+  filters: { queryKey: ReadonlyArray<unknown>; exact?: boolean },
+): Promise<void> {
+  await queryClient.cancelQueries(filters);
+  await queryClient.invalidateQueries(filters);
+}
+
 /** Every owner-scoped cache a missed message could have changed. */
 export function invalidateOwnerLists(queryClient: QueryClient): void {
   // `chatQueryKeys.all` covers lists and every chat's detail and messages:
@@ -105,6 +128,8 @@ export function invalidateOwnerLists(queryClient: QueryClient): void {
   ]) {
     void queryClient.invalidateQueries({ queryKey });
   }
+
+  void refreshLinks(queryClient, { queryKey: chatLinksQueryKeys.all });
 }
 
 type PinFilter = "only" | "exclude" | "with" | undefined;

@@ -14,6 +14,7 @@ import { activeRunsQueryKeys } from "../chat/active-runs";
 import { chatQueryKeys, type ChatResponse } from "../chat/queries";
 import type { ChatSearchResult } from "../chat/search";
 import type { ChatDeliveriesResponse } from "../../api/generated/models";
+import { chatLinksQueryKeys } from "../chat-links/queries";
 import { chatJobsQueryKeys } from "../jobs/queries";
 import { machinesQueryKeys } from "../machines/queries";
 import { pinQueryKeys } from "../pins/queries";
@@ -199,7 +200,7 @@ describe("applyLiveMessage", () => {
     return client;
   }
 
-  it("updates a chat in place, re-sorts, and refreshes detail, search, and pin cards", () => {
+  it("updates a chat in place, re-sorts, and refreshes detail, search, and pin cards", async () => {
     const client = seeded();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     client.setQueryData(pinQueryKeys.list(), [pin(ID.a, "Chat 1")]);
@@ -223,6 +224,12 @@ describe("applyLiveMessage", () => {
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: chatJobsQueryKeys.chat(ID.a),
       exact: true,
+    });
+    await vi.waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: chatLinksQueryKeys.chat(ID.a),
+        exact: true,
+      });
     });
 
     expect(ids(client, chatQueryKeys.infinite())).toEqual([ID.a, ID.b]);
@@ -598,7 +605,7 @@ describe("applyLiveMessage", () => {
     ).toEqual(["devl", "box"]);
   });
 
-  it("refetches owner lists and jobs on resync and ignores run messages", () => {
+  it("refetches owner lists and jobs on resync and ignores run messages", async () => {
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
 
@@ -620,5 +627,45 @@ describe("applyLiveMessage", () => {
       projectQueryKeys.lists(),
       activeRunsQueryKeys.all,
     ]);
+    await vi.waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: chatLinksQueryKeys.all,
+      });
+    });
+  });
+
+  it("reads the links again when a Chat changes during their first read", async () => {
+    const client = new QueryClient();
+    const reads: Array<string> = [];
+    let release: (value: Array<string>) => void = () => {};
+
+    const observer = new QueryObserver(client, {
+      queryKey: chatLinksQueryKeys.chat(ID.a),
+      queryFn: () => {
+        reads.push("read");
+
+        return reads.length === 1
+          ? new Promise<Array<string>>((resolve) => {
+              release = resolve;
+            })
+          : Promise.resolve(["after"]);
+      },
+    });
+
+    const unsubscribe = observer.subscribe(() => {});
+
+    applyLiveMessage(client, {
+      type: "chat.upserted",
+      chat: chat(ID.a, "2026-10-05T00:00:00.000Z"),
+    });
+    release(["before"]);
+
+    await vi.waitFor(() => {
+      expect(client.getQueryData(chatLinksQueryKeys.chat(ID.a))).toEqual([
+        "after",
+      ]);
+    });
+    expect(reads).toHaveLength(2);
+    unsubscribe();
   });
 });

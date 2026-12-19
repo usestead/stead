@@ -124,7 +124,7 @@ The API MUST let the owner list, add, and remove the links of an owned Chat. An 
 
 ### Requirement: The owner API reports each add result
 
-A new link MUST return `201`. An add of a link that the Chat has MUST return `200` and that link. An invalid URL MUST return `400` with `invalid_path`. An add above the limit MUST return `409` with `limit`. A remove MUST name the Chat and the link ID and MUST return `204`. A link ID that the Chat does not have MUST return `404`.
+A new link MUST return `201`. An add of a link that the Chat has MUST return `200` and that link. An invalid URL MUST return `422` with `invalid_path`. An add above the limit MUST return `409` with `limit`. A remove MUST name the Chat and the link ID and MUST return `204`. A link ID that the Chat does not have MUST return `404`.
 
 #### Scenario: A link ID from another Chat of the owner
 

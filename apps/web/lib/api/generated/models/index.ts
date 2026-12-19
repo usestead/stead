@@ -8,6 +8,7 @@
 
 export * from "./activeRunResponse";
 export * from "./activeRunResponseStatus";
+export * from "./addChatLinkDto";
 export * from "./attemptReceiptResponse";
 export * from "./attemptReceiptResponsePromptSource";
 export * from "./authTokenResponse";
@@ -52,6 +53,12 @@ export * from "./chatLatestRunResponseFollowUpAction";
 export * from "./chatLatestRunResponseKind";
 export * from "./chatLatestRunResponsePermissionMode";
 export * from "./chatLatestRunResponseStatus";
+export * from "./chatLinkCiResponse";
+export * from "./chatLinkResponse";
+export * from "./chatLinkResponseOrigin";
+export * from "./chatLinksResponse";
+export * from "./chatLinkStatusResponse";
+export * from "./chatLinkStatusResponseState";
 export * from "./chatListItemResponse";
 export * from "./chatListItemResponseVisibility";
 export * from "./chatMessageResponse";

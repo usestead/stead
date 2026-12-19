@@ -422,6 +422,16 @@ the detail.
   single-owner installation, or a token limited to repositories every owner
   may read, until owner Credentials replace the installation token
   ([#2273](https://github.com/usestead/stead/issues/2273)).
+  The Chat links list reads pull request status with the same token: the
+  title, the state, the line counts, and the CI rollup of each link that
+  `read` admits in `default` mode, before the request and again for the URL
+  GitHub returns. The title is author-controlled text; the web renders it
+  as plain text, and status never enters model context. Each API process
+  sends at most one status request per Chat a minute, plus one each time
+  the Chat's set of links changes, and none during a rate limit wait it
+  knows. With N API processes the bound is N times that, and many open
+  Chats add up, so status reads draw on the budget that every owner's
+  monitors share.
 
 ## Combined risks
 

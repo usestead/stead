@@ -9,6 +9,7 @@ import { AppService } from './app.service';
 import { CoreInfraModule } from './core-infra.module';
 import { UsersModule } from './users/users.module';
 import { ChatsModule } from './chats/chats.module';
+import { ChatLinksModule } from './chat-links/chat-links.module';
 import { PinsModule } from './pins/pins.module';
 import { ProjectsModule } from './projects/projects.module';
 import { RepositoriesModule } from './repositories/repositories.module';
@@ -63,6 +64,7 @@ const API_RATE_LIMIT_PER_MINUTE = (() => {
     AuthModule,
     UsersModule,
     ChatsModule,
+    ChatLinksModule,
     ProjectsModule,
     RepositoriesModule,
     PinsModule,

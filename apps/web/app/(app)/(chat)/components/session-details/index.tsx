@@ -32,7 +32,8 @@ import { useRepositoriesQuery } from "@/lib/services/repositories/queries";
 
 import { ChatWorkspacePinControl } from "./workspace-pin-control";
 
-import { demoChangesView, demoContextView } from "./demo-sections";
+import { useChangesSection } from "./changes-section";
+import { demoContextView } from "./demo-sections";
 import { useJobsSection } from "./jobs-section";
 import type { SessionDetailsLayout } from "./details-cookie";
 import { useOpenChatId, useWideViewport } from "./details-state";
@@ -220,6 +221,7 @@ function SessionDetailsBody({
 }) {
   const environment = useEnvironmentSection(chatId);
   const jobs = useJobsSection(chatId, panelOpen);
+  const changes = useChangesSection(chatId, panelOpen);
 
   return (
     // Both columns keep fixed widths: the details column the sidebar's own
@@ -236,7 +238,7 @@ function SessionDetailsBody({
               environment,
               jobs: jobs.section,
               context: demoContextView,
-              changes: demoChangesView,
+              changes,
             }}
           />
         </SidebarContent>
