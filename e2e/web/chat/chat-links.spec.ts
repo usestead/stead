@@ -2,7 +2,7 @@
  * Chat links browser e2e (openspec `chat-links`, task 2.6): a pull request the
  * owner links through the API shows as a row in the Session details
  * Changes section. The suite configures no GitHub token, so the row has no
- * status and shows its URL and number.
+ * status and shows its short reference and its URL.
  */
 
 import { readyComposer } from "../../support/composer";
@@ -52,9 +52,12 @@ test("a linked pull request shows in the Changes section", async ({
 
   const row = page
     .getByRole("list", { name: "Linked pull requests" })
-    .getByRole("link", { name: PR_URL });
+    .getByRole("link", {
+      name: "Pull request usestead/stead#7, opens in a new tab",
+    });
 
-  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute("href", PR_URL);
   await expect(row).toHaveAttribute("rel", "noopener noreferrer");
-  await expect(page.getByText("#7", { exact: true })).toBeVisible();
+  await expect(row.getByText("usestead/stead#7")).toBeVisible();
+  await expect(row.getByText("github.com/usestead/stead/pull/7")).toBeVisible();
 });

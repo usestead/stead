@@ -1,26 +1,52 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId } from "react";
 import {
+  CircleCheckIcon,
   CircleDashedIcon,
+  CircleXIcon,
+  GitMergeIcon,
+  GitPullRequestClosedIcon,
+  GitPullRequestDraftIcon,
   GitPullRequestIcon,
-  PlusIcon,
-  XIcon,
+  Unlink2Icon,
 } from "lucide-react";
 
 import { Button } from "@workspace/ui/components/button";
-import { SidebarInput } from "@workspace/ui/components/sidebar";
+import {
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@workspace/ui/components/sidebar";
 import { Skeleton } from "@workspace/ui/components/skeleton";
+import { Spinner } from "@workspace/ui/components/spinner";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@workspace/ui/components/tooltip";
+import { cn } from "@workspace/ui/lib/utils";
 
-import type { ChatLinkResponse } from "@/lib/api/generated/models";
+import { HoverReveal } from "@/components/hover-reveal";
+import { SidebarRowTitle } from "@/components/sidebar-row-title";
+import type {
+  ChatLinkCiResponse,
+  ChatLinkResponse,
+  ChatLinkStatusResponse,
+} from "@/lib/api/generated/models";
 import {
   chatLinkFailureMessage,
   useAddChatLink,
   useChatLinks,
   useRemoveChatLink,
 } from "@/lib/services/chat-links/queries";
+import {
+  parsePullRequestUrl,
+  pullRequestReference,
+} from "@/lib/services/chat-links/pull-request-url";
 
 import { JobsLoadError } from "./job-display";
+import { LinkPullRequestItem } from "./link-pull-request";
 import type { SectionView } from "./section-list";
 
 function changesSummary(count: number): string {
@@ -81,7 +107,7 @@ export interface ChangesSectionViewProps {
   adding?: boolean;
   /** The server's sentence for the last failed add. */
   addError?: string;
-  /** Adds a pull request URL; `onAdded` clears the field once it is linked. */
+  /** Adds a pull request URL; `onAdded` closes the field once it is linked. */
   onAdd: (url: string, onAdded: () => void) => void;
   removingId?: string;
   /** The server's sentence for the last failed remove. */
@@ -89,7 +115,7 @@ export interface ChangesSectionViewProps {
   onRemove: (linkId: string) => void;
 }
 
-/** The linked pull requests, each with its remove control, and the add form. */
+/** The linked pull requests, each with its unlink control, then the row that links another. */
 export function ChangesSectionView({
   links,
   loading = false,
@@ -97,16 +123,7 @@ export function ChangesSectionView({
   onRetry,
   ...controls
 }: ChangesSectionViewProps) {
-  if (loading) {
-    return (
-      <output
-        className="flex flex-col gap-2 px-2 pb-2"
-        aria-label="Loading pull requests"
-      >
-        <Skeleton className="h-7 w-full" />
-      </output>
-    );
-  }
+  if (loading) return <ChangesLoading />;
 
   if (error) {
     return (
@@ -118,71 +135,71 @@ export function ChangesSectionView({
     );
   }
 
-  return (
-    <div className="flex flex-col gap-1 pb-2">
-      <LinkList links={links} {...controls} />
-      <AddLinkForm
-        adding={controls.adding ?? false}
-        addError={controls.addError}
-        onAdd={controls.onAdd}
-      />
-    </div>
-  );
-}
-
-/** A failed change, in the server's own sentence. */
-function ChangeError({ message }: { message?: string }) {
-  if (!message) return null;
-
-  return (
-    <p role="alert" className="px-2 text-xs text-destructive">
-      {message}
-    </p>
-  );
+  return <LinkList links={links} {...controls} />;
 }
 
 function LinkList({
   links,
-  removingId,
-  removeError,
-  onRemove,
-}: Pick<
-  ChangesSectionViewProps,
-  "links" | "removingId" | "removeError" | "onRemove"
->) {
+  ...controls
+}: Omit<ChangesSectionViewProps, "loading" | "error" | "onRetry">) {
   return (
-    <>
-      <ul aria-label="Linked pull requests" className="flex flex-col">
-        {links.length === 0 ? (
-          // A muted fact row, the shape the other sections give an absence.
-          <li className="flex h-8 min-w-0 items-center gap-2 px-2 text-sm text-muted-foreground [&>svg]:size-4 [&>svg]:shrink-0">
-            <CircleDashedIcon aria-hidden="true" />
-            <span className="truncate">No linked pull requests</span>
-          </li>
-        ) : (
-          links.map((link) => (
-            <LinkRow
-              key={link.id}
-              link={link}
-              removing={removingId === link.id}
-              onRemove={onRemove}
-            />
-          ))
-        )}
-      </ul>
-      <ChangeError message={removeError} />
-    </>
+    <div className="flex flex-col gap-1 pb-1">
+      <SidebarMenu aria-label="Linked pull requests">
+        {links.map((link) => (
+          <LinkRow
+            key={link.id}
+            link={link}
+            removing={controls.removingId === link.id}
+            onRemove={controls.onRemove}
+          />
+        ))}
+        <LinkPullRequestItem
+          adding={controls.adding ?? false}
+          addError={controls.addError}
+          onAdd={controls.onAdd}
+        />
+      </SidebarMenu>
+      {controls.removeError && (
+        <p role="alert" className="px-2 text-xs text-destructive">
+          {controls.removeError}
+        </p>
+      )}
+    </div>
   );
 }
 
-/** The CI rollup as passed of total checks, or nothing while none ran. */
-function ciLabel(ci: NonNullable<ChatLinkResponse["status"]>["ci"]) {
-  return ci === null ? null : `CI ${String(ci.passed)}/${String(ci.total)}`;
+/** Two rows in the shape of a link row: the state icon and two lines. */
+function ChangesLoading() {
+  return (
+    <output
+      className="flex flex-col gap-1 pb-1"
+      aria-label="Loading pull requests"
+    >
+      <SkeletonRow wide />
+      <SkeletonRow />
+    </output>
+  );
+}
+
+function SkeletonRow({ wide = false }: { wide?: boolean }) {
+  return (
+    <span className="flex gap-2 p-2">
+      <Skeleton className="mt-0.5 size-4" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex h-5 items-center">
+          <Skeleton className={cn("h-3.5", wide ? "w-4/5" : "w-3/5")} />
+        </span>
+        <span className="flex h-4 items-center">
+          <Skeleton className="h-3 w-1/3" />
+        </span>
+      </span>
+    </span>
+  );
 }
 
 /**
- * One linked pull request. The title is author-controlled, so it renders as
- * a text node; a link without status shows its URL and number.
+ * One linked pull request, in the chat list's row shape: the whole row opens
+ * the pull request, and Unlink appears in flow on hover or keyboard focus.
  */
 function LinkRow({
   link,
@@ -193,102 +210,239 @@ function LinkRow({
   removing: boolean;
   onRemove: (linkId: string) => void;
 }) {
-  const title = link.status?.title ?? link.url;
+  return (
+    <SidebarMenuItem>
+      {/* ChatItemRow's surface: the fill and the focus ring belong to the
+          row, so the chromeless link and the unlink control share them. */}
+      <div className="flex items-center rounded-md pr-1 hover:bg-sidebar-accent has-[a:focus-visible]:inset-ring-2 has-[a:focus-visible]:inset-ring-sidebar-ring">
+        <LinkRowAnchor link={link} />
+        <UnlinkButton link={link} removing={removing} onRemove={onRemove} />
+      </div>
+    </SidebarMenuItem>
+  );
+}
+
+const PULL_REQUEST_STATES = {
+  open: { StateIcon: GitPullRequestIcon, label: "Open" },
+  draft: { StateIcon: GitPullRequestDraftIcon, label: "Draft" },
+  merged: { StateIcon: GitMergeIcon, label: "Merged" },
+  closed: { StateIcon: GitPullRequestClosedIcon, label: "Closed" },
+};
+
+function pullRequestState({
+  state,
+  isDraft,
+}: ChatLinkStatusResponse): keyof typeof PULL_REQUEST_STATES {
+  if (state === "MERGED") return "merged";
+
+  if (state === "CLOSED") return "closed";
+
+  return isDraft ? "draft" : "open";
+}
+
+/** GitHub's short reference, from the URL the API stored. */
+function linkReference({ url, number }: ChatLinkResponse): string {
+  const pullRequest = parsePullRequestUrl(url);
+
+  return pullRequest ? pullRequestReference(pullRequest) : `#${String(number)}`;
+}
+
+/** The row's name: the state and the title, or the reference without status. */
+function linkName(link: ChatLinkResponse): string {
+  const { status, number } = link;
+
+  const subject =
+    status === null
+      ? `Pull request ${linkReference(link)}`
+      : `${PULL_REQUEST_STATES[pullRequestState(status)].label} pull request #${String(number)}: ${status.title}`;
+
+  return `${subject}, opens in a new tab`;
+}
+
+/**
+ * The link the row is. It carries its name itself: the state word that the
+ * icon shows, then the title; the line below describes it.
+ */
+function LinkRowAnchor({ link }: { link: ChatLinkResponse }) {
+  const detailsId = useId();
 
   return (
-    <li className="flex flex-col">
-      <div className="flex h-8 min-w-0 items-center gap-2 pr-1 pl-2 text-sm">
-        <GitPullRequestIcon
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
-        />
+    <SidebarMenuButton
+      variant="chromeless"
+      className="h-auto min-w-0 flex-1"
+      render={
         <a
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          title={title}
-          className="min-w-0 flex-1 truncate hover:underline"
-        >
-          {title}
-        </a>
-        <Button
-          aria-label={`Remove #${String(link.number)}`}
-          variant="ghost"
-          size="icon-xs"
-          disabled={removing}
-          onClick={() => onRemove(link.id)}
-        >
-          <XIcon aria-hidden="true" />
-        </Button>
-      </div>
-      <LinkMeta link={link} />
-    </li>
-  );
-}
-
-/** The number, and with status the line counts and the CI rollup. */
-function LinkMeta({ link }: { link: ChatLinkResponse }) {
-  const { status } = link;
-
-  return (
-    <div className="flex gap-2 pr-2 pl-8 font-mono text-xs">
-      <span className="text-muted-foreground">#{link.number}</span>
-      {status && (
-        <>
-          <span>+{status.additions.toLocaleString("en-US")}</span>
-          <span className="text-destructive">
-            −{status.deletions.toLocaleString("en-US")}
-          </span>
-          <span className="ml-auto text-muted-foreground">
-            {ciLabel(status.ci)}
-          </span>
-        </>
+          aria-label={linkName(link)}
+          aria-describedby={link.status === null ? undefined : detailsId}
+          title={link.status === null ? link.url : undefined}
+        />
+      }
+    >
+      {link.status === null ? (
+        <UnreadLinkText link={link} />
+      ) : (
+        <StatusLinkText
+          number={link.number}
+          status={link.status}
+          detailsId={detailsId}
+        />
       )}
-    </div>
+    </SidebarMenuButton>
   );
 }
 
-function AddLinkForm({
-  adding,
-  addError,
-  onAdd,
+/** On the title's line: a 16px icon centered in its 20px line height. */
+const STATE_ICON_CLASS = "mt-0.5 self-start text-muted-foreground";
+
+/**
+ * The state's icon, the title, and under it the number, the line counts, and
+ * the CI rollup. The title is author-controlled, so it renders as a text node.
+ */
+function StatusLinkText({
+  number,
+  status,
+  detailsId,
 }: {
-  adding: boolean;
-  addError?: string;
-  onAdd: ChangesSectionViewProps["onAdd"];
+  number: number;
+  status: ChatLinkStatusResponse;
+  detailsId: string;
 }) {
-  const [url, setUrl] = useState("");
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    const trimmed = url.trim();
-
-    if (trimmed !== "") onAdd(trimmed, () => setUrl(""));
-  };
+  const state = pullRequestState(status);
+  const { StateIcon } = PULL_REQUEST_STATES[state];
+  const additions = status.additions.toLocaleString("en-US");
+  const deletions = status.deletions.toLocaleString("en-US");
 
   return (
     <>
-      <form onSubmit={submit} className="flex items-center gap-1 px-2">
-        <SidebarInput
-          type="url"
-          aria-label="Pull request URL"
-          placeholder="Pull request URL"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          disabled={adding}
+      <StateIcon aria-hidden="true" className={STATE_ICON_CLASS} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <SidebarRowTitle
+          text={status.title}
+          // A closed pull request reads as an archived Chat does.
+          className={cn(state === "closed" && "text-muted-foreground")}
         />
-        <Button
-          type="submit"
-          aria-label="Link pull request"
-          variant="ghost"
-          size="icon-sm"
-          disabled={adding || url.trim() === ""}
+        <span
+          id={detailsId}
+          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
         >
-          <PlusIcon aria-hidden="true" />
-        </Button>
-      </form>
-      <ChangeError message={addError} />
+          <span className="shrink-0">#{number}</span>
+          <span aria-hidden="true">·</span>
+          {/* What yields on a narrow row: the counts are on the pull request,
+              so an ellipsis is honest here. */}
+          <span className="min-w-0 truncate">{`+${additions} −${deletions}`}</span>
+          {status.ci && <CiMark ci={status.ci} />}
+        </span>
+      </span>
     </>
+  );
+}
+
+function ciPresentation({ state, passed, total }: ChatLinkCiResponse) {
+  const counts = `${String(passed)} of ${String(total)}`;
+
+  if (state === "SUCCESS") {
+    return {
+      MarkIcon: CircleCheckIcon,
+      label: `CI passed ${counts}`,
+      failing: false,
+    };
+  }
+
+  if (state === "FAILURE" || state === "ERROR") {
+    return {
+      MarkIcon: CircleXIcon,
+      label: `CI failing, ${counts} passed`,
+      failing: true,
+    };
+  }
+
+  return {
+    MarkIcon: CircleDashedIcon,
+    label: `CI running, ${counts} passed`,
+    failing: false,
+  };
+}
+
+/**
+ * The CI rollup at the end of line two: a mark and passed of total. No
+ * tooltip trigger can live inside the link, so the native title shows the
+ * sentence that screen readers get.
+ */
+function CiMark({ ci }: { ci: ChatLinkCiResponse }) {
+  const { MarkIcon, label, failing } = ciPresentation(ci);
+
+  return (
+    <span title={label} className="ml-auto flex shrink-0 items-center gap-1">
+      {/* `!`: the menu button sizes every descendant svg to 16px. Only the
+          mark of a failure is red; its count stays muted. */}
+      <MarkIcon
+        aria-hidden="true"
+        className={cn("size-3.5!", failing && "text-destructive")}
+      />
+      <span aria-hidden="true">
+        {ci.passed}/{ci.total}
+      </span>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * A link without status: GitHub's short reference stands in for the title,
+ * and the URL, of which a row shows only the start, sits below it.
+ */
+function UnreadLinkText({ link }: { link: ChatLinkResponse }) {
+  return (
+    <>
+      <GitPullRequestIcon aria-hidden="true" className={STATE_ICON_CLASS} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <SidebarRowTitle text={linkReference(link)} />
+        <span className="truncate text-xs text-muted-foreground">
+          {link.url.replace(/^https:\/\//u, "")}
+        </span>
+      </span>
+    </>
+  );
+}
+
+function UnlinkButton({
+  link,
+  removing,
+  onRemove,
+}: {
+  link: ChatLinkResponse;
+  removing: boolean;
+  onRemove: (linkId: string) => void;
+}) {
+  return (
+    // While the remove is in flight the control stays out, with a spinner in
+    // place of its icon; the row keeps its contrast.
+    <HoverReveal atRest={removing}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              // Inside the reveal's track, so the gap collapses with it.
+              className="ml-1"
+              aria-label={`Unlink #${String(link.number)}`}
+              disabled={removing}
+              onClick={() => onRemove(link.id)}
+            />
+          }
+        >
+          {removing ? (
+            <Spinner aria-hidden="true" className="size-3" />
+          ) : (
+            <Unlink2Icon aria-hidden="true" />
+          )}
+        </TooltipTrigger>
+        <TooltipContent>Unlink</TooltipContent>
+      </Tooltip>
+    </HoverReveal>
   );
 }
