@@ -214,11 +214,11 @@ For a remote transport, the 1 MiB pre-parse cap MUST apply at the adapter `fetch
 
 During a tool call over a remote transport, some failures MUST also atomically withdraw the catalog of that process for the server. They MUST also start its background reconnect path. These failures are a network disconnect, HTTP `401` or `403`, HTTP `404` with an MCP session, and a malformed transport or JSON-RPC response. A `403` with `insufficient_scope` from a server with `oauth` on is the exception. Each other failure MUST settle only the call. These failures are HTTP `429`, any `5xx`, and each other valid `4xx`, `410` included. They also include a valid tool-level MCP error, `CallToolResult.isError`, invalid tool output, a per-call timeout, a Run cancellation, and a caller cancellation. They MUST NOT change server availability.
 
-A `403` with `insufficient_scope` from a server with `oauth` on MUST atomically withdraw the catalog of that process for the server. The server MUST then be unavailable with the reason `auth`, with no reconnect timer.
+A `403` with `insufficient_scope` from a server with `oauth` on MUST atomically withdraw the catalog of that process for the server. The server MUST then be unavailable with the reason `auth`, with no reconnect timer. The exception is a challenge whose scope Stead cannot record because a refresh is in progress or the grant changed; it settles only the call, as "A 403 insufficient_scope asks for a new login" in `mcp-oauth` states.
 
 A local stdio transport has no HTTP status and no session, so the matrix MUST apply as follows. A child-process exit and a malformed transport or JSON-RPC response MUST atomically withdraw the catalog of that process for the server. They MUST also start its bounded retry path. A valid tool-level MCP error, `CallToolResult.isError`, invalid tool output, a per-call timeout, a Run cancellation, and a caller cancellation MUST settle only the call. They MUST NOT change server availability.
 
-An HTTP failure during initialization, discovery, or background refresh MUST make the server unavailable. It MUST also start the reconnect path, because that operation cannot publish or keep a complete catalog. For a server with `oauth` on, lost access and a `403` with `insufficient_scope` are the exceptions. They make the server unavailable with the reason `auth`, with no reconnect timer, as `mcp-oauth` states. HTTP `410` MUST NOT create a terminal state or a state that needs a manual reset. It follows the usual rules of its stage. Lifecycle classification MUST use the trusted operation stage, the transport status, the session presence, and the protocol structure. It MUST NOT use remote error text.
+An HTTP failure during initialization, discovery, or background refresh MUST make the server unavailable. It MUST also start the reconnect path, because that operation cannot publish or keep a complete catalog. For a server with `oauth` on, lost access and a `403` with `insufficient_scope` are the exceptions. They make the server unavailable with the reason `auth`, with no reconnect timer, as `mcp-oauth` states. A `403` with `insufficient_scope` whose scope Stead cannot record because a refresh is in progress or the grant changed does not give the reason `auth`. HTTP `410` MUST NOT create a terminal state or a state that needs a manual reset. It follows the usual rules of its stage. Lifecycle classification MUST use the trusted operation stage, the transport status, the session presence, and the protocol structure. It MUST NOT use remote error text.
 
 #### Scenario: Successful remote search is replayable
 
@@ -251,7 +251,7 @@ An HTTP failure during initialization, discovery, or background refresh MUST mak
 
 #### Scenario: A scope challenge withdraws the server as auth
 
-- **WHEN** a tool call returns `403` with `insufficient_scope` from a server with `oauth` on
+- **WHEN** a tool call returns `403` with `insufficient_scope` from a server with `oauth` on, and Stead records the scope of the challenge
 - **THEN** the call settles as a structured non-fatal error observation
 - **AND** the server is unavailable with the reason `auth` and no reconnect timer runs
 
