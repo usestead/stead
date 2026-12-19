@@ -434,7 +434,7 @@ describe('ChatLinksService', () => {
     const { links, scope } = service(context);
 
     expect(await refusal(links.add(scope, `${PR}/files`))).toEqual({
-      status: 400,
+      status: 422,
       code: 'invalid_path',
     });
 

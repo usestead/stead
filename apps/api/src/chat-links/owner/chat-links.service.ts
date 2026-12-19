@@ -1,9 +1,9 @@
 import {
-  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 
 import { ChatsRepository } from '../../chats/chats-repository';
@@ -32,8 +32,8 @@ type Scope = { readonly chatId: string; readonly ownerUserId: string };
 
 const refusals = {
   invalid_path: () =>
-    new BadRequestException({
-      statusCode: 400,
+    new UnprocessableEntityException({
+      statusCode: 422,
       message: 'Only a GitHub pull request URL can be linked.',
       code: 'invalid_path',
     }),

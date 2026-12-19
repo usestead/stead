@@ -5,6 +5,8 @@ import { chatLinkOrigins, type ChatLinkOrigin } from '../../db/schema';
 
 export class AddChatLinkDto {
   @ApiProperty({
+    minLength: 1,
+    maxLength: 2048,
     example: 'https://github.com/usestead/stead/pull/7',
     description:
       'A pull request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`.',

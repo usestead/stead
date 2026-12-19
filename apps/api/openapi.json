@@ -3672,7 +3672,7 @@
             }
           },
           "400": {
-            "description": "Not a pull request URL (`invalid_path`), or a malformed id"
+            "description": "Malformed id or body"
           },
           "401": {
             "description": ""
@@ -3685,6 +3685,9 @@
           },
           "413": {
             "description": "The request body is larger than the server accepts."
+          },
+          "422": {
+            "description": "Not a pull request URL (`invalid_path`)"
           }
         },
         "security": [
@@ -9106,6 +9109,8 @@
         "properties": {
           "url": {
             "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
             "example": "https://github.com/usestead/stead/pull/7",
             "description": "A pull request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`."
           }

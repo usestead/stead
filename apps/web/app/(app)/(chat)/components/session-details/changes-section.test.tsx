@@ -20,8 +20,8 @@ beforeEach(() => {
 
     return method === "POST"
       ? jsonResponse(
-          { statusCode: 400, error: "invalid_path", message: "Not a PR URL." },
-          400,
+          { statusCode: 422, code: "invalid_path", message: "Not a PR URL." },
+          422,
         )
       : jsonResponse({ items: [] });
   });

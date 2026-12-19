@@ -18,6 +18,7 @@ import {
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
+  ApiUnprocessableEntityResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -67,8 +68,9 @@ export class ChatLinksController {
     type: ChatLinkResponse,
     description: 'The Chat already had the link; it is unchanged.',
   })
-  @ApiBadRequestResponse({
-    description: 'Not a pull request URL (`invalid_path`), or a malformed id',
+  @ApiBadRequestResponse({ description: 'Malformed id or body' })
+  @ApiUnprocessableEntityResponse({
+    description: 'Not a pull request URL (`invalid_path`)',
   })
   @ApiConflictResponse({
     description:

@@ -135,7 +135,7 @@ describe('/chats/:chatId/links', () => {
       'https://github.com/usestead/stead/issues/7',
     );
 
-    expect(invalid.status).toBe(400);
+    expect(invalid.status).toBe(422);
     expect(invalid.body).toMatchObject({ code: 'invalid_path' });
 
     const listed = await a.list(chatId);

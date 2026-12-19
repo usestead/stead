@@ -930,7 +930,7 @@ export const listChatLinks = async (
   return data;
 };
 
-export type addChatLinkError = void | void | void | void | void;
+export type addChatLinkError = void | void | void | void | void | void;
 
 export const getAddChatLinkUrl = (chatId: string) => {
   return `/api/v1/chats/${chatId}/links`;
