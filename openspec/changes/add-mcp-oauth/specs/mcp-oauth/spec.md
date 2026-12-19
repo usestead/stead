@@ -478,6 +478,20 @@ A login whose client comes from dynamic client registration MUST continue only w
 - **WHEN** `mcpOAuth.clients` lists a client for the issuer and the metadata names `https://h.example/authorize` and `https://x.example/token` without `iss` support
 - **THEN** Stead shows the authorization URL with the configured client
 
+### Requirement: The origin rule judges each login
+
+Each login MUST judge the metadata again under "A registered client needs one origin or an issuer check", also when it uses a stored registration. When the metadata names no registration endpoint, the login MUST fail with the reason `no_client` before that rule applies. An endpoint that is not a URL, or whose origin is opaque, MUST count as an origin that differs from every other.
+
+#### Scenario: A stored registration meets split origins
+
+- **WHEN** a registration is stored for the issuer, and the metadata now names `https://h.example/authorize` and `https://x.example/token` without `iss` support
+- **THEN** the login fails with the reason `issuer_unverifiable` and does not use the stored registration
+
+#### Scenario: An endpoint that is not a URL counts as another origin
+
+- **WHEN** the metadata names an authorization endpoint that is not a URL and does not set `authorization_response_iss_parameter_supported`
+- **THEN** the login fails with the reason `issuer_unverifiable`
+
 ### Requirement: A same-origin relay is an accepted risk for operator servers
 
 A login whose endpoints have the same origin MUST continue, also when that authorization endpoint relays the browser to another server. For an operator-configured server, this case is an accepted risk.
