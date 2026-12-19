@@ -106,4 +106,6 @@ export const PORTABLE_TOOL_PERMISSIONS: ToolPermissionMap = {
   exit_workspace: { allow: true },
   stop: { allow: true },
   monitor: { allow: true },
+  link: { allow: true },
+  unlink: { allow: true },
 };

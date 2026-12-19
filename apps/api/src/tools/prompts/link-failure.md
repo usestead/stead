@@ -1,0 +1,1 @@
+{{#if invalid_path}}Supply the URL of one GitHub pull request, https://github.com/OWNER/REPO/pull/N.{{else if not_found}}No matching Chat link is available.{{else if archived}}This Chat is archived, so its links cannot change.{{else if limit}}This Chat already holds 50 links.{{/if}}

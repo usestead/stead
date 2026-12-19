@@ -480,6 +480,12 @@
       "monitor": {
         "allow": true,
       },
+      "link": {
+        "allow": true,
+      },
+      "unlink": {
+        "allow": true,
+      },
       "enter_workspace": {
         // Edit to your own roots: each admitted root can run code and read secrets.
         "allow": [

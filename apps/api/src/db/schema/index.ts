@@ -2,6 +2,8 @@ export * from './auth';
 
 export * from './monitors';
 
+export * from './chat-links';
+
 export * from './chat-creation-records';
 
 export * from './chat-deliveries';

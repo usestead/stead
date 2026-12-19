@@ -279,6 +279,11 @@ describe('interrupt fate (run-steering D7)', () => {
     expect(fateOfId('edit')).toBe('finish');
   });
 
+  it('Chat link writes finish although they are read-only', () => {
+    expect(fateOfId('link')).toBe('finish');
+    expect(fateOfId('unlink')).toBe('finish');
+  });
+
   it('Workspace entry finishes', () => {
     expect(fateOfId('enter_workspace')).toBe('finish');
     expect(fateOfId('exit_workspace')).toBe('finish');
