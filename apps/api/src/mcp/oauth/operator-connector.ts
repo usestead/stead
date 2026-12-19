@@ -33,6 +33,12 @@ export type McpOAuthOpening =
       readonly protectedValues: () => ReadonlyArray<string>;
       /** True once a request lost access: only a new login recovers it. */
       readonly lostAccess: () => boolean;
+      /**
+       * The fingerprint for the auth record of a lost access: the grants of
+       * the resource with the one that the failed request used. Before a
+       * loss, or when the store could not be read, the opening's fingerprint.
+       */
+      readonly authFingerprint: () => string;
       /** Closes the sockets of the connection and of its refreshes. */
       readonly dispose: () => void;
     };
@@ -50,6 +56,7 @@ type GrantAccess = Pick<
   McpGrantStore,
   | 'fingerprint'
   | 'opening'
+  | 'fingerprintAsSeen'
   | 'current'
   | 'recover'
   | 'markNeedsLogin'
@@ -108,6 +115,7 @@ function connectionOf(
 ): McpOAuthOpening {
   const connection = fetchFor(deps, server, { kind: 'connection' });
   let lost = false;
+  let lostFingerprint: string | undefined;
 
   return {
     kind: 'connection',
@@ -117,12 +125,14 @@ function connectionOf(
       send: connection.fetch,
       access,
       key: discovery,
-      onLostAccess: () => {
+      onLostAccess: (fingerprint) => {
         lost = true;
+        lostFingerprint = fingerprint;
       },
     }),
     protectedValues: deps.protectedValues,
     lostAccess: () => lost,
+    authFingerprint: () => lostFingerprint ?? discovery.fingerprint,
     dispose: () => connection.dispose(),
   };
 }

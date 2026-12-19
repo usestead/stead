@@ -77,7 +77,7 @@ function setup(script: Script, { expiresIn = 3_600_000 } = {}) {
   const seed = (secret = grantSecret()) =>
     seedGrant(repository, secret, new Date(repository.clock + expiresIn));
 
-  return { repository, lost, send, sent, refreshes, fetchOf, seed };
+  return { repository, access, lost, send, sent, refreshes, fetchOf, seed };
 }
 
 const ok = () =>
@@ -230,6 +230,70 @@ describe('createOAuthConnectionFetch', () => {
     ).rejects.toBeInstanceOf(McpGrantUnavailableError);
     expect(refreshes).toHaveLength(1);
     expect(sent).toHaveLength(2);
+  });
+
+  it.each([
+    ['A login after the failed request read its grant is a change', true],
+    ['No login is no change', false],
+  ])(
+    '%s: the lost-access record holds the grant that request used',
+    async (_name, login) => {
+      let requests = 0;
+
+      const { repository, access, seed, fetchOf, lost } = setup(() => {
+        requests += 1;
+
+        // The retry has read its grant; a login lands before it is rejected.
+        if (login && requests === 2) {
+          const now = repository.rows.get(row.id);
+
+          void repository.replaceGrant({
+            id: row.id,
+            expectedVersion: now?.version ?? 0,
+            keyId: row.keyId,
+            payloadFormat: row.payloadFormat,
+            payload: row.payload,
+            expiresAt: null,
+          });
+        }
+
+        return unauthorized();
+      });
+
+      const row = await seed();
+
+      await fetchOf(GRANT_RESOURCE, post(INITIALIZE));
+
+      expect(lost).toHaveBeenCalledExactlyOnceWith(`${row.id}:1`);
+
+      const now = await access.fingerprint(GRANT_RESOURCE);
+
+      expect(now === `${row.id}:1`).toBe(!login);
+    },
+  );
+
+  it('A request that finds the grant needing a login records the row it read', async () => {
+    const { seed, fetchOf, lost, repository, access } = setup(unauthorized);
+    const row = await seed();
+
+    await repository.markNeedsLogin({ id: row.id, expectedVersion: 1 });
+
+    await expect(
+      fetchOf(GRANT_RESOURCE, post(INITIALIZE)),
+    ).rejects.toBeInstanceOf(McpGrantUnavailableError);
+    expect(lost).toHaveBeenCalledExactlyOnceWith(`${row.id}:1`);
+    await expect(access.fingerprint(GRANT_RESOURCE)).resolves.toBe(
+      `${row.id}:1`,
+    );
+  });
+
+  it('A request that finds no grant records none, so a later login is a change', async () => {
+    const { fetchOf, lost } = setup(unauthorized);
+
+    await expect(
+      fetchOf(GRANT_RESOURCE, post(INITIALIZE)),
+    ).rejects.toBeInstanceOf(McpGrantUnavailableError);
+    expect(lost).toHaveBeenCalledExactlyOnceWith('');
   });
 
   it('A store error while marking a second 401 still reports lost access and answers 401', async () => {

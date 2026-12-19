@@ -9,6 +9,7 @@ import {
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 import type {
   McpAccessGrant,
+  McpGrantSnapshot,
   McpGrantStore,
 } from '../../credential-store/mcp-grant-store';
 import { chunkSchema } from './oauth-http';
@@ -26,11 +27,19 @@ export type OAuthConnectionFetchDeps = {
   readonly send: McpFetchFunction;
   readonly access: Pick<
     McpGrantStore,
-    'current' | 'recover' | 'markNeedsLogin' | 'recordChallengeScope'
+    | 'current'
+    | 'recover'
+    | 'markNeedsLogin'
+    | 'recordChallengeScope'
+    | 'fingerprintAsSeen'
   >;
   readonly key: { readonly resource: string; readonly issuer: string };
-  /** The server lost access: a new login is the only way back. */
-  readonly onLostAccess: () => void;
+  /**
+   * The server lost access: a new login is the only way back. `fingerprint`
+   * holds the grant this request used, or is absent when the store could
+   * not be read.
+   */
+  readonly onLostAccess: (fingerprint: string | undefined) => void;
 };
 
 type Outgoing = {
@@ -140,7 +149,7 @@ class OAuthConnection {
 
     if (second.status === 401) {
       // Lost access is recorded first: a store error must not hide it.
-      this.deps.onLostAccess();
+      await this.loseAccess(recovered);
 
       await this.deps.access.markNeedsLogin(recovered).catch(() => {
         // The server is `auth` either way; the 401 answer still reaches the caller.
@@ -167,10 +176,23 @@ class OAuthConnection {
     });
   }
 
-  private lose(error: unknown): never {
+  /**
+   * Reports lost access with the grant this request used: a login after it
+   * read that grant then counts as a change. A failed read of the store
+   * still reports the loss, without that fingerprint.
+   */
+  private async loseAccess(seen: McpGrantSnapshot | undefined): Promise<void> {
+    const fingerprint = await this.deps.access
+      .fingerprintAsSeen(this.deps.key, seen)
+      .catch(() => undefined);
+
+    this.deps.onLostAccess(fingerprint);
+  }
+
+  private async lose(error: unknown): Promise<never> {
     // A refresh that could not run is not lost access: the next attempt may.
     if (error instanceof CredentialUnusableError) {
-      this.deps.onLostAccess();
+      await this.loseAccess(error.grant);
 
       throw new McpGrantUnavailableError();
     }
@@ -200,7 +222,7 @@ class OAuthConnection {
 
     // A scope that a peer's refresh kept from the store is met again by a
     // later request, which records it: this challenge is not lost access.
-    if (settled) this.deps.onLostAccess();
+    if (settled) await this.loseAccess(grant);
   }
 }
 

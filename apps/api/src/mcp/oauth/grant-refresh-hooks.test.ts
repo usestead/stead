@@ -201,13 +201,16 @@ describe('McpGrantStore.current', () => {
     });
 
     expect(await rejection(access.current(KEY))).toStrictEqual(
-      new CredentialUnusableError('mcp grant', 'needs_login'),
+      new CredentialUnusableError('mcp grant', 'needs_login', {
+        id: row.id,
+        generation: 1,
+      }),
     );
   });
 
   it('fails when the key that sealed the grant is gone', async () => {
     const { repository, send } = setup();
-    await seedGrant(repository);
+    const row = await seedGrant(repository);
 
     const other = accessOver(
       repository,
@@ -217,7 +220,10 @@ describe('McpGrantStore.current', () => {
     );
 
     expect(await rejection(other.current(KEY))).toStrictEqual(
-      new CredentialUnusableError('mcp grant', 'undecryptable'),
+      new CredentialUnusableError('mcp grant', 'undecryptable', {
+        id: row.id,
+        generation: 1,
+      }),
     );
   });
 
@@ -239,7 +245,10 @@ describe('McpGrantStore.current', () => {
     repository.clock += 120_000;
 
     expect(await rejection(access.current(KEY))).toStrictEqual(
-      new CredentialUnusableError('mcp grant', 'needs_login'),
+      new CredentialUnusableError('mcp grant', 'needs_login', {
+        id: row.id,
+        generation: 1,
+      }),
     );
     expect(repository.rows.get(row.id)?.status).toBe('needs_login');
     expect(send).not.toHaveBeenCalled();
@@ -290,7 +299,12 @@ describe('McpGrantStore.recover', () => {
 
     expect(
       await rejection(access.recover(KEY, bare.accessToken)),
-    ).toStrictEqual(new CredentialUnusableError('mcp grant', 'needs_login'));
+    ).toStrictEqual(
+      new CredentialUnusableError('mcp grant', 'needs_login', {
+        id: row.id,
+        generation: 1,
+      }),
+    );
     expect(repository.rows.get(row.id)?.status).toBe('needs_login');
   });
 
@@ -322,7 +336,11 @@ describe('McpGrantStore.recover', () => {
         (error: unknown) => error,
       );
 
-      return { status: repository.rows.get(row.id)?.status, outcome };
+      return {
+        status: repository.rows.get(row.id)?.status,
+        outcome,
+        rowId: row.id,
+      };
     }
 
     it('serves the token that a login stored', async () => {
@@ -341,10 +359,13 @@ describe('McpGrantStore.recover', () => {
       ['the newer row keeps the rejected token', grantSecret().accessToken],
       ['the row was deleted', undefined],
     ])('still needs a login when %s', async (_name, storedToken) => {
-      const { outcome } = await recoverAfterMove(storedToken);
+      const { outcome, rowId } = await recoverAfterMove(storedToken);
 
       expect(outcome).toStrictEqual(
-        new CredentialUnusableError('mcp grant', 'needs_login'),
+        new CredentialUnusableError('mcp grant', 'needs_login', {
+          id: rowId,
+          generation: 1,
+        }),
       );
     });
   });
@@ -359,7 +380,12 @@ describe('McpGrantStore.recover', () => {
 
     expect(
       await rejection(access.recover(KEY, grantSecret().accessToken)),
-    ).toStrictEqual(new CredentialUnusableError('mcp grant', 'needs_login'));
+    ).toStrictEqual(
+      new CredentialUnusableError('mcp grant', 'needs_login', {
+        id: row.id,
+        generation: 1,
+      }),
+    );
     expect(repository.rows.get(row.id)?.status).toBe('needs_login');
   });
 });
@@ -614,6 +640,48 @@ describe('McpGrantStore.fingerprint and opening', () => {
     });
   });
 
+  it('fingerprints the resource as a failed request saw its own grant', async () => {
+    const { repository, access } = setup();
+    const own = await seedGrant(repository);
+
+    const other = await seedGrant(
+      repository,
+      grantSecret({ issuer: 'https://other-issuer.example' }),
+    );
+
+    const elsewhere = await seedGrant(
+      repository,
+      grantSecret({ resource: 'https://elsewhere.example/mcp' }),
+    );
+
+    const seen = { id: own.id, generation: 1 };
+    const fresh = await access.fingerprint(GRANT_RESOURCE);
+
+    // No login since the request: the record equals a fresh read.
+    await expect(access.fingerprintAsSeen(KEY, seen)).resolves.toBe(fresh);
+    expect(fresh).not.toContain(elsewhere.id);
+
+    // A login after the request bumps the generation: the record keeps the old one.
+    await repository.replaceGrant({
+      id: own.id,
+      expectedVersion: 1,
+      keyId: own.keyId,
+      payloadFormat: own.payloadFormat,
+      payload: own.payload,
+      expiresAt: null,
+    });
+
+    const recorded = await access.fingerprintAsSeen(KEY, seen);
+
+    expect(recorded).toBe(fresh);
+    expect(await access.fingerprint(GRANT_RESOURCE)).not.toBe(recorded);
+
+    // A request that found no row records none of its own key.
+    await expect(access.fingerprintAsSeen(KEY, undefined)).resolves.toBe(
+      `${other.id}:1`,
+    );
+  });
+
   it('judges the grant of its own issuer and fingerprints every issuer of the resource', async () => {
     const { repository, access } = setup();
 
@@ -678,14 +746,18 @@ describe('McpGrantStore disconnect during a refresh', () => {
     });
 
     const { repository, access } = setup(send);
-    await seedGrant(
+
+    const row = await seedGrant(
       repository,
       grantSecret(),
       new Date(repository.clock + 1000),
     );
 
     expect(await rejection(access.current(KEY))).toStrictEqual(
-      new CredentialUnusableError('mcp grant', 'not_stored'),
+      new CredentialUnusableError('mcp grant', 'not_stored', {
+        id: row.id,
+        generation: 1,
+      }),
     );
 
     await vi.waitFor(() => expect(seen).toContain(`${GRANT_ISSUER}/revoke`));

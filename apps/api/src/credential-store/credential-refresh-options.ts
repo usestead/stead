@@ -2,6 +2,10 @@ import { CODEX_ISSUER } from './codex/codex-oauth';
 import type { ResolvedCredential } from './credential-resolver';
 
 export class CredentialUnusableError extends Error {
+  /**
+   * `grant` is the row id and grant generation the read found, when it found
+   * a row: an MCP connection records it as the state its request used.
+   */
   constructor(
     readonly credentialName: string,
     readonly reason:
@@ -9,6 +13,7 @@ export class CredentialUnusableError extends Error {
       | 'needs_login'
       | 'wrong_kind'
       | 'undecryptable',
+    readonly grant?: { readonly id: string; readonly generation: number },
   ) {
     super(`Credential ${credentialName} is not usable (${reason})`);
     this.name = 'CredentialUnusableError';

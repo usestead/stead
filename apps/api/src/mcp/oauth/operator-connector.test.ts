@@ -394,13 +394,21 @@ describe('createOperatorConnector', () => {
         }),
     });
 
-    await seedGrant(repository);
+    const row = await seedGrant(repository);
 
     const opening = await connector.open(SERVER);
 
     if (opening.kind !== 'connection') throw new Error('expected a connection');
 
     expect(opening.lostAccess()).toBe(false);
+    expect(opening.authFingerprint()).toBe(`${row.id}:1`);
+
+    // A login under another issuer after the opening: the lost-access record
+    // reads the resource again and keeps the grant the request used.
+    const other = await seedGrant(
+      repository,
+      grantSecret({ issuer: 'https://other-issuer.example' }),
+    );
 
     await opening.fetch(GRANT_RESOURCE, {
       method: 'POST',
@@ -408,6 +416,38 @@ describe('createOperatorConnector', () => {
     });
 
     expect(opening.lostAccess()).toBe(true);
+    expect(opening.authFingerprint()).toBe(
+      [`${row.id}:1`, `${other.id}:1`].toSorted().join(','),
+    );
+  });
+
+  it('keeps the opening fingerprint when the store cannot be read at a loss', async () => {
+    const { repository, connector } = setup(200, PUBLIC, GRANT_ISSUER, {
+      answer: () =>
+        new Response('no', {
+          status: 403,
+          headers: {
+            'www-authenticate':
+              'Bearer error="insufficient_scope", scope="write"',
+          },
+        }),
+    });
+
+    const row = await seedGrant(repository);
+    const opening = await connector.open(SERVER);
+
+    if (opening.kind !== 'connection') throw new Error('expected a connection');
+
+    repository.listInstallationGrants = () =>
+      Promise.reject(new Error('db down'));
+
+    await opening.fetch(GRANT_RESOURCE, {
+      method: 'POST',
+      body: '{"method":"initialize"}',
+    });
+
+    expect(opening.lostAccess()).toBe(true);
+    expect(opening.authFingerprint()).toBe(`${row.id}:1`);
   });
 
   it('closes the sockets of the connection at its disposal', async () => {
