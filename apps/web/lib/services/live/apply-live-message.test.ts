@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { QueryClient, type InfiniteData } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryObserver,
+  type InfiniteData,
+} from "@tanstack/react-query";
 
 import type {
   ChatListItemResponse,
@@ -273,6 +277,13 @@ describe("applyLiveMessage", () => {
       }),
     ]);
 
+    // The open Chat page reads the detail from a list once the Chat is in one,
+    // so its detail observer is disabled while the read is in flight.
+    const unsubscribe = new QueryObserver(client, {
+      queryKey: chatQueryKeys.detail(ID.a),
+      enabled: false,
+    }).subscribe(() => undefined);
+
     // The rename commits after both reads took their snapshots, and its live
     // message arrives before either read answers.
     title = "Renamed";
@@ -287,6 +298,7 @@ describe("applyLiveMessage", () => {
     }
 
     await reads;
+    unsubscribe();
 
     expect(
       client

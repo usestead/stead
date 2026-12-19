@@ -172,9 +172,12 @@ function writeLiveData<T>(
   data: T,
 ): void {
   queryClient.setQueryData(queryKey, data);
+  // Through the cache entry: `refetchQueries` skips a query whose observers
+  // are all disabled, and its read in flight still answers.
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
 
-  if (queryClient.getQueryState(queryKey)?.fetchStatus !== "idle") {
-    void queryClient.refetchQueries({ queryKey, exact: true });
+  if (query && query.state.fetchStatus !== "idle") {
+    query.fetch(undefined, { cancelRefetch: true }).catch(() => undefined);
   }
 }
 
