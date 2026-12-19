@@ -44,7 +44,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 - [ ] 2.2 Add the status read through the GitHub module, gated by `read` admission in the `default` mode (D4). Verify with tests for "No token is configured", "Policy denies the pull request", "Policy denies the URL that GitHub returns", and "GitHub does not return the pull request", including that a denied link key sends no request. Record the measured GraphQL point cost of one list in the PR body.
 - [ ] 2.3 Regenerate OpenAPI and the web client. Verify OpenAPI lint and a clean second regeneration.
 - [ ] 2.4 Replace `DemoChangesSection` and its demo chip with the real **Changes** section: rows, add control, remove control, folded count, and the no-status row (requirement "The Changes section lists the links"). Verify with Storybook story tests for zero links, a link with status, and a link without status, and with the `apps/web` typecheck and tests.
-- [ ] 2.5 Update the GitHub operator page under `docs/product/operator/` to say that the token also feeds Chat link status, and amend the changeset. Verify `pnpm lint:markdown`.
+- [ ] 2.5 Add Chat link status to the installation-token entry in `docs/product/threat-model.md` (design R2), update the GitHub operator page under `docs/product/operator/` to say that the token also feeds Chat link status, and amend the changeset. Verify `pnpm lint:markdown`.
 - [ ] 2.6 Verify `pnpm --filter api lint`, `typecheck`, `test:coverage`, `pnpm --filter web lint` and `typecheck`, a focused product E2E that links a PR through the API and sees its row, `pnpm format:check`, and `git diff --check`.
 
 ## 3. `chat-links/finalize`

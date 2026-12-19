@@ -111,7 +111,9 @@ and layer 2 tests the public share and the shared fork.
   and the link opens with `rel="noopener noreferrer"`. No free-form label is stored.
 - **[R2] The installation token makes PR status visible to every owner who links it.** → This is
   the accepted risk that `github-pull-request-monitoring` already added to the threat model. The
-  status read uses the same `read` admission, so it widens nothing.
+  status read uses the same `read` admission, but it is a new disclosure path, so layer 2 adds it
+  to that threat-model entry. The PR title is attacker-controlled text: the web renders it as
+  plain text, and it never enters model context.
 - **[R3] Cross-owner leak through the new table.** → Forced RLS plus the composite foreign key;
   the negative isolation test covers API and direct database reads.
 - **[R4] Peer executors cannot call `link`.** → Accepted for this change. Detection in

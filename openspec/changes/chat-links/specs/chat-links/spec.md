@@ -23,7 +23,7 @@ A Chat link MUST name one GitHub pull request URL of the form `https://github.co
 
 ### Requirement: The link tool adds a link to its own Chat
 
-The `link` tool MUST accept one `path` and add a Chat link to the Chat of its Run. A Chat link MUST record its origin as `tool` and the Run that made it. If the Chat already has the link, the call MUST succeed and MUST NOT change the link. A Chat MUST hold a maximum of 50 links. The 51st link MUST fail with `limit`.
+The `link` tool MUST accept one `path` and add a Chat link to the Chat of its Run. A Chat link MUST record its origin as `tool` and the Run that made it. A successful call MUST return the link key. If the Chat already has the link, the call MUST succeed and MUST NOT change the link. A Chat MUST hold a maximum of 50 links. The 51st link MUST fail with `limit`.
 
 #### Scenario: A repeated link changes nothing
 
@@ -85,7 +85,7 @@ The owner MUST list, add, and remove the links of an owned Chat through the API.
 
 ### Requirement: The list shows pull request status only when read admits it
 
-A listed link MUST include its pull request status only when the GitHub token is configured and `read` admits the link key in the `default` mode for that Chat. `read` MUST also admit the URL that GitHub returns for the pull request. The status MUST contain the title, the number, the state, the added and deleted lines, and the CI rollup. In all other conditions, the link MUST show its URL and number only.
+A listed link MUST include its pull request status only when the GitHub token is configured and `read` admits the link key in the `default` mode for that Chat. `read` MUST also admit the URL that GitHub returns for the pull request. The status MUST contain the title, the number, the state, the added and deleted lines, and the CI rollup. In all other conditions, the link MUST show its URL and number only. The status MUST NOT enter model context.
 
 #### Scenario: No token is configured
 
