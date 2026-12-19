@@ -38,6 +38,9 @@ export function useChangesSection(
   const add = useAddChatLink();
   const remove = useRemoveChatLink();
   const items = links.data?.items ?? [];
+  // The mutations outlive a Chat switch: show their state only in their Chat.
+  const addHere = add.variables?.chatId === chatId;
+  const removeHere = remove.variables?.chatId === chatId;
 
   return {
     title: "Changes",
@@ -49,14 +52,20 @@ export function useChangesSection(
         loading={links.isPending && enabled}
         error={links.error?.message}
         onRetry={() => void links.refetch()}
-        adding={add.isPending}
-        addError={add.error ? chatLinkFailureMessage(add.error) : undefined}
+        adding={addHere && add.isPending}
+        addError={
+          addHere && add.error ? chatLinkFailureMessage(add.error) : undefined
+        }
         onAdd={(url, onAdded) =>
           add.mutate({ chatId, url }, { onSuccess: onAdded })
         }
-        removingId={remove.isPending ? remove.variables.linkId : undefined}
+        removingId={
+          removeHere && remove.isPending ? remove.variables.linkId : undefined
+        }
         removeError={
-          remove.error ? chatLinkFailureMessage(remove.error) : undefined
+          removeHere && remove.error
+            ? chatLinkFailureMessage(remove.error)
+            : undefined
         }
         onRemove={(linkId) => remove.mutate({ chatId, linkId })}
       />
