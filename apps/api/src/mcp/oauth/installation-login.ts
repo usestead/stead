@@ -332,10 +332,8 @@ export async function startInstallationLogin(
       discovery,
     );
 
-    const fence = await deps.grants.fence(discovery);
-
     const held: Held = {
-      fence,
+      fence: await deps.grants.fence(discovery),
       state,
       codeVerifier,
       expiresAt: deps.now() + LOGIN_LIFETIME_MS,
