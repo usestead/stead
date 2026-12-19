@@ -17,6 +17,8 @@ import { CREDENTIAL_REFERENCES } from './operations/credential-operations';
 
 export const CREDENTIAL_KEY_RING = KEY_RING_TOKEN;
 
+export { StoredCredentialRepository } from './storage/stored-credential.repository';
+
 @Module({
   providers: [
     {

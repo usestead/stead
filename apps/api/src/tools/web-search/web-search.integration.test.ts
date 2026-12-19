@@ -771,7 +771,10 @@ function service(options: ServiceOptions): RunExecutionService {
     systemPrompts: new SystemPromptsService(),
     personalization: { resolvePromptUser: () => Promise.resolve(undefined) },
     knowledgeCandidates,
-    mcpRuntime: { snapshotCandidates: () => [] },
+    mcpRuntime: {
+      snapshotCandidates: () => [],
+      reconnectChangedGrants: () => Promise.resolve(),
+    },
     memory: new MemoryService(tenantDb),
     recencyDigest: new RecencyDigestService(tenantDb),
   });

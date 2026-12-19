@@ -820,7 +820,10 @@ describeIfDb('executeRun tool-loop persistence', () => {
         resolvePromptUser: vi.fn().mockResolvedValue(undefined),
       },
       knowledgeCandidates,
-      mcpRuntime: { snapshotCandidates: resolved.snapshotCandidates },
+      mcpRuntime: {
+        snapshotCandidates: resolved.snapshotCandidates,
+        reconnectChangedGrants: () => Promise.resolve(),
+      },
       memory: new MemoryService(tenantDb),
       recencyDigest: new RecencyDigestService(tenantDb),
       dynamicToolResolver: resolved.dynamicToolResolver,

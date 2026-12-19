@@ -225,8 +225,10 @@ Metadata and unspecified addresses are refused for every source and every
 listed host. Only the operator's `mcpOAuth.privateHosts` exempts a host, and an
 exemption never lifts the `https` rule. An operator-configured server also
 exempts its own host and port, and the host and port of its configured
-`authorizationServer`, in the same way. The rule takes effect with OAuth
-servers.
+`authorizationServer`, in the same way. That exemption covers only the
+requests made for that entry, including the refreshes and revocations of its
+grant: another entry that shares the grant never uses it. The rule takes
+effect with OAuth servers.
 
 One client registration serves each installation and authorization server,
 stored as an installation row that only the system context reads. A shared
@@ -304,6 +306,23 @@ completion value pasted into a shared terminal or chat can be redeemed by anyone
 who reads it before the login expires or is used. The command accepts one value
 and the value is bound to the `state` and the PKCE verifier, so the window is
 the 10 minutes of the login.
+
+The hub uses the installation grant for an operator server: only the hub
+process reads it. The connection fetch reads the grant before each request,
+sends the token only to the origin of the recorded resource, and never follows
+a redirect, so a server cannot send the token on. Stead refreshes under the
+shared lease and the exchange marker and never sends a refresh token again
+after a request that may have been delivered. A request rejected after a
+refresh is lost access: the version that the request carried gets
+`needs_login` by a conditional write, so a newer login is not marked. The
+access token and the refresh token join the protected values when Stead reads
+them, and the connection reads that set at each use, so a refreshed token is
+redacted from results, logs, and errors. A library `auth()` is never called,
+because it refreshes with no lease. Every owner shares the installation grant,
+so any owner's tool call reaches the server with the operator's identity at the
+server; the operator accepts that when the server is configured. The
+`403 insufficient_scope` challenge records its scope only when it follows the
+scope syntax of RFC 6749 and fits 1,024 characters.
 
 Owned by [MCP tools](operator/mcp-tools.md#workspace-mcp) and the
 [`mcp-tools`](../../openspec/specs/mcp-tools/spec.md) capability.

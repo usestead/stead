@@ -227,7 +227,10 @@ describeIfDb('personalization binds per run', () => {
       systemPrompts: new SystemPromptsService(),
       personalization,
       knowledgeCandidates,
-      mcpRuntime: { snapshotCandidates: () => [] },
+      mcpRuntime: {
+        snapshotCandidates: () => [],
+        reconnectChangedGrants: () => Promise.resolve(),
+      },
       memory: new MemoryService(tenantDb),
       recencyDigest: new RecencyDigestService(tenantDb),
     });

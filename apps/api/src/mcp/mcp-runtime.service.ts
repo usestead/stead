@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 import {
+  DISCOVERY_DEADLINE_MS,
   McpProtocolUnsupportedError,
   McpServerClient,
   type McpDiscoveredTool,
@@ -15,6 +16,11 @@ import {
   type McpStdioServerClientConfig,
 } from './client/mcp-server-client';
 import { parseMcpToolId } from '@workspace/mcp-workspace';
+import type {
+  McpOAuthConnector,
+  McpOAuthOpening,
+  McpOAuthServer,
+} from './oauth/operator-connector';
 import {
   type DynamicToolExecutorResolver,
   type DynamicToolResolution,
@@ -92,6 +98,11 @@ export type McpRuntimeOptions = Readonly<{
   ) => Promise<McpRuntimeClient>;
   random?: () => number;
   now?: () => number;
+  /**
+   * How a server with `oauth` connects. Absent, such a server stays `auth`
+   * and opens no connection: a client set with no grant source fails closed.
+   */
+  oauth?: McpOAuthConnector;
 }>;
 
 export type McpDynamicToolResolution = DynamicToolResolution;
@@ -107,10 +118,26 @@ type RuntimeCatalog = Readonly<{
   entries: ReadonlyMap<string, RuntimeCatalogEntry>;
 }>;
 
+type OAuthConnection = Extract<McpOAuthOpening, { kind: 'connection' }>;
+
+/** The connector and the server of an OAuth entry that has a grant source. */
+type OAuthTarget = {
+  readonly connector: McpOAuthConnector;
+  readonly server: McpOAuthServer;
+};
+
+/** What a server in the state `auth` saw: the grants of its resource when it failed. */
+type AuthRecord = Readonly<{ resource: string; fingerprint: string }>;
+
 type RuntimeOperation = {
   readonly generation: number;
   readonly controller: AbortController;
   client?: McpRuntimeClient;
+  oauth?: OAuthConnection;
+  /** The connect of this operation, for an attempt that starts while it runs. */
+  connection?: Promise<void>;
+  /** Until when an attempt that finds `connection` in flight waits for it: the first attempt's deadline. */
+  graceUntil?: number;
 };
 
 type ServerRecord = {
@@ -125,6 +152,10 @@ type ServerRecord = {
   catalog: RuntimeCatalog;
   rememberedIds: ReadonlySet<string>;
   client?: McpRuntimeClient;
+  /** The OAuth connection of `client`, for the lost-access check of a later failure. */
+  oauth?: OAuthConnection;
+  /** Set while the server is `auth` and discovery named a resource. */
+  auth?: AuthRecord;
   operation?: RuntimeOperation;
   timer?: ReturnType<typeof setTimeout>;
 };
@@ -201,8 +232,8 @@ function defaultClientFactory(
   };
 }
 
-/** An operator server with `oauth` on: Layer 4 connects it with a grant. */
-function awaitsLogin(definition: McpRuntimeDefinition): boolean {
+/** A server with `oauth` on: it connects with a grant, or waits for a login. */
+function usesOAuth(definition: McpRuntimeDefinition): boolean {
   return 'oauth' in definition && definition.oauth !== undefined;
 }
 
@@ -212,6 +243,44 @@ function clampRandom(value: number): number {
   if (value >= 1) return 1;
 
   return value;
+}
+
+/** Closes the sockets of an OAuth connection when its client closes. */
+function releasingOAuth(
+  client: McpRuntimeClient,
+  oauth: OAuthConnection | undefined,
+): McpRuntimeClient {
+  if (oauth === undefined) return client;
+
+  return {
+    discover: (options) => client.discover(options),
+    close: () => client.close().finally(() => oauth.dispose()),
+  };
+}
+
+/**
+ * Resolves when `work` settles, after `ms`, or when `signal` aborts,
+ * whichever is first; `work` goes on.
+ */
+async function settleWithin(
+  work: Promise<unknown>,
+  ms: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+
+    if (signal?.aborted === true) resolve();
+    else signal?.addEventListener('abort', () => resolve(), { once: true });
+  });
+
+  try {
+    await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function closeWithoutWaiting(client: McpRuntimeClient): void {
@@ -225,6 +294,7 @@ export class McpRuntimeService
   private readonly clientFactory: McpRuntimeClientFactory;
   private readonly random: () => number;
   private readonly now: () => number;
+  private readonly oauth: McpOAuthConnector | undefined;
   private readonly inFlightOperations = new Set<Promise<void>>();
   private readonly logger = new Logger(McpRuntimeService.name);
 
@@ -241,13 +311,14 @@ export class McpRuntimeService
       defaultClientFactory(options.machineClientFactory);
     this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
+    this.oauth = options.oauth;
     this.records = Object.entries(servers).map(([serverId, definition]) => ({
       serverId,
       definition: frozenDefinition(definition),
       generation: 0,
-      // A server with `oauth` on opens no connection and runs no reconnect
-      // timer in this layer: it reports `auth` until a later layer connects it.
-      ...(awaitsLogin(definition)
+      // With no grant source, a server with `oauth` on opens no connection and
+      // runs no reconnect timer: it reports `auth`.
+      ...(this.awaitsLogin(definition)
         ? {
             state: 'reconnecting' as const,
             unavailableReason: 'auth' as const,
@@ -271,10 +342,8 @@ export class McpRuntimeService
     if (this.shuttingDown) return;
 
     for (const record of this.records) {
-      if (awaitsLogin(record.definition)) {
-        this.logger.warn(
-          `MCP server "${record.serverId}" needs an OAuth login: run mcp:login ${record.serverId}`,
-        );
+      if (this.awaitsLogin(record.definition)) {
+        this.warnNeedsLogin(record);
       }
     }
 
@@ -398,10 +467,18 @@ export class McpRuntimeService
     return parsed.success && parsed.serverId === record.serverId;
   }
 
-  private beginConnect(record: ServerRecord): Promise<void> | undefined {
+  /** An OAuth server with no grant source: it reports `auth` and opens no connection. */
+  private awaitsLogin(definition: McpRuntimeDefinition): boolean {
+    return usesOAuth(definition) && this.oauth === undefined;
+  }
+
+  private beginConnect(
+    record: ServerRecord,
+    graceUntil?: number,
+  ): Promise<void> | undefined {
     if (this.shuttingDown || record.operation !== undefined) return undefined;
 
-    if (awaitsLogin(record.definition)) return undefined;
+    if (this.awaitsLogin(record.definition)) return undefined;
 
     if (record.timer !== undefined) {
       clearTimeout(record.timer);
@@ -414,10 +491,12 @@ export class McpRuntimeService
     const operation: RuntimeOperation = {
       generation: record.generation,
       controller: new AbortController(),
+      ...(graceUntil !== undefined && { graceUntil }),
     };
 
     record.operation = operation;
     const connection = this.connectAndDiscover(record, operation);
+    operation.connection = connection;
     this.trackOperation(connection);
 
     return connection;
@@ -437,27 +516,19 @@ export class McpRuntimeService
     let callbackClient: McpRuntimeClient | undefined;
     let pendingDisconnect = false;
 
-    const config:
-      | McpServerClientConfig
-      | McpStdioServerClientConfig
-      | McpMachineServerClientConfig = {
-      serverId: record.serverId,
-      ...record.definition,
-      ...(reportsDiagnostics(record.definition) && {
-        onDiagnostic: (text: string) =>
-          this.logger.warn(`[${record.serverId}] ${text}`),
-      }),
-      signal: operation.controller.signal,
-      onDisconnect: () => {
-        if (callbackClient !== undefined) {
-          this.handleDisconnect(record, operation.generation, callbackClient);
-        } else {
-          pendingDisconnect = true;
-        }
-      },
-    };
+    const config = this.clientConfig(record, operation, () => {
+      if (callbackClient !== undefined) {
+        this.handleDisconnect(record, operation.generation, callbackClient);
+      } else {
+        pendingDisconnect = true;
+      }
+    });
 
-    const client = await this.clientFactory(config);
+    const client = releasingOAuth(
+      await this.clientFactory(config),
+      operation.oauth,
+    );
+
     callbackClient = client;
     operation.client = client;
 
@@ -468,6 +539,7 @@ export class McpRuntimeService
     }
 
     record.client = client;
+    record.oauth = operation.oauth;
 
     if (pendingDisconnect) {
       this.handleDisconnect(record, operation.generation, client);
@@ -478,6 +550,30 @@ export class McpRuntimeService
     return client;
   }
 
+  private clientConfig(
+    record: ServerRecord,
+    operation: RuntimeOperation,
+    onDisconnect: () => void,
+  ):
+    | McpServerClientConfig
+    | McpStdioServerClientConfig
+    | McpMachineServerClientConfig {
+    return {
+      serverId: record.serverId,
+      ...record.definition,
+      ...(reportsDiagnostics(record.definition) && {
+        onDiagnostic: (text: string) =>
+          this.logger.warn(`[${record.serverId}] ${text}`),
+      }),
+      ...(operation.oauth !== undefined && {
+        fetch: operation.oauth.fetch,
+        liveProtectedValues: operation.oauth.protectedValues,
+      }),
+      signal: operation.controller.signal,
+      onDisconnect,
+    };
+  }
+
   private async connectAndDiscover(
     record: ServerRecord,
     operation: RuntimeOperation,
@@ -485,36 +581,24 @@ export class McpRuntimeService
     let client: McpRuntimeClient | undefined;
 
     try {
+      const target = this.oauthTargetOf(record);
+
+      // No await for a server with no OAuth: its client starts in this tick.
+      if (
+        target !== undefined &&
+        !(await this.openOAuth(record, operation, target))
+      ) {
+        return;
+      }
+
       client = await this.establishConnection(record, operation);
 
       if (client === undefined) return;
 
-      const result = await client.discover({
-        signal: operation.controller.signal,
-      });
-
-      if (!this.isCurrentClient(record, operation.generation, client)) {
-        closeWithoutWaiting(client);
-
-        return;
-      }
-
-      const catalog = this.buildCatalog(
-        { record, generation: operation.generation, client },
-        result,
-      );
-
-      record.catalog = catalog;
-      record.rememberedIds = new Set(catalog.entries.keys());
-      record.state = 'ready';
-      record.unavailableReason = 'source_disconnected';
-      // Reaching `ready` starts the clock rather than refunding the budget.
-      // A child that initializes, serves discovery, and then exits would
-      // otherwise restart the count on every cycle and respawn forever; the
-      // refund is decided when the session ends, by how long it lasted.
-      record.readyAt = this.now();
-      this.scheduleRefresh(record, operation.generation, client);
+      await this.discoverAndPublish(record, operation, client);
     } catch (error) {
+      if (client === undefined) operation.oauth?.dispose();
+
       if (this.isCurrentOperation(record, operation)) {
         this.failCurrentOperation(
           record,
@@ -528,6 +612,44 @@ export class McpRuntimeService
     } finally {
       if (record.operation === operation) record.operation = undefined;
     }
+  }
+
+  private async discoverAndPublish(
+    record: ServerRecord,
+    operation: RuntimeOperation,
+    client: McpRuntimeClient,
+  ): Promise<void> {
+    const result = await client.discover({
+      signal: operation.controller.signal,
+    });
+
+    if (!this.isCurrentClient(record, operation.generation, client)) {
+      closeWithoutWaiting(client);
+
+      return;
+    }
+
+    this.publishReady(record, operation.generation, client, result);
+  }
+
+  private publishReady(
+    record: ServerRecord,
+    generation: number,
+    client: McpRuntimeClient,
+    result: McpDiscoveryResult,
+  ): void {
+    const catalog = this.buildCatalog({ record, generation, client }, result);
+
+    record.catalog = catalog;
+    record.rememberedIds = new Set(catalog.entries.keys());
+    record.state = 'ready';
+    record.unavailableReason = 'source_disconnected';
+    // Reaching `ready` starts the clock rather than refunding the budget.
+    // A child that initializes, serves discovery, and then exits would
+    // otherwise restart the count on every cycle and respawn forever; the
+    // refund is decided when the session ends, by how long it lasted.
+    record.readyAt = this.now();
+    this.scheduleRefresh(record, generation, client);
   }
 
   private beginRefresh(
@@ -676,6 +798,170 @@ export class McpRuntimeService
     });
   }
 
+  private oauthTargetOf(record: ServerRecord): OAuthTarget | undefined {
+    const connector = this.oauth;
+    const { definition } = record;
+
+    if (
+      connector === undefined ||
+      !('oauth' in definition) ||
+      definition.oauth === undefined
+    ) {
+      return undefined;
+    }
+
+    return {
+      connector,
+      server: {
+        serverId: record.serverId,
+        url: definition.url,
+        oauth: definition.oauth,
+      },
+    };
+  }
+
+  /**
+   * Discovers an OAuth server and reads its grant. `false`: the server is in
+   * the state `auth`, or the operation went stale, and nothing connects.
+   */
+  private async openOAuth(
+    record: ServerRecord,
+    operation: RuntimeOperation,
+    target: OAuthTarget,
+  ): Promise<boolean> {
+    const opening = await target.connector.open(target.server);
+
+    if (!this.isCurrentOperation(record, operation)) {
+      if (opening.kind === 'connection') opening.dispose();
+
+      return false;
+    }
+
+    if (opening.kind === 'auth') {
+      this.enterAuth(record, opening);
+
+      return false;
+    }
+
+    operation.oauth = opening;
+
+    return true;
+  }
+
+  /** No usable grant: the tools are withdrawn and no reconnect timer runs. */
+  private enterAuth(record: ServerRecord, opening: AuthRecord): void {
+    const wasAuth = record.unavailableReason === 'auth';
+    record.catalog = EMPTY_CATALOG;
+    record.state = 'reconnecting';
+    record.unavailableReason = 'auth';
+    record.client = undefined;
+    record.oauth = undefined;
+    this.recordAuth(record, opening, wasAuth);
+  }
+
+  private recordAuth(
+    record: ServerRecord,
+    seen: AuthRecord,
+    wasAuth: boolean,
+  ): void {
+    record.auth = { resource: seen.resource, fingerprint: seen.fingerprint };
+
+    if (!wasAuth) this.warnNeedsLogin(record);
+  }
+
+  /** A lost access records the grant that the failed request used, not the opening's read. */
+  private recordLostAccess(
+    record: ServerRecord,
+    oauth: OAuthConnection,
+    wasAuth: boolean,
+  ): void {
+    this.recordAuth(
+      record,
+      { resource: oauth.resource, fingerprint: oauth.authFingerprint() },
+      wasAuth,
+    );
+  }
+
+  private warnNeedsLogin(record: ServerRecord): void {
+    this.logger.warn(
+      `MCP server "${record.serverId}" needs an OAuth login: run mcp:login ${record.serverId}`,
+    );
+  }
+
+  /**
+   * At attempt start: reconnects each server in the state `auth` whose grants
+   * changed since it failed, all at once, and waits for them for at most the
+   * connect deadline, or until `signal` aborts. A reconnect that outlasts the
+   * wait goes on and applies to a later attempt. An attempt that starts while
+   * it is still within the first attempt's deadline waits for it too, up to
+   * that same deadline; after it, no attempt waits for it again. With no
+   * server in `auth` this reads nothing.
+   */
+  async reconnectChangedGrants(signal?: AbortSignal): Promise<void> {
+    const connector = this.oauth;
+
+    if (connector === undefined || this.shuttingDown) return;
+
+    const waiting = this.records.filter(
+      (record) =>
+        record.unavailableReason === 'auth' && record.auth !== undefined,
+    );
+
+    const idle = waiting.filter((record) => record.operation === undefined);
+    const changed = await this.changedGrants(connector, idle);
+    const now = this.now();
+
+    for (const record of changed) {
+      void this.beginConnect(record, now + DISCOVERY_DEADLINE_MS);
+    }
+
+    const pending = waiting.flatMap((record) => {
+      const operation = record.operation;
+      const until = operation?.graceUntil;
+
+      return operation?.connection !== undefined &&
+        until !== undefined &&
+        until > now
+        ? [{ connect: operation.connection, until }]
+        : [];
+    });
+
+    if (pending.length === 0) return;
+
+    await settleWithin(
+      Promise.allSettled(pending.map(({ connect }) => connect)),
+      Math.max(...pending.map(({ until }) => until)) - now,
+      signal,
+    );
+  }
+
+  /**
+   * The servers in `auth` whose grants differ from what they saw. A store
+   * failure counts as no change.
+   */
+  private async changedGrants(
+    connector: McpOAuthConnector,
+    waiting: ReadonlyArray<ServerRecord>,
+  ): Promise<Array<ServerRecord>> {
+    try {
+      const fingerprints = await Promise.all(
+        waiting.map((record) =>
+          connector.fingerprint(record.auth?.resource ?? ''),
+        ),
+      );
+
+      return waiting.filter((record, index) => {
+        const now = fingerprints[index];
+
+        if (record.auth === undefined || now === undefined) return false;
+
+        return now !== record.auth.fingerprint;
+      });
+    } catch {
+      return [];
+    }
+  }
+
   private failCurrentOperation(
     record: ServerRecord,
     operation: RuntimeOperation,
@@ -683,15 +969,22 @@ export class McpRuntimeService
     reason: ToolUnavailableReason,
   ): void {
     operation.controller.abort();
+    const lost = operation.oauth?.lostAccess() === true;
+    const wasAuth = record.unavailableReason === 'auth';
     record.catalog = EMPTY_CATALOG;
     record.state = 'reconnecting';
-    record.unavailableReason = reason;
+    record.unavailableReason = lost ? 'auth' : reason;
 
     if (record.client === client) record.client = undefined;
 
     if (client !== undefined) closeWithoutWaiting(client);
     this.noteSessionEnded(record);
-    this.scheduleReconnect(record);
+
+    if (lost && operation.oauth !== undefined) {
+      this.recordLostAccess(record, operation.oauth, wasAuth);
+    } else {
+      this.scheduleReconnect(record);
+    }
   }
 
   private handleDisconnect(
@@ -728,10 +1021,14 @@ export class McpRuntimeService
       record.timer = undefined;
     }
 
+    const oauth = record.oauth;
+    const lost = oauth?.lostAccess() === true;
+    const wasAuth = record.unavailableReason === 'auth';
     record.catalog = EMPTY_CATALOG;
     record.state = 'reconnecting';
-    record.unavailableReason = reason;
+    record.unavailableReason = lost ? 'auth' : reason;
     record.client = undefined;
+    record.oauth = undefined;
     record.generation += 1;
 
     if (record.operation?.client === client) {
@@ -741,7 +1038,12 @@ export class McpRuntimeService
 
     closeWithoutWaiting(client);
     this.noteSessionEnded(record);
-    this.scheduleReconnect(record);
+
+    if (lost && oauth !== undefined) {
+      this.recordLostAccess(record, oauth, wasAuth);
+    } else {
+      this.scheduleReconnect(record);
+    }
   }
 
   private scheduleRefresh(
@@ -927,6 +1229,7 @@ export class McpRuntimeService
       ]);
     } finally {
       if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+      this.oauth?.dispose();
     }
   }
 }

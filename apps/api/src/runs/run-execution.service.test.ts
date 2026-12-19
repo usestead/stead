@@ -564,6 +564,10 @@ type ExecutionServiceOptions = {
   permissionPolicy?: CompiledPolicy;
   allowed?: ReadonlyArray<string>;
   dynamicCandidates?: ReadonlyArray<TurnToolCandidate>;
+  /** What the shared MCP runtime does at attempt start; absent, nothing changed. */
+  reconnectChangedGrants?: () => Promise<void>;
+  /** Called when the shared MCP runtime's catalog is read. */
+  onCatalogRead?: () => void;
   memory?: MemorySettingsBindingResolver;
   recencyDigest?: RecencyDigestResolver;
   skillCatalog?: SkillCatalogPort;
@@ -842,7 +846,15 @@ function makeExecutionService(
     systemPrompts: new SystemPromptsService(),
     personalization: { resolvePromptUser: promptUser },
     knowledgeCandidates,
-    mcpRuntime: { snapshotCandidates: () => options.dynamicCandidates ?? [] },
+    mcpRuntime: {
+      snapshotCandidates: () => {
+        options.onCatalogRead?.();
+
+        return options.dynamicCandidates ?? [];
+      },
+      reconnectChangedGrants:
+        options.reconnectChangedGrants ?? (() => Promise.resolve()),
+    },
     memory,
     recencyDigest,
     dynamicToolResolver,
@@ -1524,6 +1536,30 @@ describe('RunExecutionService executeRun', () => {
     expect(appended.map((entry) => entry.type)).toEqual(['run.failed']);
     expect(appended[0].payload).toMatchObject({ code: 'outcome_unknown' });
   });
+  it('reconnects the servers whose grant changed before it reads the MCP catalog', async () => {
+    mockNormalExecutionRepositories();
+    const order: Array<string> = [];
+    const capturing = makeCapturingClient();
+
+    const execution = makeExecutionService(
+      capturing.client,
+      undefined,
+      undefined,
+      {
+        reconnectChangedGrants: () => {
+          order.push('reconnect');
+
+          return Promise.resolve();
+        },
+        onCatalogRead: () => order.push('catalog'),
+      },
+    );
+
+    await execution.service.executeRun(executionInput(capturing.client));
+
+    expect(order).toStrictEqual(['reconnect', 'catalog']);
+  });
+
   it('advertises and executes a bound Workspace MCP tool in the first step', async () => {
     mockNormalExecutionRepositories();
     const root = mkdtempSync(path.join(tmpdir(), 'workspace-bound-tool-'));

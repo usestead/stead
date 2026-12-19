@@ -1,5 +1,17 @@
 import { Module } from '@nestjs/common';
 
+import { McpClientRegistrations } from '../credential-store/mcp-client-registrations';
+import {
+  CREDENTIAL_KEY_RING,
+  CredentialStoreModule,
+  StoredCredentialRepository,
+} from '../credential-store/credential-store.module';
+import type { CredentialKeyRing } from '../credential-store/credential-keys';
+import {
+  CREDENTIAL_REFRESH_OPTIONS,
+  type CredentialRefreshOptions,
+} from '../credential-store/credential-refresh-options';
+
 import { InstanceConfigModule } from '../instance-config/instance-config.module';
 import {
   InstanceConfigService,
@@ -10,11 +22,17 @@ import {
   McpRuntimeService,
   type McpRuntimeServerDefinition,
 } from './mcp-runtime.service';
+import {
+  createOperatorOAuthConnector,
+  type OperatorOAuthStorage,
+} from './oauth/mcp-oauth-connector.provider';
 import { type MutableStdioDefinition } from '@workspace/mcp-workspace';
 
 export const MCP_RUNTIME_SERVER_DEFINITIONS = Symbol(
   'MCP_RUNTIME_SERVER_DEFINITIONS',
 );
+
+const OPERATOR_OAUTH_STORAGE = Symbol('OPERATOR_OAUTH_STORAGE');
 
 export const EMPTY_MCP_RUNTIME_SERVER_DEFINITIONS: Readonly<
   Record<string, McpRuntimeServerDefinition>
@@ -86,7 +104,7 @@ function runtimeServerDefinitions(
 }
 
 @Module({
-  imports: [InstanceConfigModule],
+  imports: [InstanceConfigModule, CredentialStoreModule],
   providers: [
     {
       provide: MCP_RUNTIME_SERVER_DEFINITIONS,
@@ -94,11 +112,47 @@ function runtimeServerDefinitions(
       inject: [InstanceConfigService],
     },
     {
+      provide: OPERATOR_OAUTH_STORAGE,
+      useFactory: (
+        repository: StoredCredentialRepository,
+        ring: CredentialKeyRing,
+        options: CredentialRefreshOptions,
+        registrations: McpClientRegistrations,
+      ): OperatorOAuthStorage => ({
+        repository,
+        ring,
+        options,
+        registrations,
+      }),
+      inject: [
+        StoredCredentialRepository,
+        CREDENTIAL_KEY_RING,
+        CREDENTIAL_REFRESH_OPTIONS,
+        McpClientRegistrations,
+      ],
+    },
+    {
       provide: McpRuntimeService,
       useFactory: (
         servers: Readonly<Record<string, McpRuntimeServerDefinition>>,
-      ) => new McpRuntimeService(servers),
-      inject: [MCP_RUNTIME_SERVER_DEFINITIONS],
+        instanceConfig: InstanceConfigReader,
+        storage: OperatorOAuthStorage,
+      ) => {
+        const oauth = createOperatorOAuthConnector(
+          instanceConfig.config,
+          storage,
+        );
+
+        return new McpRuntimeService(
+          servers,
+          oauth === undefined ? {} : { oauth },
+        );
+      },
+      inject: [
+        MCP_RUNTIME_SERVER_DEFINITIONS,
+        InstanceConfigService,
+        OPERATOR_OAUTH_STORAGE,
+      ],
     },
   ],
   exports: [MCP_RUNTIME_SERVER_DEFINITIONS, McpRuntimeService],
