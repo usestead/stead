@@ -131,7 +131,7 @@ export const disconnectOwnerMcpGrant = async (
   return data;
 };
 
-export type connectOwnerMcpServerError = OwnerMcpLoginFailure | void | void | void;
+export type connectOwnerMcpServerError = void | void | void | void | OwnerMcpLoginFailure;
 
 export const getConnectOwnerMcpServerUrl = () => {
   return `/api/v1/me/mcp/connect`;
@@ -175,7 +175,7 @@ export const connectOwnerMcpServer = async (
   return data;
 };
 
-export type connectOwnerMcpBindingError = OwnerMcpLoginFailure | void | void;
+export type connectOwnerMcpBindingError = void | void | void | OwnerMcpLoginFailure;
 
 export const getConnectOwnerMcpBindingUrl = (id: string) => {
   return `/api/v1/me/mcp/bindings/${id}/connect`;
@@ -218,10 +218,11 @@ export const connectOwnerMcpBinding = async (
 };
 
 export type completeOwnerMcpLoginError =
-  | OwnerMcpLoginFailure
+  | void
   | void
   | OwnerMcpLoginFailure
-  | void;
+  | void
+  | OwnerMcpLoginFailure;
 
 export const getCompleteOwnerMcpLoginUrl = () => {
   return `/api/v1/mcp/oauth/complete`;

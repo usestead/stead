@@ -8,6 +8,10 @@
 
 export interface ConnectOwnerMcpServerRequest {
   chatId: string;
-  /** The name of the Workspace MCP server. */
+  /**
+   * The name of the Workspace MCP server.
+   * @minLength 1
+   * @maxLength 56
+   */
   server: string;
 }

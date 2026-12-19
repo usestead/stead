@@ -7,9 +7,24 @@
  */
 
 export interface CompleteOwnerMcpLoginRequest {
+  /**
+   * @minLength 1
+   * @maxLength 8192
+   */
   code: string;
+  /**
+   * @minLength 1
+   * @maxLength 8192
+   */
   state: string;
+  /**
+   * @minLength 1
+   * @maxLength 8192
+   */
   iss?: string;
-  /** The issuer segment of the callback path. */
+  /**
+   * The issuer segment of the callback path.
+   * @pattern ^[\w-]{43}$
+   */
   segment?: string;
 }

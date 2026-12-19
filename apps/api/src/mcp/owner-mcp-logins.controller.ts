@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Header,
@@ -9,6 +8,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -20,6 +20,7 @@ import {
   ApiParam,
   ApiTags,
   ApiUnauthorizedResponse,
+  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 
 import { CurrentUser } from '../auth/auth-context';
@@ -52,7 +53,7 @@ function failure(error: unknown): never {
     throw new NotFoundException({ reason: error.reason });
   }
 
-  throw new BadRequestException({ reason: error.reason });
+  throw new UnprocessableEntityException({ reason: error.reason });
 }
 
 function offered(
@@ -84,7 +85,8 @@ export class OwnerMcpLoginsController {
       'Starts an owner login for a Workspace entry of a Chat. The Machine and the root come from the Chat.',
   })
   @ApiOkResponse({ type: OwnerMcpConnectResponse })
-  @ApiBadRequestResponse({ type: OwnerMcpLoginFailure })
+  @ApiBadRequestResponse({ description: 'The request is malformed.' })
+  @ApiUnprocessableEntityResponse({ type: OwnerMcpLoginFailure })
   @ApiNotFoundResponse({
     description:
       'The caller has no such Chat, or its Workspace has no OAuth entry of that name.',
@@ -116,7 +118,8 @@ export class OwnerMcpLoginsController {
   })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({ type: OwnerMcpConnectResponse })
-  @ApiBadRequestResponse({ type: OwnerMcpLoginFailure })
+  @ApiBadRequestResponse({ description: 'The request is malformed.' })
+  @ApiUnprocessableEntityResponse({ type: OwnerMcpLoginFailure })
   @ApiNotFoundResponse({
     description: 'The caller has no such binding, or its entry is gone.',
   })
@@ -141,7 +144,8 @@ export class OwnerMcpLoginsController {
       'Completes an owner login from the callback page, under the identity of the session.',
   })
   @ApiOkResponse({ type: CompleteOwnerMcpLoginResponse })
-  @ApiBadRequestResponse({ type: OwnerMcpLoginFailure })
+  @ApiBadRequestResponse({ description: 'The request is malformed.' })
+  @ApiUnprocessableEntityResponse({ type: OwnerMcpLoginFailure })
   @ApiNotFoundResponse({
     type: OwnerMcpLoginFailure,
     description: 'No login of the caller matches the state.',

@@ -1,4 +1,7 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  UnprocessableEntityException,
+  NotFoundException,
+} from '@nestjs/common';
 import { vi } from 'vitest';
 
 import { parseCredentialKeys } from '../credential-store/credential-keys';
@@ -153,9 +156,11 @@ describe('OwnerMcpLoginsController', () => {
       test.controller.connect('owner-a', { chatId: 'chat-1', server: 'docs' }),
     );
 
-    expect(error).toBeInstanceOf(BadRequestException);
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
     expect(
-      error instanceof BadRequestException ? error.getResponse() : undefined,
+      error instanceof UnprocessableEntityException
+        ? error.getResponse()
+        : undefined,
     ).toStrictEqual({ reason: 'issuer_unverifiable' });
   });
 
@@ -185,16 +190,18 @@ describe('OwnerMcpLoginsController', () => {
     expect(test.claim).toHaveBeenCalledWith('owner-b', 'o.state');
   });
 
-  it('answers 400 with the reason of a failed completion', async () => {
+  it('answers 422 with the reason of a failed completion', async () => {
     const test = setup({ claimed: expiredLogin() });
 
     const error = await rejectionOf(
       test.controller.complete('owner-a', { code: 'code-1', state: 'o.state' }),
     );
 
-    expect(error).toBeInstanceOf(BadRequestException);
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
     expect(
-      error instanceof BadRequestException ? error.getResponse() : undefined,
+      error instanceof UnprocessableEntityException
+        ? error.getResponse()
+        : undefined,
     ).toStrictEqual({ reason: 'login_expired' });
   });
 
@@ -222,7 +229,9 @@ describe('OwnerMcpLoginsController', () => {
     );
 
     expect(
-      error instanceof BadRequestException ? error.getResponse() : undefined,
+      error instanceof UnprocessableEntityException
+        ? error.getResponse()
+        : undefined,
     ).toStrictEqual({ reason });
   });
 });

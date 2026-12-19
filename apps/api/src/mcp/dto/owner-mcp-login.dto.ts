@@ -22,7 +22,11 @@ export class ConnectOwnerMcpServerRequest {
   @IsUUID()
   chatId!: string;
 
-  @ApiProperty({ description: 'The name of the Workspace MCP server.' })
+  @ApiProperty({
+    description: 'The name of the Workspace MCP server.',
+    minLength: 1,
+    maxLength: 56,
+  })
   @IsString()
   @MinLength(1)
   @MaxLength(56)
@@ -66,19 +70,19 @@ export class OwnerMcpConnectResponse {
 
 /** What the callback page sends for an `o.` state. The owner comes from the session. */
 export class CompleteOwnerMcpLoginRequest {
-  @ApiProperty()
+  @ApiProperty({ minLength: 1, maxLength: CALLBACK_FIELD_LIMIT })
   @IsString()
   @MinLength(1)
   @MaxLength(CALLBACK_FIELD_LIMIT)
   code!: string;
 
-  @ApiProperty()
+  @ApiProperty({ minLength: 1, maxLength: CALLBACK_FIELD_LIMIT })
   @IsString()
   @MinLength(1)
   @MaxLength(CALLBACK_FIELD_LIMIT)
   state!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ minLength: 1, maxLength: CALLBACK_FIELD_LIMIT })
   @IsOptional()
   @IsString()
   @MinLength(1)
@@ -87,6 +91,7 @@ export class CompleteOwnerMcpLoginRequest {
 
   @ApiPropertyOptional({
     description: 'The issuer segment of the callback path.',
+    pattern: '^[\\w-]{43}$',
   })
   @IsOptional()
   @Matches(/^[\w-]{43}$/u)

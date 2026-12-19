@@ -5720,14 +5720,7 @@
             }
           },
           "400": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
-                }
-              }
-            }
+            "description": "The request is malformed."
           },
           "401": {
             "description": ""
@@ -5737,6 +5730,16 @@
           },
           "413": {
             "description": "The request body is larger than the server accepts."
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5778,6 +5781,15 @@
             }
           },
           "400": {
+            "description": "The request is malformed."
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no such binding, or its entry is gone."
+          },
+          "422": {
             "description": "",
             "content": {
               "application/json": {
@@ -5786,12 +5798,6 @@
                 }
               }
             }
-          },
-          "401": {
-            "description": ""
-          },
-          "404": {
-            "description": "The caller has no such binding, or its entry is gone."
           }
         },
         "security": [
@@ -5833,14 +5839,7 @@
             }
           },
           "400": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
-                }
-              }
-            }
+            "description": "The request is malformed."
           },
           "401": {
             "description": ""
@@ -5857,6 +5856,16 @@
           },
           "413": {
             "description": "The request body is larger than the server accepts."
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10554,7 +10563,9 @@
           },
           "server": {
             "type": "string",
-            "description": "The name of the Workspace MCP server."
+            "description": "The name of the Workspace MCP server.",
+            "minLength": 1,
+            "maxLength": 56
           }
         },
         "required": ["chatId", "server"],
@@ -10616,17 +10627,24 @@
         "type": "object",
         "properties": {
           "code": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
           },
           "state": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
           },
           "iss": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
           },
           "segment": {
             "type": "string",
-            "description": "The issuer segment of the callback path."
+            "description": "The issuer segment of the callback path.",
+            "pattern": "^[\\w-]{43}$"
           }
         },
         "required": ["code", "state"],
