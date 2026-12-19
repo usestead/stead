@@ -1,4 +1,4 @@
-Track the chat-links feature issue (#TBD, filed after this draft) through
+Track the chat-links feature issue ([#2367](https://github.com/usestead/stead/issues/2367)) through
 [Project tracking](../../../docs/development/project-tracking.md). Implementation waits for Leo's
 approval of the published proposal revision. [#2331](https://github.com/usestead/stead/issues/2331)
 depends on this change and is not closed by it.
@@ -12,11 +12,11 @@ master <- chat-links/proposal
        <- chat-links/finalize
 ```
 
-| Layer | Branch                       | Parent                       | Owns                                                                                                         | Authored estimate | Closes             |
-| ----- | ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------: | ------------------ |
-| 1     | `chat-links/store-and-tools` | `chat-links/proposal`        | `chat_links` table, RLS, migration, parser, locked store, `link` and `unlink` tools, config, isolation tests |            ~1,300 | none (`Refs #TBD`) |
-| 2     | `chat-links/owner-surface`   | `chat-links/store-and-tools` | Owner routes, bounded status read, OpenAPI client, the **Changes** section and its stories, docs             |            ~1,700 | `Closes #TBD`      |
-| F     | `chat-links/finalize`        | `chat-links/owner-surface`   | Spec sync, task records, and archive                                                                         |       ~0 authored | none               |
+| Layer | Branch                       | Parent                       | Owns                                                                                                         | Authored estimate | Closes              |
+| ----- | ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------: | ------------------- |
+| 1     | `chat-links/store-and-tools` | `chat-links/proposal`        | `chat_links` table, RLS, migration, parser, locked store, `link` and `unlink` tools, config, isolation tests |            ~1,300 | none (`Refs #2367`) |
+| 2     | `chat-links/owner-surface`   | `chat-links/store-and-tools` | Owner routes, bounded status read, OpenAPI client, the **Changes** section and its stories, docs             |            ~1,700 | `Closes #2367`      |
+| F     | `chat-links/finalize`        | `chat-links/owner-surface`   | Spec sync, task records, and archive                                                                         |       ~0 authored | none                |
 
 The feature has no cutover sub-issues: it ships in one stack. The layers stay one linear stack,
 because layer 2 reads the table and the parser that layer 1 adds. Each layer merges alone and
