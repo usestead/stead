@@ -36,6 +36,7 @@ function setup(options: {
   const wheres: Array<Rendered> = [];
   const deletes: Array<{ table: string; where: Rendered }> = [];
   const limits: Array<number> = [];
+  const order: Array<string> = [];
   const selected = options.selected ?? [];
 
   const tx = {
@@ -55,6 +56,11 @@ function setup(options: {
 
               return Promise.resolve(selected.slice(0, count));
             },
+            for: (strength: string) => {
+              order.push(`lock ${strength}`);
+
+              return Promise.resolve(selected);
+            },
           });
         },
       }),
@@ -67,6 +73,7 @@ function setup(options: {
         };
 
         deletes.push(entry);
+        order.push(`delete ${entry.table}`);
 
         return Object.assign(Promise.resolve({ count: 1 }), {
           returning: () => Promise.resolve(options.removed ?? []),
@@ -85,6 +92,7 @@ function setup(options: {
     wheres,
     deletes,
     limits,
+    order,
   };
 }
 
@@ -137,6 +145,12 @@ describe('OwnerGrantRepository', () => {
     await expect(test.repository.disconnect(OWNER, 'g1')).resolves.toEqual({
       id: 'g1',
     });
+    expect(test.order).toEqual([
+      'delete mcp_oauth_logins',
+      'lock update',
+      'delete mcp_grant_bindings',
+      'delete stored_credentials',
+    ]);
     expect(test.executed).toEqual([IDENTITY]);
     expect(test.deletes).toEqual([
       {

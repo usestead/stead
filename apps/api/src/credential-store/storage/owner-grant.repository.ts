@@ -18,6 +18,17 @@ function ownerGrantRows(ownerUserId: string) {
   );
 }
 
+function loginsOfKey(
+  ownerUserId: string,
+  key: { readonly resource: string; readonly issuer: string },
+) {
+  return and(
+    eq(mcpOAuthLogins.ownerUserId, ownerUserId),
+    eq(mcpOAuthLogins.resourceKey, key.resource),
+    eq(mcpOAuthLogins.issuer, key.issuer),
+  );
+}
+
 /**
  * The MCP grants of owners. Every method runs on the lane of the owner it
  * names, so row-level security, not the `where` clause, keeps another
@@ -38,7 +49,8 @@ export class OwnerGrantRepository {
 
   /**
    * A grant disconnect, in one transaction: the login rows of the key first,
-   * claimed or not, then every binding of the key, then the grant (C1, L8).
+   * claimed or not, then the grant row is locked, then every binding of the
+   * key goes, then the grant (C1, L8).
    * Returns the row it deleted, or `undefined` when the owner holds no grant
    * with this id. A completion deletes its login row before it writes the
    * grant, so the two run one after the other.
@@ -56,15 +68,23 @@ export class OwnerGrantRepository {
 
       if (grant?.resource == null || grant.issuer === null) return undefined;
 
-      await tx
-        .delete(mcpOAuthLogins)
-        .where(
-          and(
-            eq(mcpOAuthLogins.ownerUserId, ownerUserId),
-            eq(mcpOAuthLogins.resourceKey, grant.resource),
-            eq(mcpOAuthLogins.issuer, grant.issuer),
-          ),
-        );
+      await tx.delete(mcpOAuthLogins).where(
+        loginsOfKey(ownerUserId, {
+          resource: grant.resource,
+          issuer: grant.issuer,
+        }),
+      );
+
+      // Lock the grant before the bindings go: a confirmation holds a share
+      // lock on it while it writes a binding, so it either lands before this
+      // delete of the bindings or sees no grant.
+      const [locked] = await tx
+        .select({ id: storedCredentials.id })
+        .from(storedCredentials)
+        .where(and(ownerGrantRows(ownerUserId), eq(storedCredentials.id, id)))
+        .for('update');
+
+      if (locked === undefined) return undefined;
 
       await tx
         .delete(mcpGrantBindings)
