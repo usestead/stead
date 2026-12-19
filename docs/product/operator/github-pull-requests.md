@@ -76,8 +76,13 @@ and again the URL GitHub returns. Otherwise the link shows only its URL and
 number. A list sends one GraphQL request for all of a Chat's admitted links.
 Each API process sends at most one such request per Chat a minute, unless
 the Chat's links change, and none while it knows a rate limit wait; with
-several API processes, each keeps its own minute. The point cost of the
-request is not yet measured.
+several API processes, each keeps its own minute. The request cost 1 point
+for 1, 10, and 50 links when measured on 2026-12-19.
+
+A request that returns nothing logs one warning from `ChatLinksService`
+with the failure class, the HTTP status, and Stead's own sentence, for
+example `http_status 401. The server answered HTTP 401.` for a revoked
+token. The log never holds the response body or a refused URL.
 
 ## Staleness
 

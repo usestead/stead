@@ -17,6 +17,7 @@ import {
   LinkStatusWindow,
   STATUS_WINDOW_MS,
   readLinkStatuses,
+  statusFailureLog,
   type LinkStatusDeps,
 } from './link-status';
 
@@ -102,6 +103,7 @@ function setup(
     userAgent: 'test',
     permissionPolicy,
     createFetch: api.createFetch,
+    onFailure: () => {},
   };
 
   return {
@@ -312,6 +314,38 @@ describe('readLinkStatuses', () => {
 
     expect((await read([link(7)])).size).toBe(0);
     expect(api.calls).toHaveLength(0);
+  });
+});
+
+describe('statusFailureLog', () => {
+  it('names the failure class and status and leaves out the body and URL', () => {
+    const line = statusFailureLog(
+      {
+        type: 'http_status',
+        message: 'The server answered HTTP 401.',
+        httpStatus: 401,
+        body: '{"message":"Bad credentials","token":"ghp_leaked"}',
+        rejectedUrl: 'https://api.github.com/private/path',
+      },
+      3,
+    );
+
+    expect(line).toBe(
+      'Chat link status read failed for 3 link(s): http_status 401. The server answered HTTP 401.',
+    );
+    expect(line).not.toContain('ghp_leaked');
+    expect(line).not.toContain('private/path');
+  });
+
+  it('omits the status when the failure has none', () => {
+    expect(
+      statusFailureLog(
+        { type: 'parse', message: 'The GitHub GraphQL response had no data.' },
+        1,
+      ),
+    ).toBe(
+      'Chat link status read failed for 1 link(s): parse. The GitHub GraphQL response had no data.',
+    );
   });
 });
 

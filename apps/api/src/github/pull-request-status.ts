@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { CompiledPolicy } from '../tools/permissions';
 import { createAddressAdmission } from '../web/admission';
 import type { createApiFetch } from '../web/api-fetch';
+import type { WebFetchFailure } from '../web/transport/http-client';
 import {
   GITHUB_API_ORIGIN,
   INSTALLATION_CREDENTIAL_KEY,
@@ -84,6 +85,8 @@ export type PullRequestStatusDeps = {
   readonly userAgent: string;
   readonly permissionPolicy: CompiledPolicy;
   readonly createFetch: typeof createApiFetch;
+  /** Hears a request that returned nothing, so the caller can say why. */
+  readonly onFailure: (failure: WebFetchFailure) => void;
 };
 
 const sum = (
@@ -209,9 +212,13 @@ export async function readPullRequestStatuses(
       credential: { key: INSTALLATION_CREDENTIAL_KEY, token: deps.token },
     }).graphql(query, variables);
 
-    return urls.map((_url, index) =>
-      result.kind === 'failed' ? undefined : aliasStatus(result, `p${index}`),
-    );
+    if (result.kind === 'failed') {
+      deps.onFailure(result.failure);
+
+      return urls.map(() => undefined);
+    }
+
+    return urls.map((_url, index) => aliasStatus(result, `p${index}`));
   } finally {
     session.dispose();
   }

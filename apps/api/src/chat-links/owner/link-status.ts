@@ -9,6 +9,7 @@ import {
   admitDerivedCall,
 } from '../../tools/permissions';
 import type { ToolContext } from '../../tools/types';
+import type { WebFetchFailure } from '../../web/transport/http-client';
 
 /** How long one API process serves a Chat's last status result. */
 export const STATUS_WINDOW_MS = 60_000;
@@ -23,6 +24,22 @@ export type LinkStatusDeps = Omit<PullRequestStatusDeps, 'token'> & {
   /** Whether the operator offers `read` (the `artifactReadable` rule). */
   readonly readOffered: boolean;
 };
+
+/**
+ * The operator's line for a status read that returned nothing: the failure
+ * class, the HTTP status, and Stead's own sentence. The response body and any
+ * refused URL stay out, so neither a token echo nor a private path reaches
+ * the log.
+ */
+export function statusFailureLog(
+  failure: WebFetchFailure,
+  links: number,
+): string {
+  const status =
+    failure.httpStatus === undefined ? '' : ` ${String(failure.httpStatus)}`;
+
+  return `Chat link status read failed for ${String(links)} link(s): ${failure.type}${status}. ${failure.message}`;
+}
 
 /** `read` admits the URL in `default` mode, whatever any Run of the Chat uses. */
 function admits(
