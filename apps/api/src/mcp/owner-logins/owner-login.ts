@@ -12,7 +12,7 @@ import type {
 import type { SteadConfig } from '../../instance-config/stead-config';
 import type { McpPrivateHost } from '../../instance-config/stead-config';
 import type { ResolveHost } from '../../web/egress';
-import { createMcpFetch, type McpFetch } from '../egress/mcp-fetch';
+import { createMcpFetch, type McpFetchFunction } from '../egress/mcp-fetch';
 import { clientCredentialsOf } from '../oauth/client-credentials';
 import type {
   McpClientIdentity,
@@ -82,7 +82,7 @@ export type OwnerLoginDeps = {
    * exemption for the MCP server URL, the listed private hosts for the
    * authorization server (S13). The caller disposes of it.
    */
-  readonly fetchFor: (serverUrl: string) => McpFetch;
+  readonly fetchFor: () => OwnerLoginFetch;
   /** Reads the Workspace entry of a login again, from its Machine and root. */
   readonly readEntry: (
     target: BindingTarget,
@@ -100,18 +100,23 @@ export type OwnerLoginResult = {
 };
 
 /**
- * The fetch of the owner requests of one Workspace server. A request to the
- * origin of the MCP server URL gets the fixed set with no exemption; a request
- * to the authorization server may use a host that the operator listed in
+ * The fetches of the owner requests of a Workspace server, by purpose. A
+ * request to the MCP server, its protected resource metadata included,
+ * gets the fixed refusal set with no exemption, wherever a hint points it.
+ * Only the authorization-server requests (its metadata, registration, token,
+ * and revocation) may use a host that the operator listed in
  * `mcpOAuth.privateHosts` (S13). Both refuse redirects.
  */
+export type OwnerLoginFetch = {
+  readonly resource: McpFetchFunction;
+  readonly authorization: McpFetchFunction;
+  readonly dispose: () => void;
+};
+
 export function ownerLoginFetch(
-  serverUrl: string,
   privateHosts: ReadonlyArray<McpPrivateHost>,
   resolve: ResolveHost,
-): McpFetch {
-  const serverOrigin = new URL(serverUrl).origin;
-
+): OwnerLoginFetch {
   const open = (hosts: ReadonlyArray<McpPrivateHost>) =>
     createMcpFetch({
       mode: { kind: 'oauth-request' },
@@ -120,17 +125,15 @@ export function ownerLoginFetch(
       resolve,
     });
 
-  const server = open([]);
-  const issuer = open(privateHosts);
+  const resource = open([]);
+  const authorization = open(privateHosts);
 
   return {
-    fetch: (input, init) =>
-      new URL(input).origin === serverOrigin
-        ? server.fetch(input, init)
-        : issuer.fetch(input, init),
+    resource: resource.fetch,
+    authorization: authorization.fetch,
     dispose: () => {
-      server.dispose();
-      issuer.dispose();
+      resource.dispose();
+      authorization.dispose();
     },
   };
 }
@@ -214,15 +217,20 @@ function recordLogin(
 async function connect(
   deps: OwnerLoginDeps,
   request: OwnerConnectRequest,
-  fetch: McpFetch['fetch'],
+  guarded: OwnerLoginFetch,
 ): Promise<OwnerConnectOffer> {
   const { ownerUserId, serverName, entry } = request;
-  const discovery = await discoverMcpOAuth({ serverUrl: entry.url, fetch });
+
+  const discovery = await discoverMcpOAuth({
+    serverUrl: entry.url,
+    fetch: guarded.authorization,
+    resourceFetch: guarded.resource,
+  });
 
   const authorized = await authorizeLogin(
     {
       registry: deps.registry,
-      fetch,
+      fetch: guarded.authorization,
       protect: deps.protect,
       challengeScope: (key) => deps.logins.challengeScope(ownerUserId, key),
     },
@@ -258,10 +266,10 @@ export async function startOwnerLogin(
   deps: OwnerLoginDeps,
   request: OwnerConnectRequest,
 ): Promise<OwnerConnectOffer> {
-  const guarded = deps.fetchFor(request.entry.url);
+  const guarded = deps.fetchFor();
 
   try {
-    return await connect(deps, request, guarded.fetch);
+    return await connect(deps, request, guarded);
   } catch (error) {
     throw loginFailure(error);
   } finally {
@@ -353,7 +361,7 @@ async function exchangeAndWrite(
   login: ClaimedOwnerLogin,
   input: {
     readonly completion: CompletionValue;
-    readonly fetch: McpFetch['fetch'];
+    readonly fetch: McpFetchFunction;
   },
 ): Promise<OwnerLoginResult> {
   const held = await checkClaimed(deps, login, input.completion);
@@ -410,12 +418,12 @@ export async function completeOwnerLogin(
 
   if (login === undefined) throw new McpOAuthError('login_not_found');
 
-  const guarded = deps.fetchFor(login.resource);
+  const guarded = deps.fetchFor();
 
   try {
     return await exchangeAndWrite(deps, ownerUserId, login, {
       completion,
-      fetch: guarded.fetch,
+      fetch: guarded.authorization,
     });
   } catch (error) {
     await deps.logins.discard(ownerUserId, login.id);

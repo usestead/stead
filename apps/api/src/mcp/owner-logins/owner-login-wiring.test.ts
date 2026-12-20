@@ -66,9 +66,9 @@ describe('ownerLoginDeps', () => {
     expect(deps.ring).toBe(ring);
     expect(deps.now()).toBeGreaterThan(0);
 
-    const guarded = deps.fetchFor('https://mcp.example/mcp');
+    const guarded = deps.fetchFor();
 
-    expect(guarded.fetch).toBeTypeOf('function');
+    expect(guarded.resource).not.toBe(guarded.authorization);
     guarded.dispose();
   });
 

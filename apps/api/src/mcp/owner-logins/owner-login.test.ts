@@ -83,6 +83,7 @@ function setup(
   const sent: Array<Sent> = [];
   const deletedRegistrations: Array<{ id: string; version: number }> = [];
   const disposed: Array<string> = [];
+  const purposes: Array<string> = [];
   const protectedValues: Array<string> = [];
   const finished: Array<OwnerLoginFinish> = [];
   const discarded: Array<string> = [];
@@ -250,9 +251,18 @@ function setup(
           },
         ],
     ring,
-    fetchFor: (serverUrl) => ({
-      fetch: send,
-      dispose: () => disposed.push(serverUrl),
+    fetchFor: () => ({
+      resource: (input, init) => {
+        purposes.push(`resource ${String(input)}`);
+
+        return send(input, init);
+      },
+      authorization: (input, init) => {
+        purposes.push(`authorization ${String(input)}`);
+
+        return send(input, init);
+      },
+      dispose: () => disposed.push('disposed'),
     }),
     readEntry: () => Promise.resolve(entry),
     discardTokens: (grant) => revoked.push(grant),
@@ -274,6 +284,7 @@ function setup(
     sent,
     deletedRegistrations,
     disposed,
+    purposes,
     clock: () => clock,
     rows,
     finished,
@@ -419,6 +430,24 @@ describe('Connect', () => {
     const test = setup();
 
     await expect(test.connect()).resolves.not.toHaveProperty('scope');
+  });
+
+  it('sends the requests of the MCP server through the fetch with no exemption', async () => {
+    const test = setup({ document: true, registers: true });
+    const offer = await test.connect();
+
+    await completeOwnerLogin(
+      test.deps,
+      OWNER,
+      callbackOf(offer.authorizationUrl, undefined),
+    );
+
+    expect(test.purposes).toEqual([
+      'resource https://mcp.example/.well-known/oauth-protected-resource/mcp',
+      `authorization ${ISSUER}/.well-known/oauth-authorization-server`,
+      `authorization ${ISSUER}/register`,
+      `authorization ${ISSUER}/token`,
+    ]);
   });
 
   it('Connect discovers outside a Run and sends no token to the server', async () => {
@@ -744,11 +773,11 @@ describe('ownerLoginFetch', () => {
   }
 
   it('A listed private host is not a Workspace MCP server', async () => {
-    const guarded = ownerLoginFetch('https://mcp.lan/mcp', LISTED, resolve);
+    const guarded = ownerLoginFetch(LISTED, resolve);
 
     try {
       const error = await failureOfFetch(
-        guarded.fetch(
+        guarded.resource(
           'https://mcp.lan/.well-known/oauth-protected-resource/mcp',
         ),
       );
@@ -762,12 +791,12 @@ describe('ownerLoginFetch', () => {
   });
 
   it('A listed private authorization server is admitted for its requests', async () => {
-    const guarded = ownerLoginFetch('https://mcp.lan/mcp', LISTED, resolve);
+    const guarded = ownerLoginFetch(LISTED, resolve);
 
     try {
       // Admitted: the request reaches the network, where no one listens.
       const error = await failureOfFetch(
-        guarded.fetch('https://auth.lan:9/token', { method: 'POST' }),
+        guarded.authorization('https://auth.lan:9/token', { method: 'POST' }),
       );
 
       const cause = error instanceof McpNotSentError ? error.cause : error;
@@ -778,12 +807,30 @@ describe('ownerLoginFetch', () => {
     }
   });
 
-  it('An unlisted private authorization server is refused', async () => {
-    const guarded = ownerLoginFetch('https://mcp.lan/mcp', [], resolve);
+  it('A resource metadata hint to a listed private host is refused', async () => {
+    const guarded = ownerLoginFetch(LISTED, resolve);
 
     try {
       const error = await failureOfFetch(
-        guarded.fetch('https://auth.lan/token', { method: 'POST' }),
+        guarded.resource(
+          'https://auth.lan/.well-known/oauth-protected-resource',
+        ),
+      );
+
+      const cause = error instanceof McpNotSentError ? error.cause : error;
+
+      expect(cause).toMatchObject({ code: 'address_refused' });
+    } finally {
+      guarded.dispose();
+    }
+  });
+
+  it('An unlisted private authorization server is refused', async () => {
+    const guarded = ownerLoginFetch([], resolve);
+
+    try {
+      const error = await failureOfFetch(
+        guarded.authorization('https://auth.lan/token', { method: 'POST' }),
       );
 
       const cause = error instanceof McpNotSentError ? error.cause : error;
@@ -834,7 +881,7 @@ describe('the client and the result of a completion', () => {
     const test = setup();
     const offer = await test.connect();
 
-    expect(test.disposed).toEqual([SERVER]);
+    expect(test.disposed).toEqual(['disposed']);
 
     await completeOwnerLogin(
       test.deps,
@@ -842,7 +889,7 @@ describe('the client and the result of a completion', () => {
       callbackOf(offer.authorizationUrl),
     );
 
-    expect(test.disposed).toEqual([SERVER, SERVER]);
+    expect(test.disposed).toEqual(['disposed', 'disposed']);
   });
 
   it('A rejected client deletes the registration that the exchange used', async () => {

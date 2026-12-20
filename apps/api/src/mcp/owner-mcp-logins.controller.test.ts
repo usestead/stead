@@ -93,7 +93,8 @@ function setup(
       clients: [],
       ring: RING,
       fetchFor: () => ({
-        fetch: () => Promise.reject(new Error('no network')),
+        resource: () => Promise.reject(new Error('no network')),
+        authorization: () => Promise.reject(new Error('no network')),
         dispose: () => undefined,
       }),
       readEntry: () => Promise.resolve({ url: 'https://mcp.example/mcp' }),

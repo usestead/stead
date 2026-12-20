@@ -18,6 +18,12 @@ export type McpDiscoveryInput = {
   readonly authorizationServer?: string;
   /** The admitted, redirect-free fetch of an `oauth-request`. */
   readonly fetch: McpFetchFunction;
+  /**
+   * The fetch of the requests to the MCP server, its protected resource
+   * metadata included, when they must get another admission than the
+   * authorization-server requests; `fetch` otherwise.
+   */
+  readonly resourceFetch?: McpFetchFunction;
 };
 
 export type McpDiscoveryResult = {
@@ -114,7 +120,8 @@ async function challengeHint(
 }
 
 async function readResourceMetadata(input: McpDiscoveryInput) {
-  const fetchFn = oauthFetchLike(input.fetch, 'return');
+  const send = input.resourceFetch ?? input.fetch;
+  const fetchFn = oauthFetchLike(send, 'return');
 
   try {
     return await discoverOAuthProtectedResourceMetadata(
@@ -125,7 +132,7 @@ async function readResourceMetadata(input: McpDiscoveryInput) {
   } catch (error) {
     if (mapOAuthFailure(error) !== 'request_failed') throw error;
 
-    const hint = await challengeHint(input.serverUrl, input.fetch);
+    const hint = await challengeHint(input.serverUrl, send);
 
     if (hint === undefined) throw error;
 

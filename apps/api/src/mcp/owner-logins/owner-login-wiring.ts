@@ -34,8 +34,8 @@ export function ownerLoginDeps(
     registrations: disconnect.registrations,
     clients: disconnect.clients,
     ring: context.ring,
-    fetchFor: (serverUrl) =>
-      ownerLoginFetch(serverUrl, disconnect.privateHosts, disconnect.resolve),
+    fetchFor: () =>
+      ownerLoginFetch(disconnect.privateHosts, disconnect.resolve),
     readEntry: context.readEntry,
     discardTokens: (grant) => {
       if (grant.refreshToken === undefined) return;
