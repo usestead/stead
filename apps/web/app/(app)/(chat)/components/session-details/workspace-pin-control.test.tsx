@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+// jsdom, not a story: the assertion needs server HTML and hydrateRoot, and a
+// story renders on the client only.
+
 import { act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
