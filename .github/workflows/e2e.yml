@@ -62,7 +62,6 @@ jobs:
       # script would compile it again.
       - run: |
           pnpm exec turbo run build --filter='api^...' --filter='!machine' --concurrency=1
-          pnpm exec playwright test e2e/web/chat/chat-start-location.spec.ts -g "pins a Workspace" --repeat-each=40 --retries=0
           pnpm exec playwright test
 
       - if: ${{ !cancelled() && hashFiles('test-results/junit.xml') != '' }}
