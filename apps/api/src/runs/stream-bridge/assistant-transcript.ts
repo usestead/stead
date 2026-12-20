@@ -156,12 +156,6 @@ export type ToolActivityPart = {
   retainedMedia?: RetainedMediaJson;
 };
 
-export type {
-  CapNoticePart,
-  CompactionDisabledPart,
-  CompactionFailedPart,
-} from './notice-parts';
-
 type PendingToolPart = { readonly type: 'pending-tool'; toolCallId: string };
 
 /**

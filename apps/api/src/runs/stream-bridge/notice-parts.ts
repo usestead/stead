@@ -10,17 +10,17 @@ import {
 /** The step-cap marker part (design D6): `type: "data-cap-notice"`, AI SDK
  * v6 data-part shape (payload nested under `.data`) so the SAME part renders
  * live (bridge → `data-cap-notice` stream chunk) and from history. */
-export type CapNoticePart = {
+type CapNoticePart = {
   type: 'data-cap-notice';
   data: { stepsUsed: number; maxSteps: number };
 };
 
-export type CompactionFailedPart = {
+type CompactionFailedPart = {
   type: 'data-compaction-failed';
   data: Record<string, never>;
 };
 
-export type CompactionDisabledPart = {
+type CompactionDisabledPart = {
   type: 'data-compaction-disabled';
   data: Record<string, never>;
 };
