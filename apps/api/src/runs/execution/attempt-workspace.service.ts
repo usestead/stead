@@ -90,6 +90,9 @@ export class AttemptWorkspace {
     // attempt hold, and the catalog all require `this.workspaceMcp`.
     if (clients === undefined) return undefined;
 
+    // An entry later in an unbound attempt needs the owner and the origin too.
+    clients.recordAttemptScope(chatId, scope);
+
     if (key === undefined) {
       await clients.stopForChat(chatId);
 

@@ -40,8 +40,13 @@ function json(body: Readonly<Record<string, string | ReadonlyArray<string>>>) {
 }
 
 /** A recording network: the resource and authorization metadata, and a 200 for every MCP request. */
-function network(resource: string, issuer: string, status = 200) {
+function network(
+  resource: string,
+  issuer: string,
+  statuses: ReadonlyArray<number> = [200],
+) {
   const sent: Array<Sent> = [];
+  let answered = 0;
 
   const transport = vi.fn<Transport>((input, init) => {
     const url = isString(input)
@@ -76,6 +81,9 @@ function network(resource: string, issuer: string, status = 200) {
         }),
       );
     }
+
+    const status = statuses[Math.min(answered, statuses.length - 1)] ?? 200;
+    answered += 1;
 
     return Promise.resolve(new Response('{}', { status }));
   });
@@ -118,23 +126,27 @@ type SetupOptions = {
   issuer?: string;
   addresses?: Readonly<Record<string, typeof PUBLIC>>;
   privateHosts?: ReadonlyArray<{ host: string; port?: number }>;
-  /** The status every MCP request gets. */
-  status?: number;
+  /** The status of each MCP request in turn; the last one repeats. */
+  statuses?: ReadonlyArray<number>;
+  /** The token endpoint of a refresh. */
+  refresh?: Parameters<typeof grantStoreOver>[1];
+  bindings?: Array<McpGrantBindingRow>;
 };
 
 function setup(options: SetupOptions = {}) {
   const url = options.url ?? GRANT_RESOURCE;
   const issuer = options.issuer ?? GRANT_ISSUER;
   const repository = createGrantRepositoryFake();
-  const bindings: Array<McpGrantBindingRow> = [];
+  const bindings = options.bindings ?? [];
   const operatorIds: Array<string> = [];
   const attempt = { active: true };
-  const net = network(url, issuer, options.status);
+  const net = network(url, issuer, options.statuses);
 
   const store = (holder: string) =>
     grantStoreOver(
       repository,
-      () => Promise.reject(new Error('no refresh expected')),
+      options.refresh ??
+        (() => Promise.reject(new Error('no refresh expected'))),
       { holder },
     ).store;
 
@@ -384,7 +396,10 @@ describe('createWorkspaceConnector', () => {
   });
 
   it('A rejected grant is lost access, and its own needs_login write is no change', async () => {
-    const { repository, bindings, connector, server } = setup({ status: 401 });
+    const { repository, bindings, connector, server } = setup({
+      statuses: [401],
+    });
+
     const secret = grantSecret();
     const { refreshToken: _none, ...withoutRefresh } = secret;
     await seedOwnerGrant(repository, OWNER, withoutRefresh);
@@ -399,6 +414,46 @@ describe('createWorkspaceConnector', () => {
     expect(opening.authFingerprint()).toBe(
       await connector.fingerprint(GRANT_RESOURCE, server),
     );
+  });
+
+  it('A binding disconnected during a recovery stops the request that recovery sends again', async () => {
+    const bindings: Array<McpGrantBindingRow> = [bindingRow()];
+
+    const refresh = vi.fn(() => {
+      // The owner disconnects the binding while the token is refreshed.
+      bindings.length = 0;
+
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            access_token: 'access-token-RECOVEREDRECOVERED',
+            token_type: 'Bearer',
+            expires_in: 3600,
+            refresh_token: 'refresh-token-RECOVEREDRECOVER',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+    });
+
+    const { repository, connector, server, sent } = setup({
+      statuses: [401, 200],
+      refresh,
+      bindings,
+    });
+
+    await seedOwnerGrant(repository, OWNER);
+
+    const opening = connected(await connector.open(server));
+
+    await expect(
+      opening.fetch(GRANT_RESOURCE, { method: 'POST', body: '{}' }),
+    ).rejects.toThrow('not available');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // Only the rejected request carried a token; the recovered one never left.
+    expect(tokenRequests(sent)).toEqual([
+      { url: GRANT_RESOURCE, method: 'POST', auth: `Bearer ${TOKEN}` },
+    ]);
   });
 
   it('A disposed connection sends nothing more', async () => {

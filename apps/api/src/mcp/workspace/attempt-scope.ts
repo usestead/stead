@@ -1,4 +1,10 @@
 import { type RunOrigin } from '../../db/schema';
+import type { McpOAuthConnector } from '../oauth/operator-connector';
+import type { MachineWorkspaceTarget } from './machine-workspace-servers';
+import {
+  createWorkspaceConnector,
+  type WorkspaceConnectorDeps,
+} from './workspace-oauth-connector';
 
 /**
  * Whether a Run of each origin may use an owner Credential (D7). A new
@@ -30,4 +36,30 @@ export type AttemptGate = {
 
 export function inAttempt(gate: AttemptGate): boolean {
   return gate.starting > 0 || (gate.record?.activeAttempts ?? 0) > 0;
+}
+
+/**
+ * The owner connector of a new set, when the attempt that starts it may use
+ * owner Credentials: the owner comes from the Run, never from the Machine.
+ */
+export function ownerConnector(
+  deps: WorkspaceConnectorDeps | undefined,
+  scope: WorkspaceAttemptScope | undefined,
+  target: MachineWorkspaceTarget | undefined,
+  gate: AttemptGate,
+): McpOAuthConnector | undefined {
+  if (
+    deps === undefined ||
+    target === undefined ||
+    scope === undefined ||
+    !usesOwnerCredentials(scope.origin)
+  ) {
+    return undefined;
+  }
+
+  return createWorkspaceConnector(deps, {
+    ownerUserId: scope.ownerUserId,
+    target: { machine: target.machine, rootPath: target.path },
+    inAttempt: () => inAttempt(gate),
+  });
 }

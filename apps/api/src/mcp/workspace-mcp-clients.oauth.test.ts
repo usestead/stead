@@ -565,6 +565,48 @@ describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () =>
     }
   });
 
+  it('An entry in an attempt that started unbound uses the scope that attempt recorded', async () => {
+    const { clients, repository, bindings } = await setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    clients.recordAttemptScope(KEY.chatId, SCOPE);
+    const state = await clients.startForChat(KEY);
+
+    expect(serverState(state, 'docs')).toEqual({
+      id: 'docs',
+      state: 'available',
+    });
+  });
+
+  it('A set started with no scope gets an owner connector once its Chat has one', async () => {
+    const { clients, repository, bindings, hubConfigs } = await setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    const before = await clients.startForChat(KEY);
+    expect(serverState(before, 'docs')).toMatchObject({ reason: 'auth' });
+    expect(hubConfigs).toHaveLength(0);
+
+    const after = await clients.startForChat(KEY, SCOPE);
+
+    expect(serverState(after, 'docs')).toEqual({
+      id: 'docs',
+      state: 'available',
+    });
+    expect(hubConfigs).toHaveLength(1);
+  });
+
+  it('A set with no entry with oauth is kept when its Chat gets a scope', async () => {
+    const { clients } = await setup({ servers: [PLAIN_ENTRY] });
+    const stop = vi.spyOn(McpRuntimeService.prototype, 'stop');
+
+    await clients.startForChat(KEY);
+    await clients.startForChat(KEY, SCOPE);
+
+    expect(stop).not.toHaveBeenCalled();
+  });
+
   it('A job-notice Run inherits the origin: every Run origin may use owner Credentials', () => {
     expect(usesOwnerCredentials('owner')).toBe(true);
     expect(usesOwnerCredentials('agent')).toBe(true);

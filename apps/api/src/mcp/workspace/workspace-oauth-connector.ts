@@ -112,11 +112,9 @@ function lose(loss: Loss, seen: string | undefined): void {
 }
 
 type Connection = {
-  readonly access: WorkspaceGrantAccess;
-  readonly discovery: McpDiscoveryResult;
+  readonly guard: () => Promise<void>;
   readonly transport: McpFetch;
   readonly granted: typeof fetch;
-  readonly loss: Loss;
 };
 
 class WorkspaceEntry {
@@ -206,6 +204,12 @@ class WorkspaceEntry {
     return this.connection(access, discovery, binding.matched, fingerprint);
   }
 
+  /**
+   * The connection of an entry that a binding allows. The binding check runs
+   * before the grant is read and before every send, a recovery after a `401`
+   * included. The record of a rejected grant keeps the bindings it was opened
+   * with, so its own `needs_login` write is no change.
+   */
   private connection(
     access: WorkspaceGrantAccess,
     discovery: McpDiscoveryResult,
@@ -222,13 +226,16 @@ class WorkspaceEntry {
     });
 
     const loss: Loss = { lost: false };
+    const guard = () => this.checkBinding(access, discovery, loss);
 
     const granted = createOAuthConnectionFetch({
-      send: transport.fetch,
+      send: async (target, init) => {
+        await guard();
+
+        return transport.fetch(target, init);
+      },
       access,
       key: discovery,
-      // The record of a rejected grant keeps the bindings it was opened with,
-      // so its own `needs_login` write is no change.
       onLostAccess: (seen) =>
         lose(loss, seen === undefined ? seen : fingerprintWith(seen, matched)),
     });
@@ -238,11 +245,7 @@ class WorkspaceEntry {
       resource: discovery.resource,
       fingerprint,
       fetch: (input: string | URL | Request, init?: RequestInit) =>
-        this.request(
-          { access, discovery, transport, granted, loss },
-          input,
-          init,
-        ),
+        this.request({ guard, transport, granted }, input, init),
       protectedValues: this.deps.protectedValues,
       lostAccess: () => loss.lost,
       authFingerprint: () => loss.fingerprint ?? fingerprint,
@@ -250,11 +253,7 @@ class WorkspaceEntry {
     };
   }
 
-  /**
-   * One request of the connection: refused outside an attempt but for the
-   * close, and refused when no binding applies any more. The binding is read
-   * again for each request, so a disconnect stops the next one (C4).
-   */
+  /** One request: only the close outside an attempt, and the binding checked before the grant is read. */
   private async request(
     connection: Connection,
     input: string | URL | Request,
@@ -264,21 +263,31 @@ class WorkspaceEntry {
       return this.outsideAttempt(connection.transport, input, init);
     }
 
-    const { discovery, access } = connection;
-    const binding = await this.applying(discovery);
-
-    if (!binding.applies) {
-      lose(
-        connection.loss,
-        await this.fingerprint(access, discovery.resource).catch(
-          () => undefined,
-        ),
-      );
-
-      throw new McpGrantUnavailableError();
-    }
+    await connection.guard();
 
     return connection.granted(input, init);
+  }
+
+  /**
+   * The check before each request leaves: refused outside an attempt, and
+   * refused when no binding applies any more. The binding is read again for
+   * each request, so a disconnect stops the next one (C4).
+   */
+  private async checkBinding(
+    access: WorkspaceGrantAccess,
+    discovery: McpDiscoveryResult,
+    loss: Loss,
+  ): Promise<void> {
+    if (!this.scope.inAttempt()) throw new McpGrantUnavailableError();
+
+    if ((await this.applying(discovery)).applies) return;
+
+    lose(
+      loss,
+      await this.fingerprint(access, discovery.resource).catch(() => undefined),
+    );
+
+    throw new McpGrantUnavailableError();
   }
 
   /** Only the close of the transport leaves outside an attempt, and it carries no token. */
