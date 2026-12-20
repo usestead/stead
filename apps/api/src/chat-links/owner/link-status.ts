@@ -9,6 +9,7 @@ import {
   admitDerivedCall,
 } from '../../tools/permissions';
 import type { ToolContext } from '../../tools/types';
+import type { WebFetchFailure } from '../../web/web-adapters';
 
 /** How long one API process serves a Chat's last status result. */
 export const STATUS_WINDOW_MS = 60_000;
@@ -18,11 +19,32 @@ type StatusLink = Pick<ChatLink, 'id' | 'url' | 'linkKey'>;
 /** The statuses of one list, by link id. A link without one has no entry. */
 export type LinkStatuses = ReadonlyMap<string, PullRequestStatus>;
 
-export type LinkStatusDeps = Omit<PullRequestStatusDeps, 'token'> & {
+export type LinkStatusDeps = Omit<
+  PullRequestStatusDeps,
+  'token' | 'onFailure'
+> & {
   readonly token: string | undefined;
+  /** Hears a failed request and how many admitted links it covered. */
+  readonly onFailure: (failure: WebFetchFailure, links: number) => void;
   /** Whether the operator offers `read` (the `artifactReadable` rule). */
   readonly readOffered: boolean;
 };
+
+/**
+ * The operator's line for a status read that returned nothing: how many
+ * links it covered, the failure class, and the HTTP status. The failure's
+ * message, the response body, and any refused URL stay out, since they can
+ * carry upstream text.
+ */
+export function statusFailureLog(
+  failure: WebFetchFailure,
+  links: number,
+): string {
+  const status =
+    failure.httpStatus === undefined ? '' : ` ${String(failure.httpStatus)}`;
+
+  return `Chat link status read failed for ${String(links)} link(s): ${failure.type}${status}.`;
+}
 
 /** `read` admits the URL in `default` mode, whatever any Run of the Chat uses. */
 function admits(
@@ -60,7 +82,11 @@ export async function readLinkStatuses(
 
   const statuses = await readPullRequestStatuses(
     admitted.map(({ url }) => url),
-    { ...deps, token },
+    {
+      ...deps,
+      token,
+      onFailure: (failure) => deps.onFailure(failure, admitted.length),
+    },
   );
 
   return new Map(

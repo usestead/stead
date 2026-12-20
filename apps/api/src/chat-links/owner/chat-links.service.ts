@@ -2,6 +2,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -26,7 +27,11 @@ import type { ToolContext } from '../../tools/types';
 import { createApiFetch } from '../../web/api-fetch';
 import { ChatLinkStore } from '../chat-link-store';
 import type { ChatLinkResponse } from '../dto/chat-links.dto';
-import { LinkStatusWindow, readLinkStatuses } from './link-status';
+import {
+  LinkStatusWindow,
+  readLinkStatuses,
+  statusFailureLog,
+} from './link-status';
 
 type Scope = { readonly chatId: string; readonly ownerUserId: string };
 
@@ -74,6 +79,7 @@ function toResponse(
 @Injectable()
 export class ChatLinksService {
   private readonly window = new LinkStatusWindow();
+  private readonly logger = new Logger(ChatLinksService.name);
 
   constructor(
     @Inject(TenantDbService)
@@ -107,6 +113,8 @@ export class ChatLinksService {
         userAgent: this.config.productUserAgent,
         permissionPolicy: this.policy,
         createFetch: createApiFetch,
+        onFailure: (failure, admitted) =>
+          this.logger.warn(statusFailureLog(failure, admitted)),
       }),
     );
 

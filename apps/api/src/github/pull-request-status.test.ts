@@ -5,6 +5,7 @@ import {
 } from '../testing/github-pull-request-api';
 import { compileToolPermissionMap } from '../tools/permissions';
 import type { AdmitAddress } from '../web/admission';
+import type { WebFetchFailure } from '../web/web-adapters';
 import {
   readPullRequestStatuses,
   type PullRequestStatusDeps,
@@ -15,6 +16,7 @@ const pr = (n: number) => `https://github.com/usestead/stead/pull/${n}`;
 function setup(respond: () => ApiReply) {
   const api = scriptedGithubApi(respond);
   const admissions: Array<AdmitAddress> = [];
+  const failures: Array<WebFetchFailure> = [];
 
   const deps: PullRequestStatusDeps = {
     token: 'secret',
@@ -28,11 +30,13 @@ function setup(respond: () => ApiReply) {
 
       return api.createFetch();
     },
+    onFailure: (failure) => failures.push(failure),
   };
 
   return {
     api,
     admissions,
+    failures,
     read: (urls: ReadonlyArray<string>) => readPullRequestStatuses(urls, deps),
   };
 }
@@ -113,6 +117,26 @@ describe('readPullRequestStatuses', () => {
     const [status] = await read([pr(7)]);
 
     expect(status).toMatchObject({ number: 7, ci: null });
+  });
+
+  it('reports a failed request and returns no status', async () => {
+    const { failures, read } = setup(() => ({
+      type: 'http_status',
+      message: 'The server answered HTTP 401.',
+      httpStatus: 401,
+    }));
+
+    expect(await read([pr(7), pr(8)])).toEqual([undefined, undefined]);
+    expect(failures).toEqual([
+      expect.objectContaining({ type: 'http_status', httpStatus: 401 }),
+    ]);
+  });
+
+  it('reports nothing when the request succeeds', async () => {
+    const { failures, read } = setup(() => ({ data: {} }));
+
+    await read([pr(7)]);
+    expect(failures).toEqual([]);
   });
 
   it('refuses a URL that is not a pull request before any request', async () => {
