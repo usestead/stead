@@ -9,7 +9,7 @@ import {
   admitDerivedCall,
 } from '../../tools/permissions';
 import type { ToolContext } from '../../tools/types';
-import type { WebFetchFailure } from '../../web/transport/http-client';
+import type { WebFetchFailure } from '../../web/web-adapters';
 
 /** How long one API process serves a Chat's last status result. */
 export const STATUS_WINDOW_MS = 60_000;

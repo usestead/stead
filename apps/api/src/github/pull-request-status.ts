@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { CompiledPolicy } from '../tools/permissions';
 import { createAddressAdmission } from '../web/admission';
 import type { createApiFetch } from '../web/api-fetch';
-import type { WebFetchFailure } from '../web/transport/http-client';
+import type { WebFetchFailure } from '../web/web-adapters';
 import {
   GITHUB_API_ORIGIN,
   INSTALLATION_CREDENTIAL_KEY,

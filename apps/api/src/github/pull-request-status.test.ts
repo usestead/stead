@@ -5,7 +5,7 @@ import {
 } from '../testing/github-pull-request-api';
 import { compileToolPermissionMap } from '../tools/permissions';
 import type { AdmitAddress } from '../web/admission';
-import type { WebFetchFailure } from '../web/transport/http-client';
+import type { WebFetchFailure } from '../web/web-adapters';
 import {
   readPullRequestStatuses,
   type PullRequestStatusDeps,
