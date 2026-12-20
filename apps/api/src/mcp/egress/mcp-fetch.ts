@@ -64,7 +64,8 @@ export type McpFetchDeps = {
   /** Operator configuration only: `mcpOAuth.privateHosts`. */
   readonly privateHosts: ReadonlyArray<McpPrivateHost>;
   readonly resolve: ResolveHost;
-  readonly fetch?: typeof undiciFetch;
+  /** The transport under admission; absent, undici's own fetch. */
+  readonly fetch?: typeof undiciFetch | undefined;
 };
 
 /** Undici's request and response types: the caller adapts them to its client. */

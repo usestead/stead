@@ -195,6 +195,9 @@ type SetupOptions = {
   servers?: ReadonlyArray<McpServerEntry>;
   operatorIds?: ReadonlyArray<string>;
   addresses?: typeof PUBLIC;
+  now?: () => number;
+  /** Answer each hub-opened connection with a client that serves no tools. */
+  fakeHub?: boolean;
 };
 
 async function setup(options: SetupOptions = {}) {
@@ -203,6 +206,7 @@ async function setup(options: SetupOptions = {}) {
   const repository = createGrantRepositoryFake();
   const bindings: Array<McpGrantBindingRow> = [];
   const machineOpens: Array<string> = [];
+  const hubConfigs: Array<Parameters<McpRuntimeClientFactory>[0]> = [];
 
   const { connector, peer } = machine(
     options.servers ?? [OAUTH_ENTRY, PLAIN_ENTRY],
@@ -234,11 +238,19 @@ async function setup(options: SetupOptions = {}) {
       return Promise.reject(new Error('no stdio server in this Workspace'));
     }
 
-    return McpServerClient.connect(config);
+    hubConfigs.push(config);
+
+    return options.fakeHub === true
+      ? Promise.resolve({
+          discover: () => Promise.resolve({ tools: [], refused: [] }),
+          close: () => Promise.resolve(),
+        })
+      : McpServerClient.connect(config);
   };
 
   const clients = new WorkspaceMcpClients(operator, {
     connector,
+    ...(options.now !== undefined && { now: options.now }),
     clientFactory,
     oauth: {
       ring: grantRing,
@@ -270,7 +282,16 @@ async function setup(options: SetupOptions = {}) {
 
   cleanups.push(() => clients.onModuleDestroy());
 
-  return { clients, repository, bindings, machineOpens, peer, fixture, ...net };
+  return {
+    clients,
+    repository,
+    bindings,
+    machineOpens,
+    hubConfigs,
+    peer,
+    fixture,
+    ...net,
+  };
 }
 
 function serverState(
@@ -415,6 +436,133 @@ describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () =>
     const signal = new AbortController().signal;
     await clients.startForChat(KEY, { ...SCOPE, signal });
     expect(reconnect).toHaveBeenCalledWith(signal);
+  });
+
+  it('An owner-scoped request leaves only while an attempt starts or holds the set', async () => {
+    const { clients, repository, bindings, hubConfigs, sent } = await setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    await clients.startForChat(KEY, SCOPE);
+
+    const send =
+      hubConfigs[0] !== undefined && 'fetch' in hubConfigs[0]
+        ? hubConfigs[0].fetch
+        : undefined;
+
+    if (send === undefined) throw new Error('the hub opened no connection');
+    const tokens = () => sent.filter(({ auth }) => auth !== null).length;
+    const before = tokens();
+
+    // The start released its hold: nothing leaves with the token.
+    await expect(send(GRANT_RESOURCE, { method: 'POST' })).rejects.toThrow(
+      'not available',
+    );
+    expect(tokens()).toBe(before);
+
+    clients.beginAttempt(KEY);
+    await send(GRANT_RESOURCE, { method: 'POST', body: '{}' }).catch(
+      () => undefined,
+    );
+    expect(tokens()).toBe(before + 1);
+
+    clients.endAttempt(KEY.chatId);
+    await expect(send(GRANT_RESOURCE, { method: 'POST' })).rejects.toThrow(
+      'not available',
+    );
+
+    // The next attempt start holds the set only while it runs.
+    await clients.startForChat(KEY, SCOPE);
+    await expect(send(GRANT_RESOURCE, { method: 'POST' })).rejects.toThrow(
+      'not available',
+    );
+    expect(tokens()).toBe(before + 1);
+  });
+
+  it('A set started with no attempt scope runs no owner-scoped reconnect', async () => {
+    const { clients } = await setup();
+
+    const reconnect = vi.spyOn(
+      McpRuntimeService.prototype,
+      'reconnectOwnerScoped',
+    );
+
+    await clients.startForChat(KEY);
+    await clients.startForChat(KEY, SCOPE);
+
+    expect(reconnect).not.toHaveBeenCalled();
+  });
+
+  it('An idle Chat drops its attempt scope, and a later entry opens nothing', async () => {
+    const clock = { now: 0 };
+
+    const { clients, repository, bindings, sent, hubConfigs } = await setup({
+      now: () => clock.now,
+    });
+
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    await clients.startForChat(KEY, SCOPE);
+    await clients.stopForChat(KEY.chatId);
+
+    // A recent scope survives a cleanup; an idle one does not.
+    clock.now = 29 * 60_000;
+    clients.cleanupIdle();
+    clock.now = 31 * 60_000;
+    clients.cleanupIdle();
+    const before = sent.length;
+
+    const state = await clients.startForChat({ ...KEY, generation: 2 });
+
+    expect(serverState(state, 'docs')).toMatchObject({ reason: 'auth' });
+    expect(sent.length).toBe(before);
+    expect(hubConfigs).toHaveLength(1);
+  });
+
+  it('A Chat that is not idle keeps its attempt scope', async () => {
+    const clock = { now: 0 };
+
+    const { clients, repository, bindings, hubConfigs } = await setup({
+      now: () => clock.now,
+    });
+
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    await clients.startForChat(KEY, SCOPE);
+    await clients.stopForChat(KEY.chatId);
+    clock.now = 29 * 60_000;
+    clients.cleanupIdle();
+
+    await clients.startForChat({ ...KEY, generation: 2 });
+
+    // The hub opened the entry again with the owner grant.
+    expect(hubConfigs).toHaveLength(2);
+  });
+
+  it('A dropped Workspace OAuth server gets no reconnect timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+
+    try {
+      const { clients, repository, bindings, hubConfigs, sent } = await setup({
+        fakeHub: true,
+      });
+
+      await seedOwnerGrant(repository, OWNER);
+      bindings.push(binding());
+
+      await clients.startForChat(KEY, SCOPE);
+      // Even while an attempt holds the set, only an attempt start reconnects.
+      clients.beginAttempt(KEY);
+      hubConfigs[0]?.onDisconnect?.();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+      expect(hubConfigs).toHaveLength(1);
+      expect(sent.every(({ auth }) => auth === null)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('A job-notice Run inherits the origin: every Run origin may use owner Credentials', () => {

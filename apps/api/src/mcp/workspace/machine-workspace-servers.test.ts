@@ -229,6 +229,12 @@ describe('readMachineServerConfigs', () => {
           transport: 'http',
           oauth: { url: 'https://mcp.example/mcp' },
         },
+        {
+          name: 'scoped',
+          state: 'available',
+          transport: 'http',
+          oauth: { url: 'https://mcp.example/scoped', scope: 'read' },
+        },
       ]),
     );
 
@@ -239,6 +245,15 @@ describe('readMachineServerConfigs', () => {
         id: 'docs',
         state: 'configured',
         definition: { url: 'https://mcp.example/mcp', oauth: {} },
+        protectedValues: [],
+      },
+      {
+        id: 'scoped',
+        state: 'configured',
+        definition: {
+          url: 'https://mcp.example/scoped',
+          oauth: { scope: 'read' },
+        },
         protectedValues: [],
       },
     ]);

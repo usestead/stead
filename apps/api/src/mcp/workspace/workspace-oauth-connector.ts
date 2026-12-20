@@ -203,12 +203,13 @@ class WorkspaceEntry {
       return { kind: 'auth', resource: discovery.resource, fingerprint };
     }
 
-    return this.connection(access, discovery, fingerprint);
+    return this.connection(access, discovery, binding.matched, fingerprint);
   }
 
   private connection(
     access: WorkspaceGrantAccess,
     discovery: McpDiscoveryResult,
+    matched: ReadonlyArray<McpGrantBindingRow>,
     fingerprint: string,
   ): McpOAuthOpening {
     // The MCP server URL of a Workspace source gets no private-host exemption (S13).
@@ -217,7 +218,7 @@ class WorkspaceEntry {
       source: { kind: 'workspace' },
       privateHosts: [],
       resolve: this.deps.resolve,
-      ...(this.deps.fetch !== undefined && { fetch: this.deps.fetch }),
+      fetch: this.deps.fetch,
     });
 
     const loss: Loss = { lost: false };
@@ -226,7 +227,10 @@ class WorkspaceEntry {
       send: transport.fetch,
       access,
       key: discovery,
-      onLostAccess: (seen) => lose(loss, seen),
+      // The record of a rejected grant keeps the bindings it was opened with,
+      // so its own `needs_login` write is no change.
+      onLostAccess: (seen) =>
+        lose(loss, seen === undefined ? seen : fingerprintWith(seen, matched)),
     });
 
     return {
@@ -283,7 +287,7 @@ class WorkspaceEntry {
     input: string | URL | Request,
     init: RequestInit | undefined,
   ): Promise<Response> {
-    if ((init?.method ?? 'GET').toUpperCase() !== 'DELETE') {
+    if (init?.method?.toUpperCase() !== 'DELETE') {
       throw new McpGrantUnavailableError();
     }
 
@@ -294,7 +298,7 @@ class WorkspaceEntry {
       await transport.fetch(input instanceof Request ? input.url : input, {
         method: 'DELETE',
         headers: Object.fromEntries(headers),
-        signal: init?.signal ?? undefined,
+        signal: init?.signal,
       }),
     );
   }

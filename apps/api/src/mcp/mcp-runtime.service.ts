@@ -808,21 +808,25 @@ export class McpRuntimeService
 
   private oauthTargetOf(record: ServerRecord): OAuthTarget | undefined {
     const connector = this.oauth;
+    const server = this.oauthServerOf(record);
 
-    if (connector === undefined || !usesOAuth(record.definition)) {
+    return connector === undefined || server === undefined
+      ? undefined
+      : { connector, server };
+  }
+
+  /** The server of an entry with `oauth`, as its connector names it. */
+  private oauthServerOf(record: ServerRecord): McpOAuthServer | undefined {
+    const { definition } = record;
+
+    if (!('oauth' in definition) || definition.oauth === undefined) {
       return undefined;
     }
 
-    return { connector, server: this.oauthServerOf(record) };
-  }
-
-  private oauthServerOf(record: ServerRecord): McpOAuthServer {
-    const { definition } = record;
-
     return {
       serverId: record.serverId,
-      url: 'url' in definition ? definition.url : '',
-      oauth: ('oauth' in definition ? definition.oauth : undefined) ?? {},
+      url: definition.url,
+      oauth: definition.oauth,
     };
   }
 
@@ -839,14 +843,12 @@ export class McpRuntimeService
    * not wait for it.
    */
   async reconnectOwnerScoped(signal?: AbortSignal): Promise<void> {
-    if (this.shuttingDown) return;
-
+    // `beginConnect` starts nothing at shutdown or while a connect runs.
     for (const record of this.records) {
       if (
         this.isOwnerScoped(record) &&
         record.state === 'reconnecting' &&
-        record.unavailableReason !== 'auth' &&
-        record.operation === undefined
+        record.unavailableReason !== 'auth'
       ) {
         void this.beginConnect(record);
       }
@@ -866,7 +868,7 @@ export class McpRuntimeService
 
       if (!this.isOwnerScoped(record) || operation === undefined) continue;
 
-      record.generation += 1;
+      // The cleared operation makes its connect stale: it publishes nothing.
       record.operation = undefined;
       record.state = 'reconnecting';
       operation.controller.abort();
@@ -1000,12 +1002,14 @@ export class McpRuntimeService
   ): Promise<Array<ServerRecord>> {
     try {
       const fingerprints = await Promise.all(
-        waiting.map((record) =>
-          connector.fingerprint(
-            record.auth?.resource ?? '',
-            this.oauthServerOf(record),
-          ),
-        ),
+        waiting.map((record) => {
+          const server = this.oauthServerOf(record);
+
+          // Only a server with `oauth` can be in `auth` with a record.
+          return server === undefined
+            ? Promise.resolve(undefined)
+            : connector.fingerprint(record.auth?.resource ?? '', server);
+        }),
       );
 
       return waiting.filter((record, index) => {
@@ -1170,13 +1174,9 @@ export class McpRuntimeService
 
   private scheduleReconnect(record: ServerRecord): void {
     // An owner-scoped server reconnects only at attempt start (D7).
-    if (
-      this.shuttingDown ||
-      this.isOwnerScoped(record) ||
-      record.timer !== undefined
-    ) {
-      return;
-    }
+    if (this.isOwnerScoped(record)) return;
+
+    if (this.shuttingDown || record.timer !== undefined) return;
 
     const generation = record.generation;
 

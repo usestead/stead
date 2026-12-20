@@ -220,6 +220,77 @@ describe('an owner-scoped server', () => {
     await stopping;
   });
 
+  it('reconnects nothing after the runtime stopped', async () => {
+    const { connector, open } = connectorOf(connection('grants-1'));
+    const { factory, disconnects } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    disconnects[0]?.();
+    await runtime.stop();
+    await runtime.reconnectOwnerScoped();
+
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconnects neither a ready server nor one whose connect is in flight', async () => {
+    vi.useFakeTimers();
+    const { connector, open } = connectorOf(connection('grants-1'));
+    const { factory, disconnects } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    await runtime.reconnectOwnerScoped();
+    expect(open).toHaveBeenCalledTimes(1);
+
+    disconnects[0]?.();
+    factory.mockImplementation(() => new Promise(() => undefined));
+    await runtime.reconnectOwnerScoped();
+    await runtime.reconnectOwnerScoped();
+
+    expect(factory).toHaveBeenCalledTimes(2);
+
+    runtime.stopOwnerScoped();
+    const stopping = runtime.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    await stopping;
+  });
+
+  it('leaves a server without oauth to its own reconnect timer', async () => {
+    vi.useFakeTimers();
+    const { connector } = connectorOf(connection('grants-1'));
+    const { factory, disconnects } = recordingFactory();
+
+    const runtime = new McpRuntimeService(
+      {
+        docs: { url: RESOURCE, oauth: {} },
+        plain: { url: 'https://plain.example.test/mcp' },
+      },
+      {
+        clientFactory: factory,
+        oauth: connector,
+        ownerScoped: true,
+        random: () => 0.5,
+      },
+    );
+
+    await runtime.start();
+
+    const plainIndex = factory.mock.calls.findIndex(
+      ([config]) => config.serverId === 'plain',
+    );
+
+    disconnects[plainIndex]?.();
+    await runtime.reconnectOwnerScoped();
+
+    expect(factory).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(factory).toHaveBeenCalledTimes(3);
+
+    await runtime.stop();
+  });
+
   it('keeps the timers of a runtime that is not owner-scoped', async () => {
     vi.useFakeTimers();
     const { connector, open } = connectorOf(connection('grants-1'));

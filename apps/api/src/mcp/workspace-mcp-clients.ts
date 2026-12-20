@@ -302,8 +302,9 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     record.activeAttempts = Math.max(0, record.activeAttempts - 1);
     record.lastUsed = this.now();
 
-    // An owner-scoped reconnect stops with its attempt (D7).
-    if (record.activeAttempts === 0) record.runtime.stopOwnerScoped();
+    // An owner-scoped reconnect stops with its attempt (D7). A set holds at
+    // most one attempt: its key names one Chat, and a Chat runs one attempt.
+    record.runtime.stopOwnerScoped();
   }
 
   /** At an attempt start: one reconnect of each owner-scoped server, with the changed-grant wait. */

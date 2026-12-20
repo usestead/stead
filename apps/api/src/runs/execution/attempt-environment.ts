@@ -159,7 +159,7 @@ async function startWorkspaceMcp(
     {
       ownerUserId: input.userId,
       origin: attempt.origin,
-      ...(input.abortSignal !== undefined && { signal: input.abortSignal }),
+      signal: input.abortSignal,
     },
   );
 

@@ -131,7 +131,7 @@ export function ownerLoginFetch(
       source: { kind: 'workspace' },
       privateHosts: hosts,
       resolve,
-      ...(transport !== undefined && { fetch: transport }),
+      fetch: transport,
     });
 
   const resource = open([]);

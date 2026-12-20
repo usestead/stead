@@ -18,7 +18,7 @@ export type WorkspaceAttemptScope = Readonly<{
   ownerUserId: string;
   origin: RunOrigin;
   /** The attempt's abort: the wait for a changed grant ends with it. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }>;
 
 /** What lets an owner-scoped request leave: an attempt start, or an attempt hold. */

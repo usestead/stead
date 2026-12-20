@@ -40,7 +40,7 @@ function json(body: Readonly<Record<string, string | ReadonlyArray<string>>>) {
 }
 
 /** A recording network: the resource and authorization metadata, and a 200 for every MCP request. */
-function network(resource: string, issuer: string) {
+function network(resource: string, issuer: string, status = 200) {
   const sent: Array<Sent> = [];
 
   const transport = vi.fn<Transport>((input, init) => {
@@ -77,20 +77,26 @@ function network(resource: string, issuer: string) {
       );
     }
 
-    return Promise.resolve(new Response('{}', { status: 200 }));
+    return Promise.resolve(new Response('{}', { status }));
   });
 
   return { sent, transport };
 }
 
 function bindingRow(
-  overrides: Partial<McpGrantBindingRow> & { url?: string } = {},
+  overrides: Partial<McpGrantBindingRow> & {
+    url?: string;
+    scope?: string;
+  } = {},
 ): McpGrantBindingRow {
-  const { url = GRANT_RESOURCE, ...row } = overrides;
+  const { url = GRANT_RESOURCE, scope, ...row } = overrides;
 
   const digest = keyedDefinitionDigest(
     grantRing,
-    workspaceEntryFacts('docs', { url }),
+    workspaceEntryFacts('docs', {
+      url,
+      ...(scope !== undefined && { scope }),
+    }),
   );
 
   return {
@@ -112,6 +118,8 @@ type SetupOptions = {
   issuer?: string;
   addresses?: Readonly<Record<string, typeof PUBLIC>>;
   privateHosts?: ReadonlyArray<{ host: string; port?: number }>;
+  /** The status every MCP request gets. */
+  status?: number;
 };
 
 function setup(options: SetupOptions = {}) {
@@ -121,7 +129,7 @@ function setup(options: SetupOptions = {}) {
   const bindings: Array<McpGrantBindingRow> = [];
   const operatorIds: Array<string> = [];
   const attempt = { active: true };
-  const net = network(url, issuer);
+  const net = network(url, issuer, options.status);
 
   const store = (holder: string) =>
     grantStoreOver(
@@ -312,6 +320,100 @@ describe('createWorkspaceConnector', () => {
     await expect(
       connector.fingerprint(GRANT_RESOURCE, server),
     ).resolves.not.toBe(before.fingerprint);
+  });
+
+  it('A binding of an entry with a scope applies only to that scope', async () => {
+    const { repository, bindings, connector, sent } = setup();
+    await seedOwnerGrant(repository, OWNER);
+
+    const scoped = {
+      serverId: 'docs',
+      url: GRANT_RESOURCE,
+      oauth: { scope: 'read' },
+    };
+
+    bindings.push(bindingRow());
+    await expect(connector.open(scoped)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+
+    bindings.push(bindingRow({ scope: 'read' }));
+    const opening = connected(await connector.open(scoped));
+    await opening.fetch(GRANT_RESOURCE, { method: 'POST' });
+
+    expect(tokenRequests(sent)).toHaveLength(1);
+  });
+
+  it('A binding of another resource does not apply', async () => {
+    const { repository, bindings, connector, server } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(
+      bindingRow({
+        resource: canonicalResourceKey('https://other.example/mcp'),
+      }),
+    );
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+  });
+
+  it('An unrelated operator server leaves the entry connected', async () => {
+    const { repository, bindings, operatorIds, connector, server } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+    operatorIds.push('other');
+
+    const opening = connected(await connector.open(server));
+
+    expect(opening.lostAccess()).toBe(false);
+    await expect(
+      opening.fetch(GRANT_RESOURCE, { method: 'POST' }),
+    ).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('records the grants and the bindings of the entry as one fingerprint', async () => {
+    const { repository, bindings, connector, server } = setup();
+    const grant = await seedOwnerGrant(repository, OWNER);
+    const row = bindingRow();
+    bindings.push(row);
+
+    await expect(connector.fingerprint(GRANT_RESOURCE, server)).resolves.toBe(
+      `${grant.id}:1|${row.id}`,
+    );
+  });
+
+  it('A rejected grant is lost access, and its own needs_login write is no change', async () => {
+    const { repository, bindings, connector, server } = setup({ status: 401 });
+    const secret = grantSecret();
+    const { refreshToken: _none, ...withoutRefresh } = secret;
+    await seedOwnerGrant(repository, OWNER, withoutRefresh);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+
+    await expect(
+      opening.fetch(GRANT_RESOURCE, { method: 'POST' }),
+    ).rejects.toThrow('not available');
+    expect(opening.lostAccess()).toBe(true);
+    expect(opening.authFingerprint()).toBe(
+      await connector.fingerprint(GRANT_RESOURCE, server),
+    );
+  });
+
+  it('A disposed connection sends nothing more', async () => {
+    const { repository, bindings, connector, server, sent } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+    const before = sent.length;
+    opening.dispose();
+
+    await expect(
+      opening.fetch(GRANT_RESOURCE, { method: 'POST' }),
+    ).rejects.toThrow('before it was sent');
+    expect(sent.length).toBe(before);
   });
 
   it('Outside an attempt nothing connects', async () => {
