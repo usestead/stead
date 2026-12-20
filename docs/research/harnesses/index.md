@@ -229,6 +229,7 @@ assessment.
 97. [Devin Fusion CLI](./devin-fusion-cli.md). A lead and sidekick keep separate contexts and exchange briefs and results.
 98. [Muse Code](./muse-code.md). Meta describes parallel workers and background reviewers as the default.
 99. [Delta](./delta.md). Proprietary Zed workspace. Messages and file edits share one DeltaDB graph. The desktop runs its own agent or Claude Agent over ACP. An AGPL plugin records sessions through the CLI.
+100. [Linear](./linear.md). Workbench places coding sessions on connected devices or in managed cloud environments. Code and Reviews connect execution evidence and findings to the session. The public agent API exposes session events and activities.
 
 The [Coding Agent Index v2.1 study](../tool-harness/2026-12-05-coding-agent-index.md) compares the measured configurations of [GitHub Copilot CLI](./github-copilot-cli.md), [Antigravity CLI](./antigravity-cli.md), [Claude Code](./claude-code.md), [Devin Fusion CLI](./devin-fusion-cli.md), and [Muse Code](./muse-code.md). This catalog ranks implementation relevance to Stead rather than benchmark scores.
 
@@ -259,6 +260,7 @@ backend for agent execution):
   (detail in the [execution-placement study](../product-vision/2026-09-27-openclaw-sandboxes-and-cloud-workers.md))
 - [Codync](./codync.md) — each computer is a host; a phone talks to that computer's bots. `list_bots` also returns bots other computers offer. A network plan recommends keeping those off the bot list and says that choice was not built yet
 - [Lorca](./lorca.md) — a bot is created on a paired desktop runner; phones are devices and do not execute
+- [Linear](./linear.md). Select a connected device for local Codex or Claude Code, or select a managed cloud coding environment
 - [Delta](./delta.md). A turn runs on the sender's selected machine: this computer, a Personal Runner on another signed-in computer, or a Cloud Runner. Each person who chooses Cloud gets a distinct runner
 
 **Multi-container / cloud sandbox placement** (per-task or disposable runtime,
@@ -280,6 +282,7 @@ even with a single laptop UI):
 - [Touri](./touri.md) — optional bot machines: Apple container on macOS, rootless Podman or Docker on Linux (README; the container lifecycle was not re-read)
 - [OpenTeam](./openteam.md) — one shared Linux computer container for every bot's screen; passwordless sudo; not a VM boundary
 - [DS Bot](./ds-bot.md) — one container for the whole team; the image's only preset is `danger-full-access` with approval `never`, and the entrypoint treats the container publish rule as the network boundary
+- [Linear](./linear.md). The native cloud agent runs in an isolated sandbox prepared from a repository environment snapshot. The docs do not identify the isolation implementation
 - [Delta](./delta.md). One E2B Debian sandbox per person who chooses Cloud. Sizes are 2, 4, or 8 CPUs. `.agents/setup` runs outside the terminal sandbox. Delta 101 says Cloud Runner is account-gated in v0.32.3
 
 **Single remote only** (optional one SSH/daemon host, not a multi-box registry):
