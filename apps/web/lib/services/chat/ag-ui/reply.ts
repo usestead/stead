@@ -20,6 +20,7 @@ const MESSAGE_METADATA_EVENT = "stead.message-metadata";
 
 const NOTICE_PART_TYPE = new Map<string, `data-${string}`>([
   ["stead.cap-notice", "data-cap-notice"],
+  ["stead.mcp-login-card", "data-mcp-login-card"],
   ["stead.compaction-failed", "data-compaction-failed"],
   ["stead.compaction-disabled", "data-compaction-disabled"],
   ["stead.model-retrying", "data-model-retrying"],

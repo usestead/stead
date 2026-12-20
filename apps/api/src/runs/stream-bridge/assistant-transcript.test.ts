@@ -137,6 +137,21 @@ function errorToolPart(
   };
 }
 
+/** A Confirm card of a Workspace OAuth entry (add-owner-mcp-oauth D11). */
+const LOGIN_CARD = {
+  serverName: 'docs',
+  resourceOrigin: 'https://mcp.example.com',
+  issuerHost: 'login.other.net',
+  warning: 'Login is handled by login.other.net, not mcp.example.com',
+  action: 'confirm' as const,
+  confirm: {
+    resource: 'https://mcp.example.com/mcp',
+    issuer: 'https://login.other.net',
+    digest: 'd'.repeat(64),
+    digestKeyId: 'key-1',
+  },
+};
+
 describe('AssistantPartCollector', () => {
   it('ignores empty fragments and merges adjacent text/reasoning fragments', () => {
     const collector = createAssistantPartCollector();
@@ -787,6 +802,19 @@ describe('toolActivityPart', () => {
 });
 
 describe('reconstructDurableAssistant', () => {
+  it('rebuilds a login card from its event, and ignores a malformed one', () => {
+    const result = reconstructDurableAssistant([
+      event('model.delta', { text: 'entered' }),
+      event('run.mcp_login_card', { card: LOGIN_CARD }),
+      event('run.mcp_login_card', { card: { serverName: 'docs' } }),
+    ]);
+
+    expect(result.collector.parts()).toEqual([
+      { type: 'text', text: 'entered' },
+      { type: 'data-mcp-login-card', data: LOGIN_CARD },
+    ]);
+  });
+
   it('replays text, reasoning, cap notices, and unknown events in event order', () => {
     const result = reconstructDurableAssistant([
       event('model.delta', { text: 'answer ' }),

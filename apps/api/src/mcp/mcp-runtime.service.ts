@@ -18,6 +18,7 @@ import {
 import { parseMcpToolId } from '@workspace/mcp-workspace';
 import type {
   McpOAuthConnector,
+  McpOAuthLogin,
   McpOAuthOpening,
   McpOAuthServer,
 } from './oauth/operator-connector';
@@ -133,7 +134,18 @@ type OAuthTarget = {
 };
 
 /** What a server in the state `auth` saw: the grants of its resource when it failed. */
-type AuthRecord = Readonly<{ resource: string; fingerprint: string }>;
+type AuthRecord = Readonly<{
+  resource: string;
+  fingerprint: string;
+  login?: McpOAuthLogin;
+}>;
+
+/** A server in `auth` and what its owner must do, for the login card. */
+export type McpRuntimeLogin = Readonly<{
+  serverId: string;
+  resource: string;
+  login: McpOAuthLogin;
+}>;
 
 type RuntimeOperation = {
   readonly generation: number;
@@ -376,6 +388,21 @@ export class McpRuntimeService
               reason: record.unavailableReason,
             },
       ),
+    );
+  }
+
+  /** Each server in `auth` whose connector named the action of its owner. */
+  snapshotLogins(): ReadonlyArray<McpRuntimeLogin> {
+    return this.records.flatMap((record) =>
+      record.unavailableReason === 'auth' && record.auth?.login !== undefined
+        ? [
+            {
+              serverId: record.serverId,
+              resource: record.auth.resource,
+              login: record.auth.login,
+            },
+          ]
+        : [],
     );
   }
 
@@ -927,7 +954,11 @@ export class McpRuntimeService
     seen: AuthRecord,
     wasAuth: boolean,
   ): void {
-    record.auth = { resource: seen.resource, fingerprint: seen.fingerprint };
+    record.auth = {
+      resource: seen.resource,
+      fingerprint: seen.fingerprint,
+      ...(seen.login !== undefined && { login: seen.login }),
+    };
 
     if (!wasAuth) this.warnNeedsLogin(record);
   }
@@ -938,9 +969,15 @@ export class McpRuntimeService
     oauth: OAuthConnection,
     wasAuth: boolean,
   ): void {
+    const login = oauth.lostLogin?.();
+
     this.recordAuth(
       record,
-      { resource: oauth.resource, fingerprint: oauth.authFingerprint() },
+      {
+        resource: oauth.resource,
+        fingerprint: oauth.authFingerprint(),
+        ...(login !== undefined && { login }),
+      },
       wasAuth,
     );
   }

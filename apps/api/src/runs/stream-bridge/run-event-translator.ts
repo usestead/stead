@@ -1,4 +1,5 @@
 import { supersededWindow } from './superseded-output';
+import { noticePartOf } from './notice-parts';
 import { keptPartEvents } from './kept-parts-events';
 import { toolTerminationMessage } from '../execution/tool-settlement';
 import { isRecord, isString } from '@workspace/runtime-safety';
@@ -115,11 +116,10 @@ export class RunEventTranslatorImpl {
       case 'run.project_bound':
         return [];
       case 'run.step_cap_reached':
-        return this.onStepCapReached(event);
+      case 'run.mcp_login_card':
       case 'run.compaction_failed':
-        return this.onCompactionNote('data-compaction-failed');
       case 'run.compaction_disabled':
-        return this.onCompactionNote('data-compaction-disabled');
+        return this.onNotice(event);
       case 'run.continued':
         return this.onRunContinued(event);
       case 'run.completed':
@@ -372,30 +372,17 @@ export class RunEventTranslatorImpl {
     ];
   }
 
-  private onCompactionNote(
-    type: 'data-compaction-failed' | 'data-compaction-disabled',
-  ): Array<UiChunk> {
-    return [...this.prelude(), ...this.closeModelParts(), { type, data: {} }];
-  }
+  /**
+   * A display-only part that one event records — a step-cap or compaction
+   * marker, or a login card — closes whichever part is open, as a tool call
+   * does: each is a structurally distinct part.
+   */
+  private onNotice(event: RunEventLike): Array<UiChunk> {
+    const part = noticePartOf(event.eventType, event.payload);
 
-  private onStepCapReached(event: RunEventLike): Array<UiChunk> {
-    const stepsUsed = payloadNumber(event.payload, 'stepsUsed');
-    const maxSteps = payloadNumber(event.payload, 'maxSteps');
+    if (part === undefined) return [];
 
-    if (stepsUsed === undefined || maxSteps === undefined) {
-      return [];
-    }
-
-    // Close whichever part is open, same as a tool call — the cap
-    // notice is a structurally distinct part.
-    return [
-      ...this.prelude(),
-      ...this.closeModelParts(),
-      {
-        type: 'data-cap-notice',
-        data: { stepsUsed, maxSteps },
-      },
-    ];
+    return [...this.prelude(), ...this.closeModelParts(), part];
   }
 
   private onRunTerminated(event: RunEventLike): Array<UiChunk> {

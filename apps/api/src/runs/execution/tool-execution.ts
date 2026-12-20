@@ -144,6 +144,7 @@ export class ToolExecution {
       abortSignal: callAbortSignal(input.abortSignal, interruptSignal),
       onDerivedDecision: (decision) =>
         lifecycle.recordDerivedDecision(toolCallId, decision),
+      onMcpLoginCard: (card) => lifecycle.recordLoginCard(toolCallId, card),
       onMcpDispatchRecorded: () => {
         if (open !== undefined) open.mcpDispatched = true;
 

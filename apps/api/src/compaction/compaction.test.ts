@@ -1439,6 +1439,43 @@ describe('buildCompactionRequest', () => {
     expect(COMPACTION_WINDOW_RATIO).toBe(0.8);
   });
 
+  it('Compaction omits a login card', () => {
+    const question = msg('enter the repository');
+    const answer = msg('docs needs a login', 'assistant');
+
+    answer.parts = [
+      {
+        type: 'data-mcp-login-card',
+        data: {
+          serverName: 'docs',
+          resourceOrigin: 'https://mcp.example.com',
+          issuerHost: 'login.other.net',
+          action: 'confirm',
+          confirm: {
+            resource: 'https://mcp.example.com/mcp',
+            issuer: 'https://login.other.net',
+            digest: 'CARD_DIGEST',
+            digestKeyId: 'CARD_KEY',
+          },
+        },
+      },
+      { type: 'text', text: 'docs needs a login' },
+    ];
+
+    const request = buildCompactionRequest({
+      modelId: 'test-model',
+      system: CHAT_SYSTEM,
+      previous: undefined,
+      absorb: [question, answer],
+    });
+
+    const serialized = JSON.stringify(request);
+    expect(serialized).toContain('docs needs a login');
+    expect(serialized).not.toContain('CARD_DIGEST');
+    expect(serialized).not.toContain('CARD_KEY');
+    expect(serialized).not.toContain('login.other.net');
+  });
+
   it('carries the reasoning parts of its own model, in their stored positions', () => {
     const question = msg('plan a trip to Japan');
     const answer = msg('sure — when?', 'assistant');

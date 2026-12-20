@@ -273,6 +273,36 @@ async function workspaceMcpServers(
   return added.servers;
 }
 
+/**
+ * The login card of each server the entry result reports as `auth`, for the
+ * owner only (add-owner-mcp-oauth D11): the result itself names the server
+ * and the reason, and nothing else of the card reaches the model.
+ */
+function reportLoginCards(
+  context: ToolContext,
+  binding: { readonly root: string; readonly generation: number },
+  servers: WorkspaceMcpEntryState['servers'],
+): void {
+  const clients = context.workspaceMcp;
+  const report = context.onMcpLoginCard;
+
+  if (clients === undefined || report === undefined) return;
+
+  const auth = new Set(
+    servers.flatMap(({ id, reason }) => (reason === 'auth' ? [id] : [])),
+  );
+
+  const key = {
+    chatId: context.chatId,
+    root: binding.root,
+    generation: binding.generation,
+  };
+
+  for (const card of clients.loginCards(key)) {
+    if (auth.has(card.serverName)) report(card);
+  }
+}
+
 export async function bindCanonicalRoot(
   context: ToolContext,
   authority: WorkspaceAuthority,
@@ -320,6 +350,8 @@ export async function boundResult(
     binding.generation,
     binding.state !== 'unchanged',
   );
+
+  reportLoginCards(context, binding, mcpServers);
 
   const skillCatalog =
     (await context.skillCatalogFor?.(binding.root)) ?? context.skillCatalog;

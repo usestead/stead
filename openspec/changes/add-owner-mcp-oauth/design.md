@@ -218,7 +218,7 @@ Recorded while layer 2 was implemented. Each is a narrowing or a detail the deci
 
 ### Implementation notes (`owner-workspace`, 2026-12-20)
 
-Recorded while layer 3 was implemented. N13 and N17 close here; N16 stays open for the entry card (task 3.3).
+Recorded while layer 3 was implemented. N13 and N17 close here; N24 keeps N16.
 
 - **N18. An attempt holds the client set from its start.** The fetch of an owner-scoped connection counts as inside an
   attempt while an attempt start runs `startForChat` for that set, and while the model call of an attempt holds it
@@ -240,6 +240,14 @@ Recorded while layer 3 was implemented. N13 and N17 close here; N16 stays open f
 - **N22. The collision check at use reads the operator server ids of the process.** C4 checks each request against the
   operator server ids. The configuration changes only at a process start, so the client set reads them when it starts,
   and the wrapper checks them again on each request.
+- **N23. The entry card is its own part and its own Run event.** A Workspace entry reports each card through a
+  per-call sink, as a derived decision is reported. At the settlement of the entry call the attempt appends a
+  `run.mcp_login_card` event and a `data-mcp-login-card` part after the call's part, so the live stream, the reply
+  rebuilt from events, and a Continue that replays kept parts all hold the same card. The login notice of layer 5 can
+  write the same part and event. The issuer host is the issuer that the last connect discovered.
+- **N24. N16 stays: a Confirm card carries the grant key.** The confirm request keeps the resource and the issuer
+  beside the digest, and the card holds them, so the request names the key that the card showed. Layer 3 records no
+  key per entry result on the server, so the confirm route and its OpenAPI document are unchanged.
 - **N48. A reconnect that the attempt start launches keeps the gate open until it settles.** The attempt start does not
   wait for the reconnect of a dropped owner-scoped server, but the SDK sends its first request a few microtasks after
   the start lowers its gate and before the model call takes its hold. The wrapper refused that request, and with no

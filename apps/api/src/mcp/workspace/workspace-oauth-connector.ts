@@ -19,6 +19,7 @@ import {
 } from '../oauth/oauth-connection-fetch';
 import type {
   McpOAuthConnector,
+  McpOAuthLogin,
   McpOAuthOpening,
   McpOAuthServer,
 } from '../oauth/operator-connector';
@@ -103,12 +104,17 @@ function fingerprintWith(
   return `${grants}|${ids.join(',')}`;
 }
 
-/** Whether the connection lost access, and the record of the loss. */
-type Loss = { lost: boolean; fingerprint?: string };
+/** Whether the connection lost access, the record of the loss, and what the owner must do. */
+type Loss = { lost: boolean; fingerprint?: string; login?: McpOAuthLogin };
 
-function lose(loss: Loss, seen: string | undefined): void {
+function lose(
+  loss: Loss,
+  seen: string | undefined,
+  login: McpOAuthLogin | undefined,
+): void {
   loss.lost = true;
   loss.fingerprint = seen;
+  loss.login = login;
 }
 
 type Connection = {
@@ -198,7 +204,16 @@ class WorkspaceEntry {
 
     // A grant with no binding of this root and digest is never used (D8).
     if (!opening.usable || !binding.applies) {
-      return { kind: 'auth', resource: discovery.resource, fingerprint };
+      return {
+        kind: 'auth',
+        resource: discovery.resource,
+        fingerprint,
+        // A usable grant needs only the owner's approval of this entry (D8).
+        login: {
+          issuer: discovery.issuer,
+          action: opening.usable ? 'confirm' : 'connect',
+        },
+      };
     }
 
     return this.connection(access, discovery, binding.matched, fingerprint);
@@ -237,7 +252,10 @@ class WorkspaceEntry {
       access,
       key: discovery,
       onLostAccess: (seen) =>
-        lose(loss, seen === undefined ? seen : fingerprintWith(seen, matched)),
+        lose(loss, seen === undefined ? seen : fingerprintWith(seen, matched), {
+          issuer: discovery.issuer,
+          action: 'connect',
+        }),
     });
 
     return {
@@ -249,6 +267,7 @@ class WorkspaceEntry {
       protectedValues: this.deps.protectedValues,
       lostAccess: () => loss.lost,
       authFingerprint: () => loss.fingerprint ?? fingerprint,
+      lostLogin: () => loss.login,
       dispose: () => transport.dispose(),
     };
   }
@@ -282,9 +301,14 @@ class WorkspaceEntry {
 
     if ((await this.applying(discovery)).applies) return;
 
+    // A binding removed under a usable grant needs a new confirmation; an
+    // entry named like an operator server gets no card at all.
     lose(
       loss,
       await this.fingerprint(access, discovery.resource).catch(() => undefined),
+      this.collides()
+        ? undefined
+        : { issuer: discovery.issuer, action: 'confirm' },
     );
 
     throw new McpGrantUnavailableError();

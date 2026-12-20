@@ -90,6 +90,21 @@ function bridgeFixture() {
   };
 }
 
+/** A Confirm card of a Workspace OAuth entry (add-owner-mcp-oauth D11). */
+const LOGIN_CARD = {
+  serverName: 'docs',
+  resourceOrigin: 'https://mcp.example.com',
+  issuerHost: 'login.other.net',
+  warning: 'Login is handled by login.other.net, not mcp.example.com',
+  action: 'confirm' as const,
+  confirm: {
+    resource: 'https://mcp.example.com/mcp',
+    issuer: 'https://login.other.net',
+    digest: 'd'.repeat(64),
+    digestKeyId: 'key-1',
+  },
+};
+
 describe('createRunEventTranslator', () => {
   it('emits prelude at most once from translate when the bridge has not called it', () => {
     const t = createRunEventTranslator('run-1');
@@ -1258,6 +1273,23 @@ describe('createRunEventTranslator', () => {
   });
 
   it('a step-cap event emits a data-cap-notice chunk, closing any open text part first', () => {
+    const cards = createRunEventTranslator('run-card');
+    expect(
+      cards.translate({
+        eventType: 'run.mcp_login_card',
+        payload: { card: LOGIN_CARD },
+      }),
+    ).toEqual([
+      { type: 'start', messageId: 'run-card' },
+      { type: 'data-mcp-login-card', data: LOGIN_CARD },
+    ]);
+    expect(
+      cards.translate({
+        eventType: 'run.mcp_login_card',
+        payload: { card: { serverName: 'docs' } },
+      }),
+    ).toEqual([]);
+
     const t = createRunEventTranslator('run-13');
     t.translate({ eventType: 'model.delta', payload: { text: 'partial' } });
     expect(

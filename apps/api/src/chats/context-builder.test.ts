@@ -112,6 +112,21 @@ function msg(
   };
 }
 
+/** A Confirm card of a Workspace OAuth entry (add-owner-mcp-oauth D11). */
+const LOGIN_CARD = {
+  serverName: 'docs',
+  resourceOrigin: 'https://mcp.example.com',
+  issuerHost: 'login.other.net',
+  warning: 'Login is handled by login.other.net, not mcp.example.com',
+  action: 'confirm' as const,
+  confirm: {
+    resource: 'https://mcp.example.com/mcp',
+    issuer: 'https://login.other.net',
+    digest: 'd'.repeat(64),
+    digestKeyId: 'key-1',
+  },
+};
+
 describe('buildContext', () => {
   const systemPrompt = 'You are a helpful assistant.';
 
@@ -922,6 +937,41 @@ describe('buildContext', () => {
     });
 
     it('cap-notice parts are stripped from model context', () => {
+      // A Confirm login card stays out of model input: no field of it, while
+      // the entry result beside it keeps naming the server as `auth`.
+      const entered = msg({
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-enter_workspace',
+            toolCallId: 'enter-1',
+            state: 'output-available',
+            input: { path: '/srv/work' },
+            output: {
+              status: 'success',
+              mcpServers: [
+                { id: 'docs', state: 'unavailable', reason: 'auth' },
+              ],
+            },
+          },
+          { type: 'data-mcp-login-card', data: LOGIN_CARD },
+          { type: 'text', text: 'docs needs a login.' },
+        ],
+      });
+
+      const card = JSON.stringify(
+        buildContext([userMsg1, entered], {
+          systemPrompt,
+          modelId: 'test-model',
+        }).messages,
+      );
+
+      expect(card).toContain('"reason":"auth"');
+      expect(card).not.toContain('data-mcp-login-card');
+      expect(card).not.toContain(LOGIN_CARD.confirm.digest);
+      expect(card).not.toContain('login.other.net');
+      expect(card).not.toContain('key-1');
+
       const assistant = msg({
         role: 'assistant',
         parts: [

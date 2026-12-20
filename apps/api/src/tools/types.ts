@@ -40,6 +40,7 @@ import { type SshBinding, type SshClient } from '../ssh/ssh-client';
 import { type ChatWorkspace } from '../chats/workspace-binding';
 import type { PermissionDecision } from '../db/schema';
 import type { PermissionMode } from '../db/schema/permission-mode';
+import type { McpLoginCard } from '../mcp/mcp-login-card';
 
 /**
  * The configured Machines with their derived status, as a bare `machine://`
@@ -131,6 +132,11 @@ export interface ToolContext {
   readonly canonicalReadPath?: string;
   /** Trusted per-call sink for a web read's derived-locator decisions; never model-visible. */
   readonly onDerivedDecision?: (decision: DerivedDecision) => void;
+  /**
+   * Trusted per-call sink for the login card of an MCP server that needs the
+   * owner (add-owner-mcp-oauth D11); never model-visible.
+   */
+  readonly onMcpLoginCard?: (card: McpLoginCard) => void;
   /** Boot-time instance-config identity (`stead/<version>`) every web request sends. */
   readonly productUserAgent?: string;
   readonly userId: string;

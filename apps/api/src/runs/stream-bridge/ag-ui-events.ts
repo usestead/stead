@@ -24,6 +24,7 @@ export const STEAD_CUSTOM_EVENT = {
   /** Per-reply metadata (`{ usage }`), merged into the reply's metadata. */
   messageMetadata: 'stead.message-metadata',
   capNotice: 'stead.cap-notice',
+  mcpLoginCard: 'stead.mcp-login-card',
   compactionFailed: 'stead.compaction-failed',
   compactionDisabled: 'stead.compaction-disabled',
   modelRetrying: 'stead.model-retrying',
@@ -51,6 +52,7 @@ type RunIdentity = {
 
 const NOTICE_EVENT_NAME = {
   'data-cap-notice': STEAD_CUSTOM_EVENT.capNotice,
+  'data-mcp-login-card': STEAD_CUSTOM_EVENT.mcpLoginCard,
   'data-compaction-failed': STEAD_CUSTOM_EVENT.compactionFailed,
   'data-compaction-disabled': STEAD_CUSTOM_EVENT.compactionDisabled,
   'data-model-retrying': STEAD_CUSTOM_EVENT.modelRetrying,
@@ -250,6 +252,7 @@ export function createAgUiEncoder(identity: RunIdentity): AgUiEncoder {
           return encodeToolResult(chunk);
         case 'message-metadata':
         case 'data-cap-notice':
+        case 'data-mcp-login-card':
         case 'data-compaction-failed':
         case 'data-compaction-disabled':
         case 'data-model-retrying':

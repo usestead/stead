@@ -7,6 +7,7 @@
  * tool chunks cannot drift from the ones the source Run streamed.
  */
 
+import { parseMcpLoginCard } from '../../mcp/mcp-login-card';
 import {
   isNumber,
   isRecord,
@@ -101,6 +102,8 @@ function partEvents(part: unknown, index: number): Array<RunEventLike> {
     return [{ eventType: 'run.compaction_disabled', payload: {} }];
   }
 
+  if (type === 'data-mcp-login-card') return loginCardEvents(part['data']);
+
   if (type === 'data-cap-notice') {
     const data = part['data'];
     const stepsUsed = isRecord(data) ? data['stepsUsed'] : undefined;
@@ -117,6 +120,16 @@ function partEvents(part: unknown, index: number): Array<RunEventLike> {
   }
 
   return toolEvents(part);
+}
+
+/** A kept login card as the event that recorded it, or nothing for another shape. */
+// eslint-disable-next-line anti-slop/no-unknown-parameters -- the `data` of a stored jsonb part; `parseMcpLoginCard` validates it.
+function loginCardEvents(data: unknown): Array<RunEventLike> {
+  const card = parseMcpLoginCard(data);
+
+  return card === undefined
+    ? []
+    : [{ eventType: 'run.mcp_login_card', payload: { card } }];
 }
 
 /** Every kept part as the events a live Run emitted for it, in stored order. */

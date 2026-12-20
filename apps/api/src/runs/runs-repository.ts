@@ -596,6 +596,9 @@ export type RunEventType =
   | 'native.attempt'
   | 'native.result'
   | 'run.step_cap_reached'
+  // The display-only login card of an MCP server that needs the owner
+  // (add-owner-mcp-oauth D11): beside the entry result that reported it.
+  | 'run.mcp_login_card'
   | 'run.compaction_disabled'
   | 'run.compaction_failed'
   // A background-job wait suspends and resumes the same Run.

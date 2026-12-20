@@ -486,8 +486,15 @@ object that sets `scope`:
   server in `auth` reconnects only when its grant or binding changed, and the
   attempt waits for it for at most 30 seconds. A reconnect stops when the
   attempt ends, and a changed grant stays pending for the next attempt start.
-- A server that needs a login shows no card in the Chat yet. The owner
-  connects or confirms through the API routes below.
+- When the owner enters the Workspace, the entry result reports a server that
+  needs a login as `auth`, and the owner sees a login card beside it: the
+  server name, the origin that receives the token, the login host, and the
+  registrable-domain warning when it applies. The card offers Connect when no
+  usable grant exists, and Confirm when the owner's grant of that server only
+  lacks a binding for this root. The card is a display-only part of the reply:
+  no model request, compaction, search, recall, public share, or shared fork
+  carries it. A Chat whose root came from Chat creation, a Project, or a fork
+  shows no card until the owner enters the Workspace; the server stays `auth`.
 
 ### Owner logins and Connect
 

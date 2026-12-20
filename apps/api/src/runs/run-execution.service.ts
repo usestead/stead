@@ -1701,7 +1701,7 @@ export class RunExecutionService {
     if (input.failure === 'automatic') {
       input.disableAutomaticCompaction();
     } else if (input.failure === 'manual') {
-      input.assistantPartCollector.compactionNote({
+      input.assistantPartCollector.notice({
         type: 'data-compaction-failed',
         data: {},
       });

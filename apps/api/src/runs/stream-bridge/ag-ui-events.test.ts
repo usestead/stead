@@ -24,6 +24,21 @@ function streamOf(events: Array<{ eventType: string; payload: unknown }>) {
   ]);
 }
 
+/** A Confirm card of a Workspace OAuth entry (add-owner-mcp-oauth D11). */
+const LOGIN_CARD = {
+  serverName: 'docs',
+  resourceOrigin: 'https://mcp.example.com',
+  issuerHost: 'login.other.net',
+  warning: 'Login is handled by login.other.net, not mcp.example.com',
+  action: 'confirm' as const,
+  confirm: {
+    resource: 'https://mcp.example.com/mcp',
+    issuer: 'https://login.other.net',
+    digest: 'd'.repeat(64),
+    digestKeyId: 'key-1',
+  },
+};
+
 describe('createAgUiEncoder', () => {
   it('writes a reply with reasoning, a tool call, and text as schema-valid AG-UI events in order', () => {
     const events = streamOf([
@@ -295,6 +310,11 @@ describe('createAgUiEncoder', () => {
   });
 
   it('carries notices, reply metadata, and a delivery as Stead custom events', () => {
+    expect(
+      encodeAll([{ type: 'data-mcp-login-card', data: LOGIN_CARD }]),
+    ).toEqual([
+      { type: 'CUSTOM', name: 'stead.mcp-login-card', value: LOGIN_CARD },
+    ]);
     expect(
       encodeAll([
         { type: 'message-metadata', messageMetadata: { usage: { cost: 2 } } },

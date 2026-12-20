@@ -22,6 +22,21 @@ import { createCompactionCheckpointPart } from '../context-item-producers';
 import { toActiveRunResponse } from './active-runs.dto';
 import { toChatDeliveryResponse } from './chat-deliveries.dto';
 
+/** A Confirm card of a Workspace OAuth entry (add-owner-mcp-oauth D11). */
+const LOGIN_CARD = {
+  serverName: 'docs',
+  resourceOrigin: 'https://mcp.example.com',
+  issuerHost: 'login.other.net',
+  warning: 'Login is handled by login.other.net, not mcp.example.com',
+  action: 'confirm' as const,
+  confirm: {
+    resource: 'https://mcp.example.com/mcp',
+    issuer: 'https://login.other.net',
+    digest: 'd'.repeat(64),
+    digestKeyId: 'key-1',
+  },
+};
+
 describe('toChatDeliveryResponse', () => {
   it('includes selected effort and omits it when none was selected', () => {
     const withEffort = toChatDeliveryResponse({
@@ -1363,6 +1378,18 @@ describe('toSharedChatResponse — public-share egress allowlist (tool-calling-l
   });
 
   it('strips the data-cap-notice step-cap marker part from the public payload', () => {
+    // A public share, and so a shared fork, holds no login card.
+    expect(
+      toSharedChatResponse(fakeChat, [
+        fakeMessage({
+          parts: [
+            { type: 'text', text: 'entered' },
+            { type: 'data-mcp-login-card', data: LOGIN_CARD },
+          ],
+        }),
+      ]).messages[0].parts,
+    ).toEqual([{ type: 'text', text: 'entered' }]);
+
     const message = fakeMessage({
       parts: [
         { type: 'text', text: 'answered with what it had' },

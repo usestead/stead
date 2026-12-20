@@ -27,6 +27,10 @@ sb.mock(import("../../web/lib/services/chat/runs.ts"));
 //   interaction stories.
 sb.mock(import("../../web/lib/services/chat/fork.ts"));
 
+// - mcp-oauth/owner-actions: stable `connectMutate` and `confirmMutate` spies
+//   for the login-card stories; no request leaves.
+sb.mock(import("../../web/lib/services/mcp-oauth/owner-actions.ts"));
+
 // - models/queries: stubs only the catalog query hook (the real
 //   modelDisplayName helper is re-exported) so model-picker stories can drive
 //   loading/loaded catalogs without a backend.

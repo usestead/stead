@@ -171,6 +171,7 @@ describe('an owner-scoped server', () => {
       kind: 'auth',
       resource: RESOURCE,
       fingerprint: 'grants-1',
+      login: { issuer: 'https://auth.example', action: 'connect' },
     });
 
     const runtime = ownerRuntime(connector, recordingFactory().factory);
@@ -182,6 +183,8 @@ describe('an owner-scoped server', () => {
 
     expect(open).toHaveBeenCalledTimes(2);
     expect(stateOf(runtime)).toMatchObject({ state: 'available' });
+    // A connected server needs no card.
+    expect(runtime.snapshotLogins()).toEqual([]);
 
     await runtime.stop();
   });
@@ -292,6 +295,55 @@ describe('an owner-scoped server', () => {
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(factory).toHaveBeenCalledTimes(3);
+
+    await runtime.stop();
+  });
+
+  it('records the action of a server in auth for its login card', async () => {
+    const login = {
+      issuer: 'https://auth.example',
+      action: 'confirm' as const,
+    };
+
+    const { connector } = connectorOf({
+      kind: 'auth',
+      resource: RESOURCE,
+      fingerprint: 'grants-1',
+      login,
+    });
+
+    const runtime = ownerRuntime(connector, recordingFactory().factory);
+
+    await runtime.start();
+
+    expect(runtime.snapshotLogins()).toEqual([
+      { serverId: 'docs', resource: RESOURCE, login },
+    ]);
+
+    await runtime.stop();
+  });
+
+  it('records the action that a lost access names', async () => {
+    const login = {
+      issuer: 'https://auth.example',
+      action: 'connect' as const,
+    };
+
+    const opening = connection('grants-1');
+
+    if (opening.kind !== 'connection') throw new Error('connection');
+    const lost = { ...opening, lostAccess: () => true, lostLogin: () => login };
+    const { connector } = connectorOf(lost);
+    const { factory, disconnects } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    expect(runtime.snapshotLogins()).toEqual([]);
+    disconnects[0]?.();
+
+    expect(runtime.snapshotLogins()).toEqual([
+      { serverId: 'docs', resource: RESOURCE, login },
+    ]);
 
     await runtime.stop();
   });

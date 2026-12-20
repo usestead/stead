@@ -220,6 +220,7 @@ describe('createWorkspaceConnector', () => {
 
     await expect(connector.open(server)).resolves.toMatchObject({
       kind: 'auth',
+      login: { issuer: GRANT_ISSUER, action: 'confirm' },
     });
     expect(tokenRequests(sent)).toEqual([]);
   });
@@ -261,6 +262,7 @@ describe('createWorkspaceConnector', () => {
 
     await expect(connector.open(server)).resolves.toMatchObject({
       kind: 'auth',
+      login: { issuer: GRANT_ISSUER, action: 'connect' },
     });
     expect(tokenRequests(sent)).toEqual([]);
   });
@@ -291,6 +293,8 @@ describe('createWorkspaceConnector', () => {
     ).rejects.toThrow('not available');
     expect(tokenRequests(sent)).toEqual([]);
     expect(opening.lostAccess()).toBe(true);
+    // An entry named like an operator server gets no card.
+    expect(opening.lostLogin?.()).toBeUndefined();
 
     await expect(connector.open(server)).resolves.toMatchObject({
       kind: 'auth',
@@ -311,6 +315,11 @@ describe('createWorkspaceConnector', () => {
     ).rejects.toThrow('not available');
     expect(tokenRequests(sent)).toHaveLength(1);
     expect(opening.lostAccess()).toBe(true);
+    // The grant is still usable: the owner confirms again.
+    expect(opening.lostLogin?.()).toEqual({
+      issuer: GRANT_ISSUER,
+      action: 'confirm',
+    });
     expect(opening.authFingerprint()).not.toBe(opening.fingerprint);
     expect(opening.authFingerprint()).toBe(
       await connector.fingerprint(GRANT_RESOURCE, server),
@@ -411,6 +420,10 @@ describe('createWorkspaceConnector', () => {
       opening.fetch(GRANT_RESOURCE, { method: 'POST' }),
     ).rejects.toThrow('not available');
     expect(opening.lostAccess()).toBe(true);
+    expect(opening.lostLogin?.()).toEqual({
+      issuer: GRANT_ISSUER,
+      action: 'connect',
+    });
     expect(opening.authFingerprint()).toBe(
       await connector.fingerprint(GRANT_RESOURCE, server),
     );

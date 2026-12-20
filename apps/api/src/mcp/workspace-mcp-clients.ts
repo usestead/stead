@@ -38,6 +38,8 @@ import {
   type WorkspaceMcpServerState,
 } from './workspace/workspace-mcp-entries';
 import { type WorkspaceConnectorDeps } from './workspace/workspace-oauth-connector';
+import { type McpLoginCard } from './mcp-login-card';
+import { workspaceLoginCards } from './workspace/workspace-login-card';
 import {
   holdUntilSettled,
   ownerConnector,
@@ -345,6 +347,24 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     } finally {
       gate.starting -= 1;
     }
+  }
+
+  /**
+   * The login card of each Workspace entry with `oauth` that is in `auth`
+   * and whose connector named an action (D11). Nothing is read again: the
+   * card comes from what the last connect saw.
+   */
+  loginCards(key: WorkspaceMcpKey): ReadonlyArray<McpLoginCard> {
+    const record = this.records.get(keyString(key));
+    const ring = this.oauth?.ring;
+
+    if (record === undefined || ring === undefined) return [];
+
+    return workspaceLoginCards(
+      ring,
+      record.configs,
+      record.runtime.snapshotLogins(),
+    );
   }
 
   async addToAttempt(

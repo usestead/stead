@@ -37,6 +37,7 @@ import {
   CompactionFailedNote,
 } from "./compaction-notes";
 import { parseCapNoticePart, ToolCapNoticePart } from "./tool-cap-notice-part";
+import { McpLoginCardPart, parseMcpLoginCardPart } from "./mcp-login-card-part";
 import { TurnActions } from "./turn-actions";
 import {
   useChatMarkdownRenderers,
@@ -74,9 +75,11 @@ import {
 function MessagePartView({
   part,
   renderers,
+  chatId,
 }: {
   part: PlainPart;
   renderers: ChatMarkdownRenderers;
+  chatId: string;
 }) {
   if (part.type === "text") {
     const MessageResponse = renderers.MessageResponse;
@@ -90,6 +93,14 @@ function MessagePartView({
 
   if (part.type === "data-compaction-disabled") {
     return <CompactionDisabledNote />;
+  }
+
+  if (part.type === "data-mcp-login-card") {
+    // The login card of an MCP server that needs the owner: display-only,
+    // never model input (add-owner-mcp-oauth D11).
+    const card = parseMcpLoginCardPart(part);
+
+    return card ? <McpLoginCardPart chatId={chatId} card={card} /> : null;
   }
 
   if (part.type === "data-cap-notice") {
@@ -343,11 +354,13 @@ function MessageSegments({
   renderKey,
   renderers,
   streaming,
+  chatId,
 }: {
   parts: UIMessage["parts"];
   renderKey: string;
   renderers: ChatMarkdownRenderers;
   streaming: boolean;
+  chatId: string;
 }) {
   const blocks = groupReplyBlocks(
     groupAssistantParts(parts).filter(isVisibleReplySegment),
@@ -371,6 +384,7 @@ function MessageSegments({
         key={`message-part-${renderKey}-${block.index}`}
         part={block.part}
         renderers={renderers}
+        chatId={chatId}
       />
     );
   });
@@ -393,6 +407,17 @@ function MessageNotice({ message }: { message: UIMessage }) {
   });
 }
 
+type MessageBubbleProps = {
+  from: UIMessage["role"];
+  mode: MessageRowMode;
+  parts: UIMessage["parts"];
+  renderKey: string;
+  chatId: string;
+  renderers: ChatMarkdownRenderers;
+  streaming: boolean;
+  retry?: string;
+};
+
 /** The row's body: the pending shimmer or the stored parts — the owner's in a
  *  bubble, the reply's flush with the column. A turn whose parts all paint
  *  nothing (an image-only owner message) keeps its row and footer but no empty
@@ -405,15 +430,8 @@ function MessageBubble({
   renderers,
   streaming,
   retry,
-}: {
-  from: UIMessage["role"];
-  mode: MessageRowMode;
-  parts: UIMessage["parts"];
-  renderKey: string;
-  renderers: ChatMarkdownRenderers;
-  streaming: boolean;
-  retry?: string;
-}) {
+  chatId,
+}: MessageBubbleProps) {
   if (mode === "pending") {
     return retry ? <ProgressLine>{retry}</ProgressLine> : <ThinkingLine />;
   }
@@ -426,6 +444,7 @@ function MessageBubble({
       renderKey={renderKey}
       renderers={renderers}
       streaming={streaming}
+      chatId={chatId}
     />
   );
 
@@ -488,6 +507,7 @@ function VisibleChatMessage(props: VisibleChatMessageProps) {
           parts={message.parts}
           renderKey={renderKey}
           renderers={renderers}
+          chatId={footerProps.chatId}
           streaming={
             isLast && (status === "submitted" || status === "streaming")
           }
