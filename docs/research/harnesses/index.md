@@ -230,6 +230,7 @@ assessment.
 98. [Muse Code](./muse-code.md). Meta describes parallel workers and background reviewers as the default.
 99. [Delta](./delta.md). Proprietary Zed workspace. Messages and file edits share one DeltaDB graph. The desktop runs its own agent or Claude Agent over ACP. An AGPL plugin records sessions through the CLI.
 100. [Linear](./linear.md). Workbench places coding sessions on connected devices or in managed cloud environments. Code and Reviews connect execution evidence and findings to the session. The public agent API exposes session events and activities.
+101. [OpenAgents](./openagents.md). OpenAgents pairs an Effect-based coding engine with desktop and terminal clients, a web control plane, and explicit local/cloud handoff.
 
 The [Coding Agent Index v2.1 study](../tool-harness/2026-12-05-coding-agent-index.md) compares the measured configurations of [GitHub Copilot CLI](./github-copilot-cli.md), [Antigravity CLI](./antigravity-cli.md), [Claude Code](./claude-code.md), [Devin Fusion CLI](./devin-fusion-cli.md), and [Muse Code](./muse-code.md). This catalog ranks implementation relevance to Stead rather than benchmark scores.
 
@@ -284,6 +285,7 @@ even with a single laptop UI):
 - [DS Bot](./ds-bot.md) — one container for the whole team; the image's only preset is `danger-full-access` with approval `never`, and the entrypoint treats the container publish rule as the network boundary
 - [Linear](./linear.md). The native cloud agent runs in an isolated sandbox prepared from a repository environment snapshot. The docs do not identify the isolation implementation
 - [Delta](./delta.md). One E2B Debian sandbox per person who chooses Cloud. Sizes are 2, 4, or 8 CPUs. `.agents/setup` runs outside the terminal sandbox. Delta 101 says Cloud Runner is account-gated in v0.32.3
+- [OpenAgents](./openagents.md). The web control plane has a Sandbox Bridge and Docker runtime. Local/cloud handoff transfers selected state without moving a running process.
 
 **Single remote only** (optional one SSH/daemon host, not a multi-box registry):
 [super.engineering](./super-engineering.md) (experimental SSH), [Waku](./waku.md),
