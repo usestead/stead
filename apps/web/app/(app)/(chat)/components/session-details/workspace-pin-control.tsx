@@ -10,6 +10,7 @@ import {
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
 
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { useSetChatWorkspacePin } from "@/lib/services/chat/management";
 import { useOpenChat } from "@/lib/services/chat/queries";
 import type { ChatWorkspace } from "@/lib/services/chat/queries";
@@ -64,6 +65,9 @@ export function WorkspacePinControl({
 export function ChatWorkspacePinControl({ chatId }: { chatId: string }) {
   const chat = useOpenChat(chatId, { fetch: false });
   const mutation = useSetChatWorkspacePin();
+  // The button is in the server HTML, where a click before hydration only
+  // focuses it and is lost.
+  const hydrated = useHydrated();
 
   if (
     chat === undefined ||
@@ -75,7 +79,7 @@ export function ChatWorkspacePinControl({ chatId }: { chatId: string }) {
     <WorkspacePinControl
       workspace={chat.workspace}
       pending={mutation.isPending}
-      disabled={chat.archivedAt !== null}
+      disabled={!hydrated || chat.archivedAt !== null}
       onToggle={() =>
         mutation.mutate({
           id: chatId,
