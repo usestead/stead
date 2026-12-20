@@ -80,9 +80,10 @@ several API processes, each keeps its own minute. The request cost 1 point
 for 1, 10, and 50 links when measured on 2026-12-19.
 
 A request that returns nothing logs one warning from `ChatLinksService`
-with the failure class, the HTTP status, and Stead's own sentence, for
-example `http_status 401. The server answered HTTP 401.` for a revoked
-token. The log never holds the response body or a refused URL.
+with the number of admitted links it covered, the failure class, and the
+HTTP status, for example `for 2 link(s): http_status 401.` for a revoked
+token. The log holds no upstream text: no message, response body, or
+refused URL.
 
 ## Staleness
 

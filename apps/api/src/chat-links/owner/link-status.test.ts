@@ -13,6 +13,7 @@ import {
 } from '../../tools/permissions';
 import type { PullRequestStatus } from '../../github/pull-request-status';
 import type { ToolContext } from '../../tools/types';
+import type { WebFetchFailure } from '../../web/web-adapters';
 import {
   LinkStatusWindow,
   STATUS_WINDOW_MS,
@@ -81,6 +82,7 @@ function setup(
   } = {},
 ) {
   const api = scriptedGithubApi(options.respond ?? answer);
+  const failures: Array<{ failure: WebFetchFailure; links: number }> = [];
 
   const permissionPolicy = compileToolPermissionMap(
     { read: options.readGroup ?? { allow: true } },
@@ -103,11 +105,12 @@ function setup(
     userAgent: 'test',
     permissionPolicy,
     createFetch: api.createFetch,
-    onFailure: () => {},
+    onFailure: (failure, links) => failures.push({ failure, links }),
   };
 
   return {
     api,
+    failures,
     read: (links: ReadonlyArray<ReturnType<typeof link>>) =>
       readLinkStatuses(context, links, deps),
   };
@@ -197,6 +200,25 @@ describe('readLinkStatuses', () => {
       r0: 'stead',
       n0: 8,
     });
+  });
+
+  it('reports a failure with the count of admitted links only', async () => {
+    const { failures, read } = setup({
+      readGroup: {
+        allow: true,
+        reject: [{ field: 'path', regex: '/pull/7$' }],
+      },
+      respond: () => ({
+        type: 'http_status',
+        message: 'The server answered HTTP 401.',
+        httpStatus: 401,
+      }),
+    });
+
+    await read([link(7), link(8), link(9)]);
+
+    expect(failures.map(({ links }) => links)).toEqual([2]);
+    expect(failures[0]?.failure.httpStatus).toBe(401);
   });
 
   it('judges the link key as a reject text', async () => {
@@ -318,12 +340,12 @@ describe('readLinkStatuses', () => {
 });
 
 describe('statusFailureLog', () => {
-  it('names the failure class and status and leaves out the body and URL', () => {
+  it('names the failure class and status and leaves out upstream text', () => {
     const line = statusFailureLog(
       {
         type: 'http_status',
-        message: 'The server answered HTTP 401.',
-        httpStatus: 401,
+        message: 'The server answered HTTP 429; retry after upstream-text.',
+        httpStatus: 429,
         body: '{"message":"Bad credentials","token":"ghp_leaked"}',
         rejectedUrl: 'https://api.github.com/private/path',
       },
@@ -331,8 +353,9 @@ describe('statusFailureLog', () => {
     );
 
     expect(line).toBe(
-      'Chat link status read failed for 3 link(s): http_status 401. The server answered HTTP 401.',
+      'Chat link status read failed for 3 link(s): http_status 429.',
     );
+    expect(line).not.toContain('upstream-text');
     expect(line).not.toContain('ghp_leaked');
     expect(line).not.toContain('private/path');
   });
@@ -343,9 +366,7 @@ describe('statusFailureLog', () => {
         { type: 'parse', message: 'The GitHub GraphQL response had no data.' },
         1,
       ),
-    ).toBe(
-      'Chat link status read failed for 1 link(s): parse. The GitHub GraphQL response had no data.',
-    );
+    ).toBe('Chat link status read failed for 1 link(s): parse.');
   });
 });
 

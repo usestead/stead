@@ -113,8 +113,8 @@ export class ChatLinksService {
         userAgent: this.config.productUserAgent,
         permissionPolicy: this.policy,
         createFetch: createApiFetch,
-        onFailure: (failure) =>
-          this.logger.warn(statusFailureLog(failure, links.length)),
+        onFailure: (failure, admitted) =>
+          this.logger.warn(statusFailureLog(failure, admitted)),
       }),
     );
 
