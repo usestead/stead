@@ -31,7 +31,6 @@ import {
 import {
   collisionOf,
   configuredEntries,
-  isOAuthEntry,
   runtimeDefinitions,
   runtimeState,
   unavailable,
@@ -41,9 +40,9 @@ import { type WorkspaceConnectorDeps } from './workspace/workspace-oauth-connect
 import { type McpLoginCard } from './mcp-login-card';
 import { workspaceLoginCards } from './workspace/workspace-login-card';
 import {
-  holdUntilSettled,
+  allowsOwnerConnector,
   ownerConnector,
-  usesOwnerCredentials,
+  reconnectHolding,
   type AttemptGate,
   type WorkspaceAttemptScope,
 } from './workspace/attempt-scope';
@@ -182,7 +181,12 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     const existing = this.records.get(id);
 
     // A set started with no owner connector gets one once a scope allows it.
-    if (existing !== undefined && this.lacksOwnerConnector(existing)) {
+    if (
+      existing !== undefined &&
+      existing.gate === undefined &&
+      this.oauth !== undefined &&
+      allowsOwnerConnector(this.scopes.get(key.chatId), existing.configs)
+    ) {
       await this.stopRecord(existing);
     } else if (existing !== undefined) {
       existing.lastUsed = this.now();
@@ -317,35 +321,12 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     record.runtime.stopOwnerScoped();
   }
 
-  /** A set with an entry with `oauth` and no owner connector, whose Chat now has a scope that allows one. */
-  private lacksOwnerConnector(record: ClientSet): boolean {
-    const scope = this.scopes.get(record.key.chatId);
-
-    return (
-      record.gate === undefined &&
-      this.oauth !== undefined &&
-      scope !== undefined &&
-      usesOwnerCredentials(scope.origin) &&
-      configuredEntries(record.configs, []).some(isOAuthEntry)
-    );
-  }
-
-  /** At an attempt start: one reconnect of each owner-scoped server, which holds the gate until it settles (N48). */
+  /** At an attempt start: one reconnect of each owner-scoped server, with the changed-grant wait. */
   private async reconnectOwnerScoped(record: ClientSet): Promise<void> {
-    const gate = record.gate;
     const scope = this.scopes.get(record.key.chatId);
 
-    if (gate === undefined || scope === undefined) return;
-
-    if (!usesOwnerCredentials(scope.origin)) return;
-    gate.starting += 1;
-
-    try {
-      const connects = await record.runtime.reconnectOwnerScoped(scope.signal);
-
-      for (const connect of connects) holdUntilSettled(gate, connect);
-    } finally {
-      gate.starting -= 1;
+    if (record.gate !== undefined) {
+      await reconnectHolding(record.gate, scope, record.runtime);
     }
   }
 

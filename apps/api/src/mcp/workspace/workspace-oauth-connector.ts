@@ -104,6 +104,18 @@ function fingerprintWith(
   return `${grants}|${ids.join(',')}`;
 }
 
+/** The transport of a connection, with the binding check before each send. */
+function guarded(
+  guard: () => Promise<void>,
+  transport: McpFetch,
+): McpFetch['fetch'] {
+  return async (target, init) => {
+    await guard();
+
+    return transport.fetch(target, init);
+  };
+}
+
 /** Whether the connection lost access, the record of the loss, and what the owner must do. */
 type Loss = { lost: boolean; fingerprint?: string; login?: McpOAuthLogin };
 
@@ -244,11 +256,7 @@ class WorkspaceEntry {
     const guard = () => this.checkBinding(access, discovery, loss);
 
     const granted = createOAuthConnectionFetch({
-      send: async (target, init) => {
-        await guard();
-
-        return transport.fetch(target, init);
-      },
+      send: guarded(guard, transport),
       access,
       key: discovery,
       onLostAccess: (seen) =>
