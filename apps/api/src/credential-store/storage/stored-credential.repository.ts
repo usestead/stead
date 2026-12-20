@@ -12,6 +12,7 @@ import type { SealedPayload } from './credential-cipher';
 import { CLEAR_REFRESH_STATE, grantReplacement } from './grant-replacement';
 import {
   inLane,
+  laneOf,
   purgeKeyIds,
   type CredentialLane,
   type PurgeCounts,
@@ -96,16 +97,18 @@ function clientOfIssuer(issuer: string) {
   );
 }
 
-function installationGrantOf(key: {
-  readonly resource: string;
-  readonly issuer: string;
-}) {
+type GrantKey = { readonly resource: string; readonly issuer: string };
+
+/** The grants of one holder (`null`: the installation), or its one grant of `key`. */
+function grantsOf(holder: string | null, key?: GrantKey) {
   return and(
     eq(storedCredentials.service, 'mcp'),
     eq(storedCredentials.kind, 'oauth'),
-    isNull(storedCredentials.ownerUserId),
-    eq(storedCredentials.resource, key.resource),
-    eq(storedCredentials.issuer, key.issuer),
+    holder === null
+      ? isNull(storedCredentials.ownerUserId)
+      : eq(storedCredentials.ownerUserId, holder),
+    key && eq(storedCredentials.resource, key.resource),
+    key && eq(storedCredentials.issuer, key.issuer),
   );
 }
 
@@ -366,33 +369,34 @@ export class StoredCredentialRepository {
   }
 
   /** The installation grant of one canonical resource and issuer. */
-  async findInstallationGrant(key: {
-    readonly resource: string;
-    readonly issuer: string;
-  }): Promise<Row | undefined> {
-    return inLane(this.db, 'system', async (tx) => {
+  findInstallationGrant(key: GrantKey): Promise<Row | undefined> {
+    return this.findOwnerGrant(null, key);
+  }
+
+  listInstallationGrants(): Promise<ReadonlyArray<Row>> {
+    return this.listOwnerGrants(null);
+  }
+
+  /** The grant of one holder (`null`: the installation) for one key, on that holder's lane. */
+  async findOwnerGrant(
+    holder: string | null,
+    key: GrantKey,
+  ): Promise<Row | undefined> {
+    return inLane(this.db, laneOf({ ownerUserId: holder }), async (tx) => {
       const [row] = await tx
         .select()
         .from(storedCredentials)
-        .where(installationGrantOf(key))
+        .where(grantsOf(holder, key))
         .limit(1);
 
       return row;
     });
   }
 
-  async listInstallationGrants(): Promise<ReadonlyArray<Row>> {
-    return inLane(this.db, 'system', async (tx) =>
-      tx
-        .select()
-        .from(storedCredentials)
-        .where(
-          and(
-            eq(storedCredentials.service, 'mcp'),
-            eq(storedCredentials.kind, 'oauth'),
-            isNull(storedCredentials.ownerUserId),
-          ),
-        ),
+  /** Every grant of one holder, on that holder's lane. */
+  async listOwnerGrants(holder: string | null): Promise<ReadonlyArray<Row>> {
+    return inLane(this.db, laneOf({ ownerUserId: holder }), async (tx) =>
+      tx.select().from(storedCredentials).where(grantsOf(holder)),
     );
   }
 

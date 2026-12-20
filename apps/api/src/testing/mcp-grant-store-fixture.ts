@@ -36,6 +36,8 @@ export function grantStoreOver(
     readonly protect?: (value: string) => void;
     /** How long a refresh waits for a peer's lease. */
     readonly waitMs?: number;
+    /** The owner whose grants the store reads; absent, the installation's. */
+    readonly holder?: string;
   } = {},
 ) {
   const protect = options.protect ?? (() => undefined);
@@ -65,6 +67,7 @@ export function grantStoreOver(
       waitMs: options.waitMs ?? 40,
       pollMs: 2,
     },
+    ...(options.holder !== undefined && { holder: options.holder }),
     protect,
     ...refresh,
     now,

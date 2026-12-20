@@ -27,3 +27,5 @@ export {
 export { CredentialKeyCheckError } from './keys/credential-key-check';
 
 export type { GrantExchange } from './refresh/grant-refresher';
+
+export { canonicalResourceKey } from './storage/mcp-grant-key';

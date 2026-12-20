@@ -77,7 +77,7 @@ function outgoing(init: RequestInit | undefined): Outgoing {
 }
 
 /** A global `Response` over the answer, streamed: nothing is buffered and a cancel reaches the socket. */
-function toGlobalResponse(response: UndiciResponse): Response {
+export function toGlobalResponse(response: UndiciResponse): Response {
   const reader = response.body?.getReader();
 
   const body =

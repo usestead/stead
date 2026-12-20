@@ -3,6 +3,8 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { isRecord } from '@workspace/runtime-safety';
 
 import { StoredCredentialRepository } from '../credential-store/storage/stored-credential.repository';
+import { OwnerGrantStoreModule } from '../credential-store/credential-store.module';
+import { OwnerMcpBindings } from '../credential-store/mcp-grants';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { MachineConnector } from '../machines/machine-connector.service';
@@ -12,6 +14,7 @@ import {
   EMPTY_MCP_RUNTIME_SERVER_DEFINITIONS,
   MCP_RUNTIME_SERVER_DEFINITIONS,
   McpRuntimeModule,
+  OPERATOR_OAUTH_STORAGE,
 } from './mcp-runtime.module';
 import { McpRuntimeService } from './mcp-runtime.service';
 import { WorkspaceMcpClients } from './workspace-mcp-clients';
@@ -108,7 +111,8 @@ describe('McpRuntimeModule', () => {
     });
 
     // Built by factory so the Machine connector reaches it: a Workspace bound
-    // to a Machine resolves its MCP servers there.
+    // to a Machine resolves its MCP servers there. The grant storage and the
+    // owner bindings serve its entries with `oauth`.
     const providers: ReadonlyArray<unknown> = Array.isArray(workerProviders)
       ? workerProviders
       : [];
@@ -120,8 +124,19 @@ describe('McpRuntimeModule', () => {
 
     expect(workspaceProvider).toMatchObject({
       provide: WorkspaceMcpClients,
-      inject: [McpRuntimeService, MachineConnector],
+      inject: [McpRuntimeService, MachineConnector, expect.any(Symbol)],
     });
+
+    expect(providers).toContainEqual(
+      expect.objectContaining({
+        inject: [
+          InstanceConfigService,
+          OPERATOR_OAUTH_STORAGE,
+          OwnerMcpBindings,
+        ],
+      }),
+    );
+    expect(workerImports).toContain(OwnerGrantStoreModule);
   });
 
   it('creates one runtime per Nest application graph', async () => {

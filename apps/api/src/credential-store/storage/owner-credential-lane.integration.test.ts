@@ -241,6 +241,38 @@ describe('owner Credential lane', () => {
     });
   });
 
+  describe('the grant reads of a connection (T8)', () => {
+    const KEY = {
+      resource: 'https://mcp.example/mcp',
+      issuer: 'https://auth.example',
+    };
+
+    it('An owner reads the own grant of a key on the owner lane', async () => {
+      await expect(
+        repository.findOwnerGrant(ownerA, KEY),
+      ).resolves.toMatchObject({ id: grantA, ownerUserId: ownerA });
+      await expect(repository.listOwnerGrants(ownerA)).resolves.toMatchObject([
+        { id: grantA },
+      ]);
+    });
+
+    it('Another owner reads no grant of A, by key or by list', async () => {
+      await expect(repository.findOwnerGrant(ownerB, KEY)).resolves.toBe(
+        undefined,
+      );
+      await expect(repository.listOwnerGrants(ownerB)).resolves.toEqual([]);
+    });
+
+    it('The installation reads no owner grant of the same key', async () => {
+      await expect(repository.findInstallationGrant(KEY)).resolves.toBe(
+        undefined,
+      );
+      await expect(
+        repository.listInstallationGrants(),
+      ).resolves.not.toContainEqual(expect.objectContaining({ id: grantA }));
+    });
+  });
+
   describe('owner grant service (T8)', () => {
     const grants = () => new OwnerMcpGrants(new OwnerGrantRepository(db), ring);
 

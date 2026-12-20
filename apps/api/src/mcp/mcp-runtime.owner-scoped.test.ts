@@ -1,0 +1,241 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  McpRuntimeService,
+  type McpRuntimeClient,
+  type McpRuntimeClientFactory,
+} from './mcp-runtime.service';
+import type {
+  McpOAuthConnector,
+  McpOAuthOpening,
+} from './oauth/operator-connector';
+
+const RESOURCE = 'https://docs.example.test/mcp';
+const HOUR_MS = 60 * 60_000;
+
+function connection(fingerprint: string): McpOAuthOpening {
+  return {
+    kind: 'connection',
+    resource: RESOURCE,
+    fingerprint,
+    fetch: vi.fn<typeof fetch>(),
+    protectedValues: () => [],
+    lostAccess: () => false,
+    authFingerprint: () => fingerprint,
+    dispose: vi.fn(),
+  };
+}
+
+function connectorOf(first: McpOAuthOpening) {
+  const state = { opening: first, fingerprint: first.fingerprint };
+
+  const open = vi.fn<McpOAuthConnector['open']>(() =>
+    Promise.resolve(state.opening),
+  );
+
+  const connector: McpOAuthConnector = {
+    open,
+    fingerprint: () => Promise.resolve(state.fingerprint),
+    dispose: () => undefined,
+  };
+
+  return { state, open, connector };
+}
+
+function client(): McpRuntimeClient {
+  return {
+    discover: vi.fn(() => Promise.resolve({ tools: [], refused: [] })),
+    close: vi.fn(() => Promise.resolve()),
+  };
+}
+
+/** A factory that records each config, so a test can drop the connection it made. */
+function recordingFactory() {
+  const disconnects: Array<() => void> = [];
+  const clients: Array<McpRuntimeClient> = [];
+
+  const factory = vi.fn<McpRuntimeClientFactory>((config) => {
+    disconnects.push(() => config.onDisconnect?.());
+    const made = client();
+    clients.push(made);
+
+    return Promise.resolve(made);
+  });
+
+  return { factory, disconnects, clients };
+}
+
+function ownerRuntime(
+  connector: McpOAuthConnector,
+  clientFactory: McpRuntimeClientFactory,
+) {
+  return new McpRuntimeService(
+    { docs: { url: RESOURCE, oauth: {} } },
+    { clientFactory, oauth: connector, ownerScoped: true },
+  );
+}
+
+const stateOf = (runtime: McpRuntimeService) =>
+  runtime.snapshotServerStates()[0];
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('an owner-scoped server', () => {
+  it('An owner-scoped server reconnects only inside an attempt', async () => {
+    vi.useFakeTimers();
+    const { connector, open } = connectorOf(connection('grants-1'));
+    const { factory, disconnects } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    disconnects[0]?.();
+    await vi.advanceTimersByTimeAsync(10 * HOUR_MS);
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(stateOf(runtime)).toMatchObject({ state: 'unavailable' });
+
+    await runtime.reconnectOwnerScoped();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(stateOf(runtime)).toMatchObject({ state: 'available' });
+
+    await runtime.stop();
+  });
+
+  it('does not wait for the reconnect of a server that is not in auth', async () => {
+    vi.useFakeTimers();
+    const { connector } = connectorOf(connection('grants-1'));
+    const { factory, disconnects } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    disconnects[0]?.();
+    factory.mockImplementation(() => new Promise(() => undefined));
+
+    await runtime.reconnectOwnerScoped();
+
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(stateOf(runtime)).toMatchObject({ state: 'unavailable' });
+
+    runtime.stopOwnerScoped();
+
+    const stopping = runtime.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    await stopping;
+  });
+
+  it('An idle owner set sends no refresh: no periodic discovery runs', async () => {
+    vi.useFakeTimers();
+    const { connector } = connectorOf(connection('grants-1'));
+    const { factory, clients } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    await vi.advanceTimersByTimeAsync(5 * HOUR_MS);
+
+    expect(clients[0]?.discover).toHaveBeenCalledTimes(1);
+
+    await runtime.stop();
+  });
+
+  it('An owner-scoped server in auth with no change stays down', async () => {
+    const { connector, open } = connectorOf({
+      kind: 'auth',
+      resource: RESOURCE,
+      fingerprint: 'grants-1',
+    });
+
+    const runtime = ownerRuntime(connector, recordingFactory().factory);
+
+    await runtime.start();
+    await runtime.reconnectOwnerScoped();
+    await runtime.reconnectOwnerScoped();
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(stateOf(runtime)).toMatchObject({ reason: 'auth' });
+
+    await runtime.stop();
+  });
+
+  it('A changed grant reconnects at attempt start, before the catalog', async () => {
+    const { connector, state, open } = connectorOf({
+      kind: 'auth',
+      resource: RESOURCE,
+      fingerprint: 'grants-1',
+    });
+
+    const runtime = ownerRuntime(connector, recordingFactory().factory);
+
+    await runtime.start();
+    state.fingerprint = 'grants-2';
+    state.opening = connection('grants-2');
+    await runtime.reconnectOwnerScoped();
+
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(stateOf(runtime)).toMatchObject({ state: 'available' });
+
+    await runtime.stop();
+  });
+
+  it('An owner-scoped reconnect stops with its attempt, and the change stays pending', async () => {
+    vi.useFakeTimers();
+
+    const { connector, state, open } = connectorOf({
+      kind: 'auth',
+      resource: RESOURCE,
+      fingerprint: 'grants-1',
+    });
+
+    const { factory } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    state.fingerprint = 'grants-2';
+    state.opening = connection('grants-2');
+    factory.mockImplementation(() => new Promise(() => undefined));
+
+    // Short attempts in a row: each waits at most 30 s, then ends first.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const waiting = runtime.reconnectOwnerScoped();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waiting;
+      runtime.stopOwnerScoped();
+
+      expect(stateOf(runtime)).toMatchObject({ reason: 'auth' });
+    }
+
+    expect(open).toHaveBeenCalledTimes(4);
+
+    factory.mockImplementation(() => Promise.resolve(client()));
+    await runtime.reconnectOwnerScoped();
+
+    expect(stateOf(runtime)).toMatchObject({ state: 'available' });
+
+    const stopping = runtime.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    await stopping;
+  });
+
+  it('keeps the timers of a runtime that is not owner-scoped', async () => {
+    vi.useFakeTimers();
+    const { connector, open } = connectorOf(connection('grants-1'));
+    const { factory, disconnects } = recordingFactory();
+
+    const runtime = new McpRuntimeService(
+      { docs: { url: RESOURCE, oauth: {} } },
+      { clientFactory: factory, oauth: connector, random: () => 0 },
+    );
+
+    await runtime.start();
+    disconnects[0]?.();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(open).toHaveBeenCalledTimes(2);
+
+    await runtime.stop();
+  });
+});

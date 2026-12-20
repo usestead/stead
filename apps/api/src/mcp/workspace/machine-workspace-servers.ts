@@ -28,6 +28,7 @@ import {
   type McpMachineRuntimeDefinition,
   type McpMachineServerClientConfig,
 } from '../client/mcp-server-client';
+import { type McpRuntimeServerDefinition } from '@workspace/mcp-workspace';
 import { type McpRuntimeClient } from '../mcp-runtime.service';
 
 /**
@@ -42,9 +43,6 @@ const MACHINE_MCP_ENVELOPE: MachineRequestEnvelope = Object.freeze({
 const UNAVAILABLE_ID = 'workspace';
 const UNAVAILABLE_REASON = 'Workspace MCP configuration unavailable';
 
-/** Until the hub opens Workspace OAuth entries, such an entry stays down and is never relayed. */
-const OAUTH_ENTRY_REASON = 'this server needs a login';
-
 /** The Machine and absolute path one Machine Workspace root names. */
 export type MachineWorkspaceTarget = Readonly<{
   machine: string;
@@ -52,8 +50,9 @@ export type MachineWorkspaceTarget = Readonly<{
 }>;
 
 /** One Workspace server as the hub holds it: the name a Machine resolved, or
- *  the diagnostic that kept it unavailable. The hub never holds a command, a
- *  URL, or a header. */
+ *  the diagnostic that kept it unavailable. The hub never holds a command or a
+ *  header, and holds a URL only for an entry with `oauth`, which it opens
+ *  itself (D3). */
 export type WorkspaceServerConfig =
   | Readonly<{
       id: string;
@@ -63,9 +62,16 @@ export type WorkspaceServerConfig =
   | Readonly<{
       id: string;
       state: 'configured';
-      definition: McpMachineRuntimeDefinition;
+      definition: McpMachineRuntimeDefinition | WorkspaceOAuthDefinition;
       protectedValues: ReadonlyArray<string>;
     }>;
+
+/** A Workspace entry with `oauth`: the Machine-resolved URL, opened by the hub. */
+export type WorkspaceOAuthDefinition = Extract<
+  McpRuntimeServerDefinition,
+  { url: string }
+> &
+  Readonly<{ oauth: Readonly<{ scope?: string }> }>;
 
 export type ConfiguredServerConfig = Extract<
   WorkspaceServerConfig,
@@ -227,7 +233,19 @@ function machineServerConfig(
   // The hub opens an entry with `oauth` itself (D3), never through the
   // Machine relay, so it gets no `machine` definition and no `mcp.open`.
   if (entry.oauth !== undefined) {
-    return unavailableConfig(entry.name, OAUTH_ENTRY_REASON);
+    const oauth: WorkspaceOAuthDefinition = Object.freeze({
+      url: entry.oauth.url,
+      oauth: Object.freeze(
+        entry.oauth.scope === undefined ? {} : { scope: entry.oauth.scope },
+      ),
+    });
+
+    return {
+      id: entry.name,
+      state: 'configured',
+      definition: oauth,
+      protectedValues: [],
+    };
   }
 
   const definition: McpMachineRuntimeDefinition = Object.freeze({

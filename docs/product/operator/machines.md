@@ -567,3 +567,9 @@ as expected rather than as evidence the Machine is reachable.
   can read process environment data accessible to that user. Run the host daemon
   as a separate OS user when hub credentials must stay out of host Workspaces.
   Values the box resolves come back only for redaction.
+- **OAuth entries stay on the hub.** A Workspace entry with OAuth is opened by
+  the hub, not the box: the box reports the entry's URL, which may hold no
+  interpolation token, and the hub sends it no token, client secret, or
+  authorization URL. A server that only the box's network reaches is
+  unavailable for such an entry. See
+  [Workspace entries with OAuth](mcp-tools.md#workspace-entries-with-oauth).

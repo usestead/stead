@@ -1,0 +1,322 @@
+import {
+  canonicalResourceKey,
+  type BindingTarget,
+} from '../../credential-store/mcp-grants';
+import type { CredentialKeyRing } from '../../credential-store/credential-keys';
+import type { McpGrantStore } from '../../credential-store/mcp-grant-store';
+import type { McpGrantBindingRow } from '../../db/schema';
+import { discoverMcpOAuth, type McpDiscoveryResult } from '../oauth/discovery';
+import { definitionDigestMatches } from '../oauth/definition-digest';
+import {
+  createMcpFetch,
+  type McpFetch,
+  type McpFetchDeps,
+} from '../egress/mcp-fetch';
+import {
+  createOAuthConnectionFetch,
+  McpGrantUnavailableError,
+  toGlobalResponse,
+} from '../oauth/oauth-connection-fetch';
+import type {
+  McpOAuthConnector,
+  McpOAuthOpening,
+  McpOAuthServer,
+} from '../oauth/operator-connector';
+import { ownerLoginFetch } from '../owner-logins/owner-login';
+import { workspaceEntryFacts } from '../owner-logins/owner-binding';
+import { isOperatorName } from './workspace-mcp-entries';
+
+/** The grant reads of one owner, admitted as a Workspace source. */
+export type WorkspaceGrantAccess = Pick<
+  McpGrantStore,
+  | 'fingerprint'
+  | 'opening'
+  | 'fingerprintAsSeen'
+  | 'current'
+  | 'recover'
+  | 'markNeedsLogin'
+  | 'recordChallengeScope'
+>;
+
+export type WorkspaceConnectorDeps = {
+  readonly ring: CredentialKeyRing;
+  /** The grants of one owner on that owner's lane, never the installation's. */
+  readonly access: (ownerUserId: string) => WorkspaceGrantAccess;
+  readonly bindings: {
+    readonly ofEntry: (
+      ownerUserId: string,
+      target: BindingTarget,
+      serverName: string,
+    ) => Promise<ReadonlyArray<McpGrantBindingRow>>;
+  };
+  /** The operator server ids: an entry with one of them never gets a token (C4). */
+  readonly operatorServerIds: () => ReadonlyArray<string>;
+  /** `mcpOAuth.privateHosts`: exempt for authorization-server requests only (S13). */
+  readonly privateHosts: McpFetchDeps['privateHosts'];
+  readonly resolve: McpFetchDeps['resolve'];
+  readonly protectedValues: () => ReadonlyArray<string>;
+  /** The transport under the admitted fetch: the one seam of `createMcpFetch`. */
+  readonly fetch?: McpFetchDeps['fetch'];
+  /** Closes the sockets of the refreshes: at shutdown. */
+  readonly dispose?: () => void;
+};
+
+/** The owner and the Workspace root of one client set, and whether an attempt holds it. */
+export type WorkspaceConnectorScope = {
+  readonly ownerUserId: string;
+  readonly target: BindingTarget;
+  /** True only while a Run attempt of an owner origin holds the client set (D7). */
+  readonly inAttempt: () => boolean;
+};
+
+/** The bindings of the entry whose digest names the entry as it is now, for its resource. */
+function matchingBindings(
+  deps: WorkspaceConnectorDeps,
+  server: McpOAuthServer,
+  resource: string,
+  rows: ReadonlyArray<McpGrantBindingRow>,
+): ReadonlyArray<McpGrantBindingRow> {
+  const facts = workspaceEntryFacts(server.serverId, {
+    url: server.url,
+    ...(server.oauth.scope !== undefined && { scope: server.oauth.scope }),
+  });
+
+  const canonical = canonicalResourceKey(resource);
+
+  return rows.filter(
+    (row) =>
+      row.resource === canonical &&
+      definitionDigestMatches(deps.ring, facts, {
+        digest: row.definitionDigest,
+        keyId: row.digestKeyId,
+      }),
+  );
+}
+
+/** The grants of the resource and the bindings that name this entry, as one record. */
+function fingerprintWith(
+  grants: string,
+  bindings: ReadonlyArray<McpGrantBindingRow>,
+): string {
+  const ids = bindings.map((row) => row.id).toSorted();
+
+  return `${grants}|${ids.join(',')}`;
+}
+
+/** Whether the connection lost access, and the record of the loss. */
+type Loss = { lost: boolean; fingerprint?: string };
+
+function lose(loss: Loss, seen: string | undefined): void {
+  loss.lost = true;
+  loss.fingerprint = seen;
+}
+
+type Connection = {
+  readonly access: WorkspaceGrantAccess;
+  readonly discovery: McpDiscoveryResult;
+  readonly transport: McpFetch;
+  readonly granted: typeof fetch;
+  readonly loss: Loss;
+};
+
+class WorkspaceEntry {
+  constructor(
+    private readonly deps: WorkspaceConnectorDeps,
+    private readonly scope: WorkspaceConnectorScope,
+    private readonly server: McpOAuthServer,
+  ) {}
+
+  private bindingRows(): Promise<ReadonlyArray<McpGrantBindingRow>> {
+    return this.deps.bindings.ofEntry(
+      this.scope.ownerUserId,
+      this.scope.target,
+      this.server.serverId,
+    );
+  }
+
+  private collides(): boolean {
+    return isOperatorName(this.server.serverId, this.deps.operatorServerIds());
+  }
+
+  /** Whether a binding applies to the grant key, and the bindings that name this entry. */
+  async applying(
+    key: McpDiscoveryResult,
+  ): Promise<{ applies: boolean; matched: ReadonlyArray<McpGrantBindingRow> }> {
+    const matched = matchingBindings(
+      this.deps,
+      this.server,
+      key.resource,
+      await this.bindingRows(),
+    );
+
+    return {
+      applies:
+        !this.collides() && matched.some((row) => row.issuer === key.issuer),
+      matched,
+    };
+  }
+
+  async fingerprint(
+    access: WorkspaceGrantAccess,
+    resource: string,
+  ): Promise<string> {
+    const [grants, rows] = await Promise.all([
+      access.fingerprint(resource),
+      this.bindingRows(),
+    ]);
+
+    return fingerprintWith(
+      grants,
+      matchingBindings(this.deps, this.server, resource, rows),
+    );
+  }
+
+  async open(): Promise<McpOAuthOpening> {
+    // Outside an attempt the client set connects to nothing (D7).
+    if (!this.scope.inAttempt()) throw new McpGrantUnavailableError();
+
+    const requests = ownerLoginFetch(
+      this.deps.privateHosts,
+      this.deps.resolve,
+      this.deps.fetch,
+    );
+
+    let discovery: McpDiscoveryResult;
+
+    try {
+      discovery = await discoverMcpOAuth({
+        serverUrl: this.server.url,
+        fetch: requests.authorization,
+        resourceFetch: requests.resource,
+      });
+    } finally {
+      requests.dispose();
+    }
+
+    const access = this.deps.access(this.scope.ownerUserId);
+    const opening = await access.opening(discovery);
+    const binding = await this.applying(discovery);
+    const fingerprint = fingerprintWith(opening.fingerprint, binding.matched);
+
+    // A grant with no binding of this root and digest is never used (D8).
+    if (!opening.usable || !binding.applies) {
+      return { kind: 'auth', resource: discovery.resource, fingerprint };
+    }
+
+    return this.connection(access, discovery, fingerprint);
+  }
+
+  private connection(
+    access: WorkspaceGrantAccess,
+    discovery: McpDiscoveryResult,
+    fingerprint: string,
+  ): McpOAuthOpening {
+    // The MCP server URL of a Workspace source gets no private-host exemption (S13).
+    const transport: McpFetch = createMcpFetch({
+      mode: { kind: 'connection' },
+      source: { kind: 'workspace' },
+      privateHosts: [],
+      resolve: this.deps.resolve,
+      ...(this.deps.fetch !== undefined && { fetch: this.deps.fetch }),
+    });
+
+    const loss: Loss = { lost: false };
+
+    const granted = createOAuthConnectionFetch({
+      send: transport.fetch,
+      access,
+      key: discovery,
+      onLostAccess: (seen) => lose(loss, seen),
+    });
+
+    return {
+      kind: 'connection',
+      resource: discovery.resource,
+      fingerprint,
+      fetch: (input: string | URL | Request, init?: RequestInit) =>
+        this.request(
+          { access, discovery, transport, granted, loss },
+          input,
+          init,
+        ),
+      protectedValues: this.deps.protectedValues,
+      lostAccess: () => loss.lost,
+      authFingerprint: () => loss.fingerprint ?? fingerprint,
+      dispose: () => transport.dispose(),
+    };
+  }
+
+  /**
+   * One request of the connection: refused outside an attempt but for the
+   * close, and refused when no binding applies any more. The binding is read
+   * again for each request, so a disconnect stops the next one (C4).
+   */
+  private async request(
+    connection: Connection,
+    input: string | URL | Request,
+    init: RequestInit | undefined,
+  ): Promise<Response> {
+    if (!this.scope.inAttempt()) {
+      return this.outsideAttempt(connection.transport, input, init);
+    }
+
+    const { discovery, access } = connection;
+    const binding = await this.applying(discovery);
+
+    if (!binding.applies) {
+      lose(
+        connection.loss,
+        await this.fingerprint(access, discovery.resource).catch(
+          () => undefined,
+        ),
+      );
+
+      throw new McpGrantUnavailableError();
+    }
+
+    return connection.granted(input, init);
+  }
+
+  /** Only the close of the transport leaves outside an attempt, and it carries no token. */
+  private async outsideAttempt(
+    transport: McpFetch,
+    input: string | URL | Request,
+    init: RequestInit | undefined,
+  ): Promise<Response> {
+    if ((init?.method ?? 'GET').toUpperCase() !== 'DELETE') {
+      throw new McpGrantUnavailableError();
+    }
+
+    const headers = new Headers(init?.headers);
+    headers.delete('authorization');
+
+    return toGlobalResponse(
+      await transport.fetch(input instanceof Request ? input.url : input, {
+        method: 'DELETE',
+        headers: Object.fromEntries(headers),
+        signal: init?.signal ?? undefined,
+      }),
+    );
+  }
+}
+
+/**
+ * The OAuth side of one Workspace client set (D3, D8): the hub opens each
+ * entry with `oauth` with the grant of the owner of the Chat, only while a
+ * binding of that owner, root, and digest applies, and only inside a Run
+ * attempt. The Machine never sees a token.
+ */
+export function createWorkspaceConnector(
+  deps: WorkspaceConnectorDeps,
+  scope: WorkspaceConnectorScope,
+): McpOAuthConnector {
+  const access = deps.access(scope.ownerUserId);
+
+  return {
+    fingerprint: (resource, server) =>
+      new WorkspaceEntry(deps, scope, server).fingerprint(access, resource),
+    // The refresh fetches belong to the process-wide owner of `access`.
+    dispose: () => undefined,
+    open: (server) => new WorkspaceEntry(deps, scope, server).open(),
+  };
+}

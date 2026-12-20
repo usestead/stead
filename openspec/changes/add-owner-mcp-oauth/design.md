@@ -198,7 +198,7 @@ Recorded while layer 2 was implemented. Each is a narrowing or a detail the deci
   Streamable HTTP, so the Connect and the completion both digest the server id, `http`, the URL, and the scope.
 - **N13. Until layer 3, an entry with `oauth` is unavailable as `this server needs a login`.** The hub sends no
   `mcp.open` for it and the daemon refuses one, so the interim state fails closed. Layer 3 replaces the reason with
-  `auth` and opens the entry.
+  `auth` and opens the entry. Closed by `owner-workspace`.
 - **N15. The Machine of a binding is the Machine name of the Workspace root.** D8 reads the binding target from
   `chats.workspace_root` and `workspace_executor_id`. The executor id is the Machine name that the `machine://` locator
   of the root names, so a login stores that name and the path of the locator, and layer 3 compares the same pair.
@@ -208,13 +208,38 @@ Recorded while layer 2 was implemented. Each is a narrowing or a detail the deci
   grant that the owner holds for that origin. Layer 3 can take the key from the recorded entry result instead.
 - **N17. Connect does not refuse an entry named like an operator server.** The confirm request refuses it, and the
   check at use of task 3.2 makes any binding of such an entry inert, so a login for it stores a grant that no
-  connection of that entry uses.
+  connection of that entry uses. Closed by `owner-workspace`: such an entry is `name_collision` and gets no token.
 - **N27. A confirmation and a completion read the bindings under the grant lock.** Each takes the update lock on the
   owner grant of its key, then reads the bindings of the target and key and deletes those it supersedes in the same
   transaction. Two of them across a key rotation run one after the other, so they never leave two bindings of one
   entry. A read before the transaction let both see no binding and both insert one.
 - **N14. The registrable-domain warning ships with `owner-bindings`.** It needs the `tldts` entry of task 2.6, so the
   Connect response of the `owner-logins` half has no warning field.
+
+### Implementation notes (`owner-workspace`, 2026-12-20)
+
+Recorded while layer 3 was implemented. N13 and N17 close here; N16 stays open for the entry card (task 3.3).
+
+- **N18. An attempt holds the client set from its start.** The fetch of an owner-scoped connection counts as inside an
+  attempt while an attempt start runs `startForChat` for that set, and while the model call of an attempt holds it
+  (`beginAttempt` to `endAttempt`). Between those two points, during the rest of context preparation, it refuses every
+  request but the close. A reconnect that the attempt start did not wait for and that is still running then fails,
+  without consuming a changed grant of a server in `auth`, and the next attempt start reconnects it. The hold ends when
+  the last model call releases it, and every owner-scoped connect in flight stops then (D7).
+- **N19. An owner-scoped server runs no reconnect timer inside an attempt either.** D7 suspends the timer outside an
+  attempt. This layer runs none at all for an owner-scoped server: a server that drops during an attempt stays down
+  until the next attempt start reconnects it, which fails closed and needs no timer that an attempt end must cancel.
+- **N20. The attempt scope names the owner and the origin.** The attempt start records the owner and the origin of
+  its Run for the Chat, and an entry during the attempt uses that record. Only an origin that
+  `usesOwnerCredentials` admits gets an owner connector. The owner comes from the Run, never from the Machine answer.
+  A client set started with no such record has no owner connector, so its entries with `oauth` stay `auth`.
+- **N21. The auth record of a Workspace entry holds its bindings.** "A server records its grant key" asks for the row
+  id of the binding that applied. The record holds the fingerprint of the grants of the resource and the ids of every
+  binding of the entry at that root whose digest names the entry as it is now, whatever its issuer. So a confirmation
+  or a binding disconnect changes the record, and the next attempt start reconnects a server in `auth`.
+- **N22. The collision check at use reads the operator server ids of the process.** C4 checks each request against the
+  operator server ids. The configuration changes only at a process start, so the client set reads them when it starts,
+  and the wrapper checks them again on each request.
 
 ## Context
 

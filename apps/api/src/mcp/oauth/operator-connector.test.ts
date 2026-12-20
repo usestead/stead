@@ -245,7 +245,7 @@ describe('createOperatorConnector', () => {
     // The read that judged the grant unusable is the one the record holds,
     // so the login that landed after it counts as a change.
     expect(opening).toMatchObject({ kind: 'auth', fingerprint: `${row.id}:1` });
-    await expect(connector.fingerprint(GRANT_RESOURCE)).resolves.toBe(
+    await expect(connector.fingerprint(GRANT_RESOURCE, SERVER)).resolves.toBe(
       `${row.id}:2`,
     );
     expect(requests.some((request) => request.url === GRANT_RESOURCE)).toBe(
@@ -533,7 +533,7 @@ describe('createOperatorConnector', () => {
     const { repository, connector, sources } = setup();
     const row = await seedGrant(repository);
 
-    await expect(connector.fingerprint(GRANT_RESOURCE)).resolves.toBe(
+    await expect(connector.fingerprint(GRANT_RESOURCE, SERVER)).resolves.toBe(
       `${row.id}:1`,
     );
     expect(sources).toStrictEqual([{ kind: 'workspace' }]);

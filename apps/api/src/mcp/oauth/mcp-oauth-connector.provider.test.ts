@@ -62,8 +62,12 @@ describe('createOperatorOAuthConnector', () => {
       { ...storage, repository },
     );
 
-    await expect(connector?.fingerprint(GRANT_RESOURCE)).resolves.toBe(
-      `${row.id}:1`,
-    );
+    await expect(
+      connector?.fingerprint(GRANT_RESOURCE, {
+        serverId: 'docs',
+        url: GRANT_RESOURCE,
+        oauth: {},
+      }),
+    ).resolves.toBe(`${row.id}:1`);
   });
 });

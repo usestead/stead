@@ -29,13 +29,30 @@ import {
   type McpRuntimeClientFactory,
 } from './mcp-runtime.service';
 import {
+  collisionOf,
   configuredEntries,
-  isCaseOnlyCollision,
   runtimeDefinitions,
   runtimeState,
   unavailable,
   type WorkspaceMcpServerState,
 } from './workspace/workspace-mcp-entries';
+import {
+  createWorkspaceConnector,
+  type WorkspaceConnectorDeps,
+} from './workspace/workspace-oauth-connector';
+import {
+  inAttempt,
+  usesOwnerCredentials,
+  type AttemptGate,
+  type WorkspaceAttemptScope,
+} from './workspace/attempt-scope';
+
+export type { WorkspaceConnectorDeps } from './workspace/workspace-oauth-connector';
+
+export {
+  usesOwnerCredentials,
+  type WorkspaceAttemptScope,
+} from './workspace/attempt-scope';
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
@@ -77,6 +94,11 @@ export type WorkspaceMcpClientsOptions = Readonly<{
    * on an instance where the operator never configured that Machine.
    */
   connector?: MachineConnector;
+  /**
+   * How a Workspace entry with `oauth` reaches the grants and bindings of an
+   * owner. Absent, every such entry stays `auth` and opens no connection.
+   */
+  oauth?: WorkspaceConnectorDeps;
 }>;
 
 export type OperatorRuntime = Pick<
@@ -88,6 +110,8 @@ type ClientSet = {
   readonly key: WorkspaceMcpKey;
   readonly configs: ReadonlyArray<WorkspaceServerConfig>;
   readonly runtime: McpRuntimeService;
+  /** Set when an owner connector serves this set's entries with `oauth`. */
+  readonly gate?: AttemptGate;
   activeAttempts: number;
   lastUsed: number;
 };
@@ -113,6 +137,11 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
   private readonly operator: OperatorRuntime;
   private readonly clientFactory: McpRuntimeClientFactory | undefined;
   private readonly connector: MachineConnector | undefined;
+  private readonly oauth: WorkspaceConnectorDeps | undefined;
+  private readonly scopes = new Map<
+    string,
+    WorkspaceAttemptScope & { readonly at: number }
+  >();
   private readonly now: () => number;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
   private stopping = false;
@@ -126,6 +155,7 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     this.operator = operator;
     this.clientFactory = options.clientFactory;
     this.connector = options.connector;
+    this.oauth = options.oauth;
     this.now = options.now ?? Date.now;
     this.cleanupTimer = setInterval(
       () => this.cleanupIdle(),
@@ -133,13 +163,28 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     );
     this.cleanupTimer.unref?.();
   }
-  async startForChat(key: WorkspaceMcpKey): Promise<WorkspaceMcpEntryState> {
+  /**
+   * Starts the Chat's client set for `key`. An attempt start names its
+   * `scope`; an entry during the attempt reuses the scope of that attempt.
+   * Only a scope whose origin may use owner Credentials opens an entry with
+   * `oauth`, and an existing set reconnects its owner-scoped servers then.
+   */
+  async startForChat(
+    key: WorkspaceMcpKey,
+    scope?: WorkspaceAttemptScope,
+  ): Promise<WorkspaceMcpEntryState> {
     this.cleanupIdle();
+
+    if (scope !== undefined) {
+      this.scopes.set(key.chatId, { ...scope, at: this.now() });
+    }
+
     const id = keyString(key);
     const existing = this.records.get(id);
 
     if (existing !== undefined) {
       existing.lastUsed = this.now();
+      await this.reconnectOwnerScoped(existing);
 
       return this.describe(existing);
     }
@@ -256,6 +301,26 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     if (record === undefined) return;
     record.activeAttempts = Math.max(0, record.activeAttempts - 1);
     record.lastUsed = this.now();
+
+    // An owner-scoped reconnect stops with its attempt (D7).
+    if (record.activeAttempts === 0) record.runtime.stopOwnerScoped();
+  }
+
+  /** At an attempt start: one reconnect of each owner-scoped server, with the changed-grant wait. */
+  private async reconnectOwnerScoped(record: ClientSet): Promise<void> {
+    const gate = record.gate;
+    const scope = this.scopes.get(record.key.chatId);
+
+    if (gate === undefined || scope === undefined) return;
+
+    if (!usesOwnerCredentials(scope.origin)) return;
+    gate.starting += 1;
+
+    try {
+      await record.runtime.reconnectOwnerScoped(scope.signal);
+    } finally {
+      gate.starting -= 1;
+    }
   }
 
   async addToAttempt(
@@ -338,6 +403,17 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
 
       void this.stopRecord(record);
     }
+
+    // An idle Chat with no set keeps no attempt scope: its next attempt names one.
+    const live = new Set(
+      [...this.records.values()].map((record) => record.key.chatId),
+    );
+
+    for (const [chatId, scope] of this.scopes) {
+      if (!live.has(chatId) && now - scope.at >= IDLE_TIMEOUT_MS) {
+        this.scopes.delete(chatId);
+      }
+    }
   }
   async onModuleDestroy(): Promise<void> {
     if (this.stopping) return;
@@ -352,6 +428,7 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     await Promise.all(
       [...this.records.values()].map((record) => this.stopRecord(record)),
     );
+    this.oauth?.dispose?.();
   }
   private async awaitPendingStarts(chatId: string): Promise<void> {
     const prefix = `${chatId}\u0000`;
@@ -401,13 +478,43 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     }
   }
 
+  /**
+   * The owner connector of a new set, when the attempt that starts it may use
+   * owner Credentials: the owner comes from the Run, never from the Machine.
+   */
+  private ownerConnector(
+    chatId: string,
+    target: MachineWorkspaceTarget | undefined,
+    gate: AttemptGate,
+  ) {
+    const scope = this.scopes.get(chatId);
+
+    if (
+      this.oauth === undefined ||
+      target === undefined ||
+      scope === undefined ||
+      !usesOwnerCredentials(scope.origin)
+    ) {
+      return undefined;
+    }
+
+    return createWorkspaceConnector(this.oauth, {
+      ownerUserId: scope.ownerUserId,
+      target: { machine: target.machine, rootPath: target.path },
+      inAttempt: () => inAttempt(gate),
+    });
+  }
+
   private async createClientSet(key: WorkspaceMcpKey): Promise<ClientSet> {
     const target = machineWorkspaceTarget(key.root);
     const configs = await this.readConfigs(target);
     const operatorIds = this.operator.snapshotServerIds();
     const configured = configuredEntries(configs, operatorIds);
+    const gate: AttemptGate = { starting: 1 };
+    const oauth = this.ownerConnector(key.chatId, target, gate);
 
     const runtime = new McpRuntimeService(runtimeDefinitions(configured), {
+      ...(oauth !== undefined && { oauth, ownerScoped: true }),
       ...(this.clientFactory !== undefined && {
         clientFactory: this.clientFactory,
       }),
@@ -421,9 +528,24 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
       }),
     });
 
-    await runtime.start();
+    const record: ClientSet = {
+      key,
+      configs,
+      runtime,
+      ...(oauth !== undefined && { gate }),
+      activeAttempts: 0,
+      lastUsed: this.now(),
+    };
 
-    return { key, configs, runtime, activeAttempts: 0, lastUsed: this.now() };
+    gate.record = record;
+
+    try {
+      await runtime.start();
+    } finally {
+      gate.starting -= 1;
+    }
+
+    return record;
   }
 
   /**
@@ -471,12 +593,9 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
             return unavailable(config.id, config.reason);
           }
 
-          if (isCaseOnlyCollision(config.id, operatorIds)) {
-            return unavailable(
-              config.id,
-              'case-only collision with an operator server',
-            );
-          }
+          const collision = collisionOf(config, operatorIds);
+
+          if (collision !== undefined) return unavailable(config.id, collision);
 
           return runtimeState(config.id, states);
         }),

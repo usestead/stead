@@ -156,6 +156,11 @@ async function startWorkspaceMcp(
     boundWorkspaceMcpKey,
     effectivePermissionMode,
     workspaceMcpListing,
+    {
+      ownerUserId: input.userId,
+      origin: attempt.origin,
+      ...(input.abortSignal !== undefined && { signal: input.abortSignal }),
+    },
   );
 
   const dynamicResolver =

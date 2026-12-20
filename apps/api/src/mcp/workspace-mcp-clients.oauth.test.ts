@@ -1,0 +1,424 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  Headers,
+  Response,
+  fetch as undiciFetch,
+  type fetch as UndiciFetch,
+} from 'undici';
+import { isString } from '@workspace/runtime-safety';
+import { type McpServerEntry } from '@workspace/machine-protocol';
+
+import { canonicalResourceKey } from '../credential-store/mcp-grants';
+import type { McpGrantBindingRow } from '../db/schema';
+import { MachineConnector } from '../machines/machine-connector.service';
+import { createGrantRepositoryFake } from '../testing/in-memory-grant-repository';
+import {
+  GRANT_ISSUER,
+  GRANT_RESOURCE,
+  grantRing,
+  grantSecret,
+  seedOwnerGrant,
+} from '../testing/mcp-grant-fixtures';
+import { grantStoreOver } from '../testing/mcp-grant-store-fixture';
+import { createProtocolPeer } from '../testing/machine-protocol-peer';
+import {
+  createMcpTestFixture,
+  mcpStreamableHttpInitialize,
+  type McpTestFixture,
+} from '../testing/mcp-test-fixture';
+import { McpServerClient } from './client/mcp-server-client';
+import {
+  McpRuntimeService,
+  type McpRuntimeClient,
+  type McpRuntimeClientFactory,
+} from './mcp-runtime.service';
+import { keyedDefinitionDigest } from './oauth/definition-digest';
+import { workspaceEntryFacts } from './owner-logins/owner-binding';
+import {
+  usesOwnerCredentials,
+  WorkspaceMcpClients,
+  type WorkspaceMcpKey,
+} from './workspace-mcp-clients';
+
+const OWNER = 'owner-a';
+const TOKEN = grantSecret().accessToken;
+const ROOT = 'machine://devl/srv/work';
+const KEY: WorkspaceMcpKey = { chatId: 'chat-1', root: ROOT, generation: 1 };
+const SCOPE = { ownerUserId: OWNER, origin: 'owner' as const };
+const PUBLIC = [{ address: '93.184.216.34', family: 4 as const }];
+
+const cleanups: Array<() => Promise<void> | void> = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  vi.restoreAllMocks();
+});
+
+function json(body: Readonly<Record<string, string | ReadonlyArray<string>>>) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+async function mcpServer(): Promise<McpTestFixture> {
+  const fixture = await createMcpTestFixture({
+    $get: [{ kind: 'raw', status: 405, body: '' }],
+    initialize: [mcpStreamableHttpInitialize()],
+    'notifications/initialized': [{ kind: 'raw', status: 204, body: '' }],
+    'tools/list': [
+      {
+        kind: 'json',
+        body: {
+          jsonrpc: '2.0',
+          id: 1,
+          result: {
+            tools: [
+              {
+                name: 'search',
+                description: 'Search the docs.',
+                inputSchema: { type: 'object', properties: {} },
+              },
+            ],
+          },
+        },
+      },
+    ],
+    $delete: [{ kind: 'raw', status: 204, body: '' }],
+  });
+
+  cleanups.push(() => fixture.close());
+
+  return fixture;
+}
+
+/** The internet as the hub sees it: the OAuth metadata, and the MCP server behind its public name. */
+function network(fixture: McpTestFixture) {
+  const sent: Array<{ url: string; auth: string | null }> = [];
+
+  const transport = vi.fn<typeof UndiciFetch>((input, init) => {
+    const url = isString(input)
+      ? input
+      : 'url' in input
+        ? input.url
+        : input.href;
+
+    sent.push({ url, auth: new Headers(init?.headers).get('authorization') });
+
+    if (url.includes('oauth-protected-resource')) {
+      return Promise.resolve(
+        json({
+          resource: GRANT_RESOURCE,
+          authorization_servers: [GRANT_ISSUER],
+        }),
+      );
+    }
+
+    if (url.includes('oauth-authorization-server')) {
+      return Promise.resolve(
+        json({
+          issuer: GRANT_ISSUER,
+          authorization_endpoint: `${GRANT_ISSUER}/authorize`,
+          token_endpoint: `${GRANT_ISSUER}/token`,
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+        }),
+      );
+    }
+
+    const { dispatcher: _pinned, ...forwarded } = init ?? {};
+
+    return undiciFetch(fixture.url, forwarded);
+  });
+
+  return { sent, transport };
+}
+
+function binding(): McpGrantBindingRow {
+  const digest = keyedDefinitionDigest(
+    grantRing,
+    workspaceEntryFacts('docs', { url: GRANT_RESOURCE }),
+  );
+
+  return {
+    id: crypto.randomUUID(),
+    ownerUserId: OWNER,
+    machine: 'devl',
+    rootPath: '/srv/work',
+    serverName: 'docs',
+    resource: canonicalResourceKey(GRANT_RESOURCE),
+    issuer: GRANT_ISSUER,
+    definitionDigest: digest.digest,
+    digestKeyId: digest.keyId,
+    createdAt: new Date(),
+  };
+}
+
+function machine(servers: ReadonlyArray<McpServerEntry>) {
+  const peer = createProtocolPeer({
+    roots: ['/srv/work'],
+    answers: { 'mcp.servers': { value: { servers: [...servers] } } },
+  });
+
+  const connector = new MachineConnector({
+    machines: {
+      ssh: { knownHostsFile: '/etc/stead/machine_known_hosts' },
+      hosts: { devl: { destination: 'box' } },
+    },
+    hubVersion: '9.9.9',
+    bindIdentity: () => Promise.resolve('match'),
+    handshakeTimeoutMs: 2000,
+    requestHandler: peer.factory.requestHandler,
+    streamHandler: peer.factory.streamHandler,
+    transportFactory: { open: (options) => peer.factory.open(options) },
+  });
+
+  cleanups.push(() => connector.onModuleDestroy());
+
+  return { connector, peer };
+}
+
+const OAUTH_ENTRY: McpServerEntry = {
+  name: 'docs',
+  state: 'available',
+  transport: 'http',
+  oauth: { url: GRANT_RESOURCE },
+};
+
+const PLAIN_ENTRY: McpServerEntry = {
+  name: 'plain',
+  state: 'available',
+  transport: 'http',
+};
+
+type SetupOptions = {
+  servers?: ReadonlyArray<McpServerEntry>;
+  operatorIds?: ReadonlyArray<string>;
+  addresses?: typeof PUBLIC;
+};
+
+async function setup(options: SetupOptions = {}) {
+  const fixture = await mcpServer();
+  const net = network(fixture);
+  const repository = createGrantRepositoryFake();
+  const bindings: Array<McpGrantBindingRow> = [];
+  const machineOpens: Array<string> = [];
+
+  const { connector, peer } = machine(
+    options.servers ?? [OAUTH_ENTRY, PLAIN_ENTRY],
+  );
+
+  const operator = new McpRuntimeService(
+    Object.fromEntries(
+      (options.operatorIds ?? []).map((id) => [
+        id,
+        { url: 'https://operator.example/mcp' },
+      ]),
+    ),
+    { clientFactory: () => new Promise(() => undefined) },
+  );
+
+  const clientFactory: McpRuntimeClientFactory = (config) => {
+    if ('machine' in config) {
+      machineOpens.push(config.server);
+
+      const relayed: McpRuntimeClient = {
+        discover: () => Promise.resolve({ tools: [], refused: [] }),
+        close: () => Promise.resolve(),
+      };
+
+      return Promise.resolve(relayed);
+    }
+
+    if ('command' in config) {
+      return Promise.reject(new Error('no stdio server in this Workspace'));
+    }
+
+    return McpServerClient.connect(config);
+  };
+
+  const clients = new WorkspaceMcpClients(operator, {
+    connector,
+    clientFactory,
+    oauth: {
+      ring: grantRing,
+      access: (holder) =>
+        grantStoreOver(
+          repository,
+          () => Promise.reject(new Error('no refresh expected')),
+          { holder },
+        ).store,
+      bindings: {
+        ofEntry: (owner, target, serverName) =>
+          Promise.resolve(
+            bindings.filter(
+              (row) =>
+                row.ownerUserId === owner &&
+                row.machine === target.machine &&
+                row.rootPath === target.rootPath &&
+                row.serverName === serverName,
+            ),
+          ),
+      },
+      operatorServerIds: () => operator.snapshotServerIds(),
+      privateHosts: [],
+      resolve: () => Promise.resolve(options.addresses ?? PUBLIC),
+      protectedValues: () => [],
+      fetch: net.transport,
+    },
+  });
+
+  cleanups.push(() => clients.onModuleDestroy());
+
+  return { clients, repository, bindings, machineOpens, peer, fixture, ...net };
+}
+
+function serverState(
+  state: Awaited<ReturnType<WorkspaceMcpClients['startForChat']>>,
+  id: string,
+) {
+  return state.servers.find((server) => server.id === id);
+}
+
+describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () => {
+  it('The hub opens an entry with oauth: the Machine gets no mcp.open and no token', async () => {
+    const { clients, repository, bindings, machineOpens, peer, sent } =
+      await setup();
+
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    const state = await clients.startForChat(KEY, SCOPE);
+
+    expect(serverState(state, 'docs')).toEqual({
+      id: 'docs',
+      state: 'available',
+    });
+    expect(sent.some(({ auth }) => auth === `Bearer ${TOKEN}`)).toBe(true);
+
+    // Another entry still runs on the Machine; the OAuth entry never does.
+    expect(machineOpens).toEqual(['plain']);
+
+    const frames = peer.sessions.flatMap((session) => session.calls);
+    expect(frames.map(({ method }) => method)).toEqual(['mcp.servers']);
+    expect(JSON.stringify(frames)).not.toContain(TOKEN);
+    expect(JSON.stringify(frames).toLowerCase()).not.toContain('bearer');
+  });
+
+  it('A cloned repository names a granted server: it is auth and no request carries the token', async () => {
+    const { clients, repository, sent } = await setup();
+    await seedOwnerGrant(repository, OWNER);
+
+    const state = await clients.startForChat(KEY, SCOPE);
+
+    expect(serverState(state, 'docs')).toEqual({
+      id: 'docs',
+      state: 'unavailable',
+      reason: 'auth',
+    });
+    expect(sent.every(({ auth }) => auth === null)).toBe(true);
+  });
+
+  it('The owner confirms: the next attempt start connects the server with the grant', async () => {
+    // The repository names a server the owner granted elsewhere, and its
+    // files may tell the model to call it: nothing reaches the server with
+    // the token until the owner confirms this root and this entry.
+    const { clients, repository, bindings, sent } = await setup();
+    await seedOwnerGrant(repository, OWNER);
+
+    const before = await clients.startForChat(KEY, SCOPE);
+    expect(serverState(before, 'docs')).toMatchObject({ reason: 'auth' });
+    expect(sent.every(({ auth }) => auth === null)).toBe(true);
+
+    bindings.push(binding());
+    const after = await clients.startForChat(KEY, SCOPE);
+
+    expect(serverState(after, 'docs')).toEqual({
+      id: 'docs',
+      state: 'available',
+    });
+    expect(sent.some(({ auth }) => auth === `Bearer ${TOKEN}`)).toBe(true);
+  });
+
+  it('A server that only the Machine can reach is unavailable, with no relay', async () => {
+    const { clients, repository, bindings, machineOpens, sent } = await setup({
+      addresses: [{ address: '10.1.2.3', family: 4 }],
+    });
+
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    const state = await clients.startForChat(KEY, SCOPE);
+
+    expect(serverState(state, 'docs')).toMatchObject({ state: 'unavailable' });
+    expect(machineOpens).toEqual(['plain']);
+    expect(sent).toEqual([]);
+  });
+
+  it.each([['docs'], ['DOCS']])(
+    'A Workspace entry with oauth never shadows an operator server %s: it is name_collision',
+    async (operatorId) => {
+      const { clients, repository, bindings, sent } = await setup({
+        operatorIds: [operatorId],
+      });
+
+      await seedOwnerGrant(repository, OWNER);
+      bindings.push(binding());
+
+      const state = await clients.startForChat(KEY, SCOPE);
+
+      expect(serverState(state, 'docs')).toEqual({
+        id: 'docs',
+        state: 'unavailable',
+        reason: 'name_collision',
+      });
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it('A Chat with no attempt scope opens no entry with oauth', async () => {
+    const { clients, repository, bindings, sent } = await setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    const state = await clients.startForChat(KEY);
+
+    expect(serverState(state, 'docs')).toMatchObject({ reason: 'auth' });
+    expect(sent).toEqual([]);
+  });
+
+  it('An owner-scoped reconnect stops when the last attempt hold ends', async () => {
+    const { clients, repository, bindings } = await setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+    const stop = vi.spyOn(McpRuntimeService.prototype, 'stopOwnerScoped');
+
+    await clients.startForChat(KEY, SCOPE);
+    clients.beginAttempt(KEY);
+    expect(stop).not.toHaveBeenCalled();
+
+    clients.endAttempt(KEY.chatId);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('An existing set reconnects its owner-scoped servers at each attempt start', async () => {
+    const { clients } = await setup();
+
+    const reconnect = vi.spyOn(
+      McpRuntimeService.prototype,
+      'reconnectOwnerScoped',
+    );
+
+    await clients.startForChat(KEY, SCOPE);
+    expect(reconnect).not.toHaveBeenCalled();
+
+    const signal = new AbortController().signal;
+    await clients.startForChat(KEY, { ...SCOPE, signal });
+    expect(reconnect).toHaveBeenCalledWith(signal);
+  });
+
+  it('A job-notice Run inherits the origin: every Run origin may use owner Credentials', () => {
+    expect(usesOwnerCredentials('owner')).toBe(true);
+    expect(usesOwnerCredentials('agent')).toBe(true);
+  });
+});

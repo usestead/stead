@@ -1,0 +1,424 @@
+import { Headers, Response, type fetch as undiciFetch } from 'undici';
+import { isString } from '@workspace/runtime-safety';
+import { describe, expect, it, vi } from 'vitest';
+
+import { canonicalResourceKey } from '../../credential-store/mcp-grants';
+import type { McpGrantBindingRow } from '../../db/schema';
+import { createGrantRepositoryFake } from '../../testing/in-memory-grant-repository';
+import {
+  GRANT_ISSUER,
+  GRANT_RESOURCE,
+  grantRing,
+  grantSecret,
+  seedGrant,
+  seedOwnerGrant,
+} from '../../testing/mcp-grant-fixtures';
+import { grantStoreOver } from '../../testing/mcp-grant-store-fixture';
+import { keyedDefinitionDigest } from '../oauth/definition-digest';
+import type { McpOAuthOpening } from '../oauth/operator-connector';
+import { workspaceEntryFacts } from '../owner-logins/owner-binding';
+import { createWorkspaceConnector } from './workspace-oauth-connector';
+
+const REFUSED = 'Address admission refused';
+const OWNER = 'owner-a';
+const OTHER = 'owner-b';
+const TARGET = { machine: 'devl', rootPath: '/srv/work' };
+const TOKEN = grantSecret().accessToken;
+const PUBLIC = [{ address: '93.184.216.34', family: 4 as const }];
+const LOOPBACK = [{ address: '127.0.0.1', family: 4 as const }];
+const PRIVATE = [{ address: '10.0.0.5', family: 4 as const }];
+
+type Transport = typeof undiciFetch;
+
+type Sent = { url: string; method: string; auth: string | null };
+
+function json(body: Readonly<Record<string, string | ReadonlyArray<string>>>) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+/** A recording network: the resource and authorization metadata, and a 200 for every MCP request. */
+function network(resource: string, issuer: string) {
+  const sent: Array<Sent> = [];
+
+  const transport = vi.fn<Transport>((input, init) => {
+    const url = isString(input)
+      ? input
+      : 'url' in input
+        ? input.url
+        : input.href;
+
+    sent.push({
+      url,
+      method: init?.method ?? 'GET',
+      auth: new Headers(init?.headers).get('authorization'),
+    });
+
+    if (url.includes('oauth-protected-resource')) {
+      return Promise.resolve(
+        json({ resource, authorization_servers: [issuer] }),
+      );
+    }
+
+    if (
+      url.includes('oauth-authorization-server') ||
+      url.includes('openid-configuration')
+    ) {
+      return Promise.resolve(
+        json({
+          issuer,
+          authorization_endpoint: `${issuer}/authorize`,
+          token_endpoint: `${issuer}/token`,
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+        }),
+      );
+    }
+
+    return Promise.resolve(new Response('{}', { status: 200 }));
+  });
+
+  return { sent, transport };
+}
+
+function bindingRow(
+  overrides: Partial<McpGrantBindingRow> & { url?: string } = {},
+): McpGrantBindingRow {
+  const { url = GRANT_RESOURCE, ...row } = overrides;
+
+  const digest = keyedDefinitionDigest(
+    grantRing,
+    workspaceEntryFacts('docs', { url }),
+  );
+
+  return {
+    id: crypto.randomUUID(),
+    ownerUserId: OWNER,
+    ...TARGET,
+    serverName: 'docs',
+    resource: canonicalResourceKey(GRANT_RESOURCE),
+    issuer: GRANT_ISSUER,
+    definitionDigest: digest.digest,
+    digestKeyId: digest.keyId,
+    createdAt: new Date(),
+    ...row,
+  };
+}
+
+type SetupOptions = {
+  url?: string;
+  issuer?: string;
+  addresses?: Readonly<Record<string, typeof PUBLIC>>;
+  privateHosts?: ReadonlyArray<{ host: string; port?: number }>;
+};
+
+function setup(options: SetupOptions = {}) {
+  const url = options.url ?? GRANT_RESOURCE;
+  const issuer = options.issuer ?? GRANT_ISSUER;
+  const repository = createGrantRepositoryFake();
+  const bindings: Array<McpGrantBindingRow> = [];
+  const operatorIds: Array<string> = [];
+  const attempt = { active: true };
+  const net = network(url, issuer);
+
+  const store = (holder: string) =>
+    grantStoreOver(
+      repository,
+      () => Promise.reject(new Error('no refresh expected')),
+      { holder },
+    ).store;
+
+  const ofEntry = vi.fn(
+    (owner: string, target: typeof TARGET, serverName: string) =>
+      Promise.resolve(
+        bindings.filter(
+          (row) =>
+            row.ownerUserId === owner &&
+            row.machine === target.machine &&
+            row.rootPath === target.rootPath &&
+            row.serverName === serverName,
+        ),
+      ),
+  );
+
+  const connector = createWorkspaceConnector(
+    {
+      ring: grantRing,
+      access: store,
+      bindings: { ofEntry },
+      operatorServerIds: () => operatorIds,
+      privateHosts: options.privateHosts ?? [],
+      resolve: (host) => Promise.resolve(options.addresses?.[host] ?? PUBLIC),
+      protectedValues: () => [],
+      fetch: net.transport,
+    },
+    { ownerUserId: OWNER, target: TARGET, inAttempt: () => attempt.active },
+  );
+
+  const server = { serverId: 'docs', url, oauth: {} };
+
+  return {
+    repository,
+    bindings,
+    operatorIds,
+    attempt,
+    connector,
+    server,
+    ...net,
+  };
+}
+
+function connected(opening: McpOAuthOpening) {
+  if (opening.kind !== 'connection') throw new Error('expected a connection');
+
+  return opening;
+}
+
+const tokenRequests = (sent: ReadonlyArray<Sent>) =>
+  sent.filter(({ auth }) => auth !== null);
+
+describe('createWorkspaceConnector', () => {
+  it('The hub connects with the grant: a binding of this root and digest applies', async () => {
+    const { repository, bindings, connector, server, sent } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+    const response = await opening.fetch(GRANT_RESOURCE, { method: 'POST' });
+
+    expect(response.status).toBe(200);
+    expect(tokenRequests(sent)).toEqual([
+      { url: GRANT_RESOURCE, method: 'POST', auth: `Bearer ${TOKEN}` },
+    ]);
+  });
+
+  it('A cloned repository names a granted server: no binding is auth and no request carries the token', async () => {
+    const { repository, connector, server, sent } = setup();
+    await seedOwnerGrant(repository, OWNER);
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+    expect(tokenRequests(sent)).toEqual([]);
+  });
+
+  it('A binding for root X does not apply to root Y', async () => {
+    const { repository, bindings, connector, server } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow({ rootPath: '/srv/other' }));
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+  });
+
+  it('A changed digest voids the binding', async () => {
+    const { repository, bindings, connector, server } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow({ url: 'https://mcp.example/other' }));
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+  });
+
+  it('A binding under another issuer does not apply', async () => {
+    const { repository, bindings, connector, server } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow({ issuer: 'https://other.example' }));
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+  });
+
+  it('A missing owner grant does not fall back to the installation grant', async () => {
+    const { repository, bindings, connector, server, sent } = setup();
+    await seedGrant(repository);
+    bindings.push(bindingRow());
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+    expect(tokenRequests(sent)).toEqual([]);
+  });
+
+  it('The grant of another owner is never used', async () => {
+    const { repository, bindings, connector, server, sent } = setup();
+    await seedOwnerGrant(repository, OTHER);
+    bindings.push(bindingRow());
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+    expect(tokenRequests(sent)).toEqual([]);
+  });
+
+  it('An entry named like an operator server gets no token, also when the operator adds it later', async () => {
+    const { repository, bindings, operatorIds, connector, server, sent } =
+      setup();
+
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+    operatorIds.push('DOCS');
+
+    await expect(
+      opening.fetch(GRANT_RESOURCE, { method: 'POST' }),
+    ).rejects.toThrow('not available');
+    expect(tokenRequests(sent)).toEqual([]);
+    expect(opening.lostAccess()).toBe(true);
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+  });
+
+  it('A disconnected binding stops the next request and needs a new confirmation', async () => {
+    const { repository, bindings, connector, server, sent } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+    await opening.fetch(GRANT_RESOURCE, { method: 'POST' });
+    bindings.length = 0;
+
+    await expect(
+      opening.fetch(GRANT_RESOURCE, { method: 'POST' }),
+    ).rejects.toThrow('not available');
+    expect(tokenRequests(sent)).toHaveLength(1);
+    expect(opening.lostAccess()).toBe(true);
+    expect(opening.authFingerprint()).not.toBe(opening.fingerprint);
+    expect(opening.authFingerprint()).toBe(
+      await connector.fingerprint(GRANT_RESOURCE, server),
+    );
+  });
+
+  it('A confirmation reconnects the server: a new binding changes the fingerprint', async () => {
+    const { repository, bindings, connector, server } = setup();
+    await seedOwnerGrant(repository, OWNER);
+
+    const before = await connector.open(server);
+    expect(before.kind).toBe('auth');
+    await expect(connector.fingerprint(GRANT_RESOURCE, server)).resolves.toBe(
+      before.fingerprint,
+    );
+
+    bindings.push(bindingRow());
+
+    await expect(
+      connector.fingerprint(GRANT_RESOURCE, server),
+    ).resolves.not.toBe(before.fingerprint);
+  });
+
+  it('Outside an attempt nothing connects', async () => {
+    const { repository, bindings, attempt, connector, server, sent } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+    attempt.active = false;
+
+    await expect(connector.open(server)).rejects.toThrow('not available');
+    expect(sent).toEqual([]);
+  });
+
+  it('The SSE re-GET outside a Run sends no token, and the close carries none', async () => {
+    const { repository, bindings, attempt, connector, server, sent } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+    const before = sent.length;
+    attempt.active = false;
+
+    await expect(
+      opening.fetch(GRANT_RESOURCE, {
+        method: 'GET',
+        headers: { authorization: 'Bearer forged' },
+      }),
+    ).rejects.toThrow('not available');
+    expect(sent.length).toBe(before);
+
+    await opening.fetch(GRANT_RESOURCE, {
+      method: 'DELETE',
+      headers: { authorization: 'Bearer forged', 'mcp-session-id': 's1' },
+    });
+    expect(sent.slice(before)).toEqual([
+      { url: GRANT_RESOURCE, method: 'DELETE', auth: null },
+    ]);
+  });
+});
+
+describe('createWorkspaceConnector address admission (T2)', () => {
+  it('A Workspace names a loopback server: it is refused and nothing is sent there', async () => {
+    const url = 'https://127.0.0.1:8080/mcp';
+    const { connector, sent } = setup({ url });
+
+    await expect(
+      connector.open({ serverId: 'docs', url, oauth: {} }),
+    ).rejects.toThrow(REFUSED);
+    expect(sent).toEqual([]);
+  });
+
+  it('A Workspace entry whose host resolves to loopback is refused', async () => {
+    const { connector, server, sent } = setup({
+      addresses: { 'mcp.example': LOOPBACK },
+    });
+
+    await expect(connector.open(server)).rejects.toThrow(REFUSED);
+    expect(sent).toEqual([]);
+  });
+
+  it('A listed private host is not a Workspace MCP server', async () => {
+    const url = 'https://intranet.lan:8443/mcp';
+
+    const { connector, sent } = setup({
+      url,
+      addresses: { 'intranet.lan': PRIVATE },
+      privateHosts: [{ host: 'intranet.lan', port: 8443 }],
+    });
+
+    await expect(
+      connector.open({ serverId: 'docs', url, oauth: {} }),
+    ).rejects.toThrow(REFUSED);
+    expect(sent.filter((request) => request.url.includes('intranet'))).toEqual(
+      [],
+    );
+  });
+
+  it('A listed private authorization server works for a Workspace entry', async () => {
+    const issuer = 'https://keycloak.lan:8443';
+
+    const { repository, connector, server, sent } = setup({
+      issuer,
+      addresses: { 'keycloak.lan': PRIVATE },
+      privateHosts: [{ host: 'keycloak.lan', port: 8443 }],
+    });
+
+    await seedOwnerGrant(
+      repository,
+      OWNER,
+      grantSecret({ issuer, tokenEndpoint: `${issuer}/token` }),
+    );
+
+    await expect(connector.open(server)).resolves.toMatchObject({
+      kind: 'auth',
+    });
+    expect(sent.some((request) => request.url.startsWith(issuer))).toBe(true);
+  });
+
+  it('Metadata that names an unlisted private authorization server is refused', async () => {
+    const issuer = 'https://keycloak.lan:8443';
+
+    const { connector, server, sent } = setup({
+      issuer,
+      addresses: { 'keycloak.lan': PRIVATE },
+      privateHosts: [{ host: 'other.lan' }],
+    });
+
+    await expect(connector.open(server)).rejects.toThrow(REFUSED);
+    expect(sent.some((request) => request.url.startsWith(issuer))).toBe(false);
+  });
+});

@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   WorkspaceMcpClients,
+  type WorkspaceAttemptScope,
   type WorkspaceMcpKey,
   type WorkspaceMcpListingCell,
 } from '../../mcp/workspace-mcp-clients';
@@ -81,6 +82,7 @@ export class AttemptWorkspace {
     key: WorkspaceMcpKey | undefined,
     mode: PermissionMode,
     listing: WorkspaceMcpListingCell,
+    scope: WorkspaceAttemptScope,
   ): Promise<WorkspaceMcpKey | undefined> {
     const clients = this.workspaceMcp;
 
@@ -103,7 +105,7 @@ export class AttemptWorkspace {
       return undefined;
     }
 
-    await clients.startForChat(key);
+    await clients.startForChat(key, scope);
 
     return key;
   }

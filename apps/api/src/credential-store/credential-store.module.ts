@@ -81,8 +81,10 @@ export class CredentialStoreModule {}
 export class McpGrantStoreModule {}
 
 /**
- * The MCP grants and logins of owners, on the owner RLS lane. Only owner HTTP
- * routes import it; no operator command or the runtime reads an owner grant.
+ * The MCP grants and logins of owners, on the owner RLS lane. Owner HTTP
+ * routes import it, and the Run worker does for the Workspace client sets,
+ * which read only the grants of the Chat's owner. No operator command and no
+ * shared operator runtime reads an owner grant.
  */
 @Module({
   providers: [
