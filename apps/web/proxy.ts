@@ -34,7 +34,9 @@ export function proxy(req: NextRequest) {
   if (isMcpOAuthCallbackPath(nextUrl.pathname)) {
     const response = NextResponse.next();
 
-    const headers = mcpOAuthCallbackHeaders(new URL(getApiUrl()).origin);
+    const headers = mcpOAuthCallbackHeaders(
+      new URL(getApiUrl(nextUrl.hostname)).origin,
+    );
 
     for (const [name, value] of Object.entries(headers)) {
       response.headers.set(name, value);

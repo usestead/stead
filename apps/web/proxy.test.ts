@@ -48,6 +48,25 @@ describe("proxy: MCP OAuth callback", () => {
     }
   });
 
+  it("lets the page connect to the API on the host the browser opened, in development", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    vi.stubEnv("NODE_ENV", "development");
+
+    try {
+      const response = proxy(
+        new NextRequest(new URL(CALLBACK, "http://devbox.tailnet:3000")),
+      );
+
+      const csp = response.headers.get("content-security-policy") ?? "";
+
+      expect(csp.split("; ")).toContain(
+        "connect-src 'self' http://devbox.tailnet:3001",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("still redirects a signed-out visitor from another page", () => {
     const response = proxy(new NextRequest(new URL("/settings", ORIGIN)));
 
