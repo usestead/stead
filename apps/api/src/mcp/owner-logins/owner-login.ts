@@ -235,6 +235,15 @@ async function connect(
   deps.protect(authorized.authorizationUrl.href);
   await recordLogin(deps, request, discovery, authorized);
 
+  return ownerOffer(serverName, discovery, authorized);
+}
+
+/** The Connect answer, with the warning first when the issuer is on another registrable domain. */
+function ownerOffer(
+  serverName: string,
+  discovery: McpDiscoveryResult,
+  authorized: Authorized,
+): OwnerConnectOffer {
   const offer = offerFor(
     authorized.authorizationUrl,
     discovery,
