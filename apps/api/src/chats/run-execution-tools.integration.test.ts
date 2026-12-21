@@ -115,7 +115,7 @@ import { SystemPromptReceiptsRepository } from '../runs/system-prompt-receipts.r
 import { composeAttemptToolCatalog } from '../runs/context/effective-context-resolver';
 import { McpRuntimeService } from '../mcp/mcp-runtime.service';
 import { WorkspaceMcpClients } from '../mcp/workspace-mcp-clients';
-import { OwnerServerClients } from '../mcp/owner-servers/owner-server-clients';
+import { OwnerServerClients } from '../mcp/owner-server-clients';
 import { grantRing } from '../testing/mcp-grant-fixtures';
 import { fetch as undiciFetch } from 'undici';
 import {

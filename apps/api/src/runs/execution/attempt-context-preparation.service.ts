@@ -72,7 +72,7 @@ import {
   WorkspaceMcpClients,
   type WorkspaceMcpKey,
 } from '../../mcp/workspace-mcp-clients';
-import { OwnerServerClients } from '../../mcp/owner-servers/owner-server-clients';
+import { OwnerServerClients } from '../../mcp/owner-server-clients';
 import { hasProjectContextHistory } from '../persistence/project-selection.repository';
 import { instructionsSeenPaths } from '../../chats/instructions-item';
 import { isToolPromptId } from '../../prompts/tool-descriptions';

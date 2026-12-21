@@ -390,7 +390,7 @@ describe('a runtime whose every server is owner-scoped', () => {
     expect(factory).toHaveBeenCalledTimes(1);
     expect(stateOf(runtime)).toMatchObject({ state: 'unavailable' });
 
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(factory).toHaveBeenCalledTimes(2);

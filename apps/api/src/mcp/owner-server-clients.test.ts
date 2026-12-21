@@ -14,24 +14,24 @@ import {
 import type {
   OwnerServerRuntimeEntry,
   OwnerServerRuntimeView,
-} from '../../credential-store/mcp-grants';
-import { bindOwnerRunner } from '../../db/tenant-db.service';
-import { createGrantRepositoryFake } from '../../testing/in-memory-grant-repository';
+} from '../credential-store/mcp-grants';
+import { bindOwnerRunner } from '../db/tenant-db.service';
+import { createGrantRepositoryFake } from '../testing/in-memory-grant-repository';
 import {
   GRANT_ISSUER,
   GRANT_RESOURCE,
   grantRing,
   grantSecret,
   seedOwnerGrant,
-} from '../../testing/mcp-grant-fixtures';
-import { grantStoreOver } from '../../testing/mcp-grant-store-fixture';
+} from '../testing/mcp-grant-fixtures';
+import { grantStoreOver } from '../testing/mcp-grant-store-fixture';
 import {
   createMcpTestFixture,
   mcpStreamableHttpInitialize,
   type McpFixtureResponse,
-} from '../../testing/mcp-test-fixture';
-import type { ToolContext } from '../../tools/types';
-import { McpRuntimeService } from '../mcp-runtime.service';
+} from '../testing/mcp-test-fixture';
+import type { ToolContext } from '../tools/types';
+import { McpRuntimeService } from './mcp-runtime.service';
 import { OwnerServerClients } from './owner-server-clients';
 
 const OWNER = 'owner-a';
@@ -147,7 +147,20 @@ function network(fixtureUrl: string) {
 
     const { dispatcher: _pinned, ...forwarded } = init ?? {};
 
-    return undiciFetch(fixtureUrl, forwarded);
+    // A fetch that follows redirects would send the same request to the
+    // location next, so the fake records that request unless the caller
+    // asked for `manual`.
+    return undiciFetch(fixtureUrl, { ...forwarded, redirect: 'manual' }).then(
+      (response) => {
+        const location = response.headers.get('location');
+
+        if (location !== null && init?.redirect !== 'manual') {
+          sent.push({ url: location, headers: new Headers(init?.headers) });
+        }
+
+        return response;
+      },
+    );
   });
 
   return { sent, transport };

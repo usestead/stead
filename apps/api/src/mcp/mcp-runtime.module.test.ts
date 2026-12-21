@@ -8,7 +8,7 @@ import {
   OwnerMcpBindings,
   OwnerMcpServers,
 } from '../credential-store/mcp-grants';
-import { OwnerServerClients } from './owner-servers/owner-server-clients';
+import { OwnerServerClients } from './owner-server-clients';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { MachineConnector } from '../machines/machine-connector.service';

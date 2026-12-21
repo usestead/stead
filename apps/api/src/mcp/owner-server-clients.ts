@@ -1,45 +1,45 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { parseMcpToolId } from '@workspace/mcp-workspace';
 
-import type { OwnerServerRuntimeView } from '../../credential-store/mcp-grants';
-import type { PermissionMode } from '../../db/schema/permission-mode';
+import type { OwnerServerRuntimeView } from '../credential-store/mcp-grants';
+import type { PermissionMode } from '../db/schema/permission-mode';
 import type {
   DynamicToolExecutorResolver,
   DynamicToolResolution,
-} from '../../runs/snapshot-tool-execution';
+} from '../runs/snapshot-tool-execution';
 import type {
   ToolUnavailableReason,
   TurnToolCandidate,
-} from '../../tools/turn-tool-catalog';
+} from '../tools/turn-tool-catalog';
 import {
   McpRuntimeService,
   type McpRuntimeDefinition,
-} from '../mcp-runtime.service';
+} from './mcp-runtime.service';
 import {
   inAttempt,
   reconnectHolding,
   usesOwnerCredentials,
   type AttemptGate,
   type WorkspaceAttemptScope,
-} from '../workspace/attempt-scope';
+} from './workspace/attempt-scope';
 import {
   isOperatorName,
   runtimeState,
   unavailable,
   type WorkspaceMcpServerState,
-} from '../workspace/workspace-mcp-entries';
+} from './workspace/workspace-mcp-entries';
 import {
   createWorkspaceConnector,
   OWNER_DECLARED,
   type WorkspaceConnectorDeps,
-} from '../workspace/workspace-oauth-connector';
-import type { OperatorRuntime } from '../workspace-mcp-clients';
+} from './workspace/workspace-oauth-connector';
+import type { OperatorRuntime } from './workspace-mcp-clients';
 import {
   createOwnerServerFetch,
   type OwnerServerFetch,
   type OwnerServerFetchDeps,
   type OwnerServerTarget,
-} from './owner-server-fetch';
+} from './owner-servers/owner-server-fetch';
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
@@ -166,16 +166,18 @@ export class OwnerServerClients implements OnModuleDestroy {
     }
 
     const view = await this.deps.declarations(scope.ownerUserId);
+    // The idle cleanup may have stopped the set during the read.
+    const cached = this.records.get(chatId);
 
     if (
-      current?.revision === view.revision &&
-      current.ownerUserId === scope.ownerUserId
+      cached?.revision === view.revision &&
+      cached.ownerUserId === scope.ownerUserId
     ) {
-      current.offered = true;
-      current.lastUsed = this.now();
+      cached.offered = true;
+      cached.lastUsed = this.now();
 
       return {
-        connected: reconnectHolding(current.gate, scope, current.runtime),
+        connected: reconnectHolding(cached.gate, scope, cached.runtime),
       };
     }
 

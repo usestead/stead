@@ -25,7 +25,7 @@ import { TOOL_PERMISSION_POLICY } from '../../tools/permission-policy.module';
 import { type CompiledPolicy } from '../../tools/permissions';
 import { AttemptSkillCatalogs } from './attempt-skill-catalogs.service';
 import { MachineConnector } from '../../machines/machine-connector.service';
-import { OwnerServerClients } from '../../mcp/owner-servers/owner-server-clients';
+import { OwnerServerClients } from '../../mcp/owner-server-clients';
 import type {
   ExecuteRunInput,
   InstanceConfigWithIdentity,

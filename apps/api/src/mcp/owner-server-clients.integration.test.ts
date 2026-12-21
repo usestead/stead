@@ -16,20 +16,20 @@ import {
 import { vi } from 'vitest';
 import { z } from 'zod';
 
-import { parseCredentialKeys } from '../../credential-store/credential-keys';
-import { purgeKeyIds } from '../../credential-store/storage/credential-lane';
+import { parseCredentialKeys } from '../credential-store/credential-keys';
+import { purgeKeyIds } from '../credential-store/storage/credential-lane';
 import {
   OwnerMcpServers,
   type OwnerServerInput,
-} from '../../credential-store/storage/owner-mcp-servers';
-import { insertUser } from '../../testing/owner-grant-rows';
+} from '../credential-store/storage/owner-mcp-servers';
+import { insertUser } from '../testing/owner-grant-rows';
 import {
   createMcpTestFixture,
   mcpStreamableHttpInitialize,
   type McpFixtureResponse,
   type McpTestFixture,
-} from '../../testing/mcp-test-fixture';
-import { McpRuntimeService } from '../mcp-runtime.service';
+} from '../testing/mcp-test-fixture';
+import { McpRuntimeService } from './mcp-runtime.service';
 import { OwnerServerClients } from './owner-server-clients';
 
 const URL_A = 'https://mcp.example/mcp';

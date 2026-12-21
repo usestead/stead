@@ -22,8 +22,7 @@ import {
   OwnerMcpBindings,
   OwnerMcpServers,
 } from '../credential-store/mcp-grants';
-import { OwnerServerClients } from '../mcp/owner-servers/owner-server-clients';
-import { resolveHost } from '../web/execute';
+import { OwnerServerClients } from '../mcp/owner-server-clients';
 import { McpRuntimeService } from '../mcp/mcp-runtime.service';
 import {
   WorkspaceMcpClients,
@@ -180,7 +179,8 @@ const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
         new OwnerServerClients(operator, {
           declarations: (ownerUserId) => servers.runtimeView(ownerUserId),
           oauth,
-          egress: { resolve: resolveHost },
+          // The same resolver as the Workspace OAuth connections.
+          egress: { resolve: oauth.resolve },
         }),
     },
     {
