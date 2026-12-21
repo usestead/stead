@@ -377,9 +377,22 @@ The assistant's search and reading of the owner's own earlier Chats.
 _Avoid_: memory
 
 **MCP server**:
-An external tool server, configured by the operator or declared by a
-Workspace, whose tools join the tool catalog under the server's name.
+An external tool server, configured by the operator, declared by a Workspace,
+or declared by an owner, whose tools join the tool catalog under the server's
+name.
 _Avoid_: plugin, connector
+
+**Owner-declared server**:
+A remote MCP server that an owner declares for their own Chats, with an
+`https` URL and one mode: an owner grant, no Credential, or one header value
+of the owner.
+_Avoid_: personal server, user server
+
+**Owner-scoped server**:
+An MCP server whose connection uses a Credential of one owner: an
+owner-declared server, or a Workspace entry with OAuth. Its client set belongs
+to one Chat and sends requests only inside Run attempts.
+_Avoid_: private server
 
 **Workspace MCP server**:
 An MCP server a Workspace declares, owned by the Chat bound to that Workspace.

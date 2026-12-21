@@ -415,6 +415,14 @@ capability, and [web reads](operator/web-read.md#threat-model).
 - Owner OAuth login rows and grant bindings are visible only to their owner,
   under enabled and forced row-level security with no system policy. A
   transaction with no identity sees none.
+- Owner-declared servers and the declaration generation of each owner are
+  visible only to their owner the same way. A header value is an owner
+  Credential row, sealed with the origin of its URL, so a row moved to another
+  origin or owner fails to decrypt. No read returns it, and it joins the
+  protected values when it is saved. Only a new value moves it to another
+  origin. A declaration references its header row by id, and that reference is
+  not scoped by owner in the database: a row of another owner that names the
+  id still reads nothing under its own identity.
 - Two operator commands are the only system-lane exceptions, each behind its own
   transaction-local marker. Key rotation reads and re-encrypts owner rows and
   can neither insert nor delete one. The purge of rows of a removed key is a

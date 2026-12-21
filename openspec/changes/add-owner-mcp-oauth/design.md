@@ -262,6 +262,34 @@ Recorded while layer 3 was implemented. N13 and N17 close here; N24 keeps N16.
   reconnect timer (N19) the server stayed down. `reconnectOwnerScoped` now returns the connects it launched, and the
   client set counts each one as an attempt start until it settles.
 
+### Implementation notes (`owner-declarations`, 2026-12-21)
+
+Recorded while layer 4 was implemented. Each is a narrowing or a detail the decisions above left open.
+
+- **N28. A declaration keeps its header name in plaintext too.** D4 puts the name and the value in the payload, and it
+  stays there. The declaration row also holds the name, so a read decrypts nothing and a declaration whose value the
+  purge removed still shows its name with `valueSet` false.
+- **N29. A changed header name needs a new value, like a changed origin.** The payload binds the name to the value, so a
+  rename without a value would leave them apart. Stead refuses it with `header_value_required` and never opens the old
+  value to re-seal it.
+- **N30. `header_missing` recovers as `header_entered`.** Each unavailable reason of the tool availability vocabulary
+  has a recovery reason, so the new reason gets one.
+- **N31. The declaration generation is a row of its own.** `mcp_owner_server_lists` holds one row per owner with forced
+  row-level security, and every create, update, and delete of a declaration raises it in the same transaction.
+- **N32. A structural refusal answers `400`, a closed refusal `422`.** A body with a field outside the declaration
+  (`command`, `env`, `authorizationServer`) or a name outside the server id rule fails in the validation pipe, as N10
+  does for Connect. The rules of D9 and D10 answer `422` with a closed reason: `invalid_url`, `invalid_header_name`,
+  `invalid_header_value`, `header_value_required`, `name_collision`, or `name_taken`.
+- **N33. A declared URL may not hold a user name or a password.** Such a URL would carry a Credential outside the header
+  value and its write-only store.
+- **N34. A header value is visible Latin-1.** The spec refuses control characters. Stead also refuses characters above
+  U+00FF, which an HTTP field value cannot carry.
+- **N35. A changed URL forgets the recorded grant key.** The recorded resource and issuer of an `oauth` declaration
+  belong to the URL it logged in with, so an update that changes the URL or leaves `oauth` clears them.
+- **N36. The echo scenario of "A header value is write-only" is verified with the wrapper.** Task 4.2 lists it, but no
+  result reaches the model until declared servers run in task 4.4; task 4.3 verifies "A server echoes the header
+  value". The save already adds the value to the protected values.
+
 ## Context
 
 Read `proposal.md` for the motivation and the scope. This file records how the owner layers work on top of the operator
@@ -675,11 +703,27 @@ concern this change, still true at those pins:
 | Abort on a changed definition    | LibreChat aborts a callback when the server definition changed (`server_changed`).                                                                                                                                                              | LC `target.ts:98-107`                                                                                        |
 | Call switch `owner_server_allow` | No reference has it. Stead's own design, so tasks carry its negative tests.                                                                                                                                                                     | none                                                                                                         |
 
-Not source-checked in this proposal (low confidence, from docs and memory): Claude Code accepts `headers` on a remote
-server in `.mcp.json` and `claude mcp add --header`, and LibreChat has per-user custom variables for server headers. No
-reference was found for the write-only header value, the origin rule of D10, the registrable-domain warning of D12, or the
-display-only login notice of D11. They are Stead's own designs, so each carries a negative test. OQ21 asks whether to
-check them before `owner-servers`.
+Header values, source-checked before `owner-servers` (L19, OQ21):
+
+- **LibreChat** (`danny-avila/LibreChat@f445c04b7367`). A per-user API key of a stored server is bound to one header that
+  the server generates: `Authorization` with `basic` or `bearer`, or one `custom_header` (`userApiKeyHeader` and
+  `getBoundUserApiKeyVariable` in `packages/api/src/mcp/registry/binding.ts`). `filterUserApiKeyHeaders`
+  (`packages/api/src/mcp/headers.ts`) strips the reference from every other header, `oauth_headers`, and
+  `requestHeaders`. The stored variable is named by a hash of the request boundary (`getApiKeyBindingFields`: the
+  normalized URL, the transport, the proxy, and the header type and name), so a change of any of them strands the value
+  and the user enters it again. A read returns only `authValueFlags` booleans (`api/server/routes/mcp.js`), and values
+  are stored encrypted. It binds the full URL because other users with update rights can edit a shared server (the OBO
+  lockdown in `api/server/controllers/mcp.js`).
+- **Claude Code** (docs only, `code.claude.com/docs/en/mcp`, read 2026-12-21). Static `headers` and `--header` are
+  plaintext configuration sent to the configured URL. `${VAR}` expansion reads credential variables as empty toward a
+  remote server, and outputs show a reference by name or `[REDACTED]`. A configured `Authorization` header that gets a
+  401 or 403 is a failed connection, not an OAuth fallback. `headersHelper` runs a command at each connection, only
+  after the folder is trusted. Nothing binds a value to an origin, and no store is write-only.
+- **Verdict (moderate-high confidence): no defect** in the write-only value and origin rule of D10, the notice of D11, or
+  the warning of D12. D10 binds the origin, not the full URL. That is enough here, because only the owner can edit a
+  declaration (owner row-level security), unlike the shared servers of LibreChat. D10 is stricter than Claude Code, and
+  "A header server gets a 401" matches its rule. No reference was found for the registrable-domain warning of D12 or
+  the display-only login notice of D11. They stay Stead's own designs, each with a negative test.
 
 ## Threats
 
