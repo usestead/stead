@@ -5,11 +5,8 @@
  * so every chat stayed untitled. A cheap post-turn model call now names the
  * chat from the user's message; TitleService orchestrates, this module decides.
  *
- * The prompt restores the pre-cutover generator's (lib/services/chat/
- * title-generator.ts, removed in 02f15a5) — its multilingual examples make the
- * model title in the conversation's own language instead of defaulting to
- * English. The LangChain tool-call output is replaced with plain text, so the
- * sanitation below still guards against models that add quotes or markdown.
+ * The same prompt serves structured generation and the plain-text fallback.
+ * Both paths sanitize the title before deciding whether there is one to store.
  */
 
 import { jsonSchema } from 'ai';

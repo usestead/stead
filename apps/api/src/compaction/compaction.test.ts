@@ -1645,7 +1645,7 @@ describe('buildCompactionRequest', () => {
       'do not quote it in "Latest Request"',
     );
     expect(COMPACTION_INSTRUCTION).toContain(
-      'moving "Active" items to "Completed" and replacing an answered question rather than repeating it',
+      'Move an "Active" item to "Completed" only if the conversation confirms it is done. Keep unfinished work under "Active" or "Blocked". Replace answered questions with their answers.',
     );
     expect(COMPACTION_INSTRUCTION).toContain(
       '`[REDACTED]`; note that they were present',
@@ -1680,7 +1680,7 @@ describe('buildCompactionRequest', () => {
       `Under "Latest Request", quote verbatim the owner's last unresolved ask within the summarized prefix.`,
     );
     expect(ownerInstruction).toContain(
-      'When the summarized prefix already contains a checkpoint, fold it by moving "Active" items to "Completed"',
+      'Move an "Active" item to "Completed" only if the conversation confirms it is done. Keep unfinished work under "Active" or "Blocked".',
     );
   });
 

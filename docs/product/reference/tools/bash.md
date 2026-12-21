@@ -26,8 +26,8 @@ isolation.
 | `command`   | the shell text to run under `bash -c`                                       |
 | `cwd`       | optional literal working directory                                          |
 | `env`       | optional string-record environment additions                                |
-| `async`     | optional boolean; start a host command as a background job                  |
-| `monitor`   | optional boolean; reserve a progress monitor with an asynchronous host job  |
+| `async`     | optional boolean; start a Machine command as a background job               |
+| `monitor`   | optional boolean; reserve a progress monitor with an asynchronous job       |
 | `unlimited` | optional boolean; request no job lifetime, only when the operator allows it |
 
 ## Result
@@ -41,11 +41,12 @@ and a bracketed cap notice can end the text; a result only the global result cap
 shortened ends with its notice and no such marker. A stored result without a
 wall time renders the bare header.
 
-An asynchronous host command returns immediately with a `job://bash-<n>`
+An asynchronous command returns immediately with a `job://bash-<n>`
 locator, cause `async`, and elapsed time. Its text has no exit header:
 “The command continues in the background as job://bash-7. You get a notice
-when it settles. Do not poll it.” The durable
-[job record](../locators/job.md) holds its eventual state and captured outputs. With `monitor: true`,
+when it settles. Do not poll it.” The [job record](../locators/job.md) shows
+the state and output names. Append `/stdout` or `/stderr` to the job locator
+to read that stream. With `monitor: true`,
 the result also names the monitor, or says it could not activate after launch.
 Stead refuses the launch if it cannot reserve the monitor. An armed monitor
 starts at byte zero. A fast exit can produce only the usual settlement notice.
@@ -73,16 +74,12 @@ operation or the Machine.
 
 ## Behavior
 
-`async: true` is available only when the command runs in this worker, which is
-the case when its resolved `cwd` is on this process's `machines.local`. A
-working directory on another Machine, or an `ssh://` directory, rejects either
-background field, even when false, with
-"`async` is unavailable for Machine `<name>` on this attempt. Run the command
-synchronously." A Machine Workspace's omitted working directory is a Machine
-target too. An unlimited request is refused before spawn unless the operator
-permits it. The model cannot provide a duration or override a bound.
+Every configured Machine accepts `async` and `unlimited`. A standalone
+`ssh://` directory rejects either field before launch, even when false.
+An unlimited request requires operator permission. The model cannot provide
+a duration or override a bound.
 
-A foreground command on this Machine that runs past the foreground bound moves to the
+A command on a configured Machine that runs past the foreground bound moves to the
 background. The bound is the lesser of the operator's foreground setting and
 the call timeout; see [background jobs](../../operator/background-jobs.md#bound-jobs).
 The call then returns `backgrounded` with cause `time`, the command keeps
@@ -105,8 +102,8 @@ captured output and a message that names the failed move, and an unproved stop i
 `outcome_unknown`. If the promotion's database outcome remains unresolved, the
 Run waits for its durable result, even beyond 750 ms. A committed promotion
 returns `backgrounded`. A Run cancellation stops a command that is still in
-the foreground, and never one that already moved. A command on an `ssh://` or
-`machine://` directory keeps its call deadline and does not move.
+the foreground, and never one that already moved. Only a standalone `ssh://`
+command keeps its call deadline and cannot move to the background.
 
 A background job survives completion, failure, and cancellation of its starting
 Run. The composer's Stop leaves it running. The owner jobs API and Chat deletion
@@ -232,10 +229,10 @@ The Machine daemon accepts at most 32 running jobs by default. An async request
 that exceeds its capacity returns `limit_reached` before the job runs. See
 [background jobs](../../operator/background-jobs.md) for operator configuration.
 
-A Machine command fails with `machine_not_found` for an unconfigured Machine and
-`machine_unavailable` before anything was sent; a command whose session is lost
-after dispatch settles as `outcome_unknown` and the Machine terminates its
-process group. See [machine](../locators/machine.md#errors).
+An unconfigured Machine returns `machine_not_found`. An unavailable Machine
+returns `machine_unavailable` before dispatch. If the connection drops while
+Stead waits for a confirmed job to finish, the job continues in the background
+with cause `disconnect`. See [machine](../locators/machine.md#errors).
 
 An `ssh://` command that ends before its end trailer — timeout, cancellation,
 or a dropped session — is `outcome_unknown` and is never replayed, because the
