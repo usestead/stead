@@ -122,9 +122,9 @@ export const BothModes: Story = {
       await menu.findByText("Applies the operator tool policy."),
     ).toBeTruthy();
     await expect(menu.getByRole("menu")).not.toHaveAccessibleDescription();
-    await expect(
-      await menu.findByText("Skips the operator's tool policy."),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(menu.getByText("Skips the operator's tool policy.")).toBeVisible(),
+    );
     await userEvent.click(
       await menu.findByRole("menuitemradio", { name: /Bypass/ }),
     );

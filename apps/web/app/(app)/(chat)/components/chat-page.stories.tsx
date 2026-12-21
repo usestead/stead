@@ -3669,7 +3669,7 @@ export const PermissionsForANewRun: Story = {
       "Steer and Interrupt keep the current Run's permissions. Choose Queue to request this mode for a new Run.";
 
     await expect(menu).toHaveAccessibleDescription(guidance);
-    await expect(within(menu).getByText(guidance)).toBeVisible();
+    await waitFor(() => expect(within(menu).getByText(guidance)).toBeVisible());
     await userEvent.click(
       within(menu).getByRole("menuitemradio", { name: /Bypass/ }),
     );
