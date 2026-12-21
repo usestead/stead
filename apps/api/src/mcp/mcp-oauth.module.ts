@@ -11,6 +11,7 @@ import {
   OwnerMcpBindings,
   OwnerMcpGrants,
   OwnerMcpLogins,
+  OwnerMcpServers,
 } from '../credential-store/mcp-grants';
 import type { CredentialKeyRing } from '../credential-store/credential-keys';
 import { TenantDbService } from '../db/tenant-db.service';
@@ -35,6 +36,11 @@ import {
   OwnerMcpBindingsController,
 } from './owner-mcp-bindings.controller';
 import {
+  OWNER_SERVER_DEPS,
+  OwnerMcpServersController,
+  type OwnerServerRouteDeps,
+} from './owner-mcp-servers.controller';
+import {
   ownerBindingDeps,
   ownerLoginDeps,
   ownerLoginRouteDeps,
@@ -52,8 +58,21 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
     OwnerMcpGrantsController,
     OwnerMcpLoginsController,
     OwnerMcpBindingsController,
+    OwnerMcpServersController,
   ],
   providers: [
+    {
+      provide: OWNER_SERVER_DEPS,
+      inject: [InstanceConfigService, OwnerMcpServers],
+      useFactory: (
+        config: InstanceConfigService,
+        servers: OwnerMcpServers,
+      ): OwnerServerRouteDeps => ({
+        servers,
+        operatorServerIds: () => Object.keys(config.config.mcpServers),
+        protect: (value) => protectStoredValue(config.config, value),
+      }),
+    },
     {
       provide: OWNER_GRANT_DISCONNECT_DEPS,
       inject: [InstanceConfigService, OwnerMcpGrants, McpClientRegistrations],

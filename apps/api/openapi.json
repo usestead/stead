@@ -5974,6 +5974,206 @@
         "summary": "",
         "tags": ["mcp-oauth"]
       }
+    },
+    "/api/v1/me/mcp/servers": {
+      "get": {
+        "operationId": "listOwnerMcpServers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpServerListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      },
+      "post": {
+        "description": "Declares a remote MCP server for the caller. A header value is stored write-only.",
+        "operationId": "createOwnerMcpServer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveOwnerMcpServerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpServerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed."
+          },
+          "401": {
+            "description": ""
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpServerFailure"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
+    },
+    "/api/v1/me/mcp/servers/{id}": {
+      "put": {
+        "description": "Replaces a declaration of the caller. A changed origin or header name needs a new header value.",
+        "operationId": "updateOwnerMcpServer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveOwnerMcpServerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpServerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed."
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no such declaration."
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpServerFailure"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      },
+      "delete": {
+        "description": "Deletes a declaration of the caller and its header value. A grant stays.",
+        "operationId": "deleteOwnerMcpServer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Malformed declaration id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no such declaration."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
     }
   },
   "info": {
@@ -10819,6 +11019,116 @@
           "digestKeyId"
         ],
         "additionalProperties": false
+      },
+      "OwnerMcpServerHeaderResponse": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "valueSet": {
+            "type": "boolean",
+            "description": "False after the purge removed the value; the owner enters a new one."
+          }
+        },
+        "required": ["name", "valueSet"]
+      },
+      "OwnerMcpServerResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["oauth", "none", "header"]
+          },
+          "header": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OwnerMcpServerHeaderResponse"
+              }
+            ]
+          }
+        },
+        "required": ["id", "name", "url", "mode", "header"]
+      },
+      "OwnerMcpServerListResponse": {
+        "type": "object",
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerMcpServerResponse"
+            }
+          }
+        },
+        "required": ["servers"]
+      },
+      "OwnerMcpServerHeaderInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`Authorization` or an `X-` name, compared in any ASCII case; proxy and override names are refused.",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "value": {
+            "type": "string",
+            "description": "The header value: required on create and when the origin or the name changes. It is never returned.",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "SaveOwnerMcpServerRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The server id: letters, digits, `_`, and `-`, with no `__`.",
+            "minLength": 1,
+            "maxLength": 56,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "url": {
+            "type": "string",
+            "description": "An `https` URL in every mode.",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["oauth", "none", "header"]
+          },
+          "header": {
+            "$ref": "#/components/schemas/OwnerMcpServerHeaderInput"
+          }
+        },
+        "required": ["name", "url", "mode"],
+        "additionalProperties": false
+      },
+      "OwnerMcpServerFailure": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "The closed reason of the refusal."
+          }
+        },
+        "required": ["reason"]
       }
     }
   }
