@@ -294,6 +294,36 @@ Recorded while layer 4 was implemented. Each is a narrowing or a detail the deci
   owner's id adds nothing. The protected values stay process-wide, so one owner's value is redacted in another owner's
   output too; the threat model records it as an accepted risk.
 
+### Implementation notes (`owner-servers`, 2026-12-21)
+
+Recorded while tasks 4.3 to 4.6 were implemented.
+
+- **N37. A declared set is keyed by the generation and the header rows.** The purge deletes a header row and sets the
+  reference to null without raising the generation, so a key of the generation alone would keep sending a purged value
+  from memory. The key is the generation with the ids of the header rows that the declarations reference.
+- **N38. A header value that does not open is `header_missing`.** The value opens with the origin of the declaration, not
+  of the row. A row that the purge removed, or one that does not decrypt for that origin, makes the server unavailable
+  with `header_missing`, and nothing is sent.
+- **N39. A `read-only` attempt keeps a cached set and uses nothing of it.** It reads no declaration, reconnects nothing,
+  and offers and resolves no declared tool, as a cached Workspace set is kept for a later `default` attempt.
+- **N40. The implicit allow reads a flag of the executor.** Only the resolver of a declared set marks an executor
+  `admission.ownerServer`, and `constrainDynamicToolResolver` resolves each source only from its own set, so an
+  operator or Workspace tool never carries the flag. `mcpOwnerServers.allowCalls` rides on the compiled policy, and the
+  evaluator version is `tool-call-permissions-v2`. The chat-creation decision enum does not gain the reason, because a
+  path decision never produces it.
+- **N41. "A read-only turn keeps the prompt prefix" is verified with a declared server.** The scenario assumes that the
+  owner declares none. With one, the system prompts of the two turns are identical, the declared tool is the only
+  declaration that differs, and the tool availability reminder lists it under `Removed tools:`, as for a Workspace
+  server.
+- **N42. The isolation scenarios of 4.5 run at the attempt start over the real store.** "Another owner cannot use the
+  value" and "Another owner gets no declared server" start the declared set of owner B through the store on B's lane
+  with forced row-level security, as an attempt start does, rather than through a whole Run of B. The Run-level test runs
+  the whole chain for one owner: the offer, the resolver, the attempt hold, `owner_server_allow`, and the call.
+- **N43. "Two declarations share a grant" is verified with two declarations of one resource and issuer.** The Workspace
+  half of the scenario reads the same owner grant key, which the `owner-workspace` tests already cover.
+- **N44. A declared `oauth` server records no grant key yet.** It discovers its resource and issuer at each connect, as a
+  Workspace entry does. Writing them to the declaration for the Settings state is left to `owner-settings`.
+
 ## Context
 
 Read `proposal.md` for the motivation and the scope. This file records how the owner layers work on top of the operator

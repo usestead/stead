@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Headers,
@@ -558,10 +559,18 @@ describe('OwnerServerClients', () => {
         },
       });
 
+      const logged = [
+        vi.spyOn(Logger.prototype, 'log'),
+        vi.spyOn(Logger.prototype, 'warn'),
+        vi.spyOn(Logger.prototype, 'error'),
+      ];
+
       await start();
 
       expect(stateOf(clients)).toMatchObject({ state: 'unavailable' });
       expect(sent.every(toMcp)).toBe(true);
+      // A refused connection logs nothing, so no body or address reaches a log.
+      expect(logged.flatMap((spy) => spy.mock.calls)).toEqual([]);
     });
   });
 });

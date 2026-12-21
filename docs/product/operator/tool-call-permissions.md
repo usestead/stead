@@ -67,7 +67,9 @@ group may be `false`, which fully denies the tool and keeps no group.
 
 ## Decision order
 
-1. If the tool has no group, the call is rejected (`no_allow`).
+1. If the tool has no group, the call is rejected (`no_allow`). The one
+   exception is a tool of an owner-declared MCP server while
+   `mcpOwnerServers.allowCalls` is on (see below).
 2. If any reject matches, the call is rejected (`explicit_reject`). A
    whole-tool reject vetoes all narrower allows.
 3. Otherwise a whole-tool allow or **any** matching field allow grants
@@ -78,6 +80,33 @@ group may be `false`, which fully denies the tool and keeps no group.
 Clause order never changes the outcome. A rejected call returns
 `status: "error"`, `type: "permission_denied"`, and a fixed message; the Run
 continues with other permitted work.
+
+### Owner-declared servers
+
+An owner can declare MCP servers of their own in Settings (see
+[MCP tools](mcp-tools.md#owner-declared-servers)). Their tools are offered in
+that owner's Runs without a `tools.permissions` key; a `false` value or a
+whole-tool reject for an exact id or its `mcp__<server>__*` namespace still
+removes a tool. A call still needs an accepting group, unless you turn on
+the switch:
+
+```jsonc
+{ "mcpOwnerServers": { "allowCalls": true } }
+```
+
+With `allowCalls` on, a call in `default` mode to a declared tool that has no
+group for its exact id is allowed with the reason `owner_server_allow`, also
+when `tools.permissions` is omitted or `{}`. A group for that id governs the
+call instead: a matching reject refuses it, and a group with only allow
+clauses that do not match refuses it as `no_allow`. The switch covers no tool
+of an operator server, of a Workspace server, or of Stead itself.
+
+The switch trusts every server that any owner declares: a declared server
+can then run any of its tools in that owner's Runs, with that owner's grant or
+header value, and nothing on the server side is checked. Leave it off when an
+owner's own Credentials must not reach a tool you have not reviewed. A
+`read-only` Run starts no declared server, so the switch allows nothing
+there; `bypass` allows every offered call with or without it.
 
 ## Matching
 

@@ -372,6 +372,14 @@ server; the operator accepts that when the server is configured. The
 `403 insufficient_scope` challenge records its scope only when it follows the
 scope syntax of RFC 6749 and fits 1,024 characters.
 
+An owner-declared server runs only on the hub and only in Run attempts of its
+owner whose origin is `owner` or `agent` and whose mode is not `read-only`.
+Each request to its URL passes MCP address admission with no private-host
+exemption, in every mode, and follows no redirect. Its header value goes only
+to the declared origin, inside an attempt, and joins the server's protected
+values; a value the purge removed is never sent again. A Run of another owner
+reads none of its declarations, header values, or grants.
+
 Owned by [MCP tools](operator/mcp-tools.md#workspace-mcp) and the
 [`mcp-tools`](../../openspec/specs/mcp-tools/spec.md) capability.
 
@@ -492,6 +500,10 @@ the detail.
   network access.
 - **No interactive approval ships.** A permission group allows or rejects. It
   never asks the owner.
+- **`mcpOwnerServers.allowCalls` trusts every owner-declared server.** With it
+  on, a declared server can run any of its tools in its owner's Runs with that
+  owner's grant or header value and no permission group. It never covers an
+  operator or Workspace server, and it allows nothing in a `read-only` Run.
 - **The installation GitHub token reads for every owner.** `read` and
   `monitor` send the one `github.token` for every owner, so any owner reaches
   what that token can read, private repositories included. The shared
