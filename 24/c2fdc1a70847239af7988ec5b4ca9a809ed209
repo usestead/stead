@@ -1,0 +1,39 @@
+apps/api/src/credential-store/storage/owner-mcp-servers.integration.test.ts
+  104d7da8ba43d227 1-102,105,107,109,111-170,172-179,181-219,221-231,233-245,247-250,252-304,306-316,318-359,361-433,438-460,463-464,466-472,476-481,483-485,487-491
+apps/api/src/mcp/owner-servers/owner-server-clients.ts
+  104d7da8ba43d227 1-40,42-80,110-113,123-219,221-302,304-331,333-335,342,346-349,351-357,359-372
+apps/api/src/mcp/owner-servers/owner-server-clients.test.ts
+  104d7da8ba43d227 1-52,67-73,75-76,78-84,86-89,91-95,97-150,152-169,173-180,183-227,229-258,260-262,265-319,321-333,335-352,359-369,372-382,384-458,460-472,478-515,519-521,525-534,537-539,541-552,559,561-567
+apps/api/src/mcp/owner-servers/owner-server-fetch.ts
+  104d7da8ba43d227 1-23,44-78,80-87
+apps/api/src/mcp/owner-servers/owner-server-fetch.test.ts
+  104d7da8ba43d227 1-2,4-14,22-50,52-71
+apps/api/src/mcp/workspace/workspace-mcp-entries.test.ts
+  104d7da8ba43d227 55-62
+apps/api/src/mcp/owner-servers/owner-server-clients.integration.test.ts
+  104d7da8ba43d227 1-97,99-253
+apps/api/src/credential-store/storage/owner-mcp-servers.test.ts
+  104d7da8ba43d227 1-2,10-11,13-16,24-27,29-89,91-94,99-111,113-132,134-140,142-148,158-194,198-201,203-209,211-215,221-253,255-275,277-288,290-309,312-402
+apps/api/src/credential-store/storage/owner-mcp-servers.ts
+  104d7da8ba43d227 1-16,23-43,70-88,97-100,103-105,111-138,183-186,188-215,217,219-275,277-284,286-287,289,293-360,379-386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "24c2fdc1a70847239af7988ec5b4ca9a809ed209",
+  "prompts": {
+    "104d7da8ba43d227": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f48e5b32-db1b-4129-bc1e-804cd5006b38",
+        "model": "unknown"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 1292,
+      "total_deletions": 0,
+      "accepted_lines": 2299,
+      "overriden_lines": 0
+    }
+  }
+}
