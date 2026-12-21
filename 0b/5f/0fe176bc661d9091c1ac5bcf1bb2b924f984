@@ -1,0 +1,23 @@
+apps/api/src/mcp/owner-server-clients.test.ts
+  104d7da8ba43d227 535-557,561-629,631-633,635-653
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "0b5f0fe176bc661d9091c1ac5bcf1bb2b924f984",
+  "prompts": {
+    "104d7da8ba43d227": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f48e5b32-db1b-4129-bc1e-804cd5006b38",
+        "model": "unknown"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 120,
+      "total_deletions": 0,
+      "accepted_lines": 114,
+      "overriden_lines": 5
+    }
+  }
+}
