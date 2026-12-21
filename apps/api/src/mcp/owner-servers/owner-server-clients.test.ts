@@ -72,10 +72,15 @@ const rpc = (id: number, result: RpcResult): McpFixtureResponse => ({
 const repeat = (count: number, response: McpFixtureResponse) =>
   Array.from({ length: count }, () => response);
 
-async function mcpServer(initialize = mcpStreamableHttpInitialize()) {
+async function mcpServer(
+  initialize: ReadonlyArray<McpFixtureResponse> = repeat(
+    4,
+    mcpStreamableHttpInitialize(),
+  ),
+) {
   const fixture = await createMcpTestFixture({
     $get: repeat(4, { kind: 'raw', status: 405, body: '' }),
-    initialize: repeat(4, initialize),
+    initialize: [...initialize],
     'notifications/initialized': repeat(4, {
       kind: 'raw',
       status: 204,
@@ -149,7 +154,8 @@ function network(fixtureUrl: string) {
 }
 
 type SetupOptions = {
-  initialize?: McpFixtureResponse;
+  /** The answers to the initialize requests, in order. */
+  initialize?: ReadonlyArray<McpFixtureResponse>;
   operatorIds?: ReadonlyArray<string>;
   addresses?: typeof PUBLIC;
   now?: () => number;
@@ -197,6 +203,11 @@ async function setup(
 
   const resolve = () => Promise.resolve(options.addresses ?? PUBLIC);
 
+  // A request that skipped admission would reach the process fetch.
+  const unadmitted = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('an unadmitted request'));
+
   const clients = new OwnerServerClients(operator, {
     declarations,
     egress: { resolve, fetch: net.transport },
@@ -226,7 +237,16 @@ async function setup(
     await started.connected;
   };
 
-  return { clients, repository, view, declarations, ofEntry, start, ...net };
+  return {
+    clients,
+    repository,
+    view,
+    declarations,
+    ofEntry,
+    unadmitted,
+    start,
+    ...net,
+  };
 }
 
 const context: ToolContext = {
@@ -318,7 +338,7 @@ describe('OwnerServerClients', () => {
 
   it('A read-only attempt reconnects no declared server', async () => {
     const { clients, sent, start } = await setup([declared('none')], {
-      initialize: { kind: 'raw', status: 503, body: '' },
+      initialize: [{ kind: 'raw', status: 503, body: '' }],
     });
 
     await start();
@@ -352,12 +372,14 @@ describe('OwnerServerClients', () => {
 
   it('A redirect carries no header value', async () => {
     const { clients, sent, start } = await setup([withHeader(HEADER)], {
-      initialize: {
-        kind: 'raw',
-        status: 307,
-        headers: { location: 'https://other.example/mcp' },
-        body: '',
-      },
+      initialize: [
+        {
+          kind: 'raw',
+          status: 307,
+          headers: { location: 'https://other.example/mcp' },
+          body: '',
+        },
+      ],
     });
 
     await start();
@@ -369,7 +391,7 @@ describe('OwnerServerClients', () => {
 
   it('A header server gets a 401: it is unavailable with a reason other than auth', async () => {
     const { clients, start } = await setup([withHeader(HEADER)], {
-      initialize: { kind: 'raw', status: 401, body: '' },
+      initialize: [{ kind: 'raw', status: 401, body: '' }],
     });
 
     await start();
@@ -476,6 +498,22 @@ describe('OwnerServerClients', () => {
     expect(clients.declaredNames(CHAT)).toEqual([]);
   });
 
+  it('A read-only attempt holds no cached set, so the set still goes idle', async () => {
+    let now = 0;
+
+    const { clients, start } = await setup([declared('none')], {
+      now: () => now,
+    });
+
+    await start();
+    await start('read-only');
+    clients.beginAttempt(CHAT);
+    now = 31 * 60 * 1000;
+    clients.cleanupIdle();
+
+    expect(clients.declaredNames(CHAT)).toEqual([]);
+  });
+
   it('Two declarations share a grant: one login serves both', async () => {
     const { clients, repository, sent, ofEntry, start } = await setup([
       declared('oauth', 'docs'),
@@ -513,32 +551,40 @@ describe('OwnerServerClients', () => {
   });
 
   describe('address admission of a declared URL (T2)', () => {
+    const at = (
+      url: string,
+      entry: OwnerServerRuntimeEntry,
+    ): OwnerServerRuntimeEntry => ({ ...entry, url });
+
+    const LOOPBACK_URL = 'https://127.0.0.1:8080/mcp';
+    const LISTED_URL = 'https://10.0.0.5/mcp';
+
     it.each([
-      ['none', [declared('none')]],
-      ['header', [withHeader(HEADER)]],
-      ['oauth', [declared('oauth')]],
+      ['none', [at(LOOPBACK_URL, declared('none'))]],
+      ['header', [at(LOOPBACK_URL, withHeader(HEADER))]],
+      ['oauth', [at(LOOPBACK_URL, declared('oauth'))]],
     ] as const)(
       'A declared server names loopback (%s): it is unavailable and nothing is sent',
       async (_mode, servers) => {
-        const { clients, repository, transport, start } = await setup(servers, {
-          addresses: LOOPBACK,
-        });
+        const { clients, repository, transport, unadmitted, start } =
+          await setup(servers, { addresses: LOOPBACK });
 
         await seedOwnerGrant(repository, OWNER);
         await start();
 
         expect(stateOf(clients)).toMatchObject({ state: 'unavailable' });
         expect(transport).not.toHaveBeenCalled();
+        expect(unadmitted).not.toHaveBeenCalled();
       },
     );
 
     it.each([
-      ['none', [declared('none')]],
-      ['header', [withHeader(HEADER)]],
+      ['none', [at(LISTED_URL, declared('none'))]],
+      ['header', [at(LISTED_URL, withHeader(HEADER))]],
     ] as const)(
       'A declared server names a listed private host (%s): it is unavailable and nothing is sent',
       async (_mode, servers) => {
-        const { clients, transport, start } = await setup(servers, {
+        const { clients, transport, unadmitted, start } = await setup(servers, {
           addresses: LISTED,
         });
 
@@ -546,17 +592,20 @@ describe('OwnerServerClients', () => {
 
         expect(stateOf(clients)).toMatchObject({ state: 'unavailable' });
         expect(transport).not.toHaveBeenCalled();
+        expect(unadmitted).not.toHaveBeenCalled();
       },
     );
 
     it('A declared server redirects to a private address: nothing goes there', async () => {
       const { clients, sent, start } = await setup([declared('none')], {
-        initialize: {
-          kind: 'raw',
-          status: 307,
-          headers: { location: 'https://10.0.0.5/mcp' },
-          body: '',
-        },
+        initialize: [
+          {
+            kind: 'raw',
+            status: 307,
+            headers: { location: 'https://10.0.0.5/mcp' },
+            body: '',
+          },
+        ],
       });
 
       const logged = [

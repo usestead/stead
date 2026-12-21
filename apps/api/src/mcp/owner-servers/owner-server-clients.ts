@@ -217,7 +217,8 @@ export class OwnerServerClients implements OnModuleDestroy {
   beginAttempt(chatId: string): void {
     const record = this.records.get(chatId);
 
-    if (record === undefined || this.holds.has(chatId)) return;
+    // A `read-only` attempt holds no declared set: it uses none.
+    if (record?.offered !== true || this.holds.has(chatId)) return;
     record.activeAttempts += 1;
     record.lastUsed = this.now();
     this.holds.add(chatId);

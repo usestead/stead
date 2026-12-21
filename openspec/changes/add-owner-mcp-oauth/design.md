@@ -323,6 +323,15 @@ Recorded while tasks 4.3 to 4.6 were implemented.
   half of the scenario reads the same owner grant key, which the `owner-workspace` tests already cover.
 - **N44. A declared `oauth` server records no grant key yet.** It discovers its resource and issuer at each connect, as a
   Workspace entry does. Writing them to the declaration for the Settings state is left to `owner-settings`.
+- **N45. Open: a reconnect at an attempt start outlives the gate (needs a decision).** `reconnectHolding` counts the
+  start as inside the attempt only while `reconnectOwnerScoped` runs, and that returns before a `none` or `header`
+  server, or a Workspace entry with `oauth` that is not in `auth`, finishes its handshake. The handshake then meets the
+  closed gate until the model call takes the hold, fails, and the next attempt start repeats it, so such a server that
+  dropped once stays down until its set is replaced. With the hold taken before the reconnect, the same server
+  connects. The fix belongs to the shared helper of N18, and it is not made in this layer.
+- **N46. Only `serverStates` reports why a declared server is down.** A declared server that never started has no tool
+  ids, so `header_missing` and a declared `name_collision` reach no tool availability entry. `serverStates` is the
+  surface for the Settings list of `owner-settings`.
 
 ## Context
 
