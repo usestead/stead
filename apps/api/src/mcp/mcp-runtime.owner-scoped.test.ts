@@ -75,6 +75,11 @@ function ownerRuntime(
   );
 }
 
+/** An attempt start: it does not wait for the reconnects it launches. */
+async function attemptStart(runtime: McpRuntimeService): Promise<void> {
+  void (await runtime.reconnectOwnerScoped());
+}
+
 const stateOf = (runtime: McpRuntimeService) =>
   runtime.snapshotServerStates()[0];
 
@@ -97,7 +102,7 @@ describe('an owner-scoped server', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(stateOf(runtime)).toMatchObject({ state: 'unavailable' });
 
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(open).toHaveBeenCalledTimes(2);
@@ -116,7 +121,7 @@ describe('an owner-scoped server', () => {
     disconnects[0]?.();
     factory.mockImplementation(() => new Promise(() => undefined));
 
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
 
     expect(factory).toHaveBeenCalledTimes(2);
     expect(stateOf(runtime)).toMatchObject({ state: 'unavailable' });
@@ -152,8 +157,8 @@ describe('an owner-scoped server', () => {
     const runtime = ownerRuntime(connector, recordingFactory().factory);
 
     await runtime.start();
-    await runtime.reconnectOwnerScoped();
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
+    await attemptStart(runtime);
 
     expect(open).toHaveBeenCalledTimes(1);
     expect(stateOf(runtime)).toMatchObject({ reason: 'auth' });
@@ -173,7 +178,7 @@ describe('an owner-scoped server', () => {
     await runtime.start();
     state.fingerprint = 'grants-2';
     state.opening = connection('grants-2');
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
 
     expect(open).toHaveBeenCalledTimes(2);
     expect(stateOf(runtime)).toMatchObject({ state: 'available' });
@@ -200,7 +205,7 @@ describe('an owner-scoped server', () => {
 
     // Short attempts in a row: each waits at most 30 s, then ends first.
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const waiting = runtime.reconnectOwnerScoped();
+      const waiting = attemptStart(runtime);
       await vi.advanceTimersByTimeAsync(30_000);
       await waiting;
       runtime.stopOwnerScoped();
@@ -211,7 +216,7 @@ describe('an owner-scoped server', () => {
     expect(open).toHaveBeenCalledTimes(4);
 
     factory.mockImplementation(() => Promise.resolve(client()));
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
 
     expect(stateOf(runtime)).toMatchObject({ state: 'available' });
 
@@ -228,7 +233,7 @@ describe('an owner-scoped server', () => {
     await runtime.start();
     disconnects[0]?.();
     await runtime.stop();
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
 
     expect(open).toHaveBeenCalledTimes(1);
   });
@@ -240,13 +245,13 @@ describe('an owner-scoped server', () => {
     const runtime = ownerRuntime(connector, factory);
 
     await runtime.start();
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
     expect(open).toHaveBeenCalledTimes(1);
 
     disconnects[0]?.();
     factory.mockImplementation(() => new Promise(() => undefined));
-    await runtime.reconnectOwnerScoped();
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
+    await attemptStart(runtime);
 
     expect(factory).toHaveBeenCalledTimes(2);
 
@@ -281,7 +286,7 @@ describe('an owner-scoped server', () => {
     );
 
     disconnects[plainIndex]?.();
-    await runtime.reconnectOwnerScoped();
+    await attemptStart(runtime);
 
     expect(factory).toHaveBeenCalledTimes(2);
 

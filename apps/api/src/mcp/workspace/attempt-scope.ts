@@ -38,6 +38,17 @@ export function inAttempt(gate: AttemptGate): boolean {
   return gate.starting > 0 || (gate.record?.activeAttempts ?? 0) > 0;
 }
 
+/** Counts a connect that an attempt start launched as that start until it settles (N48). */
+export function holdUntilSettled(
+  gate: AttemptGate,
+  connect: Promise<void>,
+): void {
+  gate.starting += 1;
+  void connect.finally(() => {
+    gate.starting -= 1;
+  });
+}
+
 /**
  * The owner connector of a new set, when the attempt that starts it may use
  * owner Credentials: the owner comes from the Run, never from the Machine.

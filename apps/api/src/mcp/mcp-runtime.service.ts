@@ -840,21 +840,27 @@ export class McpRuntimeService
    * the state `auth` reconnects only for a changed grant or binding, and the
    * attempt waits for it as {@link reconnectChangedGrants} does. Any other
    * unavailable owner-scoped server gets one reconnect, and the attempt does
-   * not wait for it.
+   * not wait for it: the connects come back, so the caller can keep its
+   * attempt gate open until each settles.
    */
-  async reconnectOwnerScoped(signal?: AbortSignal): Promise<void> {
+  async reconnectOwnerScoped(
+    signal?: AbortSignal,
+  ): Promise<ReadonlyArray<Promise<void>>> {
     // `beginConnect` starts nothing at shutdown or while a connect runs.
-    for (const record of this.records) {
-      if (
+    const connects = this.records.flatMap((record) => {
+      const connect =
         this.isOwnerScoped(record) &&
         record.state === 'reconnecting' &&
         record.unavailableReason !== 'auth'
-      ) {
-        void this.beginConnect(record);
-      }
-    }
+          ? this.beginConnect(record)
+          : undefined;
+
+      return connect === undefined ? [] : [connect];
+    });
 
     await this.reconnectChangedGrants(signal);
+
+    return connects;
   }
 
   /**

@@ -240,6 +240,11 @@ Recorded while layer 3 was implemented. N13 and N17 close here; N16 stays open f
 - **N22. The collision check at use reads the operator server ids of the process.** C4 checks each request against the
   operator server ids. The configuration changes only at a process start, so the client set reads them when it starts,
   and the wrapper checks them again on each request.
+- **N48. A reconnect that the attempt start launches keeps the gate open until it settles.** The attempt start does not
+  wait for the reconnect of a dropped owner-scoped server, but the SDK sends its first request a few microtasks after
+  the start lowers its gate and before the model call takes its hold. The wrapper refused that request, and with no
+  reconnect timer (N19) the server stayed down. `reconnectOwnerScoped` now returns the connects it launched, and the
+  client set counts each one as an attempt start until it settles.
 
 ## Context
 

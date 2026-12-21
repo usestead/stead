@@ -39,6 +39,7 @@ import {
 } from './workspace/workspace-mcp-entries';
 import { type WorkspaceConnectorDeps } from './workspace/workspace-oauth-connector';
 import {
+  holdUntilSettled,
   ownerConnector,
   usesOwnerCredentials,
   type AttemptGate,
@@ -327,7 +328,7 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     );
   }
 
-  /** At an attempt start: one reconnect of each owner-scoped server, with the changed-grant wait. */
+  /** At an attempt start: one reconnect of each owner-scoped server, which holds the gate until it settles (N48). */
   private async reconnectOwnerScoped(record: ClientSet): Promise<void> {
     const gate = record.gate;
     const scope = this.scopes.get(record.key.chatId);
@@ -338,7 +339,9 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     gate.starting += 1;
 
     try {
-      await record.runtime.reconnectOwnerScoped(scope.signal);
+      const connects = await record.runtime.reconnectOwnerScoped(scope.signal);
+
+      for (const connect of connects) holdUntilSettled(gate, connect);
     } finally {
       gate.starting -= 1;
     }

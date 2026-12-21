@@ -198,6 +198,8 @@ type SetupOptions = {
   now?: () => number;
   /** Answer each hub-opened connection with a client that serves no tools. */
   fakeHub?: boolean;
+  /** As `fakeHub`, after one request through the connection's fetch a macrotask later, as the SDK's initialize does. */
+  delayedHub?: boolean;
 };
 
 async function setup(options: SetupOptions = {}) {
@@ -239,6 +241,17 @@ async function setup(options: SetupOptions = {}) {
     }
 
     hubConfigs.push(config);
+
+    if (options.delayedHub === true && 'fetch' in config) {
+      const send = config.fetch;
+
+      return new Promise((resolve) => setTimeout(resolve, 0))
+        .then(() => send?.(GRANT_RESOURCE, { method: 'POST', body: '{}' }))
+        .then(() => ({
+          discover: () => Promise.resolve({ tools: [], refused: [] }),
+          close: () => Promise.resolve(),
+        }));
+    }
 
     return options.fakeHub === true
       ? Promise.resolve({
@@ -563,6 +576,32 @@ describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () =>
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('A dropped Workspace OAuth server reconnects at the next attempt start', async () => {
+    const { clients, repository, bindings, hubConfigs, sent } = await setup({
+      delayedHub: true,
+    });
+
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+    const tokens = () => sent.filter(({ auth }) => auth !== null).length;
+
+    await clients.startForChat(KEY, SCOPE);
+    expect(tokens()).toBe(1);
+    hubConfigs[0]?.onDisconnect?.();
+
+    // The attempt start does not wait for the reconnect, and it still leaves.
+    await clients.startForChat(KEY, SCOPE);
+    await vi.waitFor(() => {
+      const state = clients.stateForKey(KEY);
+      expect(state && serverState(state, 'docs')).toMatchObject({
+        state: 'available',
+      });
+    });
+
+    expect(hubConfigs).toHaveLength(2);
+    expect(tokens()).toBe(2);
   });
 
   it('An entry in an attempt that started unbound uses the scope that attempt recorded', async () => {
