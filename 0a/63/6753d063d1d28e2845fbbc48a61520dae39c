@@ -1,0 +1,31 @@
+apps/api/src/runs/run-events/run-event-payload.test.ts
+  104d7da8ba43d227 1-28
+apps/api/stead.config.jsonc.example
+  104d7da8ba43d227 28-31
+apps/api/src/tools/turn-tool-catalog.test.ts
+  104d7da8ba43d227 158-182
+apps/api/src/instance-config/config-loader.test.ts
+  104d7da8ba43d227 576-590
+apps/api/src/tools/permissions/owner-server-allow.test.ts
+  104d7da8ba43d227 1-102,104-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.6",
+  "base_commit_sha": "0a636753d063d1d28e2845fbbc48a61520dae39c",
+  "prompts": {
+    "104d7da8ba43d227": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f48e5b32-db1b-4129-bc1e-804cd5006b38",
+        "model": "unknown"
+      },
+      "human_author": "Leonid Meleshin <leon.03.99@gmail.com>",
+      "messages": [],
+      "total_additions": 216,
+      "total_deletions": 0,
+      "accepted_lines": 191,
+      "overriden_lines": 1
+    }
+  }
+}
