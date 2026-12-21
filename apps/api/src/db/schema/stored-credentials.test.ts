@@ -42,7 +42,7 @@ describe('stored_credentials schema', () => {
       },
       {
         name: 'stored_credentials_kind_check',
-        expression: `"stored_credentials"."kind" in ('api_key', 'oauth', 'oauth_client')`,
+        expression: `"stored_credentials"."kind" in ('api_key', 'oauth', 'oauth_client', 'header')`,
       },
       {
         name: 'stored_credentials_status_check',
@@ -54,7 +54,11 @@ describe('stored_credentials schema', () => {
       },
       {
         name: 'stored_credentials_mcp_shape_check',
-        expression: `"stored_credentials"."service" <> 'mcp' or ("stored_credentials"."kind" in ('oauth', 'oauth_client') and "stored_credentials"."issuer" is not null and "stored_credentials"."name" is null)`,
+        expression: `"stored_credentials"."service" <> 'mcp' or "stored_credentials"."kind" = 'header' or ("stored_credentials"."kind" in ('oauth', 'oauth_client') and "stored_credentials"."issuer" is not null and "stored_credentials"."name" is null)`,
+      },
+      {
+        name: 'stored_credentials_mcp_header_check',
+        expression: `"stored_credentials"."kind" <> 'header' or ("stored_credentials"."service" = 'mcp' and "stored_credentials"."owner_user_id" is not null and "stored_credentials"."resource" is not null and "stored_credentials"."issuer" is null and "stored_credentials"."grant_generation" is null and "stored_credentials"."name" is null)`,
       },
       {
         name: 'stored_credentials_mcp_grant_check',

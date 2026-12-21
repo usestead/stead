@@ -341,6 +341,7 @@ describe('runCredentialCommand', () => {
       'Would delete 0 rows of the kind api_key.',
       'Would delete 2 rows of the kind oauth.',
       'Would delete 0 rows of the kind oauth_client.',
+      'Would delete 0 rows of the kind header.',
       'Dry run: run again with --confirm.',
     ]);
   });
@@ -349,7 +350,7 @@ describe('runCredentialCommand', () => {
     const test = harness();
     test.operations.purgeMissingKeys.mockResolvedValue({
       confirmed: true,
-      deleted: { oauth_client: 1 },
+      deleted: { oauth_client: 1, header: 2 },
     });
 
     await expect(
@@ -363,6 +364,7 @@ describe('runCredentialCommand', () => {
       'Deleted 0 rows of the kind api_key.',
       'Deleted 0 rows of the kind oauth.',
       'Deleted 1 rows of the kind oauth_client.',
+      'Deleted 2 rows of the kind header.',
     ]);
   });
 

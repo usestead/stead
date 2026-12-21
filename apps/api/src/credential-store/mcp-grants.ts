@@ -12,6 +12,12 @@ export {
 export { OwnerMcpBindings } from './storage/owner-mcp-bindings';
 
 export {
+  OwnerMcpServers,
+  type OwnerServerInput,
+  type OwnerServerSaved,
+} from './storage/owner-mcp-servers';
+
+export {
   OwnerMcpLogins,
   type BindingTarget,
   type ClaimedOwnerLogin,

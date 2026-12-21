@@ -20,7 +20,7 @@ import { chats } from './chats';
 export type McpLoginClientSource = 'configured' | 'document' | 'registered';
 
 /** An owner row is visible and writable only under its owner's identity (T8). */
-function ownerPolicy(name: string, owner: AnyPgColumn) {
+export function ownerPolicy(name: string, owner: AnyPgColumn) {
   return pgPolicy(name, {
     for: 'all',
     using: sql`${owner} = current_setting('app.current_user_id', true)`,

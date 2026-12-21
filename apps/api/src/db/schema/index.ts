@@ -24,6 +24,8 @@ export * from './stored-credentials';
 
 export * from './mcp-oauth-logins';
 
+export * from './mcp-owner-servers';
+
 export * from './media';
 
 export * from './model-context';

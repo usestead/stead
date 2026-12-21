@@ -17,7 +17,11 @@ import { users } from './auth';
 
 export type StoredCredentialService = 'static' | 'openai-codex' | 'mcp';
 
-export type StoredCredentialKind = 'api_key' | 'oauth' | 'oauth_client';
+export type StoredCredentialKind =
+  | 'api_key'
+  | 'oauth'
+  | 'oauth_client'
+  | 'header';
 
 export type StoredCredentialStatus = 'active' | 'needs_login';
 
@@ -38,7 +42,13 @@ function mcpChecks(table: McpColumns) {
     // it cannot keep `name` null for MCP rows; this one does.
     check(
       'stored_credentials_mcp_shape_check',
-      sql`${table.service} <> 'mcp' or (${table.kind} in ('oauth', 'oauth_client') and ${table.issuer} is not null and ${table.name} is null)`,
+      sql`${table.service} <> 'mcp' or ${table.kind} = 'header' or (${table.kind} in ('oauth', 'oauth_client') and ${table.issuer} is not null and ${table.name} is null)`,
+    ),
+    // The header value of one owner-declared server: `resource` is the origin
+    // of its URL, which the cipher binds (add-owner-mcp-oauth D4).
+    check(
+      'stored_credentials_mcp_header_check',
+      sql`${table.kind} <> 'header' or (${table.service} = 'mcp' and ${table.ownerUserId} is not null and ${table.resource} is not null and ${table.issuer} is null and ${table.grantGeneration} is null and ${table.name} is null)`,
     ),
     check(
       'stored_credentials_mcp_grant_check',
@@ -142,7 +152,7 @@ export const storedCredentials = pgTable(
     ),
     check(
       'stored_credentials_kind_check',
-      sql`${table.kind} in ('api_key', 'oauth', 'oauth_client')`,
+      sql`${table.kind} in ('api_key', 'oauth', 'oauth_client', 'header')`,
     ),
     check(
       'stored_credentials_status_check',

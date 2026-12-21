@@ -34,6 +34,7 @@ export const TOOL_UNAVAILABLE_REASONS = [
   'declaration_refused',
   'name_collision',
   'auth',
+  'header_missing',
   // Legacy decode-only reason. Current Knowledge candidates never emit it.
   'knowledge_space_not_configured',
   'knowledge_space_unavailable',
@@ -50,6 +51,7 @@ export const TOOL_UNAVAILABLE_REASON_LABELS = {
   declaration_refused: 'tool declaration refused',
   name_collision: 'tool name collision',
   auth: 'login required',
+  header_missing: 'header value removed',
   knowledge_space_not_configured: 'Knowledge Space not configured',
   knowledge_space_unavailable: 'Knowledge Space unavailable',
 } satisfies Readonly<Record<ToolUnavailableReason, string>>;

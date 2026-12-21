@@ -1,0 +1,653 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "38108e2d-b0f8-44ef-99cd-aa9e63c02351",
+  "prevIds": [
+    "76a132fd-4aee-456c-87ab-5815c0b141f1",
+    "27f1c6fb-7ff3-4e8d-9596-d62a5febed9b"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcp_owner_server_lists"],
+      "writes": [
+        "s|tbl|public.mcp_owner_server_lists",
+        "n|tbl|public.mcp_owner_server_lists",
+        "e|tbl|public.mcp_owner_server_lists",
+        "n|rel|public.mcp_owner_server_lists",
+        "n|type|public.mcp_owner_server_lists",
+        "n|rel|public.mcp_owner_server_lists_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcp_owner_servers"],
+      "writes": [
+        "s|tbl|public.mcp_owner_servers",
+        "n|tbl|public.mcp_owner_servers",
+        "e|tbl|public.mcp_owner_servers",
+        "n|rel|public.mcp_owner_servers",
+        "n|type|public.mcp_owner_servers",
+        "n|rel|public.mcp_owner_servers_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_owner_servers",
+        "mcp_owner_servers_name_unique"
+      ],
+      "writes": [
+        "s|idx|public.mcp_owner_servers_name_unique",
+        "n|idx|public.mcp_owner_servers_name_unique",
+        "e|idx|public.mcp_owner_servers_name_unique",
+        "n|rel|public.mcp_owner_servers_name_unique"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_owner_servers",
+        "n|sch|public",
+        "n|col|public.mcp_owner_servers.owner_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_owner_servers",
+        "mcp_owner_servers_header_unique"
+      ],
+      "writes": [
+        "s|idx|public.mcp_owner_servers_header_unique",
+        "n|idx|public.mcp_owner_servers_header_unique",
+        "e|idx|public.mcp_owner_servers_header_unique",
+        "n|rel|public.mcp_owner_servers_header_unique"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_owner_servers",
+        "n|sch|public",
+        "n|col|public.mcp_owner_servers.header_credential_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_owner_server_lists"],
+      "writes": [
+        "s|fk|public.mcp_owner_server_lists.mcp_owner_server_lists_owner_user_id_users_id_fkey",
+        "n|fk|public.mcp_owner_server_lists.mcp_owner_server_lists_owner_user_id_users_id_fkey",
+        "e|fk|public.mcp_owner_server_lists.mcp_owner_server_lists_owner_user_id_users_id_fkey",
+        "n|con|public.mcp_owner_server_lists.mcp_owner_server_lists_owner_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_owner_server_lists",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.mcp_owner_server_lists.owner_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_owner_servers"],
+      "writes": [
+        "s|fk|public.mcp_owner_servers.mcp_owner_servers_owner_user_id_users_id_fkey",
+        "n|fk|public.mcp_owner_servers.mcp_owner_servers_owner_user_id_users_id_fkey",
+        "e|fk|public.mcp_owner_servers.mcp_owner_servers_owner_user_id_users_id_fkey",
+        "n|con|public.mcp_owner_servers.mcp_owner_servers_owner_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_owner_servers",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.mcp_owner_servers.owner_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_owner_servers"],
+      "writes": [
+        "s|fk|public.mcp_owner_servers.mcp_owner_servers_7KLI9Ln5jEWs_fkey",
+        "n|fk|public.mcp_owner_servers.mcp_owner_servers_7KLI9Ln5jEWs_fkey",
+        "e|fk|public.mcp_owner_servers.mcp_owner_servers_7KLI9Ln5jEWs_fkey",
+        "n|con|public.mcp_owner_servers.mcp_owner_servers_7KLI9Ln5jEWs_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_owner_servers",
+        "n|sch|public",
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.mcp_owner_servers.header_credential_id",
+        "n|col|public.stored_credentials.id",
+        "e|uniqueness|public.stored_credentials.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_mcp_header_check",
+        "n|ck|public.stored_credentials.stored_credentials_mcp_header_check",
+        "e|ck|public.stored_credentials.stored_credentials_mcp_header_check",
+        "n|con|public.stored_credentials.stored_credentials_mcp_header_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.kind",
+        "n|col|public.stored_credentials.service",
+        "n|col|public.stored_credentials.owner_user_id",
+        "n|col|public.stored_credentials.resource",
+        "n|col|public.stored_credentials.issuer",
+        "n|col|public.stored_credentials.grant_generation",
+        "n|col|public.stored_credentials.name"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.kind",
+        "e|col|public.stored_credentials.kind"
+      ],
+      "sqlHash": "1282f3d5f95999d0"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "stored_credentials"],
+      "writes": [
+        "s|ck|public.stored_credentials.stored_credentials_mcp_shape_check"
+      ],
+      "reads": [
+        "n|tbl|public.stored_credentials",
+        "n|sch|public",
+        "n|col|public.stored_credentials.service",
+        "n|col|public.stored_credentials.kind",
+        "n|col|public.stored_credentials.issuer",
+        "n|col|public.stored_credentials.name",
+        "e|col|public.stored_credentials.service",
+        "e|col|public.stored_credentials.kind",
+        "e|col|public.stored_credentials.issuer",
+        "e|col|public.stored_credentials.name"
+      ],
+      "sqlHash": "25597568b21db0eb"
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "mcp_owner_server_lists"],
+      "writes": [
+        "s|pol|public.mcp_owner_server_lists.mcp_owner_server_lists_owner",
+        "n|pol|public.mcp_owner_server_lists.mcp_owner_server_lists_owner",
+        "e|pol|public.mcp_owner_server_lists.mcp_owner_server_lists_owner"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_owner_server_lists",
+        "n|sch|public",
+        "e|rls|public.mcp_owner_server_lists"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "mcp_owner_servers"],
+      "writes": [
+        "s|pol|public.mcp_owner_servers.mcp_owner_servers_owner",
+        "n|pol|public.mcp_owner_servers.mcp_owner_servers_owner",
+        "e|pol|public.mcp_owner_servers.mcp_owner_servers_owner"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_owner_servers",
+        "n|sch|public",
+        "e|rls|public.mcp_owner_servers"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcp_owner_server_lists",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcp_owner_servers",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_server_lists",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_server_lists",
+        "name": "generation",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "auth_mode",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "header_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "header_credential_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "resource",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "issuer",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_name_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "owner_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "lower(\"name\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_header_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "header_credential_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"header_credential_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_server_lists",
+        "name": "mcp_owner_server_lists_owner_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_owner_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_7KLI9Ln5jEWs_fkey",
+        "nameExplicit": false,
+        "columns": ["header_credential_id"],
+        "schemaTo": "public",
+        "tableTo": "stored_credentials",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_server_lists",
+        "name": "mcp_owner_server_lists_pkey",
+        "columns": ["owner_user_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stored_credentials",
+        "name": "stored_credentials_mcp_header_check",
+        "value": "\"kind\" <> 'header' or (\"service\" = 'mcp' and \"owner_user_id\" is not null and \"resource\" is not null and \"issuer\" is null and \"grant_generation\" is null and \"name\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_auth_mode_check",
+        "value": "\"auth_mode\" in ('oauth', 'none', 'header')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_header_check",
+        "value": "(\"auth_mode\" = 'header') = (\"header_name\" is not null) and (\"auth_mode\" = 'header' or \"header_credential_id\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_grant_key_check",
+        "value": "(\"resource\" is null) = (\"issuer\" is null) and (\"auth_mode\" = 'oauth' or \"resource\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_server_lists",
+        "name": "mcp_owner_server_lists_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"mcp_owner_server_lists\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "withCheck": "\"mcp_owner_server_lists\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_owner_servers",
+        "name": "mcp_owner_servers_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "\"mcp_owner_servers\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "withCheck": "\"mcp_owner_servers\".\"owner_user_id\" = current_setting('app.current_user_id', true)",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"stored_credentials\",\"stored_credentials_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('api_key', 'oauth', 'oauth_client', 'header')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"stored_credentials\",\"stored_credentials_mcp_shape_check\"]",
+      "set": {
+        "value": "\"service\" <> 'mcp' or \"kind\" = 'header' or (\"kind\" in ('oauth', 'oauth_client') and \"issuer\" is not null and \"name\" is null)"
+      }
+    }
+  ]
+}

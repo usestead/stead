@@ -80,7 +80,7 @@ class DryRun extends Error {
 }
 
 const purgeRow = z.object({
-  credential_kind: z.enum(['api_key', 'oauth', 'oauth_client']),
+  credential_kind: z.enum(['api_key', 'oauth', 'oauth_client', 'header']),
   deleted_rows: z.coerce.number().int(),
 });
 

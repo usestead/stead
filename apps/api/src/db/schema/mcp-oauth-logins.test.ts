@@ -1,7 +1,12 @@
 import { SQL } from 'drizzle-orm';
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 
-import { mcpGrantBindings, mcpOAuthLogins } from './index';
+import {
+  mcpGrantBindings,
+  mcpOAuthLogins,
+  mcpOwnerServerLists,
+  mcpOwnerServers,
+} from './index';
 
 const dialect = new PgDialect();
 
@@ -16,6 +21,8 @@ describe('owner login and grant binding schema', () => {
   it.each([
     ['mcp_oauth_logins', mcpOAuthLogins],
     ['mcp_grant_bindings', mcpGrantBindings],
+    ['mcp_owner_servers', mcpOwnerServers],
+    ['mcp_owner_server_lists', mcpOwnerServerLists],
   ] as const)(
     '%s enables row-level security with one owner policy for every command',
     (name, table) => {
