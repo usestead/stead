@@ -4,8 +4,6 @@ Contributor documentation. Not served to the assistant.
 
 - [Testing](testing.md): test layers, placement rules, mutation testing, and
   the CI job graph.
-- [Prompt review](prompt-review.md): how to check rendered instructions and
-  compare model decisions on the same inputs.
 - [Compaction eval](compaction-eval.md): provider-backed model eval and
   fixture runbook for the production compaction request.
 - [Code quality gates](code-quality-targets.md): enforced ceilings, the
