@@ -14,7 +14,12 @@ import {
 import { pgErrorCode } from '../../db/pg-error';
 import type { CredentialKeyRing } from '../credential-keys';
 import { CREDENTIAL_KEY_RING } from '../keys/credential-key-ring';
-import { sealPayload, type McpHeaderSecret } from './credential-cipher';
+import {
+  CredentialDecryptError,
+  openMcpHeader,
+  sealPayload,
+  type McpHeaderSecret,
+} from './credential-cipher';
 import { inLane, type Transaction } from './credential-lane';
 
 const UNIQUE_VIOLATION = '23505';
@@ -41,6 +46,27 @@ export type OwnerServerSaveFailure =
 export type OwnerServerSaved =
   | { readonly row: McpOwnerServerRow }
   | { readonly failure: OwnerServerSaveFailure };
+
+type HeaderRow = typeof storedCredentials.$inferSelect;
+
+/** One declaration as a Run attempt starts it: a `header` one with its value, or none when it cannot be opened. */
+export type OwnerServerRuntimeEntry = {
+  readonly name: string;
+  readonly url: string;
+} & (
+  | { readonly mode: 'none' | 'oauth' }
+  | { readonly mode: 'header'; readonly header: McpHeaderSecret | undefined }
+);
+
+/** The declarations of one owner, and what a client set of them is keyed by. */
+export type OwnerServerRuntimeView = {
+  /**
+   * The declaration generation and the header rows the declarations
+   * reference: a purge changes no generation, so the rows count too.
+   */
+  readonly revision: string;
+  readonly servers: ReadonlyArray<OwnerServerRuntimeEntry>;
+};
 
 class SaveRefused extends Error {
   constructor(readonly reason: OwnerServerSaveFailure) {
@@ -109,6 +135,50 @@ export class OwnerMcpServers {
         .where(eq(mcpOwnerServers.ownerUserId, ownerUserId))
         .orderBy(asc(mcpOwnerServers.createdAt), asc(mcpOwnerServers.id)),
     );
+  }
+
+  /**
+   * The declarations of the owner for a Run attempt, read in one transaction
+   * on the owner lane. A header value opens only with the origin of its
+   * declaration; a value the purge removed, or one moved to another origin,
+   * reads as missing.
+   */
+  runtimeView(ownerUserId: string): Promise<OwnerServerRuntimeView> {
+    return inLane(this.db, { ownerUserId }, async (tx) => {
+      const [list] = await tx
+        .select({ generation: mcpOwnerServerLists.generation })
+        .from(mcpOwnerServerLists)
+        .where(eq(mcpOwnerServerLists.ownerUserId, ownerUserId));
+
+      const rows = await tx
+        .select({ server: mcpOwnerServers, header: storedCredentials })
+        .from(mcpOwnerServers)
+        .leftJoin(
+          storedCredentials,
+          and(
+            eq(storedCredentials.id, mcpOwnerServers.headerCredentialId),
+            eq(storedCredentials.kind, 'header'),
+          ),
+        )
+        .where(eq(mcpOwnerServers.ownerUserId, ownerUserId))
+        .orderBy(asc(mcpOwnerServers.createdAt), asc(mcpOwnerServers.id));
+
+      const headerIds = rows.map(({ server }) => server.headerCredentialId);
+
+      return {
+        revision: `${list?.generation ?? 0}|${headerIds.join(',')}`,
+        servers: rows.map(({ server, header }) =>
+          server.authMode === 'header'
+            ? {
+                name: server.name,
+                url: server.url,
+                mode: 'header',
+                header: header === null ? undefined : this.open(server, header),
+              }
+            : { name: server.name, url: server.url, mode: server.authMode },
+        ),
+      };
+    });
   }
 
   /** Stores a new declaration, with its header row when the mode is `header`. */
@@ -290,6 +360,24 @@ export class OwnerMcpServers {
     });
 
     return id;
+  }
+
+  private open(
+    server: McpOwnerServerRow,
+    header: HeaderRow,
+  ): McpHeaderSecret | undefined {
+    try {
+      // The origin of the declaration, not of the row: a moved row fails here.
+      return openMcpHeader(
+        this.ring,
+        { ...header, resource: originOf(server.url) },
+        header,
+      );
+    } catch (error) {
+      if (error instanceof CredentialDecryptError) return undefined;
+
+      throw error;
+    }
   }
 
   private async deleteHeader(tx: Transaction, id: string): Promise<void> {

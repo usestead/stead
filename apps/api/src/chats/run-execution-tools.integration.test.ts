@@ -115,9 +115,13 @@ import { SystemPromptReceiptsRepository } from '../runs/system-prompt-receipts.r
 import { composeAttemptToolCatalog } from '../runs/context/effective-context-resolver';
 import { McpRuntimeService } from '../mcp/mcp-runtime.service';
 import { WorkspaceMcpClients } from '../mcp/workspace-mcp-clients';
+import { OwnerServerClients } from '../mcp/owner-servers/owner-server-clients';
+import { grantRing } from '../testing/mcp-grant-fixtures';
+import { fetch as undiciFetch } from 'undici';
 import {
   createMcpTestFixture,
   mcpStreamableHttpInitialize,
+  type McpFixtureResponse,
   type McpTestFixture,
 } from '../testing/mcp-test-fixture';
 import { createRunEventTranslator } from '../runs/run-stream-bridge';
@@ -690,6 +694,8 @@ describeIfDb('executeRun tool-loop persistence', () => {
     dynamicToolResolver?: DynamicToolExecutorResolver;
     /** The process-local Workspace MCP clients an attempt may start. */
     workspaceMcp?: WorkspaceMcpClients;
+    /** The declared servers of the Chat's owner an attempt may start. */
+    ownerServers?: OwnerServerClients;
     dynamicCandidates?: ReadonlyArray<TurnToolCandidate>;
     inRunProducer?: InRunContextProducer;
   };
@@ -777,6 +783,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       snapshotCandidates: () => resolved.dynamicCandidates ?? [],
       dynamicToolResolver: resolved.dynamicToolResolver,
       workspaceMcp: resolved.workspaceMcp,
+      ownerServers: resolved.ownerServers,
       inRunProducer: resolved.inRunProducer,
       machineConnector,
     };
@@ -828,6 +835,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
       recencyDigest: new RecencyDigestService(tenantDb),
       dynamicToolResolver: resolved.dynamicToolResolver,
       workspaceMcp: resolved.workspaceMcp,
+      ownerServers: resolved.ownerServers,
       inRunProducer: resolved.inRunProducer,
       machineConnector: resolved.machineConnector,
       bashJobs: new BashJobRegistry(
@@ -7865,7 +7873,9 @@ describeIfDb('executeRun tool-loop persistence', () => {
      * Two connections are scripted so a wrongly started client would find a
      * response rather than a 500 and be visible by its requests.
      */
-    async function docsMcpFixture(): Promise<McpTestFixture> {
+    async function docsMcpFixture(
+      call?: McpFixtureResponse,
+    ): Promise<McpTestFixture> {
       const declaration = {
         name: 'search',
         description: 'Search the docs.',
@@ -7894,6 +7904,7 @@ describeIfDb('executeRun tool-loop persistence', () => {
             result: { tools: [declaration] },
           },
         })),
+        ...(call !== undefined && { 'tools/call': [call] }),
       });
     }
 
@@ -8057,6 +8068,140 @@ describeIfDb('executeRun tool-loop persistence', () => {
           'mcp__docs__search',
         );
       });
+    });
+
+    it('A read-only turn keeps the prompt prefix with a declared server and reports its tools as removed', async () => {
+      const fixture = await docsMcpFixture({
+        kind: 'json',
+        body: {
+          jsonrpc: '2.0',
+          id: 2,
+          result: { content: [{ type: 'text', text: 'declared answer' }] },
+        },
+      });
+
+      const owner = new OwnerServerClients(new McpRuntimeService({}), {
+        declarations: () =>
+          Promise.resolve({
+            revision: '1|',
+            servers: [
+              { name: 'docs', url: 'https://mcp.example/mcp', mode: 'none' },
+            ],
+          }),
+        egress: {
+          resolve: () =>
+            Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
+          // Every public name answers from the fixture.
+          fetch: (_input, init) => {
+            const { dispatcher: _pinned, ...forwarded } = init ?? {};
+
+            return undiciFetch(fixture.url, forwarded);
+          },
+        },
+        oauth: {
+          ring: grantRing,
+          access: () => {
+            throw new Error('no oauth declaration here');
+          },
+          bindings: { ofEntry: () => Promise.resolve([]) },
+          operatorServerIds: () => [],
+          privateHosts: [],
+          resolve: () => Promise.resolve([]),
+          protectedValues: () => [],
+        },
+      });
+
+      // No group for the declared tool: the owner-server switch allows its call.
+      const service = serviceWithTools({
+        allowed: ['read'],
+        permissionModes: ['default', 'read-only'],
+        permissionPolicy: compileToolPermissionMap(
+          { read: { allow: true } },
+          'declared-policy',
+          true,
+        ),
+        ownerServers: owner,
+      });
+
+      const seeded = await seedBoundRun(
+        `declared-prefix-${crypto.randomUUID()}`,
+      );
+
+      try {
+        const defaultCalls: Array<ModelStreamInput> = [];
+
+        const first = await executeSeeded(
+          seeded,
+          service,
+          recordingMockClient(
+            firstStepThenAnswer(
+              [
+                {
+                  toolCallId: 'declared-call',
+                  toolName: 'mcp__docs__search',
+                  input: {},
+                },
+              ],
+              'Default.',
+            ),
+            defaultCalls,
+          ),
+        );
+
+        await first.consumeStream?.();
+        await waitForCompleted(seeded.run.id);
+
+        const events = await tenantDb.runAs(userId, (tx) =>
+          new RunEventsRepository(tx).listByRunId(seeded.run.id, userId),
+        );
+
+        expect(
+          events.find((event) => event.eventType === 'tool.requested')?.payload,
+        ).toMatchObject({
+          permission: { decision: 'allow', reason: 'owner_server_allow' },
+        });
+        expect(
+          events.find((event) => event.eventType === 'tool.completed')?.payload,
+        ).toMatchObject({ output: { status: 'success' } });
+
+        const second = await seedRunOnChat(
+          seeded,
+          `declared-prefix-next-${crypto.randomUUID()}`,
+          'read-only',
+        );
+
+        const readOnlyCalls: Array<ModelStreamInput> = [];
+
+        const secondResult = await executeSeeded(
+          second,
+          service,
+          recordingMockClient(textModel('Read only.'), readOnlyCalls),
+        );
+
+        await secondResult.consumeStream?.();
+        await waitForCompleted(second.run.id);
+
+        const declared = Object.keys(defaultCalls[0]?.tools ?? {});
+        const readOnly = Object.keys(readOnlyCalls[0]?.tools ?? {});
+
+        expect(declared).toContain('mcp__docs__search');
+        expect(readOnly).toEqual(
+          declared.filter((id) => id !== 'mcp__docs__search'),
+        );
+        expect(readOnlyCalls[0]?.system).toBe(defaultCalls[0]?.system);
+
+        const availability = (
+          await messageContextParts(second.chatId, second.messageId)
+        ).find((part) => part.data.producer === 'tool-availability');
+
+        expect(availability?.data.text).toContain('Removed tools:');
+        expect(availability?.data.text).toContain('mcp__docs__search');
+        expect(availability?.data.text).not.toContain('read-only');
+      } finally {
+        await owner.onModuleDestroy();
+        await fixture.close();
+        await sql`DELETE FROM chats WHERE id = ${seeded.chatId}`;
+      }
     });
 
     it('reports the Workspace MCP tools as removed on a read-only turn', async () => {

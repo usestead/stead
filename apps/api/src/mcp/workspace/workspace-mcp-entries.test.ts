@@ -33,15 +33,31 @@ describe('isOperatorName', () => {
 
 describe('collisionOf', () => {
   it('A Workspace entry with oauth never shadows: an equal or case-folded id is name_collision', () => {
-    expect(collisionOf(oauthEntry, ['docs'])).toBe('name_collision');
-    expect(collisionOf(oauthEntry, ['Docs'])).toBe('name_collision');
-    expect(collisionOf(oauthEntry, ['other'])).toBeUndefined();
+    expect(collisionOf(oauthEntry, { operator: ['docs'], declared: [] })).toBe(
+      'name_collision',
+    );
+    expect(collisionOf(oauthEntry, { operator: ['Docs'], declared: [] })).toBe(
+      'name_collision',
+    );
+    expect(
+      collisionOf(oauthEntry, { operator: ['other'], declared: [] }),
+    ).toBeUndefined();
   });
 
   it('A plain entry shadows an equal id and collides only with a case-only spelling', () => {
-    expect(collisionOf(plainEntry, ['docs'])).toBeUndefined();
-    expect(collisionOf(plainEntry, ['Docs'])).toBe(
+    expect(
+      collisionOf(plainEntry, { operator: ['docs'], declared: [] }),
+    ).toBeUndefined();
+    expect(collisionOf(plainEntry, { operator: ['Docs'], declared: [] })).toBe(
       'case-only collision with an operator server',
     );
+  });
+
+  it('A Workspace server cannot take a declared id, in any ASCII case', () => {
+    for (const entry of [plainEntry, oauthEntry]) {
+      expect(collisionOf(entry, { operator: [], declared: ['DOCS'] })).toBe(
+        'name_collision',
+      );
+    }
   });
 });

@@ -200,6 +200,8 @@ type SetupOptions = {
   fakeHub?: boolean;
   /** As `fakeHub`, after one request through the connection's fetch a macrotask later, as the SDK's initialize does. */
   delayedHub?: boolean;
+  /** The names the Chat's owner declared. */
+  declaredNames?: ReadonlyArray<string>;
 };
 
 async function setup(options: SetupOptions = {}) {
@@ -264,6 +266,7 @@ async function setup(options: SetupOptions = {}) {
   const clients = new WorkspaceMcpClients(operator, {
     connector,
     ...(options.now !== undefined && { now: options.now }),
+    declaredNames: () => options.declaredNames ?? [],
     clientFactory,
     oauth: {
       ring: grantRing,
@@ -315,6 +318,22 @@ function serverState(
 }
 
 describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () => {
+  it('A Workspace server cannot shadow an owner-declared server, in any ASCII case', async () => {
+    const { clients, machineOpens, sent } = await setup({
+      declaredNames: ['Docs', 'PLAIN'],
+    });
+
+    const state = await clients.startForChat(KEY, SCOPE);
+
+    expect(state.servers).toEqual([
+      { id: 'docs', state: 'unavailable', reason: 'name_collision' },
+      { id: 'plain', state: 'unavailable', reason: 'name_collision' },
+    ]);
+    expect(machineOpens).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(clients.snapshotCandidates(KEY, [])).toEqual([]);
+  });
+
   it('The hub opens an entry with oauth: the Machine gets no mcp.open and no token', async () => {
     const { clients, repository, bindings, machineOpens, peer, sent } =
       await setup();

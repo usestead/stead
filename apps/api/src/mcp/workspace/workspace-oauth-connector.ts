@@ -62,10 +62,14 @@ export type WorkspaceConnectorDeps = {
   readonly dispose?: () => void;
 };
 
+/** The owner's own declaration (D9): it admits its server, so no grant binding applies. */
+export const OWNER_DECLARED = 'owner-declared';
+
 /** The owner and the Workspace root of one client set, and whether an attempt holds it. */
 export type WorkspaceConnectorScope = {
   readonly ownerUserId: string;
-  readonly target: BindingTarget;
+  /** The Workspace root whose bindings must apply (D8), or the owner's declaration. */
+  readonly target: BindingTarget | typeof OWNER_DECLARED;
   /** True only while a Run attempt of an owner origin holds the client set (D7). */
   readonly inAttempt: () => boolean;
 };
@@ -143,9 +147,13 @@ class WorkspaceEntry {
   ) {}
 
   private bindingRows(): Promise<ReadonlyArray<McpGrantBindingRow>> {
+    const { target } = this.scope;
+
+    if (target === OWNER_DECLARED) return Promise.resolve([]);
+
     return this.deps.bindings.ofEntry(
       this.scope.ownerUserId,
-      this.scope.target,
+      target,
       this.server.serverId,
     );
   }
@@ -165,11 +173,11 @@ class WorkspaceEntry {
       await this.bindingRows(),
     );
 
-    return {
-      applies:
-        !this.collides() && matched.some((row) => row.issuer === key.issuer),
-      matched,
-    };
+    const bound =
+      this.scope.target === OWNER_DECLARED ||
+      matched.some((row) => row.issuer === key.issuer);
+
+    return { applies: !this.collides() && bound, matched };
   }
 
   async fingerprint(
@@ -243,10 +251,12 @@ class WorkspaceEntry {
     matched: ReadonlyArray<McpGrantBindingRow>,
     fingerprint: string,
   ): McpOAuthOpening {
-    // The MCP server URL of a Workspace source gets no private-host exemption (S13).
+    // The MCP server URL of a Workspace or owner source gets no private-host exemption (S13, F9).
     const transport: McpFetch = createMcpFetch({
       mode: { kind: 'connection' },
-      source: { kind: 'workspace' },
+      source: {
+        kind: this.scope.target === OWNER_DECLARED ? 'owner' : 'workspace',
+      },
       privateHosts: [],
       resolve: this.deps.resolve,
       fetch: this.deps.fetch,

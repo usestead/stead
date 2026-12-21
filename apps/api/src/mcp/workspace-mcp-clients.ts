@@ -29,11 +29,11 @@ import {
   type McpRuntimeClientFactory,
 } from './mcp-runtime.service';
 import {
-  collisionOf,
   configuredEntries,
+  entryState,
   runtimeDefinitions,
-  runtimeState,
   unavailable,
+  type EntryNames,
   type WorkspaceMcpServerState,
 } from './workspace/workspace-mcp-entries';
 import { type WorkspaceConnectorDeps } from './workspace/workspace-oauth-connector';
@@ -99,6 +99,8 @@ export type WorkspaceMcpClientsOptions = Readonly<{
    * owner. Absent, every such entry stays `auth` and opens no connection.
    */
   oauth?: WorkspaceConnectorDeps;
+  /** The names the Chat's owner declared: a Workspace entry never takes one (D9). */
+  declaredNames?: (chatId: string) => ReadonlyArray<string>;
 }>;
 
 export type OperatorRuntime = Pick<
@@ -138,6 +140,7 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
   private readonly clientFactory: McpRuntimeClientFactory | undefined;
   private readonly connector: MachineConnector | undefined;
   private readonly oauth: WorkspaceConnectorDeps | undefined;
+  private readonly declaredNames: (chatId: string) => ReadonlyArray<string>;
   private readonly scopes = new Map<
     string,
     WorkspaceAttemptScope & { readonly at: number }
@@ -156,6 +159,7 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     this.clientFactory = options.clientFactory;
     this.connector = options.connector;
     this.oauth = options.oauth;
+    this.declaredNames = options.declaredNames ?? (() => []);
     this.now = options.now ?? Date.now;
     this.cleanupTimer = setInterval(
       () => this.cleanupIdle(),
@@ -506,8 +510,7 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
   private async createClientSet(key: WorkspaceMcpKey): Promise<ClientSet> {
     const target = machineWorkspaceTarget(key.root);
     const configs = await this.readConfigs(target);
-    const operatorIds = this.operator.snapshotServerIds();
-    const configured = configuredEntries(configs, operatorIds);
+    const configured = configuredEntries(configs, this.entryNames(key.chatId));
     const gate: AttemptGate = { starting: 1 };
 
     const oauth = ownerConnector(
@@ -518,7 +521,7 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     );
 
     const runtime = new McpRuntimeService(runtimeDefinitions(configured), {
-      ...(oauth !== undefined && { oauth, ownerScoped: true }),
+      ...(oauth !== undefined && { oauth, ownerScoped: 'oauth' as const }),
       ...(this.clientFactory !== undefined && {
         clientFactory: this.clientFactory,
       }),
@@ -586,24 +589,21 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
   }
 
   private describe(record: ClientSet): WorkspaceMcpEntryState {
-    const operatorIds = this.operator.snapshotServerIds();
+    const names = this.entryNames(record.key.chatId);
     const states = record.runtime.snapshotServerStates();
 
     return {
       key: record.key,
       servers: Object.freeze(
-        record.configs.map((config) => {
-          if (config.state === 'unavailable') {
-            return unavailable(config.id, config.reason);
-          }
-
-          const collision = collisionOf(config, operatorIds);
-
-          if (collision !== undefined) return unavailable(config.id, collision);
-
-          return runtimeState(config.id, states);
-        }),
+        record.configs.map((config) => entryState(config, names, states)),
       ),
+    };
+  }
+
+  private entryNames(chatId: string): EntryNames {
+    return {
+      operator: this.operator.snapshotServerIds(),
+      declared: this.declaredNames(chatId),
     };
   }
 

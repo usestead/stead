@@ -25,6 +25,7 @@ import { TOOL_PERMISSION_POLICY } from '../../tools/permission-policy.module';
 import { type CompiledPolicy } from '../../tools/permissions';
 import { AttemptSkillCatalogs } from './attempt-skill-catalogs.service';
 import { MachineConnector } from '../../machines/machine-connector.service';
+import { OwnerServerClients } from '../../mcp/owner-servers/owner-server-clients';
 import type {
   ExecuteRunInput,
   InstanceConfigWithIdentity,
@@ -51,33 +52,58 @@ export class AttemptWorkspace {
     @Optional()
     @Inject(DYNAMIC_TOOL_EXECUTOR_RESOLVER)
     private readonly dynamicToolResolver?: DynamicToolExecutorResolver,
+    @Optional()
+    @Inject(OwnerServerClients)
+    private readonly ownerServers?: OwnerServerClients,
   ) {}
 
+  /** Holds the Chat's Workspace set and its declared set for one call of the attempt. */
   beginWorkspaceAttempt(
     chatId: string,
     key: WorkspaceMcpKey | undefined,
   ): () => void {
-    const clients = this.workspaceMcp;
+    const { workspaceMcp, ownerServers } = this;
 
-    if (clients === undefined) return () => {};
-
-    if (key !== undefined) clients.beginAttempt(key);
+    if (key !== undefined) workspaceMcp?.beginAttempt(key);
+    ownerServers?.beginAttempt(chatId);
     let ended = false;
 
     return () => {
       if (ended) return;
       ended = true;
-      clients.endAttempt(chatId);
+      workspaceMcp?.endAttempt(chatId);
+      ownerServers?.endAttempt(chatId);
     };
   }
 
   /**
-   * Prepare this Chat's Workspace MCP clients for the attempt. A `read-only`
-   * attempt starts none — it still discards stale generations and lists the
-   * binding's configuration once into the attempt's memory — while every other
-   * mode keeps the ordinary start.
+   * Prepare this Chat's declared servers and its Workspace MCP clients for the
+   * attempt. The declared names are read first, so a Workspace entry with one
+   * is `name_collision`; then both sets connect together.
    */
   async startWorkspaceMcp(
+    chatId: string,
+    key: WorkspaceMcpKey | undefined,
+    mode: PermissionMode,
+    listing: WorkspaceMcpListingCell,
+    scope: WorkspaceAttemptScope,
+  ): Promise<WorkspaceMcpKey | undefined> {
+    const owner = await this.ownerServers?.startForChat(chatId, scope, mode);
+
+    const [started] = await Promise.all([
+      this.startWorkspaceSet(chatId, key, mode, listing, scope),
+      owner?.connected,
+    ]);
+
+    return started;
+  }
+
+  /**
+   * A `read-only` attempt starts no Workspace server — it still discards
+   * stale generations and lists the binding's configuration once into the
+   * attempt's memory — while every other mode keeps the ordinary start.
+   */
+  private async startWorkspaceSet(
     chatId: string,
     key: WorkspaceMcpKey | undefined,
     mode: PermissionMode,
@@ -113,14 +139,19 @@ export class AttemptWorkspace {
     return key;
   }
 
+  /** The attempt's executors: the declared set, then the Workspace set, then the operator runtime. */
   attemptDynamicResolver(
+    chatId: string,
     key: WorkspaceMcpKey | undefined,
   ): DynamicToolExecutorResolver | undefined {
-    if (key === undefined || this.workspaceMcp === undefined) {
-      return this.dynamicToolResolver;
-    }
+    const shared =
+      key === undefined || this.workspaceMcp === undefined
+        ? this.dynamicToolResolver
+        : this.workspaceMcp.resolverFor(key, this.dynamicToolResolver);
 
-    return this.workspaceMcp.resolverFor(key, this.dynamicToolResolver);
+    return this.ownerServers === undefined
+      ? shared
+      : this.ownerServers.resolverFor(chatId, shared);
   }
 
   /**

@@ -29,16 +29,38 @@ export function runtimeDefinition(
   return { ...config.definition, protectedValues: config.protectedValues };
 }
 
-/** The Workspace's configured servers, minus the operator's id collisions. */
+/** The server ids a Workspace entry must not take: the operator's, and the ones the Chat's owner declared. */
+export type EntryNames = Readonly<{
+  operator: ReadonlyArray<string>;
+  declared: ReadonlyArray<string>;
+}>;
+
+/** The Workspace's configured servers, minus the id collisions with operator and declared servers. */
 export function configuredEntries(
   configs: ReadonlyArray<WorkspaceServerConfig>,
-  operatorIds: ReadonlyArray<string>,
+  names: EntryNames,
 ): ReadonlyArray<ConfiguredServerConfig> {
   return configs.filter(
     (config): config is ConfiguredServerConfig =>
-      config.state === 'configured' &&
-      collisionOf(config, operatorIds) === undefined,
+      config.state === 'configured' && collisionOf(config, names) === undefined,
   );
+}
+
+/** One entry's report: its own refusal, a collision, or what the runtime answered. */
+export function entryState(
+  config: WorkspaceServerConfig,
+  names: EntryNames,
+  states: ReadonlyArray<McpRuntimeServerState>,
+): WorkspaceMcpServerState {
+  if (config.state === 'unavailable') {
+    return unavailable(config.id, config.reason);
+  }
+
+  const collision = collisionOf(config, names);
+
+  return collision === undefined
+    ? runtimeState(config.id, states)
+    : unavailable(config.id, collision);
 }
 
 /** A Workspace entry that the hub opens with an owner grant (D3). */
@@ -52,19 +74,22 @@ export function isOAuthEntry(config: ConfiguredServerConfig): boolean {
  * in case would be a second spelling of one tool name. An entry with `oauth`
  * never shadows: any match in any ASCII case is `name_collision`, or a
  * repository could attach an owner grant to an operator server's permission
- * groups (C4, S6).
+ * groups (C4, S6). An entry named like a server the owner declared, in any
+ * ASCII case, is `name_collision` too: the declared tools keep their ids (D9).
  */
 export function collisionOf(
   config: ConfiguredServerConfig,
-  operatorIds: ReadonlyArray<string>,
+  names: EntryNames,
 ): string | undefined {
+  if (isOperatorName(config.id, names.declared)) return 'name_collision';
+
   if (isOAuthEntry(config)) {
-    return isOperatorName(config.id, operatorIds)
+    return isOperatorName(config.id, names.operator)
       ? 'name_collision'
       : undefined;
   }
 
-  return isCaseOnlyCollision(config.id, operatorIds)
+  return isCaseOnlyCollision(config.id, names.operator)
     ? 'case-only collision with an operator server'
     : undefined;
 }

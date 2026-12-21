@@ -110,6 +110,8 @@ export function allowsOwnerConnector(
   return (
     scope !== undefined &&
     usesOwnerCredentials(scope.origin) &&
-    configuredEntries(configs, []).some(isOAuthEntry)
+    configuredEntries(configs, { operator: [], declared: [] }).some(
+      isOAuthEntry,
+    )
   );
 }

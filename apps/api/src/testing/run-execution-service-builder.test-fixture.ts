@@ -70,6 +70,7 @@ type RunExecutionDependencies = {
   recencyDigest: ConstructorArguments[8];
   dynamicToolResolver?: ConstructorParameters<typeof AttemptWorkspace>[6];
   workspaceMcp?: ConstructorArguments[26];
+  ownerServers?: ConstructorParameters<typeof AttemptWorkspace>[7];
   inRunProducer?: ConstructorArguments[27];
   machineConnector?: ConstructorArguments[28];
   machinesStatus?: ConstructorArguments[29];
@@ -184,6 +185,7 @@ export function buildRunExecutionService(
       attemptStagedContext,
       attemptSkillCatalogs,
       dependencies.workspaceMcp,
+      dependencies.ownerServers,
     ),
     attemptSkillCatalogs,
     postTurnWork,
@@ -196,6 +198,7 @@ export function buildRunExecutionService(
       dependencies.machineConnector,
       dependencies.workspaceMcp,
       dependencies.dynamicToolResolver,
+      dependencies.ownerServers,
     ),
     sshTransport,
     systemReads,
