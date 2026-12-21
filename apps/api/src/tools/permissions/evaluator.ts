@@ -26,7 +26,9 @@ import type {
  * Deterministic allow/reject decision (D4): every applicable reject is checked
  * before any allow; any matching reject vetoes; otherwise a whole-tool allow or
  * any field allow grants; otherwise the call is rejected. Clause order never
- * changes the outcome. An absent group rejects.
+ * changes the outcome. An absent group rejects, except the tool of an
+ * owner-declared server when `mcpOwnerServers.allowCalls` is on: that call
+ * counts as a whole-tool allow (add-owner-mcp-oauth D9).
  */
 export function evaluatePermission(
   policy: CompiledPolicy,
@@ -35,7 +37,14 @@ export function evaluatePermission(
   const group = policy.groups.get(options.toolId);
 
   if (group === undefined) {
-    return reject(policy.id, 'no_allow', null);
+    return options.ownerServer === true && policy.ownerServerAllowCalls
+      ? {
+          policyId: policy.id,
+          decision: 'allow',
+          reason: 'owner_server_allow',
+          reference: null,
+        }
+      : reject(policy.id, 'no_allow', null);
   }
 
   return evaluateGroup(policy.id, options.toolId, group, options);

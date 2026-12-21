@@ -573,6 +573,21 @@ describe('loadInstanceConfig — strict schema', () => {
     expect(() => loadInstanceConfig()).toThrow(/timoutSeconds/);
   });
 
+  it('defaults mcpOwnerServers.allowCalls to false and reads true', () => {
+    writeConfig('{}');
+    expect(loadInstanceConfig().mcpOwnerServers).toEqual({ allowCalls: false });
+
+    writeConfig('{ "mcpOwnerServers": { "allowCalls": true } }');
+    expect(loadInstanceConfig().mcpOwnerServers).toEqual({ allowCalls: true });
+  });
+
+  it('fails on an unknown key under mcpOwnerServers, naming it', () => {
+    writeConfig('{ "mcpOwnerServers": { "allowCall": true } }');
+    expect(() => loadInstanceConfig()).toThrow(
+      /mcpOwnerServers\/allowCall: unrecognized key/u,
+    );
+  });
+
   it('rejects the killed compaction.* instance setting as unknown', () => {
     writeConfig('{ "compaction": { "tokenThreshold": 1000 } }');
     expect(() => loadInstanceConfig()).toThrow(InstanceConfigError);

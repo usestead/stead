@@ -971,6 +971,17 @@
         }
       }
     },
+    "mcpOwnerServers": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Operator settings for the MCP servers that owners declare in Settings.",
+      "properties": {
+        "allowCalls": {
+          "type": "boolean",
+          "description": "Default `false`. When `true`, a call in `default` mode to a tool of an owner-declared server that has no `tools.permissions` group is allowed with the reason `owner_server_allow`. A group for that exact tool id still governs it. This trusts every server that any owner declares; it covers no operator or Workspace server."
+        }
+      }
+    },
     "credentialStore": {
       "type": "object",
       "additionalProperties": false,

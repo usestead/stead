@@ -21,12 +21,13 @@ export type PermissionDecisionReason =
   | 'input_limit'
   | 'matched_allow'
   | 'permission_mode_bypass'
-  | 'permission_mode_read_only';
+  | 'permission_mode_read_only'
+  | 'owner_server_allow';
 
 /** The reasons that describe a rejection; allow-only reasons are excluded. */
 export type PermissionRejectionReason = Exclude<
   PermissionDecisionReason,
-  'matched_allow' | 'permission_mode_bypass'
+  'matched_allow' | 'permission_mode_bypass' | 'owner_server_allow'
 >;
 
 export interface PermissionClauseReference {
@@ -46,7 +47,10 @@ export type PermissionDecision =
   | {
       readonly policyId: string;
       readonly decision: 'allow';
-      readonly reason: 'matched_allow' | 'permission_mode_bypass';
+      readonly reason:
+        | 'matched_allow'
+        | 'permission_mode_bypass'
+        | 'owner_server_allow';
       readonly reference: PermissionClauseReference | null;
     }
   | {

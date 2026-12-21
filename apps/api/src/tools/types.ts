@@ -419,6 +419,11 @@ export interface ToolAdmission {
    */
   readonly path?: 'read' | 'mutation';
   /**
+   * The executor belongs to an owner-declared MCP server: with no group of its
+   * own, `mcpOwnerServers.allowCalls` decides the call (add-owner-mcp-oauth D9).
+   */
+  readonly ownerServer?: true;
+  /**
    * A call whose destination must resolve before policy can judge it, such as
    * an `ssh://` path. `applies` is synchronous so the synchronous preview can
    * refuse such a call; `admit` resolves, decides, and binds the context

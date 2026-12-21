@@ -487,6 +487,11 @@ export type RawMcpOAuthConfig = {
   clients?: Array<RawMcpOAuthClient>;
 };
 
+/** The top-level `mcpOwnerServers` entry: the operator switch for owner-declared servers. */
+export type RawMcpOwnerServersConfig = {
+  allowCalls?: boolean;
+};
+
 /** How a client authenticates at the token endpoint. */
 export type McpTokenEndpointAuthMethod =
   | 'none'
@@ -581,6 +586,7 @@ export interface RawInstanceConfig extends Record<string, unknown> {
   ssh?: RawSshConfig;
   github?: RawGithubConfig;
   mcpOAuth?: RawMcpOAuthConfig;
+  mcpOwnerServers?: RawMcpOwnerServersConfig;
   workers?: Record<string, WorkerProfile>;
   providers?: Array<RawProviderEntry>;
   models?: Array<RawModelEntry>;
@@ -797,6 +803,11 @@ export type SteadConfig = {
     /** Whether the installation serves and may use its client metadata document. */
     readonly clientMetadataDocument: boolean;
     readonly clients: ReadonlyArray<McpOAuthClient>;
+  };
+  /** Operator settings for owner-declared MCP servers. */
+  mcpOwnerServers: {
+    /** Whether a declared tool with no permission group is allowed in `default` mode. */
+    readonly allowCalls: boolean;
   };
   /** Operator-managed remote Streamable HTTP servers. Default: empty. */
   mcpServers: Readonly<Record<string, McpServerConfig>>;

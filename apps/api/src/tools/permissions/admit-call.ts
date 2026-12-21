@@ -220,6 +220,7 @@ function permissionOptionsFor(
     toolId: tool.id,
     args: callArgs,
     validFields: mcpDeclaredStringFields(tool),
+    ownerServer: tool.admission?.ownerServer === true,
   });
 }
 

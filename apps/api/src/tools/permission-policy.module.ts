@@ -15,7 +15,10 @@ export const toolPermissionPolicyProvider = {
   provide: TOOL_PERMISSION_POLICY,
   inject: [InstanceConfigService],
   useFactory: (config: InstanceConfigService) =>
-    buildToolPermissionPolicy(config.config.tools.permissions),
+    buildToolPermissionPolicy(
+      config.config.tools.permissions,
+      config.config.mcpOwnerServers.allowCalls,
+    ),
 };
 
 /**

@@ -155,6 +155,31 @@ describe('composeTurnToolCatalog', () => {
     ).toEqual([]);
   });
 
+  it('offers an owner-declared candidate with no rule, unless a rule fully denies it', async () => {
+    const declared = (allowedToolRules: ReadonlyArray<string>) =>
+      composeTurnToolCatalog({
+        allowedToolRules,
+        callTimeoutSeconds: 15,
+        candidates: [
+          {
+            source: { type: 'mcp', serverId: 'docs', owner: true },
+            state: 'available',
+            tool: tool('mcp__docs__fetch'),
+          },
+        ],
+      });
+
+    const offered = await declared([]);
+    const denied = await declared(['!mcp__docs__fetch']);
+    const deniedNamespace = await declared(['!mcp__docs__*']);
+
+    expect(offered.admitted.map(({ source }) => source)).toEqual([
+      { type: 'mcp', serverId: 'docs', owner: true },
+    ]);
+    expect(denied.admitted).toEqual([]);
+    expect(deniedNamespace.admitted).toEqual([]);
+  });
+
   it('filters a source inventory by a namespace wildcard and emits only exact ids', async () => {
     const catalog = await composeTurnToolCatalog({
       allowedToolRules: ['mcp__web__*'],
