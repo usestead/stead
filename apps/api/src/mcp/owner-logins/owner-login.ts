@@ -7,8 +7,10 @@ import type {
   BindingTarget,
   ClaimedOwnerLogin,
   McpGrantSecret,
+  OwnerLoginFinish,
   OwnerMcpLogins,
 } from '../../credential-store/mcp-grants';
+import { pgErrorCode } from '../../db/pg-error';
 import type { SteadConfig } from '../../instance-config/stead-config';
 import type { McpPrivateHost } from '../../instance-config/stead-config';
 import type { ResolveHost } from '../../web/egress';
@@ -359,6 +361,31 @@ async function checkClaimed(
   return { discovery, client, codeVerifier: login.codeVerifier };
 }
 
+/** A five-character SQLSTATE: the server reported the error, so the transaction did not commit. */
+const SQLSTATE = /^[0-9A-Z]{5}$/u;
+
+/**
+ * The final write. When the database reports an error, nothing was stored,
+ * so the tokens are discarded before the error passes on. A lost connection
+ * may have committed, so its tokens are kept rather than revoking a stored
+ * grant.
+ */
+async function finishOrDiscard(
+  deps: OwnerLoginDeps,
+  ownerUserId: string,
+  input: OwnerLoginFinish,
+): ReturnType<OwnerLoginDeps['logins']['finish']> {
+  try {
+    return await deps.logins.finish(ownerUserId, input);
+  } catch (error) {
+    if (SQLSTATE.test(pgErrorCode(error) ?? '')) {
+      deps.discardTokens(input.grant);
+    }
+
+    throw error;
+  }
+}
+
 /** Exchanges the code and writes the grant and the binding, or revokes what it got. */
 async function exchangeAndWrite(
   deps: OwnerLoginDeps,
@@ -377,7 +404,7 @@ async function exchangeAndWrite(
     input.completion,
   );
 
-  const written = await deps.logins.finish(ownerUserId, {
+  const written = await finishOrDiscard(deps, ownerUserId, {
     loginId: login.id,
     grant,
     expiresAt:

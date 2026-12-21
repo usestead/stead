@@ -70,6 +70,8 @@ function setup(
     challengeScope?: string;
     entry?: OwnerLoginEntry;
     finish?: 'login_gone' | 'store_conflict';
+    /** The final write throws this error. */
+    finishError?: Error;
     /** Holds the token answer until `release` is called. */
     holdToken?: boolean;
     /** The token endpoint rejects the client. */
@@ -231,6 +233,10 @@ function setup(
       },
       finish: (_owner, input) => {
         finished.push(input);
+
+        if (options.finishError !== undefined) {
+          return Promise.reject(options.finishError);
+        }
 
         return Promise.resolve(options.finish ?? { grantId: 'grant-1' });
       },
@@ -645,6 +651,26 @@ describe('completion', () => {
       expect(test.discarded).toHaveLength(1);
     },
   );
+
+  it.each([
+    ['a database error rolled it back: the tokens are revoked', '40001', 1],
+    ['a lost connection may have committed: the tokens stay', 'ECONNRESET', 0],
+  ])('A final write that throws, %s', async (_name, code, revocations) => {
+    const finishError = Object.assign(new Error('write failed'), { code });
+    const test = setup({ finishError });
+    const offer = await test.connect();
+
+    expect(
+      await failureOf(
+        completeOwnerLogin(
+          test.deps,
+          OWNER,
+          callbackOf(offer.authorizationUrl),
+        ),
+      ),
+    ).toBe('request_failed');
+    expect(test.revoked).toHaveLength(revocations);
+  });
 });
 
 describe('hostile metadata of a Workspace server', () => {
