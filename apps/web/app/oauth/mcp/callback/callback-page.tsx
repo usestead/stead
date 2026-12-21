@@ -44,7 +44,9 @@ export function CallbackPage() {
         ? owner === undefined
           ? { kind: "ready", value: encodeCompletionValue(reading.input) }
           : { kind: "pending" }
-        : { kind: reading.kind },
+        : reading.kind === "error" && reading.owner
+          ? { kind: "failed" }
+          : { kind: reading.kind },
     );
 
     if (owner !== undefined) void completeOwnerLogin(owner).then(setState);

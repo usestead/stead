@@ -911,6 +911,10 @@ describe('the client and the result of a completion', () => {
   it('authenticates with the secret of the configured client', async () => {
     const test = setup({ clientSecret: 'secret-1' });
     const offer = await test.connect();
+    const state = new URL(offer.authorizationUrl).searchParams.get('state');
+
+    // The completion may run in another process than Connect.
+    test.protectedValues.length = 0;
 
     await completeOwnerLogin(
       test.deps,
@@ -922,6 +926,12 @@ describe('the client and the result of a completion', () => {
 
     expect(new URLSearchParams(token?.body).get('client_secret')).toBe(
       'secret-1',
+    );
+    expect(test.protectedValues).toEqual(
+      expect.arrayContaining([
+        'secret-1',
+        test.rows.get(state ?? '')?.codeVerifier,
+      ]),
     );
   });
 

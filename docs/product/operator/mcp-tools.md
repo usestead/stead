@@ -427,8 +427,10 @@ resource, issuer, expiry, and state: `active`, `needs login`, or `key missing`.
 logins of that resource and issuer, every grant binding of them, and then the
 grant. It then asks the authorization server to revoke the refresh token,
 through the same address admission as an OAuth request. Every Workspace entry
-of that key needs a new confirmation afterwards. That revocation is the one request with owner
-Credential material outside a Run. It sends the token only to the revocation
+of that key needs a new confirmation afterwards. That revocation and the code
+exchange of a login completion are the two requests with owner Credential
+material outside a Run: the token that a disconnect revokes, and the verifier
+and client of a login. The revocation sends the token only to the revocation
 endpoint that the issuer's metadata names, never to the MCP server. The grant
 of another owner answers as an unknown id.
 

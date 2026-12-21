@@ -110,6 +110,24 @@ it("shows a refusal with no value for a callback that reports an error", async (
   expect(screen.queryByLabelText("Completion value")).toBeNull();
 });
 
+it("An owner who denies consent is told to select Connect again", async () => {
+  const requests = stubApi(200, { serverName: "docs", chatId: "chat-1" });
+
+  window.history.replaceState(
+    null,
+    "",
+    `/oauth/mcp/callback?error=access_denied&state=${OWNER_STATE}`,
+  );
+
+  const { container } = render(<CallbackPage />);
+
+  await screen.findByText("Sign in to Stead and select Connect again.");
+
+  expect(screen.queryByText(/mcp:login/)).toBeNull();
+  expect(container.innerHTML).not.toContain(OWNER_STATE);
+  expect(requests).toHaveLength(0);
+});
+
 it("The callback page completes an owner login and links back to the Chat", async () => {
   const requests = stubApi(200, { serverName: "docs", chatId: "chat-1" });
 

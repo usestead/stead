@@ -1,12 +1,14 @@
 import { readCallbackPath } from "./callback-route";
 import type { CallbackInput } from "./completion-value";
+import { isOwnerState } from "./owner-completion";
 
 /** The longest callback URL (path and query) the page accepts. */
 const MAX_CALLBACK_URL_BYTES = 8192;
 
 export type CallbackReading =
   | { kind: "ready"; input: CallbackInput }
-  | { kind: "error" }
+  /** `owner` tells an owner login (`o.` state) apart, for its recovery hint. */
+  | { kind: "error"; owner: boolean }
   | { kind: "invalid" };
 
 /**
@@ -29,13 +31,18 @@ export function readCallbackInput(
 
   const params = new URLSearchParams(search);
 
-  if (params.has("error")) return { kind: "error" };
-
   const [code, state, iss] = [
     params.getAll("code"),
     params.getAll("state"),
     params.getAll("iss"),
   ];
+
+  if (params.has("error")) {
+    return {
+      kind: "error",
+      owner: state.length === 1 && isOwnerState(state[0] ?? ""),
+    };
+  }
 
   if (code.length !== 1 || state.length !== 1 || iss.length > 1) {
     return { kind: "invalid" };

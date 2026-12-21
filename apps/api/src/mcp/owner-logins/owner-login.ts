@@ -349,6 +349,11 @@ async function checkClaimed(
 
   const client = await clientOf(deps, login);
 
+  // Another process may complete the login, so it protects what it restores.
+  deps.protect(login.codeVerifier);
+
+  if (client.clientSecret !== undefined) deps.protect(client.clientSecret);
+
   checkCallback({ client, discovery }, completion);
 
   return { discovery, client, codeVerifier: login.codeVerifier };

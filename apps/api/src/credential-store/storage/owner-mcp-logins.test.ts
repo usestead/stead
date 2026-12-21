@@ -304,8 +304,10 @@ function finishInput(
 
 describe('OwnerMcpLogins', () => {
   it('hashes a state with SHA-256', () => {
-    expect(hashLoginState('o.x')).toMatch(/^[0-9a-f]{64}$/u);
-    expect(hashLoginState('o.x')).not.toBe(hashLoginState('o.y'));
+    // `printf 'o.x' | sha256sum`
+    expect(hashLoginState('o.x')).toBe(
+      '67762e9f0de4bccadf25fb335049a2c36f3f7bf6452f7244844ce2d1f764163b',
+    );
   });
 
   describe('start', () => {

@@ -49,7 +49,16 @@ describe("readCallbackInput", () => {
   it("reports an error parameter and shows no value", () => {
     expect(
       readCallbackInput(PATH, "?error=access_denied&code=c&state=s"),
-    ).toStrictEqual({ kind: "error" });
+    ).toStrictEqual({ kind: "error", owner: false });
+  });
+
+  it("tells an owner login apart in an error callback", () => {
+    expect(
+      readCallbackInput(PATH, "?error=access_denied&state=o.s"),
+    ).toStrictEqual({ kind: "error", owner: true });
+    expect(
+      readCallbackInput(PATH, "?error=access_denied&state=o.s&state=o.t"),
+    ).toStrictEqual({ kind: "error", owner: false });
   });
 
   it("reads the issuer segment of the callback path", () => {
