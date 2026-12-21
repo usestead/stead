@@ -72,6 +72,8 @@ function setup(
     finish?: 'login_gone' | 'store_conflict';
     /** The final write throws this error. */
     finishError?: Error;
+    /** Deleting the login row after a failure throws. */
+    failDiscard?: boolean;
     /** Holds the token answer until `release` is called. */
     holdToken?: boolean;
     /** The token endpoint rejects the client. */
@@ -229,7 +231,9 @@ function setup(
         discarded.push(id);
         rows.delete(id);
 
-        return Promise.resolve();
+        return options.failDiscard === true
+          ? Promise.reject(new Error('database down'))
+          : Promise.resolve();
       },
       finish: (_owner, input) => {
         finished.push(input);
@@ -959,6 +963,23 @@ describe('the client and the result of a completion', () => {
         test.rows.get(state ?? '')?.codeVerifier,
       ]),
     );
+  });
+
+  it('A failed cleanup keeps the closed reason of the failure', async () => {
+    const test = setup({ failDiscard: true });
+    const offer = await test.connect();
+    test.advance(11 * 60 * 1000);
+
+    expect(
+      await failureOf(
+        completeOwnerLogin(
+          test.deps,
+          OWNER,
+          callbackOf(offer.authorizationUrl),
+        ),
+      ),
+    ).toBe('login_expired');
+    expect(test.discarded).toHaveLength(1);
   });
 
   it('A login exactly at its expiry still completes', async () => {

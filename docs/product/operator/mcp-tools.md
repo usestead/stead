@@ -458,8 +458,9 @@ object that sets `scope`:
 ```
 
 - The URL must use `https` and holds no interpolation token, a `:-default`
-  fallback included, so the URL holds no secret and Stead can show and store
-  it.
+  fallback included, so no secret is expanded into it. Stead shows and stores
+  the URL, and the Machine reports it, so never write a secret into it
+  literally, such as a `?token=` query: Stead cannot detect one.
 - The entry carries no `headers` and no `authorizationServer`. Each of these
   makes the server unavailable with a diagnostic that names the field.
 - The Machine reports the URL and the scope of such an entry and never opens

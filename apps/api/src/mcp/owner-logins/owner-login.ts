@@ -458,7 +458,8 @@ export async function completeOwnerLogin(
       fetch: guarded.authorization,
     });
   } catch (error) {
-    await deps.logins.discard(ownerUserId, login.id);
+    // Cleanup is best effort: the closed reason of the failure must survive it.
+    await deps.logins.discard(ownerUserId, login.id).catch(() => undefined);
 
     throw loginFailure(error);
   } finally {
