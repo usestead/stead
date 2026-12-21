@@ -53,6 +53,7 @@ function setup(
     readonly current?: McpOwnerServerRow;
     readonly deleted?: { headerId: string | null };
     readonly failInsert?: Error;
+    readonly keyless?: boolean;
   } = {},
 ) {
   const statements: Array<Statement> = [];
@@ -142,7 +143,10 @@ function setup(
   };
 
   return {
-    servers: new OwnerMcpServers(asDatabase(db), ring),
+    servers: new OwnerMcpServers(
+      asDatabase(db),
+      options.keyless === true ? parseCredentialKeys([]) : ring,
+    ),
     statements,
     ops: () => statements.map(({ op, table }) => `${op} ${table}`),
   };
@@ -238,6 +242,20 @@ describe('OwnerMcpServers', () => {
       headerName: null,
       headerCredentialId: null,
     });
+  });
+
+  it('refuses a header value on an installation with no Credential key, and stores nothing', async () => {
+    const test = setup({ keyless: true });
+
+    await expect(
+      test.servers.create(OWNER, {
+        name: 'docs',
+        url: 'https://a.example/mcp',
+        mode: 'header',
+        header: { name: 'X-Api-Key', value: 'v-1' },
+      }),
+    ).resolves.toEqual({ failure: 'key_missing' });
+    expect(test.ops()).toEqual([]);
   });
 
   it('answers a name the owner already uses', async () => {

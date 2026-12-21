@@ -11132,7 +11132,8 @@
               "invalid_header_value",
               "header_value_required",
               "name_collision",
-              "name_taken"
+              "name_taken",
+              "key_missing"
             ]
           }
         },

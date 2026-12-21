@@ -19,4 +19,5 @@ export const OwnerMcpServerFailureReason = {
   header_value_required: "header_value_required",
   name_collision: "name_collision",
   name_taken: "name_taken",
+  key_missing: "key_missing",
 } as const;

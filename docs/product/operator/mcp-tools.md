@@ -589,7 +589,8 @@ not offered in Runs yet.
   Hop-by-hop names, `X-Forwarded-*`, `X-Real-IP`, `X-HTTP-Method-Override`, and
   `X-Method-Override` answer `422` with `invalid_header_name`. The value is at
   most 8 KiB of visible Latin-1 characters with no control character;
-  anything else answers `invalid_header_value`.
+  anything else answers `invalid_header_value`. An installation with no
+  `credentialStore.keys` cannot store a value and answers `key_missing`.
 - The header value is write-only. It is an owner Credential row of the kind
   `header`, sealed with the origin of the URL, and joins the protected values
   when it is saved. A read returns the header name and `valueSet`, never the

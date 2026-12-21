@@ -279,7 +279,8 @@ Recorded while layer 4 was implemented. Each is a narrowing or a detail the deci
 - **N32. A structural refusal answers `400`, a closed refusal `422`.** A body with a field outside the declaration
   (`command`, `env`, `authorizationServer`) or a name outside the server id rule fails in the validation pipe, as N10
   does for Connect. The rules of D9 and D10 answer `422` with a closed reason: `invalid_url`, `invalid_header_name`,
-  `invalid_header_value`, `header_value_required`, `name_collision`, or `name_taken`.
+  `invalid_header_value`, `header_value_required`, `name_collision`, `name_taken`, or `key_missing` when the
+  installation has no Credential key to seal a header value.
 - **N33. A declared URL may not hold a user name or a password.** Such a URL would carry a Credential outside the header
   value and its write-only store.
 - **N34. A header value is visible Latin-1.** The spec refuses control characters. Stead also refuses characters above

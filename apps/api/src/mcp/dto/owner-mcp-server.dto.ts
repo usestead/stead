@@ -136,6 +136,7 @@ const FAILURE_REASONS: ReadonlyArray<
   'header_value_required',
   'name_collision',
   'name_taken',
+  'key_missing',
 ];
 
 export class OwnerMcpServerFailure {

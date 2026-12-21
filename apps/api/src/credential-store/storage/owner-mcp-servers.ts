@@ -34,6 +34,7 @@ export type OwnerServerInput = {
 export type OwnerServerSaveFailure =
   | 'name_taken'
   | 'header_value_required'
+  | 'key_missing'
   | 'not_found';
 
 /** The saved row, or why nothing was stored. */
@@ -257,6 +258,9 @@ export class OwnerMcpServers {
     url: string,
     secret: McpHeaderSecret,
   ): Promise<string> {
+    // An installation with no Credential key cannot seal a value (L3).
+    if (this.ring.primary === null) throw new SaveRefused('key_missing');
+
     const id = randomUUID();
     const resource = originOf(url);
 
