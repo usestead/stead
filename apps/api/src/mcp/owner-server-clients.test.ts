@@ -204,6 +204,15 @@ async function setup(
   const declarations = vi.fn((_owner: string) => Promise.resolve(view.current));
   const ofEntry = vi.fn(() => Promise.resolve([]));
 
+  const access = vi.fn(
+    (holder: string) =>
+      grantStoreOver(
+        repository,
+        () => Promise.reject(new Error('no refresh expected')),
+        { holder },
+      ).store,
+  );
+
   const operator = new McpRuntimeService(
     Object.fromEntries(
       (options.operatorIds ?? []).map((id) => [
@@ -227,12 +236,7 @@ async function setup(
     ...(options.now !== undefined && { now: options.now }),
     oauth: {
       ring: grantRing,
-      access: (holder) =>
-        grantStoreOver(
-          repository,
-          () => Promise.reject(new Error('no refresh expected')),
-          { holder },
-        ).store,
+      access,
       bindings: { ofEntry },
       operatorServerIds: () => operator.snapshotServerIds(),
       // The operator lists this host for its own logins; a declared URL never gets it.
@@ -256,6 +260,7 @@ async function setup(
     view,
     declarations,
     ofEntry,
+    access,
     unadmitted,
     start,
     ...net,
@@ -525,6 +530,125 @@ describe('OwnerServerClients', () => {
     clients.cleanupIdle();
 
     expect(clients.declaredNames(CHAT)).toEqual([]);
+  });
+
+  it('A set goes idle at exactly 30 minutes without use', async () => {
+    let now = 0;
+
+    const { clients, start } = await setup([declared('none')], {
+      now: () => now,
+    });
+
+    await start();
+    now = 30 * 60 * 1000 - 1;
+    clients.cleanupIdle();
+
+    expect(clients.declaredNames(CHAT)).toEqual(['docs']);
+
+    now += 1;
+    clients.cleanupIdle();
+
+    expect(clients.declaredNames(CHAT)).toEqual([]);
+  });
+
+  it('The cleanup runs every 5 minutes on its own', async () => {
+    let now = 0;
+
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    cleanups.push(() => {
+      vi.useRealTimers();
+    });
+
+    const { clients, start } = await setup([declared('none')], {
+      now: () => now,
+    });
+
+    await start();
+    now = 31 * 60 * 1000;
+    vi.advanceTimersByTime(5 * 60 * 1000 - 1);
+
+    expect(clients.declaredNames(CHAT)).toEqual(['docs']);
+
+    vi.advanceTimersByTime(1);
+
+    expect(clients.declaredNames(CHAT)).toEqual([]);
+  });
+
+  it('The module shutdown stops every set', async () => {
+    const { clients, start } = await setup([declared('none')]);
+
+    await start();
+    await clients.onModuleDestroy();
+
+    expect(clients.declaredNames(CHAT)).toEqual([]);
+    expect(clients.serverStates(CHAT)).toEqual([]);
+  });
+
+  it('An attempt after a read-only one offers the cached set again', async () => {
+    const { clients, sent, start } = await setup([declared('none')]);
+
+    await start();
+    await start('read-only');
+    const before = sent.length;
+    await start();
+
+    expect(sent).toHaveLength(before);
+    expect(
+      clients.snapshotCandidates(CHAT, []).map(({ source }) => source),
+    ).toEqual([{ type: 'mcp', serverId: 'docs', owner: true }]);
+    expect(
+      clients.resolverFor(CHAT, undefined).resolveDynamicTool(TOOL),
+    ).toMatchObject({ state: 'available', ownerServer: 'docs' });
+  });
+
+  it('Another owner at the same revision gets a set of its own, with no grant of the first', async () => {
+    const { clients, repository, declarations, start } = await setup([
+      declared('oauth'),
+    ]);
+
+    await seedOwnerGrant(repository, OWNER);
+    await start();
+
+    expect(stateOf(clients)).toEqual({ id: 'docs', state: 'available' });
+
+    const started = await clients.startForChat(
+      CHAT,
+      { ownerUserId: 'owner-b', origin: 'owner' },
+      'default',
+    );
+
+    await started.connected;
+
+    expect(declarations).toHaveBeenLastCalledWith('owner-b');
+    expect(stateOf(clients)).toMatchObject({
+      state: 'unavailable',
+      reason: 'auth',
+    });
+  });
+
+  it('A set with no oauth declaration reads no grant of the owner', async () => {
+    const { clients, access, start } = await setup([declared('none')]);
+
+    await start();
+
+    expect(stateOf(clients)).toEqual({ id: 'docs', state: 'available' });
+    expect(access).not.toHaveBeenCalled();
+  });
+
+  it('An oauth declaration beside a none one still uses the grant', async () => {
+    const { clients, repository, access, start } = await setup([
+      declared('none', 'notes'),
+      declared('oauth', 'docs'),
+    ]);
+
+    await seedOwnerGrant(repository, OWNER);
+    await start();
+
+    expect(access).toHaveBeenCalledWith(OWNER);
+    expect(clients.serverStates(CHAT)).toEqual([
+      { id: 'notes', state: 'available' },
+      { id: 'docs', state: 'available' },
+    ]);
   });
 
   it('Two declarations share a grant: one login serves both', async () => {

@@ -529,4 +529,33 @@ describe('OwnerMcpServers.runtimeView', () => {
       servers: [{ name: 'docs', url: 'https://a.example/mcp', mode: 'oauth' }],
     });
   });
+
+  it('keys the list by every header row, in order', async () => {
+    const second = { ...headerRow('https://a.example'), id: 'header-2' };
+
+    const view = await viewOf(2, [
+      { server: row(), header: headerRow('https://a.example') },
+      {
+        server: row({
+          id: 'server-2',
+          name: 'wiki',
+          headerCredentialId: 'header-2',
+        }),
+        header: second,
+      },
+    ]);
+
+    expect(view.revision).toBe('2|header-1,header-2');
+  });
+
+  it('passes a failure other than a decryption one through', async () => {
+    await expect(
+      viewOf(1, [
+        {
+          server: row({ url: 'not a url' }),
+          header: headerRow('https://a.example'),
+        },
+      ]),
+    ).rejects.toBeInstanceOf(TypeError);
+  });
 });
