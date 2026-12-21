@@ -8,14 +8,17 @@ import {
 import type { ConfirmOwnerMcpBindingRequest } from "@/lib/api/generated/models/confirmOwnerMcpBindingRequest";
 import { toast } from "@workspace/ui/components/sonner";
 
+/** Opens the authorization URL of a Connect offer; the callback page links back to the Chat. */
+export function openLogin(url: string): void {
+  window.location.assign(url);
+}
+
 /**
  * Connect from a login card: the API starts an owner login for the Workspace
- * entry of the Chat and answers its authorization URL, which the browser then
- * opens. The callback page links back to the Chat.
+ * entry of the Chat and answers its offer, which the card shows again when it
+ * differs from what the card disclosed before it opens the login.
  */
-export function useConnectMcpServer(
-  navigate: (url: string) => void = (url) => window.location.assign(url),
-) {
+export function useConnectMcpServer() {
   return useMutation({
     mutationFn: (input: { chatId: string; server: string }) =>
       connectOwnerMcpServer(
@@ -23,7 +26,6 @@ export function useConnectMcpServer(
         { cache: "no-store" },
         createAuthenticatedBrowserFetch(globalThis.fetch),
       ),
-    onSuccess: (offer) => navigate(offer.authorizationUrl),
     onError: () => toast.error("Couldn't start the login. Try again."),
   });
 }

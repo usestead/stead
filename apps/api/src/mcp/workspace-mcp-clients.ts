@@ -341,11 +341,11 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
 
     if (record === undefined || ring === undefined) return [];
 
-    return workspaceLoginCards(
-      ring,
-      record.configs,
-      record.runtime.snapshotLogins(),
-    );
+    return workspaceLoginCards(ring, {
+      root: key.root,
+      configs: record.configs,
+      logins: record.runtime.snapshotLogins(),
+    });
   }
 
   async addToAttempt(

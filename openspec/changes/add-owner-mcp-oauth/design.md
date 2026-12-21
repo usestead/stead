@@ -247,6 +247,14 @@ Recorded while layer 3 was implemented. N13 and N17 close here; N24 keeps N16.
   write the same part and event. The issuer host is the issuer that the last connect discovered.
 - **N24. N16 stays: a Confirm card carries the grant key.** The confirm request keeps the resource and the issuer
   beside the digest, and the card holds them, so the request names the key that the card showed. Layer 3 records no
+  key per entry result on the server.
+- **N25. A Confirm card names its Workspace root.** The digest does not cover the root, so a Confirm card that a Chat
+  kept from an earlier root would bind the current root of the Chat. The card holds the root it was shown for, the
+  confirm request carries it, and a request whose root is not the current root of the Chat answers `409` with
+  `server_changed`.
+- **N26. Connect from a card shows a changed offer first.** The card was recorded at the last connect; Connect discovers
+  again. When the fresh answer names another resource origin, login host, or warning than the card, the card shows the
+  fresh answer and opens the login only when the owner continues, so the L5 warning is never skipped.
   key per entry result on the server, so the confirm route and its OpenAPI document are unchanged.
 - **N48. A reconnect that the attempt start launches keeps the gate open until it settles.** The attempt start does not
   wait for the reconnect of a dropped owner-scoped server, but the SDK sends its first request a few microtasks after

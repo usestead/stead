@@ -30,6 +30,7 @@ function setup(
 
 const BODY = {
   chatId: 'chat-1',
+  root: 'machine://devl/srv/work',
   server: 'docs',
   resource: 'https://mcp.example/mcp',
   issuer: 'https://auth.example',

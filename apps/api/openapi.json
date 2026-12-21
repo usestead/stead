@@ -10779,6 +10779,12 @@
             "minLength": 1,
             "maxLength": 56
           },
+          "root": {
+            "type": "string",
+            "description": "The Workspace root the card was shown for. A card of another root than the Chat is bound to answers `409` with `server_changed`.",
+            "minLength": 1,
+            "maxLength": 8192
+          },
           "resource": {
             "type": "string",
             "description": "The resource of the grant the card named.",
@@ -10806,6 +10812,7 @@
         "required": [
           "chatId",
           "server",
+          "root",
           "resource",
           "issuer",
           "digest",

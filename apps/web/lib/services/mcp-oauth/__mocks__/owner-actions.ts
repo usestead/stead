@@ -8,6 +8,8 @@ export const connectMutate = fn().mockName("connectMutate");
 
 export const confirmMutate = fn().mockName("confirmMutate");
 
+export const openLogin = fn().mockName("openLogin");
+
 export const useConnectMcpServer = fn(() => ({
   mutate: connectMutate,
   isPending: false,

@@ -1,6 +1,7 @@
 "use client";
 
 import { KeyRoundIcon } from "lucide-react";
+import { useState } from "react";
 import { z } from "zod";
 
 import {
@@ -11,7 +12,9 @@ import {
 } from "@workspace/ui/components/alert";
 import { Button } from "@workspace/ui/components/button";
 
+import type { OwnerMcpConnectResponse } from "@/lib/api/generated/models/ownerMcpConnectResponse";
 import {
+  openLogin,
   useConfirmMcpBinding,
   useConnectMcpServer,
 } from "@/lib/services/mcp-oauth/owner-actions";
@@ -24,6 +27,7 @@ const cardSchema = z.object({
   action: z.enum(["connect", "confirm"]),
   confirm: z
     .object({
+      root: z.string(),
       resource: z.string(),
       issuer: z.string(),
       digest: z.string(),
@@ -42,35 +46,83 @@ export function parseMcpLoginCardPart(part: unknown): McpLoginCard | null {
   return parsed.success ? parsed.data.data : null;
 }
 
-function CardAction({ chatId, card }: { chatId: string; card: McpLoginCard }) {
-  const connect = useConnectMcpServer();
+/** Whether a Connect offer discloses what the card showed: the token origin, the login host, and the warning. */
+function sameDisclosure(card: McpLoginCard, offer: OwnerMcpConnectResponse) {
+  return (
+    offer.resourceOrigin === card.resourceOrigin &&
+    offer.issuerHost === card.issuerHost &&
+    (offer.warning ?? undefined) === card.warning
+  );
+}
+
+function ConfirmButton({
+  chatId,
+  card,
+}: {
+  chatId: string;
+  card: McpLoginCard & { confirm: NonNullable<McpLoginCard["confirm"]> };
+}) {
   const confirm = useConfirmMcpBinding();
-  const pending = connect.isPending || confirm.isPending;
-
-  if (card.action === "confirm" && card.confirm !== undefined) {
-    const key = card.confirm;
-
-    return (
-      <Button
-        size="sm"
-        disabled={pending}
-        onClick={() =>
-          confirm.mutate({ chatId, server: card.serverName, ...key })
-        }
-      >
-        Confirm
-      </Button>
-    );
-  }
 
   return (
     <Button
       size="sm"
-      disabled={pending}
-      onClick={() => connect.mutate({ chatId, server: card.serverName })}
+      disabled={confirm.isPending}
+      onClick={() =>
+        confirm.mutate({ chatId, server: card.serverName, ...card.confirm })
+      }
+    >
+      Confirm
+    </Button>
+  );
+}
+
+function ConnectButton({
+  chatId,
+  card,
+  onChanged,
+}: {
+  chatId: string;
+  card: McpLoginCard;
+  onChanged: (offer: OwnerMcpConnectResponse) => void;
+}) {
+  const connect = useConnectMcpServer();
+
+  return (
+    <Button
+      size="sm"
+      disabled={connect.isPending}
+      onClick={() =>
+        connect.mutate(
+          { chatId, server: card.serverName },
+          {
+            // A changed entry or login host is shown again before the login opens.
+            onSuccess: (offer) =>
+              sameDisclosure(card, offer)
+                ? openLogin(offer.authorizationUrl)
+                : onChanged(offer),
+          },
+        )
+      }
     >
       Connect
     </Button>
+  );
+}
+
+/** A Connect offer that differs from the card: the owner sees it before the login opens. */
+function ChangedOffer({ offer }: { offer: OwnerMcpConnectResponse }) {
+  return (
+    <div role="alert">
+      <p>
+        The login changed. Tokens go to {offer.resourceOrigin}. Login is handled
+        by {offer.issuerHost}.
+      </p>
+      {offer.warning != null && <p role="note">{offer.warning}</p>}
+      <Button size="sm" onClick={() => openLogin(offer.authorizationUrl)}>
+        Continue to login
+      </Button>
+    </div>
   );
 }
 
@@ -87,6 +139,8 @@ export function McpLoginCardPart({
   chatId: string;
   card: McpLoginCard;
 }) {
+  const [changed, setChanged] = useState<OwnerMcpConnectResponse | null>(null);
+
   return (
     <Alert className="my-2">
       <KeyRoundIcon />
@@ -101,9 +155,17 @@ export function McpLoginCardPart({
           {card.issuerHost}.
         </p>
         {card.warning !== undefined && <p role="note">{card.warning}</p>}
+        {changed !== null && <ChangedOffer offer={changed} />}
       </AlertDescription>
       <AlertAction>
-        <CardAction chatId={chatId} card={card} />
+        {card.action === "confirm" && card.confirm !== undefined ? (
+          <ConfirmButton
+            chatId={chatId}
+            card={{ ...card, confirm: card.confirm }}
+          />
+        ) : (
+          <ConnectButton chatId={chatId} card={card} onChanged={setChanged} />
+        )}
       </AlertAction>
     </Alert>
   );

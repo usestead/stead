@@ -27,6 +27,7 @@ const LOGIN_CARD = {
   warning: 'Login is handled by login.other.net, not mcp.example.com',
   action: 'confirm' as const,
   confirm: {
+    root: 'machine://devl/srv/work',
     resource: 'https://mcp.example.com/mcp',
     issuer: 'https://login.other.net',
     digest: 'd'.repeat(64),

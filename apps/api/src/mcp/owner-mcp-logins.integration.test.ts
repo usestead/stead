@@ -223,6 +223,7 @@ describe('owner MCP logins (HTTP)', () => {
   it('A binding needs a session and a Chat of the caller to confirm', async () => {
     const body = {
       chatId: chatA,
+      root: 'machine://devl/srv/work',
       server: 'docs',
       resource: 'https://mcp.example/mcp',
       issuer: 'https://auth.example',

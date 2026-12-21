@@ -15,6 +15,12 @@ export interface ConfirmOwnerMcpBindingRequest {
    */
   server: string;
   /**
+   * The Workspace root the card was shown for. A card of another root than the Chat is bound to answers `409` with `server_changed`.
+   * @minLength 1
+   * @maxLength 8192
+   */
+  root: string;
+  /**
    * The resource of the grant the card named.
    * @minLength 1
    * @maxLength 8192

@@ -20,6 +20,8 @@ export type McpLoginCard = Readonly<{
    * entry.
    */
   confirm?: Readonly<{
+    /** The Workspace root the card was shown for. */
+    root: string;
     resource: string;
     issuer: string;
     digest: string;
@@ -35,6 +37,7 @@ const cardSchema = z.strictObject({
   action: z.enum(['connect', 'confirm']),
   confirm: z
     .strictObject({
+      root: z.string(),
       resource: z.string(),
       issuer: z.string(),
       digest: z.string(),

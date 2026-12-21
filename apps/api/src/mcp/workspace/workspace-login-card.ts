@@ -18,6 +18,7 @@ export function workspaceLoginCard(
   ring: CredentialKeyRing,
   entry: WorkspaceLoginEntry,
   state: McpRuntimeLogin,
+  root: string,
 ): McpLoginCard {
   const resource = new URL(state.resource);
   const issuerHost = new URL(state.login.issuer).hostname;
@@ -41,6 +42,7 @@ export function workspaceLoginCard(
     ...base,
     action: 'confirm',
     confirm: {
+      root,
       resource: state.resource,
       issuer: state.login.issuer,
       digest: digest.digest,
@@ -52,9 +54,14 @@ export function workspaceLoginCard(
 /** The card of each entry with `oauth` whose last connect named an action. */
 export function workspaceLoginCards(
   ring: CredentialKeyRing,
-  configs: ReadonlyArray<WorkspaceServerConfig>,
-  logins: ReadonlyArray<McpRuntimeLogin>,
+  set: Readonly<{
+    root: string;
+    configs: ReadonlyArray<WorkspaceServerConfig>;
+    logins: ReadonlyArray<McpRuntimeLogin>;
+  }>,
 ): ReadonlyArray<McpLoginCard> {
+  const { root, configs, logins } = set;
+
   return logins.flatMap((state) => {
     const config = configs.find(({ id }) => id === state.serverId);
 
@@ -69,6 +76,7 @@ export function workspaceLoginCards(
         ring,
         { url, ...(oauth.scope !== undefined && { scope: oauth.scope }) },
         state,
+        root,
       ),
     ];
   });

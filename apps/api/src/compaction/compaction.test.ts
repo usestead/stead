@@ -1452,6 +1452,7 @@ describe('buildCompactionRequest', () => {
           issuerHost: 'login.other.net',
           action: 'confirm',
           confirm: {
+            root: 'machine://devl/srv/work',
             resource: 'https://mcp.example.com/mcp',
             issuer: 'https://login.other.net',
             digest: 'CARD_DIGEST',

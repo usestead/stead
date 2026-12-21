@@ -495,6 +495,10 @@ object that sets `scope`:
   no model request, compaction, search, recall, public share, or shared fork
   carries it. A Chat whose root came from Chat creation, a Project, or a fork
   shows no card until the owner enters the Workspace; the server stays `auth`.
+- Connect from a card opens the login at once when the fresh answer names the
+  origin, the login host, and the warning that the card showed. When the entry
+  or its metadata changed since, the card shows the fresh answer first and
+  opens the login only when the owner continues.
 
 ### Owner logins and Connect
 
@@ -541,8 +545,10 @@ A grant binding is the approval of an owner for one Workspace entry with OAuth
 at one Workspace root. A login from a Workspace entry writes its binding with
 the grant. When the owner already holds a grant of that resource and issuer,
 `POST /api/v1/me/mcp/bindings` confirms its use for the entry of a Chat
-without a new login: the request names the Chat, the server, the resource and
-issuer of the grant, and the digest and key id that the entry card showed.
+without a new login: the request names the Chat, the Workspace root the card
+was shown for, the server, the resource and issuer of the grant, and the digest
+and key id that the entry card showed. A card of another root than the one the
+Chat is bound to now answers `409` with `server_changed`.
 
 - Stead takes the Machine and the root from the Chat and reads the entry again
   from the Machine. The digest must name that entry under the key id the card
