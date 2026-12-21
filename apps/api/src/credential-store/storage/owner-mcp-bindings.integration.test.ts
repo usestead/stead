@@ -28,6 +28,23 @@ import { OwnerMcpGrants } from './owner-mcp-grants';
 import { OwnerMcpLogins, type OwnerLoginStart } from './owner-mcp-logins';
 
 const ROOT = { machine: 'devl', rootPath: '/srv/work' };
+
+/** Waits until `count` statements of this database wait on a lock of a grant row. */
+async function waitForGrantLockWaits(sql: Sql, count: number): Promise<void> {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const [row] = await sql<Array<{ waiting: number }>>`
+      select count(*)::int as waiting from pg_stat_activity
+       where datname = current_database() and wait_event_type = 'Lock'
+         and query ilike '%stored_credentials%'`;
+
+    if ((row?.waiting ?? 0) >= count) return;
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  throw new Error(`fewer than ${count} statements waited on the grant lock`);
+}
+
 const KEY = { resource: GRANT_RESOURCE, issuer: GRANT_ISSUER };
 
 describe('grant bindings against the database', () => {
@@ -94,7 +111,26 @@ describe('grant bindings against the database', () => {
     bindings.confirm(
       ownerUserId,
       { ...ROOT, serverName: 'docs', key: KEY, digest: digest(value) },
-      superseded,
+      () => superseded,
+    );
+
+  /** The bindings of `ownerUserId` at one root of ROOT's Machine, oldest first. */
+  const bindingsAt = (ownerUserId: string, rootPath = ROOT.rootPath) =>
+    asOwner(
+      sql,
+      ownerUserId,
+      (tx) => tx<
+        Array<{
+          id: string;
+          machine: string;
+          rootPath: string;
+          serverName: string;
+          resource: string;
+        }>
+      >`select id, machine, root_path as "rootPath", server_name as "serverName", resource
+          from mcp_grant_bindings
+          where machine = ${ROOT.machine} and root_path = ${rootPath}
+          order by created_at`,
     );
 
   const rowsOf = (ownerUserId: string) =>
@@ -128,18 +164,16 @@ describe('grant bindings against the database', () => {
     const ownerA = await owner('bind-target');
     await confirm(ownerA);
 
-    await expect(bindings.ofTarget(ownerA, ROOT, KEY)).resolves.toMatchObject([
+    await expect(bindingsAt(ownerA)).resolves.toMatchObject([
       { ...ROOT, serverName: 'docs', resource: GRANT_RESOURCE },
     ]);
-    await expect(
-      bindings.ofTarget(ownerA, { ...ROOT, rootPath: '/srv/other' }, KEY),
-    ).resolves.toEqual([]);
+    await expect(bindingsAt(ownerA, '/srv/other')).resolves.toEqual([]);
   });
 
   it('A confirmation replaces the bindings it supersedes and keeps an equal one', async () => {
     const ownerA = await owner('bind-replace');
     await confirm(ownerA, 'a');
-    const [old] = await bindings.ofTarget(ownerA, ROOT, KEY);
+    const [old] = await bindingsAt(ownerA);
 
     await confirm(ownerA, 'b', [old?.id ?? '']);
     await confirm(ownerA, 'b');
@@ -155,7 +189,7 @@ describe('grant bindings against the database', () => {
     await confirm(ownerA);
     await logins.start(startInput(ownerA, 'o.pending'));
     const claimed = await logins.claim(ownerA, 'o.pending');
-    const [binding] = await bindings.ofTarget(ownerA, ROOT, KEY);
+    const [binding] = await bindingsAt(ownerA);
 
     await expect(bindings.disconnect(ownerA, binding?.id ?? '')).resolves.toBe(
       true,
@@ -177,7 +211,7 @@ describe('grant bindings against the database', () => {
     const ownerA = await owner('bind-newer-key');
     await confirm(ownerA);
     await logins.start(startInput(ownerA, 'o.newer', 'key-2'));
-    const [binding] = await bindings.ofTarget(ownerA, ROOT, KEY);
+    const [binding] = await bindingsAt(ownerA);
 
     await bindings.disconnect(ownerA, binding?.id ?? '');
 
@@ -197,7 +231,7 @@ describe('grant bindings against the database', () => {
       binding: { ...ROOT, serverName: 'docs', digest: digest('d') },
     });
 
-    const [binding] = await bindings.ofTarget(ownerA, ROOT, KEY);
+    const [binding] = await bindingsAt(ownerA);
 
     await bindings.disconnect(ownerA, binding?.id ?? '');
     expect((await rowsOf(ownerA)).bindings).toEqual([]);
@@ -207,16 +241,16 @@ describe('grant bindings against the database', () => {
     const ownerA = await owner('bind-cross-a');
     const ownerB = await owner('bind-cross-b');
     await confirm(ownerA);
-    const [binding] = await bindings.ofTarget(ownerA, ROOT, KEY);
+    const [binding] = await bindingsAt(ownerA);
 
-    await expect(bindings.ofTarget(ownerB, ROOT, KEY)).resolves.toEqual([]);
+    await expect(bindingsAt(ownerB)).resolves.toEqual([]);
     await expect(bindings.disconnect(ownerB, binding?.id ?? '')).resolves.toBe(
       false,
     );
     await bindings.confirm(
       ownerB,
       { ...ROOT, serverName: 'docs', key: KEY, digest: digest('c') },
-      [binding?.id ?? ''],
+      () => [binding?.id ?? ''],
     );
 
     expect((await rowsOf(ownerA)).bindings).toEqual([
@@ -303,11 +337,11 @@ describe('grant bindings against the database', () => {
     await bindings.confirm(
       ownerA,
       { ...ROOT, serverName: 'wiki', key: KEY, digest: digest('c') },
-      [],
+      () => [],
     );
     await logins.start(startInput(ownerA, 'o.replacing', 'key-2'));
 
-    const [old] = (await bindings.ofTarget(ownerA, ROOT, KEY)).filter(
+    const [old] = (await bindingsAt(ownerA)).filter(
       (row) => row.serverName === 'docs',
     );
 
@@ -328,8 +362,87 @@ describe('grant bindings against the database', () => {
     });
 
     await expect(disconnect).resolves.toBe(true);
-    expect(
-      (await bindings.ofTarget(ownerA, ROOT, KEY)).map((row) => row.serverName),
-    ).toEqual(['wiki']);
+    expect((await bindingsAt(ownerA)).map((row) => row.serverName)).toEqual([
+      'wiki',
+    ]);
+  });
+
+  /** Replaces every binding of the entry but its own key's, as `supersededBindings` does. */
+  const otherKeys =
+    (keyId: string) =>
+    (rows: ReadonlyArray<{ id: string; digestKeyId: string }>) =>
+      rows.flatMap((row) => (row.digestKeyId === keyId ? [] : [row.id]));
+
+  const confirmUnder = (ownerUserId: string, value: string, keyId: string) =>
+    bindings.confirm(
+      ownerUserId,
+      { ...ROOT, serverName: 'docs', key: KEY, digest: digest(value, keyId) },
+      otherKeys(keyId),
+    );
+
+  /** Holds the grant lock of `ownerUserId` until `count` writers wait on it. */
+  async function whileGrantLocked<T>(
+    ownerUserId: string,
+    count: number,
+    start: () => Promise<T>,
+  ): Promise<T> {
+    // The holder returns the writers unawaited, so it commits while they wait.
+    const { started } = await asOwner(sql, ownerUserId, async (tx) => {
+      await tx`select id from stored_credentials for update`;
+
+      const writers = start();
+
+      await waitForGrantLockWaits(sql, count);
+
+      return { started: writers };
+    });
+
+    return started;
+  }
+
+  it('Two confirmations across a key rotation leave one binding of the entry', async () => {
+    const ownerA = await owner('bind-rotation-race');
+    await confirm(ownerA, 'a');
+
+    // Both confirmations start before either one can write.
+    const both = whileGrantLocked(ownerA, 2, () =>
+      Promise.all([
+        confirmUnder(ownerA, 'b', 'key-2'),
+        confirmUnder(ownerA, 'c', 'key-3'),
+      ]),
+    );
+
+    await expect(both).resolves.toEqual([true, true]);
+    expect((await rowsOf(ownerA)).bindings).toHaveLength(1);
+  });
+
+  it('A completion and a confirmation across a key rotation leave one binding of the entry', async () => {
+    const ownerA = await owner('bind-completion-race');
+    await confirm(ownerA, 'a');
+    await logins.start(startInput(ownerA, 'o.racing', 'key-2'));
+    const claimed = await logins.claim(ownerA, 'o.racing');
+
+    const both = whileGrantLocked(ownerA, 2, () =>
+      Promise.all([
+        logins.finish(ownerA, {
+          loginId: claimed?.id ?? '',
+          grant: grantSecret(),
+          expiresAt: null,
+          fence: claimed?.fence ?? null,
+          binding: {
+            ...ROOT,
+            serverName: 'docs',
+            digest: digest('d', 'key-2'),
+            supersede: otherKeys('key-2'),
+          },
+        }),
+        confirmUnder(ownerA, 'c', 'key-3'),
+      ]),
+    );
+
+    const grantId: unknown = expect.any(String);
+
+    await expect(both).resolves.toEqual([{ grantId }, true]);
+    expect((await rowsOf(ownerA)).bindings).toHaveLength(1);
   });
 });

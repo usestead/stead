@@ -89,7 +89,6 @@ function setup(
         discard: () => Promise.resolve(),
         finish: () => Promise.resolve('login_gone'),
       },
-      bindings: { ofTarget: () => Promise.resolve([]) },
       registrations: { find: () => Promise.resolve(undefined) },
       clients: [],
       ring: RING,

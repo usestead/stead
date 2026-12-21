@@ -57,7 +57,6 @@ describe('ownerLoginDeps', () => {
     const deps = ownerLoginDeps(disconnect, loginsDouble(), registry, {
       ring,
       readEntry,
-      bindings: { ofTarget: vi.fn() },
     });
 
     expect(deps.clients).toBe(disconnect.clients);
@@ -79,7 +78,6 @@ describe('ownerLoginDeps', () => {
     const deps = ownerLoginDeps(disconnect, loginsDouble(), registry, {
       ring: parseCredentialKeys([Buffer.alloc(32, 3).toString('base64')]),
       readEntry: vi.fn(),
-      bindings: { ofTarget: vi.fn() },
     });
 
     deps.discardTokens(grantSecret({ refreshToken: 'refresh-lost' }));
@@ -95,7 +93,6 @@ describe('ownerLoginDeps', () => {
     const deps = ownerLoginDeps(disconnect, loginsDouble(), registry, {
       ring: parseCredentialKeys([Buffer.alloc(32, 3).toString('base64')]),
       readEntry: vi.fn(),
-      bindings: { ofTarget: vi.fn() },
     });
 
     const { refreshToken: _dropped, ...withoutRefresh } = grantSecret();
@@ -134,7 +131,6 @@ describe('ownerLoginRouteDeps', () => {
     const login = ownerLoginDeps(disconnectDeps(), loginsDouble(), registry, {
       ring: parseCredentialKeys([Buffer.alloc(32, 3).toString('base64')]),
       readEntry: vi.fn(),
-      bindings: { ofTarget: vi.fn() },
     });
 
     return {

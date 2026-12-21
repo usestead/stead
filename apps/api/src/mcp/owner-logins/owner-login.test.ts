@@ -10,7 +10,6 @@ import type {
   OwnerLoginStart,
 } from '../../credential-store/mcp-grants';
 import { parseCredentialKeys } from '../../credential-store/credential-keys';
-import type { McpGrantBindingRow } from '../../db/schema';
 import { McpNotSentError, type McpFetchFunction } from '../egress/mcp-fetch';
 import { McpClientRegistry } from '../oauth/client-registry';
 import { McpOAuthError, type McpOAuthReason } from '../oauth/oauth-failure';
@@ -83,8 +82,6 @@ function setup(
     clientSecret?: string;
     /** Connect from a binding: no Chat to link back to. */
     noChat?: boolean;
-    /** The bindings of the target and key before the completion writes. */
-    bindings?: ReadonlyArray<McpGrantBindingRow>;
   } = {},
 ) {
   const sent: Array<Sent> = [];
@@ -248,7 +245,6 @@ function setup(
         return Promise.resolve(options.finish ?? { grantId: 'grant-1' });
       },
     },
-    bindings: { ofTarget: () => Promise.resolve(options.bindings ?? []) },
     registrations: { find: () => Promise.resolve(undefined) },
     clients: options.document
       ? []
@@ -503,6 +499,8 @@ describe('completion', () => {
     expect(new URLSearchParams(token?.body).get('code_verifier')).toBe(
       test.rows.get(state ?? '')?.codeVerifier,
     );
+    const supersede: unknown = expect.any(Function);
+
     expect(test.finished).toEqual([
       expect.objectContaining({
         loginId: state,
@@ -511,7 +509,7 @@ describe('completion', () => {
           ...TARGET,
           serverName: 'docs',
           digest: test.rows.get(state ?? '')?.digest,
-          supersededIds: [],
+          supersede,
         },
       }),
     ]);
@@ -542,12 +540,7 @@ describe('completion', () => {
       parseCredentialKeys([Buffer.alloc(32, 7).toString('base64')]).primary
         ?.id ?? '';
 
-    const test = setup({
-      bindings: [
-        bound('removed-key', { digest: 'a'.repeat(64), keyId: 'gone' }),
-        bound('other-entry', { digest: 'b'.repeat(64), keyId: primary }),
-      ],
-    });
+    const test = setup();
 
     const offer = await test.connect();
 
@@ -557,7 +550,12 @@ describe('completion', () => {
       callbackOf(offer.authorizationUrl),
     );
 
-    expect(test.finished[0]?.binding?.supersededIds).toEqual(['removed-key']);
+    expect(
+      test.finished[0]?.binding?.supersede?.([
+        bound('removed-key', { digest: 'a'.repeat(64), keyId: 'gone' }),
+        bound('other-entry', { digest: 'b'.repeat(64), keyId: primary }),
+      ]),
+    ).toEqual(['removed-key']);
   });
 
   it.each([

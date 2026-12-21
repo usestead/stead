@@ -19,7 +19,6 @@ function setup(
     readEntry: () => Promise.resolve({ url: 'https://mcp.example/mcp' }),
     chatRoot: () => Promise.resolve(options.root ?? 'machine://devl/srv/work'),
     bindings: {
-      ofTarget: () => Promise.resolve([]),
       confirm: () => Promise.resolve(true),
       disconnect,
     },

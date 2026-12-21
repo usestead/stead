@@ -84,8 +84,15 @@ function setup(
     readonly operatorServerIds?: ReadonlyArray<string>;
   } = {},
 ) {
-  const confirm = vi.fn<OwnerBindingDeps['bindings']['confirm']>(() =>
-    Promise.resolve(options.noGrant !== true),
+  const picked: Array<ReadonlyArray<string>> = [];
+
+  // The store reads the rows under its grant lock and hands them to the pick.
+  const confirm = vi.fn<OwnerBindingDeps['bindings']['confirm']>(
+    (_owner, _binding, supersede) => {
+      picked.push(supersede(options.rows ?? []));
+
+      return Promise.resolve(options.noGrant !== true);
+    },
   );
 
   const deps: OwnerBindingDeps = {
@@ -99,14 +106,13 @@ function setup(
       ),
     ),
     bindings: {
-      ofTarget: vi.fn(() => Promise.resolve(options.rows ?? [])),
       confirm,
       disconnect: vi.fn(),
     },
     operatorServerIds: options.operatorServerIds ?? ['search'],
   };
 
-  return { deps, confirm };
+  return { deps, confirm, picked };
 }
 
 const request = (digest = keyedDefinitionDigest(rotated, FACTS)) => ({
@@ -137,8 +143,9 @@ describe('confirmBinding', () => {
         },
         digest: keyedDefinitionDigest(rotated, FACTS),
       },
-      [],
+      expect.any(Function),
     );
+    expect(test.picked).toEqual([[]]);
   });
 
   it('A confirmation after a rotation leaves one binding', async () => {
@@ -151,7 +158,7 @@ describe('confirmBinding', () => {
     expect(test.confirm.mock.calls[0]?.[1].digest.keyId).toBe(
       rotated.primary?.id,
     );
-    expect(test.confirm.mock.calls[0]?.[2]).toEqual(['old']);
+    expect(test.picked).toEqual([['old']]);
   });
 
   it('The entry changed after the card was shown', async () => {

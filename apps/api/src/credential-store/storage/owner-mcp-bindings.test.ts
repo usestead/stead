@@ -89,13 +89,30 @@ const KEY = {
 };
 
 describe('OwnerMcpBindings', () => {
-  it('reads the bindings of one root and the canonical grant key', async () => {
+  it('reads the bindings of one root and the canonical grant key under the grant lock', async () => {
     const test = setup([{ id: 'b1' }]);
+    const seen: Array<ReadonlyArray<unknown>> = [];
 
-    await expect(test.bindings.ofTarget(OWNER, ROOT, KEY)).resolves.toEqual([
-      { id: 'b1' },
-    ]);
+    await test.bindings.confirm(
+      OWNER,
+      {
+        ...ROOT,
+        serverName: 'docs',
+        key: KEY,
+        digest: { digest: 'd', keyId: 'k' },
+      },
+      (rows) => {
+        seen.push(rows);
+
+        return [];
+      },
+    );
+
     expect(test.statements[0]).toMatchObject({
+      table: 'stored_credentials',
+      lock: 'update',
+    });
+    expect(test.statements[1]).toMatchObject({
       op: 'select',
       table: 'mcp_grant_bindings',
       where:
@@ -108,6 +125,7 @@ describe('OwnerMcpBindings', () => {
         'https://auth.example',
       ],
     });
+    expect(seen).toEqual([[{ id: 'b1' }]]);
   });
 
   it('writes nothing without an owner grant of the key', async () => {
@@ -122,7 +140,7 @@ describe('OwnerMcpBindings', () => {
           key: KEY,
           digest: { digest: 'd', keyId: 'k' },
         },
-        ['old-1'],
+        () => ['old-1'],
       ),
     ).resolves.toBe(false);
     expect(test.statements).toEqual([
@@ -138,7 +156,7 @@ describe('OwnerMcpBindings', () => {
           'https://mcp.example/mcp',
           'https://auth.example',
         ],
-        lock: 'share',
+        lock: 'update',
       },
     ]);
   });
@@ -154,10 +172,10 @@ describe('OwnerMcpBindings', () => {
         key: KEY,
         digest: { digest: 'd', keyId: 'k' },
       },
-      ['old-1', 'old-2'],
+      () => ['old-1', 'old-2'],
     );
 
-    expect(test.statements.slice(1)).toEqual([
+    expect(test.statements.slice(2)).toEqual([
       {
         op: 'delete',
         table: 'mcp_grant_bindings',
@@ -193,10 +211,14 @@ describe('OwnerMcpBindings', () => {
         key: KEY,
         digest: { digest: 'd', keyId: 'k' },
       },
-      [],
+      () => [],
     );
 
-    expect(test.statements.map(({ op }) => op)).toEqual(['select', 'insert']);
+    expect(test.statements.map(({ op }) => op)).toEqual([
+      'select',
+      'select',
+      'insert',
+    ]);
   });
 
   it('finds nothing to disconnect for an id the owner does not hold', async () => {

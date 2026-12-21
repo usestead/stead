@@ -62,10 +62,7 @@ export type OwnerBindingDeps = {
     ownerUserId: string,
     chatId: string,
   ) => Promise<string | null | undefined>;
-  readonly bindings: Pick<
-    OwnerMcpBindings,
-    'ofTarget' | 'confirm' | 'disconnect'
-  >;
+  readonly bindings: Pick<OwnerMcpBindings, 'confirm' | 'disconnect'>;
   /** The ids of the operator servers: a Workspace entry with one of them is never bound. */
   readonly operatorServerIds: ReadonlyArray<string>;
 };
@@ -148,12 +145,11 @@ export async function confirmBinding(
 
   const key = { resource: request.resource, issuer: request.issuer };
   const next = keyedDefinitionDigest(deps.ring, facts);
-  const rows = await deps.bindings.ofTarget(ownerUserId, target, key);
 
   const confirmed = await deps.bindings.confirm(
     ownerUserId,
     { ...target, serverName: request.serverName, key, digest: next },
-    supersededBindings(deps.ring, facts, rows, next),
+    (rows) => supersededBindings(deps.ring, facts, rows, next),
   );
 
   if (!confirmed) return 'no_grant';

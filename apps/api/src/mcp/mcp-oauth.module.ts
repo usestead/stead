@@ -72,14 +72,12 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
     },
     {
       provide: OWNER_LOGIN_CONTEXT,
-      inject: [CREDENTIAL_KEY_RING, MachineConnector, OwnerMcpBindings],
+      inject: [CREDENTIAL_KEY_RING, MachineConnector],
       useFactory: (
         ring: CredentialKeyRing,
         connector: MachineConnector,
-        bindings: OwnerMcpBindings,
       ): OwnerLoginContext => ({
         ring,
-        bindings,
         readEntry: (target, serverName) =>
           readMachineOAuthEntry(
             connector,

@@ -7,7 +7,6 @@ import type {
   BindingTarget,
   ClaimedOwnerLogin,
   OwnerLoginFinish,
-  OwnerMcpBindings,
   McpGrantSecret,
   OwnerMcpLogins,
 } from '../../credential-store/mcp-grants';
@@ -78,7 +77,6 @@ export type OwnerLoginDeps = {
     OwnerMcpLogins,
     'challengeScope' | 'start' | 'claim' | 'discard' | 'finish'
   >;
-  readonly bindings: Pick<OwnerMcpBindings, 'ofTarget'>;
   readonly registrations: Pick<McpClientRegistrations, 'find'>;
   readonly clients: SteadConfig['mcpOAuth']['clients'];
   readonly ring: CredentialKeyRing;
@@ -369,21 +367,18 @@ async function checkClaimed(
 }
 
 /** The binding a Workspace login writes, replacing the earlier ones of its entry. */
-async function bindingOf(
-  deps: OwnerLoginDeps,
-  ownerUserId: string,
+function bindingOf(
+  ring: CredentialKeyRing,
   login: ClaimedOwnerLogin,
   facts: McpServerDefinitionFacts,
-): Promise<OwnerLoginFinish['binding']> {
+): OwnerLoginFinish['binding'] {
   if (login.target === undefined) return undefined;
-
-  const rows = await deps.bindings.ofTarget(ownerUserId, login.target, login);
 
   return {
     ...login.target,
     serverName: login.serverName,
     digest: login.digest,
-    supersededIds: supersededBindings(deps.ring, facts, rows, login.digest),
+    supersede: (rows) => supersededBindings(ring, facts, rows, login.digest),
   };
 }
 
@@ -430,7 +425,7 @@ async function exchangeAndWrite(
     input.completion,
   );
 
-  const binding = await bindingOf(deps, ownerUserId, login, held.facts);
+  const binding = bindingOf(deps.ring, login, held.facts);
 
   const written = await finishOrDiscard(deps, ownerUserId, {
     loginId: login.id,

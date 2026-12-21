@@ -97,10 +97,18 @@ export type OwnerLoginFinish = {
   readonly binding?: BindingTarget & {
     readonly serverName: string;
     readonly digest: StoredDigest;
-    /** Earlier bindings of the same entry under another key, or of a removed key. */
-    readonly supersededIds?: ReadonlyArray<string>;
+    /** Picks the earlier bindings of the same entry under another key, or of a removed key. */
+    readonly supersede?: SupersededPick;
   };
 };
+
+/**
+ * Picks, from the bindings of one target and grant key, the ids of those that
+ * a new binding replaces. It reads the rows inside the write transaction.
+ */
+export type SupersededPick = (
+  rows: ReadonlyArray<McpGrantBindingRow>,
+) => ReadonlyArray<string>;
 
 /** Why a final write stored nothing: its login row is gone, or the grant changed. */
 export type OwnerLoginFinishFailure = 'login_gone' | 'store_conflict';
@@ -190,14 +198,40 @@ function loginRow(
   };
 }
 
-/** The binding a Workspace login writes with its grant; an equal binding stays. */
-async function insertBinding(
+/** A binding to write: its target, entry, canonical grant key, and digest. */
+type BindingWrite = BindingTarget & {
+  readonly serverName: string;
+  readonly resource: string;
+  readonly issuer: string;
+  readonly digest: StoredDigest;
+};
+
+/**
+ * Writes a binding and deletes the earlier ones that `supersede` picks; an
+ * equal binding stays. The caller holds the update lock on the grant of the
+ * key, so a concurrent confirmation or completion of the same key waits, and
+ * the rows read here include what the last one wrote (N27).
+ */
+export async function replaceBinding(
   tx: Transaction,
   ownerUserId: string,
-  grant: McpGrantSecret,
-  binding: NonNullable<OwnerLoginFinish['binding']>,
+  binding: BindingWrite,
+  supersede: SupersededPick,
 ): Promise<void> {
-  const superseded = binding.supersededIds ?? [];
+  const rows = await tx
+    .select()
+    .from(mcpGrantBindings)
+    .where(
+      and(
+        eq(mcpGrantBindings.ownerUserId, ownerUserId),
+        eq(mcpGrantBindings.machine, binding.machine),
+        eq(mcpGrantBindings.rootPath, binding.rootPath),
+        eq(mcpGrantBindings.resource, binding.resource),
+        eq(mcpGrantBindings.issuer, binding.issuer),
+      ),
+    );
+
+  const superseded = supersede(rows);
 
   if (superseded.length > 0) {
     await tx
@@ -210,16 +244,15 @@ async function insertBinding(
       );
   }
 
+  const { digest, ...entry } = binding;
+
   await tx
     .insert(mcpGrantBindings)
     .values({
       ownerUserId,
-      machine: binding.machine,
-      rootPath: binding.rootPath,
-      serverName: binding.serverName,
-      ...canonicalGrantKey(grant),
-      definitionDigest: binding.digest.digest,
-      digestKeyId: binding.digest.keyId,
+      ...entry,
+      definitionDigest: digest.digest,
+      digestKeyId: digest.keyId,
     })
     .onConflictDoNothing();
 }
@@ -376,7 +409,14 @@ export class OwnerMcpLogins {
         if (grantId === undefined) throw new FinishConflict();
 
         if (input.binding !== undefined) {
-          await insertBinding(tx, ownerUserId, input.grant, input.binding);
+          const { supersede = () => [], ...binding } = input.binding;
+
+          await replaceBinding(
+            tx,
+            ownerUserId,
+            { ...binding, ...canonicalGrantKey(input.grant) },
+            supersede,
+          );
         }
 
         return { grantId };

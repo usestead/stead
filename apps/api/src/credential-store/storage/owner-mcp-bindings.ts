@@ -1,16 +1,20 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import {
   mcpGrantBindings,
   mcpOAuthLogins,
   storedCredentials,
-  type McpGrantBindingRow,
 } from '../../db/schema';
 import { inLane } from './credential-lane';
 import { canonicalGrantKey } from './mcp-grant-key';
-import type { BindingTarget, StoredDigest } from './owner-mcp-logins';
+import {
+  replaceBinding,
+  type BindingTarget,
+  type StoredDigest,
+  type SupersededPick,
+} from './owner-mcp-logins';
 
 /** The grant key of a binding: the canonical resource and the exact issuer. */
 export type BindingKey = {
@@ -46,41 +50,20 @@ export class OwnerMcpBindings {
     private readonly db: PostgresJsDatabase,
   ) {}
 
-  /** The bindings of one Workspace root for one grant key, whatever their digest. */
-  async ofTarget(
-    ownerUserId: string,
-    target: BindingTarget,
-    key: BindingKey,
-  ): Promise<ReadonlyArray<McpGrantBindingRow>> {
-    const canonical = canonicalGrantKey(key);
-
-    return inLane(this.db, { ownerUserId }, (tx) =>
-      tx
-        .select()
-        .from(mcpGrantBindings)
-        .where(
-          and(
-            eq(mcpGrantBindings.ownerUserId, ownerUserId),
-            eq(mcpGrantBindings.machine, target.machine),
-            eq(mcpGrantBindings.rootPath, target.rootPath),
-            eq(mcpGrantBindings.resource, canonical.resource),
-            eq(mcpGrantBindings.issuer, canonical.issuer),
-          ),
-        ),
-    );
-  }
-
   /**
-   * Stores a confirmation in one transaction: it holds a share lock on the
-   * owner grant of the key, deletes the earlier bindings that it supersedes,
-   * then writes the new one. An equal binding stays as it is. Without that
-   * grant it writes nothing and returns `false`: a grant disconnect locks the
-   * grant before it deletes the bindings, so no binding outlives its grant.
+   * Stores a confirmation in one transaction: it takes the update lock on the
+   * owner grant of the key, then reads the bindings of the target and key and
+   * replaces those that `supersede` picks with the new one. An equal binding
+   * stays as it is. The lock makes concurrent confirmations and completions of
+   * one key run one after the other, so two of them never leave two bindings
+   * of one entry (N27). Without that grant it writes nothing and returns
+   * `false`: a grant disconnect locks the grant before it deletes the
+   * bindings, so no binding outlives its grant.
    */
   async confirm(
     ownerUserId: string,
     binding: BindingConfirmation,
-    supersededIds: ReadonlyArray<string>,
+    supersede: SupersededPick,
   ): Promise<boolean> {
     const key = canonicalGrantKey(binding.key);
 
@@ -89,33 +72,22 @@ export class OwnerMcpBindings {
         .select({ id: storedCredentials.id })
         .from(storedCredentials)
         .where(ownerGrantOf(ownerUserId, key))
-        .for('share');
+        .for('update');
 
       if (grant === undefined) return false;
 
-      if (supersededIds.length > 0) {
-        await tx
-          .delete(mcpGrantBindings)
-          .where(
-            and(
-              eq(mcpGrantBindings.ownerUserId, ownerUserId),
-              inArray(mcpGrantBindings.id, [...supersededIds]),
-            ),
-          );
-      }
-
-      await tx
-        .insert(mcpGrantBindings)
-        .values({
-          ownerUserId,
+      await replaceBinding(
+        tx,
+        ownerUserId,
+        {
           machine: binding.machine,
           rootPath: binding.rootPath,
           serverName: binding.serverName,
           ...key,
-          definitionDigest: binding.digest.digest,
-          digestKeyId: binding.digest.keyId,
-        })
-        .onConflictDoNothing();
+          digest: binding.digest,
+        },
+        supersede,
+      );
 
       return true;
     });

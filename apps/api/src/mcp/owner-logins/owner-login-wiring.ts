@@ -16,11 +16,8 @@ import {
   type OwnerLoginDeps,
 } from './owner-login';
 
-/** The Credential keys, the read of a Workspace entry, and the bindings of a target. */
-export type OwnerLoginContext = Pick<
-  OwnerLoginDeps,
-  'ring' | 'readEntry' | 'bindings'
->;
+/** The Credential keys and the read of a Workspace entry. */
+export type OwnerLoginContext = Pick<OwnerLoginDeps, 'ring' | 'readEntry'>;
 
 /**
  * The dependencies of an owner login. The client settings, the private
@@ -36,7 +33,6 @@ export function ownerLoginDeps(
   return {
     registry,
     logins,
-    bindings: context.bindings,
     registrations: disconnect.registrations,
     clients: disconnect.clients,
     ring: context.ring,
