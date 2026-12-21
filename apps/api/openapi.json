@@ -11101,7 +11101,7 @@
             "description": "The server id: letters, digits, `_`, and `-`, with no `__`.",
             "minLength": 1,
             "maxLength": 56,
-            "pattern": "^[A-Za-z0-9_-]+$"
+            "pattern": "^(?!.*__)[A-Za-z0-9_-]+$"
           },
           "url": {
             "type": "string",
@@ -11125,7 +11125,15 @@
         "properties": {
           "reason": {
             "type": "string",
-            "description": "The closed reason of the refusal."
+            "description": "The closed reason of the refusal.",
+            "enum": [
+              "invalid_url",
+              "invalid_header_name",
+              "invalid_header_value",
+              "header_value_required",
+              "name_collision",
+              "name_taken"
+            ]
           }
         },
         "required": ["reason"]

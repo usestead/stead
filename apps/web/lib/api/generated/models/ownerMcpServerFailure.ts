@@ -5,8 +5,9 @@
  * Stead auth and domain API
  * OpenAPI spec version: 0.1
  */
+import type { OwnerMcpServerFailureReason } from "./ownerMcpServerFailureReason";
 
 export interface OwnerMcpServerFailure {
   /** The closed reason of the refusal. */
-  reason: string;
+  reason: OwnerMcpServerFailureReason;
 }

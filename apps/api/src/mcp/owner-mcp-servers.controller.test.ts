@@ -128,6 +128,7 @@ describe('OwnerMcpServersController', () => {
     await expect(
       refusalOf(test.controller.create('owner-a', BODY)),
     ).resolves.toEqual({ reason: 'name_taken' });
+    expect(test.deps.protect).not.toHaveBeenCalled();
   });
 
   it('answers a declaration of another owner as not found', async () => {

@@ -41,9 +41,8 @@ import {
   toOwnerMcpServerResponse,
 } from './dto/owner-mcp-server.dto';
 import {
-  admitDeclaration,
+  saveDeclaration,
   type OwnerServerDeclarationDeps,
-  type OwnerServerRefusal,
 } from './owner-servers/owner-server-declaration';
 
 export const OWNER_SERVER_DEPS = Symbol('OWNER_SERVER_DEPS');
@@ -71,7 +70,7 @@ function inputOf(body: SaveOwnerMcpServerRequest): OwnerServerInput {
 
 /** A saved row, or the closed reason of a refusal; another owner's id is not found. */
 function saved(
-  result: OwnerServerSaved | { readonly failure: OwnerServerRefusal },
+  result: OwnerServerSaved | { readonly failure: string },
 ): OwnerMcpServerResponse {
   if ('row' in result) return toOwnerMcpServerResponse(result.row);
 
@@ -119,12 +118,11 @@ export class OwnerMcpServersController {
     @Body() body: SaveOwnerMcpServerRequest,
   ): Promise<OwnerMcpServerResponse> {
     const input = inputOf(body);
-    const failure = admitDeclaration(this.deps, input);
 
     return saved(
-      failure === undefined
-        ? await this.deps.servers.create(userId, input)
-        : { failure },
+      await saveDeclaration(this.deps, input, () =>
+        this.deps.servers.create(userId, input),
+      ),
     );
   }
 
@@ -146,12 +144,11 @@ export class OwnerMcpServersController {
     @Body() body: SaveOwnerMcpServerRequest,
   ): Promise<OwnerMcpServerResponse> {
     const input = inputOf(body);
-    const failure = admitDeclaration(this.deps, input);
 
     return saved(
-      failure === undefined
-        ? await this.deps.servers.update(userId, id, input)
-        : { failure },
+      await saveDeclaration(this.deps, input, () =>
+        this.deps.servers.update(userId, id, input),
+      ),
     );
   }
 

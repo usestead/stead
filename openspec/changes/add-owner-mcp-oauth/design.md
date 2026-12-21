@@ -289,6 +289,9 @@ Recorded while layer 4 was implemented. Each is a narrowing or a detail the deci
 - **N36. The echo scenario of "A header value is write-only" is verified with the wrapper.** Task 4.2 lists it, but no
   result reaches the model until declared servers run in task 4.4; task 4.3 verifies "A server echoes the header
   value". The save already adds the value to the protected values.
+- **N47. A header value joins the protected values only after its save.** A refused request, a name taken, or another
+  owner's id adds nothing. The protected values stay process-wide, so one owner's value is redacted in another owner's
+  output too; the threat model records it as an accepted risk.
 
 ## Context
 

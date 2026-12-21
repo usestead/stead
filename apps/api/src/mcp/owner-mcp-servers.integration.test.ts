@@ -190,6 +190,8 @@ describe('/api/v1/me/mcp/servers (HTTP)', () => {
   });
 
   it('A deleted declaration leaves no header row', async () => {
+    const before = (await rowsOf(userB)).headers.length;
+
     const created = await request(http)
       .post(servers)
       .set('Cookie', cookieB)
@@ -197,6 +199,8 @@ describe('/api/v1/me/mcp/servers (HTTP)', () => {
       .expect(201);
 
     const { id } = saved.parse(created.body);
+
+    expect((await rowsOf(userB)).headers).toHaveLength(before + 1);
 
     await request(http)
       .delete(`${servers}/${id}`)
@@ -206,5 +210,17 @@ describe('/api/v1/me/mcp/servers (HTTP)', () => {
       .delete(`${servers}/${id}`)
       .set('Cookie', cookieB)
       .expect(404);
+    expect((await rowsOf(userB)).headers).toHaveLength(before);
+  });
+
+  it.each([
+    ['a null header', { header: null }],
+    ['a null header value', { header: { name: 'X-Api-Key', value: null } }],
+  ])('A declaration with %s is malformed', async (_name, patch) => {
+    await request(http)
+      .post(servers)
+      .set('Cookie', cookieB)
+      .send({ ...headerBody(undefined, VALUE), name: 'nulls', ...patch })
+      .expect(400);
   });
 });

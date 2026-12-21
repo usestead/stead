@@ -225,6 +225,7 @@ export * from "./ownerMcpGrantResponseState";
 export * from "./ownerMcpLoginFailure";
 export * from "./ownerMcpScopeOffer";
 export * from "./ownerMcpServerFailure";
+export * from "./ownerMcpServerFailureReason";
 export * from "./ownerMcpServerHeaderInput";
 export * from "./ownerMcpServerHeaderResponse";
 export * from "./ownerMcpServerListResponse";

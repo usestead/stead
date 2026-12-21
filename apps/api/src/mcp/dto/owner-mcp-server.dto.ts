@@ -2,18 +2,24 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsIn,
-  IsOptional,
+  IsObject,
   IsString,
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
+import type { OwnerServerSaveFailure } from '../../credential-store/mcp-grants';
 import type {
   McpOwnerServerAuthMode,
   McpOwnerServerRow,
 } from '../../db/schema';
+import type { OwnerServerRefusal } from '../owner-servers/owner-server-declaration';
+
+/** The server id rule of the operator configuration: no `__`, which joins a server to a tool. */
+const SERVER_ID_PATTERN = /^(?!.*__)[A-Za-z0-9_-]+$/u;
 
 const AUTH_MODES: ReadonlyArray<McpOwnerServerAuthMode> = [
   'oauth',
@@ -40,7 +46,7 @@ export class OwnerMcpServerHeaderInput {
     minLength: 1,
     maxLength: 8192,
   })
-  @IsOptional()
+  @ValidateIf((o: OwnerMcpServerHeaderInput) => o.value !== undefined)
   @IsString()
   @MinLength(1)
   @MaxLength(8192)
@@ -57,12 +63,12 @@ export class SaveOwnerMcpServerRequest {
     description: 'The server id: letters, digits, `_`, and `-`, with no `__`.',
     minLength: 1,
     maxLength: 56,
-    pattern: '^[A-Za-z0-9_-]+$',
+    pattern: SERVER_ID_PATTERN.source,
   })
   @IsString()
   @MinLength(1)
   @MaxLength(56)
-  @Matches(/^(?!.*__)[A-Za-z0-9_-]+$/u)
+  @Matches(SERVER_ID_PATTERN)
   name!: string;
 
   @ApiProperty({
@@ -80,7 +86,8 @@ export class SaveOwnerMcpServerRequest {
   mode!: McpOwnerServerAuthMode;
 
   @ApiPropertyOptional({ type: OwnerMcpServerHeaderInput })
-  @IsOptional()
+  @ValidateIf((o: SaveOwnerMcpServerRequest) => o.header !== undefined)
+  @IsObject()
   @ValidateNested()
   @Type(() => OwnerMcpServerHeaderInput)
   header?: OwnerMcpServerHeaderInput;
@@ -120,9 +127,23 @@ export class OwnerMcpServerListResponse {
   servers!: Array<OwnerMcpServerResponse>;
 }
 
+const FAILURE_REASONS: ReadonlyArray<
+  Exclude<OwnerServerRefusal | OwnerServerSaveFailure, 'not_found'>
+> = [
+  'invalid_url',
+  'invalid_header_name',
+  'invalid_header_value',
+  'header_value_required',
+  'name_collision',
+  'name_taken',
+];
+
 export class OwnerMcpServerFailure {
-  @ApiProperty({ description: 'The closed reason of the refusal.' })
-  reason!: string;
+  @ApiProperty({
+    description: 'The closed reason of the refusal.',
+    enum: FAILURE_REASONS,
+  })
+  reason!: (typeof FAILURE_REASONS)[number];
 }
 
 /** Egress allowlist: the fields above, nothing else; the header value never leaves. */

@@ -15,6 +15,7 @@ export {
   OwnerMcpServers,
   type OwnerServerInput,
   type OwnerServerSaved,
+  type OwnerServerSaveFailure,
 } from './storage/owner-mcp-servers';
 
 export {

@@ -1,4 +1,7 @@
-import type { OwnerServerInput } from '../../credential-store/mcp-grants';
+import type {
+  OwnerServerInput,
+  OwnerServerSaved,
+} from '../../credential-store/mcp-grants';
 
 /** Why Stead refuses a declaration before it stores anything. */
 export type OwnerServerRefusal =
@@ -14,8 +17,8 @@ const MAX_HEADER_VALUE_BYTES = 8192;
 /** An HTTP field name: one RFC 9110 token. */
 const FIELD_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
 
-/** Visible ASCII, space, and obs-text: no CR, LF, or other control character. */
-const FIELD_VALUE = /^[\u0020-\u007e\u0080-\u00ff]+$/u;
+/** Visible ASCII, space, and visible Latin-1: no C0 or C1 control character (N34). */
+const FIELD_VALUE = /^[\u0020-\u007e\u00a0-\u00ff]+$/u;
 
 /** Hop-by-hop names, and the proxy and override names an intermediary trusts (S7, L18). */
 const RESERVED_HEADER_NAMES = new Set([
@@ -106,16 +109,25 @@ export type OwnerServerDeclarationDeps = {
   readonly protect: (value: string) => void;
 };
 
-/** Checks a declaration and protects its header value before the store sees it. */
-export function admitDeclaration(
+/**
+ * Checks a declaration, stores it, and protects its header value only once
+ * the store saved it: a refused or not-found request adds nothing to the
+ * protected values.
+ */
+export async function saveDeclaration<F extends string>(
   deps: OwnerServerDeclarationDeps,
   input: OwnerServerInput,
-): OwnerServerRefusal | undefined {
+  store: () => Promise<OwnerServerSaved | { readonly failure: F }>,
+): Promise<OwnerServerSaved | { readonly failure: F | OwnerServerRefusal }> {
   const refusal = declarationRefusal(input, deps.operatorServerIds());
 
-  if (refusal === undefined && input.header?.value !== undefined) {
+  if (refusal !== undefined) return { failure: refusal };
+
+  const result = await store();
+
+  if ('row' in result && input.header?.value !== undefined) {
     deps.protect(input.header.value);
   }
 
-  return refusal;
+  return result;
 }

@@ -13,7 +13,7 @@ export interface SaveOwnerMcpServerRequest {
    * The server id: letters, digits, `_`, and `-`, with no `__`.
    * @minLength 1
    * @maxLength 56
-   * @pattern ^[A-Za-z0-9_-]+$
+   * @pattern ^(?!.*__)[A-Za-z0-9_-]+$
    */
   name: string;
   /**

@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OwnerServerInput } from '../../credential-store/mcp-grants';
+import type { McpOwnerServerRow } from '../../db/schema';
 import {
-  admitDeclaration,
   declarationRefusal,
+  saveDeclaration,
 } from './owner-server-declaration';
 
 const OPERATOR = ['web'];
+
+const SAVED_ROW: McpOwnerServerRow = {
+  id: 'server-1',
+  ownerUserId: 'owner-a',
+  name: 'docs',
+  url: 'https://mcp.example/mcp',
+  authMode: 'header',
+  headerName: 'X-Api-Key',
+  headerCredentialId: 'header-1',
+  resource: null,
+  issuer: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+};
 
 const none = (url = 'https://mcp.example/mcp', name = 'docs') =>
   ({ name, url, mode: 'none' }) satisfies OwnerServerInput;
@@ -102,6 +117,7 @@ describe('declarationRefusal', () => {
     ['a tab', 'a\tb'],
     ['a NUL', 'a\u0000b'],
     ['a DEL', 'a\u007fb'],
+    ['a C1 control character', 'a\u0085b'],
     ['a character outside Latin-1', 'a\u2028b'],
     ['a value over 8 KiB', 'v'.repeat(8193)],
   ])('%s', (_name, value) => {
@@ -121,19 +137,38 @@ describe('declarationRefusal', () => {
   });
 });
 
-describe('admitDeclaration', () => {
-  it('The value joins the protected values when it is admitted', () => {
+describe('saveDeclaration', () => {
+  it('The value joins the protected values only once the store saved it', async () => {
     const protectedValues: Array<string> = [];
+    const stored: Array<string> = [];
 
     const deps = {
       operatorServerIds: () => OPERATOR,
       protect: (value: string) => protectedValues.push(value),
     };
 
-    expect(admitDeclaration(deps, header('X-Api-Key', 'v-1'))).toBeUndefined();
-    expect(admitDeclaration(deps, header('Cookie', 'v-2'))).toBe(
-      'invalid_header_name',
-    );
+    const store = (outcome: 'saved' | 'not_found' | 'name_taken') => () => {
+      stored.push(outcome);
+
+      return Promise.resolve(
+        outcome === 'saved' ? { row: SAVED_ROW } : { failure: outcome },
+      );
+    };
+
+    await expect(
+      saveDeclaration(deps, header('X-Api-Key', 'v-1'), store('saved')),
+    ).resolves.toEqual({ row: SAVED_ROW });
+    await expect(
+      saveDeclaration(deps, header('X-Api-Key', 'v-2'), store('not_found')),
+    ).resolves.toEqual({ failure: 'not_found' });
+    await expect(
+      saveDeclaration(deps, header('X-Api-Key', 'v-3'), store('name_taken')),
+    ).resolves.toEqual({ failure: 'name_taken' });
+    await expect(
+      saveDeclaration(deps, header('Cookie', 'v-4'), store('saved')),
+    ).resolves.toEqual({ failure: 'invalid_header_name' });
+
     expect(protectedValues).toEqual(['v-1']);
+    expect(stored).toEqual(['saved', 'not_found', 'name_taken']);
   });
 });
