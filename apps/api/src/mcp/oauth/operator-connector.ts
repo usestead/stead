@@ -54,6 +54,11 @@ export type McpOAuthOpening =
       readonly dispose: () => void;
       /** What the owner must do after a lost access, for an owner-scoped server. */
       readonly lostLogin?: () => McpOAuthLogin | undefined;
+      /**
+       * Reads the grant and the binding again without a request, for an
+       * owner-scoped server: when one is gone, `lostAccess` turns true.
+       */
+      readonly checkAccess?: () => Promise<void>;
     };
 
 export type McpOAuthConnector = {

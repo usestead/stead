@@ -872,7 +872,8 @@ export class McpRuntimeService
    * attempt waits for it as {@link reconnectChangedGrants} does. Any other
    * unavailable owner-scoped server gets one reconnect, and the attempt does
    * not wait for it: the connects come back, so the caller can keep its
-   * attempt gate open until each settles.
+   * attempt gate open until each settles. A ready one whose grant or binding
+   * is gone enters `auth` before the attempt builds its catalog.
    */
   async reconnectOwnerScoped(
     signal?: AbortSignal,
@@ -889,9 +890,23 @@ export class McpRuntimeService
       return connect === undefined ? [] : [connect];
     });
 
+    await Promise.all(this.records.map((record) => this.checkAccess(record)));
     await this.reconnectChangedGrants(signal);
 
     return connects;
+  }
+
+  /** A check that fails leaves the server as it is: each request checks again. */
+  private async checkAccess(record: ServerRecord): Promise<void> {
+    const { client, generation, oauth } = record;
+
+    if (client === undefined || oauth?.checkAccess === undefined) return;
+
+    await oauth.checkAccess().catch(() => undefined);
+
+    if (oauth.lostAccess()) {
+      this.handleDisconnect(record, generation, client);
+    }
   }
 
   /**

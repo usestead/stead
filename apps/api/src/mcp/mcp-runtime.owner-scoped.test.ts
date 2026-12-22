@@ -13,7 +13,9 @@ import type {
 const RESOURCE = 'https://docs.example.test/mcp';
 const HOUR_MS = 60 * 60_000;
 
-function connection(fingerprint: string): McpOAuthOpening {
+function connection(
+  fingerprint: string,
+): Extract<McpOAuthOpening, { kind: 'connection' }> {
   return {
     kind: 'connection',
     resource: RESOURCE,
@@ -331,7 +333,6 @@ describe('an owner-scoped server', () => {
 
     const opening = connection('grants-1');
 
-    if (opening.kind !== 'connection') throw new Error('connection');
     const lost = { ...opening, lostAccess: () => true, lostLogin: () => login };
     const { connector } = connectorOf(lost);
     const { factory, disconnects } = recordingFactory();
@@ -344,6 +345,54 @@ describe('an owner-scoped server', () => {
     expect(runtime.snapshotLogins()).toEqual([
       { serverId: 'docs', resource: RESOURCE, login },
     ]);
+
+    await runtime.stop();
+  });
+
+  it('A server whose grant is gone enters auth at an attempt start', async () => {
+    const access = { lost: false };
+    const opening = connection('grants-1');
+
+    const { connector, open } = connectorOf({
+      ...opening,
+      lostAccess: () => access.lost,
+      checkAccess: () => {
+        access.lost = true;
+
+        // A disconnected binding rejects as well as recording the loss.
+        return Promise.reject(new Error('not available'));
+      },
+    });
+
+    const runtime = ownerRuntime(connector, recordingFactory().factory);
+
+    await runtime.start();
+    expect(stateOf(runtime)).toMatchObject({ state: 'available' });
+
+    await attemptStart(runtime);
+
+    expect(stateOf(runtime)).toMatchObject({
+      state: 'unavailable',
+      reason: 'auth',
+    });
+    expect(open).toHaveBeenCalledTimes(1);
+
+    await runtime.stop();
+  });
+
+  it('A failed access check leaves a ready server as it is', async () => {
+    const opening = {
+      ...connection('grants-1'),
+      checkAccess: () => Promise.reject(new Error('store down')),
+    };
+
+    const { connector } = connectorOf(opening);
+    const runtime = ownerRuntime(connector, recordingFactory().factory);
+
+    await runtime.start();
+    await attemptStart(runtime);
+
+    expect(stateOf(runtime)).toMatchObject({ state: 'available' });
 
     await runtime.stop();
   });
