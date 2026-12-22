@@ -95,14 +95,13 @@ matches a trigger below, ship its check in the same PR. A row applies to the
 code the PR changes, so untouched code needs no backfill. If a check does not
 fit, give the reason under "Decisions to review" in the PR.
 
-| Trigger                                                                                                                        | Required check                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Pure Rust logic (no I/O, async, or processes) where a wrong result silently corrupts data or admits something it should refuse | Verus proof                                                                                    |
-| Rust that decodes or parses bytes from outside the process                                                                     | Fuzz target                                                                                    |
-| Rust logic with an independent oracle: a round trip, a simpler reference algorithm, or an invariant                            | Proptest                                                                                       |
-| An HTTP operation                                                                                                              | [API DAST](#api-dast), which reads it from `openapi.json`                                      |
-| TypeScript in a mutation-tested workspace                                                                                      | [Mutation gate](#mutation-testing)                                                             |
-| Rust logic without a proof                                                                                                     | Break the implementation by hand and confirm a test fails; Rust has no automated mutation gate |
+| Trigger                                                                                                                        | Required check                                            |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| Pure Rust logic (no I/O, async, or processes) where a wrong result silently corrupts data or admits something it should refuse | Verus proof                                               |
+| Rust that decodes or parses bytes from outside the process                                                                     | Fuzz target                                               |
+| Rust logic with an independent oracle: a round trip, a simpler reference algorithm, or an invariant                            | Proptest                                                  |
+| An HTTP operation                                                                                                              | [API DAST](#api-dast), which reads it from `openapi.json` |
+| TypeScript in a mutation-tested workspace, or any Rust workspace crate                                                         | [Mutation gate](#mutation-testing)                        |
 
 - **Proof.** Put the logic in a small crate that does no I/O, as
   `crates/machine-match` does, and state the contract its caller relies on.
@@ -123,7 +122,8 @@ fit, give the reason under "Decisions to review" in the PR.
 
 ## Mutation testing
 
-Mutation covers API, config-interpolation and runtime-safety business logic.
+Mutation covers API, config-interpolation and runtime-safety business logic, and
+every Rust workspace crate ([Rust](#rust-mutants)).
 Web/UI, tooling, browser, integration, and E2E behavior stay in their existing
 gates.
 
@@ -189,6 +189,36 @@ Each package remains runnable directly; reports live under ignored workspace
 execution. Direct `test:mutation` runs report MSI over the whole corpus without
 enforcing a threshold. See the [measurements and
 alternatives](../research/development-pipeline.md).
+
+### Rust mutants
+
+[cargo-mutants](https://mutants.rs) selects the mutants that overlap the diff's
+lines, and CI splits them across six shards. One gate job scores the shards'
+reports together (`scripts/rust-mutation-gate.mjs`) against the same 80%, with
+timeouts detected and mutants that do not compile left out. A diff with no Rust
+file skips the toolchain and passes.
+
+A mutant is measured against the whole workspace's tests, because the daemon's
+integration tests under `apps/machine/tests` cover most of the crates'
+behavior. `.cargo/mutants.toml` holds that setting. Nextest runs the tests, so a
+doctest detects no mutant. cargo-mutants checks only the mutated packages before
+it starts, so each shard first requires the whole suite to pass: a test that
+already fails would report every mutant as caught.
+
+cargo-mutants does not see inside the `verus!` macro, so proven code carries no
+mutant and its proof is the check. The `fuzz` crate is a separate workspace and
+is not mutated.
+
+```bash
+git diff --merge-base origin/master -- '*.rs' > changed.diff
+cargo nextest run --locked --workspace --all-features &&
+  cargo mutants --workspace --in-place --baseline skip --timeout 180 --in-diff changed.diff
+```
+
+This needs `cargo-mutants` and `cargo-nextest`, which the Nix shell does not
+provide. `--in-place` edits the working tree, so keep other edits and builds out
+of it while it runs. An interrupted run can leave a mutation behind; search for
+`changed by cargo-mutants` before you commit.
 
 ## API DAST
 

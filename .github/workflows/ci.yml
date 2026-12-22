@@ -4,7 +4,7 @@
 #
 #   typecheck
 #   test      (test.yml: one leg per workspace; api in shards + merge)
-#   mutation  (mutation.yml: API in shards + gate; small workspaces)
+#   mutation  (mutation.yml: API and Rust in shards + gates; small workspaces)
 #   build     (build.yml: every workspace + generated-diff check)
 #   e2e       (e2e.yml: Playwright; builds the web app itself)
 #

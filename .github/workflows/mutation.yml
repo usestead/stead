@@ -5,7 +5,8 @@ name: Mutation testing
 # environment fingerprint: the scope is computed from the diff against the pull
 # request's own tree, so it cannot go stale and cannot refuse for want of a
 # prior measurement. `coverageAnalysis: perTest` runs only the tests covering
-# each mutant. See docs/development/mutation-gate-redesign.md.
+# each mutant. See docs/development/mutation-gate-redesign.md. Rust uses
+# cargo-mutants instead of Stryker, with the same scope and threshold.
 #
 # Actions are pinned to commit SHAs (comment = the release tag they resolve to).
 
@@ -140,3 +141,89 @@ jobs:
           path: ${{ matrix.workspace }}/reports/mutation/
           retention-days: 14
           if-no-files-found: ignore
+
+  # cargo-mutants selects the mutants that overlap the diff itself and splits
+  # them across shards, so this job needs no scope from the script above.
+  rust-shard:
+    name: Rust (${{ matrix.shard }}/${{ strategy.job-total }})
+    if: ${{ !inputs.skip-product }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          MUTATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+        run: |
+          git diff --merge-base "$MUTATION_BASE" -- '*.rs' > "$RUNNER_TEMP/changed.diff"
+          if [ -s "$RUNNER_TEMP/changed.diff" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: ${{ steps.diff.outputs.rust }}
+        uses: ./.github/actions/setup-rust
+
+      - if: ${{ steps.diff.outputs.rust }}
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+
+      # cargo-mutants 27.1.0 runs its own baseline over the mutated packages
+      # only. A test that already fails elsewhere in the workspace would then
+      # report every mutant as caught, so the whole suite must pass here first.
+      # Exit 2 reports missed mutants and 3 reports timeouts. The gate job
+      # scores both; any other failure means the shard measured nothing.
+      - if: ${{ steps.diff.outputs.rust }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          scope=(--workspace --in-diff "$RUNNER_TEMP/changed.diff"
+            --sharding round-robin --shard "$((SHARD - 1))/$SHARDS")
+          mutants=$(cargo mutants --list "${scope[@]}")
+          if [ -z "$mutants" ]; then exit 0; fi
+          cargo nextest run --locked --workspace --all-features
+          cargo mutants "${scope[@]}" --in-place --baseline skip --timeout 180 ||
+            case $? in 2 | 3) ;; *) exit 1 ;; esac
+
+      - name: Upload mutation report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-report-Rust-${{ matrix.shard }}
+          path: mutants.out/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [rust-shard]
+    if: ${{ !inputs.skip-product && !cancelled() }}
+    steps:
+      # As in the API gate: an absent report reads as "no mutant".
+      - env:
+          SHARDS: ${{ needs.rust-shard.result }}
+        run: test "$SHARDS" = success
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mutation-report-Rust-*
+          path: mutation-reports
+
+      - run: |
+          shopt -s nullglob
+          node scripts/rust-mutation-gate.mjs mutation-reports/*/outcomes.json

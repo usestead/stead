@@ -84,6 +84,11 @@ option_if_let_else = "allow"
 significant_drop_tightening = "allow"
 cast_possible_truncation = "allow"
 
+# The daemon hashes its own executable when it starts. Unoptimized, that takes
+# seconds for a debug binary, in every test that starts a daemon.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 strip = true
 lto = "thin"

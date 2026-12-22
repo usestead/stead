@@ -8,7 +8,7 @@ metadata:
 
 # Resolve the mutation gate
 
-CI mutates the lines a pull request changed and fails when the score over those mutants is below 80%. The score is `(Killed + Timeout) / (Killed + Timeout + Survived + NoCoverage)`; `CompileError`, `RuntimeError`, and `Ignored` mutants are left out. The implementation is `scripts/mutation-changed-lines.mjs`.
+CI mutates the lines a pull request changed and fails when the score over those mutants is below 80%. The score is `(Killed + Timeout) / (Killed + Timeout + Survived + NoCoverage)`; `CompileError`, `RuntimeError`, and `Ignored` mutants are left out. The implementation is `scripts/mutation-changed-lines.mjs`. Rust has its own tool and report; for the `Rust` job, read [Rust](#rust) in place of steps 1, 3 and 4.
 
 The goal is a **margin**, not the threshold. A branch that measures 80.0% locally lands at 79.96% in CI once one more line or one flaky timeout moves. Finish with the margin below confirmed by a measurement.
 
@@ -102,7 +102,17 @@ The measurement must be of the final tree. Measure again after any change, inclu
 - Before finishing, `git diff` the production files to prove no `// todo` marker or hand mutation remains, and say so in the result.
 - Report the final counts, the gate score, and the margin in mutants.
 
+## Rust
+
+The `Rust` job scores cargo-mutants reports: `caught` and `timeout` are detected, `missed` is not, and `unviable` is left out.
+
+- Measure: download `mutation-report-Rust-*` from the run and read each shard's `missed.txt`. The log of one mutant, with its diff, is under `log/`. A fresh measurement is the next push or a `mutation.yml` dispatch, as above.
+- Write the test where the behaviour is visible: a unit test in the crate, or an integration test under `apps/machine/tests`. Both count, because every mutant runs the whole workspace's tests. Doctests do not count: Nextest does not run them. Confirm the suite is green before the change, assert observable behaviour, and run the test with `cargo test --locked -p <package> <test name>` until it is green.
+- Verify one mutant locally with `cargo mutants --workspace --in-place --baseline skip --timeout 180 --re '<file>:<line>:<column>:'`, taken from `missed.txt`, after the unmutated suite passes. It edits the working tree while it runs, and an interrupted run can leave a mutation behind: search for `changed by cargo-mutants` before you commit. Without cargo-mutants, apply the mutation by hand as step 4 describes.
+- Steps 2 and 5 and the rules apply unchanged, with `missed` for `Survived` and `caught` for `Killed`. `#[mutants::skip]` and `exclude_re` are the banned equivalents of `// Stryker disable`.
+
 ## When the gate itself fails
 
+- A Rust shard fails only when it measured nothing, never because of a survivor. Read its failed step first: the diff against the base, the tool installation, and the mutant listing all run before the tests. Fix a workspace test only when the `cargo nextest run` baseline is what failed.
 - `spawnSync ... ENOBUFS` means the `--unified=0` diff exceeded a child process's stdout capture limit. The diff is large, not the mutants; raise that buffer in the script.
 - `Mutation delta unavailable`, `fingerprint`, or `baseline` messages belong to the retired index-based gate. The current gate needs no stored index, so those messages mean an older revision of the script.

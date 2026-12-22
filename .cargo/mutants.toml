@@ -1,0 +1,7 @@
+# cargo-mutants settings; docs/development/testing.md, "Mutation testing".
+# The daemon's integration tests cover most of the crates' behavior, so a
+# mutant is measured against every package's tests, not only its own.
+test_workspace = true
+test_tool = "nextest"
+all_features = true
+additional_cargo_args = ["--locked"]
