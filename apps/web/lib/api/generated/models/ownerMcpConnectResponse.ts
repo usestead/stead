@@ -8,6 +8,11 @@
 import type { OwnerMcpScopeOffer } from "./ownerMcpScopeOffer";
 
 export interface OwnerMcpConnectResponse {
+  /**
+   * Shown before the URL when the issuer has another registrable domain than the resource: `Login is handled by <issuer host>, not <resource host>`.
+   * @nullable
+   */
+  warning: string | null;
   authorizationUrl: string;
   serverName: string;
   /** The origin that receives the token. */

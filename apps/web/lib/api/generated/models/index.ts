@@ -107,6 +107,7 @@ export * from "./checkoutWorktreeUnknownResponseState";
 export * from "./checkpointStatsResponse";
 export * from "./completeOwnerMcpLoginRequest";
 export * from "./completeOwnerMcpLoginResponse";
+export * from "./confirmOwnerMcpBindingRequest";
 export * from "./connectOwnerMcpServerRequest";
 export * from "./contextReceiptResponse";
 export * from "./contextReceiptResponsePermissionMode";

@@ -380,6 +380,15 @@ describe('Connect', () => {
     expect(test.protectedValues).toContain(offer.authorizationUrl);
   });
 
+  it('Another registrable domain gets a warning before the URL', async () => {
+    const offer = await setup().connect();
+
+    expect(Object.keys(offer)[0]).toBe('warning');
+    expect(offer.warning).toBe(
+      'Login is handled by auth.example, not mcp.example',
+    );
+  });
+
   it('No log line holds the state, the URL, or the code', async () => {
     const logged: Array<string> = [];
 
@@ -490,6 +499,8 @@ describe('completion', () => {
     expect(new URLSearchParams(token?.body).get('code_verifier')).toBe(
       test.rows.get(state ?? '')?.codeVerifier,
     );
+    const supersede: unknown = expect.any(Function);
+
     expect(test.finished).toEqual([
       expect.objectContaining({
         loginId: state,
@@ -498,6 +509,7 @@ describe('completion', () => {
           ...TARGET,
           serverName: 'docs',
           digest: test.rows.get(state ?? '')?.digest,
+          supersede,
         },
       }),
     ]);
@@ -509,6 +521,41 @@ describe('completion', () => {
     expect(test.protectedValues).toEqual(
       expect.arrayContaining(['code-1', 'access-1', 'refresh-1']),
     );
+  });
+
+  it('A login replaces the earlier bindings of its entry and keeps the others', async () => {
+    const bound = (id: string, digest: { digest: string; keyId: string }) => ({
+      id,
+      ownerUserId: OWNER,
+      ...TARGET,
+      serverName: 'docs',
+      resource: SERVER,
+      issuer: ISSUER,
+      definitionDigest: digest.digest,
+      digestKeyId: digest.keyId,
+      createdAt: new Date(0),
+    });
+
+    const primary =
+      parseCredentialKeys([Buffer.alloc(32, 7).toString('base64')]).primary
+        ?.id ?? '';
+
+    const test = setup();
+
+    const offer = await test.connect();
+
+    await completeOwnerLogin(
+      test.deps,
+      OWNER,
+      callbackOf(offer.authorizationUrl),
+    );
+
+    expect(
+      test.finished[0]?.binding?.supersede?.([
+        bound('removed-key', { digest: 'a'.repeat(64), keyId: 'gone' }),
+        bound('other-entry', { digest: 'b'.repeat(64), keyId: primary }),
+      ]),
+    ).toEqual(['removed-key']);
   });
 
   it.each([

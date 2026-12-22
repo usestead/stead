@@ -84,6 +84,26 @@ design and keep the numbers of `add-mcp-oauth`.
   - OQ27: operator servers get no server entry in this change (S11).
   - OQ16 is closed too, because L7 answers it.
 
+### Leo's decisions on the layer 2 questions (2026-12-21)
+
+- **L13. No cap on the pending logins of an owner.** Expiry and the global rate limit bound them. A pending login holds
+  no token and fences nothing that a later login needs. Leo accepts the risk.
+- **L14. Connect with a Machine or root field keeps answering `400` (N10).** The validation pipe refuses unknown fields,
+  so no such request starts a login. Finalize rewords the `mcp-oauth` scenario "A request names another root" to the
+  `400`; the delta spec stays as it is until then.
+- **L15. An origin change needs a new header value (OQ15).** An update that changes the origin of an owner server
+  without a new value is refused, as S2 and D10 say.
+- **L16. One host rule per login kind (OQ18).** The operator `mcp:login` keeps its subdomain flag, and the owner Connect
+  uses the registrable-domain warning (S5).
+- **L17. A Workspace OAuth entry with an operator id is `name_collision` (OQ19).** It does not shadow the operator
+  server (S6). `owner-workspace` builds that check at use.
+- **L18. The reserved header names are those of S7 (OQ20).** Hop-by-hop names, `X-Forwarded-*`, `X-Real-IP`,
+  `X-HTTP-Method-Override`, and `X-Method-Override` are refused. An allowed name is `Authorization` or an `X-` name,
+  compared case-insensitively.
+- **L19. A source check of header prior art comes before `owner-servers` code (OQ21).** It reads LibreChat's per-user
+  custom variables for MCP server headers and the Claude Code docs for remote-server `headers`. Its findings go into
+  [Prior art](#prior-art) and the layer 4 PR. A defect it finds in D10, D11, or D12 stops layer 4 for a decision.
+
 ### Carried from `add-mcp-oauth`
 
 The archived design
@@ -128,7 +148,7 @@ This change builds on them and does not decide them again.
 
 ### Stead's choices in this proposal (not decisions by Leo)
 
-Each has an open question below. L7, L9, and L12 close OQ14, OQ16, and OQ17. OQ15 and OQ18 to OQ20 stay open.
+Each has an open question below. L7, L9, and L12 close OQ14, OQ16, and OQ17. L15 to L18 close OQ15 and OQ18 to OQ20.
 
 - **S1.** The layers estimated over budget split now (`tasks.md`): `owner-workspace` into `owner-logins` and
   `owner-workspace`, and `owner-servers` into `owner-servers` and `owner-settings` (OQ14, closed by L9). This
@@ -182,6 +202,17 @@ Recorded while layer 2 was implemented. Each is a narrowing or a detail the deci
 - **N15. The Machine of a binding is the Machine name of the Workspace root.** D8 reads the binding target from
   `chats.workspace_root` and `workspace_executor_id`. The executor id is the Machine name that the `machine://` locator
   of the root names, so a login stores that name and the path of the locator, and layer 3 compares the same pair.
+- **N16. A confirmation names the grant key that its card named.** Until layer 3 records a grant key with each entry
+  result, the confirm request carries the resource and the issuer of the grant beside the digest. Stead needs a grant
+  of that owner for that key and a resource on the origin of the entry URL, so a request can bind an entry only to a
+  grant that the owner holds for that origin. Layer 3 can take the key from the recorded entry result instead.
+- **N17. Connect does not refuse an entry named like an operator server.** The confirm request refuses it, and the
+  check at use of task 3.2 makes any binding of such an entry inert, so a login for it stores a grant that no
+  connection of that entry uses.
+- **N27. A confirmation and a completion read the bindings under the grant lock.** Each takes the update lock on the
+  owner grant of its key, then reads the bindings of the target and key and deletes those it supersedes in the same
+  transaction. Two of them across a key rotation run one after the other, so they never leave two bindings of one
+  entry. A read before the transaction let both see no binding and both insert one.
 - **N14. The registrable-domain warning ships with `owner-bindings`.** It needs the `tldts` entry of task 2.6, so the
   Connect response of the `owner-logins` half has no warning field.
 
@@ -666,20 +697,21 @@ live instance is not reset without Leo's agreement.
 OQ1 and OQ2 were decided on 2026-12-16 (grant binding, and the operator switch). OQ3 stands as written (D9). OQ8 is
 settled by L6, with the layout as a design step in `owner-servers`. OQ5, OQ7, OQ9, and OQ11 of the archived change stay
 open there. OQ14 to OQ21 are new, from S1 to S7 and the prior-art gap. OQ22 to OQ28 come from the self-review (S8 to
-S13). L7 closes OQ17, and L9 closes OQ14. L10 to L12 close OQ16 and OQ22 to OQ28. OQ15 and OQ18 to OQ21 stay open.
+S13). L7 closes OQ17, and L9 closes OQ14. L10 to L12 close OQ16 and OQ22 to OQ28. L15 to L19 close OQ15 and OQ18 to
+OQ21.
 
 - **OQ14. Pre-split the layers?** Closed by L9: five layers stay, each with a seam named in `tasks.md`, and a layer
   splits only when its measured diff is over budget.
-- **OQ15. Origin change: refuse or clear?** Recommended: refuse without a new value (S2, D10).
+- **OQ15. Origin change: refuse or clear?** Closed by L15: refuse without a new value (S2, D10).
 - **OQ16. Notice carrier.** Closed by L12. L7 makes the notice a display-only part that carries the login card, which is
   the answer of S3 and D11.
 - **OQ17. Notice and Settings Connect for Workspace servers.** Closed by L7. A Workspace entry that needs an action gets
   the entry card as its login notice, and Settings keeps Connect on a binding (S4) for a lost grant outside a Chat.
-- **OQ18. One host rule for both logins?** Recommended: keep the operator subdomain flag now, and move `mcp:login` to the
+- **OQ18. One host rule for both logins?** Closed by L16: keep the operator subdomain flag now, and move `mcp:login` to the
   registrable-domain rule in a later chore if Leo wants one rule.
-- **OQ19. An OAuth entry with an operator id.** Recommended: `name_collision`, not a shadow (S6, D8).
-- **OQ20. Reserved header names.** Recommended: the list of S7.
-- **OQ21. Prior art for header values.** Recommended: a short source check of LibreChat custom user variables and Claude
+- **OQ19. An OAuth entry with an operator id.** Closed by L17: `name_collision`, not a shadow (S6, D8).
+- **OQ20. Reserved header names.** Closed by L18: the list of S7.
+- **OQ21. Prior art for header values.** Closed by L19: a short source check of LibreChat custom user variables and Claude
   Code headers before `owner-servers` starts, recorded in its PR. It changes no spec unless it finds a defect.
 - **OQ22. A role for the purge?** Closed by L12: keep the marker. The purge is gated on a marker, and code that runs as
   `app` can set it (D4). A compromised `app` session can already set any owner identity, so a role adds a second

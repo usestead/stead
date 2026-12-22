@@ -8,6 +8,7 @@
 import type {
   CompleteOwnerMcpLoginRequest,
   CompleteOwnerMcpLoginResponse,
+  ConfirmOwnerMcpBindingRequest,
   ConnectOwnerMcpServerRequest,
   McpClientMetadataDocumentResponse,
   OwnerMcpConnectResponse,
@@ -263,5 +264,91 @@ export const completeOwnerMcpLogin = async (
     throw err;
   }
   const data: CompleteOwnerMcpLoginResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type confirmOwnerMcpBindingError = void | void | void | OwnerMcpLoginFailure | void;
+
+export const getConfirmOwnerMcpBindingUrl = () => {
+  return `/api/v1/me/mcp/bindings`;
+};
+
+/**
+ * Confirms the use of a standing owner grant for one Workspace entry of a Chat. The Machine and the root come from the Chat, and the entry is read again.
+ */
+export const confirmOwnerMcpBinding = async (
+  confirmOwnerMcpBindingRequest: ConfirmOwnerMcpBindingRequest,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<void> => {
+  const res = await fetchFn(getConfirmOwnerMcpBindingUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(confirmOwnerMcpBindingRequest),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: confirmOwnerMcpBindingError;
+      status?: number;
+    } = new globalThis.Error(
+      `POST ${getConfirmOwnerMcpBindingUrl()} failed (${res.status})`,
+    );
+    const data: confirmOwnerMcpBindingError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export type disconnectOwnerMcpBindingError = void | void | void;
+
+export const getDisconnectOwnerMcpBindingUrl = (id: string) => {
+  return `/api/v1/me/mcp/bindings/${id}`;
+};
+
+/**
+ * Deletes a grant binding and the pending logins of its target, resource, and issuer.
+ */
+export const disconnectOwnerMcpBinding = async (
+  id: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<void> => {
+  const res = await fetchFn(getDisconnectOwnerMcpBindingUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: disconnectOwnerMcpBindingError;
+      status?: number;
+    } = new globalThis.Error(
+      `DELETE ${getDisconnectOwnerMcpBindingUrl(id)} failed (${res.status})`,
+    );
+    const data: disconnectOwnerMcpBindingError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
   return data;
 };

@@ -6,8 +6,8 @@ import type { McpClientRegistrations } from '../../credential-store/mcp-client-r
 import type {
   BindingTarget,
   ClaimedOwnerLogin,
-  McpGrantSecret,
   OwnerLoginFinish,
+  McpGrantSecret,
   OwnerMcpLogins,
 } from '../../credential-store/mcp-grants';
 import { pgErrorCode } from '../../db/pg-error';
@@ -36,12 +36,11 @@ import {
   offerFor,
 } from '../oauth/installation-login';
 import { McpOAuthError } from '../oauth/oauth-failure';
+import { supersededBindings, workspaceEntryFacts } from './owner-binding';
+import { registrableDomainWarning } from './registrable-domain';
 
 /** The `state` of an owner login starts with `o.`: the callback page sends it to the API. */
 const STATE_PREFIX = 'o.';
-
-/** The hub knows only that a Machine entry with `oauth` is remote HTTP. */
-const WORKSPACE_TRANSPORT = 'http';
 
 /** A Workspace entry with `oauth`, as the Machine resolved it. */
 export type OwnerLoginEntry = {
@@ -60,6 +59,8 @@ export type OwnerConnectRequest = {
 
 /** What the owner sees beside the URL. The URL holds the `state`, so it goes only to this owner. */
 export type OwnerConnectOffer = {
+  /** Shown before the URL when the issuer has another registrable domain than the resource. */
+  readonly warning?: string;
   readonly authorizationUrl: string;
   readonly serverName: string;
   readonly resourceOrigin: string;
@@ -140,18 +141,6 @@ export function ownerLoginFetch(
   };
 }
 
-function factsOf(
-  serverName: string,
-  entry: OwnerLoginEntry,
-): McpServerDefinitionFacts {
-  return {
-    serverId: serverName,
-    transport: WORKSPACE_TRANSPORT,
-    url: entry.url,
-    oauth: entry.scope === undefined ? {} : { scope: entry.scope },
-  };
-}
-
 const strings = z.array(z.string()).optional();
 
 /** The fields of the stored metadata that the code exchange reads. */
@@ -208,7 +197,7 @@ function recordLogin(
     codeVerifier: authorized.codeVerifier,
     digest: keyedDefinitionDigest(
       deps.ring,
-      factsOf(request.serverName, request.entry),
+      workspaceEntryFacts(request.serverName, request.entry),
     ),
     target: request.target,
     ...(request.chatId !== undefined && { chatId: request.chatId }),
@@ -236,7 +225,7 @@ async function connect(
       protect: deps.protect,
       challengeScope: (key) => deps.logins.challengeScope(ownerUserId, key),
     },
-    { url: entry.url, oauth: factsOf(serverName, entry).oauth },
+    { url: entry.url, oauth: workspaceEntryFacts(serverName, entry).oauth },
     discovery,
     STATE_PREFIX,
   );
@@ -244,13 +233,28 @@ async function connect(
   deps.protect(authorized.authorizationUrl.href);
   await recordLogin(deps, request, discovery, authorized);
 
+  return ownerOffer(serverName, discovery, authorized);
+}
+
+/** The Connect answer, with the warning first when the issuer is on another registrable domain. */
+function ownerOffer(
+  serverName: string,
+  discovery: McpDiscoveryResult,
+  authorized: Authorized,
+): OwnerConnectOffer {
   const offer = offerFor(
     authorized.authorizationUrl,
     discovery,
     authorized.scope,
   );
 
+  const warning = registrableDomainWarning(
+    new URL(discovery.resource).hostname,
+    offer.issuerHost,
+  );
+
   return {
+    ...(warning !== undefined && { warning }),
     authorizationUrl: offer.authorizationUrl,
     serverName,
     resourceOrigin: offer.resourceOrigin,
@@ -332,13 +336,14 @@ async function checkClaimed(
       ? undefined
       : await deps.readEntry(login.target, login.serverName);
 
+  const facts =
+    entry === undefined
+      ? undefined
+      : workspaceEntryFacts(login.serverName, entry);
+
   if (
-    entry === undefined ||
-    !definitionDigestMatches(
-      deps.ring,
-      factsOf(login.serverName, entry),
-      login.digest,
-    )
+    facts === undefined ||
+    !definitionDigestMatches(deps.ring, facts, login.digest)
   ) {
     throw new McpOAuthError('server_changed');
   }
@@ -358,7 +363,23 @@ async function checkClaimed(
 
   checkCallback({ client, discovery }, completion);
 
-  return { discovery, client, codeVerifier: login.codeVerifier };
+  return { discovery, client, codeVerifier: login.codeVerifier, facts };
+}
+
+/** The binding a Workspace login writes, replacing the earlier ones of its entry. */
+function bindingOf(
+  ring: CredentialKeyRing,
+  login: ClaimedOwnerLogin,
+  facts: McpServerDefinitionFacts,
+): OwnerLoginFinish['binding'] {
+  if (login.target === undefined) return undefined;
+
+  return {
+    ...login.target,
+    serverName: login.serverName,
+    digest: login.digest,
+    supersede: (rows) => supersededBindings(ring, facts, rows, login.digest),
+  };
 }
 
 /** A five-character SQLSTATE: the server reported the error, so the transaction did not commit. */
@@ -404,19 +425,15 @@ async function exchangeAndWrite(
     input.completion,
   );
 
+  const binding = bindingOf(deps.ring, login, held.facts);
+
   const written = await finishOrDiscard(deps, ownerUserId, {
     loginId: login.id,
     grant,
     expiresAt:
       expiresIn === undefined ? null : new Date(deps.now() + expiresIn * 1000),
     fence: login.fence,
-    ...(login.target !== undefined && {
-      binding: {
-        ...login.target,
-        serverName: login.serverName,
-        digest: login.digest,
-      },
-    }),
+    ...(binding !== undefined && { binding }),
   });
 
   if (written === 'login_gone' || written === 'store_conflict') {

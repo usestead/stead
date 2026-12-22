@@ -125,7 +125,12 @@ function setup(
 
       const result = answer(statement.table, from);
 
-      return Object.assign(Promise.resolve({ count: 0 }), {
+      const settled =
+        statement.op === 'select'
+          ? answer(statement.table, from)
+          : Promise.resolve({ count: 0 });
+
+      return Object.assign(settled, {
         returning: (columns?: Readonly<Record<string, { name: string }>>) => {
           statement.returning =
             columns === undefined ? ['*'] : Object.keys(columns);
@@ -583,6 +588,7 @@ describe('OwnerMcpLogins', () => {
         'delete mcp_oauth_logins',
         'select stored_credentials',
         'insert stored_credentials',
+        'select mcp_grant_bindings',
         'insert mcp_grant_bindings',
       ]);
       expect(test.statements[1]).toMatchObject({
@@ -598,7 +604,7 @@ describe('OwnerMcpLogins', () => {
         grantGeneration: 1,
         expiresAt: new Date('2030-01-01T01:00:00Z'),
       });
-      expect(test.statements[3]).toMatchObject({
+      expect(test.statements[4]).toMatchObject({
         onConflict: true,
         values: {
           ownerUserId: OWNER,
@@ -610,6 +616,50 @@ describe('OwnerMcpLogins', () => {
           definitionDigest: 'digest-1',
           digestKeyId: 'key-1',
         },
+      });
+    });
+
+    it('deletes the bindings that the new binding supersedes before it writes it', async () => {
+      const test = setup({
+        returned: { mcp_oauth_logins: [{ id: 'login-1' }] },
+        selected: { mcp_grant_bindings: [{ id: 'old-1' }, { id: 'kept' }] },
+      });
+
+      const seen: Array<ReadonlyArray<unknown>> = [];
+
+      await test.logins.finish(
+        OWNER,
+        finishInput({
+          binding: {
+            machine: 'devl',
+            rootPath: '/srv/work',
+            serverName: 'docs',
+            digest: { digest: 'digest-1', keyId: 'key-1' },
+            supersede: (rows) => {
+              seen.push(rows);
+
+              return ['old-1'];
+            },
+          },
+        }),
+      );
+
+      expect(test.statements.map(({ op, table }) => `${op} ${table}`)).toEqual([
+        'delete mcp_oauth_logins',
+        'select stored_credentials',
+        'insert stored_credentials',
+        'select mcp_grant_bindings',
+        'delete mcp_grant_bindings',
+        'insert mcp_grant_bindings',
+      ]);
+      expect(seen).toEqual([[{ id: 'old-1' }, { id: 'kept' }]]);
+      expect(test.statements[3]?.where).toEqual({
+        sql: '(("mcp_grant_bindings"."owner_user_id" = $1) and ("mcp_grant_bindings"."machine" = $2) and ("mcp_grant_bindings"."root_path" = $3) and ("mcp_grant_bindings"."resource" = $4) and ("mcp_grant_bindings"."issuer" = $5))',
+        params: [OWNER, 'devl', '/srv/work', GRANT_RESOURCE, GRANT_ISSUER],
+      });
+      expect(test.statements[4]?.where).toEqual({
+        sql: '(("mcp_grant_bindings"."owner_user_id" = $1) and ("mcp_grant_bindings"."id" in ($2)))',
+        params: [OWNER, 'old-1'],
       });
     });
 

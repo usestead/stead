@@ -268,8 +268,11 @@ chose that server; the consent page at the honest server also names the
 attacker's client, not Stead. Stead accepts both cases for Workspace and owner
 sources too, although a repository or an owner, not the operator, chose that
 metadata. Connect shows the server name, the origin that receives the token,
-and the issuer host beside the URL, and the consent page at the honest server
-names the attacker's client.
+and the issuer host beside the URL, warns before the URL when the issuer has
+another registrable domain than the resource by the Public Suffix List, and
+the consent page at the honest server names the attacker's client. The
+warning does not show when the resource, the issuer, and the relay all sit on
+the attacker's domain.
 
 The installation also serves a public client metadata document at
 `/oauth/mcp/client.json`. It is static, holds no secret and no owner data, and
@@ -309,7 +312,11 @@ fails when the row is gone. A grant disconnect deletes the login rows of its
 key, every binding of that key, and then the grant, in one transaction, so a
 completion that loses the race writes nothing and its tokens go to
 revocation. A binding left without its grant would attach the next grant of
-that key to a repository with no new approval.
+that key to a repository with no new approval. A binding disconnect deletes
+the login rows of its root, resource, and issuer, whatever their digest,
+before the binding. A confirmation takes the Machine and the root from the
+Chat, reads the entry again, needs the digest that the card showed, and is
+refused for an entry named like an operator server.
 
 The OAuth callback page (`/oauth/mcp/callback`, and the same page under each
 issuer segment) is outside the sign-in redirect and sees the `code`, the

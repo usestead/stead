@@ -28,3 +28,9 @@
   grant and a grant binding for the Workspace root.
 - A grant disconnect also deletes the pending logins and the grant bindings of
   its key.
+- Owners confirm the use of a standing grant for a Workspace entry with
+  `POST /api/v1/me/mcp/bindings` and remove a grant binding with
+  `DELETE /api/v1/me/mcp/bindings/<id>`. A confirmation reads the entry again
+  and replaces earlier bindings of the same entry.
+- Connect warns before the authorization URL when the login is handled by
+  another registrable domain than the server.

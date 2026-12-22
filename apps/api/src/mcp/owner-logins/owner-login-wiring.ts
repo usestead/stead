@@ -7,6 +7,8 @@ import {
   revokeOwnerGrant,
   type OwnerGrantDisconnectDeps,
 } from '../owner-grants/owner-grant-disconnect';
+import type { InstanceConfigReader } from '../../instance-config/instance-config.service';
+import type { OwnerBindingDeps } from './owner-binding';
 import type { OwnerLoginRouteDeps } from './owner-connect';
 import {
   ownerLoginFetch,
@@ -14,7 +16,7 @@ import {
   type OwnerLoginDeps,
 } from './owner-login';
 
-/** The Credential keys, and the read of a Workspace entry from its Machine. */
+/** The Credential keys and the read of a Workspace entry. */
 export type OwnerLoginContext = Pick<OwnerLoginDeps, 'ring' | 'readEntry'>;
 
 /**
@@ -72,5 +74,20 @@ export function ownerLoginRouteDeps(
 
       return row === undefined ? undefined : row.root;
     },
+  };
+}
+
+/** Confirm and disconnect of grant bindings, over the Connect steps. */
+export function ownerBindingDeps(
+  route: OwnerLoginRouteDeps,
+  bindings: OwnerBindingDeps['bindings'],
+  config: InstanceConfigReader,
+): OwnerBindingDeps {
+  return {
+    ring: route.login.ring,
+    readEntry: route.readEntry,
+    chatRoot: route.chatRoot,
+    bindings,
+    operatorServerIds: Object.keys(config.config.mcpServers),
   };
 }

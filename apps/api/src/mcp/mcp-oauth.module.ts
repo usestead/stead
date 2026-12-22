@@ -7,7 +7,11 @@ import {
   OwnerGrantStoreModule,
 } from '../credential-store/credential-store.module';
 import { McpClientRegistrations } from '../credential-store/mcp-client-registrations';
-import { OwnerMcpGrants, OwnerMcpLogins } from '../credential-store/mcp-grants';
+import {
+  OwnerMcpBindings,
+  OwnerMcpGrants,
+  OwnerMcpLogins,
+} from '../credential-store/mcp-grants';
 import type { CredentialKeyRing } from '../credential-store/credential-keys';
 import { TenantDbService } from '../db/tenant-db.service';
 import { MachineConnector } from '../machines/machine-connector.service';
@@ -27,6 +31,11 @@ import {
   OwnerMcpLoginsController,
 } from './owner-mcp-logins.controller';
 import {
+  OWNER_BINDING_DEPS,
+  OwnerMcpBindingsController,
+} from './owner-mcp-bindings.controller';
+import {
+  ownerBindingDeps,
   ownerLoginDeps,
   ownerLoginRouteDeps,
   type OwnerLoginContext,
@@ -42,6 +51,7 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
     McpOAuthController,
     OwnerMcpGrantsController,
     OwnerMcpLoginsController,
+    OwnerMcpBindingsController,
   ],
   providers: [
     {
@@ -90,6 +100,11 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
       provide: OWNER_CONNECT_DEPS,
       inject: [OWNER_LOGIN_DEPS, OwnerMcpLogins, TenantDbService],
       useFactory: ownerLoginRouteDeps,
+    },
+    {
+      provide: OWNER_BINDING_DEPS,
+      inject: [OWNER_CONNECT_DEPS, OwnerMcpBindings, InstanceConfigService],
+      useFactory: ownerBindingDeps,
     },
     {
       provide: MCP_WEB_ORIGIN,

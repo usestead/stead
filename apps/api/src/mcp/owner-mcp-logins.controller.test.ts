@@ -129,6 +129,7 @@ describe('OwnerMcpLoginsController', () => {
         server: 'docs',
       }),
     ).resolves.toStrictEqual({
+      warning: null,
       authorizationUrl: OFFER.authorizationUrl,
       serverName: 'docs',
       resourceOrigin: 'https://mcp.example',
