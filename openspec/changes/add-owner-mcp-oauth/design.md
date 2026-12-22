@@ -104,6 +104,17 @@ design and keep the numbers of `add-mcp-oauth`.
   custom variables for MCP server headers and the Claude Code docs for remote-server `headers`. Its findings go into
   [Prior art](#prior-art) and the layer 4 PR. A defect it finds in D10, D11, or D12 stops layer 4 for a decision.
 
+Leo decided these on 2026-12-21, after the review of layer 4. None changes behavior.
+
+- **L20. The race between two login starts stays accepted.** No advisory lock guards it.
+- **L21. The protected values stay process-wide.** Issue [#2396](https://github.com/usestead/stead/issues/2396) scopes
+  the redaction of owner secrets to their owner.
+- **L22. The link from a declaration to its header row gets no composite foreign key.** Row-level security and the
+  owner-scoped writes keep the two rows of one owner.
+- **L23. The E2E of task 5.3 opens no connection.** An API integration test with a scripted resolver and transport
+  covers declare, connect, call, and disconnect; the browser E2E covers the Settings section and the notice card over
+  seeded rows. No private-host exemption and no TLS fake enter the product. Finalize runs the live check.
+
 ### Carried from `add-mcp-oauth`
 
 The archived design
@@ -292,7 +303,9 @@ Recorded while layer 4 was implemented. Each is a narrowing or a detail the deci
   value". The save already adds the value to the protected values.
 - **N47. A header value joins the protected values only after its save.** A refused request, a name taken, or another
   owner's id adds nothing. The protected values stay process-wide, so one owner's value is redacted in another owner's
-  output too; the threat model records it as an accepted risk.
+  output too; the threat model records it as an accepted risk. Only a value of at least 16 characters with an estimated
+  64 bits joins the process-wide values. The server's own protected values have no minimum, so a shorter value is still
+  redacted in the declarations, results, and errors of that server, and nowhere else.
 
 ### Implementation notes (`owner-servers`, 2026-12-21)
 
@@ -319,6 +332,8 @@ Recorded while tasks 4.3 to 4.6 were implemented.
   value" and "Another owner gets no declared server" start the declared set of owner B through the store on B's lane
   with forced row-level security, as an attempt start does, rather than through a whole Run of B. The Run-level test runs
   the whole chain for one owner: the offer, the resolver, the attempt hold, `owner_server_allow`, and the call.
+  Superseded in layer 5: `owner-declared-servers.integration.test.ts` runs a whole Run of owner B while the declared set
+  of owner A is connected in the same worker and `allowCalls` is on. B's Run is offered no tool of A and sends nothing.
 - **N43. "Two declarations share a grant" is verified with two declarations of one resource and issuer.** The Workspace
   half of the scenario reads the same owner grant key, which the `owner-workspace` tests already cover.
 - **N44. A declared `oauth` server records no grant key yet.** It discovers its resource and issuer at each connect, as a
@@ -329,6 +344,28 @@ Recorded while tasks 4.3 to 4.6 were implemented.
 - **N46. Only `serverStates` reports why a declared server is down.** A declared server that never started has no tool
   ids, so `header_missing` and a declared `name_collision` reach no tool availability entry. `serverStates` is the
   surface for the Settings list of `owner-settings`.
+
+### Implementation notes (`owner-notices`, 2026-12-22)
+
+Layer 5 ships as two PRs: `owner-notices` (task 5.1) and `owner-settings` (tasks 5.2 to 5.4).
+
+- **N49. The card of a declared server holds its name and the action `settings`.** It names no login host, because its
+  login starts in Settings. It reuses the part and the Run event of N23, so every rule of the Workspace card applies.
+- **N50. The notice state stores the card and the user message it answers.** `chats.mcp_login_notices` maps a server id to
+  `{ card, replyTo }`. The user message is stable across a retry, a Continue, and a Regenerate, while the reply row is
+  not. An attempt that changes nothing writes nothing.
+- **N51. An entry-result card is recorded in the transaction of its `tool.completed` event.** The event is the durable
+  tool result, so a crash cannot leave one without the other.
+- **N52. A server entry is part of the availability record, not of the tool manifest.** The attempt compares it with the
+  record of the last dispatched turn, stores it with the record, and names it in the reminder. A recorded server whose
+  reason changes keeps its entry; one that the attempt no longer offers is listed as removed.
+- **N53. A declared server holds its name in the state of an attempt.** The merge of declared and Workspace servers drops
+  each Workspace entry with a declared name in any ASCII case, whatever its reason. A repository chooses its entry names,
+  so without this rule one entry could add a second record under that name: the reminder repeated on every Run, and the
+  first attempt after a compaction failed on the duplicate.
+- **N54. The Confirm scenarios of a notice use the tests of the entry card.** The notice holds the same card and posts to
+  the same route, so "The owner confirms from a notice" and "A changed entry refuses a Confirm from a notice" are the
+  shipped tests of `owner-binding` and the card component.
 
 ## Context
 

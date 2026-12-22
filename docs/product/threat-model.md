@@ -468,10 +468,12 @@ report that only restates one is not a vulnerability. The owning page records
 the detail.
 
 - **One owner's header value is redacted for every owner.** A saved header
-  value joins the process-wide protected values, so the same text in another
-  owner's tool result is redacted too, and the set only grows until the
-  process restarts. A value joins only after its declaration is saved. This
-  hides output; it reveals nothing.
+  value of at least 16 characters and an estimated 64 bits joins the
+  process-wide protected values, so the same text in another owner's tool
+  result is redacted too, and the set only grows until the process restarts.
+  A value joins only after its declaration is saved. This hides output; it
+  reveals nothing. A shorter value is redacted only in what its own server
+  returns.
 - **No Sandbox ships.** `bash`, stdio MCP servers, and Workspace MCP servers
   run with the full authority of the executor's OS user, host included.
 - **Users on one Machine share its OS user.** They can read and change each
