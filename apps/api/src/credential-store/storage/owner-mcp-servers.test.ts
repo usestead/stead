@@ -406,6 +406,24 @@ describe('OwnerMcpServers', () => {
     ).resolves.toMatchObject({ row: { resource: null, issuer: null } });
   });
 
+  it('A declaration that changes to oauth at the same URL records the grant key of another one', async () => {
+    const sibling = {
+      resource: 'https://a.example/mcp',
+      issuer: 'https://auth.example',
+    };
+
+    const current = row();
+    const test = setup({ current, sibling });
+
+    await expect(
+      test.servers.update(OWNER, 'server-1', {
+        name: current.name,
+        url: current.url,
+        mode: 'oauth',
+      }),
+    ).resolves.toMatchObject({ row: sibling });
+  });
+
   it('keeps the grant key of an oauth declaration whose URL stays', async () => {
     const test = setup({
       current: row({
