@@ -11,7 +11,7 @@ Decisions come from the [owner-scoped MCP map](https://github.com/usestead/stead
 ([#2291](https://github.com/usestead/stead/issues/2291), [#2292](https://github.com/usestead/stead/issues/2292),
 [#2294](https://github.com/usestead/stead/issues/2294), [#2295](https://github.com/usestead/stead/issues/2295),
 [#2296](https://github.com/usestead/stead/issues/2296)), the round-6 combined proposal at `b8388c987f`, the archived
-operator change [`2026-12-19-add-mcp-oauth`](../archive/2026-12-19-add-mcp-oauth/proposal.md), and Leo's decisions of
+operator change [`2026-12-19-add-mcp-oauth`](../2026-12-19-add-mcp-oauth/proposal.md), and Leo's decisions of
 2026-12-19 (L1 to L9 in `design.md`).
 
 ## What Changes

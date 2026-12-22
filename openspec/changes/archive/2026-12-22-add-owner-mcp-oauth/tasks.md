@@ -116,8 +116,8 @@ The layer is two stacked PRs: `owner-notices` holds task 5.1, and `owner-setting
 Enter this layer with `$gh-stack` from the `add-owner-mcp-oauth/owner-settings` top before `$openspec-sync-specs` writes.
 Its self-review, GitHub review, and merge are gates after archive movement and are not tasks here.
 
-- [ ] 6.1 Run `$openspec-sync-specs`; check that the modified `mcp-oauth`, `mcp-tools`, `credential-store`, `instance-config`, `tool-call-permissions`, `tool-calling`, `remote-machines`, `permission-modes`, and `context-injection` requirements read consistently with the added ones and with `owner-mcp-servers`; verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`
-- [ ] 6.2 Confirm that `openspec status --change add-owner-mcp-oauth --json` and this file show every task complete, read the head CI, bot reviews, unresolved threads, and proposal approval of each layer PR from GitHub and record them once as prose in the finalize commit, then run `$openspec-archive-change` and verify `git diff --check`
+- [x] 6.1 Run `$openspec-sync-specs`; check that the modified `mcp-oauth`, `mcp-tools`, `credential-store`, `instance-config`, `tool-call-permissions`, `tool-calling`, `remote-machines`, `permission-modes`, and `context-injection` requirements read consistently with the added ones and with `owner-mcp-servers`; verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`
+- [x] 6.2 Confirm that `openspec status --change add-owner-mcp-oauth --json` and this file show every task complete, read the head CI, bot reviews, unresolved threads, and proposal approval of each layer PR from GitHub and record them once as prose in the finalize commit, then run `$openspec-archive-change` and verify `git diff --check`
 
 ## Spec-to-test map
 

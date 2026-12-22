@@ -118,7 +118,7 @@ Leo decided these on 2026-12-21, after the review of layer 4. None changes behav
 ### Carried from `add-mcp-oauth`
 
 The archived design
-([`2026-12-19-add-mcp-oauth/design.md`](../archive/2026-12-19-add-mcp-oauth/design.md)) records each item below in full.
+([`2026-12-19-add-mcp-oauth/design.md`](../2026-12-19-add-mcp-oauth/design.md)) records each item below in full.
 This change builds on them and does not decide them again.
 
 - **R2.** The startup key check reads distinct `key_id` values through one aggregate function. Owner logins live on the
