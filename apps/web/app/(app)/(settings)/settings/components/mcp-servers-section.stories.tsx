@@ -309,6 +309,31 @@ export const ConnectDisclosesTheLogin: Story = {
   },
 };
 
+/** A login that starts after the owner opened a form leaves the form and its text alone. */
+export const ConnectLeavesAnOpenForm: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Connect notes" }),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Edit weather" }));
+
+    const form = await screen.findByRole("dialog", { name: "Edit weather" });
+    const name = within(form).getByLabelText("Name");
+
+    await userEvent.type(name, "-2");
+    connectRowMutate.mock.calls[0]?.[1].onSuccess(OFFER);
+    await userEvent.type(name, "b");
+    await expect(name).toHaveValue("weather-2b");
+    await expectVisible(form);
+    await expect(
+      screen.queryByRole("dialog", { name: "Log in to notes" }),
+    ).toBeNull();
+  },
+};
+
 /** A new header server sends its value once; the login mode sends no header. */
 export const AddHeaderServer: Story = {
   tags: ["ai-generated"],

@@ -295,7 +295,7 @@ const REMOVALS: Record<
   binding: {
     verb: "Disconnect",
     consequence:
-      "This Workspace stops using your login. The login itself stays.",
+      "This server stops using your login in this Workspace. The login itself stays, and other servers can use it.",
   },
 };
 
@@ -422,7 +422,9 @@ function Groups({ data }: { data: OwnerMcpSettings }) {
     connecting: connect.isPending,
     connect: (row) =>
       connect.mutate(row, {
-        onSuccess: (offer) => setOpen({ kind: "connect", offer }),
+        // A form the owner opened while the login started keeps its place.
+        onSuccess: (offer) =>
+          setOpen((current) => current ?? { kind: "connect", offer }),
         onError: () => toast.error("Couldn't start the login. Try again."),
       }),
   };
@@ -466,5 +468,10 @@ export function McpServersSection() {
     );
   }
 
+  return <McpServersSectionLoading />;
+}
+
+/** The section's placeholder while its data loads, on the server or here. */
+export function McpServersSectionLoading() {
   return <Skeleton className="h-44" />;
 }

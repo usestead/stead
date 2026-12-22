@@ -85,7 +85,7 @@ operator server keeps its tools.
 
 A server that you declared in Settings uses your own login and needs no
 confirmation. A Run that starts while such a server, or a Workspace entry, needs
-you shows a login notice in the reply. See [Your MCP servers](../mcp-servers.md).
+you shows a login notice in the reply, once for each action it needs. See [Your MCP servers](../mcp-servers.md).
 
 ## Configured by
 

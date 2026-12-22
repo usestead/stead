@@ -23,12 +23,14 @@ import { useCurrentSession, useMe } from "./auth/queries";
 import { useChatsQuery } from "./chat/queries";
 import { useCheckoutsQuery } from "./checkouts/queries";
 import { useMachinesQuery } from "./machines/queries";
+import { useOwnerMcpSettings } from "./mcp-oauth/owner-settings";
 import { useMemoryQuery } from "./memory/queries";
 import { useModelsQuery } from "./models/queries";
 import { useOrgUnitsQuery } from "./org-units/queries";
 import {
   prefetchMemory,
   prefetchOrgUnits,
+  prefetchOwnerMcpSettings,
   prefetchProject,
   prefetchRepositories,
 } from "./page-prefetch";
@@ -48,6 +50,9 @@ import { prefetchShell } from "./shell/server";
 const OBJECT_ENDPOINT =
   /\/(me|current|personalization|quiet-hours|models|permission-modes|memory)$/;
 
+// An endpoint whose body holds its list under the name of the path.
+const NAMED_LIST_ENDPOINT = /\/me\/mcp\/(\w+)$/;
+
 /** One fake API for both sides: every body names the request it answers, so
  *  a read cached in another shape or under another key compares unequal. */
 const fakeApi: typeof fetch = (input) => {
@@ -59,6 +64,12 @@ const fakeApi: typeof fetch = (input) => {
   // The query string is part of the answer, so a prefetch that drops a
   // filter its browser query sends compares unequal too.
   const request = `${url.pathname}${url.search}`;
+
+  const listName = NAMED_LIST_ENDPOINT.exec(url.pathname)?.[1];
+
+  if (listName !== undefined) {
+    return Promise.resolve(Response.json({ [listName]: [{ id: request }] }));
+  }
 
   return Promise.resolve(
     Response.json(
@@ -161,6 +172,11 @@ describe("server prefetches hydrate the browser queries", () => {
 
   it.each([
     ["memory", prefetchMemory, () => ({ memory: useMemoryQuery() })],
+    [
+      "MCP servers",
+      prefetchOwnerMcpSettings,
+      () => ({ settings: useOwnerMcpSettings() }),
+    ],
     ["organizations", prefetchOrgUnits, () => ({ units: useOrgUnitsQuery() })],
     [
       "repositories",

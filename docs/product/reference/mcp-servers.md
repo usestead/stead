@@ -65,11 +65,13 @@ it. Log in again, or disconnect it.
 A Workspace can declare MCP servers of its own. One with OAuth uses your login
 only after you confirm it for that Workspace root, from its card in the Chat.
 Settings offers no confirmation. **Connect** starts a login again for that entry.
-**Disconnect** stops this Workspace only and keeps the login.
+**Disconnect** removes this one server of the Workspace and keeps the login, so
+another server with its own confirmation still uses it.
 
 ## Login notices
 
 A Run continues without a server that needs a login, and its reply shows a card
 that names the server. The card of a server from Settings links to this page.
 The card of a Workspace entry offers Connect or Confirm in place. A server gets
-one card for each action it needs, and the assistant never sees the card.
+a card once for each action it needs: a later reply has none while the same
+action is still open. The assistant never sees the card.

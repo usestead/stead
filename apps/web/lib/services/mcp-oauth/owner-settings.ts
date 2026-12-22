@@ -51,14 +51,21 @@ export type OwnerMcpSettings = {
  * The declarations, logins, and grant bindings of the owner. They are one
  * query, because a login or a disconnect changes the state of all three.
  */
-export async function fetchOwnerMcpSettings(): Promise<OwnerMcpSettings> {
+export async function readOwnerMcpSettings(
+  options: RequestInit | undefined,
+  fetchImpl: typeof fetch,
+): Promise<OwnerMcpSettings> {
   const [{ servers }, { grants }, { bindings }] = await Promise.all([
-    listOwnerMcpServers(undefined, authenticatedFetch()),
-    listOwnerMcpGrants(undefined, authenticatedFetch()),
-    listOwnerMcpBindings(undefined, authenticatedFetch()),
+    listOwnerMcpServers(options, fetchImpl),
+    listOwnerMcpGrants(options, fetchImpl),
+    listOwnerMcpBindings(options, fetchImpl),
   ]);
 
   return { servers, grants, bindings };
+}
+
+export function fetchOwnerMcpSettings(): Promise<OwnerMcpSettings> {
+  return readOwnerMcpSettings(undefined, authenticatedFetch());
 }
 
 export function useOwnerMcpSettings() {
