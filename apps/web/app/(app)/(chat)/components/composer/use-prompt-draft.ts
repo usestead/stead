@@ -34,6 +34,13 @@ function saveDraft(key: string, value: string) {
   }
 }
 
+/**
+ * Changes made in this document, by draft key. Native storage events reach
+ * only other tabs, and a synthetic one reads as another tab's removal to every
+ * other storage listener on the page.
+ */
+const localChanges = new EventTarget();
+
 /** One composer store, with a memory fallback when storage cannot write. */
 class PromptDraft {
   private readonly key: string | null;
@@ -47,8 +54,7 @@ class PromptDraft {
   }
 
   private changed() {
-    // Native storage events reach other tabs, but not this document.
-    window.dispatchEvent(new StorageEvent("storage", { key: this.key }));
+    localChanges.dispatchEvent(new Event(String(this.key)));
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -57,8 +63,12 @@ class PromptDraft {
     };
 
     window.addEventListener("storage", changed);
+    localChanges.addEventListener(String(this.key), listener);
 
-    return () => window.removeEventListener("storage", changed);
+    return () => {
+      window.removeEventListener("storage", changed);
+      localChanges.removeEventListener(String(this.key), listener);
+    };
   };
 
   private revision() {
