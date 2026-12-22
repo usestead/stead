@@ -8,7 +8,7 @@ import {
 import type { ConfirmOwnerMcpBindingRequest } from "@/lib/api/generated/models/confirmOwnerMcpBindingRequest";
 import { toast } from "@workspace/ui/components/sonner";
 
-/** Opens the authorization URL of a Connect offer; the callback page links back to the Chat. */
+/** Opens the authorization URL of a Connect offer; the callback page links back to the Chat, or to Settings. */
 export function openLogin(url: string): void {
   window.location.assign(url);
 }

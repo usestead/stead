@@ -205,8 +205,7 @@ export const AnotherDomain: Story = {
 
 /**
  * An owner-declared server in `auth`: the notice names the server and offers
- * Connect in Settings, disabled until the Settings section ships. It shows no
- * origin, login host, or URL.
+ * Connect in Settings. It shows no origin, login host, or URL.
  *
  * @summary Login notice of a declared MCP server
  */
@@ -217,8 +216,8 @@ export const DeclaredServer: Story = {
 
     await expect(canvas.getByText("notes needs a login")).toBeVisible();
     await expect(
-      canvas.getByRole("button", { name: "Connect in Settings" }),
-    ).toBeDisabled();
+      canvas.getByRole("link", { name: "Connect in Settings" }),
+    ).toHaveAttribute("href", "/settings/mcp-servers");
     await expect(canvas.queryByText(/Tokens go to/)).toBeNull();
   },
 };
