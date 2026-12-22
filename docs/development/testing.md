@@ -193,7 +193,7 @@ alternatives](../research/development-pipeline.md).
 ### Rust mutants
 
 [cargo-mutants](https://mutants.rs) selects the mutants that overlap the diff's
-lines, and CI splits them across four shards. One gate job scores the shards'
+lines, and CI splits them across six shards. One gate job scores the shards'
 reports together (`scripts/rust-mutation-gate.mjs`) against the same 80%, with
 timeouts detected and mutants that do not compile left out. A diff with no Rust
 file skips the toolchain and passes.
