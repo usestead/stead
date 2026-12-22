@@ -83,6 +83,10 @@ login card beside the entry result, with Connect or Confirm. An entry named like
 operator server is unavailable with the reason `name_collision`, and the
 operator server keeps its tools.
 
+A server that you declared in Settings uses your own login and needs no
+confirmation. A Run that starts while such a server, or a Workspace entry, needs
+you shows a login notice in the reply. See [Your MCP servers](../mcp-servers.md).
+
 ## Configured by
 
 [MCP tools](../../operator/mcp-tools.md) — the servers, which tools are offered, and

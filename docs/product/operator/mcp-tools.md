@@ -5,6 +5,7 @@ read_when:
   - you are deploying or troubleshooting MCP discovery and availability
 behavior:
   - ../reference/tools/mcp-tools.md
+  - ../reference/mcp-servers.md
 ---
 
 # MCP tools
@@ -421,7 +422,9 @@ other operator command and endpoint show no owner grant. Only
 `credential:rotate-keys` and its purge reach owner rows, and they report them
 only as counts.
 
-An owner lists their grants with `GET /api/v1/me/mcp/grants`, each with its
+Settings, MCP servers shows an owner their grants, their grant bindings, and
+their declared servers; see [Your MCP servers](../reference/mcp-servers.md). An
+owner lists their grants with `GET /api/v1/me/mcp/grants`, each with its
 resource, issuer, expiry, and state: `active`, `needs login`, or `key missing`.
 `DELETE /api/v1/me/mcp/grants/<id>` deletes, in one transaction, the pending
 logins of that resource and issuer, every grant binding of them, and then the
@@ -507,7 +510,11 @@ An owner starts a login for a Workspace entry of a Chat with
 the owner from the session and the Machine and the root from the Chat, never
 from the request, which refuses any other field. `POST
 /api/v1/me/mcp/bindings/<id>/connect` starts a login for the entry of a grant
-binding, from the Machine and root of that binding.
+binding, from the Machine and root of that binding. `POST
+/api/v1/me/mcp/servers/<id>/connect` starts one for an `oauth` declaration. That
+login has no Machine or root and writes no binding: it records its resource and
+issuer on every `oauth` declaration of the owner with the same URL. It fails as
+`server_changed` or `store_conflict` when the declaration changed meanwhile.
 
 - Stead reads the entry again from the Machine, discovers the server, and
   registers a client when one is needed, outside any Run. The discovery
@@ -533,8 +540,8 @@ binding, from the Machine and root of that binding.
   reports now, checks `iss` and the callback path, exchanges the code with the
   endpoints recorded at the start, and writes the grant and the grant binding
   in one transaction that also deletes the login row. A changed entry fails as
-  `server_changed`. The page shows the result and, for a login from a Chat, a
-  link back to it.
+  `server_changed`. The page shows the result and a link back to the Chat, or to
+  Settings for a login that names no Chat.
 - A login of another owner, a forged `state`, or a callback with no session
   finds no login. The page then tells the owner to sign in and select Connect
   again, and it shows no completion value and never the `code`.
@@ -560,6 +567,8 @@ Chat is bound to now answers `409` with `server_changed`.
 - The new binding takes its digest under the first Credential key, and it
   replaces the earlier bindings of the same entry under another key, or under
   a key the operator removed. A login of the entry applies the same rule.
+- `GET /api/v1/me/mcp/bindings` lists the bindings of the owner with the state
+  of their grants. It returns no digest.
 - `DELETE /api/v1/me/mcp/bindings/<id>` deletes, in one transaction, the
   pending logins of that root, resource, and issuer, whatever their digest,
   and then the binding. A completion that raced it writes nothing.
@@ -601,6 +610,10 @@ Credential, or `header` for one header value of the owner.
 - `credential:rotate-keys` re-encrypts header values, and its purge counts them
   under the kind `header`. A purged value leaves the declaration with
   `valueSet` false; the owner enters a new value with an update.
+- A read returns the state of each `oauth` declaration: `active`, `needs login`,
+  or `not stored`. It is the state of the grant that the last login recorded, so
+  a read sends no request to the server. A grant whose key is gone reads as
+  `needs login`.
 - Another owner's declaration answers as an unknown id.
 
 ### Declared servers in Runs
@@ -627,6 +640,9 @@ Credential, or `header` for one header value of the owner.
 - An `oauth` declaration uses the owner grant of its resource and issuer, with
   no binding, and declarations of the same resource and issuer share it.
   Without a usable grant the server is `auth`.
+- Each attempt start reads the grant of a connected `oauth` server again, and
+  the binding of a Workspace entry. After a disconnect the next Run offers none
+  of its tools and shows a login notice.
 - A declaration named like an operator server you added later, in any ASCII
   case, is unavailable with `name_collision`; the operator server keeps its
   tools and permission groups. A Workspace server named like a declaration of
@@ -642,7 +658,8 @@ card to the reply, before the first model request. It covers a Workspace entry
 with `oauth` and a declared server in `auth`.
 
 - The card of a Workspace entry offers Connect or Confirm, as the card of an
-  entry result does. The card of a declared server holds its name only.
+  entry result does. The card of a declared server holds its name and a link to
+  Settings, MCP servers, where the owner selects Connect.
 - A server gets no second card for the same action. A new card follows a new
   action, a changed definition digest, or a login that was lost again. A retry,
   a Continue, and a Regenerate keep the card in the reply they write.

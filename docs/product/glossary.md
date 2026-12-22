@@ -752,6 +752,11 @@ definition digest of the entry with the id of its key. A Workspace entry uses
 an owner grant only when a binding applies.
 _Avoid_: approval, trust
 
+**Login notice**:
+The login card a Run adds to its reply when an owner-scoped server needs an
+action of the owner before it can connect. The model never receives it.
+_Avoid_: login prompt, auth warning
+
 **Installation grant**:
 The OAuth tokens that an operator's `mcp:login` stored for one resource and
 issuer. Every Run of the installation that uses that operator server shares it.
