@@ -46,6 +46,13 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
+ * The sections in their default order, all open.
+ *
+ * @summary the session details section list
+ */
+export const Basic: Story = { tags: ["ai-generated"] };
+
+/**
  * Rows that arrive after a read, as Environment's do with the git state. They
  * must not move what is already there, not even for one frame: a pointer
  * resting on a button loses its hover.
