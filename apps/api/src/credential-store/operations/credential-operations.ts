@@ -8,6 +8,7 @@ import {
   CredentialDecryptError,
   openCodexLogin,
   openMcpClient,
+  openMcpHeader,
   openMcpGrant,
   openStaticKey,
   sealPayload,
@@ -382,6 +383,8 @@ export class CredentialOperations {
   /** Picks the payload codec by service and kind; the row binds its own resource and issuer. */
   private openForRotation(row: Row): StoredSecret {
     if (row.service === 'mcp') {
+      if (row.kind === 'header') return openMcpHeader(this.ring, row, row);
+
       return row.kind === 'oauth_client'
         ? openMcpClient(this.ring, row, row)
         : openMcpGrant(this.ring, row, row);

@@ -4,6 +4,7 @@ import {
   openCodexLogin,
   openMcpClient,
   openMcpGrant,
+  openMcpHeader,
   openLoginVerifier,
   openStaticKey,
   sealLoginVerifier,
@@ -314,6 +315,42 @@ describe('MCP payload binding', () => {
     expectDecryptError(
       () => openMcpGrant(ringA, { ...grantBinding, ...moved }, sealed),
       'authentication_failed',
+    );
+  });
+
+  describe('header values', () => {
+    const headerBinding: PayloadBinding = {
+      id: 'row-h',
+      ownerUserId: 'owner-a',
+      name: null,
+      service: 'mcp',
+      kind: 'header',
+      resource: 'https://a.example',
+      issuer: null,
+    };
+
+    const secret = { name: 'X-Api-Key', value: 'v-1' };
+
+    it('opens the header name and value of its row', () => {
+      const sealed = sealPayload(ringA, headerBinding, secret);
+
+      expect(openMcpHeader(ringA, headerBinding, sealed)).toStrictEqual(secret);
+    });
+
+    it.each([
+      ['origin', { resource: 'https://b.example' }],
+      ['owner', { ownerUserId: 'owner-b' }],
+      ['kind', { kind: 'oauth' as const }],
+    ])(
+      'A header value moved to another %s does not decrypt',
+      (_name, moved) => {
+        const sealed = sealPayload(ringA, headerBinding, secret);
+
+        expectDecryptError(
+          () => openMcpHeader(ringA, { ...headerBinding, ...moved }, sealed),
+          _name === 'kind' ? 'unsupported_format' : 'authentication_failed',
+        );
+      },
     );
   });
 

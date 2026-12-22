@@ -31,7 +31,7 @@ const USAGE =
   'Usage: credential <login <name> [--device]|import <name>|status [<name>]|disconnect <name>|rotate-keys [--purge-missing [--confirm]]>';
 
 /** Every kind a purge reports, zero included, so the output never depends on which rows exist. */
-const PURGE_KINDS = ['api_key', 'oauth', 'oauth_client'] as const;
+const PURGE_KINDS = ['api_key', 'oauth', 'oauth_client', 'header'] as const;
 
 function formatStatus(line: CredentialStatusLine): string {
   const account = line.accountLabel ?? '-';

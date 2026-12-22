@@ -569,6 +569,41 @@ key, stored with the id of that key. A rotation that keeps the old key keeps
 every binding; removing that key voids the bindings under it, and the owner
 confirms again.
 
+## Owner-declared servers
+
+An owner declares remote MCP servers of their own with
+`/api/v1/me/mcp/servers`: `GET` lists them, `POST` adds one, `PUT /<id>`
+replaces one, and `DELETE /<id>` deletes one. A declaration has a name, an
+`https` URL, and one mode: `oauth` for an owner grant, `none` for no
+Credential, or `header` for one header value of the owner. Declarations are
+not offered in Runs yet.
+
+- A name follows the server id rule and may not equal an operator server name
+  or another declaration of the owner in any ASCII case. Such a name answers
+  `422` with `name_collision` or `name_taken`.
+- A body with `command`, `args`, `env`, `authorizationServer`, or any other
+  field outside the declaration answers `400` and stores nothing. A URL that is
+  not `https`, or that holds a user name or a password, answers `422` with
+  `invalid_url`, also for a host in `mcpOAuth.privateHosts`.
+- The header name is `Authorization` or an `X-` name, in any ASCII case.
+  Hop-by-hop names, `X-Forwarded-*`, `X-Real-IP`, `X-HTTP-Method-Override`, and
+  `X-Method-Override` answer `422` with `invalid_header_name`. The value is at
+  most 8 KiB of visible Latin-1 characters with no control character;
+  anything else answers `invalid_header_value`. An installation with no
+  `credentialStore.keys` cannot store a value and answers `key_missing`.
+- The header value is write-only. It is an owner Credential row of the kind
+  `header`, sealed with the origin of the URL, and joins the protected values
+  when it is saved. A read returns the header name and `valueSet`, never the
+  value.
+- An update that changes the origin or the header name needs a new value, and
+  answers `422` with `header_value_required` without one. An update that keeps
+  both can omit the value. Deleting a declaration deletes its header value; an
+  owner grant stays, because another declaration can use it.
+- `credential:rotate-keys` re-encrypts header values, and its purge counts them
+  under the kind `header`. A purged value leaves the declaration with
+  `valueSet` false; the owner enters a new value with an update.
+- Another owner's declaration answers as an unknown id.
+
 ## OAuth address admission
 
 `mcpOAuth.privateHosts` lists the hosts that MCP OAuth may reach on a private

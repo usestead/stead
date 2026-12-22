@@ -15,6 +15,7 @@ import { McpClientRegistrations } from './storage/mcp-client-registrations';
 import { OwnerGrantRepository } from './storage/owner-grant.repository';
 import { OwnerMcpGrants } from './storage/owner-mcp-grants';
 import { OwnerMcpBindings } from './storage/owner-mcp-bindings';
+import { OwnerMcpServers } from './storage/owner-mcp-servers';
 import { OwnerMcpLogins } from './storage/owner-mcp-logins';
 import { StoredCredentialRepository } from './storage/stored-credential.repository';
 import { CREDENTIAL_REFERENCES } from './operations/credential-operations';
@@ -92,6 +93,7 @@ export class McpGrantStoreModule {}
     OwnerMcpGrants,
     OwnerMcpLogins,
     OwnerMcpBindings,
+    OwnerMcpServers,
     {
       provide: CREDENTIAL_KEY_RING,
       inject: [InstanceConfigService],
@@ -99,6 +101,6 @@ export class McpGrantStoreModule {}
         parseCredentialKeys(config.config.credentialStore.keys),
     },
   ],
-  exports: [OwnerMcpGrants, OwnerMcpLogins, OwnerMcpBindings],
+  exports: [OwnerMcpGrants, OwnerMcpLogins, OwnerMcpBindings, OwnerMcpServers],
 })
 export class OwnerGrantStoreModule {}

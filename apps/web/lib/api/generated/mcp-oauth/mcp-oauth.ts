@@ -15,6 +15,10 @@ import type {
   OwnerMcpGrantDisconnectResponse,
   OwnerMcpGrantListResponse,
   OwnerMcpLoginFailure,
+  OwnerMcpServerFailure,
+  OwnerMcpServerListResponse,
+  OwnerMcpServerResponse,
+  SaveOwnerMcpServerRequest,
 } from "../models";
 
 export type getMcpClientMetadataDocumentError = void | void;
@@ -339,6 +343,175 @@ export const disconnectOwnerMcpBinding = async (
       `DELETE ${getDisconnectOwnerMcpBindingUrl(id)} failed (${res.status})`,
     );
     const data: disconnectOwnerMcpBindingError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export type listOwnerMcpServersError = void | void;
+
+export const getListOwnerMcpServersUrl = () => {
+  return `/api/v1/me/mcp/servers`;
+};
+
+export const listOwnerMcpServers = async (
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpServerListResponse> => {
+  const res = await fetchFn(getListOwnerMcpServersUrl(), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listOwnerMcpServersError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListOwnerMcpServersUrl()} failed (${res.status})`,
+    );
+    const data: listOwnerMcpServersError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpServerListResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type createOwnerMcpServerError = void | void | void | OwnerMcpServerFailure;
+
+export const getCreateOwnerMcpServerUrl = () => {
+  return `/api/v1/me/mcp/servers`;
+};
+
+/**
+ * Declares a remote MCP server for the caller. A header value is stored write-only.
+ */
+export const createOwnerMcpServer = async (
+  saveOwnerMcpServerRequest: SaveOwnerMcpServerRequest,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpServerResponse> => {
+  const res = await fetchFn(getCreateOwnerMcpServerUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(saveOwnerMcpServerRequest),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: createOwnerMcpServerError;
+      status?: number;
+    } = new globalThis.Error(
+      `POST ${getCreateOwnerMcpServerUrl()} failed (${res.status})`,
+    );
+    const data: createOwnerMcpServerError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpServerResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type updateOwnerMcpServerError = void | void | void | void | OwnerMcpServerFailure;
+
+export const getUpdateOwnerMcpServerUrl = (id: string) => {
+  return `/api/v1/me/mcp/servers/${id}`;
+};
+
+/**
+ * Replaces a declaration of the caller. A changed origin or header name needs a new header value.
+ */
+export const updateOwnerMcpServer = async (
+  id: string,
+  saveOwnerMcpServerRequest: SaveOwnerMcpServerRequest,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpServerResponse> => {
+  const res = await fetchFn(getUpdateOwnerMcpServerUrl(id), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(saveOwnerMcpServerRequest),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: updateOwnerMcpServerError;
+      status?: number;
+    } = new globalThis.Error(
+      `PUT ${getUpdateOwnerMcpServerUrl(id)} failed (${res.status})`,
+    );
+    const data: updateOwnerMcpServerError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpServerResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type deleteOwnerMcpServerError = void | void | void;
+
+export const getDeleteOwnerMcpServerUrl = (id: string) => {
+  return `/api/v1/me/mcp/servers/${id}`;
+};
+
+/**
+ * Deletes a declaration of the caller and its header value. A grant stays.
+ */
+export const deleteOwnerMcpServer = async (
+  id: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<void> => {
+  const res = await fetchFn(getDeleteOwnerMcpServerUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: deleteOwnerMcpServerError;
+      status?: number;
+    } = new globalThis.Error(
+      `DELETE ${getDeleteOwnerMcpServerUrl(id)} failed (${res.status})`,
+    );
+    const data: deleteOwnerMcpServerError = (() => {
       try {
         return body ? JSON.parse(body) : {};
       } catch {

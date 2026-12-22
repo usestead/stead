@@ -101,7 +101,14 @@ const mcpClientSecretSchema = z
   })
   .strict();
 
+/** The header of an owner-declared server; its row binds the origin as `resource`. */
+const mcpHeaderSecretSchema = z
+  .object({ name: z.string().min(1), value: z.string().min(1) })
+  .strict();
+
 export type StaticKeySecret = z.infer<typeof staticKeySecretSchema>;
+
+export type McpHeaderSecret = z.infer<typeof mcpHeaderSecretSchema>;
 
 export type McpGrantSecret = z.infer<typeof mcpGrantSecretSchema>;
 
@@ -118,7 +125,8 @@ export type StoredSecret =
   | StaticKeySecret
   | CodexLoginSecret
   | McpGrantSecret
-  | McpClientSecret;
+  | McpClientSecret
+  | McpHeaderSecret;
 
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
@@ -322,5 +330,17 @@ export function openMcpClient(
     expectedService: 'mcp',
     expectedKind: 'oauth_client',
     schema: mcpClientSecretSchema,
+  });
+}
+
+export function openMcpHeader(
+  ring: CredentialKeyRing,
+  binding: PayloadBinding,
+  sealed: SealedPayload,
+): McpHeaderSecret {
+  return openSecret(ring, binding, sealed, {
+    expectedService: 'mcp',
+    expectedKind: 'header',
+    schema: mcpHeaderSecretSchema,
   });
 }

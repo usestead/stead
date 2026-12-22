@@ -1,0 +1,420 @@
+import { getTableName, type Table } from 'drizzle-orm';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+
+import type {
+  McpOwnerServerRow,
+  mcpOwnerServerLists,
+  mcpOwnerServers,
+  storedCredentials,
+} from '../../db/schema';
+import { parseCredentialKeys } from '../credential-keys';
+import { openMcpHeader } from './credential-cipher';
+import { OwnerMcpServers, type OwnerServerInput } from './owner-mcp-servers';
+
+const OWNER = 'owner-a';
+const ring = parseCredentialKeys([Buffer.alloc(32, 9).toString('base64')]);
+
+/** What the store writes to one of its three tables. */
+type WrittenValues =
+  | typeof mcpOwnerServers.$inferInsert
+  | typeof mcpOwnerServerLists.$inferInsert
+  | typeof storedCredentials.$inferInsert
+  | Partial<McpOwnerServerRow>;
+
+type Statement = {
+  readonly op: 'select' | 'insert' | 'update' | 'delete';
+  readonly table: string;
+  values?: WrittenValues;
+  lock?: string;
+  upsert?: boolean;
+};
+
+function row(overrides: Partial<McpOwnerServerRow> = {}): McpOwnerServerRow {
+  return {
+    id: 'server-1',
+    ownerUserId: OWNER,
+    name: 'docs',
+    url: 'https://a.example/mcp',
+    authMode: 'header',
+    headerName: 'X-Api-Key',
+    headerCredentialId: 'header-1',
+    resource: null,
+    issuer: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+/** Records each statement; a select answers `current`, a returning answers the written values. */
+function setup(
+  options: {
+    readonly current?: McpOwnerServerRow;
+    readonly deleted?: { headerId: string | null };
+    readonly failInsert?: Error;
+    readonly keyless?: boolean;
+  } = {},
+) {
+  const statements: Array<Statement> = [];
+
+  const record = (op: Statement['op'], table: Table) => {
+    const statement: Statement = { op, table: getTableName(table) };
+
+    statements.push(statement);
+
+    return statement;
+  };
+
+  const selected = options.current === undefined ? [] : [options.current];
+
+  const tx = {
+    execute: () => Promise.resolve([]),
+    select: () => ({
+      from: (table: Table) => {
+        const statement = record('select', table);
+
+        return {
+          where: () =>
+            Object.assign(Promise.resolve(selected), {
+              orderBy: () => Promise.resolve(selected),
+              for: (lock: string) => {
+                statement.lock = lock;
+
+                return Promise.resolve(selected);
+              },
+            }),
+        };
+      },
+    }),
+    insert: (table: Table) => ({
+      values: (values: WrittenValues) => {
+        const statement = record('insert', table);
+
+        statement.values = values;
+
+        const failure = options.failInsert;
+
+        if (failure !== undefined && statement.table === 'mcp_owner_servers') {
+          return { returning: () => Promise.reject(failure) };
+        }
+
+        return Object.assign(Promise.resolve(), {
+          returning: () => Promise.resolve([{ ...row(), ...values }]),
+          onConflictDoUpdate: () => {
+            statement.upsert = true;
+
+            return Promise.resolve();
+          },
+        });
+      },
+    }),
+    update: (table: Table) => ({
+      set: (values: WrittenValues) => {
+        const statement = record('update', table);
+
+        statement.values = values;
+
+        return {
+          where: () => ({
+            returning: () =>
+              Promise.resolve([{ ...options.current, ...values }]),
+          }),
+        };
+      },
+    }),
+    delete: (table: Table) => {
+      record('delete', table);
+
+      return {
+        where: () =>
+          Object.assign(Promise.resolve(), {
+            returning: () =>
+              Promise.resolve(
+                options.deleted === undefined ? [] : [options.deleted],
+              ),
+          }),
+      };
+    },
+  };
+
+  const db = {
+    transaction: <T>(work: (inner: typeof tx) => Promise<T>) => work(tx),
+  };
+
+  return {
+    servers: new OwnerMcpServers(
+      asDatabase(db),
+      options.keyless === true ? parseCredentialKeys([]) : ring,
+    ),
+    statements,
+    ops: () => statements.map(({ op, table }) => `${op} ${table}`),
+  };
+}
+
+/** The sealed fields of the header row that the store inserted. */
+const sealedRow = z.object({
+  id: z.string(),
+  keyId: z.string(),
+  payloadFormat: z.number(),
+  payload: z.instanceof(Buffer),
+});
+
+function asDatabase<D>(double: D): never {
+  // SAFETY: the double implements the database members the store calls.
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion
+  return double as never;
+}
+
+const header = (url = 'https://a.example/mcp', value?: string) =>
+  ({
+    name: 'docs',
+    url,
+    mode: 'header',
+    header: { name: 'X-Api-Key', ...(value !== undefined && { value }) },
+  }) satisfies OwnerServerInput;
+
+describe('OwnerMcpServers', () => {
+  it('stores a header row sealed to the origin, then the declaration, then raises the generation', async () => {
+    const test = setup();
+
+    await test.servers.create(OWNER, header(undefined, 'v-1'));
+
+    expect(test.ops()).toEqual([
+      'insert stored_credentials',
+      'insert mcp_owner_servers',
+      'insert mcp_owner_server_lists',
+    ]);
+
+    const [credential, server, list] = test.statements;
+
+    expect(credential?.values).toMatchObject({
+      ownerUserId: OWNER,
+      service: 'mcp',
+      kind: 'header',
+      name: null,
+      issuer: null,
+      resource: 'https://a.example',
+    });
+    const sealed = sealedRow.parse(credential?.values);
+
+    expect(sealed.payload.toString('utf8')).not.toContain('v-1');
+    expect(
+      openMcpHeader(
+        ring,
+        {
+          id: sealed.id,
+          ownerUserId: OWNER,
+          name: null,
+          service: 'mcp',
+          kind: 'header',
+          resource: 'https://a.example',
+          issuer: null,
+        },
+        sealed,
+      ),
+    ).toEqual({ name: 'X-Api-Key', value: 'v-1' });
+    expect(server?.values).toMatchObject({
+      ownerUserId: OWNER,
+      headerName: 'X-Api-Key',
+      headerCredentialId: sealed.id,
+    });
+    expect(list).toMatchObject({
+      values: { ownerUserId: OWNER, generation: 1 },
+      upsert: true,
+    });
+  });
+
+  it('stores no header row for another mode', async () => {
+    const test = setup();
+
+    await test.servers.create(OWNER, {
+      name: 'docs',
+      url: 'https://a.example/mcp',
+      mode: 'none',
+    });
+
+    expect(test.ops()).toEqual([
+      'insert mcp_owner_servers',
+      'insert mcp_owner_server_lists',
+    ]);
+    expect(test.statements[0]?.values).toMatchObject({
+      headerName: null,
+      headerCredentialId: null,
+    });
+  });
+
+  it('refuses a header value on an installation with no Credential key, and stores nothing', async () => {
+    const test = setup({ keyless: true });
+
+    await expect(
+      test.servers.create(OWNER, {
+        name: 'docs',
+        url: 'https://a.example/mcp',
+        mode: 'header',
+        header: { name: 'X-Api-Key', value: 'v-1' },
+      }),
+    ).resolves.toEqual({ failure: 'key_missing' });
+    expect(test.ops()).toEqual([]);
+  });
+
+  it('answers a name the owner already uses', async () => {
+    const test = setup({
+      failInsert: Object.assign(new Error('dup'), { code: '23505' }),
+    });
+
+    await expect(
+      test.servers.create(OWNER, {
+        name: 'DOCS',
+        url: 'https://a.example/mcp',
+        mode: 'none',
+      }),
+    ).resolves.toEqual({ failure: 'name_taken' });
+  });
+
+  it('passes any other database failure through', async () => {
+    const test = setup({
+      failInsert: Object.assign(new Error('down'), { code: '57P01' }),
+    });
+
+    await expect(
+      test.servers.create(OWNER, {
+        name: 'docs',
+        url: 'https://a.example/mcp',
+        mode: 'none',
+      }),
+    ).rejects.toThrow('down');
+  });
+
+  it('finds nothing to update for an id the owner does not hold', async () => {
+    const test = setup();
+
+    await expect(
+      test.servers.update(OWNER, 'server-1', header(undefined, 'v')),
+    ).resolves.toEqual({ failure: 'not_found' });
+    expect(test.statements[0]).toMatchObject({
+      table: 'mcp_owner_servers',
+      lock: 'update',
+    });
+    expect(test.ops()).toEqual(['select mcp_owner_servers']);
+  });
+
+  it('keeps the header row when the name and the origin stay', async () => {
+    const test = setup({ current: row() });
+
+    await expect(
+      test.servers.update(OWNER, 'server-1', header('https://a.example/v2')),
+    ).resolves.toMatchObject({ row: { headerCredentialId: 'header-1' } });
+    expect(test.ops()).toEqual([
+      'select mcp_owner_servers',
+      'update mcp_owner_servers',
+      'insert mcp_owner_server_lists',
+    ]);
+  });
+
+  it.each([
+    ['a new origin', row(), header('https://b.example/mcp')],
+    ['a new header name', row({ headerName: 'X-Other' }), header()],
+    ['a purged value', row({ headerCredentialId: null }), header()],
+    [
+      'a switch to the mode header',
+      row({ authMode: 'none', headerName: null, headerCredentialId: null }),
+      header(),
+    ],
+  ])('needs a new value after %s', async (_name, current, input) => {
+    const test = setup({ current });
+
+    await expect(
+      test.servers.update(OWNER, 'server-1', input),
+    ).resolves.toEqual({ failure: 'header_value_required' });
+    expect(test.ops()).toEqual(['select mcp_owner_servers']);
+  });
+
+  it('replaces the header row with a new value and deletes the old one', async () => {
+    const test = setup({ current: row() });
+
+    await test.servers.update(
+      OWNER,
+      'server-1',
+      header('https://b.example/mcp', 'v-2'),
+    );
+
+    expect(test.ops()).toEqual([
+      'select mcp_owner_servers',
+      'insert stored_credentials',
+      'update mcp_owner_servers',
+      'delete stored_credentials',
+      'insert mcp_owner_server_lists',
+    ]);
+    expect(test.statements[1]?.values).toMatchObject({
+      resource: 'https://b.example',
+    });
+  });
+
+  it('deletes the header row when the mode leaves header, and forgets the grant key of another URL', async () => {
+    const test = setup({ current: row() });
+
+    await test.servers.update(OWNER, 'server-1', {
+      name: 'docs',
+      url: 'https://b.example/mcp',
+      mode: 'oauth',
+    });
+
+    expect(test.ops()).toEqual([
+      'select mcp_owner_servers',
+      'update mcp_owner_servers',
+      'delete stored_credentials',
+      'insert mcp_owner_server_lists',
+    ]);
+    expect(test.statements[1]?.values).toMatchObject({
+      headerName: null,
+      headerCredentialId: null,
+      resource: null,
+      issuer: null,
+    });
+  });
+
+  it('keeps the grant key of an oauth declaration whose URL stays', async () => {
+    const test = setup({
+      current: row({
+        authMode: 'oauth',
+        headerName: null,
+        headerCredentialId: null,
+        resource: 'https://a.example/mcp',
+        issuer: 'https://auth.example',
+      }),
+    });
+
+    await test.servers.update(OWNER, 'server-1', {
+      name: 'renamed',
+      url: 'https://a.example/mcp',
+      mode: 'oauth',
+    });
+
+    expect(test.statements[1]?.values).not.toHaveProperty('resource');
+  });
+
+  it('deletes a declaration, then its header row, then raises the generation', async () => {
+    const test = setup({ deleted: { headerId: 'header-1' } });
+
+    await expect(test.servers.delete(OWNER, 'server-1')).resolves.toBe(true);
+    expect(test.ops()).toEqual([
+      'delete mcp_owner_servers',
+      'delete stored_credentials',
+      'insert mcp_owner_server_lists',
+    ]);
+  });
+
+  it('finds nothing to delete for an id the owner does not hold', async () => {
+    const test = setup();
+
+    await expect(test.servers.delete(OWNER, 'server-1')).resolves.toBe(false);
+    expect(test.ops()).toEqual(['delete mcp_owner_servers']);
+  });
+
+  it('lists the rows of the owner', async () => {
+    const test = setup({ current: row() });
+
+    await expect(test.servers.list(OWNER)).resolves.toEqual([row()]);
+  });
+});
