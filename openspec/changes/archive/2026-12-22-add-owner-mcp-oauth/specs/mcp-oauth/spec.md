@@ -11,8 +11,8 @@ An owner MUST start an owner login with an authenticated Connect request. The re
 
 #### Scenario: A request names another root
 
-- **WHEN** a Connect request carries a Machine or a root that differs from the Chat
-- **THEN** Stead ignores those fields and uses the Machine and the root of the Chat
+- **WHEN** a Connect request carries a Machine or a root
+- **THEN** Stead refuses the request with status `400` and starts no login
 
 #### Scenario: Connect from a binding in Settings
 
@@ -273,6 +273,15 @@ A confirmation MUST take the Machine and the root from the Chat. It MUST read th
 - **WHEN** a Workspace entry with `oauth` has the id `Docs` and an operator server is named `docs`, and the owner confirms it
 - **THEN** Stead refuses the confirmation and stores no binding
 
+### Requirement: A confirmation names the root of its card
+
+A Confirm card MUST hold the Workspace root that it was shown for, and the confirmation MUST carry that root. Stead MUST refuse a confirmation whose root is not the current root of the Chat. It MUST NOT use the root of the request to select the entry or the binding.
+
+#### Scenario: The Chat changed its Workspace after the card
+
+- **WHEN** a Chat shows a Confirm card for one root, the Chat then enters another Workspace, and the owner confirms the old card
+- **THEN** Stead refuses the confirmation with status `409` and stores no binding
+
 ### Requirement: A grant binding names the Workspace root
 
 A binding MUST name the owner, the Machine, the Workspace root path, the resource, and the issuer. It MUST hold the definition digest of the entry and the key id of that digest. A binding MUST NOT apply when the Machine, the root path, or the digest differs. Each binding MUST be unique for its owner, Machine, root path, resource, issuer, digest key id, and digest. A confirmation MUST delete each earlier binding of the same target, resource, and issuer that matches the same entry under its own key. It MUST also delete such a binding whose key is no longer configured. Stead MUST NOT use repository or checkout records for a binding.
@@ -373,6 +382,15 @@ Stead MUST find the registrable domain of the resource host and of the issuer ho
 
 - **WHEN** the resource host is `a.github.io` and the issuer host is `b.github.io`
 - **THEN** the Connect response shows the warning
+
+### Requirement: Connect from a card shows a changed offer first
+
+A card holds the offer of the last connection attempt, and Connect discovers the offer again. The new offer can name another resource origin, another login host, or another warning than the card. The card MUST then show the new offer. It MUST open the login only after the owner continues.
+
+#### Scenario: The issuer changed after the card was written
+
+- **WHEN** a card names one login host, and Connect returns another login host
+- **THEN** the card shows the new login host and opens no login page until the owner continues
 
 ### Requirement: Two mix-up limits are accepted risks for owner logins
 
@@ -688,3 +706,34 @@ Each discovery, registration, token, and revocation request MUST use address adm
 
 - **WHEN** an operator entry names `https://169.254.169.254/mcp`
 - **THEN** the server is unavailable and Stead sends no request to that address
+
+### Requirement: Lost access makes only that server unavailable
+
+A permanent refresh failure MUST give the grant the state `needs_login`. A 401 to the request after a recovery MUST also give that grant version the state `needs_login`. A request that carries an MCP session id is the exception: its 401 can mean an expired session, so it MUST NOT change the grant. Such a request MUST NOT start a recovery when the grant has no refresh token. That write MUST be conditional on the version that the request carried. The server MUST then be unavailable with the reason `auth`. Other servers MUST stay available. Stead MUST NOT refresh or reconnect that server until its grant changes.
+
+#### Scenario: A permanent refresh failure
+
+- **WHEN** the token endpoint answers a refresh request with `invalid_grant`
+- **THEN** the grant gets the state `needs_login` and the server is unavailable with the reason `auth`
+- **AND** other MCP servers of the Run stay available
+
+#### Scenario: An expired session keeps the login
+
+- **WHEN** a request with an MCP session id gets HTTP 401 again after a recovery
+- **THEN** the grant keeps its state, and the next initialize request uses it
+
+#### Scenario: An expired session keeps a login with no refresh token
+
+- **WHEN** a request with an MCP session id gets HTTP 401, and the grant has no refresh token
+- **THEN** the grant keeps its state, and Stead sends no refresh request
+
+#### Scenario: A 401 after a refresh needs a login
+
+- **WHEN** an initialize request gets HTTP 401 again with the token that its refresh just stored
+- **THEN** the grant gets the state `needs_login` and the server is unavailable with the reason `auth`
+- **AND** Stead sends no further refresh and no reconnect for it until the grant changes
+
+#### Scenario: A newer grant is not marked
+
+- **WHEN** a request after a recovery gets HTTP 401 and a login stored a newer grant version in the meantime
+- **THEN** the newer version keeps the state `active`

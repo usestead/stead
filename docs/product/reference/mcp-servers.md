@@ -7,6 +7,7 @@ read_when:
 spec:
   - mcp-tools
   - mcp-oauth
+  - owner-mcp-servers
 configured_by: ../operator/mcp-tools.md
 ---
 

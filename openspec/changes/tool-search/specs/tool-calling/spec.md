@@ -497,3 +497,19 @@ prior attempt or Run state.
 - **THEN** the new executor is bound only when the newly admitted declaration is identical to the retained declaration as compared in memory
 - **AND** if the declaration differs, that id has no executor in this attempt and the entry result reports it as "available from the next Run"
 - **AND** the retained declaration key is neither replaced nor removed
+
+#### Scenario: A Workspace server cannot shadow an owner-declared server
+
+- **WHEN** an owner declares `docs` and a Workspace server `Docs` enters
+- **THEN** the Workspace server is unavailable with the reason `name_collision` and contributes no tools
+
+#### Scenario: A Workspace entry with oauth does not shadow an operator server
+
+- **WHEN** an operator server is named `docs` and a Workspace entry `docs` turns `oauth` on
+- **THEN** the Workspace entry is unavailable with the reason `name_collision` and contributes no tools
+- **AND** the operator tools of `docs` keep their executors and permission groups
+
+#### Scenario: A Workspace entry with oauth that differs only by case
+
+- **WHEN** an operator server is named `docs` and a Workspace entry `Docs` turns `oauth` on
+- **THEN** the Workspace entry is unavailable with the reason `name_collision` and contributes no tools
