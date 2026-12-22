@@ -135,7 +135,11 @@ class OAuthConnection {
     return toGlobalResponse(await this.retry(target, request, grant));
   }
 
-  /** The one recovery of a rejected request: a second rejection is lost access. */
+  /**
+   * The one recovery of a rejected request: a second rejection is lost access.
+   * Not for a request of a session: some servers answer 401, not 404, for an
+   * expired one. The next `initialize` holds no session id and tells.
+   */
   private async retry(
     target: string,
     request: Outgoing,
@@ -149,7 +153,7 @@ class OAuthConnection {
 
     if (second.status === 403) await this.challenge(second, recovered);
 
-    if (second.status === 401) {
+    if (second.status === 401 && !request.headers.has('mcp-session-id')) {
       // Lost access is recorded first: a store error must not hide it.
       await this.loseAccess(recovered);
 
@@ -232,8 +236,8 @@ class OAuthConnection {
  * The fetch of one OAuth MCP connection (design D2). Stead owns the token:
  * it reads the grant before each request and sends it only to the origin of
  * the recorded resource. A rejection of a request that is not a tool call
- * gets one recovery; a second one is lost access. A tool call is never sent
- * again. `403 insufficient_scope` starts no refresh.
+ * gets one recovery; a second one is lost access, unless the request named a
+ * session. A tool call is never sent again. `403 insufficient_scope` starts no refresh.
  */
 export function createOAuthConnectionFetch(
   deps: OAuthConnectionFetchDeps,

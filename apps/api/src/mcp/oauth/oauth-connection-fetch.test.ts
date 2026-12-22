@@ -272,6 +272,31 @@ describe('createOAuthConnectionFetch', () => {
     },
   );
 
+  it.each([
+    { name: 'the closing DELETE', init: { method: 'DELETE' } },
+    {
+      name: 'a discovery',
+      init: post(
+        JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list' }),
+      ),
+    },
+  ])(
+    'An expired session keeps the login: a second 401 to $name marks nothing',
+    async ({ init }) => {
+      const { repository, seed, fetchOf, lost } = setup(unauthorized);
+      const row = await seed();
+
+      const response = await fetchOf(GRANT_RESOURCE, {
+        ...init,
+        headers: { 'mcp-session-id': 'expired-session' },
+      });
+
+      expect(response.status).toBe(401);
+      expect(lost).not.toHaveBeenCalled();
+      expect(repository.rows.get(row.id)?.status).toBe('active');
+    },
+  );
+
   it('A request that finds the grant needing a login records the row it read', async () => {
     const { seed, fetchOf, lost, repository, access } = setup(unauthorized);
     const row = await seed();
