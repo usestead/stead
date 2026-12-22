@@ -123,7 +123,6 @@ function show(data: OwnerMcpSettings) {
 
 const meta = {
   component: McpServersSection,
-  tags: ["ai-generated"],
   beforeEach: () => {
     for (const spy of [saveMutate, removeMutate, connectRowMutate]) {
       spy.mockReset();
@@ -159,6 +158,7 @@ type Story = StoryObj<typeof meta>;
  * @summary The three lists with one row of each kind
  */
 export const Lists: Story = {
+  tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const servers = within(canvas.getByRole("list", { name: "Your servers" }));
@@ -189,6 +189,7 @@ export const Lists: Story = {
 
 /** Nothing declared, no login, no Workspace: each list says so. */
 export const Empty: Story = {
+  tags: ["ai-generated"],
   beforeEach: () => {
     show({ servers: [], grants: [], bindings: [] });
   },
@@ -207,6 +208,7 @@ export const Empty: Story = {
 
 /** The first load failed; the owner can try again. */
 export const Unavailable: Story = {
+  tags: ["ai-generated"],
   beforeEach: () => {
     useOwnerMcpSettings.mockReturnValue({
       data: undefined,
@@ -225,6 +227,7 @@ export const Unavailable: Story = {
 
 /** The lists are loading. */
 export const Loading: Story = {
+  tags: ["ai-generated"],
   beforeEach: () => {
     useOwnerMcpSettings.mockReturnValue({
       data: undefined,
@@ -242,6 +245,7 @@ export const Loading: Story = {
  * @summary A header server whose stored value is gone
  */
 export const HeaderValueGone: Story = {
+  tags: ["ai-generated"],
   beforeEach: () => {
     show({
       ...LISTS,
@@ -268,6 +272,7 @@ export const HeaderValueGone: Story = {
 
 /** Connect shows what the login discloses, and only then opens it. */
 export const ConnectDisclosesTheLogin: Story = {
+  tags: ["ai-generated"],
   beforeEach: () => {
     connectRowMutate.mockImplementation((_row, { onSuccess }) =>
       onSuccess(OFFER),
@@ -306,6 +311,7 @@ export const ConnectDisclosesTheLogin: Story = {
 
 /** A new header server sends its value once; the login mode sends no header. */
 export const AddHeaderServer: Story = {
+  tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
@@ -342,6 +348,7 @@ export const AddHeaderServer: Story = {
 
 /** An edit that leaves the value empty keeps the stored one: the request has no value. */
 export const EditKeepsTheHeaderValue: Story = {
+  tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
@@ -370,6 +377,7 @@ export const EditKeepsTheHeaderValue: Story = {
 
 /** The API refused the save; the form stays open and says what to change. */
 export const SaveRefused: Story = {
+  tags: ["ai-generated"],
   beforeEach: () => {
     useSaveOwnerMcpServer.mockReturnValue({
       mutate: saveMutate,
@@ -390,6 +398,7 @@ export const SaveRefused: Story = {
 
 /** Each removal asks first and names what else changes. */
 export const DisconnectAsksFirst: Story = {
+  tags: ["ai-generated"],
   beforeEach: () => {
     removeMutate.mockImplementation((_row, { onSuccess }) =>
       onSuccess({ revocationUnconfirmed: true }),

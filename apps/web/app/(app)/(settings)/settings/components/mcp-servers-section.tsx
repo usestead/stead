@@ -346,9 +346,9 @@ function OpenDialog({
 }) {
   switch (open?.kind) {
     case "add":
-      return <McpServerDialog open onClose={onClose} />;
+      return <McpServerDialog onClose={onClose} />;
     case "edit":
-      return <McpServerDialog open server={open.server} onClose={onClose} />;
+      return <McpServerDialog server={open.server} onClose={onClose} />;
     case "connect":
       return <McpConnectDialog offer={open.offer} onClose={onClose} />;
     case "remove":

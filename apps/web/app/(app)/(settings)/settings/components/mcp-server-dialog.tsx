@@ -274,16 +274,14 @@ function ServerForm({ server, onClose }: FormProps) {
  * @summary add or edit an MCP server of the owner
  */
 export function McpServerDialog({
-  open,
   server,
   onClose,
 }: {
-  open: boolean;
   server?: OwnerMcpServerResponse;
   onClose: () => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>

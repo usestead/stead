@@ -401,6 +401,11 @@ Layer 5 ships as three PRs: `owner-notices` (task 5.1), `owner-settings-api` (th
 - **N61. The reference page names `owner-mcp-servers` only after the spec sync.** The Markdown check resolves `spec`
   against `openspec/specs`, and that capability exists there once finalize syncs it. Finalize adds it to
   `docs/product/reference/mcp-servers.md`.
+- **N62. A lost last attempt can hide an entry-result card.** The card's own event follows the `tool.completed`
+  transaction that stores the notice state (N51). A worker that dies between the two leaves the state without the card.
+  The next attempt of the Run, a Continue, or a Regenerate shows it again, because the state answers the same user
+  message. Only the last attempt of a Run, followed by a new message, loses it. Settings still shows a declared server,
+  and entering the Workspace again shows the card of an entry.
 
 ## Context
 

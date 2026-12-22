@@ -41,35 +41,33 @@ export function McpConnectDialog({
   offer,
   onClose,
 }: {
-  offer: OwnerMcpConnectResponse | null;
+  offer: OwnerMcpConnectResponse;
   onClose: () => void;
 }) {
   return (
-    <Dialog open={offer !== null} onOpenChange={(open) => !open && onClose()}>
-      {offer !== null && (
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{`Log in to ${offer.serverName}`}</DialogTitle>
-            <DialogDescription>
-              Tokens go to {offer.resourceOrigin}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 text-sm">
-            <p className="wrap-anywhere">
-              {offer.warning ?? `Login is handled by ${offer.issuerHost}.`}
-            </p>
-            <ScopeLines offer={offer} />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={() => openLogin(offer.authorizationUrl)}>
-              Continue to login
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      )}
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{`Log in to ${offer.serverName}`}</DialogTitle>
+          <DialogDescription>
+            Tokens go to {offer.resourceOrigin}.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2 text-sm">
+          <p className="wrap-anywhere">
+            {offer.warning ?? `Login is handled by ${offer.issuerHost}.`}
+          </p>
+          <ScopeLines offer={offer} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={() => openLogin(offer.authorizationUrl)}>
+            Continue to login
+          </Button>
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
   );
 }
