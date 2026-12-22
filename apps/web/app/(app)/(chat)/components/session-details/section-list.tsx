@@ -73,6 +73,10 @@ function SortableSection({
       value={id}
       dragListener={false}
       dragControls={dragControls}
+      // Not sizes: an item that grows would be drawn at its old size, scaled,
+      // for one frame even at zero duration, moving its buttons from under
+      // the pointer.
+      layout="position"
       transition={reordering.active ? undefined : INSTANT}
       onDragStart={reordering.start}
       onDragEnd={reordering.end}

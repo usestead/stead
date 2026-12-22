@@ -14,6 +14,7 @@ import {
   EnvironmentSection,
   type EnvironmentSectionProps,
 } from "./environment-section";
+import { WorkspacePinControl } from "./workspace-pin-control";
 
 const DEVBOX_ROOT = "machine://devbox/home/box/work/shop";
 
@@ -541,5 +542,62 @@ export const LoadingDetails: Story = {
     ).not.toBeNull();
     await expect(canvas.queryByText("Unknown")).toBeNull();
     await expect(canvas.getByText("/home/box/work/shop")).toBeVisible();
+  },
+};
+
+/**
+ * The path row carries the Copy and pin buttons, so the reads that settle
+ * after the Chat's card must not move it: a click in progress would be lost.
+ *
+ * @summary late reads leave the path row's buttons in place
+ */
+export const ActionsStayPutWhileDetailsLoad: Story = {
+  tags: ["ai-generated"],
+  render: function Render(args) {
+    const [settled, setSettled] = useState(false);
+
+    return (
+      <>
+        <button type="button" onClick={() => setSettled(true)}>
+          Finish loading
+        </button>
+        <EnvironmentSection
+          {...args}
+          {...(settled
+            ? {
+                checkout: {
+                  repository: "shop",
+                  remote: "github.com/acme/shop",
+                  kind: "main",
+                },
+                gitState: okState,
+              }
+            : {
+                project: undefined,
+                checkout: undefined,
+                gitState: { status: "loading" },
+                machineLoading: true,
+              })}
+          workspaceAction={
+            <WorkspacePinControl
+              workspace={{ root: DEVBOX_ROOT, pin: null }}
+              pending={false}
+              onToggle={fn()}
+            />
+          }
+        />
+      </>
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const pin = canvas.getByRole("button", { name: "Pin Workspace" });
+    const { top } = pin.getBoundingClientRect();
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Finish loading" }),
+    );
+    await expect(canvas.getByText("No changes")).toBeVisible();
+
+    await expect(pin.getBoundingClientRect().top).toBe(top);
   },
 };
