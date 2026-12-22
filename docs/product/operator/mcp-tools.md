@@ -575,8 +575,7 @@ An owner declares remote MCP servers of their own with
 `/api/v1/me/mcp/servers`: `GET` lists them, `POST` adds one, `PUT /<id>`
 replaces one, and `DELETE /<id>` deletes one. A declaration has a name, an
 `https` URL, and one mode: `oauth` for an owner grant, `none` for no
-Credential, or `header` for one header value of the owner. Declarations are
-not offered in Runs yet.
+Credential, or `header` for one header value of the owner.
 
 - A name follows the server id rule and may not equal an operator server name
   or another declaration of the owner in any ASCII case. Such a name answers
@@ -603,6 +602,38 @@ not offered in Runs yet.
   under the kind `header`. A purged value leaves the declaration with
   `valueSet` false; the owner enters a new value with an update.
 - Another owner's declaration answers as an unknown id.
+
+### Declared servers in Runs
+
+- Each Run attempt whose origin is `owner` or `agent` and whose mode is not
+  `read-only` starts the declared servers of the Chat's owner, with or without
+  a Workspace. The Runs of another owner never get them. A `read-only`
+  attempt starts none, reconnects none, and offers none of their tools.
+- The servers of a Chat form one set, keyed by the declarations of the owner.
+  An edit applies at the next attempt start; a set that no attempt used for 30
+  minutes stops.
+- Every declared server runs on the hub, never on a Machine, and sends
+  requests only inside an attempt. A server that drops stays down until the
+  next attempt start reconnects it. No reconnect timer and no periodic
+  discovery run.
+- Every request to a declared URL passes address admission with no
+  `mcpOAuth.privateHosts` exemption, in every mode, and follows no redirect.
+  A declared server that names or resolves to a refused address is
+  unavailable, and nothing is sent to it.
+- The header value goes only to the origin of the declared URL. A tool result
+  that echoes it shows the redaction marker. A `401` makes the server
+  unavailable as disconnected, not `auth`, and the owner replaces the value
+  in Settings. A purged value makes it unavailable with `header_missing`.
+- An `oauth` declaration uses the owner grant of its resource and issuer, with
+  no binding, and declarations of the same resource and issuer share it.
+  Without a usable grant the server is `auth`.
+- A declaration named like an operator server you added later, in any ASCII
+  case, is unavailable with `name_collision`; the operator server keeps its
+  tools and permission groups. A Workspace server named like a declaration of
+  the Chat's owner is unavailable with `name_collision` too.
+- A declared tool is offered without a `tools.permissions` key, and each call
+  needs an accepting group unless `mcpOwnerServers.allowCalls` is on. See
+  [tool-call permissions](tool-call-permissions.md#owner-declared-servers).
 
 ## OAuth address admission
 

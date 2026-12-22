@@ -105,11 +105,12 @@ export type McpRuntimeOptions = Readonly<{
    */
   oauth?: McpOAuthConnector;
   /**
-   * The `oauth` servers of this runtime use an owner Credential (D7): they run
-   * no reconnect timer and no periodic discovery, reconnect only at attempt
-   * start, and stop reconnecting when the attempt ends.
+   * Which servers of this runtime use an owner Credential (D7): its `oauth`
+   * servers, or every server of an owner-declared set. They run no reconnect
+   * timer and no periodic discovery, reconnect only at attempt start, and stop
+   * reconnecting when the attempt ends.
    */
-  ownerScoped?: boolean;
+  ownerScoped?: 'oauth' | 'every';
 }>;
 
 export type McpDynamicToolResolution = DynamicToolResolution;
@@ -313,7 +314,7 @@ export class McpRuntimeService
   private readonly random: () => number;
   private readonly now: () => number;
   private readonly oauth: McpOAuthConnector | undefined;
-  private readonly ownerScoped: boolean;
+  private readonly ownerScoped: McpRuntimeOptions['ownerScoped'];
   private readonly inFlightOperations = new Set<Promise<void>>();
   private readonly logger = new Logger(McpRuntimeService.name);
 
@@ -331,7 +332,7 @@ export class McpRuntimeService
     this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
     this.oauth = options.oauth;
-    this.ownerScoped = options.ownerScoped === true;
+    this.ownerScoped = options.ownerScoped;
     this.records = Object.entries(servers).map(([serverId, definition]) => ({
       serverId,
       definition: frozenDefinition(definition),
@@ -857,9 +858,12 @@ export class McpRuntimeService
     };
   }
 
-  /** A server with `oauth` in a runtime of owner-scoped servers (D7). */
+  /** A server that uses an owner Credential (D7). */
   private isOwnerScoped(record: ServerRecord): boolean {
-    return this.ownerScoped && usesOAuth(record.definition);
+    return (
+      this.ownerScoped === 'every' ||
+      (this.ownerScoped === 'oauth' && usesOAuth(record.definition))
+    );
   }
 
   /**

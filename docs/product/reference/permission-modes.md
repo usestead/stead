@@ -38,6 +38,11 @@ server the configuration already reports as unavailable keeps its own reason.
 The tool availability reminder reports the removed declarations as
 `Removed tools:`.
 
+A `read-only` attempt also starts, reconnects, and offers no server that its
+owner declared in Settings. A declared tool that the previous turn offered is
+reported the same way, under `Removed tools:`, and the system prompt stays the
+same.
+
 Egress is not contained: `read` of an `http(s)` locator, `web_search`, and a
 query search over `chat://` still reach the network under the operator policy;
 a Chat query calls the embedding provider. A remote `ssh://` read still runs

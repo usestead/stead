@@ -9,7 +9,7 @@ import type {
   storedCredentials,
 } from '../../db/schema';
 import { parseCredentialKeys } from '../credential-keys';
-import { openMcpHeader } from './credential-cipher';
+import { openMcpHeader, sealPayload } from './credential-cipher';
 import { OwnerMcpServers, type OwnerServerInput } from './owner-mcp-servers';
 
 const OWNER = 'owner-a';
@@ -416,5 +416,146 @@ describe('OwnerMcpServers', () => {
     const test = setup({ current: row() });
 
     await expect(test.servers.list(OWNER)).resolves.toEqual([row()]);
+  });
+});
+
+describe('OwnerMcpServers.runtimeView', () => {
+  type HeaderRow = typeof storedCredentials.$inferSelect;
+
+  function headerRow(resource: string): HeaderRow {
+    const binding = {
+      id: 'header-1',
+      ownerUserId: OWNER,
+      name: null,
+      service: 'mcp' as const,
+      kind: 'header' as const,
+      resource,
+      issuer: null,
+    };
+
+    return {
+      ...binding,
+      ...sealPayload(ring, binding, { name: 'X-Api-Key', value: 'v-1' }),
+      status: 'active',
+      version: 1,
+      expiresAt: null,
+      accountLabel: null,
+      grantGeneration: null,
+      refreshOwner: null,
+      refreshLeaseUntil: null,
+      exchangeVersion: null,
+      exchangeStartedAt: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    };
+  }
+
+  /** One owner lane: the generation row, then the declarations joined with their header rows. */
+  function viewOf(
+    generation: number | undefined,
+    rows: ReadonlyArray<{
+      server: McpOwnerServerRow;
+      header: HeaderRow | null;
+    }>,
+  ) {
+    const tx = {
+      execute: () => Promise.resolve([]),
+      select: () => ({
+        from: () => ({
+          where: () =>
+            Promise.resolve(generation === undefined ? [] : [{ generation }]),
+          leftJoin: () => ({
+            where: () => ({ orderBy: () => Promise.resolve(rows) }),
+          }),
+        }),
+      }),
+    };
+
+    const db = {
+      transaction: <T>(work: (inner: typeof tx) => Promise<T>) => work(tx),
+    };
+
+    return new OwnerMcpServers(asDatabase(db), ring).runtimeView(OWNER);
+  }
+
+  it('opens a header value with the origin of its declaration', async () => {
+    await expect(
+      viewOf(3, [{ server: row(), header: headerRow('https://a.example') }]),
+    ).resolves.toEqual({
+      revision: '3|header-1',
+      servers: [
+        {
+          name: 'docs',
+          url: 'https://a.example/mcp',
+          mode: 'header',
+          header: { name: 'X-Api-Key', value: 'v-1' },
+        },
+      ],
+    });
+  });
+
+  it('reads a value sealed to another origin, or one the purge removed, as missing', async () => {
+    const moved = await viewOf(1, [
+      { server: row(), header: headerRow('https://b.example') },
+    ]);
+
+    const purged = await viewOf(1, [
+      { server: row({ headerCredentialId: null }), header: null },
+    ]);
+
+    expect(moved.servers).toEqual([
+      expect.objectContaining({ mode: 'header', header: undefined }),
+    ]);
+    expect(purged).toEqual({
+      revision: '1|',
+      servers: [expect.objectContaining({ header: undefined })],
+    });
+  });
+
+  it('keys a list with no generation row at 0, and keeps the other modes', async () => {
+    await expect(
+      viewOf(undefined, [
+        {
+          server: row({
+            authMode: 'oauth',
+            headerName: null,
+            headerCredentialId: null,
+          }),
+          header: null,
+        },
+      ]),
+    ).resolves.toEqual({
+      revision: '0|',
+      servers: [{ name: 'docs', url: 'https://a.example/mcp', mode: 'oauth' }],
+    });
+  });
+
+  it('keys the list by every header row, in order', async () => {
+    const second = { ...headerRow('https://a.example'), id: 'header-2' };
+
+    const view = await viewOf(2, [
+      { server: row(), header: headerRow('https://a.example') },
+      {
+        server: row({
+          id: 'server-2',
+          name: 'wiki',
+          headerCredentialId: 'header-2',
+        }),
+        header: second,
+      },
+    ]);
+
+    expect(view.revision).toBe('2|header-1,header-2');
+  });
+
+  it('passes a failure other than a decryption one through', async () => {
+    await expect(
+      viewOf(1, [
+        {
+          server: row({ url: 'not a url' }),
+          header: headerRow('https://a.example'),
+        },
+      ]),
+    ).rejects.toBeInstanceOf(TypeError);
   });
 });

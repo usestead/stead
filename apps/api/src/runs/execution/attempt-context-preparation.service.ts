@@ -72,6 +72,7 @@ import {
   WorkspaceMcpClients,
   type WorkspaceMcpKey,
 } from '../../mcp/workspace-mcp-clients';
+import { OwnerServerClients } from '../../mcp/owner-server-clients';
 import { hasProjectContextHistory } from '../persistence/project-selection.repository';
 import { instructionsSeenPaths } from '../../chats/instructions-item';
 import { isToolPromptId } from '../../prompts/tool-descriptions';
@@ -130,6 +131,9 @@ export class AttemptContextPreparation {
     @Optional()
     @Inject(WorkspaceMcpClients)
     private readonly workspaceMcp?: WorkspaceMcpClients,
+    @Optional()
+    @Inject(OwnerServerClients)
+    private readonly ownerServers?: OwnerServerClients,
   ) {
     this.promptSections = resolvePromptSections({
       webSearch: this.instanceConfig.config.webSearch,
@@ -541,13 +545,17 @@ export class AttemptContextPreparation {
 
     const operatorCandidates = this.mcpRuntime.snapshotCandidates();
 
-    const dynamicCandidates =
+    const sharedCandidates =
       workspaceMcpKey !== undefined && this.workspaceMcp !== undefined
         ? this.workspaceMcp.snapshotCandidates(
             workspaceMcpKey,
             operatorCandidates,
           )
         : operatorCandidates;
+
+    const dynamicCandidates =
+      this.ownerServers?.snapshotCandidates(input.chatId, sharedCandidates) ??
+      sharedCandidates;
 
     return composeAttemptToolCatalog({
       allowedToolRules,

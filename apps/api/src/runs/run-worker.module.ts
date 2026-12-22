@@ -18,7 +18,11 @@ import {
   type OperatorOAuthStorage,
 } from '../mcp/mcp-runtime.module';
 import { OwnerGrantStoreModule } from '../credential-store/credential-store.module';
-import { OwnerMcpBindings } from '../credential-store/mcp-grants';
+import {
+  OwnerMcpBindings,
+  OwnerMcpServers,
+} from '../credential-store/mcp-grants';
+import { OwnerServerClients } from '../mcp/owner-server-clients';
 import { McpRuntimeService } from '../mcp/mcp-runtime.service';
 import {
   WorkspaceMcpClients,
@@ -145,12 +149,39 @@ const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
       // connector — which only this provider needs — reaches it: a Workspace
       // bound to a Machine resolves its MCP servers there.
       provide: WorkspaceMcpClients,
-      inject: [McpRuntimeService, MachineConnector, WORKSPACE_OAUTH_DEPS],
+      inject: [
+        McpRuntimeService,
+        MachineConnector,
+        WORKSPACE_OAUTH_DEPS,
+        OwnerServerClients,
+      ],
       useFactory: (
         operator: McpRuntimeService,
         connector: MachineConnector,
         oauth: WorkspaceConnectorDeps,
-      ) => new WorkspaceMcpClients(operator, { connector, oauth }),
+        owner: OwnerServerClients,
+      ) =>
+        new WorkspaceMcpClients(operator, {
+          connector,
+          oauth,
+          declaredNames: (chatId) => owner.declaredNames(chatId),
+        }),
+    },
+    {
+      // The servers an owner declared, with that owner's grant or header value (D9).
+      provide: OwnerServerClients,
+      inject: [McpRuntimeService, OwnerMcpServers, WORKSPACE_OAUTH_DEPS],
+      useFactory: (
+        operator: McpRuntimeService,
+        servers: OwnerMcpServers,
+        oauth: WorkspaceConnectorDeps,
+      ) =>
+        new OwnerServerClients(operator, {
+          declarations: (ownerUserId) => servers.runtimeView(ownerUserId),
+          oauth,
+          // The same resolver as the Workspace OAuth connections.
+          egress: { resolve: oauth.resolve },
+        }),
     },
     {
       // A Workspace entry with `oauth` reads the grants and bindings of the Chat's owner (D3).

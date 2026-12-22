@@ -14,6 +14,8 @@ export { OwnerMcpBindings } from './storage/owner-mcp-bindings';
 export {
   OwnerMcpServers,
   type OwnerServerInput,
+  type OwnerServerRuntimeEntry,
+  type OwnerServerRuntimeView,
   type OwnerServerSaved,
   type OwnerServerSaveFailure,
 } from './storage/owner-mcp-servers';
@@ -29,6 +31,7 @@ export {
 export {
   isStorableMcpGrant,
   type McpGrantSecret,
+  type McpHeaderSecret,
 } from './storage/credential-cipher';
 
 export { CredentialKeyCheckError } from './keys/credential-key-check';

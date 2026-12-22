@@ -71,7 +71,7 @@ function ownerRuntime(
 ) {
   return new McpRuntimeService(
     { docs: { url: RESOURCE, oauth: {} } },
-    { clientFactory, oauth: connector, ownerScoped: true },
+    { clientFactory, oauth: connector, ownerScoped: 'oauth' },
   );
 }
 
@@ -277,7 +277,7 @@ describe('an owner-scoped server', () => {
       {
         clientFactory: factory,
         oauth: connector,
-        ownerScoped: true,
+        ownerScoped: 'oauth',
         random: () => 0.5,
       },
     );
@@ -363,6 +363,38 @@ describe('an owner-scoped server', () => {
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(open).toHaveBeenCalledTimes(2);
+
+    await runtime.stop();
+  });
+});
+
+describe('a runtime whose every server is owner-scoped', () => {
+  it('A header server reconnects and refreshes only at an attempt start', async () => {
+    vi.useFakeTimers();
+    const { factory, disconnects, clients } = recordingFactory();
+    const { connector } = connectorOf(connection('grants-1'));
+
+    const runtime = new McpRuntimeService(
+      { docs: { url: RESOURCE, protectedValues: ['header-value'] } },
+      { clientFactory: factory, oauth: connector, ownerScoped: 'every' },
+    );
+
+    await runtime.start();
+    await vi.advanceTimersByTimeAsync(5 * HOUR_MS);
+
+    expect(clients[0]?.discover).toHaveBeenCalledTimes(1);
+
+    disconnects[0]?.();
+    await vi.advanceTimersByTimeAsync(10 * HOUR_MS);
+
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(stateOf(runtime)).toMatchObject({ state: 'unavailable' });
+
+    await attemptStart(runtime);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(stateOf(runtime)).toMatchObject({ state: 'available' });
 
     await runtime.stop();
   });

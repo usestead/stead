@@ -163,8 +163,10 @@ async function startWorkspaceMcp(
     },
   );
 
-  const dynamicResolver =
-    attemptWorkspace.attemptDynamicResolver(workspaceMcpKey);
+  const dynamicResolver = attemptWorkspace.attemptDynamicResolver(
+    input.chatId,
+    workspaceMcpKey,
+  );
 
   return { workspaceMcpListing, workspaceMcpKey, dynamicResolver };
 }

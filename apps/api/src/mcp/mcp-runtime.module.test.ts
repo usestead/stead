@@ -4,7 +4,11 @@ import { isRecord } from '@workspace/runtime-safety';
 
 import { StoredCredentialRepository } from '../credential-store/storage/stored-credential.repository';
 import { OwnerGrantStoreModule } from '../credential-store/credential-store.module';
-import { OwnerMcpBindings } from '../credential-store/mcp-grants';
+import {
+  OwnerMcpBindings,
+  OwnerMcpServers,
+} from '../credential-store/mcp-grants';
+import { OwnerServerClients } from './owner-server-clients';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
 import { MachineConnector } from '../machines/machine-connector.service';
@@ -122,10 +126,25 @@ describe('McpRuntimeModule', () => {
         isRecord(provider) && provider['provide'] === WorkspaceMcpClients,
     );
 
+    const oauthDeps: unknown = expect.any(Symbol);
+
     expect(workspaceProvider).toMatchObject({
       provide: WorkspaceMcpClients,
-      inject: [McpRuntimeService, MachineConnector, expect.any(Symbol)],
+      inject: [
+        McpRuntimeService,
+        MachineConnector,
+        oauthDeps,
+        OwnerServerClients,
+      ],
     });
+
+    // The declared sets read the declarations of each owner on that owner's lane (D9).
+    expect(providers).toContainEqual(
+      expect.objectContaining({
+        provide: OwnerServerClients,
+        inject: [McpRuntimeService, OwnerMcpServers, oauthDeps],
+      }),
+    );
 
     expect(providers).toContainEqual(
       expect.objectContaining({
