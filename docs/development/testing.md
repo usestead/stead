@@ -225,6 +225,13 @@ containers.
 - The Rust fuzz workflow uses a pinned nightly to exercise Machine configuration
   and gRPC request decoding. It starts with the fixtures in `fuzz/seeds/` and
   uploads failing inputs for replay.
+- Rust proofs runs [Verus](https://verus-lang.github.io/verus/guide/) over
+  `crates/machine-match`, the match search that decides where `ReplaceText`
+  edits a file. The proof covers sources and patterns of any length; an
+  ordinary build erases it. Verus does not check callers in other crates, and
+  it does not model the filesystem or processes, so those stay with the tests.
+  Run it locally with the release that `.github/workflows/rust-proofs.yml`
+  pins and `cargo verus verify -p machine-match`.
 - Run `cargo bench --locked -p stead-machine --bench file_service` to measure
   paged search and `ReplaceText` on repeated near-matches. The benchmark uses
   the file service over loopback and excludes fixture setup. The manual Rust

@@ -1,0 +1,21 @@
+[package]
+name = "machine-match"
+description = "Verified exact byte matching for text replacement"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Matches the Verus release in .github/workflows/rust-proofs.yml. Change both
+# together.
+vstd = "=0.0.0-2026-12-20-0236"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }

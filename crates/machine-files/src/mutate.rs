@@ -10,6 +10,7 @@ use std::{
 };
 
 use machine_core::{Context, refusal};
+use machine_match::find_matches;
 use machine_protocol::v1::{
     AmbiguousText, FileFailure, FileFailureReason, Occurrence, ReplaceTextRequest,
     ReplaceTextResponse, Replaced, WriteFileRequest, WriteFileResponse, WriteMode, Written,
@@ -52,8 +53,7 @@ fn replace_failure(
     }
 }
 
-/// The most occurrences an ambiguity names, and the widest excerpt line.
-const MAX_OCCURRENCES: usize = 10;
+/// The widest excerpt line, and the size of all excerpts together.
 const MAX_EXCERPT_LINE_BYTES: usize = 200;
 const MAX_EXCERPT_BYTES: usize = 8 * 1024;
 const MAX_EXCERPT_LINES: usize = 256;
@@ -151,7 +151,6 @@ fn ambiguous_text(text: &str, positions: &[usize], old_len: usize, count: usize)
     let mut lines_left = MAX_EXCERPT_LINES;
     let occurrences = positions
         .iter()
-        .take(MAX_OCCURRENCES)
         .map(|&position| {
             let first = line_of(position);
             Occurrence {
@@ -195,40 +194,6 @@ fn line_count(bytes: &[u8]) -> Option<u32> {
     }
     let breaks = bytes.iter().filter(|b| **b == b'\n').count();
     checked_line_count(breaks, bytes.last() == Some(&b'\n'))
-}
-
-fn find_matches(source: &[u8], pattern: &[u8]) -> (usize, Vec<usize>) {
-    let mut prefix = vec![0; pattern.len()];
-    let mut prefix_length = 0;
-    for index in 1..pattern.len() {
-        while prefix_length > 0 && pattern[index] != pattern[prefix_length] {
-            prefix_length = prefix[prefix_length - 1];
-        }
-        if pattern[index] == pattern[prefix_length] {
-            prefix_length += 1;
-        }
-        prefix[index] = prefix_length;
-    }
-
-    let mut matched = 0;
-    let mut count = 0;
-    let mut positions = Vec::with_capacity(MAX_OCCURRENCES);
-    for (index, byte) in source.iter().copied().enumerate() {
-        while matched > 0 && byte != pattern[matched] {
-            matched = prefix[matched - 1];
-        }
-        if byte == pattern[matched] {
-            matched += 1;
-            if matched == pattern.len() {
-                count += 1;
-                if positions.len() < MAX_OCCURRENCES {
-                    positions.push(index + 1 - pattern.len());
-                }
-                matched = prefix[matched - 1];
-            }
-        }
-    }
-    (count, positions)
 }
 
 enum ReplaceReadError {
@@ -625,36 +590,6 @@ fn replace_blocking(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proptest::{collection::vec, prop_assert_eq, proptest};
-
-    proptest! {
-        #[test]
-        fn match_count_and_retained_offsets_agree_with_byte_windows(
-            // A small alphabet makes repeated bytes and overlapping matches common.
-            source in vec(0_u8..4, 0..256),
-            pattern in vec(0_u8..4, 1..12),
-        ) {
-            let mut expected_positions: Vec<_> = source
-                .windows(pattern.len())
-                .enumerate()
-                .filter_map(|(offset, window)| (window == pattern).then_some(offset))
-                .collect();
-            let expected_count = expected_positions.len();
-            expected_positions.truncate(10);
-
-            let (count, positions) = find_matches(&source, &pattern);
-            prop_assert_eq!(count, expected_count);
-            prop_assert_eq!(positions, expected_positions);
-        }
-    }
-
-    #[test]
-    fn finds_overlapping_matches_and_retains_only_the_first_ten_positions() {
-        let (count, positions) = find_matches(b"aaaa", b"aa");
-
-        assert_eq!(count, 3);
-        assert_eq!(positions, [0, 1, 2]);
-    }
 
     #[test]
     fn ambiguity_excerpts_keep_counts_within_the_total_budget() {
