@@ -16,6 +16,8 @@ import {
   SidebarGroupLabel,
 } from "@workspace/ui/components/sidebar";
 
+import { useHydrated } from "@/lib/hooks/use-hydrated";
+
 /** Drag handle at the title row's right end, shown while the row is hovered
  *  or holds keyboard focus. */
 function SectionDragHandle({
@@ -58,8 +60,13 @@ function SectionTitle({
   summary: ReactNode;
   open: boolean;
 }) {
+  const hydrated = useHydrated();
+
   return (
-    <SidebarGroupLabel render={<CollapsibleTrigger />} className="w-full">
+    <SidebarGroupLabel
+      render={<CollapsibleTrigger disabled={!hydrated} />}
+      className="w-full"
+    >
       <ChevronRightIcon
         aria-hidden="true"
         className="mr-1 transition-transform duration-200 in-data-panel-open:rotate-90"
