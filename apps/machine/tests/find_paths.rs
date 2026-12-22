@@ -259,6 +259,12 @@ async fn an_unreadable_directory_ends_the_walk_unless_it_is_ignored() {
     let locked = root.join("locked");
     std::fs::create_dir(&locked).unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() {
+        eprintln!(
+            "skipping the unreadable directory case: this user can read mode 000 directories"
+        );
+        return;
+    }
     let (_child, channel) = machine.attach().await;
     let mut client = FileServiceClient::new(channel);
 

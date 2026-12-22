@@ -200,9 +200,10 @@ file skips the toolchain and passes.
 
 A mutant is measured against the whole workspace's tests, because the daemon's
 integration tests under `apps/machine/tests` cover most of the crates'
-behavior. `.cargo/mutants.toml` holds that setting. cargo-mutants checks only
-the mutated packages before it starts, so each shard first requires the whole
-suite to pass: a test that already fails would report every mutant as caught.
+behavior. `.cargo/mutants.toml` holds that setting. Nextest runs the tests, so a
+doctest detects no mutant. cargo-mutants checks only the mutated packages before
+it starts, so each shard first requires the whole suite to pass: a test that
+already fails would report every mutant as caught.
 
 cargo-mutants does not see inside the `verus!` macro, so proven code carries no
 mutant and its proof is the check. The `fuzz` crate is a separate workspace and
@@ -210,13 +211,14 @@ is not mutated.
 
 ```bash
 git diff --merge-base origin/master -- '*.rs' > changed.diff
-cargo nextest run --locked --workspace --all-features
-cargo mutants --workspace --in-place --baseline skip --timeout 180 --in-diff changed.diff
+cargo nextest run --locked --workspace --all-features &&
+  cargo mutants --workspace --in-place --baseline skip --timeout 180 --in-diff changed.diff
 ```
 
 This needs `cargo-mutants` and `cargo-nextest`, which the Nix shell does not
-provide. `--in-place` edits the working
-tree and restores it, so keep other edits and builds out of it while it runs.
+provide. `--in-place` edits the working tree, so keep other edits and builds out
+of it while it runs. An interrupted run can leave a mutation behind; search for
+`changed by cargo-mutants` before you commit.
 
 ## API DAST
 
