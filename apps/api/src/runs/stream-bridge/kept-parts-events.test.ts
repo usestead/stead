@@ -19,6 +19,22 @@ const CALL = {
   outcome: 'success',
 };
 
+/** A Confirm card of a Workspace OAuth entry (add-owner-mcp-oauth D11). */
+const LOGIN_CARD = {
+  serverName: 'docs',
+  resourceOrigin: 'https://mcp.example.com',
+  issuerHost: 'login.other.net',
+  warning: 'Login is handled by login.other.net, not mcp.example.com',
+  action: 'confirm' as const,
+  confirm: {
+    root: 'machine://devl/srv/work',
+    resource: 'https://mcp.example.com/mcp',
+    issuer: 'https://login.other.net',
+    digest: 'd'.repeat(64),
+    digestKeyId: 'key-1',
+  },
+};
+
 describe('keptPartEvents', () => {
   it('replays kept text as a model delta', () => {
     expect(keptPartEvents([{ type: 'text', text: 'reading' }])).toEqual([
@@ -176,6 +192,14 @@ describe('keptPartEvents', () => {
   });
 
   it('replays a kept step-cap marker as the cap event', () => {
+    expect(
+      keptPartEvents([{ type: 'data-mcp-login-card', data: LOGIN_CARD }]),
+    ).toEqual([
+      { eventType: 'run.mcp_login_card', payload: { card: LOGIN_CARD } },
+    ]);
+    expect(
+      keptPartEvents([{ type: 'data-mcp-login-card', data: { action: 'x' } }]),
+    ).toEqual([]);
     expect(
       keptPartEvents([
         { type: 'data-cap-notice', data: { stepsUsed: 4, maxSteps: 4 } },

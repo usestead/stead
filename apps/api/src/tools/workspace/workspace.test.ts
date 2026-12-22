@@ -1149,6 +1149,72 @@ describe('Workspace host tools', () => {
     expect(cell.commit).toHaveBeenNthCalledWith(1, onLocal(root));
     expect(cell.commit).toHaveBeenNthCalledWith(2, onLocal(nextRoot));
   });
+  it('The entry result names the reason auth, and only the owner sink gets the card', async () => {
+    const state: WorkspaceMcpEntryState = {
+      key: { chatId: 'chat-1', root: onLocal(root), generation: 1 },
+      servers: [
+        { id: 'docs', state: 'unavailable', reason: 'auth' },
+        { id: 'down', state: 'unavailable', reason: 'source_disconnected' },
+      ],
+    };
+
+    const card = {
+      serverName: 'docs',
+      resourceOrigin: 'https://mcp.example.com',
+      issuerHost: 'login.other.net',
+      warning: 'Login is handled by login.other.net, not mcp.example.com',
+      action: 'confirm' as const,
+      confirm: {
+        root: 'machine://devl/srv/work',
+        resource: 'https://mcp.example.com/mcp',
+        issuer: 'https://login.other.net',
+        digest: 'd'.repeat(64),
+        digestKeyId: 'key-1',
+      },
+    };
+
+    const mcp = fakeWorkspaceMcp(state);
+
+    const loginCards = vi
+      .spyOn(mcp.clients, 'loginCards')
+      .mockReturnValue([card, { ...card, serverName: 'down' }]);
+
+    const reported: Array<unknown> = [];
+
+    vi.spyOn(WorkspaceBindingRepository.prototype, 'enter').mockResolvedValue({
+      status: 'bound',
+      previousRoot: null,
+      generation: 1,
+    });
+
+    const result = await enterWorkspaceTool.execute(
+      context({
+        workspaceMcp: mcp.clients,
+        onMcpLoginCard: (value) => reported.push(value),
+      }),
+      { path: root },
+    );
+
+    expect(result).toMatchObject({
+      status: 'success',
+      mcpServers: state.servers,
+    });
+    expect(loginCards).toHaveBeenCalledWith({
+      chatId: 'chat-1',
+      root: onLocal(root),
+      generation: 1,
+    });
+    // A card goes to the owner only for a server the result reports as auth.
+    expect(reported).toEqual([card]);
+
+    // The entry result holds no URL, no digest, and no action.
+    const visible = JSON.stringify(result);
+    expect(visible).not.toContain('https://mcp.example.com');
+    expect(visible).not.toContain(card.confirm.digest);
+    expect(visible).not.toContain('confirm');
+    expect(visible).not.toContain('login.other.net');
+  });
+
   it('keeps Workspace MCP state and transfers only a started attempt', async () => {
     const { additions } = seededAdditions();
     additions.disableAll();

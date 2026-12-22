@@ -1,4 +1,5 @@
 import type { ProviderMetadata } from 'ai';
+import type { McpLoginCard } from '../../mcp/mcp-login-card';
 import { isRecord, isString } from '@workspace/runtime-safety';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
 import { ChatsRepository } from '../../chats/chats-repository';
@@ -84,6 +85,8 @@ export type OpenToolCall = {
   permission?: PermissionDecision;
   /** Derived-locator decisions, collected while the executor runs. */
   derivedDecisions?: Array<DerivedDecisionRecord>;
+  /** Login cards of MCP servers that need the owner, collected while the executor runs. */
+  loginCards?: Array<McpLoginCard>;
   /** Absent means model-origin (tool-activity-origin.ts). */
   origin?: ToolActivityOrigin;
   /**
@@ -472,6 +475,18 @@ export class ToolLifecycle {
   }
 
   /**
+   * A login card reaches run execution through the tool context while the
+   * executor runs, like a derived decision, and is recorded at settlement:
+   * a display-only part after the call's part, with its own Run event.
+   */
+  recordLoginCard(toolCallId: string, card: McpLoginCard): void {
+    const open = this.#open.get(toolCallId);
+
+    if (open === undefined) return;
+    (open.loginCards ??= []).push(card);
+  }
+
+  /**
    * The admission outcome every tool call commits — the model's own calls
    * and the system-origin instruction reads alike: record the trusted
    * decision on the open call, emit `tool.requested`, emit `tool.started`
@@ -593,6 +608,19 @@ export class ToolLifecycle {
       { result, open, providerMetadata, interrupted },
       retained,
     );
+
+    this.#recordLoginCards(open?.loginCards ?? []);
+  }
+
+  /** Each login card after its call's part, with the Run event that streams it. */
+  #recordLoginCards(cards: ReadonlyArray<McpLoginCard>): void {
+    for (const card of cards) {
+      this.#deps.enqueueEvent('run.mcp_login_card', { card });
+      this.#deps.state.collector.notice({
+        type: 'data-mcp-login-card',
+        data: card,
+      });
+    }
   }
 
   #recordPart(

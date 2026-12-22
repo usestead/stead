@@ -7,6 +7,7 @@
  * chunks without importing the bridge's service.
  */
 
+import type { McpLoginCard } from '../../mcp/mcp-login-card';
 import { isNumber, isRecord, isString } from '@workspace/runtime-safety';
 
 /** The part chunks of a reply (a subset of the AI SDK UI-message chunks). */
@@ -45,6 +46,7 @@ export type UiChunk =
       type: 'data-cap-notice';
       data: { stepsUsed: number; maxSteps: number };
     }
+  | { type: 'data-mcp-login-card'; data: McpLoginCard }
   | { type: 'data-compaction-failed'; data: Record<string, never> }
   | { type: 'data-compaction-disabled'; data: Record<string, never> }
   | {

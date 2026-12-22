@@ -68,6 +68,7 @@ export class OwnerMcpBindingsController {
   ): Promise<void> {
     const result = await confirmBinding(this.deps, userId, {
       chatId: body.chatId,
+      root: body.root,
       serverName: body.server,
       resource: body.resource,
       issuer: body.issuer,

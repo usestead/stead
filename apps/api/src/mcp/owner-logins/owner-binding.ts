@@ -70,6 +70,8 @@ export type OwnerBindingDeps = {
 /** What the entry card showed, as the confirm request carries it back. */
 export type BindingConfirmRequest = {
   readonly chatId: string;
+  /** The Workspace root the card was shown for: a card of another root is stale. */
+  readonly root: string;
   readonly serverName: string;
   readonly resource: string;
   readonly issuer: string;
@@ -95,14 +97,17 @@ function collides(
 async function targetOf(
   deps: OwnerBindingDeps,
   ownerUserId: string,
-  chatId: string,
-): Promise<BindingTarget | undefined> {
-  const root = await deps.chatRoot(ownerUserId, chatId);
+  request: Pick<BindingConfirmRequest, 'chatId' | 'root'>,
+): Promise<BindingTarget | 'server_changed' | undefined> {
+  const root = await deps.chatRoot(ownerUserId, request.chatId);
   const workspace = root == null ? undefined : machineWorkspaceTarget(root);
 
-  return workspace === undefined
-    ? undefined
-    : { machine: workspace.machine, rootPath: workspace.path };
+  if (workspace === undefined) return undefined;
+
+  // The Chat left the root of the card: approving it would bind another root.
+  if (root !== request.root) return 'server_changed';
+
+  return { machine: workspace.machine, rootPath: workspace.path };
 }
 
 function sameOrigin(left: string, right: string): boolean {
@@ -125,7 +130,9 @@ export async function confirmBinding(
     return 'name_collision';
   }
 
-  const target = await targetOf(deps, ownerUserId, request.chatId);
+  const target = await targetOf(deps, ownerUserId, request);
+
+  if (target === 'server_changed') return target;
 
   const entry =
     target === undefined

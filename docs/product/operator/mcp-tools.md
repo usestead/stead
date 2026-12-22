@@ -486,8 +486,19 @@ object that sets `scope`:
   server in `auth` reconnects only when its grant or binding changed, and the
   attempt waits for it for at most 30 seconds. A reconnect stops when the
   attempt ends, and a changed grant stays pending for the next attempt start.
-- A server that needs a login shows no card in the Chat yet. The owner
-  connects or confirms through the API routes below.
+- When the owner enters the Workspace, the entry result reports a server that
+  needs a login as `auth`, and the owner sees a login card beside it: the
+  server name, the origin that receives the token, the login host, and the
+  registrable-domain warning when it applies. The card offers Connect when no
+  usable grant exists, and Confirm when the owner's grant of that server only
+  lacks a binding for this root. The card is a display-only part of the reply:
+  no model request, compaction, search, recall, public share, or shared fork
+  carries it. A Chat whose root came from Chat creation, a Project, or a fork
+  shows no card until the owner enters the Workspace; the server stays `auth`.
+- Connect from a card opens the login at once when the fresh answer names the
+  origin, the login host, and the warning that the card showed. When the entry
+  or its metadata changed since, the card shows the fresh answer first and
+  opens the login only when the owner continues.
 
 ### Owner logins and Connect
 
@@ -534,8 +545,10 @@ A grant binding is the approval of an owner for one Workspace entry with OAuth
 at one Workspace root. A login from a Workspace entry writes its binding with
 the grant. When the owner already holds a grant of that resource and issuer,
 `POST /api/v1/me/mcp/bindings` confirms its use for the entry of a Chat
-without a new login: the request names the Chat, the server, the resource and
-issuer of the grant, and the digest and key id that the entry card showed.
+without a new login: the request names the Chat, the Workspace root the card
+was shown for, the server, the resource and issuer of the grant, and the digest
+and key id that the entry card showed. A card of another root than the one the
+Chat is bound to now answers `409` with `server_changed`.
 
 - Stead takes the Machine and the root from the Chat and reads the entry again
   from the Machine. The digest must name that entry under the key id the card

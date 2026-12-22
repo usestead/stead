@@ -117,6 +117,7 @@ function setup(
 
 const request = (digest = keyedDefinitionDigest(rotated, FACTS)) => ({
   chatId: 'chat-1',
+  root: 'machine://devl/srv/work',
   serverName: 'docs',
   resource: 'https://mcp.example/mcp/',
   issuer: 'https://auth.example',
@@ -124,6 +125,16 @@ const request = (digest = keyedDefinitionDigest(rotated, FACTS)) => ({
 });
 
 describe('confirmBinding', () => {
+  it('A card of another Workspace root is refused: the Chat switched roots since', async () => {
+    const test = setup({ root: 'machine://devl/srv/other' });
+
+    await expect(confirmBinding(test.deps, 'owner-a', request())).resolves.toBe(
+      'server_changed',
+    );
+    expect(test.deps.readEntry).not.toHaveBeenCalled();
+    expect(test.confirm).not.toHaveBeenCalled();
+  });
+
   it('The owner confirms: the binding names the root of the Chat and a digest under the first key', async () => {
     const test = setup();
 

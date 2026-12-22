@@ -374,6 +374,56 @@ describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () =>
     expect(sent.some(({ auth }) => auth === `Bearer ${TOKEN}`)).toBe(true);
   });
 
+  it('The entry result offers Confirm for a granted server with no binding, and Connect with no grant', async () => {
+    const granted = await setup();
+    await seedOwnerGrant(granted.repository, OWNER);
+    await granted.clients.startForChat(KEY, SCOPE);
+
+    const confirmKey: unknown = expect.objectContaining({
+      resource: GRANT_RESOURCE,
+      issuer: GRANT_ISSUER,
+    });
+
+    expect(granted.clients.loginCards(KEY)).toEqual([
+      expect.objectContaining({
+        serverName: 'docs',
+        resourceOrigin: 'https://mcp.example',
+        issuerHost: 'auth.example',
+        action: 'confirm',
+        confirm: confirmKey,
+      }),
+    ]);
+
+    const missing = await setup();
+    await missing.clients.startForChat(KEY, SCOPE);
+
+    expect(missing.clients.loginCards(KEY)).toEqual([
+      {
+        serverName: 'docs',
+        resourceOrigin: 'https://mcp.example',
+        issuerHost: 'auth.example',
+        // `example` is not on the Public Suffix List: each host is its own domain.
+        warning: 'Login is handled by auth.example, not mcp.example',
+        action: 'connect',
+      },
+    ]);
+  });
+
+  it('A connected server and a server named like an operator server get no card', async () => {
+    const connected = await setup();
+    await seedOwnerGrant(connected.repository, OWNER);
+    connected.bindings.push(binding());
+    await connected.clients.startForChat(KEY, SCOPE);
+
+    expect(connected.clients.loginCards(KEY)).toEqual([]);
+
+    const collides = await setup({ operatorIds: ['docs'] });
+    await collides.clients.startForChat(KEY, SCOPE);
+
+    expect(collides.clients.loginCards(KEY)).toEqual([]);
+    expect(collides.clients.loginCards({ ...KEY, generation: 9 })).toEqual([]);
+  });
+
   it('A server that only the Machine can reach is unavailable, with no relay', async () => {
     const { clients, repository, bindings, machineOpens, sent } = await setup({
       addresses: [{ address: '10.1.2.3', family: 4 }],

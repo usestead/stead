@@ -33,6 +33,11 @@ describe('conversation evidence', () => {
           { type: 'text', text: 'alpha' },
           { type: 'reasoning', text: 'hidden' },
           { type: 'tool-search', output: 'also hidden' },
+          // The search projection and recall never read a login card.
+          {
+            type: 'data-mcp-login-card',
+            data: { serverName: 'docs', issuerHost: 'login.other.net' },
+          },
           { type: 'text', text: 'beta' },
           { type: 'text', text: 'gamma' },
         ]),

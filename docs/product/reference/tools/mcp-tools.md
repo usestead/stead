@@ -78,7 +78,8 @@ server before it offers tools.
 A Workspace entry with OAuth uses the grant of the Chat's owner, and only once
 the owner approved that entry at that Workspace root. Until then it is
 unavailable with the reason `auth`, also when the owner holds a grant of the
-same server elsewhere. The model sees only that reason. An entry named like an
+same server elsewhere. The model sees only that reason. The owner sees a
+login card beside the entry result, with Connect or Confirm. An entry named like an
 operator server is unavailable with the reason `name_collision`, and the
 operator server keeps its tools.
 

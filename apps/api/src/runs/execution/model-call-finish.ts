@@ -291,7 +291,7 @@ export async function finishModelCall(
   // goes through onError → the streamedText-only parts above (reasoning
   // dropped, like text-in-progress today).
   if (state.cappedAt !== null) {
-    state.collector.capNotice({
+    state.collector.notice({
       type: 'data-cap-notice',
       data: { stepsUsed: state.cappedAt, maxSteps: state.cappedAt },
     });

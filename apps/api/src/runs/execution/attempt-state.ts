@@ -403,7 +403,7 @@ export class AttemptState implements AttemptStateView {
     if (this.#automaticCompactionDisabled) return false;
 
     this.#automaticCompactionDisabled = true;
-    this.#collector.compactionNote({
+    this.#collector.notice({
       type: 'data-compaction-disabled',
       data: {},
     });

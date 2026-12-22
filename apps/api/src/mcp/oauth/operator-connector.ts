@@ -15,6 +15,16 @@ export type McpOAuthServer = {
   readonly oauth: Readonly<{ scope?: string; authorizationServer?: string }>;
 };
 
+/**
+ * What an owner must do for a server in `auth`, and the issuer that the
+ * discovery named: Connect when no usable grant exists, Confirm when a usable
+ * grant exists and no binding applies. Only owner-scoped servers name one.
+ */
+export type McpOAuthLogin = {
+  readonly issuer: string;
+  readonly action: 'connect' | 'confirm';
+};
+
 /** What a server's OAuth state is when a connection is about to open. */
 export type McpOAuthOpening =
   | {
@@ -22,6 +32,7 @@ export type McpOAuthOpening =
       readonly kind: 'auth';
       readonly resource: string;
       readonly fingerprint: string;
+      readonly login?: McpOAuthLogin;
     }
   | {
       readonly kind: 'connection';
@@ -41,6 +52,8 @@ export type McpOAuthOpening =
       readonly authFingerprint: () => string;
       /** Closes the sockets of the connection and of its refreshes. */
       readonly dispose: () => void;
+      /** What the owner must do after a lost access, for an owner-scoped server. */
+      readonly lostLogin?: () => McpOAuthLogin | undefined;
     };
 
 export type McpOAuthConnector = {

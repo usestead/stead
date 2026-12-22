@@ -12382,6 +12382,82 @@ describe('RunExecutionService executeRun — tool loop', () => {
     });
   });
 
+  it('records a login card as a display-only part after the call, with its own event', async () => {
+    const spies = mockNormalExecutionRepositories();
+    const toolOptions = withDeclaredTool();
+    const appended = recordAppendedEvents();
+    const capturing = makeCapturingClient();
+
+    const card = {
+      serverName: 'docs',
+      resourceOrigin: 'https://mcp.example.com',
+      issuerHost: 'auth.example.com',
+      action: 'connect' as const,
+    };
+
+    let captured: ToolContext | undefined;
+
+    const execute = vi.fn((context: ToolContext) => {
+      captured = context;
+      context.onMcpLoginCard?.(card);
+
+      return Promise.resolve({ status: 'success' as const, hits: 1 });
+    });
+
+    const execution = makeExecutionService(
+      capturing.client,
+      makeDynamicResolver({
+        id: toolDeclaration.id,
+        description: toolDeclaration.description,
+        classification: 'unverified',
+        inputSchema: toolDeclaration.inputSchema,
+        execute,
+      }),
+      undefined,
+      toolOptions,
+    );
+
+    await execution.service.executeRun(executionInput(capturing.client));
+    const options = capturing.streamOptions();
+    const settled = await executeBoundTool(options, { q: 'stead' }, 'call-1');
+    await options.onFinish?.({
+      text: 'answer',
+      usage: ZERO_USAGE,
+      finishReason: 'stop',
+      stepCount: 1,
+    });
+
+    // The model-visible result holds no field of the card.
+    expect(settled).toStrictEqual({ status: 'success', hits: 1 });
+    const types = appended.map((entry) => entry.type);
+    const completed = types.indexOf('tool.completed');
+    expect(types[completed + 1]).toBe('run.mcp_login_card');
+    expect(appended[completed + 1]?.payload).toStrictEqual({ card });
+    expect(appended[completed]?.payload).not.toHaveProperty('loginCards');
+
+    const parts = spies.createAssistantReplyIfAbsent.mock.calls[0]?.[0]?.parts;
+
+    const types2 = (parts ?? []).map((part) =>
+      isRecord(part) ? part['type'] : undefined,
+    );
+
+    expect(types2).toEqual([
+      `tool-${toolDeclaration.id}`,
+      'data-mcp-login-card',
+      'text',
+    ]);
+    expect(parts?.[1]).toStrictEqual({
+      type: 'data-mcp-login-card',
+      data: card,
+    });
+
+    // A card after the call settled is dropped.
+    captured?.onMcpLoginCard?.(card);
+    expect(
+      appended.filter((entry) => entry.type === 'run.mcp_login_card'),
+    ).toHaveLength(1);
+  });
+
   it('keeps the refused-file count of a grep-file derived decision', async () => {
     const spies = mockNormalExecutionRepositories();
     const toolOptions = withDeclaredTool();

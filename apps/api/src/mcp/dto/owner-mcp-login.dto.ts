@@ -160,6 +160,17 @@ export class ConfirmOwnerMcpBindingRequest {
   server!: string;
 
   @ApiProperty({
+    description:
+      'The Workspace root the card was shown for. A card of another root than the Chat is bound to answers `409` with `server_changed`.',
+    minLength: 1,
+    maxLength: CALLBACK_FIELD_LIMIT,
+  })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(CALLBACK_FIELD_LIMIT)
+  root!: string;
+
+  @ApiProperty({
     description: 'The resource of the grant the card named.',
     minLength: 1,
     maxLength: CALLBACK_FIELD_LIMIT,

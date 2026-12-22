@@ -212,6 +212,24 @@ describe("ReplyReducer", () => {
     ]);
   });
 
+  it("places a login card where the stream carried it", () => {
+    const card = {
+      serverName: "docs",
+      resourceOrigin: "https://mcp.example.com",
+      issuerHost: "auth.example.com",
+      action: "connect",
+    };
+
+    const reply = replyOf([
+      ...text("run-1:text-1", "Entered."),
+      { type: EventType.CUSTOM, name: "stead.mcp-login-card", value: card },
+    ]);
+
+    expect(reply.parts.slice(1)).toEqual([
+      { type: "data-mcp-login-card", data: card },
+    ]);
+  });
+
   it("removes only superseded messages and reindexes retained content and tools", () => {
     const reducer = new ReplyReducer();
 

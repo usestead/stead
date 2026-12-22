@@ -31,17 +31,18 @@ import {
 import {
   collisionOf,
   configuredEntries,
-  isOAuthEntry,
   runtimeDefinitions,
   runtimeState,
   unavailable,
   type WorkspaceMcpServerState,
 } from './workspace/workspace-mcp-entries';
 import { type WorkspaceConnectorDeps } from './workspace/workspace-oauth-connector';
+import { type McpLoginCard } from './mcp-login-card';
+import { workspaceLoginCards } from './workspace/workspace-login-card';
 import {
-  holdUntilSettled,
+  allowsOwnerConnector,
   ownerConnector,
-  usesOwnerCredentials,
+  reconnectHolding,
   type AttemptGate,
   type WorkspaceAttemptScope,
 } from './workspace/attempt-scope';
@@ -180,7 +181,12 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     const existing = this.records.get(id);
 
     // A set started with no owner connector gets one once a scope allows it.
-    if (existing !== undefined && this.lacksOwnerConnector(existing)) {
+    if (
+      existing !== undefined &&
+      existing.gate === undefined &&
+      this.oauth !== undefined &&
+      allowsOwnerConnector(this.scopes.get(key.chatId), existing.configs)
+    ) {
       await this.stopRecord(existing);
     } else if (existing !== undefined) {
       existing.lastUsed = this.now();
@@ -315,36 +321,31 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     record.runtime.stopOwnerScoped();
   }
 
-  /** A set with an entry with `oauth` and no owner connector, whose Chat now has a scope that allows one. */
-  private lacksOwnerConnector(record: ClientSet): boolean {
+  /** At an attempt start: one reconnect of each owner-scoped server, with the changed-grant wait. */
+  private async reconnectOwnerScoped(record: ClientSet): Promise<void> {
     const scope = this.scopes.get(record.key.chatId);
 
-    return (
-      record.gate === undefined &&
-      this.oauth !== undefined &&
-      scope !== undefined &&
-      usesOwnerCredentials(scope.origin) &&
-      configuredEntries(record.configs, []).some(isOAuthEntry)
-    );
+    if (record.gate !== undefined) {
+      await reconnectHolding(record.gate, scope, record.runtime);
+    }
   }
 
-  /** At an attempt start: one reconnect of each owner-scoped server, which holds the gate until it settles (N48). */
-  private async reconnectOwnerScoped(record: ClientSet): Promise<void> {
-    const gate = record.gate;
-    const scope = this.scopes.get(record.key.chatId);
+  /**
+   * The login card of each Workspace entry with `oauth` that is in `auth`
+   * and whose connector named an action (D11). Nothing is read again: the
+   * card comes from what the last connect saw.
+   */
+  loginCards(key: WorkspaceMcpKey): ReadonlyArray<McpLoginCard> {
+    const record = this.records.get(keyString(key));
+    const ring = this.oauth?.ring;
 
-    if (gate === undefined || scope === undefined) return;
+    if (record === undefined || ring === undefined) return [];
 
-    if (!usesOwnerCredentials(scope.origin)) return;
-    gate.starting += 1;
-
-    try {
-      const connects = await record.runtime.reconnectOwnerScoped(scope.signal);
-
-      for (const connect of connects) holdUntilSettled(gate, connect);
-    } finally {
-      gate.starting -= 1;
-    }
+    return workspaceLoginCards(ring, {
+      root: key.root,
+      configs: record.configs,
+      logins: record.runtime.snapshotLogins(),
+    });
   }
 
   async addToAttempt(

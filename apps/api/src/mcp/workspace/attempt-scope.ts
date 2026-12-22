@@ -1,6 +1,11 @@
 import { type RunOrigin } from '../../db/schema';
 import type { McpOAuthConnector } from '../oauth/operator-connector';
-import type { MachineWorkspaceTarget } from './machine-workspace-servers';
+import type { McpRuntimeService } from '../mcp-runtime.service';
+import type {
+  MachineWorkspaceTarget,
+  WorkspaceServerConfig,
+} from './machine-workspace-servers';
+import { configuredEntries, isOAuthEntry } from './workspace-mcp-entries';
 import {
   createWorkspaceConnector,
   type WorkspaceConnectorDeps,
@@ -73,4 +78,38 @@ export function ownerConnector(
     target: { machine: target.machine, rootPath: target.path },
     inAttempt: () => inAttempt(gate),
   });
+}
+
+/**
+ * At an attempt start: one reconnect of each owner-scoped server, with the
+ * changed-grant wait, while the gate counts the start as inside the attempt.
+ */
+export async function reconnectHolding(
+  gate: AttemptGate,
+  scope: WorkspaceAttemptScope | undefined,
+  runtime: Pick<McpRuntimeService, 'reconnectOwnerScoped'>,
+): Promise<void> {
+  if (scope === undefined || !usesOwnerCredentials(scope.origin)) return;
+  gate.starting += 1;
+
+  try {
+    const connects = await runtime.reconnectOwnerScoped(scope.signal);
+
+    // Each connect keeps the gate open until it settles (N48).
+    for (const connect of connects) holdUntilSettled(gate, connect);
+  } finally {
+    gate.starting -= 1;
+  }
+}
+
+/** Whether a set with these entries would get an owner connector under `scope`. */
+export function allowsOwnerConnector(
+  scope: WorkspaceAttemptScope | undefined,
+  configs: ReadonlyArray<WorkspaceServerConfig>,
+): boolean {
+  return (
+    scope !== undefined &&
+    usesOwnerCredentials(scope.origin) &&
+    configuredEntries(configs, []).some(isOAuthEntry)
+  );
 }

@@ -22,6 +22,7 @@ import { isRecord, isString } from '@workspace/runtime-safety';
 import { type ProviderMetadata } from 'ai';
 import { type RunEvent, type PermissionDecision } from '../../db/schema';
 import { type MessagePart } from '../../chats/context-builder';
+import { noticePartOf, type NoticePart } from './notice-parts';
 import { type SdkRefusal } from '../../models/model-client';
 import { type AuthoredContextItemPart } from '../../chats/context-item';
 import {
@@ -153,24 +154,6 @@ export type ToolActivityPart = {
    * part of the result, the thumbnail, or any model-facing text.
    */
   retainedMedia?: RetainedMediaJson;
-};
-
-/** The step-cap marker part (design D6): `type: "data-cap-notice"`, AI SDK
- * v6 data-part shape (payload nested under `.data`) so the SAME part renders
- * live (bridge → `data-cap-notice` stream chunk) and from history. */
-export type CapNoticePart = {
-  type: 'data-cap-notice';
-  data: { stepsUsed: number; maxSteps: number };
-};
-
-export type CompactionFailedPart = {
-  type: 'data-compaction-failed';
-  data: Record<string, never>;
-};
-
-export type CompactionDisabledPart = {
-  type: 'data-compaction-disabled';
-  data: Record<string, never>;
 };
 
 type PendingToolPart = { readonly type: 'pending-tool'; toolCallId: string };
@@ -398,11 +381,8 @@ class AssistantPartCollectorImpl {
     this.pendingToolIndexes.delete(part.toolCallId);
   }
 
-  capNotice(part: CapNoticePart): void {
-    this.collected.push(part);
-  }
-
-  compactionNote(part: CompactionFailedPart | CompactionDisabledPart): void {
+  /** A display-only part: a step-cap or compaction marker, or a login card. */
+  notice(part: NoticePart): void {
     this.collected.push(part);
   }
 
@@ -687,12 +667,10 @@ class DurableAssistantReconstructor {
 
         return;
       case 'run.step_cap_reached':
-        this.applyStepCapReached(event);
-
-        return;
+      case 'run.mcp_login_card':
       case 'run.compaction_failed':
       case 'run.compaction_disabled':
-        this.applyCompactionNote(event);
+        this.applyNotice(event);
 
         return;
       case 'tool.requested':
@@ -712,26 +690,10 @@ class DurableAssistantReconstructor {
     }
   }
 
-  private applyCompactionNote(event: RunEvent): void {
-    this.collector.compactionNote({
-      type:
-        event.eventType === 'run.compaction_failed'
-          ? 'data-compaction-failed'
-          : 'data-compaction-disabled',
-      data: {},
-    });
-  }
+  private applyNotice(event: RunEvent): void {
+    const part = noticePartOf(event.eventType, event.payload);
 
-  private applyStepCapReached(event: RunEvent): void {
-    const stepsUsed = eventPayloadNumber(event.payload, 'stepsUsed');
-    const maxSteps = eventPayloadNumber(event.payload, 'maxSteps');
-
-    if (stepsUsed !== undefined && maxSteps !== undefined) {
-      this.collector.capNotice({
-        type: 'data-cap-notice',
-        data: { stepsUsed, maxSteps },
-      });
-    }
+    if (part !== undefined) this.collector.notice(part);
   }
 
   private applyToolRequested(event: RunEvent): void {
