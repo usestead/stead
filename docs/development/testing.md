@@ -214,7 +214,8 @@ cargo nextest run --locked --workspace --all-features
 cargo mutants --workspace --in-place --baseline skip --timeout 180 --in-diff changed.diff
 ```
 
-This needs `cargo-mutants` and `cargo-nextest`. `--in-place` edits the working
+This needs `cargo-mutants` and `cargo-nextest`, which the Nix shell does not
+provide. `--in-place` edits the working
 tree and restores it, so keep other edits and builds out of it while it runs.
 
 ## API DAST

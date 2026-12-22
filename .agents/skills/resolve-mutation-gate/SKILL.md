@@ -108,7 +108,7 @@ The `Rust` job scores cargo-mutants reports: `caught` and `timeout` are detected
 
 - Measure: download `mutation-report-Rust-*` from the run and read each shard's `missed.txt`. The log of one mutant, with its diff, is under `log/`. A fresh measurement is the next push or a `mutation.yml` dispatch, as above.
 - Write the test where the behaviour is visible: a unit test in the crate, or an integration test under `apps/machine/tests`. Both count, because every mutant runs the whole workspace's tests.
-- Verify one mutant locally with `cargo mutants --workspace --in-place --baseline skip --timeout 180 --re '<text from missed.txt>'`, after the unmutated suite passes. It edits the working tree while it runs and then restores it. Without cargo-mutants, apply the mutation by hand as step 4 describes.
+- Verify one mutant locally with `cargo mutants --workspace --in-place --baseline skip --timeout 180 --re '<file>:<line>:<column>:'`, taken from `missed.txt`, after the unmutated suite passes. It edits the working tree while it runs and then restores it. Without cargo-mutants, apply the mutation by hand as step 4 describes.
 - Steps 2, 3 and 5 and the rules apply unchanged, with `missed` for `Survived` and `caught` for `Killed`. `#[mutants::skip]` and `exclude_re` are the banned equivalents of `// Stryker disable`.
 
 ## When the gate itself fails
