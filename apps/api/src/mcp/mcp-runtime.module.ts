@@ -26,13 +26,20 @@ import {
   createOperatorOAuthConnector,
   type OperatorOAuthStorage,
 } from './oauth/mcp-oauth-connector.provider';
+
+export {
+  createWorkspaceOAuthDeps,
+  type OperatorOAuthStorage,
+} from './oauth/mcp-oauth-connector.provider';
+
 import { type MutableStdioDefinition } from '@workspace/mcp-workspace';
 
 export const MCP_RUNTIME_SERVER_DEFINITIONS = Symbol(
   'MCP_RUNTIME_SERVER_DEFINITIONS',
 );
 
-const OPERATOR_OAUTH_STORAGE = Symbol('OPERATOR_OAUTH_STORAGE');
+/** The grant storage of the shared runtime, which Workspace client sets share for owner grants. */
+export const OPERATOR_OAUTH_STORAGE = Symbol('OPERATOR_OAUTH_STORAGE');
 
 export const EMPTY_MCP_RUNTIME_SERVER_DEFINITIONS: Readonly<
   Record<string, McpRuntimeServerDefinition>
@@ -155,6 +162,10 @@ function runtimeServerDefinitions(
       ],
     },
   ],
-  exports: [MCP_RUNTIME_SERVER_DEFINITIONS, McpRuntimeService],
+  exports: [
+    MCP_RUNTIME_SERVER_DEFINITIONS,
+    McpRuntimeService,
+    OPERATOR_OAUTH_STORAGE,
+  ],
 })
 export class McpRuntimeModule {}

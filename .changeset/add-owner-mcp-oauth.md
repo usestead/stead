@@ -6,8 +6,7 @@
 - Store MCP OAuth grants for each owner, visible only to that owner under
   row-level security. Owners list their grants with
   `GET /api/v1/me/mcp/grants` and disconnect one with
-  `DELETE /api/v1/me/mcp/grants/<id>`, which also revokes its refresh token. No
-  server uses an owner grant yet.
+  `DELETE /api/v1/me/mcp/grants/<id>`, which also revokes its refresh token.
 - `credential:rotate-keys` re-encrypts owner grants and reports skipped owner
   rows only as counts for each kind. The startup key check covers owner rows
   through their key ids alone, and now names only the missing key id.
@@ -19,8 +18,6 @@
 - A remote Workspace entry can turn OAuth on with `oauth`. The Machine reports
   its URL and scope and never opens it, and refuses such an entry with headers,
   `authorizationServer`, an `http` URL, or an interpolation token in its URL.
-  The entry stays unavailable until a later release opens it with the grant of
-  the owner.
 - Owners start an MCP login with `POST /api/v1/me/mcp/connect` for a Workspace
   entry of a Chat, or `POST /api/v1/me/mcp/bindings/<id>/connect` for a grant
   binding, and the callback page completes it through

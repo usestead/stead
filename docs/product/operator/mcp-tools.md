@@ -412,9 +412,9 @@ not attempted. Discovery has to succeed to find the grant of a server.
 ### Owner grants
 
 An owner grant is the OAuth grant of one owner for one MCP server resource and
-issuer. Owners hold their own grants and start them with Connect, below. No
-server uses an owner grant yet: a later release opens the Workspace entries
-that use them. The store keeps
+issuer. Owners hold their own grants and start them with Connect, below. A Workspace
+entry with OAuth uses the grant of the Chat's owner once a grant binding of
+that owner applies to it. The store keeps
 each owner grant under that owner's row-level security, so only a request with
 that owner's session reads it. `mcp:status`, `credential:status`, and every
 other operator command and endpoint show no owner grant. Only
@@ -464,9 +464,30 @@ object that sets `scope`:
 - The entry carries no `headers` and no `authorizationServer`. Each of these
   makes the server unavailable with a diagnostic that names the field.
 - The Machine reports the URL and the scope of such an entry and never opens
-  it: the hub opens it with the grant of the owner, so no token reaches a
-  Machine. Until a later release adds that connection, the entry stays
-  unavailable as `this server needs a login`.
+  it. The hub opens it through address admission and sends no `mcp.open` for
+  it, so no token, client secret, or authorization URL reaches a Machine. A
+  server that only the Machine's network reaches is unavailable: there is no
+  fallback to the Machine relay.
+- The hub uses the grant of the Chat's owner, never the installation grant and
+  never another owner's, and only while a grant binding of that owner, root,
+  and entry digest applies. Without a usable grant or a binding the server is
+  unavailable as `auth`, and no request carries a token.
+- An entry whose name equals an operator server name in any ASCII case never
+  shadows it: it is unavailable as `name_collision`, and the operator server
+  keeps its tools. The check runs again on each request, so an operator server
+  added after a confirmation still wins.
+- The binding is read again for each request. A disconnected binding stops the
+  next request, and the server needs a new confirmation.
+- The connection runs only inside a Run attempt of an `owner` or `agent`
+  origin. Outside an attempt its fetch refuses every request but the close of
+  the transport, and that close carries no token. The client set runs no
+  reconnect timer and no periodic discovery. At each attempt start, an
+  unavailable server gets one reconnect that the attempt does not wait for. A
+  server in `auth` reconnects only when its grant or binding changed, and the
+  attempt waits for it for at most 30 seconds. A reconnect stops when the
+  attempt ends, and a changed grant stays pending for the next attempt start.
+- A server that needs a login shows no card in the Chat yet. The owner
+  connects or confirms through the API routes below.
 
 ### Owner logins and Connect
 

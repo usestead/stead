@@ -57,6 +57,8 @@ export type McpGrantStoreRepository = RefreshRepository &
     StoredCredentialRepository,
     | 'findInstallationGrant'
     | 'listInstallationGrants'
+    | 'findOwnerGrant'
+    | 'listOwnerGrants'
     | 'replacePayloadWhenIdle'
   >;
 
@@ -64,6 +66,11 @@ export type McpGrantStoreDeps = {
   readonly repository: McpGrantStoreRepository;
   readonly ring: CredentialKeyRing;
   readonly options: CredentialRefreshOptions;
+  /**
+   * The owner whose grants this store reads, on that owner's lane. Absent:
+   * the installation grants. A store never reads the grants of another holder.
+   */
+  readonly holder?: string;
   /** Adds a token to the protected values before it is used. */
   readonly protect: (value: string) => void;
   /** Sends one refresh request. The store owns the lease; the caller owns the request. */
@@ -166,7 +173,7 @@ export class McpGrantStore {
   ): Promise<string> {
     const canonical = canonicalGrantKey(key);
 
-    const others = (await this.deps.repository.listInstallationGrants()).filter(
+    const others = (await this.listRows()).filter(
       (row) =>
         row.resource === canonical.resource && row.issuer !== canonical.issuer,
     );
@@ -258,7 +265,7 @@ export class McpGrantStore {
    */
   async fingerprint(resource: string): Promise<string> {
     const canonical = canonicalResourceKey(resource);
-    const rows = await this.deps.repository.listInstallationGrants();
+    const rows = await this.listRows();
 
     return fingerprintOf(rows.filter((row) => row.resource === canonical));
   }
@@ -273,7 +280,7 @@ export class McpGrantStore {
   ): Promise<{ readonly usable: boolean; readonly fingerprint: string }> {
     const canonical = canonicalGrantKey(key);
 
-    const rows = (await this.deps.repository.listInstallationGrants()).filter(
+    const rows = (await this.listRows()).filter(
       (row) => row.resource === canonical.resource,
     );
 
@@ -299,14 +306,27 @@ export class McpGrantStore {
   }
 
   private async find(key: Key): Promise<StoredCredentialRow> {
-    const row = await this.deps.repository.findInstallationGrant(
-      canonicalGrantKey(key),
-    );
+    const canonical = canonicalGrantKey(key);
+    const holder = this.deps.holder;
+
+    const row =
+      holder === undefined
+        ? await this.deps.repository.findInstallationGrant(canonical)
+        : await this.deps.repository.findOwnerGrant(holder, canonical);
 
     if (row === undefined)
       throw new CredentialUnusableError(GRANT_NAME, 'not_stored');
 
     return row;
+  }
+
+  /** Every grant of this store's holder. */
+  private listRows(): Promise<ReadonlyArray<StoredCredentialRow>> {
+    const holder = this.deps.holder;
+
+    return holder === undefined
+      ? this.deps.repository.listInstallationGrants()
+      : this.deps.repository.listOwnerGrants(holder);
   }
 
   private open(row: StoredCredentialRow): McpGrantSecret {

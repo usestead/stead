@@ -59,3 +59,31 @@ export async function seedGrant(
     expiresAt,
   });
 }
+
+/** Stores one grant of `ownerUserId`, sealed as the real store seals an owner row. */
+export async function seedOwnerGrant(
+  repository: GrantRepositoryFake,
+  ownerUserId: string,
+  secret: McpGrantSecret = grantSecret(),
+  id = crypto.randomUUID(),
+): Promise<StoredCredentialRow> {
+  const key = canonicalGrantKey(secret);
+
+  const sealed = sealPayload(
+    grantRing,
+    { id, ownerUserId, name: null, service: 'mcp', kind: 'oauth', ...key },
+    secret,
+  );
+
+  const row = await repository.insertInstallationGrant({
+    id,
+    ...key,
+    ...sealed,
+    expiresAt: new Date(repository.clock + 3_600_000),
+  });
+
+  const owned = { ...row, ownerUserId };
+  repository.rows.set(id, owned);
+
+  return owned;
+}

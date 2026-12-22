@@ -14,7 +14,11 @@ import { pgErrorCode } from '../../db/pg-error';
 import type { SteadConfig } from '../../instance-config/stead-config';
 import type { McpPrivateHost } from '../../instance-config/stead-config';
 import type { ResolveHost } from '../../web/egress';
-import { createMcpFetch, type McpFetchFunction } from '../egress/mcp-fetch';
+import {
+  createMcpFetch,
+  type McpFetchDeps,
+  type McpFetchFunction,
+} from '../egress/mcp-fetch';
 import { clientCredentialsOf } from '../oauth/client-credentials';
 import type {
   McpClientIdentity,
@@ -119,6 +123,7 @@ export type OwnerLoginFetch = {
 export function ownerLoginFetch(
   privateHosts: ReadonlyArray<McpPrivateHost>,
   resolve: ResolveHost,
+  transport?: McpFetchDeps['fetch'],
 ): OwnerLoginFetch {
   const open = (hosts: ReadonlyArray<McpPrivateHost>) =>
     createMcpFetch({
@@ -126,6 +131,7 @@ export function ownerLoginFetch(
       source: { kind: 'workspace' },
       privateHosts: hosts,
       resolve,
+      fetch: transport,
     });
 
   const resource = open([]);

@@ -318,6 +318,17 @@ before the binding. A confirmation takes the Machine and the root from the
 Chat, reads the entry again, needs the digest that the card showed, and is
 refused for an entry named like an operator server.
 
+The hub opens a Workspace entry with OAuth itself. The Machine resolves the
+entry and reports its URL, and the hub sends it no `mcp.open`, no token, no
+client secret, and no authorization URL, because model-run `bash` shares the
+daemon's OS user. The connection uses the grant of the Chat's owner and only
+while a grant binding of that owner, Machine, root, and entry digest applies.
+The binding is read again on each request, so a disconnect stops the next one,
+and an entry named like an operator server in any ASCII case gets no token at
+any request. The connection's fetch refuses every request outside a Run
+attempt of an `owner` or `agent` origin except the close, which carries no
+token, and the client set runs no reconnect timer or periodic discovery.
+
 The OAuth callback page (`/oauth/mcp/callback`, and the same page under each
 issuer segment) is outside the sign-in redirect and sees the `code`, the
 `state`, and the `iss` in its query. Its completion value also carries the
@@ -487,6 +498,11 @@ the detail.
   knows. With N API processes the bound is N times that, and many open
   Chats add up, so status reads draw on the budget that every owner's
   monitors share.
+- **A repository at a bound root inherits its binding.** A grant binding names
+  the Machine, the root path, and the entry digest, not the repository. A
+  different repository checked out at a bound root with an identical entry
+  uses the grant with no new confirmation. It reaches only the server the
+  owner approved, with the same URL and scope.
 - **A purge keeps grant bindings.** `credential:rotate-keys --purge-missing`
   deletes owner grants of a removed key and leaves their grant bindings. A
   binding confirmed after the operator put a new key first, whose grant stayed

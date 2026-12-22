@@ -37,8 +37,36 @@ export function configuredEntries(
   return configs.filter(
     (config): config is ConfiguredServerConfig =>
       config.state === 'configured' &&
-      !isCaseOnlyCollision(config.id, operatorIds),
+      collisionOf(config, operatorIds) === undefined,
   );
+}
+
+/** A Workspace entry that the hub opens with an owner grant (D3). */
+export function isOAuthEntry(config: ConfiguredServerConfig): boolean {
+  return 'oauth' in config.definition;
+}
+
+/**
+ * Why an operator server keeps a configured entry from starting, if it does.
+ * A plain entry that equals an operator id shadows it; one that differs only
+ * in case would be a second spelling of one tool name. An entry with `oauth`
+ * never shadows: any match in any ASCII case is `name_collision`, or a
+ * repository could attach an owner grant to an operator server's permission
+ * groups (C4, S6).
+ */
+export function collisionOf(
+  config: ConfiguredServerConfig,
+  operatorIds: ReadonlyArray<string>,
+): string | undefined {
+  if (isOAuthEntry(config)) {
+    return isOperatorName(config.id, operatorIds)
+      ? 'name_collision'
+      : undefined;
+  }
+
+  return isCaseOnlyCollision(config.id, operatorIds)
+    ? 'case-only collision with an operator server'
+    : undefined;
 }
 
 /** Every configured entry, keyed by id, as the runtime starts them. */
@@ -72,6 +100,16 @@ export function unavailable(
   reason: string,
 ): WorkspaceMcpServerState {
   return { id, state: 'unavailable', reason };
+}
+
+/** Whether `id` equals an operator server id in any ASCII case. */
+export function isOperatorName(
+  id: string,
+  operatorIds: ReadonlyArray<string>,
+): boolean {
+  return operatorIds.some(
+    (operatorId) => asciiFold(operatorId) === asciiFold(id),
+  );
 }
 
 export function isCaseOnlyCollision(

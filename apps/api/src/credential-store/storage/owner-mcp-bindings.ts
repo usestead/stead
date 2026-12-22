@@ -6,6 +6,7 @@ import {
   mcpGrantBindings,
   mcpOAuthLogins,
   storedCredentials,
+  type McpGrantBindingRow,
 } from '../../db/schema';
 import { inLane } from './credential-lane';
 import { canonicalGrantKey } from './mcp-grant-key';
@@ -49,6 +50,27 @@ export class OwnerMcpBindings {
     @Inject('DB_DEV')
     private readonly db: PostgresJsDatabase,
   ) {}
+
+  /** The bindings of one Workspace entry, whatever their grant key and digest. */
+  async ofEntry(
+    ownerUserId: string,
+    target: BindingTarget,
+    serverName: string,
+  ): Promise<ReadonlyArray<McpGrantBindingRow>> {
+    return inLane(this.db, { ownerUserId }, (tx) =>
+      tx
+        .select()
+        .from(mcpGrantBindings)
+        .where(
+          and(
+            eq(mcpGrantBindings.ownerUserId, ownerUserId),
+            eq(mcpGrantBindings.machine, target.machine),
+            eq(mcpGrantBindings.rootPath, target.rootPath),
+            eq(mcpGrantBindings.serverName, serverName),
+          ),
+        ),
+    );
+  }
 
   /**
    * Stores a confirmation in one transaction: it takes the update lock on the

@@ -220,7 +220,7 @@ describe('readMachineServerConfigs', () => {
     expect(configs.map((config) => config.id)).toEqual(['zeta', 'alpha']);
   });
 
-  it('keeps an entry with oauth unavailable and never relays it', async () => {
+  it('reports an entry with oauth with its URL for the hub to open, and never relays it', async () => {
     const { connector, latest } = fixture(
       serversAnswer([
         {
@@ -229,13 +229,33 @@ describe('readMachineServerConfigs', () => {
           transport: 'http',
           oauth: { url: 'https://mcp.example/mcp' },
         },
+        {
+          name: 'scoped',
+          state: 'available',
+          transport: 'http',
+          oauth: { url: 'https://mcp.example/scoped', scope: 'read' },
+        },
       ]),
     );
 
     const configs = await readMachineServerConfigs(connector, TARGET);
 
     expect(configs).toEqual([
-      { id: 'docs', state: 'unavailable', reason: 'this server needs a login' },
+      {
+        id: 'docs',
+        state: 'configured',
+        definition: { url: 'https://mcp.example/mcp', oauth: {} },
+        protectedValues: [],
+      },
+      {
+        id: 'scoped',
+        state: 'configured',
+        definition: {
+          url: 'https://mcp.example/scoped',
+          oauth: { scope: 'read' },
+        },
+        protectedValues: [],
+      },
     ]);
     expect(latest()?.calls.map((call) => call.method)).toEqual(['mcp.servers']);
   });

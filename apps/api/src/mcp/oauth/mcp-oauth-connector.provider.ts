@@ -21,6 +21,9 @@ import {
 import { McpRefreshFetches } from './refresh-fetches';
 import type { McpEgressSource } from '../egress/mcp-fetch';
 
+import type { OwnerMcpBindings } from '../../credential-store/mcp-grants';
+import type { WorkspaceConnectorDeps } from '../workspace/workspace-oauth-connector';
+
 export type OperatorOAuthStorage = {
   readonly repository: McpGrantStoreRepository;
   readonly ring: CredentialKeyRing;
@@ -28,30 +31,21 @@ export type OperatorOAuthStorage = {
   readonly registrations: Pick<McpClientRegistrations, 'find'>;
 };
 
-/**
- * The OAuth side of the shared operator runtime, or `undefined` when no
- * operator server has `oauth` on: such an installation reads no grant.
- */
-export function createOperatorOAuthConnector(
+/** The grant stores of one installation, each reading one holder's grants. */
+function grantAccess(
   config: SteadConfig,
   storage: OperatorOAuthStorage,
-): McpOAuthConnector | undefined {
-  if (operatorOAuthServers(config).length === 0) return undefined;
-
+  fetches: McpRefreshFetches,
+) {
   const protect = (value: string) => protectStoredValue(config, value);
 
-  const fetches = new McpRefreshFetches({
-    privateHosts: config.mcpOAuth.privateHosts,
-    resolve: resolveHost,
-    deadlineMs: storage.options.exchangeTimeoutMs,
-  });
-
   // One store per source: its refreshes and revocations use that entry's admission.
-  const access = (source: McpEgressSource) =>
+  return (source: McpEgressSource, holder?: string) =>
     new McpGrantStore({
       repository: storage.repository,
       ring: storage.ring,
       options: storage.options,
+      ...(holder !== undefined && { holder }),
       protect,
       ...mcpGrantRefresh({
         fetches,
@@ -66,6 +60,55 @@ export function createOperatorOAuthConnector(
         protect,
       }),
     });
+}
+
+function refreshFetches(
+  config: SteadConfig,
+  storage: OperatorOAuthStorage,
+): McpRefreshFetches {
+  return new McpRefreshFetches({
+    privateHosts: config.mcpOAuth.privateHosts,
+    resolve: resolveHost,
+    deadlineMs: storage.options.exchangeTimeoutMs,
+  });
+}
+
+/**
+ * How the Workspace client sets reach owner grants and bindings: each owner's
+ * grants on that owner's lane, refreshed as a Workspace source (D2, D3).
+ */
+export function createWorkspaceOAuthDeps(
+  config: SteadConfig,
+  storage: OperatorOAuthStorage,
+  bindings: Pick<OwnerMcpBindings, 'ofEntry'>,
+): WorkspaceConnectorDeps {
+  const fetches = refreshFetches(config, storage);
+  const access = grantAccess(config, storage, fetches);
+
+  return {
+    ring: storage.ring,
+    access: (ownerUserId) => access({ kind: 'workspace' }, ownerUserId),
+    bindings,
+    operatorServerIds: () => Object.keys(config.mcpServers),
+    privateHosts: config.mcpOAuth.privateHosts,
+    resolve: resolveHost,
+    protectedValues: () => configuredCredentials(config),
+    dispose: () => fetches.dispose(),
+  };
+}
+
+/**
+ * The OAuth side of the shared operator runtime, or `undefined` when no
+ * operator server has `oauth` on: such an installation reads no grant.
+ */
+export function createOperatorOAuthConnector(
+  config: SteadConfig,
+  storage: OperatorOAuthStorage,
+): McpOAuthConnector | undefined {
+  if (operatorOAuthServers(config).length === 0) return undefined;
+
+  const fetches = refreshFetches(config, storage);
+  const access = grantAccess(config, storage, fetches);
 
   return createOperatorConnector({
     access,

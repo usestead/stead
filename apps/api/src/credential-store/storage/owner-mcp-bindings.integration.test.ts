@@ -258,6 +258,21 @@ describe('grant bindings against the database', () => {
     ]);
   });
 
+  it('The bindings of one entry are found by name, and another owner finds none of A (T8)', async () => {
+    const ownerA = await owner('bind-entry-a');
+    const ownerB = await owner('bind-entry-b');
+    await confirm(ownerA);
+
+    await expect(bindings.ofEntry(ownerA, ROOT, 'docs')).resolves.toMatchObject(
+      [{ ...ROOT, serverName: 'docs' }],
+    );
+    await expect(bindings.ofEntry(ownerA, ROOT, 'other')).resolves.toEqual([]);
+    await expect(
+      bindings.ofEntry(ownerA, { ...ROOT, rootPath: '/srv/other' }, 'docs'),
+    ).resolves.toEqual([]);
+    await expect(bindings.ofEntry(ownerB, ROOT, 'docs')).resolves.toEqual([]);
+  });
+
   it('A purge keeps the binding of a purged grant', async () => {
     const ownerA = await insertUser(sql, 'bind-purge');
     owners.push(ownerA);

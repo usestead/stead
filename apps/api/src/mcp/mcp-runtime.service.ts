@@ -103,6 +103,12 @@ export type McpRuntimeOptions = Readonly<{
    * and opens no connection: a client set with no grant source fails closed.
    */
   oauth?: McpOAuthConnector;
+  /**
+   * The `oauth` servers of this runtime use an owner Credential (D7): they run
+   * no reconnect timer and no periodic discovery, reconnect only at attempt
+   * start, and stop reconnecting when the attempt ends.
+   */
+  ownerScoped?: boolean;
 }>;
 
 export type McpDynamicToolResolution = DynamicToolResolution;
@@ -295,6 +301,7 @@ export class McpRuntimeService
   private readonly random: () => number;
   private readonly now: () => number;
   private readonly oauth: McpOAuthConnector | undefined;
+  private readonly ownerScoped: boolean;
   private readonly inFlightOperations = new Set<Promise<void>>();
   private readonly logger = new Logger(McpRuntimeService.name);
 
@@ -312,6 +319,7 @@ export class McpRuntimeService
     this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
     this.oauth = options.oauth;
+    this.ownerScoped = options.ownerScoped === true;
     this.records = Object.entries(servers).map(([serverId, definition]) => ({
       serverId,
       definition: frozenDefinition(definition),
@@ -800,24 +808,79 @@ export class McpRuntimeService
 
   private oauthTargetOf(record: ServerRecord): OAuthTarget | undefined {
     const connector = this.oauth;
+    const server = this.oauthServerOf(record);
+
+    return connector === undefined || server === undefined
+      ? undefined
+      : { connector, server };
+  }
+
+  /** The server of an entry with `oauth`, as its connector names it. */
+  private oauthServerOf(record: ServerRecord): McpOAuthServer | undefined {
     const { definition } = record;
 
-    if (
-      connector === undefined ||
-      !('oauth' in definition) ||
-      definition.oauth === undefined
-    ) {
+    if (!('oauth' in definition) || definition.oauth === undefined) {
       return undefined;
     }
 
     return {
-      connector,
-      server: {
-        serverId: record.serverId,
-        url: definition.url,
-        oauth: definition.oauth,
-      },
+      serverId: record.serverId,
+      url: definition.url,
+      oauth: definition.oauth,
     };
+  }
+
+  /** A server with `oauth` in a runtime of owner-scoped servers (D7). */
+  private isOwnerScoped(record: ServerRecord): boolean {
+    return this.ownerScoped && usesOAuth(record.definition);
+  }
+
+  /**
+   * At the start of an attempt of an owner origin: an owner-scoped server in
+   * the state `auth` reconnects only for a changed grant or binding, and the
+   * attempt waits for it as {@link reconnectChangedGrants} does. Any other
+   * unavailable owner-scoped server gets one reconnect, and the attempt does
+   * not wait for it: the connects come back, so the caller can keep its
+   * attempt gate open until each settles.
+   */
+  async reconnectOwnerScoped(
+    signal?: AbortSignal,
+  ): Promise<ReadonlyArray<Promise<void>>> {
+    // `beginConnect` starts nothing at shutdown or while a connect runs.
+    const connects = this.records.flatMap((record) => {
+      const connect =
+        this.isOwnerScoped(record) &&
+        record.state === 'reconnecting' &&
+        record.unavailableReason !== 'auth'
+          ? this.beginConnect(record)
+          : undefined;
+
+      return connect === undefined ? [] : [connect];
+    });
+
+    await this.reconnectChangedGrants(signal);
+
+    return connects;
+  }
+
+  /**
+   * At the end of an attempt: every connect of an owner-scoped server stops.
+   * The record keeps what it saw before the connect, so a changed grant stays
+   * pending for the next attempt start.
+   */
+  stopOwnerScoped(): void {
+    for (const record of this.records) {
+      const operation = record.operation;
+
+      if (!this.isOwnerScoped(record) || operation === undefined) continue;
+
+      // The cleared operation makes its connect stale: it publishes nothing.
+      record.operation = undefined;
+      record.state = 'reconnecting';
+      operation.controller.abort();
+
+      if (operation.client !== undefined) closeWithoutWaiting(operation.client);
+    }
   }
 
   /**
@@ -945,9 +1008,14 @@ export class McpRuntimeService
   ): Promise<Array<ServerRecord>> {
     try {
       const fingerprints = await Promise.all(
-        waiting.map((record) =>
-          connector.fingerprint(record.auth?.resource ?? ''),
-        ),
+        waiting.map((record) => {
+          const server = this.oauthServerOf(record);
+
+          // Only a server with `oauth` can be in `auth` with a record.
+          return server === undefined
+            ? Promise.resolve(undefined)
+            : connector.fingerprint(record.auth?.resource ?? '', server);
+        }),
       );
 
       return waiting.filter((record, index) => {
@@ -1053,6 +1121,7 @@ export class McpRuntimeService
   ): void {
     if (
       this.shuttingDown ||
+      this.isOwnerScoped(record) ||
       !this.isCurrentClient(record, generation, client)
     ) {
       return;
@@ -1110,7 +1179,11 @@ export class McpRuntimeService
   }
 
   private scheduleReconnect(record: ServerRecord): void {
+    // An owner-scoped server reconnects only at attempt start (D7).
+    if (this.isOwnerScoped(record)) return;
+
     if (this.shuttingDown || record.timer !== undefined) return;
+
     const generation = record.generation;
 
     // A settled stdio record stays scheduled, but on the periodic occasion

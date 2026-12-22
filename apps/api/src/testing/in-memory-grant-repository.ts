@@ -26,6 +26,8 @@ export class GrantRepositoryFake implements Pick<
   | 'findById'
   | 'findInstallationGrant'
   | 'listInstallationGrants'
+  | 'findOwnerGrant'
+  | 'listOwnerGrants'
   | 'insertInstallationGrant'
   | 'replaceGrant'
   | 'replacePayload'
@@ -46,26 +48,35 @@ export class GrantRepositoryFake implements Pick<
   }
 
   findInstallationGrant(key: { resource: string; issuer: string }) {
+    return this.findOwnerGrant(null, key);
+  }
+
+  listInstallationGrants() {
+    return this.listOwnerGrants(null);
+  }
+
+  /** The grant of one holder (`null`: the installation), as the owner lane would see it. */
+  findOwnerGrant(
+    holder: string | null,
+    key: { resource: string; issuer: string },
+  ) {
     return Promise.resolve(
-      [...this.rows.values()].find(
-        (row) =>
-          row.service === 'mcp' &&
-          row.kind === 'oauth' &&
-          row.ownerUserId === null &&
-          row.resource === key.resource &&
-          row.issuer === key.issuer,
+      this.grantsOf(holder).find(
+        (row) => row.resource === key.resource && row.issuer === key.issuer,
       ),
     );
   }
 
-  listInstallationGrants() {
-    return Promise.resolve(
-      [...this.rows.values()].filter(
-        (row) =>
-          row.service === 'mcp' &&
-          row.kind === 'oauth' &&
-          row.ownerUserId === null,
-      ),
+  listOwnerGrants(holder: string | null) {
+    return Promise.resolve(this.grantsOf(holder));
+  }
+
+  private grantsOf(holder: string | null): Array<Row> {
+    return [...this.rows.values()].filter(
+      (row) =>
+        row.service === 'mcp' &&
+        row.kind === 'oauth' &&
+        row.ownerUserId === holder,
     );
   }
 

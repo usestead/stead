@@ -11,9 +11,19 @@ import { GitStateModule } from '../git-state/git-state.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { MachinesModule } from '../machines/machines.module';
 import { MachineConnector } from '../machines/machine-connector.service';
-import { McpRuntimeModule } from '../mcp/mcp-runtime.module';
+import {
+  createWorkspaceOAuthDeps,
+  McpRuntimeModule,
+  OPERATOR_OAUTH_STORAGE,
+  type OperatorOAuthStorage,
+} from '../mcp/mcp-runtime.module';
+import { OwnerGrantStoreModule } from '../credential-store/credential-store.module';
+import { OwnerMcpBindings } from '../credential-store/mcp-grants';
 import { McpRuntimeService } from '../mcp/mcp-runtime.service';
-import { WorkspaceMcpClients } from '../mcp/workspace-mcp-clients';
+import {
+  WorkspaceMcpClients,
+  type WorkspaceConnectorDeps,
+} from '../mcp/workspace-mcp-clients';
 import { MemoryModule } from '../memory/memory.module';
 import { ModelsModule } from '../models/models.module';
 import { PersonalizationModule } from '../personalization/personalization.module';
@@ -66,6 +76,9 @@ import { MonitorService } from './monitor.service';
 import { MONITOR_SOURCES } from './monitor-source';
 import { CompactionRunService } from './compaction/compaction-run.service';
 
+/** How the Workspace client sets reach owner grants and bindings. */
+const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
+
 /**
  * RunWorkerModule (#48/#50) — the run EXECUTION side: queue consumers
  * (RunsWorkerService), the transport-agnostic executor, the publish seam
@@ -94,6 +107,7 @@ import { CompactionRunService } from './compaction/compaction-run.service';
     RunsModule,
     SearchModule,
     McpRuntimeModule,
+    OwnerGrantStoreModule,
     SystemPromptsModule,
     PersonalizationModule,
     MemoryModule,
@@ -131,9 +145,22 @@ import { CompactionRunService } from './compaction/compaction-run.service';
       // connector — which only this provider needs — reaches it: a Workspace
       // bound to a Machine resolves its MCP servers there.
       provide: WorkspaceMcpClients,
-      inject: [McpRuntimeService, MachineConnector],
-      useFactory: (operator: McpRuntimeService, connector: MachineConnector) =>
-        new WorkspaceMcpClients(operator, { connector }),
+      inject: [McpRuntimeService, MachineConnector, WORKSPACE_OAUTH_DEPS],
+      useFactory: (
+        operator: McpRuntimeService,
+        connector: MachineConnector,
+        oauth: WorkspaceConnectorDeps,
+      ) => new WorkspaceMcpClients(operator, { connector, oauth }),
+    },
+    {
+      // A Workspace entry with `oauth` reads the grants and bindings of the Chat's owner (D3).
+      provide: WORKSPACE_OAUTH_DEPS,
+      inject: [InstanceConfigService, OPERATOR_OAUTH_STORAGE, OwnerMcpBindings],
+      useFactory: (
+        config: InstanceConfigService,
+        storage: OperatorOAuthStorage,
+        bindings: OwnerMcpBindings,
+      ) => createWorkspaceOAuthDeps(config.config, storage, bindings),
     },
     CompactionRunService,
     RunsWorkerService,

@@ -46,8 +46,14 @@ export type McpOAuthOpening =
 export type McpOAuthConnector = {
   /** Discovers the server and reads its grant. A discovery failure throws. */
   readonly open: (server: McpOAuthServer) => Promise<McpOAuthOpening>;
-  /** The ids and generations of every installation grant of one resource. */
-  readonly fingerprint: (resource: string) => Promise<string>;
+  /**
+   * The ids and generations of every grant of one resource that `server`
+   * can use, and for a Workspace entry the bindings that name it.
+   */
+  readonly fingerprint: (
+    resource: string,
+    server: McpOAuthServer,
+  ) => Promise<string>;
   /** Aborts the refreshes in flight and closes their sockets: at shutdown. */
   readonly dispose: () => void;
 };

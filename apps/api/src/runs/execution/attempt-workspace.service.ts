@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   WorkspaceMcpClients,
+  type WorkspaceAttemptScope,
   type WorkspaceMcpKey,
   type WorkspaceMcpListingCell,
 } from '../../mcp/workspace-mcp-clients';
@@ -81,12 +82,16 @@ export class AttemptWorkspace {
     key: WorkspaceMcpKey | undefined,
     mode: PermissionMode,
     listing: WorkspaceMcpListingCell,
+    scope: WorkspaceAttemptScope,
   ): Promise<WorkspaceMcpKey | undefined> {
     const clients = this.workspaceMcp;
 
     // Without clients no key reaches anything downstream: the resolver, the
     // attempt hold, and the catalog all require `this.workspaceMcp`.
     if (clients === undefined) return undefined;
+
+    // An entry later in an unbound attempt needs the owner and the origin too.
+    clients.recordAttemptScope(chatId, scope);
 
     if (key === undefined) {
       await clients.stopForChat(chatId);
@@ -103,7 +108,7 @@ export class AttemptWorkspace {
       return undefined;
     }
 
-    await clients.startForChat(key);
+    await clients.startForChat(key, scope);
 
     return key;
   }
