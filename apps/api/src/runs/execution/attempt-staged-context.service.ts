@@ -177,10 +177,11 @@ export class AttemptStagedContextService {
       runId: input.input.runId,
       baseline,
       manifest: input.effectiveContext.availabilityManifest,
+      servers: input.effectiveContext.ownerScopedServers ?? [],
       afterPublication: input.afterPublication,
     });
 
-    if (availability !== undefined) stagedParts.push(availability);
+    if (availability.item !== undefined) stagedParts.push(availability.item);
 
     const workspaceContext = this.deriveWorkspaceContext({
       runId: input.input.runId,
@@ -226,6 +227,7 @@ export class AttemptStagedContextService {
       stagedParts,
       placement: priorDispatch ? 'append' : 'rank',
       removesModelSwitch: regenerateFirstDispatch,
+      serverAvailability: availability.entries,
 
       ...(workspaceWrites !== undefined && { workspaceWrites }),
       ...(skillNotice !== undefined && {

@@ -7,9 +7,11 @@ import { z } from 'zod';
 import { runs, type AwaitingQuota } from '../db/schema';
 import { clearActiveRunSlot } from '../chats/admission/chat-admission';
 import { type MessagePart } from '../chats/context-builder';
+import { ChatsRepository } from '../chats/chats-repository';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { createProviderFailureItem } from '../chats/provider-failure-notice';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
+import { type McpLoginCard } from '../mcp/mcp-login-card';
 import { recordJobSettlementNotice } from '../jobs/bash-registry/job-notices';
 import {
   answer,
@@ -539,5 +541,51 @@ describe('a quota wait after a started tool call', () => {
       events.filter((event) => event.eventType === 'tool.requested'),
     ).toEqual([]);
     expect(await fx.items(seeded.chatId)).toHaveLength(0);
+  });
+
+  it('A steer after a wait keeps the login card of the reply it closes', async () => {
+    const seeded = await activeRun();
+
+    const kept = {
+      serverName: 'docs',
+      resourceOrigin: 'https://mcp.example.com',
+      issuerHost: 'login.example.com',
+      action: 'connect',
+    };
+
+    const current: McpLoginCard = { serverName: 'docs', action: 'settings' };
+
+    await fx.db((tx) =>
+      new ChatsRepository(tx).updateMcpLoginNotices(seeded.chatId, fx.userId, {
+        docs: { card: current, replyTo: seeded.userMessage.id },
+      }),
+    );
+    await suspend(seeded, [
+      { type: 'data-mcp-login-card', data: kept },
+      ...keptParts(seeded.runId),
+    ]);
+    await fx.storeItems(seeded.chatId, ['steer now'], 'steer', seeded.runId);
+    fx.harness.models.register(seeded.modelId, {
+      kind: 'step-script',
+      steps: [answer('after the wait')],
+    });
+    await wakeQuota(seeded.runId);
+    await fx.terminal(seeded.runId);
+
+    const closed = (await fx.messages(seeded.chatId)).find(
+      (message) => message.inReplyTo === seeded.userMessage.id,
+    );
+
+    // One card for the server, with the action the state records, streamed too.
+    expect(
+      closed?.parts.filter(
+        (part) => isRecord(part) && part['type'] === 'data-mcp-login-card',
+      ),
+    ).toEqual([{ type: 'data-mcp-login-card', data: current }]);
+    expect(
+      (await fx.events(seeded.runId)).find(
+        (event) => event.eventType === 'run.mcp_login_card',
+      )?.payload,
+    ).toEqual({ card: current });
   });
 });

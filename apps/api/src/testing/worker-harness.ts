@@ -29,6 +29,14 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
 import { type Sql } from 'postgres';
 
+import { OwnerMcpBindings } from '../credential-store/mcp-grants';
+import {
+  createWorkspaceOAuthDeps,
+  OPERATOR_OAUTH_STORAGE,
+  type OperatorOAuthStorage,
+} from '../mcp/mcp-runtime.module';
+import type { WorkspaceConnectorDeps } from '../mcp/workspace-mcp-clients';
+import { WORKSPACE_OAUTH_DEPS } from '../runs/run-worker.module';
 import { WorkerModule } from '../worker.module';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { type SteadConfig } from '../instance-config/stead-config';
@@ -120,6 +128,10 @@ type HarnessOverrides = {
   providers?: SteadConfig['providers'];
   /** Encryption keys used by stored-Credential worker tests. */
   credentialStore?: SteadConfig['credentialStore'];
+  /** `mcpOwnerServers.allowCalls`: a declared tool with no group is allowed. */
+  ownerServerCalls?: boolean;
+  /** The lookup and transport under the admitted fetch of owner-scoped MCP servers. */
+  ownerMcpEgress?: Required<Pick<WorkspaceConnectorDeps, 'fetch' | 'resolve'>>;
   /** Maximum time a Run may wait for a provider quota reset. */
   quotaWaitMaxSeconds?: number;
   timeoutSeconds?: number;
@@ -181,6 +193,9 @@ function resolveHarnessConfig(overrides: HarnessOverrides = {}): SteadConfig {
     }),
     ...(overrides.credentialStore !== undefined && {
       credentialStore: overrides.credentialStore,
+    }),
+    ...(overrides.ownerServerCalls !== undefined && {
+      mcpOwnerServers: { allowCalls: overrides.ownerServerCalls },
     }),
     ...(machines !== undefined && { machines }),
     tools: {
@@ -270,6 +285,19 @@ export async function bootWorkerHarness(
     builder = builder
       .overrideProvider(RUN_MODEL_SWITCH_DECISION)
       .useValue(overrides.modelSwitchDecision);
+  }
+
+  const egress = overrides?.ownerMcpEgress;
+
+  if (egress !== undefined) {
+    // The production grants, bindings, and admission over a scripted network.
+    builder = builder.overrideProvider(WORKSPACE_OAUTH_DEPS).useFactory({
+      inject: [OPERATOR_OAUTH_STORAGE, OwnerMcpBindings],
+      factory: (storage: OperatorOAuthStorage, bindings: OwnerMcpBindings) => ({
+        ...createWorkspaceOAuthDeps(config, storage, bindings),
+        ...egress,
+      }),
+    });
   }
 
   const machines = config.machines;

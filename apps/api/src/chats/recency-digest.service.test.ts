@@ -15,6 +15,7 @@ const ids = Array.from(
 
 function chat(id: string, fields: Partial<Chat> = {}): Chat {
   return {
+    mcpLoginNotices: {},
     workspacePin: null,
     id,
     ownerUserId: 'owner',

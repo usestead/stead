@@ -34,6 +34,7 @@ import {
   type SkillCatalogBaseline,
   type SkillCatalogTold,
   type ChatModelSelection,
+  type McpLoginNotices,
 } from '../db/schema';
 
 import { type Db } from '../db/tenant-db.service';
@@ -336,6 +337,18 @@ export class ChatsRepository {
     await this.db
       .update(chats)
       .set({ skillCatalogTold: told })
+      .where(and(eq(chats.id, chatId), eq(chats.ownerUserId, ownerUserId)));
+  }
+
+  /** The login-notice state (add-owner-mcp-oauth D11), written by the one Run of the Chat. */
+  async updateMcpLoginNotices(
+    chatId: string,
+    ownerUserId: string,
+    notices: McpLoginNotices,
+  ): Promise<void> {
+    await this.db
+      .update(chats)
+      .set({ mcpLoginNotices: notices })
       .where(and(eq(chats.id, chatId), eq(chats.ownerUserId, ownerUserId)));
   }
 

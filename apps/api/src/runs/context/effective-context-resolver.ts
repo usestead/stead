@@ -1,5 +1,6 @@
 import { compareCodePoints, hashWithDomain } from '../../canonical-json';
 import { type ModelToolDeclaration } from '../../db/schema';
+import type { WorkspaceMcpServerState } from '../../mcp/owner-server-clients';
 import { type SystemModelCatalogEntry } from '../../models/model-catalog';
 import { toolRegistry } from '../../tools/registry';
 import {
@@ -31,6 +32,8 @@ export type AttemptToolCatalog = {
   sourceById?: ReadonlyMap<string, TurnToolSource>;
   /** Admitted ids, sorted — the membership set `tools.<id>` predicates test. */
   admittedIds: Array<string>;
+  /** The Workspace and declared MCP servers of the attempt, with their state. */
+  ownerScopedServers?: ReadonlyArray<WorkspaceMcpServerState>;
 };
 
 export type ComposeAttemptToolCatalogInput = {
@@ -47,6 +50,8 @@ export type ComposeAttemptToolCatalogInput = {
    * caller's renderer.
    */
   descriptionRenderer?: ToolDescriptionRenderer;
+  /** Carried to the catalog as they are. */
+  ownerScopedServers?: AttemptToolCatalog['ownerScopedServers'];
 };
 
 /**
@@ -82,6 +87,9 @@ export async function composeAttemptToolCatalog(
     declarations,
     sourceById,
     admittedIds: declarations.map(({ id }) => id),
+    ...(input.ownerScopedServers !== undefined && {
+      ownerScopedServers: input.ownerScopedServers,
+    }),
   };
 }
 

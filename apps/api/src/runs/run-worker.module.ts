@@ -81,7 +81,7 @@ import { MONITOR_SOURCES } from './monitor-source';
 import { CompactionRunService } from './compaction/compaction-run.service';
 
 /** How the Workspace client sets reach owner grants and bindings. */
-const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
+export const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
 
 /**
  * RunWorkerModule (#48/#50) — the run EXECUTION side: queue consumers
@@ -179,8 +179,8 @@ const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
         new OwnerServerClients(operator, {
           declarations: (ownerUserId) => servers.runtimeView(ownerUserId),
           oauth,
-          // The same resolver as the Workspace OAuth connections.
-          egress: { resolve: oauth.resolve },
+          // The same resolver and transport as the Workspace OAuth connections.
+          egress: { resolve: oauth.resolve, fetch: oauth.fetch },
         }),
     },
     {

@@ -18,7 +18,11 @@ import {
   type ToolAvailabilityManifestV1,
   type ToolUnavailableReason,
 } from '../../tools/turn-tool-catalog';
-import { isString, type UnknownRecord } from '@workspace/runtime-safety';
+import {
+  isRecord,
+  isString,
+  type UnknownRecord,
+} from '@workspace/runtime-safety';
 import {
   createRenderedContextItem,
   isExactRecord,
@@ -77,6 +81,12 @@ export type RecoveryTransition = {
   readonly reason: ToolRecoveryReason;
 };
 
+/** Changes of owner-scoped MCP servers with no known tool id (F5). */
+export type ServerTransitions = {
+  readonly unavailable: ReadonlyArray<UnavailableTransition>;
+  readonly removed: ReadonlyArray<string>;
+};
+
 export interface ToolAvailabilityPayload extends UnknownRecord {
   readonly kind: 'initial' | 'delta';
   readonly added: ReadonlyArray<string>;
@@ -84,6 +94,8 @@ export interface ToolAvailabilityPayload extends UnknownRecord {
   readonly unavailable: ReadonlyArray<UnavailableTransition>;
   readonly becameUnavailable: ReadonlyArray<UnavailableTransition>;
   readonly nowAvailable: ReadonlyArray<RecoveryTransition>;
+  /** Present only when a server entry changed. */
+  readonly servers?: ServerTransitions;
 }
 
 function isSortedToolIdArray(value: unknown): value is Array<string> {
@@ -130,11 +142,24 @@ function isReasonEntries<TReason extends string>(
   return true;
 }
 
+function isServerTransitions(value: unknown): value is ServerTransitions {
+  return (
+    isExactRecord(value, ['removed', 'unavailable']) &&
+    isSortedToolIdArray(value['removed']) &&
+    isReasonEntries(value['unavailable'], TOOL_UNAVAILABLE_REASONS)
+  );
+}
+
 export function isToolAvailabilityPayload(
   value: unknown,
 ): value is ToolAvailabilityPayload {
+  const servers = isRecord(value) ? value['servers'] : undefined;
+
+  if (servers !== undefined && !isServerTransitions(servers)) return false;
+
   if (
     !isExactRecord(value, [
+      ...(servers === undefined ? [] : ['servers']),
       'added',
       'becameUnavailable',
       'kind',
@@ -167,6 +192,7 @@ export function isToolAvailabilityPayload(
     unavailable: value['unavailable'],
     becameUnavailable: value['becameUnavailable'],
     nowAvailable: value['nowAvailable'],
+    ...(servers !== undefined && { servers }),
   });
 }
 
@@ -181,10 +207,16 @@ function satisfiesToolAvailabilityInvariants(
     (value.added.length > 0 ||
       value.removed.length > 0 ||
       value.becameUnavailable.length > 0 ||
-      value.nowAvailable.length > 0)
+      value.nowAvailable.length > 0 ||
+      (value.servers?.removed.length ?? 0) > 0)
   ) {
     return false;
   }
+
+  const serverIds = [
+    ...(value.servers?.unavailable.map(({ id }) => id) ?? []),
+    ...(value.servers?.removed ?? []),
+  ];
 
   const allIds = [
     ...value.added,
@@ -194,7 +226,11 @@ function satisfiesToolAvailabilityInvariants(
     ...value.nowAvailable.map(({ id }) => id),
   ];
 
-  return allIds.length > 0 && new Set(allIds).size === allIds.length;
+  return (
+    allIds.length + serverIds.length > 0 &&
+    new Set(allIds).size === allIds.length &&
+    new Set(serverIds).size === serverIds.length
+  );
 }
 
 export function createToolAvailabilityItem(input: {
@@ -410,6 +446,11 @@ type ToolAvailabilityViewEntry = {
   readonly label: string;
 };
 
+/** A server line also names the closed reason code (tool-calling F5). */
+type ServerAvailabilityViewEntry = ToolAvailabilityViewEntry & {
+  readonly reason: ToolUnavailableReason;
+};
+
 function labeledEntries<TReason extends string>(
   entries: ReadonlyArray<{ id: string; reason: TReason }>,
   labels: Readonly<Record<TReason, string>>,
@@ -427,9 +468,15 @@ const renderToolAvailabilityTemplate = loadPackagedTemplate<{
   unavailable: ReadonlyArray<ToolAvailabilityViewEntry>;
   becameUnavailable: ReadonlyArray<ToolAvailabilityViewEntry>;
   nowAvailable: ReadonlyArray<ToolAvailabilityViewEntry>;
+  unavailableServers: ReadonlyArray<ServerAvailabilityViewEntry>;
+  removedServers: ReadonlyArray<string>;
+  hasRemoved: boolean;
+  hasUnavailable: boolean;
 }>(__dirname, 'tool-availability');
 
 function renderToolAvailability(payload: ToolAvailabilityPayload): string {
+  const servers = payload.servers ?? { unavailable: [], removed: [] };
+
   return renderToolAvailabilityTemplate({
     initial: payload.kind === 'initial',
     added: payload.added,
@@ -446,5 +493,13 @@ function renderToolAvailability(payload: ToolAvailabilityPayload): string {
       payload.nowAvailable,
       TOOL_RECOVERY_REASON_LABELS,
     ),
+    unavailableServers: servers.unavailable.map(({ id, reason }) => ({
+      id,
+      reason,
+      label: TOOL_UNAVAILABLE_REASON_LABELS[reason],
+    })),
+    removedServers: servers.removed,
+    hasRemoved: payload.removed.length + servers.removed.length > 0,
+    hasUnavailable: payload.unavailable.length + servers.unavailable.length > 0,
   });
 }

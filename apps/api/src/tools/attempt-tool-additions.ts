@@ -87,7 +87,8 @@ async function admitWorkspaceTools(
   };
 }
 
-function isServerToolId(id: string, server: string): boolean {
+/** Whether `id` is a tool id of the MCP server `server`. */
+export function isServerToolId(id: string, server: string): boolean {
   return id.startsWith(`mcp__${server}__`);
 }
 

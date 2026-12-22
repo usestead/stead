@@ -88,6 +88,7 @@ function chatAt(
     workspaceExecutorId,
     workspaceGeneration: 1,
     artifactSeq: 0,
+    mcpLoginNotices: {},
     workspaceTold: null,
     workspaceToldFrom: null,
     workspaceToldAvailable: null,

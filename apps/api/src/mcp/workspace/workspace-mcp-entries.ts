@@ -137,6 +137,23 @@ export function isOperatorName(
   );
 }
 
+/**
+ * The owner-scoped servers of one attempt, each name once. A server the owner
+ * declared holds its name in any ASCII case (D9), so a Workspace entry with
+ * that name reports nothing: a repository cannot add a second state to it.
+ */
+export function ownerScopedServers(
+  declared: ReadonlyArray<WorkspaceMcpServerState> = [],
+  workspace: ReadonlyArray<WorkspaceMcpServerState> = [],
+): ReadonlyArray<WorkspaceMcpServerState> {
+  const names = declared.map(({ id }) => id);
+
+  return [
+    ...declared,
+    ...workspace.filter(({ id }) => !isOperatorName(id, names)),
+  ];
+}
+
 export function isCaseOnlyCollision(
   id: string,
   operatorIds: ReadonlyArray<string>,

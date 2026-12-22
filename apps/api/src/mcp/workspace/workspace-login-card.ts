@@ -1,5 +1,5 @@
 import type { CredentialKeyRing } from '../../credential-store/credential-keys';
-import type { McpLoginCard } from '../mcp-login-card';
+import type { McpLoginCard, WorkspaceLoginCard } from '../mcp-login-card';
 import type { McpRuntimeLogin } from '../mcp-runtime.service';
 import type { WorkspaceServerConfig } from './machine-workspace-servers';
 import { keyedDefinitionDigest } from '../oauth/definition-digest';
@@ -19,7 +19,7 @@ export function workspaceLoginCard(
   entry: WorkspaceLoginEntry,
   state: McpRuntimeLogin,
   root: string,
-): McpLoginCard {
+): WorkspaceLoginCard {
   const resource = new URL(state.resource);
   const issuerHost = new URL(state.login.issuer).hostname;
   const warning = registrableDomainWarning(resource.hostname, issuerHost);

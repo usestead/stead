@@ -414,6 +414,56 @@ describe('finalizeRunReply', () => {
     );
   });
 
+  it('A Continue replaces a kept card: the rebuilt reply holds the current card of the server once', async () => {
+    const card = (digest: string) => ({
+      type: 'data-mcp-login-card',
+      data: {
+        serverName: 'docs',
+        resourceOrigin: 'https://mcp.example.com',
+        issuerHost: 'auth.example.com',
+        action: 'confirm',
+        confirm: {
+          root: 'machine://devl/srv/work',
+          resource: 'https://mcp.example.com/mcp',
+          issuer: 'https://auth.example.com',
+          digest,
+          digestKeyId: 'k1',
+        },
+      },
+    });
+
+    const running = runningReplyUsage({
+      runId,
+      attemptId: 'a',
+      modelId: 'fake-model',
+      effort: undefined,
+      permissionMode: 'default',
+    });
+
+    const { update } = serve({
+      log: [
+        event(1, 'run.continued', {
+          sourceRunId: '55555555-5555-4555-8555-555555555555',
+          parts: [card('d1'), toolPart('t1')],
+          steps: {},
+          results: {},
+        }),
+        requested(2, 'a'),
+        event(3, 'run.mcp_login_card', { card: card('d2').data }),
+        event(4, 'model.delta', { text: 'half' }),
+      ],
+      reply: reply({ usage: running, parts: [card('d1'), toolPart('t1')] }),
+    });
+
+    await finalizeRunReply(tx, { run, status: 'failed', models });
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parts: [toolPart('t1'), card('d2'), { type: 'text', text: 'half' }],
+      }),
+    );
+  });
+
   it("rebuilds the named attempt's reply around its stored items with that attempt's identity", async () => {
     const item = contextItem('rules');
 

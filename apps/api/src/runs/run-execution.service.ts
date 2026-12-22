@@ -32,6 +32,7 @@ import {
   type ModelToolDeclaration,
   type Run,
   type RunOrigin,
+  type TurnServerAvailabilityEntry,
   type PermissionDecision,
 } from '../db/schema';
 
@@ -95,6 +96,8 @@ import {
 } from '../chats/continue-projection';
 
 import { createAssistantPartCollector } from './stream-bridge/assistant-transcript';
+import { type McpLoginCard } from '../mcp/mcp-login-card';
+import { type LoginSurvey } from '../mcp/mcp-login-notices';
 
 import { ReplyAlreadyCompletedError } from './execution/reset-running-reply';
 
@@ -421,6 +424,8 @@ export type PreparedAttemptContext = ModelRequestContext & {
    * request drops them too, so the model never reads both.
    */
   removesModelSwitch: boolean;
+  /** The server entries of the availability record (add-owner-mcp-oauth F5). */
+  serverAvailability?: ReadonlyArray<TurnServerAvailabilityEntry>;
   /**
    * The triggering user row's stored parts as this pass read them; undefined
    * when the history it read lacks the row, so the request has no message of
@@ -1057,6 +1062,9 @@ export class RunExecutionService {
     wakeStepOffset: number;
     prepared: PreparedExecutionContext;
     media: RunMediaResolver;
+    loginSurvey: LoginSurvey | undefined;
+    /** Adds the login cards of a committed dispatch to the attempt's parts. */
+    addLoginCards: (cards: ReadonlyArray<McpLoginCard>) => void;
   }): Promise<AttemptRun | undefined> {
     const run = input.attempt.input;
 
@@ -1125,6 +1133,8 @@ export class RunExecutionService {
             )
           : undefined;
 
+      let loginCards: ReadonlyArray<McpLoginCard> = [];
+
       const published = await retryRunTransaction(() =>
         this.tenantDb.runAs(run.userId, async (tx) => {
           if (candidates.length > 0) {
@@ -1157,7 +1167,7 @@ export class RunExecutionService {
           if (hasMonitorTrigger && !hasAuthoredNotice(context) && !parts.length)
             return null;
 
-          await dispatchAttempt(
+          loginCards = await dispatchAttempt(
             tx,
             { memory: this.memory },
             {
@@ -1168,6 +1178,9 @@ export class RunExecutionService {
               effort: input.effort,
               permissionMode: input.permissionMode,
               wakeState: input.attempt.wakeState,
+              ...(input.loginSurvey !== undefined && {
+                loginSurvey: input.loginSurvey,
+              }),
             },
           );
 
@@ -1193,6 +1206,8 @@ export class RunExecutionService {
       if (published.length !== 0) {
         prepared.messages = requestMessages(withNotices(published), kept);
       }
+
+      input.addLoginCards(loginCards);
 
       return undefined;
     } catch (error) {
@@ -1501,6 +1516,16 @@ export class RunExecutionService {
       wakeStepOffset: execution.wakeStepOffset,
       prepared: execution.prepared,
       media: execution.media,
+      loginSurvey: this.attemptWorkspace.loginSurvey(
+        input.chatId,
+        execution.workspaceMcpKey,
+        { mode: effectivePermissionMode, origin: attempt.origin },
+      ),
+      addLoginCards: (cards) => {
+        for (const card of cards) {
+          state.collector.notice({ type: 'data-mcp-login-card', data: card });
+        }
+      },
     });
 
     if (dispatched !== undefined) return dispatched;

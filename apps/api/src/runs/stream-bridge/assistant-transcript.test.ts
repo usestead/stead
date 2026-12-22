@@ -816,6 +816,17 @@ describe('reconstructDurableAssistant', () => {
     ]);
   });
 
+  it('A Continue keeps one notice: a card added again replaces the seeded card of its server', () => {
+    const collector = createAssistantPartCollector();
+    const kept = { type: 'data-mcp-login-card', data: LOGIN_CARD };
+    const tool = { type: 'tool-read', toolCallId: 'kept-call' };
+
+    collector.seed([kept, tool]);
+    collector.notice({ type: 'data-mcp-login-card', data: LOGIN_CARD });
+
+    expect(collector.parts()).toStrictEqual([tool, kept]);
+  });
+
   it('replays text, reasoning, cap notices, and unknown events in event order', () => {
     const result = reconstructDurableAssistant([
       event('model.delta', { text: 'answer ' }),

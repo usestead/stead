@@ -1,3 +1,4 @@
+import { isRecord } from '@workspace/runtime-safety';
 import { z } from 'zod';
 
 /**
@@ -7,7 +8,10 @@ import { z } from 'zod';
  * compaction input, search projection, recall, public share, or shared fork
  * carries it.
  */
-export type McpLoginCard = Readonly<{
+export type McpLoginCard = WorkspaceLoginCard | DeclaredLoginCard;
+
+/** The card of a Workspace entry: Connect or Confirm in the Chat. */
+export type WorkspaceLoginCard = Readonly<{
   serverName: string;
   resourceOrigin: string;
   issuerHost: string;
@@ -29,7 +33,16 @@ export type McpLoginCard = Readonly<{
   }>;
 }>;
 
-const cardSchema = z.strictObject({
+/**
+ * The card of an owner-declared server in `auth` (L4): the name only. The web
+ * client links it to Connect in Settings, so the stored part holds no URL.
+ */
+export type DeclaredLoginCard = Readonly<{
+  serverName: string;
+  action: 'settings';
+}>;
+
+const workspaceCardSchema = z.strictObject({
   serverName: z.string(),
   resourceOrigin: z.string(),
   issuerHost: z.string(),
@@ -46,6 +59,11 @@ const cardSchema = z.strictObject({
     .optional(),
 });
 
+const cardSchema = z.union([
+  workspaceCardSchema,
+  z.strictObject({ serverName: z.string(), action: z.literal('settings') }),
+]);
+
 /** A stored or streamed card, or `undefined` for anything else. */
 export function parseMcpLoginCard(value: unknown): McpLoginCard | undefined {
   const parsed = cardSchema.safeParse(value);
@@ -58,3 +76,50 @@ export type McpLoginCardPart = {
   type: 'data-mcp-login-card';
   data: McpLoginCard;
 };
+
+/** What makes two cards of one server the same notice: the action, and for Confirm the digest and its key id. */
+export function sameLoginAction(
+  left: McpLoginCard,
+  right: McpLoginCard,
+): boolean {
+  const leftConfirm = 'confirm' in left ? left.confirm : undefined;
+  const rightConfirm = 'confirm' in right ? right.confirm : undefined;
+
+  return (
+    left.action === right.action &&
+    leftConfirm?.digest === rightConfirm?.digest &&
+    leftConfirm?.digestKeyId === rightConfirm?.digestKeyId
+  );
+}
+
+/** The server a stored part is the login card of, or `undefined` for any other part. */
+// eslint-disable-next-line anti-slop/no-unknown-parameters -- a stored jsonb part; the schema validates it.
+export function loginCardServer(part: unknown): string | undefined {
+  if (!isRecord(part) || part['type'] !== 'data-mcp-login-card') {
+    return undefined;
+  }
+
+  return parseMcpLoginCard(part['data'])?.serverName;
+}
+
+/**
+ * A reply holds at most one card for each server (M1): the last one wins, so
+ * a card added again replaces a kept card with a stale action or digest.
+ */
+export function oneLoginCardPerServer<Part>(
+  parts: ReadonlyArray<Part>,
+): Array<Part> {
+  const last = new Map<string, number>();
+
+  parts.forEach((part, index) => {
+    const server = loginCardServer(part);
+
+    if (server !== undefined) last.set(server, index);
+  });
+
+  return parts.filter((part, index) => {
+    const server = loginCardServer(part);
+
+    return server === undefined || last.get(server) === index;
+  });
+}

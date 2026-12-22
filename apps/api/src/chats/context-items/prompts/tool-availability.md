@@ -4,15 +4,17 @@
 Added tools:{{#each added}}
 - `{{this}}`{{/each}}
 {{/if}}
-{{#if removed}}
+{{#if hasRemoved}}
 
 Removed tools:{{#each removed}}
-- `{{this}}`{{/each}}
+- `{{this}}`{{/each}}{{#each removedServers}}
+- MCP server `{{this}}`{{/each}}
 {{/if}}
-{{#if unavailable}}
+{{#if hasUnavailable}}
 
 Unavailable tools:{{#each unavailable}}
-- `{{this.id}}`: "{{this.label}}"{{/each}}
+- `{{this.id}}`: "{{this.label}}"{{/each}}{{#each unavailableServers}}
+- MCP server `{{this.id}}`: "{{this.label}}" (`{{this.reason}}`){{/each}}
 {{/if}}
 {{#if becameUnavailable}}
 

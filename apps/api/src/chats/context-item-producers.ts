@@ -268,6 +268,11 @@ export {
   TOOL_RECOVERY_REASONS,
 };
 
+export type {
+  ServerTransitions,
+  ToolAvailabilityPayload,
+} from './context-items/tool-availability-context-item';
+
 /* ------------------------------------------------------------------ *
  * effective-context-change
  * ------------------------------------------------------------------ */

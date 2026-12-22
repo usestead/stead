@@ -41,6 +41,11 @@ import {
   type OwnerServerTarget,
 } from './owner-servers/owner-server-fetch';
 
+export {
+  ownerScopedServers,
+  type WorkspaceMcpServerState,
+} from './workspace/workspace-mcp-entries';
+
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -204,7 +209,8 @@ export class OwnerServerClients implements OnModuleDestroy {
   serverStates(chatId: string): ReadonlyArray<WorkspaceMcpServerState> {
     const record = this.records.get(chatId);
 
-    if (record === undefined) return [];
+    // As in the candidate snapshot: an attempt that may not use them sees none.
+    if (record?.offered !== true) return [];
     const states = record.runtime.snapshotServerStates();
 
     return record.names.map((name) => {

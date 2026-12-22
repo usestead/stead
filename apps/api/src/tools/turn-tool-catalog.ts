@@ -200,7 +200,7 @@ function assertModelToolDeclaration(
   }
 }
 
-const isToolUnavailableReason = (
+export const isToolUnavailableReason = (
   value: unknown,
 ): value is ToolUnavailableReason =>
   typeof value === 'string' &&

@@ -23,6 +23,7 @@ const FORK_CHAT_ID = 'a444443f-56d9-4c4c-ae15-47f5a7214c29';
 const USER_ID = 'user-id';
 
 const chat = (overrides: Partial<Chat> = {}): Chat => ({
+  mcpLoginNotices: {},
   id: CHAT_ID,
   ownerUserId: USER_ID,
   title: 'Fork me',

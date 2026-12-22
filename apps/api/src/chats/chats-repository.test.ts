@@ -14,7 +14,7 @@ import { ChatsRepository, type Db } from './chats-repository';
 import { MessagesRepository } from './messages-repository';
 import { RunEventsRepository, RunsRepository } from '../runs/runs-repository';
 import { isRecord, isString } from '@workspace/runtime-safety';
-import type { ChatModelSelection } from '../db/schema';
+import type { ChatModelSelection, McpLoginNotices } from '../db/schema';
 
 type LoggedQuery = {
   sql: string;
@@ -163,6 +163,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
           workspaceGeneration: number;
           workspacePin: null;
           artifactSeq: number;
+          mcpLoginNotices: McpLoginNotices;
           workspaceTold: string | null;
           workspaceToldFrom: string | null;
           workspaceToldAvailable: boolean | null;
@@ -197,6 +198,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         workspaceExecutorId: null,
         workspaceGeneration: 0,
         artifactSeq: 0,
+        mcpLoginNotices: {},
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -232,6 +234,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         workspaceExecutorId: null,
         workspaceGeneration: 0,
         artifactSeq: 0,
+        mcpLoginNotices: {},
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -267,6 +270,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         workspaceExecutorId: null,
         workspaceGeneration: 0,
         artifactSeq: 0,
+        mcpLoginNotices: {},
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -306,6 +310,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         workspaceExecutorId: null,
         workspaceGeneration: 0,
         artifactSeq: 0,
+        mcpLoginNotices: {},
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -340,6 +345,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         workspaceExecutorId: null,
         workspaceGeneration: 0,
         artifactSeq: 0,
+        mcpLoginNotices: {},
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -372,6 +378,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         workspaceExecutorId: null,
         workspaceGeneration: 0,
         artifactSeq: 0,
+        mcpLoginNotices: {},
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -407,6 +414,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
       workspaceExecutorId: null,
       workspaceGeneration: 0,
       artifactSeq: 0,
+      mcpLoginNotices: {},
       workspaceTold: null,
       workspaceToldFrom: null,
       workspaceToldAvailable: null,
@@ -664,6 +672,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
 
   it('update allows a pure re-archive and rejects mixed unarchive-and-edit', async () => {
     const archived = {
+      mcpLoginNotices: {},
       workspacePin: null,
       id: chatId,
       ownerUserId,
@@ -737,6 +746,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         workspaceExecutorId: null,
         workspaceGeneration: 0,
         artifactSeq: 0,
+        mcpLoginNotices: {},
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,

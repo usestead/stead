@@ -347,6 +347,7 @@ describe('OwnerServerClients', () => {
     await start('read-only');
 
     expect(clients.snapshotCandidates(CHAT, [])).toEqual([]);
+    expect(clients.serverStates(CHAT)).toEqual([]);
     expect(
       clients.resolverFor(CHAT, undefined).resolveDynamicTool(TOOL),
     ).toEqual({ state: 'not_dynamic' });

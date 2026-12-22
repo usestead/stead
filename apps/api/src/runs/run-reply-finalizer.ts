@@ -3,6 +3,7 @@
  * terminal writer calls, whether it runs in the worker or the chat module, so
  * no reply created at dispatch stays `running`.
  */
+import { oneLoginCardPerServer } from '../mcp/mcp-login-card';
 import { isRecord, isString } from '@workspace/runtime-safety';
 
 import {
@@ -329,7 +330,10 @@ function replyParts(
 
   const placed = placeStoredContextItems(rebuilt, snapshotParts);
 
-  return continued === undefined ? placed : [...continued.parts, ...placed];
+  // A card added again replaces the kept card of its server (M1).
+  return continued === undefined
+    ? placed
+    : oneLoginCardPerServer([...continued.parts, ...placed]);
 }
 
 function withoutRepeatedContextItems(

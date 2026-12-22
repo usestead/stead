@@ -36,6 +36,7 @@ import { RunsRepository } from '../runs-repository';
 import type { ToolActivityOrigin } from '../run-events/tool-activity-origin';
 import { appendDerivedDecision } from './append-derived-decision';
 import type { AttemptState } from './attempt-state';
+import { recordEntryCards } from './entry-card-notices';
 import type { ToolCallRecord } from './model-call';
 import type { CallState } from './step-state';
 import { RunNotRunnableError } from './run-not-runnable.error';
@@ -567,7 +568,7 @@ export class ToolLifecycle {
     interrupted = false,
   ): void {
     const { toolCallId, toolName } = call;
-    const { state, input, attemptId } = this.#deps;
+    const { state } = this.#deps;
 
     if (this.#settled.has(toolCallId)) {
       return;
@@ -592,13 +593,12 @@ export class ToolLifecycle {
       interrupted,
     });
 
+    const loginCards = open?.loginCards ?? [];
+
     this.#deps.enqueueEvent(
       'tool.completed',
       payload,
-      toolName === 'stop' && result.status === 'success'
-        ? (tx) =>
-            consumeStopJobNotices(tx, { input, attemptId }, payload, result)
-        : undefined,
+      this.#completionWrite(toolName, payload, result, loginCards),
     );
 
     // A system-origin call is durable audit, not assistant activity.
@@ -609,7 +609,30 @@ export class ToolLifecycle {
       retained,
     );
 
-    this.#recordLoginCards(open?.loginCards ?? []);
+    this.#recordLoginCards(loginCards);
+  }
+
+  /** What a completion stores with its event, in one transaction. */
+  #completionWrite(
+    toolName: string,
+    payload: ToolCompletedEventPayload,
+    result: ToolResult,
+    loginCards: ReadonlyArray<McpLoginCard>,
+  ): ((tx: Db) => Promise<ToolCompletedEventPayload>) | undefined {
+    const { input, attemptId } = this.#deps;
+
+    if (toolName === 'stop' && result.status === 'success') {
+      return (tx) =>
+        consumeStopJobNotices(tx, { input, attemptId }, payload, result);
+    }
+
+    if (loginCards.length === 0) return undefined;
+
+    return async (tx) => {
+      await recordEntryCards(tx, { input, attemptId }, loginCards);
+
+      return payload;
+    };
   }
 
   /** Each login card after its call's part, with the Run event that streams it. */

@@ -635,6 +635,22 @@ Credential, or `header` for one header value of the owner.
   needs an accepting group unless `mcpOwnerServers.allowCalls` is on. See
   [tool-call permissions](tool-call-permissions.md#owner-declared-servers).
 
+### Login notices
+
+A Run that starts while an MCP server of its owner needs a login adds a login
+card to the reply, before the first model request. It covers a Workspace entry
+with `oauth` and a declared server in `auth`.
+
+- The card of a Workspace entry offers Connect or Confirm, as the card of an
+  entry result does. The card of a declared server holds its name only.
+- A server gets no second card for the same action. A new card follows a new
+  action, a changed definition digest, or a login that was lost again. A retry,
+  a Continue, and a Regenerate keep the card in the reply they write.
+- A `read-only` Run starts no declared server and shows no notice for one.
+- The model never receives a card. The tool availability reminder names a
+  server in `auth` that has no known tool yet, with the reason only. A public
+  share and a shared fork hold no card.
+
 ## OAuth address admission
 
 `mcpOAuth.privateHosts` lists the hosts that MCP OAuth may reach on a private
