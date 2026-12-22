@@ -347,7 +347,8 @@ Recorded while tasks 4.3 to 4.6 were implemented.
 
 ### Implementation notes (`owner-notices`, 2026-12-22)
 
-Layer 5 ships as two PRs: `owner-notices` (task 5.1) and `owner-settings` (tasks 5.2 to 5.4).
+Layer 5 ships as three PRs: `owner-notices` (task 5.1), `owner-settings-api` (the API of tasks 5.2 and 5.3), and
+`owner-settings` (the Settings section, the browser E2E, and the pages of tasks 5.2 to 5.4).
 
 - **N49. The card of a declared server holds its name and the action `settings`.** It names no login host, because its
   login starts in Settings. It reuses the part and the Run event of N23, so every rule of the Workspace card applies.
@@ -377,6 +378,29 @@ Layer 5 ships as two PRs: `owner-notices` (task 5.1) and `owner-settings` (tasks
   values are still chosen outside Stead and join the list: the `code` of a claimed login, and the tokens and the
   registered client secret that an authorization server returns, which can be a server the owner runs. Each needs a
   login or a registration that Stead started. Issue [#2396](https://github.com/usestead/stead/issues/2396) scopes them.
+- **N56. Settings reads the state of a declaration from its recorded grant key.** This replaces the plan of N44 and N46:
+  `serverStates` lives in the client set of one Chat, so it cannot answer a page that opens no connection. The completion
+  of a login records its canonical resource and issuer on every `oauth` declaration of the owner with that URL, in the
+  transaction that writes the grant. A new declaration of a known URL copies the key. `serverStates` still feeds the
+  notice. A grant whose Credential key is gone reads as `needs login` on a declaration or a binding, and as
+  `key missing` in the list of logins.
+- **N57. A login of a declaration has no target and compares the declaration at its end.** The completion reads the
+  declaration of that name again and compares its digest, as it does for a Workspace entry. The final transaction writes
+  nothing when no `oauth` declaration of that name and URL remains.
+- **N58. An attempt start checks the grant and the binding of a connected server.** Before this, a set that was still
+  connected offered its tools in the first Run after a disconnect. The first call then failed with no token sent, and the
+  notice came one Run later, against "Disconnect makes servers need a login". The check reads the store and sends no
+  request. A failed read leaves the server as it is, because each request checks again.
+- **N59. The layout of the section.** One page holds three lists in the order that a login flows: "Your servers",
+  "Logins", and "Workspace access". Each row names its item, its state, and its actions, and each removal states its
+  consequence first. Two tabs, and a login nested under each server, were rejected: a login can serve several servers and
+  Workspaces, so nesting would show it more than once.
+- **N60. The browser E2E seeds a login that no key opens.** The E2E stack holds no Credential key, so the login reads
+  `Key missing` and its disconnect sends no revocation. The states `active` and the Connect disclosure are covered by
+  stories, and the login itself by the integration test of L23.
+- **N61. The reference page names `owner-mcp-servers` only after the spec sync.** The Markdown check resolves `spec`
+  against `openspec/specs`, and that capability exists there once finalize syncs it. Finalize adds it to
+  `docs/product/reference/mcp-servers.md`.
 
 ## Context
 
