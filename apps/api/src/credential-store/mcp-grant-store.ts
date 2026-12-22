@@ -15,6 +15,7 @@ import {
   canonicalGrantKey,
   canonicalResourceKey,
 } from './storage/mcp-grant-key';
+import { laneOf } from './storage/credential-lane';
 import {
   CredentialDecryptError,
   openMcpGrant,
@@ -43,6 +44,8 @@ export type McpGrantSnapshot = {
 
 export type McpAccessGrant = {
   readonly id: string;
+  /** The holder of the grant: `null` for the installation. Its writes run on that holder's lane. */
+  readonly ownerUserId: string | null;
   /** The row version this token was read at: a conditional write names it. */
   readonly version: number;
   readonly generation: number;
@@ -199,10 +202,10 @@ export class McpGrantStore {
 
   /** Gives the version that a request carried the state `needs_login`; a newer version stays. */
   async markNeedsLogin(grant: McpAccessGrant): Promise<void> {
-    await this.deps.repository.markNeedsLogin({
-      id: grant.id,
-      expectedVersion: grant.version,
-    });
+    await this.deps.repository.markNeedsLogin(
+      { id: grant.id, expectedVersion: grant.version },
+      laneOf(grant),
+    );
   }
 
   /**
@@ -228,16 +231,22 @@ export class McpGrantStore {
     )
       return true;
 
-    const row = await this.deps.repository.findById(grant.id);
+    const row = await this.deps.repository.findById(grant.id, laneOf(grant));
 
     if (row?.version !== grant.version) return false;
     const secret = this.open(row);
 
-    const written = await this.deps.repository.replacePayloadWhenIdle({
-      id: row.id,
-      expectedVersion: row.version,
-      ...sealPayload(this.deps.ring, row, { ...secret, challengeScope: scope }),
-    });
+    const written = await this.deps.repository.replacePayloadWhenIdle(
+      {
+        id: row.id,
+        expectedVersion: row.version,
+        ...sealPayload(this.deps.ring, row, {
+          ...secret,
+          challengeScope: scope,
+        }),
+      },
+      laneOf(row),
+    );
 
     return written !== undefined;
   }
@@ -329,6 +338,7 @@ export class McpGrantStore {
   ): McpAccessGrant {
     return {
       id: row.id,
+      ownerUserId: row.ownerUserId,
       version: row.version,
       generation: row.grantGeneration ?? 0,
       accessToken: secret.accessToken,
@@ -372,10 +382,10 @@ export class McpGrantStore {
 
     if (stillValid) return this.grantOf(row, secret);
 
-    await this.deps.repository.markNeedsLogin({
-      id: row.id,
-      expectedVersion: row.version,
-    });
+    await this.deps.repository.markNeedsLogin(
+      { id: row.id, expectedVersion: row.version },
+      laneOf(row),
+    );
 
     // A write that matched no row leaves a newer row, which may hold a login.
     const newer = await this.newerToken(row, secret.accessToken);
@@ -390,7 +400,7 @@ export class McpGrantStore {
     row: StoredCredentialRow,
     unusable: string,
   ): Promise<McpAccessGrant | undefined> {
-    const newer = await this.deps.repository.findById(row.id);
+    const newer = await this.deps.repository.findById(row.id, laneOf(row));
 
     if (newer === undefined || newer.version <= row.version) return undefined;
     const secret = this.open(newer);

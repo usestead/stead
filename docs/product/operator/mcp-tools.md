@@ -429,6 +429,12 @@ Credential material outside a Run. It sends the token only to the revocation
 endpoint that the issuer's metadata names, never to the MCP server. The grant
 of another owner answers as an unknown id.
 
+An owner grant refreshes under the same lease, exchange marker, and
+conditional write as an installation grant. Each of those steps runs under the
+owner's row-level security, so a process acting for another owner can neither
+take its lease nor write it, and the installation's system lane reaches none
+of them.
+
 ## OAuth address admission
 
 `mcpOAuth.privateHosts` lists the hosts that MCP OAuth may reach on a private

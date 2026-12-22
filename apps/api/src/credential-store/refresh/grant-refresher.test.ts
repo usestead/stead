@@ -731,12 +731,15 @@ describe('GrantRefresher', () => {
 
       await refresher.refreshSingleFlight({ name: 'g', row, secrets });
 
-      expect(renew).toHaveBeenCalledWith({
-        id: row.id,
-        version: row.version,
-        owner: 'process-a',
-        leaseMs: OPTIONS.leaseMs,
-      });
+      expect(renew).toHaveBeenCalledWith(
+        {
+          id: row.id,
+          version: row.version,
+          owner: 'process-a',
+          leaseMs: OPTIONS.leaseMs,
+        },
+        'system',
+      );
 
       const settled = renew.mock.calls.length;
       await sleep(50);
