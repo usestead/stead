@@ -16,18 +16,73 @@ const CALLBACK_URL = new RegExp(
   "g",
 );
 
+type ReplacerContainer =
+  | ReadonlyArray<ReplacerValue>
+  | { readonly [key: string]: ReplacerValue };
+
+type ReplacerValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | symbol
+  | null
+  | undefined
+  | ReplacerContainer;
+
+function isNonNullObject(value: ReplacerValue): value is ReplacerContainer {
+  return typeof value === "object" && value !== null;
+}
+
+// Falls back to null for anything JSON cannot serialize, such as a throwing
+// getter, so a Sentry hook never throws into the SDK's event pipeline.
+function serialize(value: Event | Breadcrumb): string | null {
+  const ancestors: Array<ReplacerValue> = [];
+
+  try {
+    return JSON.stringify(
+      value,
+      function (this: ReplacerValue, _key: string, item: ReplacerValue) {
+        if (!isNonNullObject(item)) return item;
+
+        // `this` is the holder of `item`; unwind to the holder's ancestors.
+        while (ancestors.length > 0 && ancestors.at(-1) !== this) {
+          ancestors.pop();
+        }
+
+        if (ancestors.includes(item)) return "[Circular]";
+
+        ancestors.push(item);
+
+        return item;
+      },
+    );
+  } catch {
+    return null;
+  }
+}
+
 function holdsCallbackPath(event: Event): boolean {
-  return JSON.stringify(event).includes(MCP_OAUTH_CALLBACK_PATH);
+  const text = serialize(event);
+
+  // An event that cannot be inspected cannot be proven free of the callback.
+  return text === null || text.includes(MCP_OAUTH_CALLBACK_PATH);
 }
 
 // An event is plain JSON, so a round trip through its text finds every URL
 // field, whatever its name or depth.
-function scrubCallbackUrls<T extends Event | Breadcrumb>(value: T): T {
-  return JSON.parse(JSON.stringify(value).replaceAll(CALLBACK_URL, "$1"));
+function scrubCallbackUrls<T extends Event | Breadcrumb>(value: T): T | null {
+  const text = serialize(value);
+
+  if (text === null) return null;
+
+  return JSON.parse(text.replaceAll(CALLBACK_URL, "$1"));
 }
 
-export function scrubErrorEvent(event: ErrorEvent): ErrorEvent {
+export function scrubErrorEvent(event: ErrorEvent): ErrorEvent | null {
   const scrubbed = scrubCallbackUrls(event);
+
+  if (scrubbed === null) return null;
 
   // A server-side event keeps the query apart from the URL.
   if (
@@ -53,13 +108,9 @@ export function dropCallbackTransaction<E extends Event>(event: E): E | null {
  * A breadcrumb that cannot be serialized cannot be checked, so it is dropped.
  */
 export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
-  let text: string;
+  const text = serialize(breadcrumb);
 
-  try {
-    text = JSON.stringify(breadcrumb);
-  } catch {
-    return null;
-  }
+  if (text === null) return null;
 
   if (!text.includes(MCP_OAUTH_CALLBACK_PATH)) return breadcrumb;
 

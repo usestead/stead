@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import type { ErrorEvent, Event } from "@sentry/nextjs";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -19,9 +20,23 @@ function holdsSecret(text: string): boolean {
   return [CODE, STATE, "iss-secret"].some((secret) => text.includes(secret));
 }
 
+function mustScrubEvent(event: ErrorEvent): ErrorEvent {
+  const scrubbed = scrubErrorEvent(event);
+
+  if (scrubbed === null) throw new Error("event was dropped");
+
+  return scrubbed;
+}
+
+function withCircularProperty<T extends object>(value: T, key: string): T {
+  Object.defineProperty(value, key, { value, enumerable: true });
+
+  return value;
+}
+
 describe("scrubErrorEvent", () => {
   it("strips the query from every URL and from query_string", () => {
-    const event = scrubErrorEvent({
+    const event = mustScrubEvent({
       type: undefined,
       message: `Failed at ${URL_WITH_QUERY}#frag`,
       request: {
@@ -40,12 +55,42 @@ describe("scrubErrorEvent", () => {
   it("keeps another page's URL and query intact", () => {
     const url = "https://stead.example/chat/1?tab=files";
 
-    const event = scrubErrorEvent({
+    const event = mustScrubEvent({
       type: undefined,
       request: { url, query_string: "tab=files" },
     });
 
     expect(event.request).toStrictEqual({ url, query_string: "tab=files" });
+  });
+
+  it("scrubs an event that holds a circular value", () => {
+    const page = withCircularProperty({ url: URL_WITH_QUERY }, "self");
+
+    const event = mustScrubEvent({
+      type: undefined,
+      extra: { page },
+    });
+
+    expect(holdsSecret(JSON.stringify(event))).toBe(false);
+    expect(event.extra).toStrictEqual({
+      page: {
+        url: "https://stead.example/oauth/mcp/callback",
+        self: "[Circular]",
+      },
+    });
+  });
+
+  it("drops an event that cannot be inspected", () => {
+    const event = {
+      type: undefined,
+      extra: {
+        get broken() {
+          throw new Error("boom");
+        },
+      },
+    };
+
+    expect(scrubErrorEvent(event)).toBeNull();
   });
 });
 
@@ -69,7 +114,7 @@ describe("the callback of an issuer", () => {
   const SEGMENT_URL = `https://stead.example/oauth/mcp/callback/${SEGMENT}`;
 
   it("strips the query and keeps the segment", () => {
-    const event = scrubErrorEvent({
+    const event = mustScrubEvent({
       type: undefined,
       message: `Failed at ${SEGMENT_URL}${QUERY}`,
       request: { url: `${SEGMENT_URL}${QUERY}`, query_string: QUERY.slice(1) },
@@ -106,15 +151,37 @@ describe("scrubBreadcrumb on another page", () => {
   });
 
   it("drops a breadcrumb that cannot be serialized", () => {
-    const circular: Array<unknown> = [];
-    circular.push(circular);
-
-    expect(
-      scrubBreadcrumb({ category: "console", data: { arguments: [circular] } }),
-    ).toBeNull();
     expect(
       scrubBreadcrumb({ category: "console", data: { arguments: [1n] } }),
     ).toBeNull();
+  });
+
+  it("keeps a circular breadcrumb that does not name the callback", () => {
+    const circular: Array<unknown> = [];
+    circular.push(circular);
+
+    const breadcrumb = {
+      category: "console",
+      data: { arguments: [circular] },
+    };
+
+    expect(scrubBreadcrumb(breadcrumb)).toBe(breadcrumb);
+  });
+
+  it("scrubs a circular breadcrumb that names the callback", () => {
+    const args: Array<unknown> = [URL_WITH_QUERY];
+    args.push(args);
+
+    const breadcrumb = scrubBreadcrumb({
+      category: "console",
+      data: { arguments: args },
+    });
+
+    expect(breadcrumb).not.toBeNull();
+    expect(holdsSecret(JSON.stringify(breadcrumb))).toBe(false);
+    expect(breadcrumb?.data).toStrictEqual({
+      arguments: ["https://stead.example/oauth/mcp/callback", "[Circular]"],
+    });
   });
 });
 
@@ -137,6 +204,49 @@ describe("traces", () => {
 
     expect(dropCallbackTransaction(callback)).toBeNull();
     expect(dropCallbackTransaction(other)).toBe(other);
+  });
+
+  it("keeps a transaction that holds a circular value", () => {
+    const timer = withCircularProperty({}, "_idleNext");
+
+    const transaction = {
+      type: "transaction" as const,
+      transaction: "/chat/[id]",
+      spans: [],
+      contexts: { runtime: { timer } },
+    };
+
+    expect(dropCallbackTransaction(transaction)).toBe(transaction);
+  });
+
+  it("drops a callback transaction that holds a circular value", () => {
+    const timer = withCircularProperty({ url: URL_WITH_QUERY }, "_idleNext");
+
+    const transaction = {
+      type: "transaction" as const,
+      transaction: "/",
+      spans: [],
+      contexts: { runtime: { timer } },
+    };
+
+    expect(dropCallbackTransaction(transaction)).toBeNull();
+  });
+
+  it("drops a transaction that cannot be inspected", () => {
+    const transaction: Event = {
+      type: "transaction",
+      transaction: "/",
+      spans: [],
+    };
+
+    Object.defineProperty(transaction, "timer", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+
+    expect(dropCallbackTransaction(transaction)).toBeNull();
   });
 });
 
