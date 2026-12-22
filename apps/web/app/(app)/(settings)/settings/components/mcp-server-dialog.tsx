@@ -171,7 +171,7 @@ function ModeSelect({
       <SelectTrigger id="mcp-server-mode">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent aria-label="Authentication">
         {MODES.map(({ value, label }) => (
           <SelectItem key={value} value={value}>
             {label}
