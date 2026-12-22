@@ -203,9 +203,10 @@ integration tests under `apps/machine/tests` cover most of the crates'
 behavior. `.cargo/mutants.toml` holds that setting. cargo-mutants checks only
 the mutated packages before it starts, so each shard first requires the whole
 suite to pass: a test that already fails would report every mutant as caught.
-cargo-mutants does not see
-inside the `verus!` macro, so proven code carries no mutant and its proof is
-the check. The `fuzz` crate is a separate workspace and is not mutated.
+
+cargo-mutants does not see inside the `verus!` macro, so proven code carries no
+mutant and its proof is the check. The `fuzz` crate is a separate workspace and
+is not mutated.
 
 ```bash
 git diff --merge-base origin/master -- '*.rs' > changed.diff
