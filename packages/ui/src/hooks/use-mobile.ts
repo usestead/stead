@@ -12,7 +12,8 @@ function subscribeToMobileQuery(onChange: () => void) {
   return () => mql.removeEventListener("change", onChange);
 }
 
-function getIsMobile() {
+/** The live viewport. An event handler reads this: between the hydration commit and its effects, `useIsMobile` still holds the server's answer. */
+export function getIsMobile() {
   return window.innerWidth < MOBILE_BREAKPOINT;
 }
 
