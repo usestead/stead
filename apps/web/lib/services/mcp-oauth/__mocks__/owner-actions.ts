@@ -18,4 +18,5 @@ export const useConnectMcpServer = fn(() => ({
 export const useConfirmMcpBinding = fn(() => ({
   mutate: confirmMutate,
   isPending: false,
+  isSuccess: false,
 })).mockName("useConfirmMcpBinding");

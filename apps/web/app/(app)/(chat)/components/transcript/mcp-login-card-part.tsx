@@ -100,12 +100,12 @@ function ConfirmButton({
   return (
     <Button
       size="sm"
-      disabled={confirm.isPending}
+      disabled={confirm.isPending || confirm.isSuccess}
       onClick={() =>
         confirm.mutate({ chatId, server: card.serverName, ...card.confirm })
       }
     >
-      Confirm
+      {confirm.isSuccess ? "Confirmed" : "Confirm"}
     </Button>
   );
 }

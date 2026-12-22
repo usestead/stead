@@ -485,8 +485,9 @@ object that sets `scope`:
   origin. Outside an attempt its fetch refuses every request but the close of
   the transport, and that close carries no token. The client set runs no
   reconnect timer and no periodic discovery. At each attempt start, an
-  unavailable server gets one reconnect that the attempt does not wait for. A
-  server in `auth` reconnects only when its grant or binding changed, and the
+  unavailable server gets one reconnect. The attempt waits for it for at most
+  5 seconds when the server dropped after it was ready, once for each drop, and
+  otherwise does not wait. A server in `auth` reconnects only when its grant or binding changed, and the
   attempt waits for it for at most 30 seconds. A reconnect stops when the
   attempt ends, and a changed grant stays pending for the next attempt start.
 - When the owner enters the Workspace, the entry result reports a server that
@@ -544,7 +545,8 @@ issuer on every `oauth` declaration of the owner with the same URL. It fails as
   Settings for a login that names no Chat.
 - A login of another owner, a forged `state`, or a callback with no session
   finds no login. The page then tells the owner to sign in and select Connect
-  again, and it shows no completion value and never the `code`.
+  again, and it shows no completion value and never the `code`. The API log
+  names the reason of each failed login, such as `invalid_response`.
 
 ### Grant bindings
 

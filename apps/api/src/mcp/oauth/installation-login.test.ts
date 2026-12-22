@@ -474,6 +474,23 @@ describe('complete', () => {
     );
   });
 
+  it('A token answer with an empty scope completes the login with no scope', async () => {
+    const { start, saved } = setup({
+      token: () =>
+        json({ access_token: 'access-1', token_type: 'bearer', scope: '' }),
+    });
+
+    const login = await start();
+
+    await login.complete(
+      callbackFor(login.offer.authorizationUrl),
+      digestOf('digest-1'),
+    );
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.grant).not.toHaveProperty('scope');
+  });
+
   it('A disconnect during the login fails it and stores nothing', async () => {
     const { start, saved, disconnect, sent } = setup({
       grant: { id: 'row-1', generation: 1 },

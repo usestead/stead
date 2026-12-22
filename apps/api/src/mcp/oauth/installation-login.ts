@@ -86,7 +86,11 @@ const tokenSchema = z.object({
   access_token: z.string().min(1),
   refresh_token: z.string().min(1).optional(),
   token_type: z.string().min(1),
-  scope: z.string().min(1).optional(),
+  // Some servers answer `""` for no scope.
+  scope: z
+    .string()
+    .transform((scope) => (scope === '' ? undefined : scope))
+    .optional(),
   expires_in: z.number().positive().optional(),
 });
 

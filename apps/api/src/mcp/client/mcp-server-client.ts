@@ -876,13 +876,18 @@ function withCloseAbortSignal(
 }
 
 /** GET is the SSE listen stream: a 405 means the server doesn't offer one
- *  (not a disconnect); any other non-SSE or non-ok response IS treated as
- *  one, same as a stream that later ends. */
+ *  (not a disconnect). The SDK first sends it before `initialize`, so without
+ *  a session id, and a server that needs one answers 400: no disconnect
+ *  either. Any other non-SSE or non-ok response IS treated as one, same as a
+ *  stream that later ends. */
 function handleGetProtocolResponse(
   response: Response,
+  namesSession: boolean,
   notifyDisconnect: () => void,
 ): Response {
-  if (response.status === 405) return response;
+  if (response.status === 405 || (response.status === 400 && !namesSession))
+    return response;
+
   const contentType = response.headers.get('content-type')?.toLowerCase();
 
   if (
@@ -967,7 +972,11 @@ function createProtocolGuardedFetch(
     }
 
     if (method === 'GET')
-      return handleGetProtocolResponse(response, notifyDisconnect);
+      return handleGetProtocolResponse(
+        response,
+        new Headers(init?.headers).has('mcp-session-id'),
+        notifyDisconnect,
+      );
 
     if (!response.ok) return response;
 

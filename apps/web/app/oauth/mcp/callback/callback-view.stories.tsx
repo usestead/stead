@@ -106,7 +106,9 @@ export const OwnerFailed: Story = {
     const canvas = within(canvasElement);
 
     await expect(
-      canvas.getByText("Sign in to Stead and select Connect again."),
+      canvas.getByText(
+        "Check that you are signed in to Stead, then select Connect again.",
+      ),
     ).toBeVisible();
     await expect(canvas.queryByLabelText("Completion value")).toBeNull();
   },

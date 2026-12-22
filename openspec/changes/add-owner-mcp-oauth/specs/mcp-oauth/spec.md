@@ -496,6 +496,18 @@ The HMAC key MUST come from one configured Credential key. A new digest MUST use
 
 The `mcp:login` command MUST accept one completion value and then end. Stead MUST find an owner login by the hash of its `state`. Before it sends the code, Stead MUST claim the owner login in one statement, so only one completion can claim it. The transaction that writes the grant MUST delete the claimed login row. That transaction MUST fail and write nothing when the row no longer exists. A completion that fails after its claim MUST delete its login row. A second completion with the same `state` MUST fail and MUST send no code. An unknown `state` MUST fail and MUST change no row.
 
+An empty `scope` in a token response MUST count as an absent `scope`. This rule MUST apply to a code exchange and to a refresh.
+
+#### Scenario: A token response with an empty scope
+
+- **WHEN** the token endpoint answers a code exchange with valid tokens and `scope: ""`
+- **THEN** the login completes and the grant records no scope
+
+#### Scenario: A refresh answers an empty scope
+
+- **WHEN** the token endpoint answers a refresh with new tokens and `scope: ""`
+- **THEN** Stead stores the new tokens and keeps the recorded scope
+
 #### Scenario: A replayed completion fails
 
 - **WHEN** a completion with a valid `state` succeeds and the same completion arrives again

@@ -215,7 +215,7 @@ While ready, each instance-managed server MUST undergo complete discovery period
 
 A new turn MUST perform no MCP network I/O. There are two exceptions. The first is the bounded reconnect of a server whose grant changed, as "A login applies without a restart" states. The second is the attempt-start connect of an owner-scoped server, as stated below. It MUST bind the latest atomically published catalog at once, even if a refresh is in flight. A successful refresh MUST publish only after complete pagination and admission. Declaration additions, removals, and drift become visible to the next turn after that atomic publication. A discovery failure MUST withdraw the affected server at once. It MUST NOT retain a catalog that is known to have failed.
 
-An owner-scoped server is an owner-declared server, or a Workspace entry with `oauth` that the hub opens. Its client set MUST suspend its reconnect timer and its periodic discovery outside a Run attempt. An owner-scoped server can be unavailable at attempt start, not in the state `auth`, and with no pending changed-grant reconnect. Then it MUST start one reconnect, and the attempt MUST NOT wait for it. A server in the state `auth` MUST reconnect at attempt start only when its grant changed, as "A login applies without a restart" states. Every reconnect of an owner-scoped server MUST stop when the attempt ends. A server with a pending changed-grant reconnect MUST reconnect at the next attempt start, and the attempt MUST wait for it, as "The wait for a changed grant is bounded" states. A `read-only` attempt MUST NOT start an owner-declared server and MUST NOT run an attempt-start reconnect for one.
+An owner-scoped server is an owner-declared server, or a Workspace entry with `oauth` that the hub opens. Its client set MUST suspend its reconnect timer and its periodic discovery outside a Run attempt. An owner-scoped server can be unavailable at attempt start, not in the state `auth`, and with no pending changed-grant reconnect. Then it MUST start one reconnect. The attempt MUST wait for that reconnect for at most 5 seconds when the server was ready and disconnected, and no connect started since. In each other case, the attempt MUST NOT wait for it. The reconnect MUST continue after the wait, until the attempt ends. A server in the state `auth` MUST reconnect at attempt start only when its grant changed, as "A login applies without a restart" states. Every reconnect of an owner-scoped server MUST stop when the attempt ends. A server with a pending changed-grant reconnect MUST reconnect at the next attempt start, and the attempt MUST wait for it, as "The wait for a changed grant is bounded" states. A `read-only` attempt MUST NOT start an owner-declared server and MUST NOT run an attempt-start reconnect for one.
 
 Within an attempt, source-declaration equality and executor and lifecycle checks MUST stay in memory. A new queue attempt MUST resolve fresh and MUST NOT restore a declaration from the database. An attempt that fails before it dispatches a model request MUST NOT create an availability comparison baseline.
 
@@ -262,7 +262,18 @@ Within an attempt, source-declaration equality and executor and lifecycle checks
 
 - **WHEN** an owner-scoped server becomes unavailable while no attempt is active
 - **THEN** Stead schedules no reconnect for it
-- **AND** the next attempt starts one reconnect and does not wait for it
+- **AND** the next attempt starts one reconnect
+
+#### Scenario: A server that dropped while the Chat was idle is back in the next Run
+
+- **WHEN** an owner-scoped server ended an idle session, and it reconnects within 5 seconds of the next attempt start
+- **THEN** that attempt offers the tools of the server
+
+#### Scenario: A server that stays down delays one attempt
+
+- **WHEN** an owner-scoped server disconnected and its reconnect does not complete
+- **THEN** the next attempt continues without it after 5 seconds
+- **AND** the attempt after that starts one reconnect and does not wait for it
 
 #### Scenario: An owner-scoped server in auth with no change stays down
 
