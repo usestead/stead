@@ -1,4 +1,5 @@
 ---
+"@workspace/ui": patch
 "web": patch
 ---
 

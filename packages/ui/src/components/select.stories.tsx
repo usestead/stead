@@ -86,7 +86,8 @@ const TIMEZONE_ITEMS = [
 // own "Radix UI" tab renders — and they compose the standard Radix Select
 // API our component already exports (SelectGroup, SelectLabel,
 // SelectSeparator, `position`, `disabled`, `aria-invalid`). No API gap. RTL
-// is skipped by convention.
+// is skipped by convention. SelectContent requires a name for its list, which
+// upstream omits, so each story adds `aria-label` there too.
 //
 // The page's lead, unanchored preview (`select-demo`, before any heading)
 // backs `Basic` below (linked to the base docs page with no anchor), same
