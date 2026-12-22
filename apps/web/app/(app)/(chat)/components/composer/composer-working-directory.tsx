@@ -100,7 +100,7 @@ function MachineField({
         <SelectTrigger id={id} className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent aria-label="Machine">
           {items.map((item) => (
             <SelectItem key={item.value} value={item.value}>
               {item.label}
