@@ -48,12 +48,16 @@ export interface EvaluatePermissionOptions {
    * silently dropped or granting an allow.
    */
   readonly validFields?: ReadonlySet<string>;
+  /** The tool is one of an owner-declared MCP server, as its executor says. */
+  readonly ownerServer?: boolean;
 }
 
 /** The immutable per-process compiled policy consumed at the execution gate. */
 export interface CompiledPolicy {
   readonly id: string;
   readonly groups: ReadonlyMap<string, CompiledPermissionGroup>;
+  /** `mcpOwnerServers.allowCalls`: a declared tool with no group is allowed. */
+  readonly ownerServerAllowCalls: boolean;
 }
 
 export interface CompiledPermissionGroup {

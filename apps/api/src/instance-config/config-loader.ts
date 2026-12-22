@@ -216,6 +216,7 @@ function resolveSections(
     ...resolveOperationalSections(raw, env, configPath),
     github: resolveGithubConfig(raw, { env, credentials }),
     mcpOAuth: resolveMcpOAuthConfig(raw, { env, credentials }),
+    mcpOwnerServers: { allowCalls: raw?.mcpOwnerServers?.allowCalls ?? false },
     mcpServers: resolveMcpServers(raw, { env, credentials }),
   };
 }

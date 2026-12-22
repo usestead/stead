@@ -170,7 +170,12 @@ describe('ToolPermissionPolicyModule boot', () => {
       providers: [
         {
           provide: InstanceConfigService,
-          useValue: { config: { tools: { permissions: invalidRegex } } },
+          useValue: {
+            config: {
+              tools: { permissions: invalidRegex },
+              mcpOwnerServers: { allowCalls: false },
+            },
+          },
         },
         toolPermissionPolicyProvider,
       ],
@@ -179,20 +184,27 @@ describe('ToolPermissionPolicyModule boot', () => {
     await expect(moduleRef).rejects.toBeInstanceOf(PermissionCompileError);
   });
 
-  it('resolves the policy provider when the configuration is valid', async () => {
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        {
-          provide: InstanceConfigService,
-          useValue: {
-            config: { tools: { permissions: { bash: { allow: true } } } },
+  it.each([true, false])(
+    'resolves a valid policy with mcpOwnerServers.allowCalls %s',
+    async (allowCalls) => {
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          {
+            provide: InstanceConfigService,
+            useValue: {
+              config: {
+                tools: { permissions: { bash: { allow: true } } },
+                mcpOwnerServers: { allowCalls },
+              },
+            },
           },
-        },
-        toolPermissionPolicyProvider,
-      ],
-    }).compile();
+          toolPermissionPolicyProvider,
+        ],
+      }).compile();
 
-    const policy = moduleRef.get<CompiledPolicy>(TOOL_PERMISSION_POLICY);
-    expect(policy.groups.has('bash')).toBe(true);
-  });
+      const policy = moduleRef.get<CompiledPolicy>(TOOL_PERMISSION_POLICY);
+      expect(policy.groups.has('bash')).toBe(true);
+      expect(policy.ownerServerAllowCalls).toBe(allowCalls);
+    },
+  );
 });

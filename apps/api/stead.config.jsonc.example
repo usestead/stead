@@ -25,6 +25,10 @@
   //   "clients": [{ "issuer": "https://auth.example", "clientId": "stead", "clientSecret": "{env:MCP_AUTH_CLIENT_SECRET}" }]
   // },
 
+  // Optional. true allows a call to an owner-declared MCP server tool that has no
+  // tools.permissions group. It trusts every server that any owner declares.
+  // "mcpOwnerServers": { "allowCalls": false },
+
   "defaults": {
     "selector": "{env:DEFAULT_MODEL_ID:-system:openai:gpt-5.4-mini}",
     "titleGenerationSelector": "{env:TITLE_GENERATION_MODEL_ID:-system:openai:gpt-5.4-nano}",

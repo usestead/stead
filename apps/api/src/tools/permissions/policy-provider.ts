@@ -25,7 +25,7 @@ const logger = new Logger('ToolPermissions');
  * matching-semantics change.
  */
 export const PERMISSION_EVALUATOR_VERSION =
-  're2js-2.8.6/tool-call-permissions-v1';
+  're2js-2.8.6/tool-call-permissions-v2';
 
 /**
  * Build the immutable per-process policy (openspec/changes/tool-call-permissions
@@ -38,9 +38,16 @@ export const PERMISSION_EVALUATOR_VERSION =
  */
 export async function buildToolPermissionPolicy(
   permissions: ToolPermissionMap,
+  ownerServerAllowCalls = false,
 ): Promise<CompiledPolicy> {
   await validateCodeOwnedFields(permissions);
-  const policy = compileToolPermissionMap(permissions, randomUUID());
+
+  const policy = compileToolPermissionMap(
+    permissions,
+    randomUUID(),
+    ownerServerAllowCalls,
+  );
+
   logger.log(
     `Tool permission policy ${policy.id} compiled (evaluator ${PERMISSION_EVALUATOR_VERSION}).`,
   );

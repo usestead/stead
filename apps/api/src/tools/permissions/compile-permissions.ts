@@ -21,6 +21,7 @@ import {
 export function compileToolPermissionMap(
   map: ToolPermissionMap,
   policyId: string,
+  ownerServerAllowCalls = false,
 ): CompiledPolicy {
   const entries = Object.entries(map);
 
@@ -53,7 +54,7 @@ export function compileToolPermissionMap(
     groups.set(toolId, compiled);
   }
 
-  return { id: policyId, groups };
+  return { id: policyId, groups, ownerServerAllowCalls };
 }
 
 function compileGroup(

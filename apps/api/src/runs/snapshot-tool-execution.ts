@@ -28,6 +28,8 @@ export type DynamicToolResolution =
       readonly executor: Tool;
       /** Set only when this executor belongs to a Workspace MCP client set. */
       readonly workspaceServer?: string;
+      /** Set only when this executor belongs to an owner-declared server set. */
+      readonly ownerServer?: string;
     };
 
 /**
@@ -55,21 +57,15 @@ export function constrainDynamicToolResolver(
         return resolution;
       }
 
-      if (
-        source.workspace === true &&
-        resolution.workspaceServer !== source.serverId
-      ) {
-        return { state: 'unavailable' };
-      }
+      // Each source resolves only from its own set: an id never moves between
+      // the operator runtime, a Workspace set, and an owner set mid-Run.
+      const workspace = source.workspace === true ? source.serverId : undefined;
+      const owner = source.owner === true ? source.serverId : undefined;
 
-      if (
-        source.workspace !== true &&
-        resolution.workspaceServer !== undefined
-      ) {
-        return { state: 'unavailable' };
-      }
-
-      return resolution;
+      return resolution.workspaceServer === workspace &&
+        resolution.ownerServer === owner
+        ? resolution
+        : { state: 'unavailable' };
     },
   };
 }

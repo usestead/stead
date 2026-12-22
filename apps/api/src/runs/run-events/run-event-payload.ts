@@ -24,6 +24,7 @@ import type {
   PermissionClauseReference,
   PermissionDecision,
   PermissionDecisionReason,
+  PermissionRejectionReason,
 } from '../../db/schema';
 
 // eslint-disable-next-line anti-slop/no-unknown-parameters -- the whole point of this reader is to decode an unparsed `run_events.payload`, and the `isRecord` ternary below is its validation.
@@ -76,6 +77,7 @@ const PERMISSION_REASONS: ReadonlySet<string> = new Set([
   'matched_allow',
   'permission_mode_bypass',
   'permission_mode_read_only',
+  'owner_server_allow',
 ]);
 
 function isPermissionReason(value: unknown): value is PermissionDecisionReason {
@@ -85,14 +87,12 @@ function isPermissionReason(value: unknown): value is PermissionDecisionReason {
 /** Whether a stored decision's reason is a rejection (not a matching mode). */
 export function isPermissionRejectionReason(
   value: unknown,
-): value is Exclude<
-  PermissionDecisionReason,
-  'matched_allow' | 'permission_mode_bypass'
-> {
+): value is PermissionRejectionReason {
   return (
     isPermissionReason(value) &&
     value !== 'matched_allow' &&
-    value !== 'permission_mode_bypass'
+    value !== 'permission_mode_bypass' &&
+    value !== 'owner_server_allow'
   );
 }
 
@@ -141,7 +141,9 @@ function permissionDecisionFrom(
   const reference = permissionClauseFromPayload(value['reference']);
 
   if (decision === 'allow') {
-    return reason === 'matched_allow' || reason === 'permission_mode_bypass'
+    return reason === 'matched_allow' ||
+      reason === 'permission_mode_bypass' ||
+      reason === 'owner_server_allow'
       ? { policyId, decision: 'allow', reason, reference }
       : undefined;
   }

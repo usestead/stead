@@ -8,9 +8,17 @@ import {
 import { type TenantRunner, bindOwnerRunner } from '../db/tenant-db.service';
 import { type Tool } from '../tools/types';
 import { toolRegistry } from '../tools/registry';
-import { hashToolDeclaration } from '../tools/turn-tool-catalog';
+import {
+  hashToolDeclaration,
+  type TurnToolSource,
+} from '../tools/turn-tool-catalog';
 import { isRecord } from '@workspace/runtime-safety';
-import { resolveBoundExecutableTools } from './snapshot-tool-execution';
+import {
+  constrainDynamicToolResolver,
+  resolveBoundExecutableTools,
+  type DynamicToolExecutorResolver,
+  type DynamicToolResolution,
+} from './snapshot-tool-execution';
 
 /** The not-available executor path below never reaches `.runAs`. */
 const fakeTenantDb: TenantRunner = {
@@ -416,5 +424,65 @@ describe('resolveBoundExecutableTools — dynamic tools', () => {
       ),
     ).rejects.toThrow('no longer matches');
     expect(resolveDynamicTool).not.toHaveBeenCalled();
+  });
+});
+
+describe('constrainDynamicToolResolver — owner-declared sources', () => {
+  const id = 'mcp__docs__fetch';
+
+  const executor: Tool = {
+    id,
+    description: 'Fetch.',
+    classification: 'unverified',
+    inputSchema: { type: 'object', properties: {} },
+    execute: () => ({ status: 'success', value: 'ok' }),
+  };
+
+  const resolving = (resolution: DynamicToolResolution) =>
+    ({
+      resolveDynamicTool: () => resolution,
+    }) satisfies DynamicToolExecutorResolver;
+
+  const owned: DynamicToolResolution = {
+    state: 'available',
+    declarationHash: 'hash',
+    executor,
+    ownerServer: 'docs',
+  };
+
+  const operator: DynamicToolResolution = {
+    state: 'available',
+    declarationHash: 'hash',
+    executor,
+  };
+
+  const sources = (source: TurnToolSource) => new Map([[id, source]]);
+
+  it('resolves an owner source only from the owner set', () => {
+    const owner = sources({ type: 'mcp', serverId: 'docs', owner: true });
+
+    expect(
+      constrainDynamicToolResolver(resolving(owned), owner)?.resolveDynamicTool(
+        id,
+      ),
+    ).toBe(owned);
+    expect(
+      constrainDynamicToolResolver(
+        resolving(operator),
+        owner,
+      )?.resolveDynamicTool(id),
+    ).toEqual({ state: 'unavailable' });
+  });
+
+  it.each([
+    { type: 'mcp' as const, serverId: 'docs' },
+    { type: 'mcp' as const, serverId: 'docs', workspace: true as const },
+  ])('never resolves another source from the owner set: %o', (source) => {
+    expect(
+      constrainDynamicToolResolver(
+        resolving(owned),
+        sources(source),
+      )?.resolveDynamicTool(id),
+    ).toEqual({ state: 'unavailable' });
   });
 });

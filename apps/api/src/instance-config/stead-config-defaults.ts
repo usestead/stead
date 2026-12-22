@@ -76,6 +76,7 @@ export const BUILT_IN_DEFAULTS: SteadConfig = {
   },
   github: {},
   mcpOAuth: { privateHosts: [], clientMetadataDocument: true, clients: [] },
+  mcpOwnerServers: { allowCalls: false },
   mcpServers: {},
   knowledge: {},
   skills: { directories: [] },

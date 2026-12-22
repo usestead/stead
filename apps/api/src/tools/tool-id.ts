@@ -23,13 +23,30 @@ export const OPERATOR_ONLY_TOOL_RULE_PREFIX = 'operator:';
  * cannot borrow a namespace the operator configured. This is the one place
  * either marker applies.
  */
+function ruleMatches(rule: string, toolId: string): boolean {
+  return rule.endsWith('*')
+    ? toolId.startsWith(rule.slice(0, -1))
+    : rule === toolId;
+}
+
+/** Whether an exclusion rule fully denies `toolId`. */
+export function isExcludedToolId(
+  toolId: string,
+  allowedRules: ReadonlyArray<string>,
+): boolean {
+  return allowedRules.some(
+    (rule) =>
+      rule.startsWith(EXCLUDED_TOOL_RULE_PREFIX) &&
+      ruleMatches(rule.slice(EXCLUDED_TOOL_RULE_PREFIX.length), toolId),
+  );
+}
+
 export function matchesAllowedToolId(
   toolId: string,
   allowedRules: ReadonlyArray<string>,
   workspaceSourced: boolean,
 ): boolean {
-  const matches = (rule: string) =>
-    rule.endsWith('*') ? toolId.startsWith(rule.slice(0, -1)) : rule === toolId;
+  const matches = (rule: string) => ruleMatches(rule, toolId);
 
   const includes = (rule: string) => {
     if (!rule.startsWith(OPERATOR_ONLY_TOOL_RULE_PREFIX)) return matches(rule);
@@ -43,12 +60,7 @@ export function matchesAllowedToolId(
   return (
     allowedRules.some(
       (rule) => !rule.startsWith(EXCLUDED_TOOL_RULE_PREFIX) && includes(rule),
-    ) &&
-    !allowedRules.some(
-      (rule) =>
-        rule.startsWith(EXCLUDED_TOOL_RULE_PREFIX) &&
-        matches(rule.slice(EXCLUDED_TOOL_RULE_PREFIX.length)),
-    )
+    ) && !isExcludedToolId(toolId, allowedRules)
   );
 }
 

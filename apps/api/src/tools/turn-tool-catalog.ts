@@ -18,6 +18,7 @@ import { withToolIntent } from './tool-intent';
 import {
   asciiCaseFoldToolId,
   isToolId,
+  isExcludedToolId,
   matchesAllowedToolId,
   matchesCodeOwnedToolId,
 } from './tool-id';
@@ -63,6 +64,8 @@ export type TurnToolSource =
       readonly serverId: string;
       /** True only for a Workspace-owned MCP candidate. */
       readonly workspace?: true;
+      /** True only for a candidate of an owner-declared server. */
+      readonly owner?: true;
     };
 
 export type TurnToolCandidate =
@@ -336,13 +339,19 @@ function candidateIsAllowlisted(
   id: string,
   allowedRules: ReadonlyArray<string>,
 ): boolean {
-  return candidate.source.type === 'code_owned'
-    ? matchesCodeOwnedToolId(id, allowedRules)
-    : matchesAllowedToolId(
-        id,
-        allowedRules,
-        candidate.source.workspace === true,
-      );
+  if (candidate.source.type === 'code_owned') {
+    return matchesCodeOwnedToolId(id, allowedRules);
+  }
+
+  // The declaration offers its own tools; only a full denial hides one (D9).
+  if (candidate.source.owner === true)
+    return !isExcludedToolId(id, allowedRules);
+
+  return matchesAllowedToolId(
+    id,
+    allowedRules,
+    candidate.source.workspace === true,
+  );
 }
 
 function collidingToolEntries(
