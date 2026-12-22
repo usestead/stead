@@ -6,7 +6,7 @@ An owner declares remote MCP servers in Settings. Stead offers their tools in ev
 
 ### Requirement: An owner declares remote servers
 
-An owner declares a server with a name, a URL, and one authentication mode. A declaration MUST NOT have a command, an argument, an environment, or `authorizationServer`. Stead MUST refuse a name that is not a valid server id. The URL MUST use `https` in every authentication mode.
+An owner declares a server with a name, a URL, and one authentication mode. A declaration MUST NOT have a command, an argument, an environment, or `authorizationServer`. Stead MUST refuse a name that is not a valid server id. The URL MUST use `https` in every authentication mode. It MUST NOT hold a user name or a password.
 
 #### Scenario: A valid declaration is saved
 
@@ -21,6 +21,11 @@ An owner declares a server with a name, a URL, and one authentication mode. A de
 #### Scenario: An http URL is refused
 
 - **WHEN** an owner submits the URL `http://mcp.example/mcp`
+- **THEN** Stead refuses it and stores nothing
+
+#### Scenario: A URL with a password is refused
+
+- **WHEN** an owner submits the URL `https://user:pass@mcp.example/mcp`
 - **THEN** Stead refuses it and stores nothing
 
 #### Scenario: A listed host does not allow http
@@ -68,7 +73,7 @@ The header name MUST be `Authorization` or MUST start with `X-`, compared in any
 
 ### Requirement: A header value is write-only
 
-Stead MUST store the header value as an owner Credential, as `credential-store` defines. An API response MUST NOT hold the value after the save. Settings MUST show only that a value is set. The value MUST join the protected values of the server. It MUST NOT appear in model context, owner output, logs, Run events, or persisted errors. This rule does not cover a value that the owner writes in a Chat message. The model can copy such a value into a tool call. Stead MUST refuse that call before it reaches the server, and the stored arguments of the call can hold the value. For this case only, this rule replaces the redaction of call arguments in "MCP credentials and secret-bearing payloads never escape" of `mcp-tools`.
+Stead MUST store the header value as an owner Credential, as `credential-store` defines. An API response MUST NOT hold the value after the save. Settings MUST show only that a value is set. The value MUST join the protected values of the server. It MUST NOT appear in model context, owner output, logs, Run events, or persisted errors. This rule does not cover a value that the owner writes in a Chat message. The model can copy such a value into a tool call. Stead MUST refuse that call before it reaches the server, and the message, the stored arguments and Run events of the call, and the later model context of that Chat can hold the value. For this case only, this rule replaces the secrecy rules of `mcp-tools` and `mcp-oauth` for the value. Logs and persisted errors MUST NOT hold it.
 
 #### Scenario: A read returns no value
 
@@ -102,6 +107,15 @@ An update that changes the origin of the URL of a declaration with the mode `hea
 
 - **WHEN** an owner changes the URL from `https://a.example/mcp` to `https://a.example/v2/mcp` and sends no value
 - **THEN** Stead stores the new URL and keeps the value
+
+### Requirement: A changed header name needs a new header value
+
+An update that changes the header name of a declaration MUST carry a new value. Stead MUST refuse such an update without a new value, and the declaration MUST stay the same.
+
+#### Scenario: A new header name without a value is refused
+
+- **WHEN** an owner changes the header name from `X-Api-Key` to `Authorization` and sends no value
+- **THEN** Stead refuses the update, and the stored name and value stay the same
 
 ### Requirement: A purged header value leaves the declaration
 

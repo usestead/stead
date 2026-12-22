@@ -9,7 +9,7 @@ The configuration MUST accept an optional top-level `mcpOwnerServers` object und
 - **WHEN** the file has no `mcpOwnerServers` entry
 - **THEN** `allowCalls` is `false`
 
-#### Scenario: An unknown key fails startup
+#### Scenario: An unknown key of the switch fails startup
 
 - **WHEN** `mcpOwnerServers` holds a key other than `allowCalls`
 - **THEN** startup fails and names that key

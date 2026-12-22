@@ -89,8 +89,8 @@ design and keep the numbers of `add-mcp-oauth`.
 - **L13. No cap on the pending logins of an owner.** Expiry and the global rate limit bound them. A pending login holds
   no token and fences nothing that a later login needs. Leo accepts the risk.
 - **L14. Connect with a Machine or root field keeps answering `400` (N10).** The validation pipe refuses unknown fields,
-  so no such request starts a login. Finalize rewords the `mcp-oauth` scenario "A request names another root" to the
-  `400`; the delta spec stays as it is until then.
+  so no such request starts a login. Finalize reworded the `mcp-oauth` scenario "A request names another root" to the
+  `400`. It also moved N25, N26, N29, and N33 into the specs, because they are shipped behavior.
 - **L15. An origin change needs a new header value (OQ15).** An update that changes the origin of an owner server
   without a new value is refused, as S2 and D10 say.
 - **L16. One host rule per login kind (OQ18).** The operator `mcp:login` keeps its subdomain flag, and the owner Connect

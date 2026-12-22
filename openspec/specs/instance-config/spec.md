@@ -1051,38 +1051,48 @@ instance setting.
 
 ### Requirement: Operator tool permissions compile before process startup completes
 
-The configuration SHALL accept optional `tools.permissions` under the closed published schema. When omitted, the system SHALL create no permission groups, so every call is rejected; the shipped example documents the recommended portable map. There is no built-in fallback policy. A supplied map SHALL be the complete effective policy without merging; an explicit empty map SHALL reject all calls. Every `tools.permissions` evaluation in this capability governs an attempt whose effective permission mode is `default`; a `bypass` attempt evaluates no permission group, as `tool-call-permissions` defines. It SHALL use the groups, clauses, matching syntax, and bounds defined by `tool-call-permissions`. Unknown or no-longer-configured permission keys SHALL be accepted and simply never match, so an MCP server change does not fail startup, except that a key beginning with `mcp__` SHALL be a valid MCP tool id or namespace key as the requirement "The loader derives the offered-tool list" defines; malformed clauses, all-fields allow clauses, and invalid or unsupported regex SHALL fail startup before serving requests or claiming jobs. Diagnostics SHALL identify configuration locations and static reasons without printing patterns, resolved values, or matched input. Permission strings SHALL follow the existing single-pass interpolation and doubled-opening-brace escaping contract.
+The configuration MUST accept optional `tools.permissions` under the closed published schema. When it is omitted, the system MUST create no permission groups, and every call is rejected. The shipped example documents the recommended portable map. No built-in fallback policy exists. A supplied map MUST be the complete effective policy, with no merge. An explicit empty map MUST reject all calls. The one exception is the implicit allow of an owner-declared MCP server tool that `tool-call-permissions` defines. It applies only when `mcpOwnerServers.allowCalls` is `true`.
+
+Every `tools.permissions` evaluation in this capability governs an attempt whose effective permission mode is `default`. A `bypass` attempt evaluates no permission group, as `tool-call-permissions` defines. The evaluation MUST use the groups, clauses, matching syntax, and bounds that `tool-call-permissions` defines.
+
+The configuration MUST accept unknown or no-longer-configured permission keys, and they never match. So an MCP server change does not fail startup. The exception is a key that begins with `mcp__`. It MUST be a valid MCP tool id or namespace key, as "The loader derives the offered-tool list" defines. Malformed clauses, all-fields allow clauses, and regex that is invalid or not supported MUST fail startup. They MUST fail it before the process serves requests or claims jobs. Diagnostics MUST name configuration locations and static reasons. They MUST NOT print patterns, resolved values, or matched input. Permission strings MUST follow the shipped contract of single-pass interpolation and doubled opening braces.
 
 #### Scenario: A no-longer-configured permission key does not fail startup
 
-- **WHEN** a valid `tools.permissions` map contains a key for a tool that is not currently registered or configured
-- **THEN** startup succeeds and the group simply never matches
+- **WHEN** a valid `tools.permissions` map holds a key for a tool that is not registered or configured now
+- **THEN** startup succeeds and the group never matches
 - **AND** malformed clauses or invalid regex still fail startup
 
 #### Scenario: Omitted permissions reject calls
 
-- **WHEN** an otherwise valid configuration omits `tools.permissions`
-- **THEN** startup succeeds and the existing catalog remains available
+- **WHEN** an otherwise valid configuration omits `tools.permissions` and leaves `mcpOwnerServers.allowCalls` at `false`
+- **THEN** startup succeeds and the catalog stays available
 - **AND** a call to any offered tool is rejected because no group exists
-- **AND** an MCP tool is likewise rejected
+- **AND** a call to an MCP tool is rejected too
+
+#### Scenario: The owner-server switch allows a call without a group
+
+- **WHEN** an otherwise valid configuration omits `tools.permissions` and sets `mcpOwnerServers.allowCalls` to `true`
+- **THEN** a call in `default` mode to a tool of an owner-declared server is allowed with the reason `owner_server_allow`
+- **AND** a call to a tool of an operator server or a Workspace server is still rejected because no group exists
 
 #### Scenario: Explicit empty policy disables execution
 
-- **WHEN** an operator supplies `tools.permissions: {}`
-- **THEN** no built-in permission groups are inherited
-- **AND** offered tools remain visible but all calls are rejected
+- **WHEN** an operator supplies `tools.permissions: {}` and leaves `mcpOwnerServers.allowCalls` at `false`
+- **THEN** the policy has no built-in permission groups
+- **AND** offered tools stay visible but all calls are rejected
 
 #### Scenario: Invalid regex is not silently ignored
 
-- **WHEN** a configured permission regex is invalid or exceeds the supported regex syntax or size
-- **THEN** the process refuses startup with a safe configuration-path diagnostic
-- **AND** no partially compiled policy executes
+- **WHEN** a configured permission regex is invalid or is larger than the supported regex syntax or size
+- **THEN** the process refuses startup with a safe diagnostic that names the configuration path
+- **AND** no policy that is only partly compiled executes
 
 #### Scenario: Pattern braces use existing configuration escaping
 
-- **WHEN** an operator writes a regex quantifier using doubled opening braces in the source configuration
-- **THEN** the matcher compiles the single-brace expression produced by the existing interpolation pass
-- **AND** an interpolation failure follows the existing fail-closed configuration behavior
+- **WHEN** an operator writes a regex quantifier with doubled opening braces in the source configuration
+- **THEN** the matcher compiles the single-brace expression that the shipped interpolation pass makes
+- **AND** an interpolation failure follows the shipped fail-closed configuration behavior
 
 ### Requirement: Remote MCP servers use the portable named-object shape
 
@@ -1202,11 +1212,13 @@ The loader MUST derive the resolved offered-tool list from the configuration. Th
 
 A missing prerequisite MUST NOT fail startup. The tool MUST NOT be offered.
 
+An owner-declared MCP server is offered to the Runs of its owner by its declaration, as `owner-mcp-servers` defines. That offer is not part of the loader list, because the loader cannot know the declarations. A `tools.permissions` value `false` or a whole-tool reject for an exact id MUST still hide that tool.
+
 A tool is fully denied when its `tools.permissions.<id>` value is the literal `false`, or when its group has a whole-tool reject (`reject: true`). The loader MUST NOT offer a fully denied tool. A `false` value MUST NOT keep a permission group. A fully denied exact MCP id MUST stay hidden under an offered namespace.
 
 A key in `tools.permissions` that begins with `mcp__` MUST be an exact canonical MCP tool id or exactly `mcp__<server>__*`. Otherwise startup MUST fail and name the key. An exact id MUST follow the `mcp-tool-id-v1` grammar, the 64-character bound, and the canonical tool-segment rules. The `<server>` segment MUST follow the server-id grammar: 1-56 ASCII letters, digits, `_`, or `-`, without `__`. The `*` MUST be the whole tool segment. Validation MUST NOT depend on a configured server or on discovery. A key can name a server that is not configured. So an operator can offer a Workspace-declared MCP server, whose name is unknown at startup.
 
-An offered MCP entry MUST be an eligibility predicate over the safely admitted process-local inventory of a matching server. It MUST NOT create an identity that the inventory does not contain. Runtime admission and source ownership stay authoritative. `tools.permissions` MUST still authorize each call. An offer MUST NOT bypass a group that rejects or is absent.
+An offered MCP entry MUST be an eligibility predicate over the safely admitted process-local inventory of a matching server. It MUST NOT create an identity that the inventory does not contain. Runtime admission and source ownership stay authoritative. `tools.permissions` MUST still authorize each call. An offer MUST NOT bypass a group that rejects or is absent. The one exception is the implicit allow of an owner-declared MCP server tool that `tool-call-permissions` defines.
 
 #### Scenario: A file that sets tools.allowed fails startup
 
@@ -1246,7 +1258,7 @@ An offered MCP entry MUST be an eligibility predicate over the safely admitted p
 
 - **WHEN** the file configures the `mcpServers` entry `web`
 - **THEN** the offered-tool list contains `mcp__web__*`
-- **AND** a call to a discovered `web` tool still needs an allowing permission group
+- **AND** a call to a discovered `web` tool still needs a permission group that allows it
 
 #### Scenario: A permission key opts in an undeclared MCP server
 
@@ -1288,6 +1300,12 @@ An offered MCP entry MUST be an eligibility predicate over the safely admitted p
 - **WHEN** a tool is fully denied and a Run uses `bypass` mode
 - **THEN** the tool is not offered and no call to it can run
 - **AND** every offered built-in stays callable, because `bypass` evaluates no group
+
+#### Scenario: A declared server is offered outside the loader list
+
+- **WHEN** an owner declares the server `docs` and `tools.permissions` has no `mcp__docs__` key
+- **THEN** the loader list holds no `mcp__docs__*` entry
+- **AND** the tools of `docs` are offered to the Runs of that owner
 
 ### Requirement: Embedding model catalog configuration
 
@@ -2415,3 +2433,17 @@ Diagnostics MUST name the configuration path and MUST NOT print a resolved secre
 - **WHEN** a `mcpOAuth.clients` item sets `redirectUri` to the callback URI with no issuer segment
 - **THEN** a login with that client fails with guidance that shows the redirect URI of its issuer
 - **AND** Stead shows no authorization URL
+
+### Requirement: The operator switch for owner-declared servers is mcpOwnerServers.allowCalls
+
+The configuration MUST accept an optional top-level `mcpOwnerServers` object under the closed published schema with one key, `allowCalls`. `allowCalls` MUST be a boolean, and its default is `false`. `tool-call-permissions` defines what `true` allows.
+
+#### Scenario: The switch defaults to off
+
+- **WHEN** the file has no `mcpOwnerServers` entry
+- **THEN** `allowCalls` is `false`
+
+#### Scenario: An unknown key of the switch fails startup
+
+- **WHEN** `mcpOwnerServers` holds a key other than `allowCalls`
+- **THEN** startup fails and names that key

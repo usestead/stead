@@ -631,30 +631,32 @@ A code-owned tool whose executor is inconsistent with its admitted in-memory id/
 
 ### Requirement: Availability comparison retains only committed tool identities and states
 
-Every Run whose attempt dispatches a model request SHALL retain an
+Every Run whose attempt dispatches a model request MUST retain an
 owner/chat-scoped comparison record consisting only of sorted exact tool ids
 and each id's `available` or `unavailable` state, associated with that turn's
-message/Run. The record SHALL be written in the transaction that dispatches
+message/Run. The record MUST be written in the transaction that dispatches
 the attempt's first model request, beside the availability reminder it
-accounts for, and SHALL stay whatever the Run's later outcome; a later retry of
-the same Run that dispatches SHALL advance it to that retry's observation in
-its own dispatch transaction. It SHALL contain
+accounts for, and MUST stay whatever the Run's later outcome; a later retry of
+the same Run that dispatches MUST advance it to that retry's observation in
+its own dispatch transaction. It MUST contain
 no schema, template, description, declaration/source hash, connection data, or
-raw failure detail. This record SHALL NOT be used for tool admission, execution,
+raw failure detail. This record MUST NOT be used for tool admission, execution,
 or reconstructing historical tool definitions.
 
-Every attempt that compares SHALL read its own Run's stored record when an
+Every attempt that compares MUST read its own Run's stored record when an
 earlier attempt of the Run dispatched, and otherwise the record of the most
 recent prior dispatched Run within its disclosure epoch, whether that Run later
 completed, failed, was cancelled, or expired. A Run counts as dispatched when
 it has a stored record, which every dispatch transaction writes even when the
 observed state is empty, or, for a Run that predates dispatch-time records,
 when it completed; such a completed Run without a record is migrated
-non-observation. No observation SHALL remain distinct from an observed empty
-record. An attempt that dispatches no model request SHALL not establish or
+non-observation. No observation MUST remain distinct from an observed empty
+record. An attempt that dispatches no model request MUST NOT establish or
 replace that baseline. The runtime
-catalog and safe current reasons SHALL remain in memory; only actual persisted
-reminder text may retain its rendered explanation.
+catalog and safe current reasons MUST remain in memory; only actual persisted
+reminder text can retain its rendered explanation.
+
+One exception holds for an owner-scoped MCP server, as `mcp-tools` defines it. Such a server can be in the state `auth` with no committed tool id. Then the record MUST hold one server entry for it: the server id, the state `unavailable`, and the reason code. A server entry MUST NOT hold a tool id, a reason text, a URL, or login material. A change of the reason code, such as from `auth` to a connection failure after a login, MUST count as a change of state, so the next attempt discloses it. It leaves the record when a tool id of that server is committed, or when the server is no longer offered.
 
 #### Scenario: Worker handoff preserves comparisons
 
@@ -674,23 +676,31 @@ reminder text may retain its rendered explanation.
 - **THEN** only actual observed id/state records are retained for comparison
 - **AND** schemas, descriptions, declaration hashes, and raw manifest payloads are not retained through renamed fields
 
+#### Scenario: A server that never connected has a server entry
+
+- **WHEN** an owner-scoped server with `oauth` is in the state `auth` and no tool id of it was ever committed
+- **THEN** the dispatch transaction stores one server entry for it with the state `unavailable`
+- **AND** the entry holds no tool id, no URL, and no login material
+
 ### Requirement: Attempt availability is disclosed against the preceding dispatched turn
 
-The worker SHALL derive availability disclosure from its current attempt's admitted runtime state and a baseline minimal id/state record: the record its own Run already stored when an earlier attempt of the Run dispatched, and otherwise the record of the most recent prior dispatched Run. A Run counts as dispatched when it has a stored id/state record, which every dispatch transaction writes even when the observed state is empty, or, for a Run that predates dispatch-time records, when it completed. It SHALL prepare canonical `tool-availability` context text for this attempt's model request and persist that text on the triggering user message in the transaction that dispatches the attempt's first model request, whatever the Run's later outcome. The persisted text SHALL include the envelope, provenance, disclosure body, and closing delimiter and SHALL be the sole replay authority. The metadata SHALL retain ids, closed reason codes, and the Run/attempt id for machine behavior and provenance; it SHALL NOT retain remote-authored text, URLs, raw errors, or prompt contents. Client-authored availability parts MUST be rejected or discarded under the `context-injection` boundary contract.
+The worker MUST derive availability disclosure from its current attempt's admitted runtime state and a baseline minimal id/state record: the record its own Run already stored when an earlier attempt of the Run dispatched, and otherwise the record of the most recent prior dispatched Run. A Run counts as dispatched when it has a stored id/state record, which every dispatch transaction writes even when the observed state is empty, or, for a Run that predates dispatch-time records, when it completed. It MUST prepare canonical `tool-availability` context text for this attempt's model request and persist that text on the triggering user message in the transaction that dispatches the attempt's first model request, whatever the Run's later outcome. The persisted text MUST include the envelope, provenance, disclosure body, and closing delimiter and MUST be the sole replay authority. The metadata MUST retain ids, closed reason codes, and the Run/attempt id for machine behavior and provenance; it MUST NOT retain remote-authored text, URLs, raw errors, or prompt contents. Client-authored availability parts MUST be rejected or discarded under the `context-injection` boundary contract.
 
-For a configured MCP source that is not ready on the executing worker, previously committed exact ids that still match the current offered-tool list SHALL supplement availability-comparison input, even when the worker has never discovered that source. This SHALL be a separate non-admissible state-only input, never a `TurnToolCandidate` or an input to schema/classification/catalog admission. They SHALL carry only state and the current source's closed unavailable reason, never reconstructed declarations/classifications/executors, and SHALL not make `tools.<id>` true. Removed/disallowed/unconfigured ids are absent; a ready source's complete fresh discovery is authoritative about removal. No never-observed wildcard tool id SHALL be invented.
+For a configured MCP source that is not ready on the executing worker, previously committed exact ids that still match the current offered-tool list MUST supplement availability-comparison input, even when the worker has never discovered that source. This MUST be a separate non-admissible state-only input, never a `TurnToolCandidate` or an input to schema/classification/catalog admission. They MUST carry only state and the current source's closed unavailable reason, never reconstructed declarations/classifications/executors, and MUST NOT make `tools.<id>` true. Removed/disallowed/unconfigured ids are absent; a ready source's complete fresh discovery is authoritative about removal. No never-observed wildcard tool id MUST be invented.
 
-On the first turn of a model-facing availability disclosure epoch, the reminder SHALL identify only eligible tools that are currently unavailable under the exact heading `Unavailable tools:`; callable tools are already advertised through the provider's native tool declarations on every request and SHALL NOT be duplicated in an initial prose inventory. A fresh conversation SHALL start the first disclosure epoch, and every published checkpoint message SHALL start another under the rail epoch rule that `context-injection` states once. That epoch start stands even when the attempt it preceded later fails. On later turns within the epoch, the system SHALL compare each id's `absent`, `available`, or `unavailable` state between the current attempt's runtime state and that baseline record in that epoch. Each changed id SHALL appear in exactly one group: absent to available as Added tools, available or unavailable to absent as Removed tools, absent to unavailable as Unavailable tools, available to unavailable as Became unavailable, and unavailable to available as Now available. Empty groups SHALL be omitted. `Added tools` SHALL contain only tools callable in the current Run. If availability is unchanged, no availability reminder SHALL be emitted, including while an outage persists.
+On the first turn of a model-facing availability disclosure epoch, the reminder MUST identify only eligible tools that are currently unavailable under the exact heading `Unavailable tools:`; callable tools are already advertised through the provider's native tool declarations on every request and MUST NOT be duplicated in an initial prose inventory. A fresh conversation MUST start the first disclosure epoch, and every published checkpoint message MUST start another under the rail epoch rule that `context-injection` states once. That epoch start stands even when the attempt it preceded later fails. On later turns within the epoch, the system MUST compare each id's `absent`, `available`, or `unavailable` state between the current attempt's runtime state and that baseline record in that epoch. Each changed id MUST appear in exactly one group: absent to available as Added tools, available or unavailable to absent as Removed tools, absent to unavailable as Unavailable tools, available to unavailable as Became unavailable, and unavailable to available as Now available. Empty groups MUST be omitted. `Added tools` MUST contain only tools callable in the current Run. If availability is unchanged, no availability reminder MUST be emitted, including while an outage persists.
 
-When an eligible tool keeps the same id and remains available but its canonical declaration changes, the current attempt SHALL advertise its fresh in-memory declaration through the provider's native tool contract. Declaration-only drift SHALL NOT produce an availability reminder and SHALL NOT be represented as a synthetic Removed-plus-Added transition.
+When an eligible tool keeps the same id and remains available but its canonical declaration changes, the current attempt MUST advertise its fresh in-memory declaration through the provider's native tool contract. Declaration-only drift MUST NOT produce an availability reminder and MUST NOT be represented as a synthetic Removed-plus-Added transition.
 
-The most recent prior dispatched Run SHALL establish the comparison baseline, whether that Run later completed, failed, was cancelled, or expired. Its persisted reminder text remains model-visible until a context rewrite removes it. The id/state record SHALL advance in the same transaction that persists the reminder it accounts for, including when the comparison emits no reminder. An attempt that dispatches no model request, including a superseded attempt, SHALL persist no availability reminder and SHALL not advance the baseline. A retry of a Run whose earlier attempt dispatched SHALL keep the reminder already stored for that Run unchanged and in place and SHALL use the id/state record already stored for that Run as its baseline, including after worker handoff, unless a checkpoint published since that record was stored started a new epoch, in which case it uses the new epoch's initial semantics. It SHALL persist a new reminder, after the items already stored on the triggering user message, only when its current runtime state differs from that baseline, so `Added tools` lists only tools callable in the current attempt, and its dispatch transaction SHALL advance the Run's id/state record to its own observation. A retry of a Run none of whose attempts dispatched compares with the most recent prior dispatched Run, unless a checkpoint published before the step started a new epoch, in which case it uses the new epoch's initial semantics. A stored reminder stays on the triggering user message when a checkpoint publishes before a retry's step, because that message sits after the checkpoint boundary.
+The most recent prior dispatched Run MUST establish the comparison baseline, whether that Run later completed, failed, was cancelled, or expired. Its persisted reminder text remains model-visible until a context rewrite removes it. The id/state record MUST advance in the same transaction that persists the reminder it accounts for, including when the comparison emits no reminder. An attempt that dispatches no model request, including a superseded attempt, MUST persist no availability reminder and MUST NOT advance the baseline. A retry of a Run whose earlier attempt dispatched MUST keep the reminder already stored for that Run unchanged and in place and MUST use the id/state record already stored for that Run as its baseline, including after worker handoff, unless a checkpoint published since that record was stored started a new epoch, in which case it uses the new epoch's initial semantics. It MUST persist a new reminder, after the items already stored on the triggering user message, only when its current runtime state differs from that baseline, so `Added tools` lists only tools callable in the current attempt, and its dispatch transaction MUST advance the Run's id/state record to its own observation. A retry of a Run none of whose attempts dispatched compares with the most recent prior dispatched Run, unless a checkpoint published before the step started a new epoch, in which case it uses the new epoch's initial semantics. A stored reminder stays on the triggering user message when a checkpoint publishes before a retry's step, because that message sits after the checkpoint boundary.
 
-When there is no observed baseline, including migrated non-observation, the attempt SHALL use initial-baseline semantics. The dispatch transaction SHALL store only its sorted exact ids and available/unavailable states; empty observed state is distinct from no observation.
+When there is no observed baseline, including migrated non-observation, the attempt MUST use initial-baseline semantics. The dispatch transaction MUST store only its sorted exact ids and available/unavailable states; empty observed state is distinct from no observation.
 
-The first turn that dispatches a model request at or after a newly published checkpoint message SHALL use the same initial-baseline semantics as a fresh conversation and SHALL NOT compare against a pre-checkpoint record: it SHALL list currently unavailable eligible tools under `Unavailable tools:` and SHALL emit no reminder when all eligible tools are available. Because a checkpoint message publishes before the model step it was published for, that step's own turn is already the first turn of the new epoch. This new disclosure epoch SHALL NOT reset MCP clients, catalogs, reconnect backoff, attempt-local bindings, or other runtime or persisted state. A semantic checkpoint MAY retain prior tool outages, recoveries, or failures when they mattered to the conversation; those statements SHALL be treated as historical context rather than current availability. The current request's provider-native declarations and current runtime availability reminder, when present, SHALL establish current callability.
+The first turn that dispatches a model request at or after a newly published checkpoint message MUST use the same initial-baseline semantics as a fresh conversation and MUST NOT compare against a pre-checkpoint record: it MUST list currently unavailable eligible tools under `Unavailable tools:` and MUST emit no reminder when all eligible tools are available. Because a checkpoint message publishes before the model step it was published for, that step's own turn is already the first turn of the new epoch. This new disclosure epoch MUST NOT reset MCP clients, catalogs, reconnect backoff, attempt-local bindings, or other runtime or persisted state. A semantic checkpoint can retain prior tool outages, recoveries, or failures when they mattered to the conversation; those statements MUST be treated as historical context rather than current availability. The current request's provider-native declarations and current runtime availability reminder, when present, MUST establish current callability.
 
-At authoring time, the reminder SHALL instruct the model not to simulate removed or unavailable tools or invent their results. Tool ids and reason prose SHALL be rendered only from validated ids and closed server-authored reason codes. Its persisted position relative to other context items SHALL follow the `context-injection` capability's author-time order, and later replay SHALL preserve that stored position without re-rendering or re-sorting it.
+At authoring time, the reminder MUST instruct the model not to simulate removed or unavailable tools or invent their results. Tool ids and reason prose MUST be rendered only from validated ids and closed server-authored reason codes. Its persisted position relative to other context items MUST follow the `context-injection` capability's author-time order, and later replay MUST preserve that stored position without re-rendering or re-sorting it.
+
+A server entry of the record MUST compare like a tool id. The reminder MUST name it under the heading of its group as the MCP server `<server id>` with its reason code, such as `auth`. When the tools of that server become known, the server entry MUST leave the record with no Removed tools line. Its tools MUST follow the usual groups. The reminder MUST NOT hold a login card, an authorization URL, a digest, or a link.
 
 #### Scenario: Initial turn starts degraded
 
@@ -817,6 +827,18 @@ At authoring time, the reminder SHALL instruct the model not to simulate removed
 - **WHEN** an attempt dispatches its first model request
 - **THEN** its exact reminder text and minimal id/state record commit atomically in that attempt-fenced dispatch transaction
 - **AND** stale or superseded attempts, and attempts that never dispatch, cannot publish competing records
+
+#### Scenario: A server that needs a login is disclosed by name
+
+- **WHEN** the first turn has an owner-scoped server `docs` in the state `auth` and no tool id of `docs` was ever committed
+- **THEN** the reminder names the MCP server `docs` under `Unavailable tools:` with the reason `auth`
+- **AND** it holds no URL, digest, or link
+
+#### Scenario: A server entry gives way to its tools
+
+- **WHEN** a server entry of `docs` is in the baseline record and the server connects with two tools
+- **THEN** the reminder lists the two tools under `Added tools:`
+- **AND** it holds no Removed tools line for the server entry
 
 ### Requirement: Tool input schemas may be declared as JSON Schema
 
@@ -1516,82 +1538,114 @@ Before a deployment replaces the declarations of `grep`, `knowledge_search`, `se
 
 ### Requirement: Trusted in-Run tool additions are admitted and made unavailable with Workspace state
 
-Only a trusted harness action entering a Workspace SHALL add tool declarations to the active
-attempt; model output or an untrusted tool source SHALL NOT add declarations directly. Each
-addition SHALL pass the same source admission, offer, safety-classification, and
-schema-admission checks as declarations composed at attempt start, and each invocation SHALL
-independently pass the executing process's `tools.permissions` policy. An admitted addition SHALL
-become callable beginning with the next model step in that Run. The active attempt's model-facing
-declaration map and executable binding SHALL be updated in place. The declaration key SHALL never
-be removed from that attempt during the Run. A Workspace exit, switch, or detach SHALL make the
-corresponding executor unavailable while retaining its declaration; a later request for that id
-SHALL be refused as unavailable, recorded as a non-fatal tool refusal, and SHALL NOT execute or
-substitute a changed contract. Adding tools SHALL NOT reset, increase, or bypass the configured
-tool-step cap.
+Stead MUST add tool declarations to the active attempt only for a trusted harness action that
+enters a Workspace. Model output and an untrusted tool source MUST NOT add declarations directly.
+Each addition MUST pass the same source admission, offer, safety-classification, and
+schema-admission checks as the declarations that the attempt composes at its start. Each call MUST
+pass the `tools.permissions` policy of the process that executes it. An admitted addition MUST
+become callable from the next model step in that Run. Stead MUST update the model-facing
+declaration map and the executable binding of the active attempt in place. Stead MUST NOT remove the
+declaration key from that attempt during the Run. A Workspace exit, switch, or detach MUST make the
+executor unavailable and MUST keep its declaration. Stead MUST refuse a later request for that id as
+unavailable. It MUST record a non-fatal tool refusal, and it MUST NOT execute or substitute a
+changed contract. An addition MUST NOT reset, increase, or bypass the configured tool-step cap.
 
-If an entering Workspace server's id is byte-equal to an operator server id whose tools are already
-declared in the active attempt, the Workspace server SHALL contribute no tools to that attempt. The
-entry result SHALL identify those tools as "shadows from the next Run"; the operator declarations
-SHALL retain their executors for the rest of that attempt. From the next attempt that composes the
-live binding, including a retry attempt of the same Run, the started Workspace server SHALL shadow
-the operator server under the same tool ids and exact-id permission groups.
+A Workspace server can enter while the active attempt already declares the tools of an operator
+server with a byte-equal id. Then the Workspace server MUST contribute no tools to that attempt. The
+entry result MUST identify those tools as "shadows from the next Run". The operator declarations
+MUST keep their executors for the rest of that attempt. The next attempt that composes the live
+binding can be a retry of the same Run. From that attempt, the started Workspace server MUST shadow
+the operator server under the same tool ids and exact-id permission groups. A Workspace entry with
+`oauth` is the exception. It MUST NOT shadow an operator server, and "A binding is checked at each
+use" in `mcp-oauth` states its reason. Such an entry whose id equals an operator server id in any ASCII
+case MUST be unavailable with the reason `name_collision`, which replaces the case-only reason for it.
 
-If a Workspace server's id differs from an operator server id only by ASCII case, the Workspace
-server SHALL be reported unavailable with reason "case-only collision with an operator server",
-SHALL contribute no tools, and SHALL leave the operator tools unaffected.
+A Workspace server id can differ from an operator server id only by ASCII case. Then Stead MUST
+report the Workspace server unavailable with the reason "case-only collision with an operator
+server". It MUST contribute no tools, and the operator tools MUST stay as they are.
 
-When a trusted Workspace action re-adds an id already present in the active attempt, including after
-exit then re-entry or a switch between roots defining that id, the new executor SHALL be bound only
-when the newly admitted declaration is identical to the retained declaration as compared in memory;
-nothing SHALL be persisted for that comparison. If the declarations differ, that id SHALL have no
-executor in this attempt and the entry result SHALL report it as "available from the next Run".
-Declarations SHALL never be replaced or removed within the attempt.
+A Workspace server id can equal an owner-declared server id in any ASCII case. Then Stead MUST
+report the Workspace server unavailable with the reason `name_collision`. It MUST contribute no
+tools, and the declared tools MUST stay as they are. The operator can add a server whose id equals
+a declared server id in any ASCII case. Then the declared server MUST be unavailable with the reason
+`name_collision` at its next client start. The operator server MUST keep its tools.
 
-Tool availability SHALL be resolved at runtime rather than declared as a scheduling-time
-restriction. At the start of each attempt, the Run SHALL compose current Workspace tools from the
-live binding, and each active step SHALL use its current in-memory declarations. Added declarations
-SHALL exist only in the active attempt's memory; nothing about them SHALL be persisted as a Run
-record. A subsequent attempt for a Chat that remains entered, including a retry of the same Run,
-SHALL resolve current Workspace declarations from the live binding at its start, independent of
-prior attempt or Run state.
+A trusted Workspace action can add an id again that the active attempt already holds. Examples are
+an exit and a new entry, or a switch between roots that define that id. Stead MUST bind the new
+executor only when the new admitted declaration is identical to the kept declaration in memory.
+Stead MUST persist nothing for that comparison. If the declarations differ, that id MUST have no
+executor in this attempt. The entry result MUST then report it as "available from the next Run".
+Stead MUST NOT replace or remove a declaration within the attempt.
+
+Stead MUST find tool availability at runtime. It MUST NOT declare it as a restriction when it
+schedules the Run. At the start of each attempt, the Run MUST compose the current Workspace tools
+from the live binding. Each active step MUST use its current declarations in memory. Added
+declarations MUST exist only in the memory of the active attempt. Stead MUST NOT persist them as a
+Run record. A later attempt can be a retry of the same Run, for a Chat that stays entered. That
+attempt MUST find the current Workspace declarations from the live binding at its start. It MUST
+NOT depend on the state of an earlier attempt or Run.
 
 #### Scenario: Workspace entry makes an admitted tool callable on the next step
 
-- **WHEN** a trusted harness action enters a Workspace during a Run and its MCP source supplies a declaration that passes the same admission checks used at attempt composition
-- **THEN** the declaration is added to the active tool set and can be called beginning with the next model step
-- **AND** calls remain subject to the executing process's `tools.permissions` policy
+- **WHEN** a trusted harness action enters a Workspace during a Run
+- **AND** its MCP source supplies a declaration that passes the admission checks of attempt composition
+- **THEN** Stead adds the declaration to the active tool set, and the model can call it from the next model step
+- **AND** each call stays subject to the `tools.permissions` policy of the process that executes it
 - **AND** the addition does not reset, increase, or bypass the configured tool-step cap
 
 #### Scenario: Workspace exit or switch removes an added tool executor
 
-- **WHEN** a Workspace exit, switch, or detach makes an MCP declaration that was added during the active Run unavailable and the model later requests that id
-- **THEN** the declaration remains in the attempt-local tool set with an unavailable executor, and the call is refused as unavailable without executing or substituting a changed contract
-- **AND** the refusal is recorded and non-fatal to the Run
+- **WHEN** a Workspace exit, switch, or detach makes a declaration from the active Run unavailable
+- **AND** the model later requests that id
+- **THEN** the declaration stays in the tool set of the attempt with an unavailable executor
+- **AND** Stead refuses the call as unavailable, and it does not execute or substitute a changed contract
+- **AND** Stead records the refusal, and the refusal does not fail the Run
 
 #### Scenario: Subsequent attempt composes active Workspace tools from its start
 
-- **WHEN** a subsequent attempt starts for a Chat that remains entered, including a retry of the same
-  Run, and a Workspace MCP declaration is currently admitted
-- **THEN** the declaration is in the attempt's tool set before the first model step
-- **AND** the attempt resolves it from the live Workspace binding rather than from prior Run state
+- **WHEN** a later attempt starts for a Chat that stays entered, and a Workspace MCP declaration is admitted now
+- **AND** that attempt can be a retry of the same Run
+- **THEN** the declaration is in the tool set of the attempt before the first model step
+- **AND** the attempt finds it from the live Workspace binding, not from the state of an earlier Run
 
 #### Scenario: Mid-Run Workspace shadowing is deferred
 
-- **WHEN** an entering Workspace server's id is byte-equal to an operator server id whose tools are already declared in the active attempt
-- **THEN** the Workspace server contributes no tools in that attempt, the entry result reports "shadows from the next Run", and the operator tools keep their executors
-- **AND** the next attempt, including a retry of the same Run, uses the started Workspace server under the same tool ids and exact-id permission groups without collision-refusing the operator tools
+- **WHEN** a Workspace server enters with an id that is byte-equal to an operator server id
+- **AND** the active attempt already declares the tools of that operator server
+- **THEN** the Workspace server contributes no tools in that attempt, and the entry result reports "shadows from the next Run"
+- **AND** the operator tools keep their executors
+- **AND** the next attempt uses the started Workspace server under the same tool ids and exact-id permission groups
+- **AND** that next attempt, also a retry of the same Run, does not refuse the operator tools as a collision
 
 #### Scenario: ASCII-case-only Workspace server collision is unavailable
 
-- **WHEN** an entering Workspace server's id differs from an operator server id only by ASCII case
-- **THEN** the Workspace server is reported unavailable with reason "case-only collision with an operator server", contributes no tools, and leaves the operator tools unaffected
+- **WHEN** a Workspace server enters with an id that differs from an operator server id only by ASCII case
+- **THEN** Stead reports the Workspace server unavailable with the reason "case-only collision with an operator server"
+- **AND** the Workspace server contributes no tools, and the operator tools stay as they are
 
 #### Scenario: Re-adding a retained declaration requires an identical declaration
 
-- **WHEN** a trusted Workspace action exits and re-enters, or switches between roots, and the new source admits an id already present in the active attempt
-- **THEN** the new executor is bound only when the newly admitted declaration is identical to the retained declaration as compared in memory
-- **AND** if the declaration differs, that id has no executor in this attempt and the entry result reports it as "available from the next Run"
-- **AND** the retained declaration key is neither replaced nor removed
+- **WHEN** a trusted Workspace action exits and enters again, or switches between roots
+- **AND** the new source admits an id that the active attempt already holds
+- **THEN** Stead binds the new executor only when the new declaration is identical to the kept declaration in memory
+- **AND** if the declaration differs, that id has no executor in this attempt, and the entry result reports it as "available from the next Run"
+- **AND** Stead does not replace or remove the kept declaration key
+
+#### Scenario: A Workspace server cannot shadow an owner-declared server
+
+- **WHEN** an owner declares `docs` and a Workspace server `Docs` enters
+- **THEN** the Workspace server is unavailable with the reason `name_collision` and contributes no tools
+
+#### Scenario: A Workspace entry with oauth does not shadow an operator server
+
+- **WHEN** an operator server is named `docs` and a Workspace entry `docs` turns `oauth` on
+- **THEN** the Workspace entry is unavailable with the reason `name_collision` and contributes no tools
+- **AND** the operator tools of `docs` keep their executors and permission groups
+
+#### Scenario: A Workspace entry with oauth that differs only by case
+
+- **WHEN** an operator server is named `docs` and a Workspace entry `Docs` turns `oauth` on
+- **THEN** the Workspace entry is unavailable with the reason `name_collision` and contributes no tools
 
 ### Requirement: Code-owned web search uses the attempt-local read-only loop
 

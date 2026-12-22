@@ -8,11 +8,13 @@ Gate individual tool calls using startup-loaded operator allow/reject rules whil
 
 ### Requirement: Permission groups are matched by exact tool identity at call time
 
-The system SHALL accept `tools.permissions` as a map keyed by exact tool IDs and SHALL match a call against only the group whose key equals the executing tool's canonical id. Unknown, unconfigured, or no-longer-configured keys — for example a permission group left behind after an MCP server change — SHALL be accepted at startup and SHALL simply never match; they SHALL NOT fail startup and SHALL NOT create a missing tool or change a source identity. A syntactically valid configured MCP ID SHALL NOT require the server to be online at startup. A key that begins with `mcp__` SHALL be a valid MCP tool id or an `mcp__<server>__*` namespace key, or startup SHALL fail; `instance-config` defines the offer that such a key makes. Malformed clause structure, all-fields allow clauses, and invalid or unsupported regex SHALL still fail startup. Configuration SHALL NOT alter source classification.
+The system MUST accept `tools.permissions` as a map keyed by exact tool IDs. It MUST match a call against only the group whose key equals the canonical id of the tool that executes. The one exception is the implicit allow of an owner-declared MCP server that this requirement defines. Unknown, unconfigured, or no-longer-configured keys MUST be accepted at startup and MUST never match. An example is a permission group left behind after an MCP server change. These keys MUST NOT fail startup. They MUST NOT create a missing tool or change a source identity. A syntactically valid configured MCP ID MUST NOT require the server to be online at startup. A key that begins with `mcp__` MUST be a valid MCP tool id or an `mcp__<server>__*` namespace key, or startup MUST fail. `instance-config` defines the offer that such a key makes. Malformed clause structure, all-fields allow clauses, and invalid or unsupported regex MUST still fail startup. Configuration MUST NOT alter source classification.
 
-Each group SHALL contain only optional `allow` and `reject`. Each SHALL be `true` for a whole-tool match or an array of clauses. Omitted lists and empty arrays SHALL match nothing; `false` SHALL be invalid as a list value. Each clause SHALL contain exactly one non-empty string property, `literal` or `regex`, and exactly one target: non-empty string `field` or `allFields: true`. A `field` SHALL name one exact top-level input property, not a nested path expression. An allow clause SHALL require `field`; `allFields: true` SHALL be valid only for rejection across all string values. Missing or simultaneous targets and `allFields: false` SHALL be invalid.
+Each group MUST contain only optional `allow` and `reject`. Each MUST be `true` for a whole-tool match or an array of clauses. Omitted lists and empty arrays MUST match nothing. `false` is invalid as a list value. Each clause MUST contain exactly one non-empty string property, `literal` or `regex`, and exactly one target. The target is a non-empty string `field` or `allFields: true`. A `field` MUST name one exact top-level input property, not a nested path expression. An allow clause MUST have `field`. `allFields: true` is valid only for rejection across all string values. Missing or simultaneous targets and `allFields: false` are invalid.
 
-The value of a whole `tools.permissions` entry MAY be the literal `false`. That value SHALL fully deny the tool and SHALL keep no group. A group whose `reject` is `true` SHALL also fully deny the tool. A fully denied tool is not offered, as `instance-config` defines. It SHALL be uncallable in every permission mode, including `bypass`.
+The value of a whole `tools.permissions` entry can be the literal `false`. That value MUST fully deny the tool and keep no group. A group whose `reject` is `true` MUST also fully deny the tool. A fully denied tool is not offered, as `instance-config` defines. It MUST be uncallable in every permission mode, `bypass` included.
+
+This exception applies when `mcpOwnerServers.allowCalls` is `true` and no permission group exists for the exact tool id of an owner-declared MCP server tool. A call to that tool MUST then count as a whole-tool allow in `default` mode. The decision reason is `owner_server_allow`. A group for that exact id MUST govern the call, and no implicit allow applies. The implicit allow MUST NOT apply to a tool of an operator server or of a Workspace server.
 
 #### Scenario: A false permission value fully denies the tool
 
@@ -28,44 +30,69 @@ The value of a whole `tools.permissions` entry MAY be the literal `false`. That 
 
 #### Scenario: Per-tool whole-call allow
 
-- **WHEN** an available tool has `allow: true` and no matching reject
-- **THEN** its call passes this policy without acquiring any additional authority
+- **WHEN** an available tool has `allow: true` and no reject matches
+- **THEN** its call passes this policy and gets no additional authority
 
 #### Scenario: All-fields allow configuration is invalid
 
 - **WHEN** an allow clause selects `allFields: true`
-- **THEN** startup fails rather than allowing a call based on an arbitrary field
+- **THEN** startup fails, and Stead does not allow a call because of an arbitrary field
 
 #### Scenario: Exact MCP policy does not grant future namespace tools
 
-- **WHEN** `mcp__docs__*` is offered and only `mcp__docs__fetch` has a permission allow
+- **WHEN** `docs` is an operator server, `mcp__docs__*` is offered, and only `mcp__docs__fetch` has a permission allow
 - **THEN** a newly admitted `mcp__docs__search` remains subject to no-match rejection
 - **AND** its visibility remains governed by existing catalog admission
 
+#### Scenario: The owner-server switch allows a call
+
+- **WHEN** `mcpOwnerServers.allowCalls` is `true` and a call in `default` mode targets a tool of an owner-declared server with no group
+- **THEN** the call is allowed with the reason `owner_server_allow`
+
+#### Scenario: A group governs instead of the implicit allow
+
+- **WHEN** `allowCalls` is `true` and the group of the tool has a reject clause that matches the call
+- **THEN** the call is rejected as `explicit_reject`
+
+#### Scenario: A narrow group leaves no implicit allow
+
+- **WHEN** `allowCalls` is `true` and the group of the tool has only an allow clause that the call does not match
+- **THEN** the call is rejected as `no_allow`
+
+#### Scenario: The implicit allow covers no other source
+
+- **WHEN** `allowCalls` is `true` and a call targets a tool of a Workspace server with no group
+- **THEN** the call is rejected as `no_allow`
+
 ### Requirement: Any matching reject vetoes all matching allows
 
-The evaluator SHALL reject a call when any reject matches. Otherwise it SHALL allow a call when a whole-tool allow or at least one field allow matches. Otherwise it SHALL reject. Reordering clauses SHALL NOT change the decision. A whole-tool reject SHALL veto all narrower allows. Independent allow clauses SHALL be alternatives, not a conjunction. An absent permission group SHALL reject even when the tool is offered.
+The evaluator MUST reject a call when any reject matches. Else it MUST allow a call when a whole-tool allow or at least one field allow matches. Else it MUST reject. A new order of clauses MUST NOT change the decision. A whole-tool reject MUST veto all narrower allows. Independent allow clauses MUST be alternatives, not a conjunction. An absent permission group MUST reject the call, also when the tool is offered. The one exception is the implicit allow of an owner-declared MCP server tool. "Permission groups are matched by exact tool identity at call time" defines it.
 
 #### Scenario: Compound text containing a rejected command
 
 - **WHEN** Bash has `allow: true`, rejects literal `git push` on `command`, and receives `git status && git push`
-- **THEN** the entire call is rejected without executing either command
+- **THEN** Stead rejects the entire call and executes neither command
 
 #### Scenario: Narrow allow cannot override whole-tool rejection
 
-- **WHEN** a tool has `reject: true` and a matching field-specific allow
+- **WHEN** a tool has `reject: true` and a field-specific allow that matches
 - **THEN** the call is rejected irrespective of configuration order
 
 #### Scenario: Separate field allows are alternatives
 
-- **WHEN** Bash has separate allows for `command` containing `git status` and `cwd` containing `/repo`, with no matching reject
+- **WHEN** Bash has one allow for `git status` in `command` and one allow for `/repo` in `cwd`, and no reject matches
 - **AND** a call submits `command: "rm file"` and `cwd: "/repo"`
-- **THEN** the call is allowed by the cwd rule without requiring the command rule to match
+- **THEN** the cwd rule allows the call, and the command rule does not have to match
 
 #### Scenario: Visible tool without an allow
 
-- **WHEN** a tool is available in the Run catalog but has no matching permission allow
+- **WHEN** a tool is available in the Run catalog but no permission allow matches
 - **THEN** the call is rejected and its catalog entry remains unchanged
+
+#### Scenario: The owner-server switch allows a tool with no group
+
+- **WHEN** `mcpOwnerServers.allowCalls` is `true` and a call in `default` mode targets an owner-declared server tool that has no permission group
+- **THEN** the call is allowed with the reason `owner_server_allow`
 
 ### Requirement: Match submitted string values without serialization artifacts
 
@@ -713,13 +740,13 @@ Tool call stopped by operator permissions. Every address of the target host was 
 
 ### Requirement: Recommended portable policy with explicit replacement
 
-When `tools.permissions` is absent, the system MUST create no groups and reject every call. No fallback policy exists. The example MUST document nine groups. They are `bash`, `read`, `edit`, `write`, `search`, `wait`, `stop`, `enter_workspace`, and `exit_workspace`. Every group except `enter_workspace` MUST have a whole-tool allow. The example MUST retain the B1-B8, F1-F4, E1-E3, W1-W2, F5a-F5f, F6, and F7 rejects below.
+When `tools.permissions` is absent, the system MUST create no groups and reject every call. The one exception is the implicit allow of an owner-declared MCP server tool in `default` mode when `mcpOwnerServers.allowCalls` is `true`. "Permission groups are matched by exact tool identity at call time" defines it. No other fallback policy exists. The example MUST document nine groups. They are `bash`, `read`, `edit`, `write`, `search`, `wait`, `stop`, `enter_workspace`, and `exit_workspace`. Every group except `enter_workspace` MUST have a whole-tool allow. The example MUST retain the B1-B8, F1-F4, E1-E3, W1-W2, F5a-F5f, F6, and F7 rejects below.
 
 The `enter_workspace` group MUST instead use an operator-edited field allow on `path`, such as `{ "field": "path", "regex": "^machine://[^/]+/home/operator/projects/[^/]+/?$" }`. Its allow is not a whole-tool allow. It MUST contain the F1-F3 and E1-E3 path rejects against its `path` field and no other recommended rejects. Every directory that this field allow admits is trusted to run code and read secrets of its Machine through its Workspace MCP configuration.
 
 The `edit` and `write` groups MUST contain the W1-W2 path rejects against their `path` fields. The W1 and W2 rejects match text only: aliases in the repository, such as symbolic links, can go around them, and no Machine-level guard exists. F4, F5a-F5f, F6, and F7 MUST stay `read` rejects and MUST NOT apply to `enter_workspace`. The `exit_workspace` group MUST have a whole-tool allow and no recommended rejects.
 
-Future code-owned tools and all MCP tools MUST get no implicit group. An explicitly supplied permission map MUST be the complete effective policy. A group that the map omits MUST reject its calls, and `{}` MUST reject all calls. Operator policy can remove any recommended reject. The system MUST NOT add a mandatory policy tier or an implicit merge.
+Future code-owned tools and all MCP tools MUST get no implicit group. An explicitly supplied permission map MUST be the complete effective policy. A group that the map omits MUST reject its calls, and `{}` MUST reject all calls. The implicit allow of an owner-declared MCP server tool is the one exception to both rules. Operator policy can remove any recommended reject. The system MUST NOT add a mandatory policy tier or an implicit merge.
 
 The example and the shipped web-read operator runbook MUST also document the domain-restricted alternative for `read`. That alternative replaces the whole-tool allow of the group with field allows for `^machine://`, `^kb://`, `^skill://`, `^media://`, and `^https://docs\.example\.com/`, and it admits only those authorities. The runbook MUST state these facts:
 
@@ -797,13 +824,19 @@ They MUST match no hostname text, so the addresses that its host resolves to dec
 
 #### Scenario: Omitted permissions reject every call
 
-- **WHEN** `tools.permissions` is omitted
+- **WHEN** `tools.permissions` is omitted and `mcpOwnerServers.allowCalls` is `false`
 - **THEN** no permission group exists, so every call is rejected
 - **AND** the evaluator rejects a requested call as `no_allow`
 
+#### Scenario: Omitted permissions keep the owner-server allow
+
+- **WHEN** `tools.permissions` is omitted, `mcpOwnerServers.allowCalls` is `true`, and a call in `default` mode targets a tool of an owner-declared server
+- **THEN** the call is allowed with the reason `owner_server_allow`
+- **AND** a call to a tool of an operator server, a Workspace server, or a code-owned tool is rejected as `no_allow`
+
 #### Scenario: Operator map is the complete policy
 
-- **WHEN** the operator supplies only a `bash` group with `allow: true`
+- **WHEN** the operator supplies only a `bash` group with `allow: true` and `mcpOwnerServers.allowCalls` is `false`
 - **THEN** recommended Bash rejects are not inherited
 - **AND** other tools receive no allow even when they are offered
 
