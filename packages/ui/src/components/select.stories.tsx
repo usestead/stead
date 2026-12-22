@@ -112,10 +112,6 @@ const meta = {
         rules: [
           { id: "aria-hidden-focus", enabled: false },
           { id: "scrollable-region-focusable", enabled: false },
-          // Base UI's Select.List (the listbox) isn't directly aria-labelled in
-          // popper mode even though the combobox trigger is named — a structural
-          // false positive, same family as the two above.
-          { id: "aria-input-field-name", enabled: false },
           // Base UI renders Select.Separator with role=separator inside the
           // listbox, which axe flags as a disallowed listbox child — a vendored
           // structure false positive (Groups story).
@@ -161,7 +157,7 @@ export const Basic: Story = {
       <SelectTrigger aria-label="Select a fruit" className="w-full">
         <SelectValue placeholder="Select a fruit" />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent aria-label="Select a fruit">
         <SelectGroup>
           <SelectLabel>Fruits</SelectLabel>
           <SelectItem value="apple">Apple</SelectItem>
@@ -179,7 +175,11 @@ export const Basic: Story = {
     });
 
     await userEvent.click(trigger);
-    const listbox = await screen.findByRole("listbox");
+
+    const listbox = await screen.findByRole("listbox", {
+      name: "Select a fruit",
+    });
+
     await waitFor(() => expect(listbox).toBeInTheDocument());
     await expect(screen.getByText("Fruits")).toBeInTheDocument();
 
@@ -228,7 +228,10 @@ export const AlignItem: Story = {
             <SelectTrigger aria-label="Selected fruit">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent alignItemWithTrigger={alignItemWithTrigger}>
+            <SelectContent
+              aria-label="Selected fruit"
+              alignItemWithTrigger={alignItemWithTrigger}
+            >
               <SelectGroup>
                 <SelectItem value="apple">Apple</SelectItem>
                 <SelectItem value="banana">Banana</SelectItem>
@@ -251,7 +254,11 @@ export const AlignItem: Story = {
 
     await expect(alignItem).toBeChecked();
     await userEvent.click(trigger);
-    const itemAlignedContent = await screen.findByRole("listbox");
+
+    const itemAlignedContent = await screen.findByRole("listbox", {
+      name: "Selected fruit",
+    });
+
     await waitFor(() => expect(itemAlignedContent).toBeInTheDocument());
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
@@ -261,7 +268,11 @@ export const AlignItem: Story = {
     await userEvent.click(alignItem);
     await expect(alignItem).not.toBeChecked();
     await userEvent.click(trigger);
-    const popperContent = await screen.findByRole("listbox");
+
+    const popperContent = await screen.findByRole("listbox", {
+      name: "Selected fruit",
+    });
+
     await waitFor(() => expect(popperContent).toBeInTheDocument());
     await userEvent.click(screen.getByRole("option", { name: "Pineapple" }));
     await expect(trigger).toHaveTextContent("Pineapple");
@@ -287,7 +298,7 @@ export const Groups: Story = {
       <SelectTrigger aria-label="Select a fruit" className="w-full">
         <SelectValue placeholder="Select a fruit" />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent aria-label="Select a fruit">
         <SelectGroup>
           <SelectLabel>Fruits</SelectLabel>
           <SelectItem value="apple">Apple</SelectItem>
@@ -311,7 +322,10 @@ export const Groups: Story = {
 
     await userEvent.click(trigger);
 
-    const listbox = await screen.findByRole("listbox");
+    const listbox = await screen.findByRole("listbox", {
+      name: "Select a fruit",
+    });
+
     await waitFor(() => expect(listbox).toBeInTheDocument());
     await expect(screen.getByText("Fruits")).toBeInTheDocument();
     await expect(screen.getByText("Vegetables")).toBeInTheDocument();
@@ -342,7 +356,7 @@ export const Scrollable: Story = {
       <SelectTrigger aria-label="Select a timezone" className="w-full">
         <SelectValue placeholder="Select a timezone" />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent aria-label="Select a timezone">
         <SelectGroup>
           <SelectLabel>North America</SelectLabel>
           <SelectItem value="est">Eastern Standard Time</SelectItem>
@@ -396,7 +410,11 @@ export const Scrollable: Story = {
     });
 
     await userEvent.click(trigger);
-    const listbox = await screen.findByRole("listbox");
+
+    const listbox = await screen.findByRole("listbox", {
+      name: "Select a timezone",
+    });
+
     await waitFor(() => expect(listbox).toBeInTheDocument());
     await expect(screen.getByText("North America")).toBeInTheDocument();
     await expect(screen.getByText("South America")).toBeInTheDocument();
@@ -423,7 +441,7 @@ export const Disabled: Story = {
       <SelectTrigger aria-label="Select a fruit" className="w-full">
         <SelectValue placeholder="Select a fruit" />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent aria-label="Select a fruit">
         <SelectGroup>
           <SelectItem value="apple">Apple</SelectItem>
           <SelectItem value="banana">Banana</SelectItem>
@@ -469,7 +487,7 @@ export const Invalid: Story = {
         <SelectTrigger aria-invalid aria-label="Fruit">
           <SelectValue placeholder="Select a fruit" />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent aria-label="Fruit">
           <SelectGroup>
             <SelectItem value="apple">Apple</SelectItem>
             <SelectItem value="banana">Banana</SelectItem>
@@ -488,7 +506,7 @@ export const Invalid: Story = {
       "Please select a fruit.",
     );
     await userEvent.click(trigger);
-    const listbox = await screen.findByRole("listbox");
+    const listbox = await screen.findByRole("listbox", { name: "Fruit" });
     await waitFor(() => expect(listbox).toBeInTheDocument());
     await userEvent.click(screen.getByRole("option", { name: "Blueberry" }));
     await expect(trigger).toHaveTextContent("Blueberry");

@@ -70,9 +70,19 @@ function SelectTrigger({
   );
 }
 
+/**
+ * SelectContent holds the option list in a popup. Name the list with
+ * `aria-label` or `aria-labelledby`: Base UI labels only the trigger, and the
+ * list needs its own accessible name. The name goes to the list because the
+ * popup around it is `role="presentation"`.
+ *
+ * @summary for the popup list of options, which needs an accessible name
+ */
 function SelectContent({
   className,
   children,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
   side = "bottom",
   sideOffset = 4,
   align = "center",
@@ -83,7 +93,8 @@ function SelectContent({
   Pick<
     SelectPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
-  >) {
+  > &
+  ({ "aria-label": string } | { "aria-labelledby": string })) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -104,7 +115,12 @@ function SelectContent({
           {...props}
         >
           <SelectScrollUpButton />
-          <SelectPrimitive.List>{children}</SelectPrimitive.List>
+          <SelectPrimitive.List
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
+          >
+            {children}
+          </SelectPrimitive.List>
           <SelectScrollDownButton />
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>

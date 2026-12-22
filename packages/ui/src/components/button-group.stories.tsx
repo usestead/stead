@@ -527,7 +527,7 @@ export const WithSelect: Story = {
             <SelectTrigger className="font-mono" aria-label="Currency">
               {currency}
             </SelectTrigger>
-            <SelectContent className="min-w-24">
+            <SelectContent aria-label="Currency" className="min-w-24">
               <SelectGroup>
                 {CURRENCIES.map((c) => (
                   <SelectItem key={c.value} value={c.value}>
@@ -552,7 +552,7 @@ export const WithSelect: Story = {
     const trigger = canvas.getByRole("combobox");
 
     await userEvent.click(trigger);
-    const listbox = await screen.findByRole("listbox");
+    const listbox = await screen.findByRole("listbox", { name: "Currency" });
     await waitFor(() => expect(listbox).toBeInTheDocument());
     await userEvent.click(screen.getByRole("option", { name: /Euro/ }));
     await expect(trigger).toHaveTextContent("€");

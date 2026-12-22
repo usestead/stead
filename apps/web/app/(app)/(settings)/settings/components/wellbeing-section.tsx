@@ -62,7 +62,7 @@ function MinutePicker({
       <SelectTrigger aria-label={label}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent aria-label={label}>
         {items.map((item) => (
           <SelectItem
             key={item.value}

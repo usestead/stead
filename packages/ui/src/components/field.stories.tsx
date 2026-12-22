@@ -139,7 +139,7 @@ export const WithTextarea: Story = {
  *
  * Adapted from [shadcn Field › Select](https://ui.shadcn.com/docs/components/base/field#select).
  * Upstream's `FieldLabel` isn't wired to the trigger (no `htmlFor`/`id`
- * pair); we add `aria-label` on the trigger to satisfy the a11y gate.
+ * pair); we add `aria-label` on the trigger and the list to satisfy the a11y gate.
  *
  * @summary for a labelled single-choice select field
  */
@@ -152,7 +152,7 @@ export const WithSelect: Story = {
         <SelectTrigger aria-label="Department">
           <SelectValue placeholder="Choose department" />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent aria-label="Department">
           <SelectGroup>
             <SelectItem value="engineering">Engineering</SelectItem>
             <SelectItem value="design">Design</SelectItem>

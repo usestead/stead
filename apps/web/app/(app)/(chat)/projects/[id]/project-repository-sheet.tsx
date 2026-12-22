@@ -188,7 +188,11 @@ function IsolationSelect({
       <SelectTrigger id={id} className="w-full">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent align="end" alignItemWithTrigger={false}>
+      <SelectContent
+        aria-label="Worktrees"
+        align="end"
+        alignItemWithTrigger={false}
+      >
         {ISOLATION_OPTIONS.map((option) => (
           <SelectItem key={option.value} value={option.value}>
             {option.label}

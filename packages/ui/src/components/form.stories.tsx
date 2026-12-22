@@ -258,9 +258,13 @@ export const WithSelect: Story = {
     });
 
     await userEvent.click(trigger);
+
     // Base UI's select listbox is portalled in only while open, so its
     // presence is the open signal (it carries no Radix `data-state`).
-    const listbox = await screen.findByRole("listbox");
+    const listbox = await screen.findByRole("listbox", {
+      name: "Contact preference options",
+    });
+
     await waitFor(() => expect(listbox).toBeInTheDocument());
     await userEvent.click(screen.getByRole("option", { name: "Email" }));
     await expect(trigger).toHaveTextContent("Email");
