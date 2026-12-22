@@ -140,3 +140,45 @@ jobs:
           path: ${{ matrix.workspace }}/reports/mutation/
           retention-days: 14
           if-no-files-found: ignore
+
+  # cargo-mutants selects the mutants that overlap the diff itself and splits
+  # them across shards, so this job needs no scope from the script above.
+  rust-shard:
+    name: Rust (${{ matrix.shard }}/${{ strategy.job-total }})
+    if: ${{ !inputs.skip-product }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-rust
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+
+      - env:
+          MUTATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          git diff "$(git merge-base HEAD "$MUTATION_BASE")" -- '*.rs' > "$RUNNER_TEMP/changed.diff"
+          cargo mutants --workspace --in-place --timeout 180 \
+            --in-diff "$RUNNER_TEMP/changed.diff" \
+            --sharding round-robin --shard "$((SHARD - 1))/$SHARDS"
+
+      - name: Upload mutation report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-report-Rust-${{ matrix.shard }}
+          path: mutants.out/
+          retention-days: 14
+          if-no-files-found: ignore
