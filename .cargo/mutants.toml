@@ -3,4 +3,5 @@
 # mutant is measured against every package's tests, not only its own.
 test_workspace = true
 test_tool = "nextest"
+all_features = true
 additional_cargo_args = ["--locked"]

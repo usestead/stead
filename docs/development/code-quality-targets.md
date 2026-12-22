@@ -39,7 +39,8 @@ and config interpolation are below 25; the coverage scripts enforce 42 until the
 shared ceiling can move down. The API figures were measured on 2026-12-05 from
 the merged shard reports of master CI run 47537747346 (commit `c3c914d0f7`).
 The web and config interpolation claim was not re-measured then. Stryker covers API, config interpolation and
-runtime safety through package-owned tasks. PR and master checks mutate the
+runtime safety through package-owned tasks, and cargo-mutants covers the Rust
+workspace. PR and master checks mutate the
 lines the diff changed and require 80% of the mutants on them to be detected;
 a diff with no mutable line runs nothing. A manual full run reports
 global MSI without a level gate; see [testing.md](testing.md).
