@@ -165,6 +165,10 @@ deterministic; secrets never reach logs, errors, model context, or owner output.
 - Product Markdown is part of `pnpm lint` and available directly through
   `pnpm lint:markdown`; lint commands reject unused disables.
 - Follow [docs/development/testing.md](docs/development/testing.md). DB suites never skip silently.
+- Add the strongest check that fits the code, beside its example tests: a formal
+  proof (Verus), fuzzing, a property test, or mutation testing. The
+  [triggers](docs/development/testing.md#stronger-checks) are requirements;
+  a matching change that omits its check says why in the PR.
 - UI uses [DESIGN.md](DESIGN.md), shared primitives, and semantic tokens.
   `@shadcn/lint` enforces this through oxlint: components own their color,
   typography, spacing, shape, effects, and motion, and call sites may only add
