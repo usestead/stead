@@ -35,6 +35,7 @@ import { cn } from "@workspace/ui/lib/utils";
 import { RelativeTime } from "@/components/relative-time";
 import { CopyPathButton } from "@/components/copy-path-button";
 import { ForgeMark } from "@/components/forge-mark";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { MACHINE_FAILURE_LABELS } from "@/lib/services/machines/labels";
 import { machinePathFromRoot } from "@/lib/services/machines/locator";
 import type { MachineResponse } from "@/lib/services/machines/queries";
@@ -245,6 +246,8 @@ function WorkspaceRow({
   workspaceRoot,
   workspaceAction,
 }: Pick<EnvironmentSectionProps, "workspaceRoot" | "workspaceAction">) {
+  const hydrated = useHydrated();
+
   const path =
     workspaceRoot === null
       ? null
@@ -266,7 +269,9 @@ function WorkspaceRow({
         {workspaceRoot === null ? null : (
           <CopyPathButton
             location={workspaceRoot}
-            trigger={<Button variant="ghost" size="icon-sm" />}
+            trigger={
+              <Button variant="ghost" size="icon-sm" disabled={!hydrated} />
+            }
           />
         )}
         {workspaceAction}

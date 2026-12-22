@@ -16,6 +16,7 @@ import { cn } from "@workspace/ui/lib/utils";
 
 import { topBarClasses } from "@/app/shell/top-bar";
 import { IconButtonTooltip } from "@/components/icon-button-tooltip";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { useOpenChat } from "@/lib/services/chat/queries";
 import {
   findMachineByName,
@@ -55,6 +56,7 @@ const HIDE_LABEL = "Hide session details";
 export function SessionDetailsTrigger() {
   const { isMobile, open, openMobile, toggleSidebar } = useSidebar();
   const shown = isMobile ? openMobile : open;
+  const hydrated = useHydrated();
 
   return (
     <IconButtonTooltip
@@ -63,6 +65,7 @@ export function SessionDetailsTrigger() {
       side="bottom"
       align="end"
       aria-expanded={shown}
+      disabled={!hydrated}
       onClick={toggleSidebar}
     >
       <PanelRightIcon aria-hidden="true" />
@@ -178,6 +181,7 @@ function useEnvironment(chatId: string): EnvironmentSectionProps {
 /** The details column's title row, with the control that hides the sidebar. */
 function DetailsHeader() {
   const { toggleSidebar } = useSidebar();
+  const hydrated = useHydrated();
 
   return (
     <div className={cn(topBarClasses, "justify-between gap-2 pr-2 pl-4")}>
@@ -187,6 +191,7 @@ function DetailsHeader() {
         size="icon-sm"
         side="bottom"
         align="end"
+        disabled={!hydrated}
         onClick={toggleSidebar}
       >
         <XIcon aria-hidden="true" />
