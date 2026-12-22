@@ -62,19 +62,13 @@ jobs:
       # script would compile it again.
       - run: |
           pnpm exec turbo run build --filter='api^...' --filter='!machine' --concurrency=1
-          f='apps/web/app/(app)/(chat)/components/session-details/environment-section.tsx'
-          stress() { pnpm exec playwright test e2e/web/chat/chat-start-location.spec.ts -g "pins a Workspace" --repeat-each=200 --workers=4 --retries=0 --trace=retain-on-failure; }
-          git fetch --depth=1 origin master
-          git show "FETCH_HEAD:$f" > "$f"
-          echo "STRESS ARM unfixed"
-          stress || true
-          mv test-results /tmp/unfixed
-          git checkout -- "$f"
-          echo "STRESS ARM fixed"
-          status=0
-          stress || status=$?
-          mv /tmp/unfixed test-results/unfixed
-          exit $status
+          pnpm exec playwright test
+
+      - if: ${{ !cancelled() && hashFiles('test-results/junit.xml') != '' }}
+        uses: ./.github/actions/upload-test-results
+        with:
+          junit: test-results/junit.xml
+          flag: e2e
 
       # Exercise the built preview without Vitest's runtime transforms. It runs
       # after the product suite, so its build neither shortens that suite's
@@ -97,7 +91,7 @@ jobs:
       # run is exactly when the trace is worth keeping. Playwright's CI config
       # fails on flaky retries too, so their first-attempt evidence reaches
       # this upload instead of being discarded behind an eventual exit 0.
-      - if: ${{ always() }}
+      - if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report
