@@ -1307,3 +1307,58 @@ export const MenuCollapsible: Story = {
     await waitFor(() => expect(canvas.getByText("Routing")).toBeVisible());
   },
 };
+
+// ---------------------------------------------------------------------------
+// Phone (Stead)
+// ---------------------------------------------------------------------------
+
+/**
+ * Below the 768px breakpoint the sidebar is a sheet over the page; the play
+ * function verifies that the trigger opens it and leaves the desktop state's
+ * cookie alone.
+ *
+ * @summary for the sheet a phone shows instead of the docked sidebar
+ */
+export const Phone: Story = {
+  tags: ["ai-generated"],
+  // The test browser has one fixed desktop viewport, so the story shadows the
+  // width `useIsMobile` measures.
+  beforeEach: () => {
+    const original = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    Object.defineProperty(window, "innerWidth", {
+      value: 390,
+      configurable: true,
+    });
+
+    return () => {
+      if (original) Object.defineProperty(window, "innerWidth", original);
+    };
+  },
+  render: () => (
+    <SidebarProvider>
+      <Sidebar>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Projects</SidebarGroupLabel>
+          </SidebarGroup>
+        </SidebarContent>
+      </Sidebar>
+      <SidebarInset>
+        <header className="flex h-12 items-center px-4">
+          <SidebarTrigger />
+        </header>
+      </SidebarInset>
+    </SidebarProvider>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    document.cookie = "sidebar_state=; path=/; max-age=0";
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Toggle Sidebar" }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Sidebar" });
+    await waitFor(() =>
+      expect(within(sheet).getByText("Projects")).toBeVisible(),
+    );
+    await expect(document.cookie).not.toContain("sidebar_state");
+  },
+};
