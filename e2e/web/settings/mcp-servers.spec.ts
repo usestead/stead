@@ -44,7 +44,7 @@ function seedOwnerRows(ownerUserId: string): void {
 function seedNotice(chatId: string, ownerUserId: string): void {
   runSeedSql(
     `UPDATE messages
-     SET parts = parts || '[{"type": "data-mcp-login-card", "data": {"serverName": "docs", "action": "settings"}}]'::jsonb
+     SET parts = (parts::jsonb || '[{"type": "data-mcp-login-card", "data": {"serverName": "docs", "action": "settings"}}]')::json
      WHERE chat_id = '${escapeSqlLiteral(chatId)}'::uuid AND role = 'assistant';`,
     ownerUserId,
   );
