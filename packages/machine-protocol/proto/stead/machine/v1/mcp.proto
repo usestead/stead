@@ -38,6 +38,17 @@ message Server {
   bool available = 3;
   // Why it is unavailable, with secrets redacted.
   string diagnostic = 4;
+  // The URL of an available remote entry that turns OAuth on. Empty for every other entry: the
+  // installation opens only such an entry itself, and its URL holds no interpolated value.
+  string url = 5;
+  // Set for a remote entry that turns OAuth on. The installation opens it; OpenSession refuses it.
+  OAuth oauth = 6;
+}
+
+// The `oauth` settings of a remote Workspace entry.
+message OAuth {
+  // The configured scope, empty when none is set.
+  string scope = 1;
 }
 
 message OpenSessionRequest {

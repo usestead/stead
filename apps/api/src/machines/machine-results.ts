@@ -24,6 +24,7 @@ import {
   type FsStatKind,
   type FsStatResult,
   type JsonValue,
+  type McpOAuthEntry,
   type McpOpenResult,
   type McpServerEntry,
   type McpServerState,
@@ -400,6 +401,18 @@ export function readFsBytesResult(value: JsonValue): FsBytesResult | undefined {
   return isCount(size) && isText(mediaType) ? { size, mediaType } : undefined;
 }
 
+/** The OAuth fields of an available remote entry: a URL, and a scope when one is set. */
+function readMcpOAuthEntry(
+  value: SerializableValue,
+): McpOAuthEntry | undefined {
+  if (!isSerializableRecord(value)) return undefined;
+  const { url, scope } = value;
+
+  if (!isText(url)) return undefined;
+
+  return isText(scope) ? { url, scope } : { url };
+}
+
 function readMcpServerEntry(
   value: SerializableValue,
 ): McpServerEntry | undefined {
@@ -407,7 +420,13 @@ function readMcpServerEntry(
   const { name, state, transport, diagnostic } = value;
 
   if (!isText(name) || !isMcpServerState(state)) return undefined;
-  const entry: McpServerEntry = { name, state };
+  const oauth = readMcpOAuthEntry(fieldOf(value, 'oauth'));
+
+  const entry: McpServerEntry = {
+    name,
+    state,
+    ...(oauth !== undefined && state === 'available' && { oauth }),
+  };
 
   if (isMcpTransportKind(transport))
     return withDiagnostic({ ...entry, transport }, diagnostic);

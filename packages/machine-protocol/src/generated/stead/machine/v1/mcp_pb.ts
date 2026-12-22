@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file stead/machine/v1/mcp.proto.
  */
 export const file_stead_machine_v1_mcp: GenFile = /*@__PURE__*/
-  fileDesc("ChpzdGVhZC9tYWNoaW5lL3YxL21jcC5wcm90bxIQc3RlYWQubWFjaGluZS52MSInChJMaXN0U2VydmVyc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIkAKE0xpc3RTZXJ2ZXJzUmVzcG9uc2USKQoHc2VydmVycxgBIAMoCzIYLnN0ZWFkLm1hY2hpbmUudjEuU2VydmVyIm0KBlNlcnZlchIMCgRuYW1lGAEgASgJEi4KCXRyYW5zcG9ydBgCIAEoDjIbLnN0ZWFkLm1hY2hpbmUudjEuVHJhbnNwb3J0EhEKCWF2YWlsYWJsZRgDIAEoCBISCgpkaWFnbm9zdGljGAQgASgJIncKEk9wZW5TZXNzaW9uUmVxdWVzdBImCgRvcGVuGAEgASgLMhYuc3RlYWQubWFjaGluZS52MS5PcGVuSAASEgoIanNvbl9ycGMYAiABKAlIABIaChBwcm90b2NvbF92ZXJzaW9uGAMgASgJSABCCQoHbWVzc2FnZSIpCgRPcGVuEhEKCXdvcmtzcGFjZRgBIAEoCRIOCgZzZXJ2ZXIYAiABKAki0QEKE09wZW5TZXNzaW9uUmVzcG9uc2USKgoGb3BlbmVkGAEgASgLMhguc3RlYWQubWFjaGluZS52MS5PcGVuZWRIABISCghqc29uX3JwYxgCIAEoCUgAEhAKBnN0ZGVychgDIAEoCUgAEiwKB3NlY3JldHMYBCABKAsyGS5zdGVhZC5tYWNoaW5lLnYxLlNlY3JldHNIABIvCgdmYWlsdXJlGAUgASgLMhwuc3RlYWQubWFjaGluZS52MS5NY3BGYWlsdXJlSABCCQoHbWVzc2FnZSI0CgZPcGVuZWQSKgoHc2VjcmV0cxgBIAEoCzIZLnN0ZWFkLm1hY2hpbmUudjEuU2VjcmV0cyIZCgdTZWNyZXRzEg4KBnZhbHVlcxgBIAMoCSJRCgpNY3BGYWlsdXJlEjIKBnJlYXNvbhgBIAEoDjIiLnN0ZWFkLm1hY2hpbmUudjEuTWNwRmFpbHVyZVJlYXNvbhIPCgdtZXNzYWdlGAIgASgJKk8KCVRyYW5zcG9ydBIZChVUUkFOU1BPUlRfVU5TUEVDSUZJRUQQABITCg9UUkFOU1BPUlRfU1RESU8QARISCg5UUkFOU1BPUlRfSFRUUBACKloKEE1jcEZhaWx1cmVSZWFzb24SIgoeTUNQX0ZBSUxVUkVfUkVBU09OX1VOU1BFQ0lGSUVEEAASIgoeTUNQX0ZBSUxVUkVfUkVBU09OX1VOQVZBSUxBQkxFEAEyzwEKCk1jcFNlcnZpY2USXwoLTGlzdFNlcnZlcnMSJC5zdGVhZC5tYWNoaW5lLnYxLkxpc3RTZXJ2ZXJzUmVxdWVzdBolLnN0ZWFkLm1hY2hpbmUudjEuTGlzdFNlcnZlcnNSZXNwb25zZSIDkAIBEmAKC09wZW5TZXNzaW9uEiQuc3RlYWQubWFjaGluZS52MS5PcGVuU2Vzc2lvblJlcXVlc3QaJS5zdGVhZC5tYWNoaW5lLnYxLk9wZW5TZXNzaW9uUmVzcG9uc2UiACgBMAFiBnByb3RvMw");
+  fileDesc("ChpzdGVhZC9tYWNoaW5lL3YxL21jcC5wcm90bxIQc3RlYWQubWFjaGluZS52MSInChJMaXN0U2VydmVyc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIkAKE0xpc3RTZXJ2ZXJzUmVzcG9uc2USKQoHc2VydmVycxgBIAMoCzIYLnN0ZWFkLm1hY2hpbmUudjEuU2VydmVyIqIBCgZTZXJ2ZXISDAoEbmFtZRgBIAEoCRIuCgl0cmFuc3BvcnQYAiABKA4yGy5zdGVhZC5tYWNoaW5lLnYxLlRyYW5zcG9ydBIRCglhdmFpbGFibGUYAyABKAgSEgoKZGlhZ25vc3RpYxgEIAEoCRILCgN1cmwYBSABKAkSJgoFb2F1dGgYBiABKAsyFy5zdGVhZC5tYWNoaW5lLnYxLk9BdXRoIhYKBU9BdXRoEg0KBXNjb3BlGAEgASgJIncKEk9wZW5TZXNzaW9uUmVxdWVzdBImCgRvcGVuGAEgASgLMhYuc3RlYWQubWFjaGluZS52MS5PcGVuSAASEgoIanNvbl9ycGMYAiABKAlIABIaChBwcm90b2NvbF92ZXJzaW9uGAMgASgJSABCCQoHbWVzc2FnZSIpCgRPcGVuEhEKCXdvcmtzcGFjZRgBIAEoCRIOCgZzZXJ2ZXIYAiABKAki0QEKE09wZW5TZXNzaW9uUmVzcG9uc2USKgoGb3BlbmVkGAEgASgLMhguc3RlYWQubWFjaGluZS52MS5PcGVuZWRIABISCghqc29uX3JwYxgCIAEoCUgAEhAKBnN0ZGVychgDIAEoCUgAEiwKB3NlY3JldHMYBCABKAsyGS5zdGVhZC5tYWNoaW5lLnYxLlNlY3JldHNIABIvCgdmYWlsdXJlGAUgASgLMhwuc3RlYWQubWFjaGluZS52MS5NY3BGYWlsdXJlSABCCQoHbWVzc2FnZSI0CgZPcGVuZWQSKgoHc2VjcmV0cxgBIAEoCzIZLnN0ZWFkLm1hY2hpbmUudjEuU2VjcmV0cyIZCgdTZWNyZXRzEg4KBnZhbHVlcxgBIAMoCSJRCgpNY3BGYWlsdXJlEjIKBnJlYXNvbhgBIAEoDjIiLnN0ZWFkLm1hY2hpbmUudjEuTWNwRmFpbHVyZVJlYXNvbhIPCgdtZXNzYWdlGAIgASgJKk8KCVRyYW5zcG9ydBIZChVUUkFOU1BPUlRfVU5TUEVDSUZJRUQQABITCg9UUkFOU1BPUlRfU1RESU8QARISCg5UUkFOU1BPUlRfSFRUUBACKloKEE1jcEZhaWx1cmVSZWFzb24SIgoeTUNQX0ZBSUxVUkVfUkVBU09OX1VOU1BFQ0lGSUVEEAASIgoeTUNQX0ZBSUxVUkVfUkVBU09OX1VOQVZBSUxBQkxFEAEyzwEKCk1jcFNlcnZpY2USXwoLTGlzdFNlcnZlcnMSJC5zdGVhZC5tYWNoaW5lLnYxLkxpc3RTZXJ2ZXJzUmVxdWVzdBolLnN0ZWFkLm1hY2hpbmUudjEuTGlzdFNlcnZlcnNSZXNwb25zZSIDkAIBEmAKC09wZW5TZXNzaW9uEiQuc3RlYWQubWFjaGluZS52MS5PcGVuU2Vzc2lvblJlcXVlc3QaJS5zdGVhZC5tYWNoaW5lLnYxLk9wZW5TZXNzaW9uUmVzcG9uc2UiACgBMAFiBnByb3RvMw");
 
 /**
  * @generated from message stead.machine.v1.ListServersRequest
@@ -75,6 +75,21 @@ export type Server = Message<"stead.machine.v1.Server"> & {
    * @generated from field: string diagnostic = 4;
    */
   diagnostic: string;
+
+  /**
+   * The URL of an available remote entry that turns OAuth on. Empty for every other entry: the
+   * installation opens only such an entry itself, and its URL holds no interpolated value.
+   *
+   * @generated from field: string url = 5;
+   */
+  url: string;
+
+  /**
+   * Set for a remote entry that turns OAuth on. The installation opens it; OpenSession refuses it.
+   *
+   * @generated from field: stead.machine.v1.OAuth oauth = 6;
+   */
+  oauth?: OAuth | undefined;
 };
 
 /**
@@ -83,6 +98,27 @@ export type Server = Message<"stead.machine.v1.Server"> & {
  */
 export const ServerSchema: GenMessage<Server> = /*@__PURE__*/
   messageDesc(file_stead_machine_v1_mcp, 2);
+
+/**
+ * The `oauth` settings of a remote Workspace entry.
+ *
+ * @generated from message stead.machine.v1.OAuth
+ */
+export type OAuth = Message<"stead.machine.v1.OAuth"> & {
+  /**
+   * The configured scope, empty when none is set.
+   *
+   * @generated from field: string scope = 1;
+   */
+  scope: string;
+};
+
+/**
+ * Describes the message stead.machine.v1.OAuth.
+ * Use `create(OAuthSchema)` to create a new message.
+ */
+export const OAuthSchema: GenMessage<OAuth> = /*@__PURE__*/
+  messageDesc(file_stead_machine_v1_mcp, 3);
 
 /**
  * @generated from message stead.machine.v1.OpenSessionRequest
@@ -121,7 +157,7 @@ export type OpenSessionRequest = Message<"stead.machine.v1.OpenSessionRequest"> 
  * Use `create(OpenSessionRequestSchema)` to create a new message.
  */
 export const OpenSessionRequestSchema: GenMessage<OpenSessionRequest> = /*@__PURE__*/
-  messageDesc(file_stead_machine_v1_mcp, 3);
+  messageDesc(file_stead_machine_v1_mcp, 4);
 
 /**
  * @generated from message stead.machine.v1.Open
@@ -143,7 +179,7 @@ export type Open = Message<"stead.machine.v1.Open"> & {
  * Use `create(OpenSchema)` to create a new message.
  */
 export const OpenSchema: GenMessage<Open> = /*@__PURE__*/
-  messageDesc(file_stead_machine_v1_mcp, 4);
+  messageDesc(file_stead_machine_v1_mcp, 5);
 
 /**
  * @generated from message stead.machine.v1.OpenSessionResponse
@@ -194,7 +230,7 @@ export type OpenSessionResponse = Message<"stead.machine.v1.OpenSessionResponse"
  * Use `create(OpenSessionResponseSchema)` to create a new message.
  */
 export const OpenSessionResponseSchema: GenMessage<OpenSessionResponse> = /*@__PURE__*/
-  messageDesc(file_stead_machine_v1_mcp, 5);
+  messageDesc(file_stead_machine_v1_mcp, 6);
 
 /**
  * @generated from message stead.machine.v1.Opened
@@ -213,7 +249,7 @@ export type Opened = Message<"stead.machine.v1.Opened"> & {
  * Use `create(OpenedSchema)` to create a new message.
  */
 export const OpenedSchema: GenMessage<Opened> = /*@__PURE__*/
-  messageDesc(file_stead_machine_v1_mcp, 6);
+  messageDesc(file_stead_machine_v1_mcp, 7);
 
 /**
  * @generated from message stead.machine.v1.Secrets
@@ -230,7 +266,7 @@ export type Secrets = Message<"stead.machine.v1.Secrets"> & {
  * Use `create(SecretsSchema)` to create a new message.
  */
 export const SecretsSchema: GenMessage<Secrets> = /*@__PURE__*/
-  messageDesc(file_stead_machine_v1_mcp, 7);
+  messageDesc(file_stead_machine_v1_mcp, 8);
 
 /**
  * @generated from message stead.machine.v1.McpFailure
@@ -252,7 +288,7 @@ export type McpFailure = Message<"stead.machine.v1.McpFailure"> & {
  * Use `create(McpFailureSchema)` to create a new message.
  */
 export const McpFailureSchema: GenMessage<McpFailure> = /*@__PURE__*/
-  messageDesc(file_stead_machine_v1_mcp, 8);
+  messageDesc(file_stead_machine_v1_mcp, 9);
 
 /**
  * @generated from enum stead.machine.v1.Transport

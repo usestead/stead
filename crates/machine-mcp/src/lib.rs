@@ -2,8 +2,8 @@
 
 use machine_core::{Context, PathKind, refusal};
 use machine_protocol::v1::{
-    ListServersRequest, ListServersResponse, McpFailure, McpFailureReason, OpenSessionRequest,
-    OpenSessionResponse, Opened, Secrets, Server, Transport,
+    ListServersRequest, ListServersResponse, McpFailure, McpFailureReason, OAuth,
+    OpenSessionRequest, OpenSessionResponse, Opened, Secrets, Server, Transport,
     mcp_service_server::{McpService, McpServiceServer},
 };
 use rustix::process::{Pid, Signal, kill_process_group};
@@ -50,6 +50,9 @@ enum Definition {
         url: String,
         headers: BTreeMap<String, String>,
     },
+    /// A remote entry that turns OAuth on: the installation opens it with the
+    /// grant of the owner, so the Machine only reports it and never opens it.
+    OAuth { url: String, scope: String },
 }
 
 struct Configured {
@@ -71,11 +74,24 @@ impl McpService for Mcp {
         Ok(Response::new(ListServersResponse {
             servers: configs
                 .into_iter()
-                .map(|config| Server {
-                    name: config.name,
-                    transport: config.transport as i32,
-                    available: config.definition.is_some(),
-                    diagnostic: config.diagnostic.unwrap_or_default(),
+                .map(|config| {
+                    let (url, oauth) = match config.definition.as_ref() {
+                        Some(Definition::OAuth { url, scope }) => (
+                            url.clone(),
+                            Some(OAuth {
+                                scope: scope.clone(),
+                            }),
+                        ),
+                        _ => (String::new(), None),
+                    };
+                    Server {
+                        name: config.name,
+                        transport: config.transport as i32,
+                        available: config.definition.is_some(),
+                        diagnostic: config.diagnostic.unwrap_or_default(),
+                        url,
+                        oauth,
+                    }
                 })
                 .collect(),
         }))
@@ -138,6 +154,12 @@ impl McpService for Mcp {
             }
             Definition::Http { url, headers } => {
                 tokio::spawn(http::run_http(incoming, tx, url, headers, config.protected));
+            }
+            Definition::OAuth { .. } => {
+                return Ok(failure_stream(format!(
+                    "the server named {} turns OAuth on, so the installation opens it",
+                    open.server
+                )));
             }
         }
         Ok(Response::new(ReceiverStream::new(rx)))
@@ -382,9 +404,18 @@ fn resolve_http_entry(
     object: &serde_json::Map<String, Value>,
     root: &Path,
 ) -> Configured {
-    let allowed = ["type", "url", "headers"];
+    let allowed = ["type", "url", "headers", "oauth"];
+    if object.contains_key("authorizationServer") {
+        return unavailable(
+            name,
+            "authorizationServer is for operator entries only".to_owned(),
+        );
+    }
     if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
         return unavailable(name, format!("unknown field {key}"));
+    }
+    if let Some(raw) = object.get("oauth") {
+        return resolve_oauth_entry(name, object, raw);
     }
     let Some(raw_url) = object
         .get("url")
@@ -418,6 +449,91 @@ fn resolve_http_entry(
         name: name.to_owned(),
         definition: Some(Definition::Http { url, headers }),
         protected,
+        transport: Transport::Http,
+        diagnostic: None,
+    }
+}
+
+/// RFC 6749 section 3.3: space-separated tokens of printable ASCII except `"` and `\\`.
+fn valid_scope(scope: &str) -> bool {
+    scope.len() <= 1024
+        && scope.split(' ').all(|token| {
+            !token.is_empty()
+                && token
+                    .bytes()
+                    .all(|byte| (0x21..=0x7e).contains(&byte) && byte != b'"' && byte != b'\\')
+        })
+}
+
+/// A remote entry with `oauth`: no header, no interpolation token anywhere in
+/// its URL (a `:-default` fallback included), and an `https` URL. Its URL is
+/// reported only when every rule holds, so no resolved value leaves the Machine.
+fn resolve_oauth_entry(
+    name: &str,
+    object: &serde_json::Map<String, Value>,
+    raw: &Value,
+) -> Configured {
+    let scope = match raw {
+        Value::Bool(true) => String::new(),
+        Value::Object(settings) => {
+            if settings.contains_key("authorizationServer") {
+                return unavailable(
+                    name,
+                    "oauth.authorizationServer is for operator entries only".to_owned(),
+                );
+            }
+            if let Some(key) = settings.keys().find(|key| key.as_str() != "scope") {
+                return unavailable(name, format!("unknown field oauth.{key}"));
+            }
+            match settings.get("scope") {
+                None => String::new(),
+                Some(Value::String(scope)) if valid_scope(scope) => scope.clone(),
+                Some(_) => return unavailable(name, "oauth.scope is invalid".to_owned()),
+            }
+        }
+        Value::Null
+        | Value::Bool(false)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Array(_) => {
+            return unavailable(name, "oauth must be true or an object".to_owned());
+        }
+    };
+    if object.contains_key("headers") {
+        return unavailable(name, "an entry with oauth cannot set headers".to_owned());
+    }
+    let Some(url) = object
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    else {
+        return unavailable(name, "url must be a non-empty string".to_owned());
+    };
+    if ["${", "{env:", "{path:"]
+        .iter()
+        .any(|token| url.contains(token))
+    {
+        return unavailable(
+            name,
+            "url of an entry with oauth cannot use interpolation".to_owned(),
+        );
+    }
+    let valid = reqwest::Url::parse(url).is_ok_and(|parsed| {
+        parsed.scheme() == "https" && parsed.username().is_empty() && parsed.password().is_none()
+    });
+    if !valid {
+        return unavailable(
+            name,
+            "url of an entry with oauth must be an absolute https URL without userinfo".to_owned(),
+        );
+    }
+    Configured {
+        name: name.to_owned(),
+        definition: Some(Definition::OAuth {
+            url: url.to_owned(),
+            scope,
+        }),
+        protected: Vec::new(),
         transport: Transport::Http,
         diagnostic: None,
     }
@@ -1008,6 +1124,85 @@ mod tests {
             &serde_json::json!([{"jsonrpc":"1.0","method":"ping"}]),
             Some("2025-03-26")
         ));
+    }
+
+    fn diagnostic_of(entry: &Value) -> String {
+        let configured = resolve_entry("docs", entry, Path::new("."));
+        assert!(configured.definition.is_none());
+        configured.diagnostic.unwrap_or_default()
+    }
+
+    #[test]
+    fn a_remote_entry_turns_oauth_on() {
+        let configured = resolve_entry(
+            "docs",
+            &serde_json::json!({"type": "http", "url": "https://mcp.example/mcp", "oauth": {"scope": "read write"}}),
+            Path::new("."),
+        );
+        assert!(matches!(
+            configured.definition,
+            Some(Definition::OAuth { ref url, ref scope })
+                if url == "https://mcp.example/mcp" && scope == "read write"
+        ));
+        assert!(configured.protected.is_empty());
+        let bare = resolve_entry(
+            "docs",
+            &serde_json::json!({"type": "http", "url": "https://mcp.example/mcp", "oauth": true}),
+            Path::new("."),
+        );
+        assert!(
+            matches!(bare.definition, Some(Definition::OAuth { ref scope, .. }) if scope.is_empty())
+        );
+    }
+
+    #[test]
+    fn an_oauth_entry_refuses_headers_interpolation_and_authorization_server() {
+        let header = diagnostic_of(&serde_json::json!({
+            "type": "http", "url": "https://mcp.example/mcp", "oauth": true,
+            "headers": {"X-Team": "a"}
+        }));
+        assert_eq!(header, "an entry with oauth cannot set headers");
+        let urls = serde_json::json!([
+            concat!("https://{", "env:MCP_TEST_TENANT_5A1C}.mcp.example/mcp"),
+            "https://${MCP_TEST_TENANT_5A1C:-acme}.mcp.example/mcp",
+            concat!("https://mcp.example/{", "path:tenant}")
+        ]);
+        for url in urls.as_array().into_iter().flatten() {
+            let diagnostic =
+                diagnostic_of(&serde_json::json!({"type": "http", "url": url, "oauth": true}));
+            assert_eq!(
+                diagnostic,
+                "url of an entry with oauth cannot use interpolation"
+            );
+        }
+        let named = diagnostic_of(&serde_json::json!({
+            "type": "http", "url": "https://mcp.example/mcp", "oauth": true,
+            "authorizationServer": "https://auth.example"
+        }));
+        assert!(named.contains("authorizationServer"));
+        let nested = diagnostic_of(&serde_json::json!({
+            "type": "http", "url": "https://mcp.example/mcp",
+            "oauth": {"authorizationServer": "https://auth.example"}
+        }));
+        assert!(nested.contains("authorizationServer"));
+        let insecure = diagnostic_of(
+            &serde_json::json!({"type": "http", "url": "http://mcp.example/mcp", "oauth": true}),
+        );
+        assert!(insecure.contains("https"));
+        let scope = diagnostic_of(&serde_json::json!({
+            "type": "http", "url": "https://mcp.example/mcp", "oauth": {"scope": "a\"b"}
+        }));
+        assert_eq!(scope, "oauth.scope is invalid");
+        let off = diagnostic_of(
+            &serde_json::json!({"type": "http", "url": "https://mcp.example/mcp", "oauth": false}),
+        );
+        assert_eq!(off, "oauth must be true or an object");
+    }
+
+    #[test]
+    fn a_stdio_entry_with_oauth_is_unavailable() {
+        let diagnostic = diagnostic_of(&serde_json::json!({"command": "true", "oauth": true}));
+        assert_eq!(diagnostic, "unknown field oauth");
     }
 
     #[test]

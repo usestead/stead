@@ -41,6 +41,7 @@ type ResolvedString = WorkspaceInterpolationResult;
 type MutableRemoteDefinition = {
   url: string;
   headers?: Readonly<Record<string, string>>;
+  oauth?: Readonly<{ scope?: string }>;
 };
 
 type FileSource = Readonly<{
@@ -66,7 +67,15 @@ const REMOTE_KEYS = {
   type: true,
   url: true,
   headers: true,
+  oauth: true,
 } satisfies Readonly<Record<string, true>>;
+
+/** Every interpolation token start, a `:-default` fallback included. */
+const INTERPOLATION_TOKENS = ['${', '{env:', '{path:'] as const;
+
+/** RFC 6749 section 3.3: space-delimited tokens of printable ASCII except `"` and `\`. */
+const SCOPE_SYNTAX =
+  /^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/u;
 
 const SERVER_ID_PROBE = 'x';
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
@@ -200,7 +209,14 @@ async function resolveEntry(
     }
 
     if (type === 'http' || type === 'streamable-http') {
-      return configured(id, await resolveRemote(value, root, env));
+      assertRemoteKeys(value);
+
+      return configured(
+        id,
+        value['oauth'] === undefined
+          ? await resolveRemote(value, root, env)
+          : resolveOAuthRemote(value),
+      );
     }
 
     return unavailable(
@@ -366,17 +382,26 @@ async function resolveEnv(
   return Object.freeze(childEnv);
 }
 
+type ResolvedRemote = Readonly<{
+  definition: McpRuntimeRemoteDefinition;
+  protectedValues: ReadonlyArray<string>;
+}>;
+
+function assertRemoteKeys(raw: RawEntry): void {
+  if (Object.hasOwn(raw, 'authorizationServer')) {
+    throw new WorkspaceConfigError(
+      'authorizationServer is for operator entries only',
+    );
+  }
+
+  assertKnownKeys(raw, REMOTE_KEYS);
+}
+
 async function resolveRemote(
   raw: RawEntry,
   root: string,
   env: NodeJS.ProcessEnv,
-): Promise<
-  Readonly<{
-    definition: McpRuntimeRemoteDefinition;
-    protectedValues: ReadonlyArray<string>;
-  }>
-> {
-  assertKnownKeys(raw, REMOTE_KEYS);
+): Promise<ResolvedRemote> {
   const protectedValues = new Set<string>();
   const rawUrl = raw['url'];
 
@@ -409,6 +434,81 @@ async function resolveRemote(
   return {
     definition: Object.freeze(definition),
     protectedValues: Object.freeze([...protectedValues]),
+  };
+}
+
+function readOAuthScope(raw: RawEntry): string | undefined {
+  const value = raw['oauth'];
+
+  if (value === true) return undefined;
+
+  if (!isRecord(value)) {
+    throw new WorkspaceConfigError('oauth must be true or an object');
+  }
+
+  if (Object.hasOwn(value, 'authorizationServer')) {
+    throw new WorkspaceConfigError(
+      'oauth.authorizationServer is for operator entries only',
+    );
+  }
+
+  const unknown = Object.keys(value).find((key) => key !== 'scope');
+
+  if (unknown !== undefined) {
+    throw new WorkspaceConfigError(`unknown field oauth.${unknown}`);
+  }
+
+  const scope = value['scope'];
+
+  if (scope === undefined) return undefined;
+
+  if (!isString(scope) || scope.length > 1024 || !SCOPE_SYNTAX.test(scope)) {
+    throw new WorkspaceConfigError('oauth.scope is invalid');
+  }
+
+  return scope;
+}
+
+/**
+ * A remote entry with `oauth`: no header and no interpolation token anywhere
+ * in its URL, a `:-default` fallback included, so the URL holds no protected
+ * value and can be shown and stored. It is `https` only.
+ */
+function resolveOAuthRemote(raw: RawEntry): ResolvedRemote {
+  const scope = readOAuthScope(raw);
+
+  if (raw['headers'] !== undefined) {
+    throw new WorkspaceConfigError('an entry with oauth cannot set headers');
+  }
+
+  const url = raw['url'];
+
+  if (!isString(url) || url.trim().length === 0) {
+    throw new WorkspaceConfigError('url must be a non-empty string');
+  }
+
+  if (INTERPOLATION_TOKENS.some((token) => url.includes(token))) {
+    throw new WorkspaceConfigError(
+      'url of an entry with oauth cannot use interpolation',
+    );
+  }
+
+  assertHttpUrl(url);
+
+  if (new URL(url).protocol !== 'https:') {
+    throw new WorkspaceConfigError(
+      'url of an entry with oauth must be an absolute https URL without userinfo',
+    );
+  }
+
+  const definition: MutableRemoteDefinition = {
+    url,
+    oauth: Object.freeze(scope === undefined ? {} : { scope }),
+  };
+
+  return {
+    definition: Object.freeze(definition),
+    protectedValues: Object.freeze([]),
   };
 }
 

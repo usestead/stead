@@ -11,6 +11,7 @@ type LegacyMcpServer = {
   state: 'available' | 'unavailable';
   transport?: 'stdio' | 'http';
   diagnostic?: string;
+  oauth?: { url: string; scope?: string };
 };
 
 export const mcpHandlers = {
@@ -43,6 +44,13 @@ export function mapMcpServers(
     else if (server.transport === Transport.HTTP) mapped.transport = 'http';
 
     if (server.diagnostic !== '') mapped.diagnostic = server.diagnostic;
+
+    if (server.available && server.oauth !== undefined && server.url !== '') {
+      mapped.oauth = {
+        url: server.url,
+        ...(server.oauth.scope !== '' && { scope: server.oauth.scope }),
+      };
+    }
 
     return mapped;
   });

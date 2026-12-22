@@ -369,6 +369,90 @@ describe('readWorkspaceMcpConfig', () => {
     );
   });
 
+  it('A remote entry turns OAuth on, with or without a scope', async () => {
+    const root = await workspace();
+    await writeJson(path.join(root, '.mcp.json'), {
+      mcpServers: {
+        docs: { type: 'http', url: 'https://mcp.example/mcp', oauth: true },
+        scoped: {
+          type: 'streamable-http',
+          url: 'https://mcp.example/scoped',
+          oauth: { scope: 'read write' },
+        },
+      },
+    });
+
+    const entries = await readWorkspaceMcpConfig(root, {});
+
+    expect(configured(entries, 'docs')).toStrictEqual({
+      id: 'docs',
+      state: 'configured',
+      definition: { url: 'https://mcp.example/mcp', oauth: {} },
+      protectedValues: [],
+    });
+    expect(configured(entries, 'scoped').definition).toStrictEqual({
+      url: 'https://mcp.example/scoped',
+      oauth: { scope: 'read write' },
+    });
+  });
+
+  it('refuses headers, interpolation, an authorization server, and http on an OAuth entry', async () => {
+    const root = await workspace();
+
+    const oauthEntry = (extra: UnknownRecord) => ({
+      type: 'http',
+      url: 'https://mcp.example/mcp',
+      oauth: true,
+      ...extra,
+    });
+
+    await writeJson(path.join(root, '.mcp.json'), {
+      mcpServers: {
+        header: oauthEntry({ headers: { 'X-Team': 'a' } }),
+        envUrl: oauthEntry({ url: 'https://{env:TENANT}.mcp.example/mcp' }),
+        fallbackUrl: oauthEntry({
+          url: 'https://${TENANT:-acme}.mcp.example/mcp',
+        }),
+        pathUrl: oauthEntry({ url: 'https://mcp.example/{path:tenant}' }),
+        named: oauthEntry({ authorizationServer: 'https://auth.example' }),
+        nested: oauthEntry({
+          oauth: { authorizationServer: 'https://auth.example' },
+        }),
+        insecure: oauthEntry({ url: 'http://mcp.example/mcp' }),
+        badScope: oauthEntry({ oauth: { scope: 'a"b' } }),
+        off: oauthEntry({ oauth: false }),
+        stdio: { command: 'true', oauth: true },
+      },
+    });
+
+    const entries = await readWorkspaceMcpConfig(root, { TENANT: 'acme' });
+
+    expect(unavailable(entries, 'header').reason).toBe(
+      'an entry with oauth cannot set headers',
+    );
+
+    for (const id of ['envUrl', 'fallbackUrl', 'pathUrl']) {
+      expect(unavailable(entries, id).reason).toBe(
+        'url of an entry with oauth cannot use interpolation',
+      );
+    }
+
+    expect(unavailable(entries, 'named').reason).toContain(
+      'authorizationServer',
+    );
+    expect(unavailable(entries, 'nested').reason).toContain(
+      'authorizationServer',
+    );
+    expect(unavailable(entries, 'insecure').reason).toContain('https');
+    expect(unavailable(entries, 'badScope').reason).toBe(
+      'oauth.scope is invalid',
+    );
+    expect(unavailable(entries, 'off').reason).toBe(
+      'oauth must be true or an object',
+    );
+    expect(unavailable(entries, 'stdio').reason).toBe('unknown field oauth');
+  });
+
   it('rejects empty interpolated protected values without adding empty secrets', async () => {
     const root = await workspace();
     await writeJson(path.join(root, '.mcp.json'), {

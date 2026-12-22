@@ -28,6 +28,7 @@ import {
 import {
   machineServerClientFactory,
   machineWorkspaceTarget,
+  readMachineOAuthEntry,
   readMachineServerConfigs,
   unavailableConfig,
   unavailableWorkspaceConfig,
@@ -217,6 +218,71 @@ describe('readMachineServerConfigs', () => {
       'stdio',
     ]);
     expect(configs.map((config) => config.id)).toEqual(['zeta', 'alpha']);
+  });
+
+  it('keeps an entry with oauth unavailable and never relays it', async () => {
+    const { connector, latest } = fixture(
+      serversAnswer([
+        {
+          name: 'docs',
+          state: 'available',
+          transport: 'http',
+          oauth: { url: 'https://mcp.example/mcp' },
+        },
+      ]),
+    );
+
+    const configs = await readMachineServerConfigs(connector, TARGET);
+
+    expect(configs).toEqual([
+      { id: 'docs', state: 'unavailable', reason: 'this server needs a login' },
+    ]);
+    expect(latest()?.calls.map((call) => call.method)).toEqual(['mcp.servers']);
+  });
+
+  it('reads the URL and scope of one entry with oauth again', async () => {
+    const { connector } = fixture(
+      serversAnswer([
+        { name: 'plain', state: 'available', transport: 'http' },
+        {
+          name: 'docs',
+          state: 'available',
+          transport: 'http',
+          oauth: { url: 'https://mcp.example/mcp', scope: 'read' },
+        },
+        {
+          name: 'down',
+          state: 'unavailable',
+          oauth: { url: 'https://mcp.example/down' },
+        },
+      ]),
+    );
+
+    await expect(
+      readMachineOAuthEntry(connector, TARGET, 'docs'),
+    ).resolves.toEqual({ url: 'https://mcp.example/mcp', scope: 'read' });
+    await expect(
+      readMachineOAuthEntry(connector, TARGET, 'plain'),
+    ).resolves.toBeUndefined();
+    await expect(
+      readMachineOAuthEntry(connector, TARGET, 'down'),
+    ).resolves.toBeUndefined();
+    await expect(
+      readMachineOAuthEntry(connector, TARGET, 'missing'),
+    ).resolves.toBeUndefined();
+    await expect(
+      readMachineOAuthEntry(undefined, TARGET, 'docs'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('reads no OAuth entry from a Machine that fails to answer', async () => {
+    const { connector } = fixture({
+      answers: { 'mcp.servers': { error: 'internal' } },
+    });
+
+    await expect(
+      readMachineOAuthEntry(connector, TARGET, 'docs'),
+    ).resolves.toBeUndefined();
   });
 
   it('contributes nothing when the Workspace declares no server', async () => {
