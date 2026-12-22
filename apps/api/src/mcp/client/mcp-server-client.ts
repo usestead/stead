@@ -596,8 +596,9 @@ function monitorInboundSseResponse(
       try {
         const { done, value } = await reader.read();
 
+        // A server may end its listen stream at any time; the session goes on,
+        // and a request answers 404 when it does not.
         if (done) {
-          onDisconnect();
           controller.close();
 
           return;
@@ -878,8 +879,8 @@ function withCloseAbortSignal(
 /** GET is the SSE listen stream: a 405 means the server doesn't offer one
  *  (not a disconnect). The SDK sends it before `initialize`, so without a
  *  session id, and a server that needs one answers 400: the session itself is
- *  fine, so that is no disconnect either. Any other non-SSE or non-ok response IS treated as
- *  one, same as a stream that later ends. */
+ *  fine, so that is no disconnect either. Any other non-SSE or non-ok response
+ *  IS treated as one, same as a stream that later breaks. */
 function handleGetProtocolResponse(
   response: Response,
   notifyDisconnect: () => void,

@@ -410,6 +410,10 @@ Layer 5 ships as three PRs: `owner-notices` (task 5.1), `owner-settings-api` (th
   session id. A session-based server may answer `400` to it, as the protocol says for a missing session id. The client
   took each answer except `405` as a disconnect, so the tools of such a server never reached a Run. The defect is older
   than this change and also affected operator servers. The live check of finalize found it.
+- **N64. A listen stream that ends normally is no disconnect.** The protocol lets a server close that stream at any
+  time, and only a `404` or a `DELETE` ends the session. The MCP example server closes it after five minutes. The client
+  took that for a disconnect, and an owner-scoped server reconnects only at an attempt start that does not wait. So the
+  next Run had none of its tools. A stream that breaks is still a disconnect.
 
 ## Context
 

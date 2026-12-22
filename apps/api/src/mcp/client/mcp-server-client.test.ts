@@ -206,39 +206,6 @@ describe('McpServerClient', () => {
     });
   });
 
-  it('reports successful inbound GET-SSE EOF only after connection completes', async () => {
-    const fixture = await createMcpTestFixture({
-      $get: [{ kind: 'sse', events: [] }],
-      initialize: [mcpStreamableHttpInitialize()],
-      'notifications/initialized': [{ kind: 'raw', status: 202, body: '' }],
-      $delete: [{ kind: 'raw', status: 204, body: '' }],
-    });
-
-    let connected = false;
-    const connectedAtNotify: Array<boolean> = [];
-
-    const onDisconnect = vi.fn(() => {
-      connectedAtNotify.push(connected);
-    });
-
-    let client: McpServerClient | undefined;
-
-    try {
-      client = await McpServerClient.connect({
-        serverId: 'web',
-        url: fixture.url,
-        onDisconnect,
-      });
-      connected = true;
-      await vi.waitFor(() => {
-        expect(onDisconnect).toHaveBeenCalledTimes(1);
-      });
-      expect(connectedAtNotify).toEqual([true]);
-    } finally {
-      await cleanup({ client, fixture });
-    }
-  });
-
   it('reports an inbound GET network rejection only after connection completes', async () => {
     const fixture = await createMcpTestFixture({
       $get: [{ kind: 'disconnect', delayMs: 25 }],
@@ -407,19 +374,16 @@ describe('McpServerClient', () => {
     }
   });
 
-  it('reports inbound EOF while a request-scoped POST remains in flight', async () => {
+  it('keeps the session when the server ends its listen stream normally', async () => {
     const onDisconnect = vi.fn();
 
     const fixture = await createMcpTestFixture({
-      $get: [{ kind: 'sse', events: [], delayMs: 150 }],
+      $get: [{ kind: 'sse', events: [] }],
       initialize: [mcpStreamableHttpInitialize()],
       'notifications/initialized': [{ kind: 'raw', status: 202, body: '' }],
       'tools/list': [jsonRpcResult(1, { tools: [tool('lookup')] })],
       'tools/call': [
-        {
-          ...jsonRpcResult(2, { content: [{ type: 'text', text: 'done' }] }),
-          delayMs: 300,
-        },
+        jsonRpcResult(2, { content: [{ type: 'text', text: 'done' }] }),
       ],
       $delete: [{ kind: 'raw', status: 204, body: '' }],
     });
@@ -433,20 +397,59 @@ describe('McpServerClient', () => {
     try {
       const catalog = await client.discover();
 
-      const call = byId(catalog.tools, 'mcp__web__lookup').execute(
-        {},
-        { toolCallId: 'call', messages: [], abortSignal: undefined },
-      );
+      // The end of the stream and the notifier each take a later task.
+      await new Promise((resolve) => setTimeout(resolve, 50));
 
+      await expect(
+        byId(catalog.tools, 'mcp__web__lookup').execute(
+          {},
+          { toolCallId: 'call', messages: [], abortSignal: undefined },
+        ),
+      ).resolves.toMatchObject({ disposition: 'none' });
+      expect(onDisconnect).not.toHaveBeenCalled();
+    } finally {
+      await cleanup({ client, fixture });
+    }
+  });
+
+  it('reports a listen stream that breaks while the client is connected', async () => {
+    const onDisconnect = vi.fn();
+    let breakStream: (() => void) | undefined;
+
+    const fixture = await createMcpTestFixture({
+      $get: [],
+      initialize: [mcpStreamableHttpInitialize()],
+      'notifications/initialized': [{ kind: 'raw', status: 202, body: '' }],
+      $delete: [{ kind: 'raw', status: 204, body: '' }],
+    });
+
+    const client = await McpServerClient.connect({
+      serverId: 'web',
+      url: fixture.url,
+      onDisconnect,
+      fetch: (request: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === 'GET'
+          ? Promise.resolve(
+              new Response(
+                new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    breakStream = () => {
+                      controller.error(new Error('connection reset'));
+                    };
+                  },
+                }),
+                { headers: { 'content-type': 'text/event-stream' } },
+              ),
+            )
+          : fetch(request, init),
+    });
+
+    try {
+      expect(onDisconnect).not.toHaveBeenCalled();
+      breakStream?.();
       await vi.waitFor(() => {
-        expect(
-          fixture
-            .requestSummaries()
-            .filter(({ rpcMethod }) => rpcMethod === 'tools/call'),
-        ).toHaveLength(1);
         expect(onDisconnect).toHaveBeenCalledTimes(1);
       });
-      await expect(call).resolves.toMatchObject({ disposition: 'none' });
     } finally {
       await cleanup({ client, fixture });
     }
