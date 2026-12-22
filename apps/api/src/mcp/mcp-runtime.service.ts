@@ -50,6 +50,9 @@ const RECONNECT_BASE_MS = 1000;
 const RECONNECT_CAP_MS = 5 * 60 * 1000;
 const SHUTDOWN_DEADLINE_MS = 5000;
 
+/** How long an attempt start waits for an owner-scoped server that dropped since the last connect. */
+const DROPPED_WAIT_MS = 5000;
+
 /**
  * Fast-retry budget for a stdio server (design.md D5). A remote server retries
  * indefinitely because reopening a socket is cheap and the usual cause is a
@@ -168,6 +171,8 @@ type ServerRecord = {
   reconnectAttempt: number;
   /** When the current session reached `ready`; undefined when it never did. */
   readyAt?: number;
+  /** The last session was `ready` and ended, and no connect started since. */
+  dropped?: boolean;
   catalog: RuntimeCatalog;
   rememberedIds: ReadonlySet<string>;
   client?: McpRuntimeClient;
@@ -521,6 +526,7 @@ export class McpRuntimeService
       record.timer = undefined;
     }
 
+    record.dropped = false;
     record.generation += 1;
     record.state = record.generation === 1 ? 'connecting' : 'reconnecting';
 
@@ -870,16 +876,22 @@ export class McpRuntimeService
    * At the start of an attempt of an owner origin: an owner-scoped server in
    * the state `auth` reconnects only for a changed grant or binding, and the
    * attempt waits for it as {@link reconnectChangedGrants} does. Any other
-   * unavailable owner-scoped server gets one reconnect, and the attempt does
-   * not wait for it: the connects come back, so the caller can keep its
-   * attempt gate open until each settles. A ready one whose grant or binding
-   * is gone enters `auth` before the attempt builds its catalog.
+   * unavailable owner-scoped server gets one reconnect. The attempt waits
+   * for it only when the server was ready and dropped since the last connect,
+   * and for at most {@link DROPPED_WAIT_MS}: many servers end an idle session.
+   * The connects come back, so the caller can keep its attempt gate open until
+   * each settles. A ready one whose grant or binding is gone enters `auth`
+   * before the attempt builds its catalog.
    */
   async reconnectOwnerScoped(
     signal?: AbortSignal,
   ): Promise<ReadonlyArray<Promise<void>>> {
+    const dropped: Array<Promise<void>> = [];
+
     // `beginConnect` starts nothing at shutdown or while a connect runs.
     const connects = this.records.flatMap((record) => {
+      const wasDropped = record.dropped === true;
+
       const connect =
         this.isOwnerScoped(record) &&
         record.state === 'reconnecting' &&
@@ -887,11 +899,21 @@ export class McpRuntimeService
           ? this.beginConnect(record)
           : undefined;
 
-      return connect === undefined ? [] : [connect];
+      if (connect === undefined) return [];
+
+      if (wasDropped) dropped.push(connect);
+
+      return [connect];
     });
+
+    const wait =
+      dropped.length === 0
+        ? undefined
+        : settleWithin(Promise.allSettled(dropped), DROPPED_WAIT_MS, signal);
 
     await Promise.all(this.records.map((record) => this.checkAccess(record)));
     await this.reconnectChangedGrants(signal);
+    await wait;
 
     return connects;
   }
@@ -1226,6 +1248,7 @@ export class McpRuntimeService
     record.readyAt = undefined;
 
     if (readyAt === undefined) return;
+    record.dropped = true;
 
     // Remote is untouched by design (D5): reopening a socket is cheap, its
     // backoff is unbounded anyway, and any complete success refunds it.

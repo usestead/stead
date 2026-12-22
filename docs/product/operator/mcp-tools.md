@@ -485,8 +485,9 @@ object that sets `scope`:
   origin. Outside an attempt its fetch refuses every request but the close of
   the transport, and that close carries no token. The client set runs no
   reconnect timer and no periodic discovery. At each attempt start, an
-  unavailable server gets one reconnect that the attempt does not wait for. A
-  server in `auth` reconnects only when its grant or binding changed, and the
+  unavailable server gets one reconnect. The attempt waits for it for at most
+  5 seconds when the server dropped after it was ready, once for each drop, and
+  otherwise does not wait. A server in `auth` reconnects only when its grant or binding changed, and the
   attempt waits for it for at most 30 seconds. A reconnect stops when the
   attempt ends, and a changed grant stays pending for the next attempt start.
 - When the owner enters the Workspace, the entry result reports a server that

@@ -68,7 +68,7 @@ The header name MUST be `Authorization` or MUST start with `X-`, compared in any
 
 ### Requirement: A header value is write-only
 
-Stead MUST store the header value as an owner Credential, as `credential-store` defines. An API response MUST NOT hold the value after the save. Settings MUST show only that a value is set. The value MUST join the protected values of the server. It MUST NOT appear in model context, owner output, logs, Run events, or persisted errors.
+Stead MUST store the header value as an owner Credential, as `credential-store` defines. An API response MUST NOT hold the value after the save. Settings MUST show only that a value is set. The value MUST join the protected values of the server. It MUST NOT appear in model context, owner output, logs, Run events, or persisted errors. This rule does not cover a value that the owner writes in a Chat message. The model can copy such a value into a tool call. Stead MUST refuse that call before it reaches the server, and the stored arguments of the call can hold the value. For this case only, this rule replaces the redaction of call arguments in "MCP credentials and secret-bearing payloads never escape" of `mcp-tools`.
 
 #### Scenario: A read returns no value
 

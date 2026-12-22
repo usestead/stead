@@ -77,7 +77,7 @@ function ownerRuntime(
   );
 }
 
-/** An attempt start: it does not wait for the reconnects it launches. */
+/** An attempt start, up to the point where it builds its catalog. */
 async function attemptStart(runtime: McpRuntimeService): Promise<void> {
   void (await runtime.reconnectOwnerScoped());
 }
@@ -113,7 +113,29 @@ describe('an owner-scoped server', () => {
     await runtime.stop();
   });
 
-  it('does not wait for the reconnect of a server that is not in auth', async () => {
+  it('A server that dropped while the Chat was idle is back before the catalog', async () => {
+    vi.useFakeTimers();
+    const { connector } = connectorOf(connection('grants-1'));
+    const { factory, disconnects } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    disconnects[0]?.();
+    factory.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+
+      return client();
+    });
+
+    const atCatalog = attemptStart(runtime).then(() => stateOf(runtime));
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await expect(atCatalog).resolves.toMatchObject({ state: 'available' });
+
+    await runtime.stop();
+  });
+
+  it('waits at most 5 seconds for a dropped server, and once for each drop', async () => {
     vi.useFakeTimers();
     const { connector } = connectorOf(connection('grants-1'));
     const { factory, disconnects } = recordingFactory();
@@ -123,13 +145,65 @@ describe('an owner-scoped server', () => {
     disconnects[0]?.();
     factory.mockImplementation(() => new Promise(() => undefined));
 
+    const settled = vi.fn();
+    const starting = attemptStart(runtime).then(settled);
+
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await starting;
+    expect(stateOf(runtime)).toMatchObject({ state: 'unavailable' });
+
+    // The next attempt starts one more reconnect and does not wait for it.
+    runtime.stopOwnerScoped();
+    await attemptStart(runtime);
+    expect(factory).toHaveBeenCalledTimes(3);
+
+    runtime.stopOwnerScoped();
+    const stopping = runtime.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    await stopping;
+  });
+
+  it('A cancelled attempt ends the wait for a dropped server', async () => {
+    vi.useFakeTimers();
+    const { connector } = connectorOf(connection('grants-1'));
+    const { factory, disconnects } = recordingFactory();
+    const runtime = ownerRuntime(connector, factory);
+    const attempt = new AbortController();
+
+    await runtime.start();
+    disconnects[0]?.();
+    factory.mockImplementation(() => new Promise(() => undefined));
+
+    const starting = runtime.reconnectOwnerScoped(attempt.signal);
+    attempt.abort();
+    await expect(starting).resolves.toHaveLength(1);
+
+    runtime.stopOwnerScoped();
+    const stopping = runtime.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    await stopping;
+  });
+
+  it('does not wait for a server that never connected', async () => {
+    vi.useFakeTimers();
+    const { connector } = connectorOf(connection('grants-1'));
+
+    const factory = vi.fn<McpRuntimeClientFactory>(() =>
+      Promise.reject(new Error('offline')),
+    );
+
+    const runtime = ownerRuntime(connector, factory);
+
+    await runtime.start();
+    factory.mockImplementation(() => new Promise(() => undefined));
     await attemptStart(runtime);
 
     expect(factory).toHaveBeenCalledTimes(2);
     expect(stateOf(runtime)).toMatchObject({ state: 'unavailable' });
 
     runtime.stopOwnerScoped();
-
     const stopping = runtime.stop();
     await vi.advanceTimersByTimeAsync(5000);
     await stopping;
@@ -255,7 +329,9 @@ describe('an owner-scoped server', () => {
 
     disconnects[0]?.();
     factory.mockImplementation(() => new Promise(() => undefined));
-    await attemptStart(runtime);
+    const starting = attemptStart(runtime);
+    await vi.advanceTimersByTimeAsync(5000);
+    await starting;
     await attemptStart(runtime);
 
     expect(factory).toHaveBeenCalledTimes(2);

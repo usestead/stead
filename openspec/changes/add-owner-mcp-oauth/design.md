@@ -416,6 +416,13 @@ Layer 5 ships as three PRs: `owner-notices` (task 5.1), `owner-settings-api` (th
   a valid grant the state `needs_login`. A request with a session id now keeps the grant as it is. A dead token still
   shows at the next `initialize`, which holds no session id. A grant with no refresh token gets no recovery for such a
   request, because that recovery would itself give the state `needs_login`.
+- **N65. An attempt waits for a server that dropped.** Many servers end an idle session after some minutes, so the first
+  Run after a pause had none of their tools and gave no reason. The attempt start now waits for the reconnect of an
+  owner-scoped server for at most 5 seconds. It waits only when the server was ready and dropped since the last connect,
+  so a server that stays down delays one attempt. The wait runs beside the changed-grant wait and ends with the attempt.
+- **N66. A pasted header value stays in the refused call.** An owner can paste the value into a Chat, and the model can
+  copy it into a tool call. Stead refuses the call but stores its arguments. The message of the owner already holds the
+  value, so a redaction of the arguments alone protects nothing.
 
 ## Context
 
