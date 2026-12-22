@@ -179,14 +179,29 @@ pub proof fn lemma_occurrences(source: Seq<u8>, pattern: Seq<u8>, end: int)
         let earlier = occurrences(source, pattern, end - 1);
         let last = end - pattern.len();
         let all = occurrences(source, pattern, end);
-        if occurs_at(source, pattern, last) {
-            assert(all[earlier.len() as int] == last);
-            assert forall|offset: int| #[trigger] earlier.contains(offset) implies all.contains(
-                offset,
-            ) by {
-                let i = choose|i: int| 0 <= i < earlier.len() && earlier[i] == offset;
-                assert(all[i] == offset);
+        assert forall|offset: int| #[trigger] all.contains(offset) <==> (occurs_at(
+            source,
+            pattern,
+            offset,
+        ) && offset + pattern.len() <= end) by {
+            if all.contains(offset) {
+                let i = choose|i: int| 0 <= i < all.len() && all[i] == offset;
+                if i < earlier.len() {
+                    assert(earlier[i] == offset);
+                    assert(earlier.contains(offset));
+                }
             }
+            if occurs_at(source, pattern, offset) && offset + pattern.len() <= end {
+                if offset == last {
+                    assert(all[earlier.len() as int] == offset);
+                } else {
+                    assert(earlier.contains(offset));
+                    let i = choose|i: int| 0 <= i < earlier.len() && earlier[i] == offset;
+                    assert(all[i] == offset);
+                }
+            }
+        }
+        if occurs_at(source, pattern, last) {
             assert forall|i: int| 0 <= i < earlier.len() implies #[trigger] earlier[i] < last by {
                 assert(earlier.contains(earlier[i]));
             }
@@ -366,9 +381,8 @@ pub fn find_matches(source: &[u8], pattern: &[u8]) -> (result: (usize, Vec<usize
     proof {
         let all = occurrences(source@, pattern@, source@.len() as int);
         lemma_occurrences(source@, pattern@, source@.len() as int);
-        assert forall|offset: int| occurs_at(source@, pattern@, offset) implies all.contains(
-            offset,
-        ) by {}
+        assert forall|offset: int| #[trigger]
+            occurs_at(source@, pattern@, offset) implies all.contains(offset) by {}
         if count == 1 {
             assert(all.contains(all[0]));
         }

@@ -4,12 +4,16 @@ on:
   pull_request:
     paths:
       - "Cargo.*"
+      - "rust-toolchain.toml"
+      - ".github/actions/setup-rust/**"
       - "crates/machine-match/**"
       - ".github/workflows/rust-proofs.yml"
   push:
     branches: [master]
     paths:
       - "Cargo.*"
+      - "rust-toolchain.toml"
+      - ".github/actions/setup-rust/**"
       - "crates/machine-match/**"
       - ".github/workflows/rust-proofs.yml"
   workflow_dispatch:
@@ -39,6 +43,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/setup-rust
+
       - name: Install Verus
         run: |
           rustup toolchain install "$VERUS_TOOLCHAIN" --profile minimal
@@ -49,8 +55,4 @@ jobs:
           unzip -q "$archive" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/verus-x86-linux" >> "$GITHUB_PATH"
 
-      - name: Verify
-        env:
-          # Overrides rust-toolchain.toml, which pins the daemon's compiler.
-          RUSTUP_TOOLCHAIN: ${{ env.VERUS_TOOLCHAIN }}
-        run: cargo verus verify -p machine-match --locked
+      - run: cargo verus verify -p machine-match --locked
