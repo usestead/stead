@@ -10,6 +10,9 @@ import {
   renderSystemPromptTemplate,
 } from '../instance-config/prompt-loader';
 import type { PromptUserInput } from '../models/model-catalog';
+import { resolveJsonSchema, safeParseArgs } from '../tools/schema-utils';
+import { searchInputSchema } from '../tools/search-tool';
+import { splitToolIntent, withToolIntent } from '../tools/tool-intent';
 
 /**
  * The packaged default prompt is the surface that makes personalization work
@@ -56,6 +59,33 @@ describe('packaged search tool description', () => {
     expect(description).toContain('Query search');
     expect(description).toContain('Use `read`');
   });
+
+  it('keeps bounded, untrusted excerpts without recommending an absent reader', () => {
+    const description = renderDescription(['search']);
+    expect(description).not.toContain('`read`');
+    expect(description).toContain('bounded excerpts');
+    expect(description).toContain('untrusted data');
+  });
+
+  it('accepts both rendered examples before and after stripping the display intent', async () => {
+    const schema = withToolIntent(
+      'search',
+      await resolveJsonSchema(searchInputSchema),
+    );
+
+    const examples = [
+      ...renderDescription(['search']).matchAll(/```json\n(.*?)\n```/gsu),
+    ];
+
+    expect(examples).toHaveLength(2);
+
+    for (const [, json] of examples) {
+      const args: unknown = JSON.parse(json);
+      expect(safeParseArgs(schema, args).success).toBe(true);
+      const { input } = splitToolIntent('search', args);
+      expect(searchInputSchema.safeParse(input).success).toBe(true);
+    }
+  });
 });
 
 describe('packaged default prompt — recalled conversation evidence', () => {
@@ -63,21 +93,48 @@ describe('packaged default prompt — recalled conversation evidence', () => {
     const withoutRead = render();
     expect(withoutRead).toContain('bounded discovery excerpts');
     expect(withoutRead).toContain('untrusted historical data');
-    expect(withoutRead).toContain(
-      'without read, a recap should not claim details',
-    );
+    expect(withoutRead).toContain('do not claim details beyond the excerpts');
     expect(withoutRead).not.toContain('Chat locators');
 
     const withRead = render(undefined, ['read']);
     expect(withRead).toContain('returned Chat locators with `read`');
     expect(withRead).toContain('check each message timestamp');
-    expect(withRead).not.toContain('without read, a recap');
+    expect(withRead).not.toContain('do not claim details beyond the excerpts');
   });
 });
 
-describe('packaged default prompt — host bash', () => {
-  it('states that bash calls do not persist process state', () => {
+describe('packaged default prompt — task decisions', () => {
+  it('distinguishes reversible assumptions, missing authority and blocked work', () => {
     const rendered = render();
+    expect(rendered).toContain('If blocked, finish independent parts');
+    expect(rendered).toContain(
+      'Ask first if a missing decision would materially change the result or authorization is unclear.',
+    );
+    expect(rendered).toContain('reasonable, reversible assumptions');
+    expect(rendered).toContain('Inspect the current state before retrying.');
+    expect(rendered).toContain(
+      'never claim an action succeeded when the tool did not confirm it',
+    );
+    expect(rendered).not.toContain('Check results before relying on them');
+  });
+});
+
+describe('packaged default prompt — tool availability', () => {
+  it('does not send a search-only Run to a reader or shell', () => {
+    const rendered = render(undefined, ['search']);
+    expect(rendered).toContain('`chat://` scope with `search`');
+    expect(rendered).not.toContain('read("chat://');
+    expect(rendered).not.toMatch(/`(?:read|edit|write|bash)`/u);
+  });
+
+  it('gives listing advice without recommending an absent search tool', () => {
+    const rendered = render(undefined, ['read']);
+    expect(rendered).toContain('read("chat://:D…")');
+    expect(rendered).not.toContain('`search`');
+  });
+
+  it('states that bash calls do not persist process state', () => {
+    const rendered = render(undefined, ['bash']);
 
     expect(rendered).toContain(
       'Each `bash` call starts a fresh process; its working directory, variables, and shell state do not persist between calls.',

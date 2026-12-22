@@ -389,6 +389,32 @@ describe('TitleService', () => {
     expect(setGeneratedTitle).not.toHaveBeenCalled();
   });
 
+  it('leaves a declined greeting untitled and accepts a title on a later turn', async () => {
+    const client = createFakeModelClient(['unexpected fallback']);
+
+    const generateObject = vi
+      .fn<NonNullable<ModelClient['generateObject']>>()
+      .mockResolvedValueOnce({ title: '' })
+      .mockResolvedValueOnce({ title: 'Why C++ builds fail' });
+
+    Object.assign(client, { generateObject });
+    const { service, setGeneratedTitle } = makeService(client);
+    const chat = { chatId: 'chat-1', userId: 'user-1' };
+
+    await service.maybeGenerateTitle({ ...chat, userText: 'Hi' });
+    expect(setGeneratedTitle).not.toHaveBeenCalled();
+
+    await service.maybeGenerateTitle({
+      ...chat,
+      userText: 'Why does C++ fail to build?',
+    });
+    expect(setGeneratedTitle).toHaveBeenCalledWith(
+      chat.chatId,
+      chat.userId,
+      'Why C++ builds fail',
+    );
+  });
+
   it('does not write an unusable title and swallows model failures', async () => {
     const emptyClient = createFakeModelClient(['unused']);
 

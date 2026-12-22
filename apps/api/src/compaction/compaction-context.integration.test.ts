@@ -1833,7 +1833,7 @@ describeIfDb('snapshot-bound compaction continuity', () => {
           seeded.chat.createdAt,
           resolveInstanceTimezone(),
         ),
-        admittedToolIds: [],
+        admittedToolIds: ['search'],
       }).text;
 
       expect(packagedPrompt).not.toContain('SECRET-PINNED-OPENING');

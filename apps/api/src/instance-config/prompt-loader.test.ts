@@ -1760,6 +1760,10 @@ describe('Stead-owned tool description templates', () => {
     expect(without).toContain(
       'You get a notice when it settles. Do not poll it.',
     );
+    expect(without).toContain('on any configured Machine');
+    expect(without).toContain('moves to the background');
+    expect(without).toContain('Omit `async` and `unlimited`');
+    expect(without).not.toContain('`read`');
     expect(without).not.toContain('Use `wait`');
     expect(without).not.toContain('Use `stop`');
 
@@ -1805,6 +1809,28 @@ describe('Stead-owned tool description templates', () => {
     expect(bashWithEdit).toContain(
       'Prefer `edit` for small exact replacements.',
     );
+  });
+
+  it.each([
+    ['glob', 'search', 'Use `search`'],
+    ['glob', 'read', 'artifact continuation'],
+    ['monitor', 'wait', 'Use `wait`'],
+    ['link', 'monitor', 'Use `monitor`'],
+    ['enter_workspace', 'read', '`read machine://`'],
+    ['read', 'bash', 'through a `bash`'],
+    ['write', 'read', 'read the path'],
+    ['bash', 'read', 'the `read` range'],
+    ['bash', 'monitor', 'Use `monitor: true`'],
+  ] as const)('gates %s advice on %s admission', (toolId, other, advice) => {
+    const model = { id: 'model' };
+    const renderer = createToolPromptRenderer({ configPath, models: [model] });
+
+    const description = (admittedToolIds: ReadonlyArray<string>) =>
+      renderer.render({ toolId, model, anchor: TEST_ANCHOR, admittedToolIds })
+        .text;
+
+    expect(description([toolId])).not.toContain(advice);
+    expect(description([toolId, other])).toContain(advice);
   });
 
   it('gates diagnostic advice on the admitted read tool', () => {
