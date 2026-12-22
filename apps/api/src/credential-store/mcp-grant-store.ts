@@ -50,6 +50,8 @@ export type McpAccessGrant = {
   readonly version: number;
   readonly generation: number;
   readonly accessToken: string;
+  /** The grant holds a refresh token. */
+  readonly refreshable: boolean;
 };
 
 export type McpGrantStoreRepository = RefreshRepository &
@@ -362,6 +364,7 @@ export class McpGrantStore {
       version: row.version,
       generation: row.grantGeneration ?? 0,
       accessToken: secret.accessToken,
+      refreshable: secret.refreshToken !== undefined,
     };
   }
 

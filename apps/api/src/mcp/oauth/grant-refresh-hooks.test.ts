@@ -83,6 +83,7 @@ describe('McpGrantStore.current', () => {
       ownerUserId: null,
       version: 1,
       generation: 1,
+      refreshable: true,
       accessToken: grantSecret().accessToken,
     });
     expect(protect).toHaveBeenCalledWith(grantSecret().accessToken);
@@ -596,6 +597,7 @@ describe('McpGrantStore.fingerprint and opening', () => {
       version: 2,
       generation: 1,
       accessToken: 'x',
+      refreshable: true,
     });
     await expect(access.fingerprint('https://MCP.example/mcp')).resolves.toBe(
       before,

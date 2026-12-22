@@ -76,6 +76,15 @@ function outgoing(init: RequestInit | undefined): Outgoing {
   };
 }
 
+/**
+ * Some servers answer 401, not 404, for an expired session, so a 401 to such a
+ * request does not prove a dead token. The next `initialize` names no session
+ * and tells.
+ */
+function namesSession(request: Outgoing): boolean {
+  return request.headers.has('mcp-session-id');
+}
+
 /** A global `Response` over the answer, streamed: nothing is buffered and a cancel reaches the socket. */
 export function toGlobalResponse(response: UndiciResponse): Response {
   const reader = response.body?.getReader();
@@ -130,6 +139,12 @@ class OAuthConnection {
       return toGlobalResponse(response);
     }
 
+    // A recovery with no refresh token ends the login, and this 401 may only
+    // mean an expired session.
+    if (namesSession(request) && !grant.refreshable) {
+      return toGlobalResponse(response);
+    }
+
     await response.body?.cancel();
 
     return toGlobalResponse(await this.retry(target, request, grant));
@@ -137,8 +152,7 @@ class OAuthConnection {
 
   /**
    * The one recovery of a rejected request: a second rejection is lost access.
-   * Not for a request of a session: some servers answer 401, not 404, for an
-   * expired one. The next `initialize` holds no session id and tells.
+   * Not for a request that names a session: see `namesSession`.
    */
   private async retry(
     target: string,
@@ -153,7 +167,7 @@ class OAuthConnection {
 
     if (second.status === 403) await this.challenge(second, recovered);
 
-    if (second.status === 401 && !request.headers.has('mcp-session-id')) {
+    if (second.status === 401 && !namesSession(request)) {
       // Lost access is recorded first: a store error must not hide it.
       await this.loseAccess(recovered);
 

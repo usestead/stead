@@ -177,6 +177,7 @@ describe('McpGrantStore against the stored_credentials table', () => {
         version: row?.version ?? 0,
         generation: 1,
         accessToken: grant.accessToken,
+        refreshable: true,
       };
 
       // The write is refused and reported, so the caller can meet the challenge again.

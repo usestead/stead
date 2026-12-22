@@ -351,6 +351,33 @@ describe('McpServerClient', () => {
     }
   });
 
+  it('reports a 400 to the GET that names an established session', async () => {
+    const onDisconnect = vi.fn();
+    const refused = { kind: 'raw', status: 400, body: 'refused' } as const;
+
+    // The 202 makes the SDK open the listen stream again, now with the session id.
+    const fixture = await createMcpTestFixture({
+      $get: [refused, refused],
+      initialize: [mcpStreamableHttpInitialize({ sessionId: 'session-1' })],
+      'notifications/initialized': [{ kind: 'raw', status: 202, body: '' }],
+      $delete: [{ kind: 'raw', status: 204, body: '' }],
+    });
+
+    const client = await McpServerClient.connect({
+      serverId: 'web',
+      url: fixture.url,
+      onDisconnect,
+    });
+
+    try {
+      await vi.waitFor(() => {
+        expect(onDisconnect).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      await cleanup({ client, fixture });
+    }
+  });
+
   it('reports a successful inbound GET response with no body', async () => {
     const onDisconnect = vi.fn();
 

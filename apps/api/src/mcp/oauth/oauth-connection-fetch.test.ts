@@ -283,7 +283,9 @@ describe('createOAuthConnectionFetch', () => {
   ])(
     'An expired session keeps the login: a second 401 to $name marks nothing',
     async ({ init }) => {
-      const { repository, seed, fetchOf, lost } = setup(unauthorized);
+      const { repository, seed, fetchOf, lost, sent, refreshes } =
+        setup(unauthorized);
+
       const row = await seed();
 
       const response = await fetchOf(GRANT_RESOURCE, {
@@ -292,10 +294,46 @@ describe('createOAuthConnectionFetch', () => {
       });
 
       expect(response.status).toBe(401);
+      expect(sent.map((request) => request.auth)).toStrictEqual([
+        `Bearer ${OLD}`,
+        `Bearer ${NEW}`,
+      ]);
+      expect(refreshes).toHaveLength(1);
       expect(lost).not.toHaveBeenCalled();
       expect(repository.rows.get(row.id)?.status).toBe('active');
     },
   );
+
+  it.each([
+    { name: 'a request of a session keeps the login', session: true },
+    { name: 'a request with no session needs a login', session: false },
+  ])('A 401 to a grant with no refresh token: $name', async ({ session }) => {
+    const { repository, seed, fetchOf, lost, sent } = setup(unauthorized);
+    const { refreshToken: _unused, ...bare } = grantSecret();
+    const row = await seed(bare);
+    const request = post(INITIALIZE);
+
+    const outcome = await fetchOf(GRANT_RESOURCE, {
+      ...request,
+      headers: {
+        ...request.headers,
+        ...(session && { 'mcp-session-id': 'expired-session' }),
+      },
+    }).then(
+      (response) => response.status,
+      (error: unknown) => error,
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(lost).toHaveBeenCalledTimes(session ? 0 : 1);
+
+    if (session) expect(outcome).toBe(401);
+    else expect(outcome).toBeInstanceOf(McpGrantUnavailableError);
+
+    expect(repository.rows.get(row.id)?.status).toBe(
+      session ? 'active' : 'needs_login',
+    );
+  });
 
   it('A request that finds the grant needing a login records the row it read', async () => {
     const { seed, fetchOf, lost, repository, access } = setup(unauthorized);

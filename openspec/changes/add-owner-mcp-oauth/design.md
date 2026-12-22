@@ -409,11 +409,13 @@ Layer 5 ships as three PRs: `owner-notices` (task 5.1), `owner-settings-api` (th
 - **N63. A 400 to the listen request is no disconnect.** The SDK sends that `GET` before `initialize`, so it holds no
   session id. A session-based server may answer `400` to it, as the protocol says for a missing session id. The client
   took each answer except `405` as a disconnect, so the tools of such a server never reached a Run. The defect is older
-  than this change and also affected operator servers. The live check of finalize found it.
+  than this change and also affected operator servers. The live check of finalize found it. A `400` to a `GET` that
+  names a session is still a disconnect.
 - **N64. A second 401 to a request of a session is not lost access.** The MCP example server answers `401`, not the
   `404` of the protocol, for an expired session. The request that closes such a session got two of them, so Stead gave
   a valid grant the state `needs_login`. A request with a session id now keeps the grant as it is. A dead token still
-  shows at the next `initialize`, which holds no session id.
+  shows at the next `initialize`, which holds no session id. A grant with no refresh token gets no recovery for such a
+  request, because that recovery would itself give the state `needs_login`.
 
 ## Context
 
