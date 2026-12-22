@@ -521,6 +521,10 @@ describe('completion', () => {
     expect(test.protectedValues).toEqual(
       expect.arrayContaining(['code-1', 'access-1', 'refresh-1']),
     );
+    // Connect protects the state once, and the completion again.
+    expect(
+      test.protectedValues.filter((value) => value === state),
+    ).toHaveLength(2);
   });
 
   it('A login replaces the earlier bindings of its entry and keeps the others', async () => {
@@ -594,6 +598,8 @@ describe('completion', () => {
       ),
     ).toBe('login_not_found');
     expect(test.sent).toEqual([]);
+    // The values of a caller with no login must not join a process-wide list.
+    expect(test.protectedValues).toEqual([]);
   });
 
   it('A completion during another exchange sends no code', async () => {
@@ -616,6 +622,7 @@ describe('completion', () => {
   it('A Workspace entry changes: the completion fails and sends no code', async () => {
     const test = setup();
     const offer = await test.connect();
+    test.protectedValues.length = 0;
     test.changeEntry({ url: 'https://mcp.example/other' });
 
     expect(
@@ -629,6 +636,12 @@ describe('completion', () => {
     ).toBe('server_changed');
     expect(tokenRequests(test.sent)).toEqual([]);
     expect(test.discarded).toHaveLength(1);
+    expect(test.protectedValues).toEqual(
+      expect.arrayContaining([
+        'code-1',
+        new URL(offer.authorizationUrl).searchParams.get('state'),
+      ]),
+    );
   });
 
   it('A removed Workspace entry fails the completion', async () => {

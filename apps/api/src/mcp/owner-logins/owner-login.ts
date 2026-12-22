@@ -466,12 +466,14 @@ export async function completeOwnerLogin(
   ownerUserId: string,
   completion: CompletionValue,
 ): Promise<OwnerLoginResult> {
-  deps.protect(completion.code);
-  deps.protect(completion.state);
-
   const login = await deps.logins.claim(ownerUserId, completion.state);
 
   if (login === undefined) throw new McpOAuthError('login_not_found');
+
+  // Only a claimed login makes these secrets: before the claim any signed-in
+  // caller could add chosen text to the process-wide protected values.
+  deps.protect(completion.code);
+  deps.protect(completion.state);
 
   const guarded = deps.fetchFor();
 

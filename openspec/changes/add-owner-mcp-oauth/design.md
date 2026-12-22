@@ -367,6 +367,17 @@ Layer 5 ships as two PRs: `owner-notices` (task 5.1) and `owner-settings` (tasks
   the same route, so "The owner confirms from a notice" and "A changed entry refuses a Confirm from a notice" are the
   shipped tests of `owner-binding` and the card component.
 
+### Implementation notes (`owner-settings`, 2026-12-22)
+
+- **N55. A completion protects its `code` and `state` only after the claim.** The `owner-logins` layer (#2379) protected
+  both before it. A signed-in owner with no pending login could then add any text of up to 8,192 characters that passes
+  the entropy gate to the process-wide protected values, and so redact it for every owner until a restart. The claim
+  sends only the hash of `state` to the database, so nothing needs protection before it. The other owner routes were
+  checked: a header value joins after its save (N47), and stored tokens, verifiers, and secrets come from rows. Three
+  values are still chosen outside Stead and join the list: the `code` of a claimed login, and the tokens and the
+  registered client secret that an authorization server returns, which can be a server the owner runs. Each needs a
+  login or a registration that Stead started. Issue [#2396](https://github.com/usestead/stead/issues/2396) scopes them.
+
 ## Context
 
 Read `proposal.md` for the motivation and the scope. This file records how the owner layers work on top of the operator

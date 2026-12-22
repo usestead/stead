@@ -471,7 +471,9 @@ the detail.
   value of at least 16 characters and an estimated 64 bits joins the
   process-wide protected values, so the same text in another owner's tool
   result is redacted too, and the set only grows until the process restarts.
-  A value joins only after its declaration is saved. This hides output; it
+  A value joins only after its declaration is saved. The `code` of a login
+  that the owner started, and the tokens and client secret that its
+  authorization server returns, join the same way. This hides output; it
   reveals nothing. A shorter value is redacted only in what its own server
   returns.
 - **No Sandbox ships.** `bash`, stdio MCP servers, and Workspace MCP servers
