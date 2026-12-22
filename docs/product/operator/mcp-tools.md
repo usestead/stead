@@ -409,6 +409,26 @@ endpoint. A failed revocation does not restore the grant and exits with 1.
 For a grant whose key is gone, it deletes the row and says that revocation was
 not attempted. Discovery has to succeed to find the grant of a server.
 
+### Owner grants
+
+An owner grant is the OAuth grant of one owner for one MCP server resource and
+issuer. Owners hold their own grants: a later release adds the login and the
+servers that use them, and no server uses an owner grant yet. The store keeps
+each owner grant under that owner's row-level security, so only a request with
+that owner's session reads it. `mcp:status`, `credential:status`, and every
+other operator command and endpoint show no owner grant. Only
+`credential:rotate-keys` and its purge reach owner rows, and they report them
+only as counts.
+
+An owner lists their grants with `GET /api/v1/me/mcp/grants`, each with its
+resource, issuer, expiry, and state: `active`, `needs login`, or `key missing`.
+`DELETE /api/v1/me/mcp/grants/<id>` deletes one grant and then asks the
+authorization server to revoke its refresh token, through the same address
+admission as an OAuth request. That revocation is the one request with owner
+Credential material outside a Run. It sends the token only to the revocation
+endpoint that the issuer's metadata names, never to the MCP server. The grant
+of another owner answers as an unknown id.
+
 ## OAuth address admission
 
 `mcpOAuth.privateHosts` lists the hosts that MCP OAuth may reach on a private

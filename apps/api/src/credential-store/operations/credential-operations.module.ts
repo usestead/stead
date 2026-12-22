@@ -39,3 +39,19 @@ export class CredentialCommandModule {}
   ],
 })
 export class CredentialMaintenanceModule {}
+
+/**
+ * The module a `credential` command boots. Status and disconnect read no
+ * payload, and the purge exists to remove the rows of a key that the startup
+ * key check would refuse, so these boot without that check.
+ */
+export function credentialCommandModuleFor(argv: ReadonlyArray<string>) {
+  const withoutKeyCheck =
+    argv[0] === 'status' ||
+    argv[0] === 'disconnect' ||
+    (argv[0] === 'rotate-keys' && argv[1] === '--purge-missing');
+
+  return withoutKeyCheck
+    ? CredentialMaintenanceModule
+    : CredentialCommandModule;
+}

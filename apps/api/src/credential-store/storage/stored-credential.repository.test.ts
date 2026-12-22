@@ -168,6 +168,11 @@ const SYSTEM_MARKER = {
   params: [],
 };
 
+const REKEY_MARKER = {
+  sql: "select set_config('app.credential_rekey', '1', true)",
+  params: [],
+};
+
 describe('StoredCredentialRepository MCP client rows', () => {
   describe('findClientByIssuer', () => {
     it('selects the one oauth_client row of the issuer in the system context', async () => {
@@ -209,14 +214,14 @@ describe('StoredCredentialRepository MCP client rows', () => {
     });
   });
 
-  describe('listAllInstallationRows', () => {
+  describe('listRowsForRotation', () => {
     it('lists every row, MCP rows included, without a filter', async () => {
       const rows = [row(), row({ id: 'row-2', service: 'static' })];
       const { repository, executed, wheres } = setup({ selected: rows });
 
-      await expect(repository.listAllInstallationRows()).resolves.toEqual(rows);
+      await expect(repository.listRowsForRotation()).resolves.toEqual(rows);
 
-      expect(executed).toEqual([SYSTEM_MARKER]);
+      expect(executed).toEqual([SYSTEM_MARKER, REKEY_MARKER]);
       expect(wheres).toEqual([]);
     });
   });
@@ -589,5 +594,29 @@ describe('StoredCredentialRepository installation grants', () => {
         ...SEALED,
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('StoredCredentialRepository.keyIdsInUse', () => {
+  it('reads the key ids through the aggregate function only', async () => {
+    const executed: Array<Rendered> = [];
+
+    const db = {
+      execute: (fragment: SQL) => {
+        executed.push(render(fragment));
+
+        return Promise.resolve([{ key_id: 'k1' }, { key_id: 'k2' }]);
+      },
+    };
+
+    await expect(
+      new StoredCredentialRepository(asDatabase(db)).keyIdsInUse(),
+    ).resolves.toEqual(['k1', 'k2']);
+    expect(executed).toEqual([
+      {
+        sql: 'select stead_stored_credential_key_ids() as key_id',
+        params: [],
+      },
+    ]);
   });
 });

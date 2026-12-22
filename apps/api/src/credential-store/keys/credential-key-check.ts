@@ -8,30 +8,21 @@ import { StoredCredentialRepository } from '../storage/stored-credential.reposit
 
 export class CredentialKeyCheckError extends Error {}
 
-type KeyUse = { readonly keyId: string; readonly name: string | null };
-
+/** `keyIds` are the distinct key ids of every row, owner rows included. */
 export function assertKeysCoverStore(
-  uses: ReadonlyArray<KeyUse>,
+  keyIds: ReadonlyArray<string>,
   ring: CredentialKeyRing,
 ): void {
-  if (uses.length > 0 && ring.byId.size === 0) {
+  if (keyIds.length > 0 && ring.byId.size === 0) {
     throw new CredentialKeyCheckError(
       'credentialStore.keys: required because the store holds Credentials',
     );
   }
 
-  const namesByKeyId = new Map<string, Array<string>>();
-
-  for (const { keyId, name } of uses) {
-    const names = namesByKeyId.get(keyId) ?? [];
-    names.push(name ?? '(unnamed)');
-    namesByKeyId.set(keyId, names);
-  }
-
-  for (const [keyId, names] of namesByKeyId) {
+  for (const keyId of keyIds) {
     if (!ring.byId.has(keyId)) {
       throw new CredentialKeyCheckError(
-        `stored Credential key id ${keyId} used by rows ${names.join(', ')} has no configured key in credentialStore.keys`,
+        `stored Credential key id ${keyId} has no configured key in credentialStore.keys`,
       );
     }
   }
@@ -51,7 +42,6 @@ export class CredentialKeyCheck implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     if (this.instanceConfig.configFileFound !== true) return;
 
-    const uses = await this.repository.keyIdsInUse();
-    assertKeysCoverStore(uses, this.ring);
+    assertKeysCoverStore(await this.repository.keyIdsInUse(), this.ring);
   }
 }

@@ -736,6 +736,12 @@ The OAuth tokens that an operator's `mcp:login` stored for one resource and
 issuer. Every Run of the installation that uses that operator server shares it.
 _Avoid_: shared token
 
+**Owner grant**:
+The OAuth tokens of one owner for one MCP resource and issuer, visible only to
+that owner. Every server of that owner with the same resource and issuer shares
+it.
+_Avoid_: user token, personal grant
+
 **Refresh lease**:
 A time-limited claim on the right to refresh a stored Credential. The lease
 reduces duplicate refresh work; the Credential version prevents stale writes.

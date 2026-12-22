@@ -12,6 +12,8 @@ import { parseCredentialKeys } from '../credential-keys';
 import { StoredCredentialRepository } from '../storage/stored-credential.repository';
 import { sealPayload } from '../storage/credential-cipher';
 import type { PayloadBinding } from '../storage/credential-cipher';
+import { grantSecret } from '../../testing/mcp-grant-fixtures';
+import { insertOwnerGrant, insertUser } from '../../testing/owner-grant-rows';
 
 const hasDb = !!process.env.POSTGRES_URL;
 const d = hasDb ? describe : describe.skip;
@@ -121,8 +123,27 @@ d('CredentialKeyCheck', () => {
     configFile([otherKey]);
 
     await expect(startModule()).rejects.toThrow(
-      `stored Credential key id ${keyId} used by rows removed-key has no configured key in credentialStore.keys`,
+      `stored Credential key id ${keyId} has no configured key in credentialStore.keys`,
     );
+  });
+
+  it('A removed key of an owner grant stops startup', async () => {
+    const ownerUserId = await insertUser(sql, 'key-check-owner');
+
+    try {
+      await insertOwnerGrant(sql, {
+        ownerUserId,
+        ring: parseCredentialKeys([key]),
+        secret: grantSecret(),
+      });
+      configFile([otherKey]);
+
+      await expect(startModule()).rejects.toThrow(
+        `stored Credential key id ${keyId} has no configured key in credentialStore.keys`,
+      );
+    } finally {
+      await sql`DELETE FROM users WHERE id = ${ownerUserId}`;
+    }
   });
 
   it('No stored Credential needs no key', async () => {

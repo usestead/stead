@@ -5,6 +5,11 @@ export {
 } from './storage/mcp-grants';
 
 export {
+  OwnerMcpGrants,
+  type OwnerGrantSummary,
+} from './storage/owner-mcp-grants';
+
+export {
   isStorableMcpGrant,
   type McpGrantSecret,
 } from './storage/credential-cipher';

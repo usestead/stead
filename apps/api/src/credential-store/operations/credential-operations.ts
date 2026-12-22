@@ -16,10 +16,14 @@ import { revokeCodexRefreshToken } from '../codex/codex-login-client';
 import type { CodexOAuthEndpoint } from '../codex/codex-oauth';
 import { CREDENTIAL_KEY_RING } from '../keys/credential-key-ring';
 import type { StoredSecret } from '../storage/credential-cipher';
+import type { StoredCredentialKind } from '../../db/schema';
 import type { CredentialKeyRing } from '../credential-keys';
 import { DEFAULT_CREDENTIAL_REFRESH_OPTIONS } from '../credential-refresh-options';
 import type { CredentialKind } from '../credential-resolver';
-import { StoredCredentialRepository } from '../storage/stored-credential.repository';
+import {
+  StoredCredentialRepository,
+  type PurgeCounts,
+} from '../storage/stored-credential.repository';
 import { writeStoredCredential } from './write-stored-credential';
 
 type Row = typeof storedCredentials.$inferSelect;
@@ -47,6 +51,27 @@ export type RevocationResult =
   | 'not_supported';
 
 export class CredentialCommandError extends Error {}
+
+/** Rows of each kind; owner rows are only ever reported this way (T13). */
+export type KindCounts = PurgeCounts;
+
+export type RotationResult = {
+  readonly rotated: number;
+  /** The installation rows skipped, by label. */
+  readonly skipped: ReadonlyArray<string>;
+  /** The owner rows skipped: counts for each kind, never a label. */
+  readonly skippedOwnerRows: KindCounts;
+  readonly remaining: number;
+};
+
+export type PurgeResult = {
+  readonly confirmed: boolean;
+  readonly deleted: KindCounts;
+};
+
+function addCount(counts: KindCounts, kind: StoredCredentialKind): KindCounts {
+  return { ...counts, [kind]: (counts[kind] ?? 0) + 1 };
+}
 
 function storedKind(row: Row): CredentialKind {
   return row.kind === 'oauth' ? 'openai-codex' : 'api-key';
@@ -87,9 +112,10 @@ export class CredentialOperations {
       StoredCredentialRepository,
       | 'findInstallationByName'
       | 'listInstallation'
-      | 'listAllInstallationRows'
+      | 'listRowsForRotation'
       | 'deleteById'
       | 'keyIdsInUse'
+      | 'purgeKeyIds'
       | 'markAbandonedExchangeNeedsLogin'
       | 'reencrypt'
       | 'findById'
@@ -183,31 +209,52 @@ export class CredentialOperations {
     return this.disconnectCodex(row, endpoint);
   }
 
-  async rotateKeys(): Promise<{
-    readonly rotated: number;
-    readonly skipped: ReadonlyArray<string>;
-    readonly remaining: number;
-  }> {
+  async rotateKeys(): Promise<RotationResult> {
     if (this.ring.primary === null)
       throw new CredentialCommandError('credentialStore.keys is necessary');
 
     const primary = this.ring.primary;
     const skipped: Array<string> = [];
+    let skippedOwnerRows: KindCounts = {};
     let rotated = 0;
 
-    for (const row of await this.repository.listAllInstallationRows()) {
+    for (const row of await this.repository.listRowsForRotation()) {
       const outcome = await this.rotateRow(row);
 
       if (outcome === 'rotated') rotated += 1;
 
-      if (outcome === 'skipped') skipped.push(rowLabel(row));
+      if (outcome !== 'skipped') continue;
+
+      if (row.ownerUserId === null) skipped.push(rowLabel(row));
+      else skippedOwnerRows = addCount(skippedOwnerRows, row.kind);
     }
 
-    const remaining = (await this.repository.keyIdsInUse()).filter(
+    const remaining = (await this.repository.listRowsForRotation()).filter(
       (row) => row.keyId !== primary.id,
     ).length;
 
-    return { rotated, skipped, remaining };
+    return { rotated, skipped, skippedOwnerRows, remaining };
+  }
+
+  /**
+   * Deletes every row whose key id is not configured, owner rows included,
+   * matching the key id only. Without `confirm` it deletes nothing and
+   * returns the counts it would delete.
+   */
+  async purgeMissingKeys(confirm: boolean): Promise<PurgeResult> {
+    if (this.ring.byId.size === 0)
+      throw new CredentialCommandError('credentialStore.keys is necessary');
+
+    const missingKeyIds = (await this.repository.keyIdsInUse()).filter(
+      (keyId) => !this.ring.byId.has(keyId),
+    );
+
+    const deleted =
+      missingKeyIds.length === 0
+        ? {}
+        : await this.repository.purgeKeyIds({ missingKeyIds, confirm });
+
+    return { confirmed: confirm, deleted };
   }
 
   private statusLine(
@@ -306,11 +353,14 @@ export class CredentialOperations {
       if (row === undefined || row.keyId === primary.id) return 'primary';
 
       if (row.exchangeVersion !== null) {
-        await this.repository.markAbandonedExchangeNeedsLogin({
-          id: row.id,
-          version: row.version,
-          abandonedMs: DEFAULT_CREDENTIAL_REFRESH_OPTIONS.abandonedMs,
-        });
+        await this.repository.markAbandonedExchangeNeedsLogin(
+          {
+            id: row.id,
+            version: row.version,
+            abandonedMs: DEFAULT_CREDENTIAL_REFRESH_OPTIONS.abandonedMs,
+          },
+          'rotation',
+        );
 
         return 'skipped';
       }
@@ -323,7 +373,7 @@ export class CredentialOperations {
 
       if (reencrypted) return 'rotated';
 
-      row = await this.repository.findById(row.id);
+      row = await this.repository.findById(row.id, 'rotation');
     }
 
     return 'skipped';

@@ -5,7 +5,11 @@
  * Stead auth and domain API
  * OpenAPI spec version: 0.1
  */
-import type { McpClientMetadataDocumentResponse } from "../models";
+import type {
+  McpClientMetadataDocumentResponse,
+  OwnerMcpGrantDisconnectResponse,
+  OwnerMcpGrantListResponse,
+} from "../models";
 
 export type getMcpClientMetadataDocumentError = void | void;
 
@@ -42,5 +46,82 @@ export const getMcpClientMetadataDocument = async (
     throw err;
   }
   const data: McpClientMetadataDocumentResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type listOwnerMcpGrantsError = void | void;
+
+export const getListOwnerMcpGrantsUrl = () => {
+  return `/api/v1/me/mcp/grants`;
+};
+
+export const listOwnerMcpGrants = async (
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpGrantListResponse> => {
+  const res = await fetchFn(getListOwnerMcpGrantsUrl(), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listOwnerMcpGrantsError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListOwnerMcpGrantsUrl()} failed (${res.status})`,
+    );
+    const data: listOwnerMcpGrantsError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpGrantListResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type disconnectOwnerMcpGrantError = void | void | void;
+
+export const getDisconnectOwnerMcpGrantUrl = (id: string) => {
+  return `/api/v1/me/mcp/grants/${id}`;
+};
+
+export const disconnectOwnerMcpGrant = async (
+  id: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpGrantDisconnectResponse> => {
+  const res = await fetchFn(getDisconnectOwnerMcpGrantUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: disconnectOwnerMcpGrantError;
+      status?: number;
+    } = new globalThis.Error(
+      `DELETE ${getDisconnectOwnerMcpGrantUrl(id)} failed (${res.status})`,
+    );
+    const data: disconnectOwnerMcpGrantError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpGrantDisconnectResponse = body ? JSON.parse(body) : {};
   return data;
 };

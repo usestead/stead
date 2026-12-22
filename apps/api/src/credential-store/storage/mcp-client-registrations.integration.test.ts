@@ -371,10 +371,11 @@ describe('MCP rows of stored_credentials', () => {
       expect(await operations.rotateKeys()).toStrictEqual({
         rotated: 2,
         skipped: [],
+        skippedOwnerRows: {},
         remaining: 0,
       });
 
-      const rows = (await repository.listAllInstallationRows()).filter(
+      const rows = (await repository.listRowsForRotation()).filter(
         (row) => row.service === 'mcp',
       );
 
