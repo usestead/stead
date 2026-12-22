@@ -545,10 +545,14 @@ export const LoadingDetails: Story = {
   },
 };
 
-/** The path row carries the Copy and pin buttons, so the reads that settle
- *  after the Chat's card must not move it: a click in progress would be
- *  lost. */
+/**
+ * The path row carries the Copy and pin buttons, so the reads that settle
+ * after the Chat's card must not move it: a click in progress would be lost.
+ *
+ * @summary late reads leave the path row's buttons in place
+ */
 export const ActionsStayPutWhileDetailsLoad: Story = {
+  tags: ["ai-generated"],
   render: function Render(args) {
     const [settled, setSettled] = useState(false);
 
