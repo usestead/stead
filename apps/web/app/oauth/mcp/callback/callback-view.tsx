@@ -69,7 +69,7 @@ function OwnerResult({
     return (
       <Refusal
         title="The login did not complete"
-        hint="Sign in to Stead and select Connect again."
+        hint="Check that you are signed in to Stead, then select Connect again."
       />
     );
   }

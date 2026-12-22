@@ -152,7 +152,9 @@ function replacement(
       refreshToken: tokens.refresh_token,
     }),
     tokenType: tokens.token_type,
-    ...(tokens.scope !== undefined && { scope: tokens.scope }),
+    // An empty scope names none, as an absent one, so the recorded scope stays.
+    ...(tokens.scope !== undefined &&
+      tokens.scope !== '' && { scope: tokens.scope }),
   };
 
   const expiresAt =

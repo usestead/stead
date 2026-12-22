@@ -1,5 +1,6 @@
 import {
   UnprocessableEntityException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { vi } from 'vitest';
@@ -225,7 +226,8 @@ describe('OwnerMcpLoginsController', () => {
     expect(test.claim).toHaveBeenCalledWith('owner-b', 'o.state');
   });
 
-  it('answers 422 with the reason of a failed completion', async () => {
+  it('answers 422 with the reason of a failed completion, and logs only that reason', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockReturnValue(undefined);
     const test = setup({ claimed: expiredLogin() });
 
     const error = await rejectionOf(
@@ -238,6 +240,10 @@ describe('OwnerMcpLoginsController', () => {
         ? error.getResponse()
         : undefined,
     ).toStrictEqual({ reason: 'login_expired' });
+    expect(warn.mock.calls).toStrictEqual([
+      ['An owner MCP login failed: login_expired.'],
+    ]);
+    warn.mockRestore();
   });
 
   it.each([

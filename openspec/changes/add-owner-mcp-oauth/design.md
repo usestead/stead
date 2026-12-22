@@ -423,6 +423,8 @@ Layer 5 ships as three PRs: `owner-notices` (task 5.1), `owner-settings-api` (th
 - **N66. A pasted header value stays in the refused call.** An owner can paste the value into a Chat, and the model can
   copy it into a tool call. Stead refuses the call but stores its arguments. The message of the owner already holds the
   value, so a redaction of the arguments alone protects nothing.
+- **N67. An empty `scope` counts as absent.** Sentry answers a code exchange with valid tokens and `scope: ""`. RFC
+  6749 allows no empty scope, but a strict check cost the owner the login, and in a refresh it lost the rotated token.
 
 ## Context
 

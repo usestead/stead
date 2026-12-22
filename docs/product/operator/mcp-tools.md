@@ -545,7 +545,8 @@ issuer on every `oauth` declaration of the owner with the same URL. It fails as
   Settings for a login that names no Chat.
 - A login of another owner, a forged `state`, or a callback with no session
   finds no login. The page then tells the owner to sign in and select Connect
-  again, and it shows no completion value and never the `code`.
+  again, and it shows no completion value and never the `code`. The API log
+  names the reason of each failed login, such as `invalid_response`.
 
 ### Grant bindings
 

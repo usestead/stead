@@ -4,6 +4,7 @@ import {
   Header,
   HttpCode,
   Inject,
+  Logger,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -46,9 +47,13 @@ import {
 
 export const OWNER_CONNECT_DEPS = Symbol('OWNER_CONNECT_DEPS');
 
+const logger = new Logger('OwnerMcpLogins');
+
 /** A failure names its closed reason only: never a URL, a host, or a body. */
 function failure(error: unknown): never {
   if (!(error instanceof McpOAuthError)) throw error;
+
+  logger.warn(`An owner MCP login failed: ${error.reason}.`);
 
   if (error.reason === 'login_not_found') {
     throw new NotFoundException({ reason: error.reason });

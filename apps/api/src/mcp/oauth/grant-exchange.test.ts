@@ -100,6 +100,21 @@ describe('mcpGrantExchange', () => {
     expect(protect).toHaveBeenCalledWith(NEW_REFRESH);
   });
 
+  it('An empty scope in a refresh answer keeps the recorded scope', async () => {
+    const send = vi.fn<McpFetchFunction>(() =>
+      Promise.resolve(tokenAnswer({ refresh_token: NEW_REFRESH, scope: '' })),
+    );
+
+    await expect(exchangeWith(send).run()).resolves.toMatchObject({
+      outcome: 'refreshed',
+      secret: {
+        ...grantSecret(),
+        accessToken: NEW_ACCESS,
+        refreshToken: NEW_REFRESH,
+      },
+    });
+  });
+
   it('keeps the stored refresh token and no expiry when the answer gives none', async () => {
     const send = vi.fn<McpFetchFunction>(() =>
       Promise.resolve(
@@ -460,7 +475,6 @@ describe('mcpGrantExchange', () => {
       'an empty token_type',
       () => Promise.resolve(tokenAnswer({ token_type: '' })),
     ],
-    ['an empty scope', () => Promise.resolve(tokenAnswer({ scope: '' }))],
   ])('treats %s as an unknown outcome', async (_name, answer) => {
     await expect(
       exchangeWith(vi.fn<McpFetchFunction>(answer)).run(),

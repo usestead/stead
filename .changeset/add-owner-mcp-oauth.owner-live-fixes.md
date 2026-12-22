@@ -13,3 +13,6 @@
   owner must connect it.
 - The Confirm button of an MCP login card shows "Confirmed" and takes no second
   click.
+- Accept a login or a token refresh whose answer holds an empty `scope`, as
+  Sentry sends. Before, the login failed, and a refresh lost it.
+- The API log names the reason of a failed owner login.

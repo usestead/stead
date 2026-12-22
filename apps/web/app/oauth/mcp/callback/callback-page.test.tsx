@@ -121,7 +121,9 @@ it("An owner who denies consent is told to select Connect again", async () => {
 
   const { container } = render(<CallbackPage />);
 
-  await screen.findByText("Sign in to Stead and select Connect again.");
+  await screen.findByText(
+    "Check that you are signed in to Stead, then select Connect again.",
+  );
 
   expect(screen.queryByText(/mcp:login/)).toBeNull();
   expect(container.innerHTML).not.toContain(OWNER_STATE);
@@ -193,7 +195,9 @@ it.each([
 
   const { container } = render(<CallbackPage />);
 
-  await screen.findByText("Sign in to Stead and select Connect again.");
+  await screen.findByText(
+    "Check that you are signed in to Stead, then select Connect again.",
+  );
 
   expect(container.innerHTML).not.toContain(CODE);
   expect(screen.queryByLabelText("Completion value")).toBeNull();
