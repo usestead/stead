@@ -3023,6 +3023,25 @@ describe('McpRuntimeService servers with oauth on (add-mcp-oauth 3.4)', () => {
     await runtime.onModuleDestroy();
   });
 
+  it('tells the operator that an owner connects an owner-scoped server', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    const runtime = new McpRuntimeService(oauthServers(), {
+      clientFactory: () => Promise.resolve(fakeClient()),
+      ownerScoped: 'oauth',
+    });
+
+    await runtime.start();
+
+    expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+      'MCP server "docs" needs an OAuth login: its owner connects it in Stead',
+    ]);
+
+    await runtime.onModuleDestroy();
+  });
+
   it('offers no tool of a server in auth', async () => {
     const runtime = new McpRuntimeService(oauthServers(), {
       clientFactory: () => Promise.resolve(fakeClient()),

@@ -1002,8 +1002,14 @@ export class McpRuntimeService
   }
 
   private warnNeedsLogin(record: ServerRecord): void {
+    // `mcp:login` makes an installation grant, which an owner's server never uses.
+    const action =
+      this.ownerScoped === undefined
+        ? `run mcp:login ${record.serverId}`
+        : 'its owner connects it in Stead';
+
     this.logger.warn(
-      `MCP server "${record.serverId}" needs an OAuth login: run mcp:login ${record.serverId}`,
+      `MCP server "${record.serverId}" needs an OAuth login: ${action}`,
     );
   }
 

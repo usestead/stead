@@ -61,6 +61,7 @@ const meta = {
     useConfirmMcpBinding.mockReturnValue({
       mutate: confirmMutate,
       isPending: false,
+      isSuccess: false,
     });
   },
   parameters: { layout: "padded" },
@@ -177,6 +178,29 @@ export const Confirm: Story = {
       digest: "d".repeat(64),
       digestKeyId: "key-1",
     });
+  },
+};
+
+/**
+ * After a confirmation the card says so and takes no second click.
+ *
+ * @summary Confirm card after the owner confirmed
+ */
+export const Confirmed: Story = {
+  tags: ["ai-generated"],
+  args: Confirm.args,
+  beforeEach: () => {
+    useConfirmMcpBinding.mockReturnValue({
+      mutate: confirmMutate,
+      isPending: false,
+      isSuccess: true,
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "Confirmed" }),
+    ).toBeDisabled();
   },
 };
 

@@ -317,6 +317,40 @@ describe('McpServerClient', () => {
     },
   );
 
+  it('keeps a session-based server that answers 400 to the GET sent before its session', async () => {
+    const onDisconnect = vi.fn();
+
+    const fixture = await createMcpTestFixture({
+      ...initializedFixtureScripts({
+        listResponses: [
+          jsonRpcResult(1, {
+            tools: [{ name: 'echo', inputSchema: { type: 'object' } }],
+          }),
+        ],
+      }),
+      $get: [{ kind: 'raw', status: 400, body: 'missing session' }],
+    });
+
+    const client = await McpServerClient.connect({
+      serverId: 'web',
+      url: fixture.url,
+      onDisconnect,
+    });
+
+    try {
+      const catalog = await client.discover();
+
+      expect(catalog.tools.map(({ definition }) => definition.id)).toEqual([
+        'mcp__web__echo',
+      ]);
+      // The notifier defers to a later task, so let one pass first.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(onDisconnect).not.toHaveBeenCalled();
+    } finally {
+      await cleanup({ client, fixture });
+    }
+  });
+
   it('reports a successful inbound GET response with no body', async () => {
     const onDisconnect = vi.fn();
 

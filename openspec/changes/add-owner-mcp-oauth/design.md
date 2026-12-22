@@ -406,6 +406,10 @@ Layer 5 ships as three PRs: `owner-notices` (task 5.1), `owner-settings-api` (th
   The next attempt of the Run, a Continue, or a Regenerate shows it again, because the state answers the same user
   message. Only the last attempt of a Run, followed by a new message, loses it. Settings still shows a declared server,
   and entering the Workspace again shows the card of an entry.
+- **N63. A 400 to the listen request is no disconnect.** The SDK sends that `GET` before `initialize`, so it holds no
+  session id. A session-based server may answer `400` to it, as the protocol says for a missing session id. The client
+  took each answer except `405` as a disconnect, so the tools of such a server never reached a Run. The defect is older
+  than this change and also affected operator servers. The live check of finalize found it.
 
 ## Context
 
