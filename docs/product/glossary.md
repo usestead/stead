@@ -728,8 +728,16 @@ the value that Stead sent.
 **OAuth login**:
 One run of the authorization code flow that ends in a grant: the authorization
 URL, the callback, and the code exchange. An installation login lives only in
-the waiting `mcp:login` process.
+the waiting `mcp:login` process. An owner login starts with Connect and is a
+row of its owner until its completion or expiry.
 _Avoid_: login attempt, sign-in
+
+**Grant binding**:
+The approval of an owner for one Workspace MCP entry with OAuth at one
+Workspace root: the Machine, the root path, the resource, the issuer, and the
+definition digest of the entry with the id of its key. A Workspace entry uses
+an owner grant only when a binding applies.
+_Avoid_: approval, trust
 
 **Installation grant**:
 The OAuth tokens that an operator's `mcp:login` stored for one resource and

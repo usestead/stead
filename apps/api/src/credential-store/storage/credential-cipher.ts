@@ -123,10 +123,10 @@ export type StoredSecret =
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 
-export function sealPayload(
+function encrypt(
   ring: CredentialKeyRing,
-  binding: PayloadBinding,
-  secret: StoredSecret,
+  aad: Buffer,
+  plaintext: string,
 ): SealedPayload {
   const key = ring.primary;
 
@@ -135,10 +135,10 @@ export function sealPayload(
 
   const nonce = randomBytes(NONCE_BYTES);
   const cipher = createCipheriv('aes-256-gcm', key.material, nonce);
-  cipher.setAAD(associatedData(binding, PAYLOAD_FORMAT));
+  cipher.setAAD(aad);
 
   const ciphertext = Buffer.concat([
-    cipher.update(Buffer.from(JSON.stringify(secret), 'utf8')),
+    cipher.update(Buffer.from(plaintext, 'utf8')),
     cipher.final(),
   ]);
 
@@ -147,9 +147,65 @@ export function sealPayload(
   return { keyId: key.id, payloadFormat: PAYLOAD_FORMAT, payload };
 }
 
+export function sealPayload(
+  ring: CredentialKeyRing,
+  binding: PayloadBinding,
+  secret: StoredSecret,
+): SealedPayload {
+  return encrypt(
+    ring,
+    associatedData(binding, PAYLOAD_FORMAT),
+    JSON.stringify(secret),
+  );
+}
+
+/** The row fields a sealed PKCE verifier of an owner login is bound to. */
+export type LoginVerifierBinding = {
+  readonly loginId: string;
+  readonly ownerUserId: string;
+};
+
+function loginVerifierData(binding: LoginVerifierBinding): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      PAYLOAD_FORMAT,
+      'mcp_oauth_login',
+      binding.loginId,
+      binding.ownerUserId,
+    ]),
+    'utf8',
+  );
+}
+
+/** Seals the PKCE verifier of an owner login under the first Credential key. */
+export function sealLoginVerifier(
+  ring: CredentialKeyRing,
+  binding: LoginVerifierBinding,
+  verifier: string,
+): SealedPayload {
+  return encrypt(ring, loginVerifierData(binding), verifier);
+}
+
+/** Opens a sealed verifier; a row moved to another login or owner fails. */
+export function openLoginVerifier(
+  ring: CredentialKeyRing,
+  binding: LoginVerifierBinding,
+  sealed: SealedPayload,
+): string {
+  return decrypt(ring, loginVerifierData(binding), sealed);
+}
+
 function decryptPayload(
   ring: CredentialKeyRing,
   binding: PayloadBinding,
+  sealed: SealedPayload,
+): string {
+  return decrypt(ring, associatedData(binding, sealed.payloadFormat), sealed);
+}
+
+function decrypt(
+  ring: CredentialKeyRing,
+  aad: Buffer,
   sealed: SealedPayload,
 ): string {
   if (sealed.payloadFormat !== PAYLOAD_FORMAT) {
@@ -174,7 +230,7 @@ function decryptPayload(
 
   try {
     const decipher = createDecipheriv('aes-256-gcm', key.material, nonce);
-    decipher.setAAD(associatedData(binding, sealed.payloadFormat));
+    decipher.setAAD(aad);
     decipher.setAuthTag(tag);
 
     return Buffer.concat([

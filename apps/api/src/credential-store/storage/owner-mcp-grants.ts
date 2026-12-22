@@ -10,8 +10,6 @@ import {
 import { OwnerGrantRepository } from './owner-grant.repository';
 import type { StoredCredentialRow } from './stored-credential.repository';
 
-const WRITE_ATTEMPTS = 3;
-
 /** The states `credential:status` names, for a grant that exists. */
 export type OwnerGrantState = 'active' | 'needs login' | 'key missing';
 
@@ -39,7 +37,7 @@ export class OwnerMcpGrants {
     @Inject(OwnerGrantRepository)
     private readonly repository: Pick<
       OwnerGrantRepository,
-      'list' | 'find' | 'delete'
+      'list' | 'disconnect'
     >,
     @Inject(CREDENTIAL_KEY_RING)
     private readonly ring: CredentialKeyRing,
@@ -52,30 +50,18 @@ export class OwnerMcpGrants {
   }
 
   /**
-   * Deletes the grant at the version it read, and reads again when a refresh
-   * moved the version first. The grant comes back only when this process
-   * holds the key that encrypted it, so the caller can revoke its token.
+   * Disconnects the grant: its login rows, its bindings, and the grant go in
+   * one transaction. The grant comes back only when this process holds the
+   * key that encrypted it, so the caller can revoke its token.
    */
   async remove(ownerUserId: string, id: string): Promise<OwnerGrantRemoval> {
-    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
-      const row = await this.repository.find(ownerUserId, id);
+    const row = await this.repository.disconnect(ownerUserId, id);
 
-      if (row === undefined) return { deleted: false };
+    if (row === undefined) return { deleted: false };
 
-      const grant = this.open(row);
+    const grant = this.open(row);
 
-      const deleted = await this.repository.delete(ownerUserId, {
-        id: row.id,
-        expectedVersion: row.version,
-      });
-
-      if (deleted)
-        return grant === undefined
-          ? { deleted: true }
-          : { deleted: true, grant };
-    }
-
-    return { deleted: false };
+    return grant === undefined ? { deleted: true } : { deleted: true, grant };
   }
 
   private summarize(row: StoredCredentialRow): OwnerGrantSummary {

@@ -144,6 +144,10 @@ describe('McpOAuthError for discovery reasons', () => {
     ],
     ['discovery_failed', 'The server publishes no usable OAuth metadata.'],
     [
+      'login_not_found',
+      'No login of this session matches the callback; sign in and select Connect again.',
+    ],
+    [
       'resource_mismatch',
       'The protected resource metadata does not cover the server URL.',
     ],

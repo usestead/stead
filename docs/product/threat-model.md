@@ -265,9 +265,11 @@ rule refuses neither, and the code or the honest server's tokens can then
 reach the hostile issuer. Both need the configured server, or the
 authorization server the operator named, to be hostile, and the operator
 chose that server; the consent page at the honest server also names the
-attacker's client, not Stead. Metadata from Workspace and owner sources,
-which the operator did not choose, is decided with those sources in
-[#2335](https://github.com/usestead/stead/issues/2335).
+attacker's client, not Stead. Stead accepts both cases for Workspace and owner
+sources too, although a repository or an owner, not the operator, chose that
+metadata. Connect shows the server name, the origin that receives the token,
+and the issuer host beside the URL, and the consent page at the honest server
+names the attacker's client.
 
 The installation also serves a public client metadata document at
 `/oauth/mcp/client.json`. It is static, holds no secret and no owner data, and
@@ -282,6 +284,32 @@ off.
 An installation OAuth login lives only in the waiting `mcp:login` process: it
 holds the `state`, the PKCE verifier, the definition digest, the row id and
 version of a stored registration, and the expiry, and stores no row.
+
+An owner login starts with Connect. The API takes the owner from the session,
+and the Machine and the root from the Chat or the grant binding, never from
+the request. It reads the Workspace entry from the Machine, which reports the
+URL of an entry with OAuth only when that URL holds no interpolation token, so
+no Machine secret reaches the card, the answer, or a stored column. The login
+is a row of `mcp_oauth_logins` under enabled and forced row-level security
+with an owner policy and no system policy: the SHA-256 of the `state`, the
+PKCE verifier sealed with the Credential keys, the metadata that discovery
+found, the definition digest with its key id, and the grant of the key. The
+Connect answer is the one owner output that holds a `state`: it goes only to
+the owner who asked, as `no-store`, and no log, Run event, or entry result
+holds it. A request to the MCP server URL of a Workspace or owner source gets
+no `privateHosts` exemption; only its authorization-server requests do.
+
+The completion runs under the session of the browser. It claims the login of
+that owner and `state` in one statement, so another owner's `state` finds
+nothing, and a second completion sends no code. It compares the definition
+digest with the entry that the Machine reports now, checks `iss` and the path,
+exchanges the code with the endpoints recorded at the start, and writes the
+grant and the grant binding in one transaction that deletes the login row and
+fails when the row is gone. A grant disconnect deletes the login rows of its
+key, every binding of that key, and then the grant, in one transaction, so a
+completion that loses the race writes nothing and its tokens go to
+revocation. A binding left without its grant would attach the next grant of
+that key to a repository with no new approval.
 
 The OAuth callback page (`/oauth/mcp/callback`, and the same page under each
 issuer segment) is outside the sign-in redirect and sees the `code`, the
@@ -299,7 +327,9 @@ removes the
 query on load, sends `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
 and a Content-Security-Policy, and is dropped from Sentry traces, scrubbed from
 Sentry events, and never installs session replay. For an installation login it
-shows a completion value and sends nothing to the API. A leaked authorization
+shows a completion value and sends nothing to the API. For an owner login it
+sends the callback only to the API origin, which its Content-Security-Policy
+names, and shows the result, never a completion value or the `code`. A leaked authorization
 URL lets someone else authorize and read a completion value, but only the
 waiting command can redeem it, so no grant is stored. Accepted risk: a
 completion value pasted into a shared terminal or chat can be redeemed by anyone
@@ -364,6 +394,9 @@ capability, and [web reads](operator/web-read.md#threat-model).
   security. No identity sees no owner row, and the installation's system lane
   alone sees none either. Owner grant requests always run as the owner from
   the session.
+- Owner OAuth login rows and grant bindings are visible only to their owner,
+  under enabled and forced row-level security with no system policy. A
+  transaction with no identity sees none.
 - Two operator commands are the only system-lane exceptions, each behind its own
   transaction-local marker. Key rotation reads and re-encrypts owner rows and
   can neither insert nor delete one. The purge of rows of a removed key is a
@@ -447,6 +480,12 @@ the detail.
   knows. With N API processes the bound is N times that, and many open
   Chats add up, so status reads draw on the budget that every owner's
   monitors share.
+- **A purge keeps grant bindings.** `credential:rotate-keys --purge-missing`
+  deletes owner grants of a removed key and leaves their grant bindings. A
+  binding confirmed after the operator put a new key first, whose grant stayed
+  under the removed key, then applies to the next login of that key with no
+  new confirmation. A binding whose digest used the removed key is already
+  void.
 
 ## Combined risks
 

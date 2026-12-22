@@ -57,8 +57,9 @@ function ownerGrant(
 function setup(ring = grantRing) {
   const repository = {
     list: vi.fn<OwnerGrantRepository['list']>(() => Promise.resolve([])),
-    find: vi.fn<OwnerGrantRepository['find']>(() => Promise.resolve(undefined)),
-    delete: vi.fn<OwnerGrantRepository['delete']>(() => Promise.resolve(true)),
+    disconnect: vi.fn<OwnerGrantRepository['disconnect']>(() =>
+      Promise.resolve(undefined),
+    ),
   };
 
   return { repository, grants: new OwnerMcpGrants(repository, ring) };
@@ -95,23 +96,20 @@ describe('OwnerMcpGrants', () => {
     await expect(test.grants.remove(OWNER, 'other')).resolves.toEqual({
       deleted: false,
     });
-    expect(test.repository.find).toHaveBeenCalledWith(OWNER, 'other');
-    expect(test.repository.delete).not.toHaveBeenCalled();
+    expect(test.repository.disconnect).toHaveBeenCalledWith(OWNER, 'other');
   });
 
-  it('deletes at the version it read and returns the grant it opened', async () => {
+  it('disconnects in one call and returns the grant of the deleted row', async () => {
     const test = setup();
     const row = ownerGrant();
-    test.repository.find.mockResolvedValue(row);
+    test.repository.disconnect.mockResolvedValue(row);
 
     await expect(test.grants.remove(OWNER, row.id)).resolves.toEqual({
       deleted: true,
       grant: grantSecret(),
     });
-    expect(test.repository.delete).toHaveBeenCalledWith(OWNER, {
-      id: row.id,
-      expectedVersion: 3,
-    });
+    expect(test.repository.disconnect).toHaveBeenCalledOnce();
+    expect(test.repository.disconnect).toHaveBeenCalledWith(OWNER, row.id);
   });
 
   it('deletes a grant whose key is gone without returning it', async () => {
@@ -119,22 +117,10 @@ describe('OwnerMcpGrants', () => {
       parseCredentialKeys([Buffer.alloc(32, 9).toString('base64')]),
     );
 
-    test.repository.find.mockResolvedValue(ownerGrant());
+    test.repository.disconnect.mockResolvedValue(ownerGrant());
 
-    await expect(test.grants.remove(OWNER, 'id')).resolves.toEqual({
+    await expect(test.grants.remove(OWNER, 'id')).resolves.toStrictEqual({
       deleted: true,
     });
-  });
-
-  it('reads again when a refresh moved the version, and stops after three attempts', async () => {
-    const test = setup();
-    test.repository.find.mockResolvedValue(ownerGrant());
-    test.repository.delete.mockResolvedValue(false);
-
-    await expect(test.grants.remove(OWNER, 'id')).resolves.toEqual({
-      deleted: false,
-    });
-    expect(test.repository.find).toHaveBeenCalledTimes(3);
-    expect(test.repository.delete).toHaveBeenCalledTimes(3);
   });
 });

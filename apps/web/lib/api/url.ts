@@ -9,19 +9,27 @@ const DEV_API_PORT = "3001";
  * address reaches the API there too, and the session cookie stays on the
  * host the page was served from. The server side uses localhost.
  */
-function defaultDevApiUrl(): string {
-  const hostname =
-    typeof window === "undefined" ? "localhost" : window.location.hostname;
+function defaultDevApiUrl(hostname: string | undefined): string {
+  const host =
+    hostname ??
+    (typeof window === "undefined" ? "localhost" : window.location.hostname);
 
-  return `http://${hostname}:${DEV_API_PORT}`;
+  return `http://${host}:${DEV_API_PORT}`;
 }
 
-export function getApiUrl(): string {
+/**
+ * `hostname` is the host the browser opened the app at, for a server-side
+ * caller that answers that browser, such as the proxy that sets a page's
+ * Content-Security-Policy.
+ */
+export function getApiUrl(hostname?: string): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
 
   const apiUrl =
     configured ||
-    (process.env.NODE_ENV !== "production" ? defaultDevApiUrl() : undefined);
+    (process.env.NODE_ENV !== "production"
+      ? defaultDevApiUrl(hostname)
+      : undefined);
 
   if (!apiUrl) {
     throw new Error("NEXT_PUBLIC_API_URL is required");

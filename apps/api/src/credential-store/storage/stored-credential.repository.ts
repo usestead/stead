@@ -9,6 +9,7 @@ import {
 } from '../../db/schema';
 
 import type { SealedPayload } from './credential-cipher';
+import { CLEAR_REFRESH_STATE, grantReplacement } from './grant-replacement';
 import {
   inLane,
   purgeKeyIds,
@@ -23,13 +24,6 @@ export type { CredentialLane, PurgeCounts } from './credential-lane';
 export type StoredCredentialRow = typeof storedCredentials.$inferSelect;
 
 type Row = StoredCredentialRow;
-
-const CLEAR_REFRESH_STATE = {
-  refreshOwner: null,
-  refreshLeaseUntil: null,
-  exchangeVersion: null,
-  exchangeStartedAt: null,
-} as const;
 
 function atVersion(id: string, version: number) {
   return sql`${storedCredentials.id} = ${id} and ${storedCredentials.version} = ${version}`;
@@ -429,22 +423,11 @@ export class StoredCredentialRepository {
     });
   }
 
-  /** A login replaces the grant: a new generation, active again, no refresh in flight. */
   async replaceGrant(input: ReplaceGrantInput): Promise<Row | undefined> {
     return inLane(this.db, 'system', async (tx) => {
       const [row] = await tx
         .update(storedCredentials)
-        .set({
-          keyId: input.keyId,
-          payloadFormat: input.payloadFormat,
-          payload: input.payload,
-          expiresAt: input.expiresAt,
-          status: 'active',
-          grantGeneration: sql`${storedCredentials.grantGeneration} + 1`,
-          version: sql`${storedCredentials.version} + 1`,
-          ...CLEAR_REFRESH_STATE,
-          updatedAt: sql`now()`,
-        })
+        .set(grantReplacement(input))
         .where(atVersion(input.id, input.expectedVersion))
         .returning();
 

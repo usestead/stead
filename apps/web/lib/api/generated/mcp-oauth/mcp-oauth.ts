@@ -6,9 +6,14 @@
  * OpenAPI spec version: 0.1
  */
 import type {
+  CompleteOwnerMcpLoginRequest,
+  CompleteOwnerMcpLoginResponse,
+  ConnectOwnerMcpServerRequest,
   McpClientMetadataDocumentResponse,
+  OwnerMcpConnectResponse,
   OwnerMcpGrantDisconnectResponse,
   OwnerMcpGrantListResponse,
+  OwnerMcpLoginFailure,
 } from "../models";
 
 export type getMcpClientMetadataDocumentError = void | void;
@@ -123,5 +128,140 @@ export const disconnectOwnerMcpGrant = async (
     throw err;
   }
   const data: OwnerMcpGrantDisconnectResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type connectOwnerMcpServerError = void | void | void | void | OwnerMcpLoginFailure;
+
+export const getConnectOwnerMcpServerUrl = () => {
+  return `/api/v1/me/mcp/connect`;
+};
+
+/**
+ * Starts an owner login for a Workspace entry of a Chat. The Machine and the root come from the Chat.
+ */
+export const connectOwnerMcpServer = async (
+  connectOwnerMcpServerRequest: ConnectOwnerMcpServerRequest,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpConnectResponse> => {
+  const res = await fetchFn(getConnectOwnerMcpServerUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(connectOwnerMcpServerRequest),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: connectOwnerMcpServerError;
+      status?: number;
+    } = new globalThis.Error(
+      `POST ${getConnectOwnerMcpServerUrl()} failed (${res.status})`,
+    );
+    const data: connectOwnerMcpServerError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpConnectResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type connectOwnerMcpBindingError = void | void | void | OwnerMcpLoginFailure;
+
+export const getConnectOwnerMcpBindingUrl = (id: string) => {
+  return `/api/v1/me/mcp/bindings/${id}/connect`;
+};
+
+/**
+ * Starts an owner login for the entry of a grant binding, read from its Machine and root.
+ */
+export const connectOwnerMcpBinding = async (
+  id: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpConnectResponse> => {
+  const res = await fetchFn(getConnectOwnerMcpBindingUrl(id), {
+    ...options,
+    method: "POST",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: connectOwnerMcpBindingError;
+      status?: number;
+    } = new globalThis.Error(
+      `POST ${getConnectOwnerMcpBindingUrl(id)} failed (${res.status})`,
+    );
+    const data: connectOwnerMcpBindingError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpConnectResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type completeOwnerMcpLoginError =
+  | void
+  | void
+  | OwnerMcpLoginFailure
+  | void
+  | OwnerMcpLoginFailure;
+
+export const getCompleteOwnerMcpLoginUrl = () => {
+  return `/api/v1/mcp/oauth/complete`;
+};
+
+/**
+ * Completes an owner login from the callback page, under the identity of the session.
+ */
+export const completeOwnerMcpLogin = async (
+  completeOwnerMcpLoginRequest: CompleteOwnerMcpLoginRequest,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<CompleteOwnerMcpLoginResponse> => {
+  const res = await fetchFn(getCompleteOwnerMcpLoginUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(completeOwnerMcpLoginRequest),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: completeOwnerMcpLoginError;
+      status?: number;
+    } = new globalThis.Error(
+      `POST ${getCompleteOwnerMcpLoginUrl()} failed (${res.status})`,
+    );
+    const data: completeOwnerMcpLoginError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: CompleteOwnerMcpLoginResponse = body ? JSON.parse(body) : {};
   return data;
 };

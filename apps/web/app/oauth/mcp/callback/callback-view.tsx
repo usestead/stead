@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import {
@@ -7,7 +8,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@workspace/ui/components/alert";
-import { Button } from "@workspace/ui/components/button";
+import { Button, buttonVariants } from "@workspace/ui/components/button";
 import {
   Card,
   CardContent,
@@ -21,6 +22,8 @@ import { copyText } from "@workspace/ui/lib/clipboard";
 export type CallbackViewState =
   | { kind: "pending" }
   | { kind: "ready"; value: string }
+  | { kind: "connected"; serverName: string; chatId: string | null }
+  | { kind: "failed" }
   | { kind: "error" }
   | { kind: "invalid" };
 
@@ -56,10 +59,75 @@ function Refusal({ title, hint }: { title: string; hint: string }) {
   );
 }
 
+/** The result of an owner login, which the API completed under the session. */
+function OwnerResult({
+  state,
+}: {
+  state: Extract<CallbackViewState, { kind: "connected" | "failed" }>;
+}) {
+  if (state.kind === "failed") {
+    return (
+      <Refusal
+        title="The login did not complete"
+        hint="Sign in to Stead and select Connect again."
+      />
+    );
+  }
+
+  return (
+    <>
+      <p>{state.serverName} is connected.</p>
+      {state.chatId === null ? null : (
+        <Link
+          href={`/chat/${state.chatId}`}
+          className={buttonVariants({ variant: "outline" })}
+        >
+          Back to the Chat
+        </Link>
+      )}
+    </>
+  );
+}
+
+function CallbackBody({ state }: { state: CallbackViewState }) {
+  switch (state.kind) {
+    case "pending":
+      return <output>Reading the callback…</output>;
+    case "ready":
+      return (
+        <>
+          <p>
+            Paste this value into the waiting mcp:login command to finish the
+            login.
+          </p>
+          <CompletionValue value={state.value} />
+        </>
+      );
+    case "connected":
+    case "failed":
+      return <OwnerResult state={state} />;
+    case "error":
+      return (
+        <Refusal
+          title="Authorization failed"
+          hint="The authorization server reported an error. Run mcp:login again."
+        />
+      );
+    case "invalid":
+      return (
+        <Refusal
+          title="This callback cannot be used"
+          hint="Run mcp:login again and follow the new link."
+        />
+      );
+  }
+}
+
 /**
  * What the MCP OAuth callback page shows. It receives only the finished
- * completion value; a refused or failed callback arrives as a kind with no
- * value, so no message can echo one.
+ * completion value of an installation login, or the result of an owner
+ * login; a refused or failed callback arrives as a kind with no value, so no
+ * message can echo one.
  *
  * @summary the MCP OAuth callback page states
  */
@@ -73,30 +141,7 @@ export function CallbackView({ state }: { state: CallbackViewState }) {
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4">
-            {state.kind === "pending" ? (
-              <output>Reading the callback…</output>
-            ) : null}
-            {state.kind === "ready" ? (
-              <>
-                <p>
-                  Paste this value into the waiting mcp:login command to finish
-                  the login.
-                </p>
-                <CompletionValue value={state.value} />
-              </>
-            ) : null}
-            {state.kind === "error" ? (
-              <Refusal
-                title="Authorization failed"
-                hint="The authorization server reported an error. Run mcp:login again."
-              />
-            ) : null}
-            {state.kind === "invalid" ? (
-              <Refusal
-                title="This callback cannot be used"
-                hint="Run mcp:login again and follow the new link."
-              />
-            ) : null}
+            <CallbackBody state={state} />
           </div>
         </CardContent>
       </Card>

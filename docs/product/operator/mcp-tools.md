@@ -412,8 +412,9 @@ not attempted. Discovery has to succeed to find the grant of a server.
 ### Owner grants
 
 An owner grant is the OAuth grant of one owner for one MCP server resource and
-issuer. Owners hold their own grants: a later release adds the login and the
-servers that use them, and no server uses an owner grant yet. The store keeps
+issuer. Owners hold their own grants and start them with Connect, below. No
+server uses an owner grant yet: a later release opens the Workspace entries
+that use them. The store keeps
 each owner grant under that owner's row-level security, so only a request with
 that owner's session reads it. `mcp:status`, `credential:status`, and every
 other operator command and endpoint show no owner grant. Only
@@ -422,10 +423,14 @@ only as counts.
 
 An owner lists their grants with `GET /api/v1/me/mcp/grants`, each with its
 resource, issuer, expiry, and state: `active`, `needs login`, or `key missing`.
-`DELETE /api/v1/me/mcp/grants/<id>` deletes one grant and then asks the
-authorization server to revoke its refresh token, through the same address
-admission as an OAuth request. That revocation is the one request with owner
-Credential material outside a Run. It sends the token only to the revocation
+`DELETE /api/v1/me/mcp/grants/<id>` deletes, in one transaction, the pending
+logins of that resource and issuer, every grant binding of them, and then the
+grant. It then asks the authorization server to revoke the refresh token,
+through the same address admission as an OAuth request. Every Workspace entry
+of that key needs a new confirmation afterwards. That revocation and the code
+exchange of a login completion are the two requests with owner Credential
+material outside a Run: the token that a disconnect revokes, and the verifier
+and client of a login. The revocation sends the token only to the revocation
 endpoint that the issuer's metadata names, never to the MCP server. The grant
 of another owner answers as an unknown id.
 
@@ -434,6 +439,73 @@ conditional write as an installation grant. Each of those steps runs under the
 owner's row-level security, so a process acting for another owner can neither
 take its lease nor write it, and the installation's system lane reaches none
 of them.
+
+### Workspace entries with OAuth
+
+A remote Workspace entry can turn OAuth on with `"oauth": true`, or with an
+object that sets `scope`:
+
+```jsonc
+{
+  "mcpServers": {
+    "docs": {
+      "type": "http",
+      "url": "https://docs.example.com/mcp",
+      "oauth": { "scope": "read" },
+    },
+  },
+}
+```
+
+- The URL must use `https` and holds no interpolation token, a `:-default`
+  fallback included, so no secret is expanded into it. Stead shows and stores
+  the URL, and the Machine reports it, so never write a secret into it
+  literally, such as a `?token=` query: Stead cannot detect one.
+- The entry carries no `headers` and no `authorizationServer`. Each of these
+  makes the server unavailable with a diagnostic that names the field.
+- The Machine reports the URL and the scope of such an entry and never opens
+  it: the hub opens it with the grant of the owner, so no token reaches a
+  Machine. Until a later release adds that connection, the entry stays
+  unavailable as `this server needs a login`.
+
+### Owner logins and Connect
+
+An owner starts a login for a Workspace entry of a Chat with
+`POST /api/v1/me/mcp/connect`, which names the Chat and the server. Stead takes
+the owner from the session and the Machine and the root from the Chat, never
+from the request, which refuses any other field. `POST
+/api/v1/me/mcp/bindings/<id>/connect` starts a login for the entry of a grant
+binding, from the Machine and root of that binding.
+
+- Stead reads the entry again from the Machine, discovers the server, and
+  registers a client when one is needed, outside any Run. The discovery
+  changes no client set.
+- It stores the login as a row of `mcp_oauth_logins` before it answers: a
+  SHA-256 of the `state`, the PKCE verifier sealed with the Credential keys,
+  the endpoints that discovery found, the client, the definition digest with
+  the id of its key, the grant of the key, and the Machine and the root. The
+  login expires after 10 minutes, and each new login deletes the expired rows
+  of its owner.
+- The answer holds the authorization URL, the server name, the origin that
+  receives the token, the issuer host, and the requested scope with the tokens
+  that only the last `insufficient_scope` challenge added. Its `state` starts
+  with `o.`. The answer is `no-store` and goes only to the owner who asked.
+- The callback page sends an `o.` callback to `POST /api/v1/mcp/oauth/complete`
+  under the session of the browser. The API claims the login of that owner and
+  `state` once, compares the definition digest with the entry that the Machine
+  reports now, checks `iss` and the callback path, exchanges the code with the
+  endpoints recorded at the start, and writes the grant and the grant binding
+  in one transaction that also deletes the login row. A changed entry fails as
+  `server_changed`. The page shows the result and, for a login from a Chat, a
+  link back to it.
+- A login of another owner, a forged `state`, or a callback with no session
+  finds no login. The page then tells the owner to sign in and select Connect
+  again, and it shows no completion value and never the `code`.
+
+The definition digest is an HMAC under a key derived from the first Credential
+key, stored with the id of that key. A rotation that keeps the old key keeps
+every binding; removing that key voids the bindings under it, and the owner
+confirms again.
 
 ## OAuth address admission
 
@@ -456,6 +528,10 @@ address. It takes effect with OAuth servers; nothing reads it before that.
 - A name is resolved once per request and the connection is pinned to the
   addresses admission accepted. An unlisted name that resolves to a listed
   address stays refused.
+- For a Workspace entry and an owner declaration, a listed host is exempt only
+  for the requests to their authorization server: discovery of its metadata,
+  registration, token, and revocation. A request to the MCP server URL gets no
+  exemption.
 
 ## OAuth clients
 

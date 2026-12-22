@@ -15,7 +15,10 @@ import type {
 import type { McpFetchFunction } from '../egress/mcp-fetch';
 import type { McpClientIdentity, McpClientRegistry } from './client-registry';
 import { CALLBACK_PATH } from './client-document';
-import { decodeCompletionValue } from './completion-value';
+import {
+  decodeCompletionValue,
+  type CompletionValue,
+} from './completion-value';
 import { discoverMcpOAuth, type McpDiscoveryResult } from './discovery';
 import { McpOAuthError, mapOAuthFailure } from './oauth-failure';
 import { oauthFetchLike } from './oauth-http';
@@ -124,10 +127,22 @@ type Held = {
   readonly fence: McpGrantFence;
 };
 
+/** What a code exchange needs of a login: the endpoints it consented to, its client, and its verifier. */
+export type LoginExchangeInput = Pick<
+  Held,
+  'discovery' | 'client' | 'codeVerifier'
+>;
+
+/** What a code exchange needs: the client registry, the admitted fetch, and protection. */
+export type LoginExchangeDeps = Pick<
+  InstallationLoginDeps,
+  'fetch' | 'protect'
+> & { readonly registry: Pick<McpClientRegistry, 'rejectExchange'> };
+
 function requestTokens(
-  deps: InstallationLoginDeps,
-  held: Held,
-  completion: ReturnType<typeof decodeCompletionValue>,
+  deps: LoginExchangeDeps,
+  held: LoginExchangeInput,
+  completion: CompletionValue,
 ) {
   const { discovery, client } = held;
 
@@ -149,10 +164,11 @@ function requestTokens(
   });
 }
 
-async function exchange(
-  deps: InstallationLoginDeps,
-  held: Held,
-  completion: ReturnType<typeof decodeCompletionValue>,
+/** Exchanges the code; a failure that rejects the client deletes the registration it used. */
+export async function exchangeCode(
+  deps: LoginExchangeDeps,
+  held: LoginExchangeInput,
+  completion: CompletionValue,
 ): Promise<McpGrantSecret & { readonly expiresIn?: number }> {
   const { discovery, client } = held;
 
@@ -191,7 +207,7 @@ async function exchange(
  */
 function assertCallbackPath(
   client: McpClientIdentity,
-  completion: ReturnType<typeof decodeCompletionValue>,
+  completion: CompletionValue,
 ): void {
   const callbackPath =
     completion.segment === undefined
@@ -200,6 +216,30 @@ function assertCallbackPath(
 
   if (new URL(client.redirectUri).pathname !== callbackPath) {
     throw new McpOAuthError('issuer_mismatch');
+  }
+}
+
+/**
+ * The checks before a code is sent anywhere: the callback arrived on the
+ * redirect URI of this login, and a wrong or absent `iss` ends the login.
+ */
+export function checkCallback(
+  held: Pick<Held, 'client' | 'discovery'>,
+  completion: CompletionValue,
+): void {
+  assertCallbackPath(held.client, completion);
+
+  const { metadata, issuer } = held.discovery;
+
+  if (completion.iss !== undefined && completion.iss !== issuer) {
+    throw new McpOAuthError('issuer_mismatch');
+  }
+
+  if (
+    completion.iss === undefined &&
+    metadata.authorization_response_iss_parameter_supported === true
+  ) {
+    throw new McpOAuthError('iss_required');
   }
 }
 
@@ -224,23 +264,9 @@ async function finish(
   if (currentDigest() !== held.digest)
     throw new McpOAuthError('server_changed');
 
-  assertCallbackPath(held.client, completion);
+  checkCallback(held, completion);
 
-  const { metadata, issuer } = held.discovery;
-
-  // Before the code is sent anywhere: a wrong or absent iss ends the login.
-  if (completion.iss !== undefined && completion.iss !== issuer) {
-    throw new McpOAuthError('issuer_mismatch');
-  }
-
-  if (
-    completion.iss === undefined &&
-    metadata.authorization_response_iss_parameter_supported === true
-  ) {
-    throw new McpOAuthError('iss_required');
-  }
-
-  const { expiresIn, ...grant } = await exchange(deps, held, completion);
+  const { expiresIn, ...grant } = await exchangeCode(deps, held, completion);
 
   const saved = await deps.grants.save(
     grant,
@@ -253,10 +279,27 @@ async function finish(
   return { resource: grant.resource, issuer: grant.issuer };
 }
 
-async function authorize(
-  deps: InstallationLoginDeps,
+/** What building an authorization URL needs. */
+export type LoginAuthorizeDeps = Pick<
+  InstallationLoginDeps,
+  'fetch' | 'protect'
+> & {
+  readonly registry: Pick<McpClientRegistry, 'resolveClient'>;
+  readonly challengeScope: (
+    discovery: McpDiscoveryResult,
+  ) => Promise<string | undefined>;
+};
+
+/**
+ * Picks the client and builds the authorization URL with a fresh `state`
+ * that starts with `statePrefix`, the PKCE verifier, the `resource`, and the
+ * configured scope joined with the scope of the last challenge.
+ */
+export async function authorizeLogin(
+  deps: LoginAuthorizeDeps,
   server: InstallationLoginServer,
   discovery: McpDiscoveryResult,
+  statePrefix: string,
 ) {
   const client = await deps.registry.resolveClient({
     issuer: discovery.issuer,
@@ -266,12 +309,12 @@ async function authorize(
 
   if (client.clientSecret !== undefined) deps.protect(client.clientSecret);
 
-  const state = `${STATE_PREFIX}${randomBytes(32).toString('base64url')}`;
+  const state = `${statePrefix}${randomBytes(32).toString('base64url')}`;
   deps.protect(state);
 
   // The scope that the last 403 challenge asked for joins the configured one.
   // The operator sees which tokens only the challenge added.
-  const challenged = await deps.grants.challengeScope(discovery);
+  const challenged = await deps.challengeScope(discovery);
   const scope = computeScopeUnion(server.oauth.scope, challenged);
 
   const { authorizationUrl, codeVerifier } = await startAuthorization(
@@ -313,7 +356,7 @@ function scopeOffer(
   return { requested, added: added.join(' ') };
 }
 
-function offerFor(
+export function offerFor(
   authorizationUrl: URL,
   discovery: McpDiscoveryResult,
   scope: InstallationLoginOffer['scope'],
@@ -331,10 +374,26 @@ function offerFor(
 }
 
 /** An McpOAuthError keeps its guidance, such as the redirect URI to register. */
-function loginFailure(error: unknown): McpOAuthError {
+export function loginFailure(error: unknown): McpOAuthError {
   return error instanceof McpOAuthError
     ? error
     : new McpOAuthError(mapOAuthFailure(error));
+}
+
+function authorizeInstallation(
+  deps: InstallationLoginDeps,
+  server: InstallationLoginServer,
+  discovery: McpDiscoveryResult,
+) {
+  const challengeScope = (key: McpDiscoveryResult) =>
+    deps.grants.challengeScope(key);
+
+  return authorizeLogin(
+    { ...deps, challengeScope },
+    server,
+    discovery,
+    STATE_PREFIX,
+  );
 }
 
 /**
@@ -358,7 +417,7 @@ export async function startInstallationLogin(
     });
 
     const { client, state, authorizationUrl, codeVerifier, scope } =
-      await authorize(deps, server, discovery);
+      await authorizeInstallation(deps, server, discovery);
 
     const held: Held = {
       fence: await deps.grants.fence(discovery),

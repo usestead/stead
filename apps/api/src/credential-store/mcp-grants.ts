@@ -10,6 +10,14 @@ export {
 } from './storage/owner-mcp-grants';
 
 export {
+  OwnerMcpLogins,
+  type BindingTarget,
+  type ClaimedOwnerLogin,
+  type OwnerLoginFinish,
+  type OwnerLoginStart,
+} from './storage/owner-mcp-logins';
+
+export {
   isStorableMcpGrant,
   type McpGrantSecret,
 } from './storage/credential-cipher';

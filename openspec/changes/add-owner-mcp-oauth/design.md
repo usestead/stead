@@ -161,6 +161,30 @@ Choices made while applying L7 to L9 and the self-review findings. L11 and L12 a
 - **S13.** `privateHosts` exempts only authorization-server requests of Workspace and owner sources, so their MCP server
   URLs get no exemption in any mode (F9, OQ23).
 
+### Implementation notes (`owner-logins`, 2026-12-19)
+
+Recorded while layer 2 was implemented. Each is a narrowing or a detail the decisions above left open.
+
+- **N9. A login row keeps what discovery found.** The row of D6 also holds the authorization server metadata that the
+  Connect discovery read, the client source and its token endpoint authentication method, and the Chat of a Workspace
+  login. The completion exchanges the code with those endpoints and discovers nothing again, so C2 keeps four requests
+  outside a Run and a hostile issuer cannot swap its endpoints after the consent.
+- **N10. A Connect request names only the Chat and the server.** The global validation pipe refuses unknown fields, so a
+  request that also names a Machine or a root fails with `400` and starts no login. The scenario "A request names
+  another root" says such fields are ignored. Both leave the Machine and the root of the Chat as the only ones used.
+- **N11. The wire gains fields without a protocol version.** `Server` gains `url` and `oauth`. Both are additive, as
+  the earlier additions of `stead.machine.v1` were, so the protocol version stays and the fingerprint is recorded.
+- **N12. The digest of a Workspace entry names the transport `http`.** The hub learns only that an entry is remote
+  Streamable HTTP, so the Connect and the completion both digest the server id, `http`, the URL, and the scope.
+- **N13. Until layer 3, an entry with `oauth` is unavailable as `this server needs a login`.** The hub sends no
+  `mcp.open` for it and the daemon refuses one, so the interim state fails closed. Layer 3 replaces the reason with
+  `auth` and opens the entry.
+- **N15. The Machine of a binding is the Machine name of the Workspace root.** D8 reads the binding target from
+  `chats.workspace_root` and `workspace_executor_id`. The executor id is the Machine name that the `machine://` locator
+  of the root names, so a login stores that name and the path of the locator, and layer 3 compares the same pair.
+- **N14. The registrable-domain warning ships with `owner-bindings`.** It needs the `tldts` entry of task 2.6, so the
+  Connect response of the `owner-logins` half has no warning field.
+
 ## Context
 
 Read `proposal.md` for the motivation and the scope. This file records how the owner layers work on top of the operator
