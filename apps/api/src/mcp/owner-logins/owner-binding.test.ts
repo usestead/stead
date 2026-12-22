@@ -108,7 +108,9 @@ function setup(
     bindings: {
       confirm,
       disconnect: vi.fn(),
+      list: vi.fn(),
     },
+    grants: { list: vi.fn() },
     operatorServerIds: options.operatorServerIds ?? ['search'],
   };
 

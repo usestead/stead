@@ -220,6 +220,49 @@ describe('owner MCP logins (HTTP)', () => {
       .expect(401);
   });
 
+  it('Connect on a declaration of another owner finds nothing and starts no login', async () => {
+    const [declaration] = await asOwner(
+      sql,
+      userA,
+      (tx) =>
+        tx<Array<{ id: string }>>`INSERT INTO mcp_owner_servers
+          (owner_user_id, name, url, auth_mode)
+          VALUES (${userA}, 'tasks', 'https://tasks.example/mcp', 'oauth')
+          RETURNING id`,
+    );
+
+    const connect = `/api/v1/me/mcp/servers/${declaration?.id}/connect`;
+
+    await request(http).post(connect).set('Cookie', cookieB).expect(404);
+    await request(http).post(connect).expect(401);
+
+    await expect(
+      asOwner(sql, userB, (tx) => tx`select id from mcp_oauth_logins`),
+    ).resolves.toHaveLength(0);
+    await expect(loginsOfA()).resolves.toEqual([{ claimed: false }]);
+  });
+
+  it('An owner lists only own bindings', async () => {
+    const bindings = '/api/v1/me/mcp/bindings';
+
+    const own = await request(http)
+      .get(bindings)
+      .set('Cookie', cookieA)
+      .expect(200);
+
+    expect(own.body).toMatchObject({
+      bindings: [{ id: bindingA, state: 'not stored' }],
+    });
+    // The digest of an entry stays on the server.
+    expect(JSON.stringify(own.body)).not.toMatch(/digest/i);
+
+    await request(http)
+      .get(bindings)
+      .set('Cookie', cookieB)
+      .expect(200, { bindings: [] });
+    await request(http).get(bindings).expect(401);
+  });
+
   it('A binding needs a session and a Chat of the caller to confirm', async () => {
     const body = {
       chatId: chatA,

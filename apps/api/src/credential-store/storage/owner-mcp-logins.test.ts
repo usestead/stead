@@ -619,6 +619,47 @@ describe('OwnerMcpLogins', () => {
       });
     });
 
+    it('records the canonical grant key on every `oauth` declaration of the URL', async () => {
+      const test = setup({
+        returned: {
+          mcp_oauth_logins: [{ id: 'login-1' }],
+          mcp_owner_servers: [{ name: 'other' }, { name: 'docs' }],
+        },
+      });
+
+      await expect(
+        test.logins.finish(
+          OWNER,
+          finishInput({ declaration: { name: 'docs', url: GRANT_RESOURCE } }),
+        ),
+      ).resolves.toHaveProperty('grantId');
+      expect(test.statements[3]).toMatchObject({
+        op: 'update',
+        table: 'mcp_owner_servers',
+        set: { resource: GRANT_RESOURCE, issuer: GRANT_ISSUER },
+        where: {
+          sql: '(("mcp_owner_servers"."owner_user_id" = $1) and ("mcp_owner_servers"."auth_mode" = $2) and ("mcp_owner_servers"."url" = $3))',
+          params: [OWNER, 'oauth', GRANT_RESOURCE],
+        },
+      });
+    });
+
+    it('is a conflict when the declaration of the login no longer has its name and URL', async () => {
+      const test = setup({
+        returned: {
+          mcp_oauth_logins: [{ id: 'login-1' }],
+          mcp_owner_servers: [{ name: 'renamed' }],
+        },
+      });
+
+      await expect(
+        test.logins.finish(
+          OWNER,
+          finishInput({ declaration: { name: 'docs', url: GRANT_RESOURCE } }),
+        ),
+      ).resolves.toBe('store_conflict');
+    });
+
     it('deletes the bindings that the new binding supersedes before it writes it', async () => {
       const test = setup({
         returned: { mcp_oauth_logins: [{ id: 'login-1' }] },

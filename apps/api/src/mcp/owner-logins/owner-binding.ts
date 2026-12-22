@@ -2,6 +2,7 @@ import type { CredentialKeyRing } from '../../credential-store/credential-keys';
 import type {
   BindingTarget,
   OwnerMcpBindings,
+  OwnerMcpGrants,
 } from '../../credential-store/mcp-grants';
 import type { McpGrantBindingRow } from '../../db/schema';
 import {
@@ -62,7 +63,8 @@ export type OwnerBindingDeps = {
     ownerUserId: string,
     chatId: string,
   ) => Promise<string | null | undefined>;
-  readonly bindings: Pick<OwnerMcpBindings, 'confirm' | 'disconnect'>;
+  readonly bindings: Pick<OwnerMcpBindings, 'list' | 'confirm' | 'disconnect'>;
+  readonly grants: Pick<OwnerMcpGrants, 'list'>;
   /** The ids of the operator servers: a Workspace entry with one of them is never bound. */
   readonly operatorServerIds: ReadonlyArray<string>;
 };

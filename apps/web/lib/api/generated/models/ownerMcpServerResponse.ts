@@ -7,6 +7,7 @@
  */
 import type { OwnerMcpServerHeaderResponse } from "./ownerMcpServerHeaderResponse";
 import type { OwnerMcpServerResponseMode } from "./ownerMcpServerResponseMode";
+import type { OwnerMcpServerResponseState } from "./ownerMcpServerResponseState";
 
 export interface OwnerMcpServerResponse {
   id: string;
@@ -15,4 +16,9 @@ export interface OwnerMcpServerResponse {
   mode: OwnerMcpServerResponseMode;
   /** @nullable */
   header: OwnerMcpServerHeaderResponse | null;
+  /**
+   * The state of the grant an `oauth` declaration last logged in with, read with no request to the server; null for another mode.
+   * @nullable
+   */
+  state: OwnerMcpServerResponseState;
 }

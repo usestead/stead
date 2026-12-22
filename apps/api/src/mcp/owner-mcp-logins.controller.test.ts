@@ -8,6 +8,8 @@ import { parseCredentialKeys } from '../credential-store/credential-keys';
 import type { ClaimedOwnerLogin } from '../credential-store/mcp-grants';
 import { keyedDefinitionDigest } from './oauth/definition-digest';
 import { McpOAuthError } from './oauth/oauth-failure';
+import type { McpOwnerServerRow } from '../db/schema';
+import { declaredServerRow } from '../testing/owner-server-rows';
 import { OwnerMcpLoginsController } from './owner-mcp-logins.controller';
 import type { OwnerLoginRouteDeps } from './owner-logins/owner-connect';
 import type { OwnerConnectOffer } from './owner-logins/owner-login';
@@ -67,6 +69,7 @@ function setup(
   options: {
     claimed?: ClaimedOwnerLogin;
     start?: () => Promise<OwnerConnectOffer>;
+    declared?: ReadonlyArray<McpOwnerServerRow>;
   } = {},
 ) {
   const start = vi.fn(options.start ?? (() => Promise.resolve(OFFER)));
@@ -76,6 +79,7 @@ function setup(
     readEntry: () => Promise.resolve({ url: 'https://mcp.example/mcp' }),
     start,
     bindings: { binding: () => Promise.resolve(undefined) },
+    declarations: { list: () => Promise.resolve(options.declared ?? []) },
     chatRoot: () => Promise.resolve('machine://devl/srv/work'),
     login: {
       registry: {
@@ -98,6 +102,7 @@ function setup(
         dispose: () => undefined,
       }),
       readEntry: () => Promise.resolve({ url: 'https://mcp.example/mcp' }),
+      readDeclared: () => Promise.resolve(undefined),
       discardTokens: () => undefined,
       protect: () => undefined,
       now: () => 1000,
@@ -147,6 +152,34 @@ describe('OwnerMcpLoginsController', () => {
     await expect(
       rejectionOf(test.controller.connectBinding('owner-a', 'binding-1')),
     ).resolves.toBeInstanceOf(NotFoundException);
+  });
+
+  it('starts a login for an `oauth` declaration, and answers 404 for any other id', async () => {
+    const test = setup({ declared: [declaredServerRow()] });
+
+    await expect(
+      test.controller.connectDeclaration('owner-a', 'server-1'),
+    ).resolves.toMatchObject({ authorizationUrl: OFFER.authorizationUrl });
+    await expect(
+      rejectionOf(test.controller.connectDeclaration('owner-a', 'server-2')),
+    ).resolves.toBeInstanceOf(NotFoundException);
+  });
+
+  it('answers a failed Connect from a declaration with its closed reason', async () => {
+    const test = setup({
+      declared: [declaredServerRow()],
+      start: () => Promise.reject(new McpOAuthError('no_client')),
+    });
+
+    const error = await rejectionOf(
+      test.controller.connectDeclaration('owner-a', 'server-1'),
+    );
+
+    expect(
+      error instanceof UnprocessableEntityException
+        ? error.getResponse()
+        : undefined,
+    ).toStrictEqual({ reason: 'no_client' });
   });
 
   it('answers a failed Connect with its closed reason only', async () => {

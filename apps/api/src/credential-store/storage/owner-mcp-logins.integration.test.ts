@@ -23,6 +23,7 @@ import {
   hashLoginState,
   type OwnerLoginStart,
 } from './owner-mcp-logins';
+import { OwnerMcpServers } from './owner-mcp-servers';
 
 const ROOT_A = { machine: 'devl', rootPath: '/srv/a' };
 const ROOT_B = { machine: 'devl', rootPath: '/srv/b' };
@@ -32,6 +33,7 @@ describe('owner MCP logins against the database', () => {
   let sql: Sql;
   let logins: OwnerMcpLogins;
   let grants: OwnerMcpGrants;
+  let servers: OwnerMcpServers;
   const ring = parseCredentialKeys([randomBytes(32).toString('base64')]);
   const owners: Array<string> = [];
 
@@ -114,6 +116,7 @@ describe('owner MCP logins against the database', () => {
     });
     const db = drizzle({ client: sql });
     logins = new OwnerMcpLogins(db, ring);
+    servers = new OwnerMcpServers(db, ring);
     grants = new OwnerMcpGrants(new OwnerGrantRepository(db), ring);
   });
 
@@ -195,6 +198,86 @@ describe('owner MCP logins against the database', () => {
       logins: [],
       bindings: [{ root_path: ROOT_A.rootPath }],
       grants: [{ id: grantId, grant_generation: 1 }],
+    });
+  });
+
+  describe('the login of a declaration', () => {
+    const declare = async (
+      ownerUserId: string,
+      name: string,
+      url = GRANT_RESOURCE,
+      mode: 'oauth' | 'none' = 'oauth',
+    ) => {
+      const saved = await servers.create(ownerUserId, {
+        name,
+        url,
+        mode,
+      });
+
+      if (!('row' in saved)) throw new Error(saved.failure);
+
+      return saved.row;
+    };
+
+    const keysOf = async (ownerUserId: string) =>
+      (await servers.list(ownerUserId)).map(({ name, resource, issuer }) => [
+        name,
+        resource,
+        issuer,
+      ]);
+
+    /** Starts and finishes a login that has no target, as Settings starts it. */
+    const declaredLogin = async (ownerUserId: string, state: string) => {
+      const { target: _none, ...input } = startInput(ownerUserId, state);
+
+      await logins.start(input);
+      const claimed = await logins.claim(ownerUserId, state);
+
+      if (claimed === undefined) throw new Error('no login to claim');
+
+      return logins.finish(ownerUserId, {
+        loginId: claimed.id,
+        grant: grantSecret({ accessToken: `access-${state}` }),
+        expiresAt: null,
+        fence: claimed.fence,
+        declaration: { name: 'docs', url: GRANT_RESOURCE },
+      });
+    };
+
+    it('records the grant key on each declaration of the URL, for this owner only', async () => {
+      const ownerA = await owner('login-declared-a');
+      const ownerB = await owner('login-declared-b');
+
+      // A declaration without OAuth uses no grant, so it records and lends no key.
+      await declare(ownerA, 'open', GRANT_RESOURCE, 'none');
+      await declare(ownerA, 'docs');
+      await declare(ownerA, 'same');
+      await declare(ownerA, 'other', 'https://other.example/mcp');
+      await declare(ownerB, 'docs');
+
+      await expect(
+        declaredLogin(ownerA, `o.${ownerA}`),
+      ).resolves.toHaveProperty('grantId');
+      await declare(ownerA, 'later');
+
+      await expect(keysOf(ownerA)).resolves.toEqual([
+        ['open', null, null],
+        ['docs', GRANT_RESOURCE, GRANT_ISSUER],
+        ['same', GRANT_RESOURCE, GRANT_ISSUER],
+        ['other', null, null],
+        ['later', GRANT_RESOURCE, GRANT_ISSUER],
+      ]);
+      await expect(keysOf(ownerB)).resolves.toEqual([['docs', null, null]]);
+      expect((await rowsOf(ownerA)).bindings).toEqual([]);
+    });
+
+    it('stores no grant when the declaration is gone, and rolls the login back', async () => {
+      const ownerA = await owner('login-declared-gone');
+
+      await expect(declaredLogin(ownerA, `o.${ownerA}`)).resolves.toBe(
+        'store_conflict',
+      );
+      expect((await rowsOf(ownerA)).grants).toEqual([]);
     });
   });
 

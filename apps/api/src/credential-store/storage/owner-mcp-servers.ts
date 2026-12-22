@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import {
@@ -112,6 +112,35 @@ async function lockedDeclaration(
 }
 
 /**
+ * The grant key that another `oauth` declaration of the same URL logged in
+ * with: the declarations share that grant, so a new one shows its state.
+ */
+async function recordedKey(
+  tx: Transaction,
+  ownerUserId: string,
+  input: OwnerServerInput,
+): Promise<Pick<McpOwnerServerRow, 'resource' | 'issuer'>> {
+  if (input.mode !== 'oauth') return { resource: null, issuer: null };
+
+  const [sibling] = await tx
+    .select({
+      resource: mcpOwnerServers.resource,
+      issuer: mcpOwnerServers.issuer,
+    })
+    .from(mcpOwnerServers)
+    .where(
+      and(
+        eq(mcpOwnerServers.ownerUserId, ownerUserId),
+        eq(mcpOwnerServers.url, input.url),
+        isNotNull(mcpOwnerServers.resource),
+      ),
+    )
+    .limit(1);
+
+  return sibling ?? { resource: null, issuer: null };
+}
+
+/**
  * The declarations of owner-declared servers and their header values
  * (add-owner-mcp-oauth D4, D9, D10). Every method runs on the lane of the
  * owner it names, so row-level security keeps another owner's rows out (T8,
@@ -198,6 +227,7 @@ export class OwnerMcpServers {
           authMode: input.mode,
           headerName: input.header?.name ?? null,
           headerCredentialId: headerId,
+          ...(await recordedKey(tx, ownerUserId, input)),
         })
         .returning();
 
@@ -229,7 +259,7 @@ export class OwnerMcpServers {
           headerName: input.header?.name ?? null,
           headerCredentialId: headerId,
           // The recorded grant key belongs to the URL it logged in with.
-          ...(!sameUrl && { resource: null, issuer: null }),
+          ...(!sameUrl && (await recordedKey(tx, ownerUserId, input))),
           updatedAt: sql`now()`,
         })
         .where(eq(mcpOwnerServers.id, id))

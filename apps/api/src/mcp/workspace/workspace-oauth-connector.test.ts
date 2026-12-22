@@ -326,6 +326,64 @@ describe('createWorkspaceConnector', () => {
     );
   });
 
+  it('An access check finds a disconnected grant with no request', async () => {
+    const { repository, bindings, connector, server, sent } = setup();
+    const grant = await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+    await opening.checkAccess?.();
+    expect(opening.lostAccess()).toBe(false);
+
+    const before = sent.length;
+    repository.rows.delete(grant.id);
+    await opening.checkAccess?.();
+
+    expect(opening.lostAccess()).toBe(true);
+    expect(opening.lostLogin?.()).toEqual({
+      issuer: GRANT_ISSUER,
+      action: 'connect',
+    });
+    // The record is what the store holds now, so only a new login is a change.
+    expect(opening.authFingerprint()).toBe(
+      await connector.fingerprint(GRANT_RESOURCE, server),
+    );
+    expect(sent).toHaveLength(before);
+  });
+
+  it('A login that lands during an access check is still a change', async () => {
+    const { repository, bindings, connector, server } = setup();
+    const grant = await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+    repository.rows.delete(grant.id);
+    vi.spyOn(repository, 'listOwnerGrants').mockImplementationOnce(async () => {
+      await seedOwnerGrant(repository, OWNER);
+
+      return [];
+    });
+    await opening.checkAccess?.();
+
+    expect(opening.authFingerprint()).not.toBe(
+      await connector.fingerprint(GRANT_RESOURCE, server),
+    );
+  });
+
+  it('An access check finds a disconnected binding with no request', async () => {
+    const { repository, bindings, connector, server, sent } = setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(bindingRow());
+
+    const opening = connected(await connector.open(server));
+    const before = sent.length;
+    bindings.length = 0;
+
+    await expect(opening.checkAccess?.()).rejects.toThrow('not available');
+    expect(opening.lostLogin?.()).toMatchObject({ action: 'confirm' });
+    expect(sent).toHaveLength(before);
+  });
+
   it('A confirmation reconnects the server: a new binding changes the fingerprint', async () => {
     const { repository, bindings, connector, server } = setup();
     await seedOwnerGrant(repository, OWNER);

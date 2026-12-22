@@ -2,8 +2,31 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { parseCredentialKeys } from '../credential-store/credential-keys';
+import type { OwnerGrantSummary } from '../credential-store/mcp-grants';
+import type { McpGrantBindingRow } from '../db/schema';
 import { OwnerMcpBindingsController } from './owner-mcp-bindings.controller';
 import type { OwnerBindingDeps } from './owner-logins/owner-binding';
+
+const BINDING: McpGrantBindingRow = {
+  id: 'binding-1',
+  ownerUserId: 'owner-a',
+  machine: 'devl',
+  rootPath: '/srv/work',
+  serverName: 'docs',
+  resource: 'https://mcp.example/mcp',
+  issuer: 'https://auth.example',
+  definitionDigest: 'd',
+  digestKeyId: 'k',
+  createdAt: new Date(0),
+};
+
+const GRANT: OwnerGrantSummary = {
+  id: 'grant-1',
+  resource: 'https://mcp.example/mcp',
+  issuer: 'https://auth.example',
+  state: 'active',
+  expiresAt: null,
+};
 
 function setup(
   options: {
@@ -14,6 +37,8 @@ function setup(
 ) {
   const disconnect = vi.fn(() => Promise.resolve(options.disconnected ?? true));
 
+  const list = vi.fn(() => Promise.resolve([BINDING]));
+
   const deps: OwnerBindingDeps = {
     ring: parseCredentialKeys([Buffer.alloc(32, 4).toString('base64')]),
     readEntry: () => Promise.resolve({ url: 'https://mcp.example/mcp' }),
@@ -21,11 +46,17 @@ function setup(
     bindings: {
       confirm: () => Promise.resolve(true),
       disconnect,
+      list,
     },
+    grants: { list: () => Promise.resolve([GRANT]) },
     operatorServerIds: options.operatorServerIds ?? [],
   };
 
-  return { controller: new OwnerMcpBindingsController(deps), disconnect };
+  return {
+    controller: new OwnerMcpBindingsController(deps),
+    disconnect,
+    list,
+  };
 }
 
 const BODY = {
@@ -49,6 +80,25 @@ async function rejectionOf(run: Promise<unknown>): Promise<Error> {
 }
 
 describe('OwnerMcpBindingsController', () => {
+  it('lists the bindings of the caller with the state of their grants and no digest', async () => {
+    const test = setup();
+
+    await expect(test.controller.list('owner-a')).resolves.toStrictEqual({
+      bindings: [
+        {
+          id: 'binding-1',
+          serverName: 'docs',
+          machine: 'devl',
+          rootPath: '/srv/work',
+          resource: 'https://mcp.example/mcp',
+          issuer: 'https://auth.example',
+          state: 'active',
+        },
+      ],
+    });
+    expect(test.list).toHaveBeenCalledWith('owner-a');
+  });
+
   it('answers 404 when the Chat is in no Machine Workspace', async () => {
     const test = setup({ root: '/srv/local' });
 

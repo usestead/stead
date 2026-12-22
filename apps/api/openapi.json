@@ -5812,6 +5812,64 @@
         "tags": ["mcp-oauth"]
       }
     },
+    "/api/v1/me/mcp/servers/{id}/connect": {
+      "post": {
+        "description": "Starts an owner login for an `oauth` declaration.",
+        "operationId": "connectOwnerMcpDeclaration",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpConnectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed."
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "The caller has no `oauth` declaration with this id."
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpLoginFailure"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      }
+    },
     "/api/v1/mcp/oauth/complete": {
       "post": {
         "description": "Completes an owner login from the callback page, under the identity of the session.",
@@ -5881,6 +5939,39 @@
       }
     },
     "/api/v1/me/mcp/bindings": {
+      "get": {
+        "description": "Lists the grant bindings of the caller with the state of their grants. It sends no request to a server.",
+        "operationId": "listOwnerMcpBindings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerMcpBindingListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["mcp-oauth"]
+      },
       "post": {
         "description": "Confirms the use of a standing owner grant for one Workspace entry of a Chat. The Machine and the root come from the Chat, and the entry is read again.",
         "operationId": "confirmOwnerMcpBinding",
@@ -10966,6 +11057,60 @@
         },
         "required": ["serverName", "chatId"]
       },
+      "OwnerMcpBindingResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "serverName": {
+            "type": "string",
+            "description": "The name of the Workspace MCP server."
+          },
+          "machine": {
+            "type": "string",
+            "description": "The Machine of the Workspace root."
+          },
+          "rootPath": {
+            "type": "string",
+            "description": "The Workspace root on that Machine."
+          },
+          "resource": {
+            "type": "string",
+            "description": "The canonical resource of the grant."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The exact issuer of the grant."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["active", "needs login", "not stored"]
+          }
+        },
+        "required": [
+          "id",
+          "serverName",
+          "machine",
+          "rootPath",
+          "resource",
+          "issuer",
+          "state"
+        ]
+      },
+      "OwnerMcpBindingListResponse": {
+        "type": "object",
+        "properties": {
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerMcpBindingResponse"
+            }
+          }
+        },
+        "required": ["bindings"]
+      },
       "ConfirmOwnerMcpBindingRequest": {
         "type": "object",
         "properties": {
@@ -11058,9 +11203,15 @@
                 "$ref": "#/components/schemas/OwnerMcpServerHeaderResponse"
               }
             ]
+          },
+          "state": {
+            "type": "string",
+            "enum": ["active", "needs login", "not stored"],
+            "nullable": true,
+            "description": "The state of the grant an `oauth` declaration last logged in with, read with no request to the server; null for another mode."
           }
         },
-        "required": ["id", "name", "url", "mode", "header"]
+        "required": ["id", "name", "url", "mode", "header", "state"]
       },
       "OwnerMcpServerListResponse": {
         "type": "object",

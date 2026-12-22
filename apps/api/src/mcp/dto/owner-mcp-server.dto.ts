@@ -11,11 +11,19 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-import type { OwnerServerSaveFailure } from '../../credential-store/mcp-grants';
+import type {
+  OwnerGrantSummary,
+  OwnerServerSaveFailure,
+} from '../../credential-store/mcp-grants';
 import type {
   McpOwnerServerAuthMode,
   McpOwnerServerRow,
 } from '../../db/schema';
+import {
+  GRANT_CONNECTION_STATES,
+  grantConnectionState,
+  type GrantConnectionState,
+} from '../owner-grants/grant-connection-state';
 import type { OwnerServerRefusal } from '../owner-servers/owner-server-declaration';
 
 /** The server id rule of the operator configuration: no `__`, which joins a server to a tool. */
@@ -120,6 +128,15 @@ export class OwnerMcpServerResponse {
 
   @ApiProperty({ type: OwnerMcpServerHeaderResponse, nullable: true })
   header!: OwnerMcpServerHeaderResponse | null;
+
+  @ApiProperty({
+    type: String,
+    enum: GRANT_CONNECTION_STATES,
+    nullable: true,
+    description:
+      'The state of the grant an `oauth` declaration last logged in with, read with no request to the server; null for another mode.',
+  })
+  state!: GrantConnectionState | null;
 }
 
 export class OwnerMcpServerListResponse {
@@ -150,6 +167,7 @@ export class OwnerMcpServerFailure {
 /** Egress allowlist: the fields above, nothing else; the header value never leaves. */
 export function toOwnerMcpServerResponse(
   row: McpOwnerServerRow,
+  grants: ReadonlyArray<OwnerGrantSummary>,
 ): OwnerMcpServerResponse {
   return {
     id: row.id,
@@ -160,5 +178,6 @@ export function toOwnerMcpServerResponse(
       row.headerName === null
         ? null
         : { name: row.headerName, valueSet: row.headerCredentialId !== null },
+    state: row.authMode === 'oauth' ? grantConnectionState(grants, row) : null,
   };
 }

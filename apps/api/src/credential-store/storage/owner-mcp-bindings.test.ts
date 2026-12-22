@@ -31,6 +31,7 @@ function setup(selected: ReadonlyArray<{ readonly id: string }> = []) {
 
     return Object.assign(Promise.resolve(selected), {
       limit: () => Promise.resolve(selected.slice(0, 1)),
+      orderBy: () => Promise.resolve(selected),
       for: (strength: string) => {
         statement.lock = strength;
 
@@ -89,6 +90,19 @@ const KEY = {
 };
 
 describe('OwnerMcpBindings', () => {
+  it('lists the bindings of the owner', async () => {
+    const test = setup([{ id: 'b1' }, { id: 'b2' }]);
+
+    await expect(test.bindings.list(OWNER)).resolves.toEqual([
+      { id: 'b1' },
+      { id: 'b2' },
+    ]);
+    expect(test.statements[0]).toMatchObject({
+      where: '"mcp_grant_bindings"."owner_user_id" = $1',
+      params: [OWNER],
+    });
+  });
+
   it('reads the bindings of one root and the canonical grant key under the grant lock', async () => {
     const test = setup([{ id: 'b1' }]);
     const seen: Array<ReadonlyArray<unknown>> = [];

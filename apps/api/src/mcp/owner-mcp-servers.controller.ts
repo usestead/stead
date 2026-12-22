@@ -29,6 +29,7 @@ import {
 
 import { CurrentUser } from '../auth/auth-context';
 import type {
+  OwnerMcpGrants,
   OwnerMcpServers,
   OwnerServerInput,
   OwnerServerSaved,
@@ -52,6 +53,7 @@ export type OwnerServerRouteDeps = OwnerServerDeclarationDeps & {
     OwnerMcpServers,
     'list' | 'create' | 'update' | 'delete'
   >;
+  readonly grants: Pick<OwnerMcpGrants, 'list'>;
 };
 
 function inputOf(body: SaveOwnerMcpServerRequest): OwnerServerInput {
@@ -69,10 +71,14 @@ function inputOf(body: SaveOwnerMcpServerRequest): OwnerServerInput {
 }
 
 /** A saved row, or the closed reason of a refusal; another owner's id is not found. */
-function saved(
+async function saved(
+  deps: OwnerServerRouteDeps,
+  userId: string,
   result: OwnerServerSaved | { readonly failure: string },
-): OwnerMcpServerResponse {
-  if ('row' in result) return toOwnerMcpServerResponse(result.row);
+): Promise<OwnerMcpServerResponse> {
+  if ('row' in result) {
+    return toOwnerMcpServerResponse(result.row, await deps.grants.list(userId));
+  }
 
   if (result.failure === 'not_found') throw new NotFoundException();
 
@@ -100,7 +106,11 @@ export class OwnerMcpServersController {
   ): Promise<OwnerMcpServerListResponse> {
     const rows = await this.deps.servers.list(userId);
 
-    return { servers: rows.map(toOwnerMcpServerResponse) };
+    const grants = await this.deps.grants.list(userId);
+
+    return {
+      servers: rows.map((row) => toOwnerMcpServerResponse(row, grants)),
+    };
   }
 
   @Post()
@@ -120,6 +130,8 @@ export class OwnerMcpServersController {
     const input = inputOf(body);
 
     return saved(
+      this.deps,
+      userId,
       await saveDeclaration(this.deps, input, () =>
         this.deps.servers.create(userId, input),
       ),
@@ -146,6 +158,8 @@ export class OwnerMcpServersController {
     const input = inputOf(body);
 
     return saved(
+      this.deps,
+      userId,
       await saveDeclaration(this.deps, input, () =>
         this.deps.servers.update(userId, id, input),
       ),

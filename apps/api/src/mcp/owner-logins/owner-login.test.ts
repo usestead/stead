@@ -82,6 +82,8 @@ function setup(
     clientSecret?: string;
     /** Connect from a binding: no Chat to link back to. */
     noChat?: boolean;
+    /** The login is of a declaration of the owner, not of a Workspace entry. */
+    declared?: boolean;
   } = {},
 ) {
   const sent: Array<Sent> = [];
@@ -274,7 +276,14 @@ function setup(
       },
       dispose: () => disposed.push('disposed'),
     }),
-    readEntry: () => Promise.resolve(entry),
+    readEntry: () =>
+      Promise.resolve(options.declared === true ? undefined : entry),
+    readDeclared: (owner, name) =>
+      Promise.resolve(
+        options.declared === true && owner === OWNER && name === 'docs'
+          ? entry
+          : undefined,
+      ),
     discardTokens: (grant) => revoked.push(grant),
     protect: (value) => protectedValues.push(value),
     now: () => clock,
@@ -285,7 +294,7 @@ function setup(
       ownerUserId: OWNER,
       serverName: 'docs',
       entry: options.entry ?? { url: SERVER },
-      target: TARGET,
+      ...(options.declared !== true && { target: TARGET }),
       ...(options.noChat !== true && { chatId: 'chat-1' }),
     });
 
@@ -521,6 +530,10 @@ describe('completion', () => {
     expect(test.protectedValues).toEqual(
       expect.arrayContaining(['code-1', 'access-1', 'refresh-1']),
     );
+    // Connect protects the state once, and the completion again.
+    expect(
+      test.protectedValues.filter((value) => value === state),
+    ).toHaveLength(2);
   });
 
   it('A login replaces the earlier bindings of its entry and keeps the others', async () => {
@@ -582,6 +595,46 @@ describe('completion', () => {
     ).resolves.toMatchObject({ serverName: 'docs' });
   });
 
+  it('The login of a declaration records no target and names the declaration at the final write', async () => {
+    const test = setup({ declared: true, noChat: true });
+    const offer = await test.connect();
+
+    await expect(
+      completeOwnerLogin(test.deps, OWNER, callbackOf(offer.authorizationUrl)),
+    ).resolves.toEqual({ serverName: 'docs' });
+
+    const state = new URL(offer.authorizationUrl).searchParams.get('state');
+
+    expect(test.rows.get(state ?? '')).not.toHaveProperty('target');
+    expect(test.finished).toEqual([
+      expect.objectContaining({ declaration: { name: 'docs', url: SERVER } }),
+    ]);
+    expect(test.finished[0]).not.toHaveProperty('binding');
+  });
+
+  it.each([
+    ['a changed URL', { url: 'https://mcp.example/other' }],
+    ['a deleted declaration', undefined],
+  ])(
+    'A declaration changes, %s: the completion fails and sends no code',
+    async (_name, next) => {
+      const test = setup({ declared: true, noChat: true });
+      const offer = await test.connect();
+      test.changeEntry(next);
+
+      expect(
+        await failureOf(
+          completeOwnerLogin(
+            test.deps,
+            OWNER,
+            callbackOf(offer.authorizationUrl),
+          ),
+        ),
+      ).toBe('server_changed');
+      expect(tokenRequests(test.sent)).toEqual([]);
+    },
+  );
+
   it('A forged owner prefix finds no login', async () => {
     const test = setup();
 
@@ -594,6 +647,8 @@ describe('completion', () => {
       ),
     ).toBe('login_not_found');
     expect(test.sent).toEqual([]);
+    // The values of a caller with no login must not join a process-wide list.
+    expect(test.protectedValues).toEqual([]);
   });
 
   it('A completion during another exchange sends no code', async () => {
@@ -616,6 +671,7 @@ describe('completion', () => {
   it('A Workspace entry changes: the completion fails and sends no code', async () => {
     const test = setup();
     const offer = await test.connect();
+    test.protectedValues.length = 0;
     test.changeEntry({ url: 'https://mcp.example/other' });
 
     expect(
@@ -629,6 +685,12 @@ describe('completion', () => {
     ).toBe('server_changed');
     expect(tokenRequests(test.sent)).toEqual([]);
     expect(test.discarded).toHaveLength(1);
+    expect(test.protectedValues).toEqual(
+      expect.arrayContaining([
+        'code-1',
+        new URL(offer.authorizationUrl).searchParams.get('state'),
+      ]),
+    );
   });
 
   it('A removed Workspace entry fails the completion', async () => {

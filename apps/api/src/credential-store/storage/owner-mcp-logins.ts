@@ -8,6 +8,7 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
   mcpGrantBindings,
   mcpOAuthLogins,
+  mcpOwnerServers,
   storedCredentials,
   type McpGrantBindingRow,
   type McpLoginClientSource,
@@ -100,6 +101,8 @@ export type OwnerLoginFinish = {
     /** Picks the earlier bindings of the same entry under another key, or of a removed key. */
     readonly supersede?: SupersededPick;
   };
+  /** The declaration whose login this is: the write records its grant key. */
+  readonly declaration?: { readonly name: string; readonly url: string };
 };
 
 /**
@@ -258,6 +261,54 @@ export async function replaceBinding(
 }
 
 /**
+ * Records the grant key of a login on every `oauth` declaration of its URL,
+ * because they share the grant. It returns whether the declaration that the
+ * login started from still has that name and URL.
+ */
+async function recordGrantKey(
+  tx: Transaction,
+  ownerUserId: string,
+  declaration: { readonly name: string; readonly url: string },
+  key: { readonly resource: string; readonly issuer: string },
+): Promise<boolean> {
+  const recorded = await tx
+    .update(mcpOwnerServers)
+    .set({ resource: key.resource, issuer: key.issuer })
+    .where(
+      and(
+        eq(mcpOwnerServers.ownerUserId, ownerUserId),
+        eq(mcpOwnerServers.authMode, 'oauth'),
+        eq(mcpOwnerServers.url, declaration.url),
+      ),
+    )
+    .returning({ name: mcpOwnerServers.name });
+
+  return recorded.some(({ name }) => name === declaration.name);
+}
+
+/** Writes what the login was for: the binding of a Workspace entry, or the grant key of a declaration. */
+async function recordLoginTarget(
+  tx: Transaction,
+  ownerUserId: string,
+  input: OwnerLoginFinish,
+): Promise<void> {
+  const key = canonicalGrantKey(input.grant);
+
+  if (input.binding !== undefined) {
+    const { supersede = () => [], ...binding } = input.binding;
+
+    await replaceBinding(tx, ownerUserId, { ...binding, ...key }, supersede);
+  }
+
+  if (
+    input.declaration !== undefined &&
+    !(await recordGrantKey(tx, ownerUserId, input.declaration, key))
+  ) {
+    throw new FinishConflict();
+  }
+}
+
+/**
  * The pending owner logins of MCP servers and the final write of their grant
  * and binding. Every method runs on the lane of the owner it names, so
  * row-level security, not a `where` clause, keeps another owner's rows out
@@ -388,8 +439,9 @@ export class OwnerMcpLogins {
    * The final write of a completion, in one transaction: it deletes the
    * login row, checks that the grant of the key is still the one the login
    * recorded, writes the grant, and writes the binding of a Workspace
-   * login. It writes nothing when the login row is gone, because a
-   * disconnect deleted it, or when the grant changed.
+   * login or the grant key of a declaration. It writes nothing when the login
+   * row is gone, because a disconnect deleted it, or when the grant or the
+   * declaration changed.
    */
   async finish(
     ownerUserId: string,
@@ -408,16 +460,7 @@ export class OwnerMcpLogins {
 
         if (grantId === undefined) throw new FinishConflict();
 
-        if (input.binding !== undefined) {
-          const { supersede = () => [], ...binding } = input.binding;
-
-          await replaceBinding(
-            tx,
-            ownerUserId,
-            { ...binding, ...canonicalGrantKey(input.grant) },
-            supersede,
-          );
-        }
+        await recordLoginTarget(tx, ownerUserId, input);
 
         return { grantId };
       });
@@ -513,9 +556,9 @@ export class OwnerMcpLogins {
   }
 }
 
-/** Rolls the final write back when the grant of the key changed since the start. */
+/** Rolls the final write back when the grant of the key, or the declaration, changed since the start. */
 class FinishConflict extends Error {
   constructor() {
-    super('the grant of the key changed during the login');
+    super('the grant or the declaration changed during the login');
   }
 }

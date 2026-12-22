@@ -36,6 +36,7 @@ import { McpOAuthError } from './oauth/oauth-failure';
 import {
   connectBinding,
   connectChatEntry,
+  connectDeclaration,
   type OwnerLoginRouteDeps,
 } from './owner-logins/owner-connect';
 import {
@@ -130,6 +131,32 @@ export class OwnerMcpLoginsController {
   ): Promise<OwnerMcpConnectResponse> {
     try {
       return offered(await connectBinding(this.deps, userId, id));
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  @Post('me/mcp/servers/:id/connect')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    operationId: 'connectOwnerMcpDeclaration',
+    description: 'Starts an owner login for an `oauth` declaration.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({ type: OwnerMcpConnectResponse })
+  @ApiBadRequestResponse({ description: 'The request is malformed.' })
+  @ApiUnprocessableEntityResponse({ type: OwnerMcpLoginFailure })
+  @ApiNotFoundResponse({
+    description: 'The caller has no `oauth` declaration with this id.',
+  })
+  @ApiUnauthorizedResponse()
+  async connectDeclaration(
+    @CurrentUser() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<OwnerMcpConnectResponse> {
+    try {
+      return offered(await connectDeclaration(this.deps, userId, id));
     } catch (error) {
       return failure(error);
     }

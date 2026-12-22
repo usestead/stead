@@ -4,7 +4,10 @@ import {
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { OwnerServerSaved } from '../credential-store/mcp-grants';
+import type {
+  OwnerGrantSummary,
+  OwnerServerSaved,
+} from '../credential-store/mcp-grants';
 import type { McpOwnerServerRow } from '../db/schema';
 import type { SaveOwnerMcpServerRequest } from './dto/owner-mcp-server.dto';
 import {
@@ -33,7 +36,11 @@ const BODY = {
   header: { name: 'X-Api-Key', value: 'v-1' },
 } satisfies SaveOwnerMcpServerRequest;
 
-function setup(result: OwnerServerSaved = { row: ROW }, deleted = true) {
+function setup(
+  result: OwnerServerSaved = { row: ROW },
+  deleted = true,
+  grants: ReadonlyArray<OwnerGrantSummary> = [],
+) {
   const servers = {
     list: vi.fn(() => Promise.resolve([ROW])),
     create: vi.fn(() => Promise.resolve(result)),
@@ -43,6 +50,7 @@ function setup(result: OwnerServerSaved = { row: ROW }, deleted = true) {
 
   const deps: OwnerServerRouteDeps = {
     servers,
+    grants: { list: () => Promise.resolve(grants) },
     operatorServerIds: () => ['web'],
     protect: vi.fn(),
   };
@@ -76,6 +84,7 @@ describe('OwnerMcpServersController', () => {
       url: 'https://a.example/mcp',
       mode: 'header',
       header: { name: 'X-Api-Key', valueSet: true },
+      state: null,
     });
     expect(test.servers.create).toHaveBeenCalledWith('owner-a', {
       name: 'docs',
@@ -106,6 +115,41 @@ describe('OwnerMcpServersController', () => {
         { id: 'server-2', header: null },
       ],
     });
+  });
+
+  it('shows the state of the grant that an `oauth` declaration logged in with', async () => {
+    const key = {
+      resource: 'https://a.example/mcp',
+      issuer: 'https://auth.example',
+    };
+
+    const oauth = {
+      ...ROW,
+      authMode: 'oauth',
+      headerName: null,
+      headerCredentialId: null,
+      ...key,
+    } satisfies McpOwnerServerRow;
+
+    const test = setup({ row: oauth }, true, [
+      { id: 'grant-1', ...key, state: 'active', expiresAt: null },
+    ]);
+
+    test.servers.list.mockResolvedValue([
+      oauth,
+      { ...oauth, id: 'server-2', resource: null, issuer: null },
+    ]);
+
+    await expect(test.controller.list('owner-a')).resolves.toMatchObject({
+      servers: [{ state: 'active' }, { state: 'not stored' }],
+    });
+    await expect(
+      test.controller.create('owner-a', {
+        name: 'docs',
+        url: oauth.url,
+        mode: 'oauth',
+      }),
+    ).resolves.toMatchObject({ state: 'active' });
   });
 
   it('refuses a declaration before the store sees it', async () => {

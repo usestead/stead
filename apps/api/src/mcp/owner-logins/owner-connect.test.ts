@@ -1,8 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { McpGrantBindingRow } from '../../db/schema';
-import { connectBinding, connectChatEntry } from './owner-connect';
+import { declaredServerRow } from '../../testing/owner-server-rows';
+import {
+  connectBinding,
+  connectChatEntry,
+  connectDeclaration,
+} from './owner-connect';
 import type { OwnerConnectDeps } from './owner-connect';
+
+const DECLARED = [
+  declaredServerRow({ id: 'server-oauth', name: 'docs' }),
+  declaredServerRow({ id: 'server-none', name: 'open', authMode: 'none' }),
+];
 
 const OFFER = {
   authorizationUrl: 'https://auth.example/authorize?state=o.x',
@@ -46,6 +56,11 @@ function setup(
       ),
     },
     chatRoot: vi.fn(() => Promise.resolve(options.root)),
+    declarations: {
+      list: vi.fn((owner: string) =>
+        Promise.resolve(owner === 'owner-a' ? DECLARED : []),
+      ),
+    },
   };
 
   return { deps, readEntry, start };
@@ -132,5 +147,39 @@ describe('connectBinding', () => {
       connectBinding(test.deps, 'owner-b', 'binding-1'),
     ).resolves.toBeUndefined();
     expect(test.readEntry).not.toHaveBeenCalled();
+  });
+});
+
+describe('connectDeclaration', () => {
+  it('Connect from a declaration takes the name and the URL from the row of the owner', async () => {
+    const test = setup();
+
+    await expect(
+      connectDeclaration(test.deps, 'owner-a', 'server-oauth'),
+    ).resolves.toBe(OFFER);
+    // No target and no Chat: the completion tells a declaration by that.
+    expect(test.start.mock.calls).toStrictEqual([
+      [
+        {
+          ownerUserId: 'owner-a',
+          serverName: 'docs',
+          entry: { url: 'https://mcp.example/mcp' },
+        },
+      ],
+    ]);
+    expect(test.readEntry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another owner', 'owner-b', 'server-oauth'],
+    ['a declaration without OAuth', 'owner-a', 'server-none'],
+    ['an unknown id', 'owner-a', 'server-gone'],
+  ])('finds nothing for %s', async (_name, owner, id) => {
+    const test = setup();
+
+    await expect(
+      connectDeclaration(test.deps, owner, id),
+    ).resolves.toBeUndefined();
+    expect(test.start).not.toHaveBeenCalled();
   });
 });

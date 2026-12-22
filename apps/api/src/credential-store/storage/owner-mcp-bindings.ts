@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import {
@@ -50,6 +50,17 @@ export class OwnerMcpBindings {
     @Inject('DB_DEV')
     private readonly db: PostgresJsDatabase,
   ) {}
+
+  /** Every binding of the owner, the oldest first. */
+  list(ownerUserId: string): Promise<ReadonlyArray<McpGrantBindingRow>> {
+    return inLane(this.db, { ownerUserId }, (tx) =>
+      tx
+        .select()
+        .from(mcpGrantBindings)
+        .where(eq(mcpGrantBindings.ownerUserId, ownerUserId))
+        .orderBy(asc(mcpGrantBindings.createdAt), asc(mcpGrantBindings.id)),
+    );
+  }
 
   /** The bindings of one Workspace entry, whatever their grant key and digest. */
   async ofEntry(

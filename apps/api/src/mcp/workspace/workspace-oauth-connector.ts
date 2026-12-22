@@ -251,17 +251,7 @@ class WorkspaceEntry {
     matched: ReadonlyArray<McpGrantBindingRow>,
     fingerprint: string,
   ): McpOAuthOpening {
-    // The MCP server URL of a Workspace or owner source gets no private-host exemption (S13, F9).
-    const transport: McpFetch = createMcpFetch({
-      mode: { kind: 'connection' },
-      source: {
-        kind: this.scope.target === OWNER_DECLARED ? 'owner' : 'workspace',
-      },
-      privateHosts: [],
-      resolve: this.deps.resolve,
-      fetch: this.deps.fetch,
-    });
-
+    const transport = this.transport();
     const loss: Loss = { lost: false };
     const guard = () => this.checkBinding(access, discovery, loss);
 
@@ -286,8 +276,23 @@ class WorkspaceEntry {
       lostAccess: () => loss.lost,
       authFingerprint: () => loss.fingerprint ?? fingerprint,
       lostLogin: () => loss.login,
+      checkAccess: () => this.checkAccess(access, discovery, guard, loss),
       dispose: () => transport.dispose(),
     };
+  }
+
+  /** The admitted fetch of the MCP server itself. */
+  private transport(): McpFetch {
+    // The MCP server URL of a Workspace or owner source gets no private-host exemption (S13, F9).
+    return createMcpFetch({
+      mode: { kind: 'connection' },
+      source: {
+        kind: this.scope.target === OWNER_DECLARED ? 'owner' : 'workspace',
+      },
+      privateHosts: [],
+      resolve: this.deps.resolve,
+      fetch: this.deps.fetch,
+    });
   }
 
   /** One request: only the close outside an attempt, and the binding checked before the grant is read. */
@@ -330,6 +335,26 @@ class WorkspaceEntry {
     );
 
     throw new McpGrantUnavailableError();
+  }
+
+  /** The check of an attempt start: a disconnect takes the server down before its tools are offered. */
+  private async checkAccess(
+    access: WorkspaceGrantAccess,
+    discovery: McpDiscoveryResult,
+    guard: () => Promise<void>,
+    loss: Loss,
+  ): Promise<void> {
+    // One read, as in `open`: a login that lands after it is a change.
+    const { usable, fingerprint } = await access.opening(discovery);
+
+    if (usable) return guard();
+
+    const { matched } = await this.applying(discovery);
+
+    lose(loss, fingerprintWith(fingerprint, matched), {
+      issuer: discovery.issuer,
+      action: 'connect',
+    });
   }
 
   /** Only the close of the transport leaves outside an attempt, and it carries no token. */
