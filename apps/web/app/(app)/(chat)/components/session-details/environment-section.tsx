@@ -526,9 +526,11 @@ function ProjectSlot({
 }
 
 /**
- * The Chat's environment as compact sidebar rows: its Project, where its
- * tools run, and the Workspace path. Rows only appear for what the Chat has;
- * what is still loading shows as skeleton rows of the same height.
+ * The Chat's environment as compact sidebar rows: the Workspace path, its
+ * Project, and where its tools run. Rows only appear for what the Chat has, so
+ * their number changes while reads settle. The path row comes first: it holds
+ * the Copy and pin buttons, and a row added above them would move a button
+ * from under the pointer and lose the click.
  */
 export function EnvironmentSection(props: EnvironmentSectionProps) {
   if (!props.chatLoaded) {
@@ -544,12 +546,12 @@ export function EnvironmentSection(props: EnvironmentSectionProps) {
 
   return (
     <SidebarMenu>
-      <ProjectSlot project={props.project} />
-      {workspaceRoot === null ? null : <BoundRows {...props} />}
       <WorkspaceRow
         workspaceRoot={workspaceRoot}
         workspaceAction={props.workspaceAction}
       />
+      <ProjectSlot project={props.project} />
+      {workspaceRoot === null ? null : <BoundRows {...props} />}
     </SidebarMenu>
   );
 }
