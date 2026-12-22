@@ -37,7 +37,11 @@ import {
   CompactionFailedNote,
 } from "./compaction-notes";
 import { parseCapNoticePart, ToolCapNoticePart } from "./tool-cap-notice-part";
-import { McpLoginCardPart, parseMcpLoginCardPart } from "./mcp-login-card-part";
+import {
+  McpLoginCardPart,
+  parseMcpLoginCardPart,
+  withoutReplacedLoginCards,
+} from "./mcp-login-card-part";
 import { TurnActions } from "./turn-actions";
 import {
   useChatMarkdownRenderers,
@@ -363,7 +367,9 @@ function MessageSegments({
   chatId: string;
 }) {
   const blocks = groupReplyBlocks(
-    groupAssistantParts(parts).filter(isVisibleReplySegment),
+    groupAssistantParts(withoutReplacedLoginCards(parts)).filter(
+      isVisibleReplySegment,
+    ),
   );
 
   return blocks.map((block, at) => {

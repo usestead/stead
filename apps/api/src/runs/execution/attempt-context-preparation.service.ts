@@ -72,7 +72,10 @@ import {
   WorkspaceMcpClients,
   type WorkspaceMcpKey,
 } from '../../mcp/workspace-mcp-clients';
-import { OwnerServerClients } from '../../mcp/owner-server-clients';
+import {
+  OwnerServerClients,
+  ownerScopedServers,
+} from '../../mcp/owner-server-clients';
 import { hasProjectContextHistory } from '../persistence/project-selection.repository';
 import { instructionsSeenPaths } from '../../chats/instructions-item';
 import { isToolPromptId } from '../../prompts/tool-descriptions';
@@ -322,6 +325,7 @@ export class AttemptContextPreparation {
       stagedParts: staged.stagedParts,
       placement: staged.placement,
       removesModelSwitch: staged.removesModelSwitch,
+      serverAvailability: staged.serverAvailability,
 
       // A started epoch always carries the told state its baseline sets.
       ...(freeze !== undefined &&
@@ -528,10 +532,8 @@ export class AttemptContextPreparation {
     prompt: AttemptPromptInputs,
     workspaceMcpKey: WorkspaceMcpKey | undefined,
   ): Promise<AttemptToolCatalog> {
-    const allowedToolRules = this.instanceConfig.config.tools.allowed;
-
-    const callTimeoutSeconds =
-      this.instanceConfig.config.tools.callTimeoutSeconds;
+    const { allowed: allowedToolRules, callTimeoutSeconds } =
+      this.instanceConfig.config.tools;
 
     const codeOwnedCandidates = await this.knowledgeCandidates.resolve({
       tx,
@@ -577,6 +579,11 @@ export class AttemptContextPreparation {
 
         return rendered.text;
       },
+      ownerScopedServers: ownerScopedServers(
+        this.ownerServers?.serverStates(input.chatId),
+        workspaceMcpKey &&
+          this.workspaceMcp?.stateForKey(workspaceMcpKey)?.servers,
+      ),
     });
   }
 

@@ -23,6 +23,7 @@ import { type ProviderMetadata } from 'ai';
 import { type RunEvent, type PermissionDecision } from '../../db/schema';
 import { type MessagePart } from '../../chats/context-builder';
 import { noticePartOf, type NoticePart } from './notice-parts';
+import { oneLoginCardPerServer } from '../../mcp/mcp-login-card';
 import { type SdkRefusal } from '../../models/model-client';
 import { type AuthoredContextItemPart } from '../../chats/context-item';
 import {
@@ -415,11 +416,14 @@ class AssistantPartCollectorImpl {
   }
 
   parts(): Array<MessagePart> {
-    return this.collected.filter(
-      // Only settled tool parts are a durable history representation. A
-      // provider failure after tool.requested leaves the request in the
-      // event log, while avoiding an invalid UI tool-part snapshot.
-      (part): part is MessagePart => part.type !== 'pending-tool',
+    // A card added again replaces a kept or earlier card of its server (M1).
+    return oneLoginCardPerServer(
+      this.collected.filter(
+        // Only settled tool parts are a durable history representation. A
+        // provider failure after tool.requested leaves the request in the
+        // event log, while avoiding an invalid UI tool-part snapshot.
+        (part): part is MessagePart => part.type !== 'pending-tool',
+      ),
     );
   }
 }

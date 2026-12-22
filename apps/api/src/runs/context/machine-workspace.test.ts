@@ -59,6 +59,7 @@ const chat: Chat = {
   workspaceExecutorId: 'devl',
   workspaceGeneration: 3,
   artifactSeq: 0,
+  mcpLoginNotices: {},
   workspaceTold: null,
   workspaceToldFrom: null,
   workspaceToldAvailable: null,

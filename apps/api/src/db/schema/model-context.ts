@@ -29,7 +29,19 @@ export const modelContextPromptSource = pgEnum('model_context_prompt_source', [
  * preparation. Empty observed state is `[]`; absence means no committed
  * observation. Owner-scoped via the run's chat ownership.
  */
-export type TurnToolAvailabilityEntry = {
-  id: string;
-  state: 'available' | 'unavailable';
+export type TurnToolAvailabilityEntry =
+  | {
+      id: string;
+      state: 'available' | 'unavailable';
+    }
+  | TurnServerAvailabilityEntry;
+
+/**
+ * An owner-scoped MCP server that needed a login before any of its tool ids
+ * was known (add-owner-mcp-oauth F5): its id and closed reason code only.
+ */
+export type TurnServerAvailabilityEntry = {
+  server: string;
+  state: 'unavailable';
+  reason: string;
 };

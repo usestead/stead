@@ -412,6 +412,7 @@ const chat: Chat = {
   workspaceGeneration: 0,
   workspacePin: null,
   artifactSeq: 0,
+  mcpLoginNotices: {},
   workspaceTold: null,
   workspaceToldFrom: null,
   workspaceToldAvailable: null,
@@ -12388,6 +12389,10 @@ describe('RunExecutionService executeRun — tool loop', () => {
     const appended = recordAppendedEvents();
     const capturing = makeCapturingClient();
 
+    const recordNotices = vi
+      .spyOn(ChatsRepository.prototype, 'updateMcpLoginNotices')
+      .mockResolvedValue(undefined);
+
     const card = {
       serverName: 'docs',
       resourceOrigin: 'https://mcp.example.com',
@@ -12429,6 +12434,10 @@ describe('RunExecutionService executeRun — tool loop', () => {
 
     // The model-visible result holds no field of the card.
     expect(settled).toStrictEqual({ status: 'success', hits: 1 });
+    // The dispatch had nothing to record, so only the call wrote the state.
+    expect(recordNotices.mock.calls).toEqual([
+      [chatId, userId, { docs: { card, replyTo: messageId } }],
+    ]);
     const types = appended.map((entry) => entry.type);
     const completed = types.indexOf('tool.completed');
     expect(types[completed + 1]).toBe('run.mcp_login_card');
@@ -25313,6 +25322,8 @@ describe('RunExecutionService executeRun — run segments', () => {
 
     if (scenario.completeWaitLockMissing === true) {
       vi.spyOn(ChatsRepository.prototype, 'lock')
+        // The dispatch locks the Chat for its told state and its login notices.
+        .mockResolvedValueOnce(chat)
         .mockResolvedValueOnce(chat)
         .mockResolvedValueOnce(undefined);
     }

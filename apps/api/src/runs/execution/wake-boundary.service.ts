@@ -31,7 +31,11 @@ import { type ContinueState } from '../../chats/continue-projection';
 import { currentSegmentState } from '../run-segment-queries';
 import { type RunMediaResolver } from '../../media/media-descriptors';
 import { type WorkspaceRootCell } from '../../machines/workspace-path';
-import { TenantDbService } from '../../db/tenant-db.service';
+import { TenantDbService, type Db } from '../../db/tenant-db.service';
+import { ChatsRepository } from '../../chats/chats-repository';
+import { RunEventsRepository } from '../runs-repository';
+import { oneLoginCardPerServer } from '../../mcp/mcp-login-card';
+import { recordedCards } from '../../mcp/mcp-login-notices';
 import { InstanceConfigService } from '../../instance-config/instance-config.service';
 import { PostTurnWork } from './post-turn-work.service';
 import type {
@@ -502,6 +506,7 @@ export class WakeBoundary {
         // The reply belongs to a dispatched attempt; this attempt delivers
         // instead of dispatching, so it takes that ownership in its own write.
         await resetRunningReply(tx, input);
+        const live = await withRecordedLoginCards(tx, input);
 
         return deliverPendingSteering(tx, {
           run: { runId: input.run.runId, userId: input.run.userId },
@@ -510,7 +515,7 @@ export class WakeBoundary {
             finishReason: null,
             telemetry: input.live.telemetry,
           },
-          live: input.live,
+          live,
           models: this.instanceConfig.config.models,
           deadWorkerAfterSeconds: workerDeadAfterSeconds(
             this.instanceConfig.config,
@@ -528,4 +533,35 @@ export class WakeBoundary {
       startDelivered: input.startDelivered,
     });
   }
+}
+
+/**
+ * The closed reply of a delivery that reset it without a dispatch, with each
+ * login card the state records for it added again and streamed (D11, M1).
+ */
+async function withRecordedLoginCards(
+  tx: Db,
+  input: Readonly<{
+    run: Pick<ExecuteRunInput, 'runId' | 'chatId' | 'userId' | 'userMessage'>;
+    live: AssistantTurnWrite;
+  }>,
+): Promise<AssistantTurnWrite> {
+  const { run, live } = input;
+  const chat = await new ChatsRepository(tx).findById(run.chatId, run.userId);
+  const cards = recordedCards(chat?.mcpLoginNotices ?? {}, run.userMessage.id);
+
+  if (cards.length === 0) return live;
+  const events = new RunEventsRepository(tx);
+
+  for (const card of cards) {
+    await events.append(run.runId, 'run.mcp_login_card', { card });
+  }
+
+  return {
+    ...live,
+    parts: oneLoginCardPerServer([
+      ...live.parts,
+      ...cards.map((card) => ({ type: 'data-mcp-login-card', data: card })),
+    ]),
+  };
 }

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { AcceptedTurnPartsRepository } from '../../chats/accepted-turn-parts.repository';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
 import { ChatsRepository } from '../../chats/chats-repository';
@@ -10,6 +12,11 @@ import { type Run, type TurnToolAvailabilityEntry } from '../../db/schema';
 import { type PermissionMode } from '../../db/schema/permission-mode';
 import { type Db } from '../../db/tenant-db.service';
 import { type MemorySettingsBindingResolver } from '../../memory/memory.service';
+import { type McpLoginCard } from '../../mcp/mcp-login-card';
+import {
+  planLoginNotices,
+  type LoginSurvey,
+} from '../../mcp/mcp-login-notices';
 import { type AttemptToolCatalog } from '../context/effective-context-resolver';
 import {
   discardedJobNoticeIds,
@@ -36,6 +43,8 @@ export type AttemptDispatchInput = {
   effort: string | undefined;
   permissionMode: PermissionMode;
   wakeState: ContinueState | undefined;
+  /** The owner-scoped servers the attempt start saw; absent when it may use none. */
+  loginSurvey?: LoginSurvey;
 };
 
 /**
@@ -58,10 +67,13 @@ export class DigestConsentWithdrawnError extends Error {
 
 function toTurnToolAvailability(
   manifest: AttemptToolCatalog['availabilityManifest'],
+  servers: AttemptDispatchInput['context']['serverAvailability'],
 ): Array<TurnToolAvailabilityEntry> {
-  return [...manifest.entries]
+  const tools = [...manifest.entries]
     .map(({ id, state }) => ({ id, state }))
     .sort((left, right) => compareCodePoints(left.id, right.id));
+
+  return [...tools, ...(servers ?? [])];
 }
 
 async function fenceAttempt(
@@ -79,6 +91,7 @@ async function fenceAttempt(
       activeAttemptId: attemptId,
       turnToolAvailability: toTurnToolAvailability(
         context.toolCatalog.availabilityManifest,
+        context.serverAvailability,
       ),
     },
   );
@@ -275,6 +288,41 @@ async function recordDispatchRequest(
 }
 
 /**
+ * The login notices of the attempt (add-owner-mcp-oauth D11): the state and
+ * one `run.mcp_login_card` event for each card, after `model.requested`. The
+ * cards reach the reply through the attempt's parts list, never here (N1).
+ */
+async function recordLoginNotices(
+  tx: Db,
+  { run, loginSurvey }: AttemptDispatchInput,
+): Promise<Array<McpLoginCard>> {
+  if (loginSurvey === undefined) return [];
+  const chatsRepo = new ChatsRepository(tx);
+  const chat = await chatsRepo.lock(run.chatId, run.userId);
+
+  if (chat === undefined) throw new RunNotRunnableError(run.runId);
+
+  const { notices, cards } = planLoginNotices(
+    chat.mcpLoginNotices,
+    loginSurvey,
+    run.userMessage.id,
+  );
+
+  // Most attempts change nothing: no server needs a login.
+  if (!isDeepStrictEqual(notices, chat.mcpLoginNotices)) {
+    await chatsRepo.updateMcpLoginNotices(run.chatId, run.userId, notices);
+  }
+
+  const events = new RunEventsRepository(tx);
+
+  for (const card of cards) {
+    await events.append(run.runId, 'run.mcp_login_card', { card });
+  }
+
+  return cards;
+}
+
+/**
  * The attempt's dispatch transaction (design D1), in the worker's lock
  * order: the run fence with this attempt's availability record, the
  * accepted-turn items on the triggering user row, the reply created or reset
@@ -282,16 +330,19 @@ async function recordDispatchRequest(
  * account for on the chat, then `model.requested` naming the attempt. A lost
  * fence or a missing user row stores nothing and dispatches nothing; a
  * completed reply rolls the transaction back with ReplyAlreadyCompletedError.
+ * Last come the login notices, whose cards the attempt adds to its parts.
  */
 export async function dispatchAttempt(
   tx: Db,
   services: AttemptDispatchServices,
   input: AttemptDispatchInput,
-): Promise<void> {
+): Promise<Array<McpLoginCard>> {
   const fenced = await fenceAttempt(tx, input);
   await checkDigestConsent(tx, services, input);
   await restoreDiscardedJobNotices(tx, input, fenced);
   await storeDispatchedTurn(tx, input);
   await recordToldState(tx, input);
   await recordDispatchRequest(tx, input);
+
+  return recordLoginNotices(tx, input);
 }

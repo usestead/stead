@@ -19,7 +19,7 @@ import {
   useConnectMcpServer,
 } from "@/lib/services/mcp-oauth/owner-actions";
 
-const cardSchema = z.object({
+const workspaceCardSchema = z.object({
   serverName: z.string(),
   resourceOrigin: z.string(),
   issuerHost: z.string(),
@@ -36,8 +36,19 @@ const cardSchema = z.object({
     .optional(),
 });
 
+/** The card of an owner-declared server: its name only, linked to Settings. */
+const declaredCardSchema = z.object({
+  serverName: z.string(),
+  action: z.literal("settings"),
+});
+
+const cardSchema = z.union([workspaceCardSchema, declaredCardSchema]);
+
 /** The login card of an MCP server that needs the owner (`data-mcp-login-card`). */
 export type McpLoginCard = z.infer<typeof cardSchema>;
+
+/** The card of a Workspace entry, which offers Connect or Confirm in the Chat. */
+type WorkspaceLoginCard = z.infer<typeof workspaceCardSchema>;
 
 /** The card a `data-mcp-login-card` part holds, or `null` for any other shape. */
 export function parseMcpLoginCardPart(part: unknown): McpLoginCard | null {
@@ -46,8 +57,27 @@ export function parseMcpLoginCardPart(part: unknown): McpLoginCard | null {
   return parsed.success ? parsed.data.data : null;
 }
 
+/**
+ * A reply shows one card for each server: the last one, so a card added
+ * again replaces a kept card with a stale action (add-owner-mcp-oauth M1).
+ */
+export function withoutReplacedLoginCards<Part>(
+  parts: ReadonlyArray<Part>,
+): Array<Part> {
+  const servers = parts.map((part) => parseMcpLoginCardPart(part)?.serverName);
+
+  return parts.filter((_, index) => {
+    const server = servers[index];
+
+    return server === undefined || servers.lastIndexOf(server) === index;
+  });
+}
+
 /** Whether a Connect offer discloses what the card showed: the token origin, the login host, and the warning. */
-function sameDisclosure(card: McpLoginCard, offer: OwnerMcpConnectResponse) {
+function sameDisclosure(
+  card: WorkspaceLoginCard,
+  offer: OwnerMcpConnectResponse,
+) {
   return (
     offer.resourceOrigin === card.resourceOrigin &&
     offer.issuerHost === card.issuerHost &&
@@ -60,7 +90,9 @@ function ConfirmButton({
   card,
 }: {
   chatId: string;
-  card: McpLoginCard & { confirm: NonNullable<McpLoginCard["confirm"]> };
+  card: WorkspaceLoginCard & {
+    confirm: NonNullable<WorkspaceLoginCard["confirm"]>;
+  };
 }) {
   const confirm = useConfirmMcpBinding();
 
@@ -83,7 +115,7 @@ function ConnectButton({
   onChanged,
 }: {
   chatId: string;
-  card: McpLoginCard;
+  card: WorkspaceLoginCard;
   onChanged: (offer: OwnerMcpConnectResponse) => void;
 }) {
   const connect = useConnectMcpServer();
@@ -127,10 +159,33 @@ function ChangedOffer({ offer }: { offer: OwnerMcpConnectResponse }) {
 }
 
 /**
- * The login card beside a Workspace entry result (add-owner-mcp-oauth D11):
- * the server, the origin that receives the token, and the host that handles
- * the login, with Connect when no grant exists or Confirm when the owner's
- * grant only needs approval for this Workspace. The model never sees it.
+ * The notice of an owner-declared server that needs a login (L4): its name
+ * and Connect in Settings. The card holds no URL; the link is built here.
+ */
+function DeclaredLoginCard({ serverName }: { serverName: string }) {
+  return (
+    <Alert className="my-2">
+      <KeyRoundIcon />
+      <AlertTitle>{`${serverName} needs a login`}</AlertTitle>
+      <AlertDescription>
+        <p>Connect it in Settings to use its tools in your Chats.</p>
+      </AlertDescription>
+      <AlertAction>
+        {/* TODO(#2335): the Settings section "MCP servers" ships with owner-settings. */}
+        <Button size="sm" disabled>
+          Connect in Settings
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+}
+
+/**
+ * The login card of an MCP server that needs the owner (add-owner-mcp-oauth
+ * D11): for a Workspace entry, the server, the origin that receives the
+ * token, and the host that handles the login, with Connect when no grant
+ * exists or Confirm when the owner's grant only needs approval for this
+ * Workspace; for a declared server, a link to Settings. The model never sees it.
  */
 export function McpLoginCardPart({
   chatId,
@@ -138,6 +193,20 @@ export function McpLoginCardPart({
 }: {
   chatId: string;
   card: McpLoginCard;
+}) {
+  if (card.action === "settings") {
+    return <DeclaredLoginCard serverName={card.serverName} />;
+  }
+
+  return <WorkspaceLoginCardPart chatId={chatId} card={card} />;
+}
+
+function WorkspaceLoginCardPart({
+  chatId,
+  card,
+}: {
+  chatId: string;
+  card: WorkspaceLoginCard;
 }) {
   const [changed, setChanged] = useState<OwnerMcpConnectResponse | null>(null);
 

@@ -26,6 +26,8 @@ import { type CompiledPolicy } from '../../tools/permissions';
 import { AttemptSkillCatalogs } from './attempt-skill-catalogs.service';
 import { MachineConnector } from '../../machines/machine-connector.service';
 import { OwnerServerClients } from '../../mcp/owner-server-clients';
+import { loginSurvey, type LoginSurvey } from '../../mcp/mcp-login-notices';
+import { type RunOrigin } from '../../db/schema';
 import type {
   ExecuteRunInput,
   InstanceConfigWithIdentity,
@@ -137,6 +139,26 @@ export class AttemptWorkspace {
     await clients.startForChat(key, scope);
 
     return key;
+  }
+
+  /**
+   * The owner-scoped servers the attempt start left: the cards of those that
+   * need the owner, and which servers are known and connected (D11).
+   */
+  loginSurvey(
+    chatId: string,
+    key: WorkspaceMcpKey | undefined,
+    attempt: Readonly<{ mode: PermissionMode; origin: RunOrigin }>,
+  ): LoginSurvey | undefined {
+    const workspace =
+      key === undefined ? undefined : this.workspaceMcp?.stateForKey(key);
+
+    return loginSurvey(attempt, {
+      workspaceCards:
+        key === undefined ? [] : (this.workspaceMcp?.loginCards(key) ?? []),
+      workspace: workspace?.servers ?? [],
+      declared: this.ownerServers?.serverStates(chatId) ?? [],
+    });
   }
 
   /** The attempt's executors: the declared set, then the Workspace set, then the operator runtime. */

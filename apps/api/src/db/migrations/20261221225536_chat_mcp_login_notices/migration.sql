@@ -1,0 +1,1 @@
+ALTER TABLE "chats" ADD COLUMN "mcp_login_notices" jsonb DEFAULT '{}' NOT NULL;

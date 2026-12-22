@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "abff099d-a27d-4e5c-ae25-ab77ba1253e9",
+  "prevIds": ["38108e2d-b0f8-44ef-99cd-aa9e63c02351"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "chats", "mcp_login_notices"],
+      "writes": [
+        "s|col|public.chats.mcp_login_notices",
+        "n|col|public.chats.mcp_login_notices",
+        "e|col|public.chats.mcp_login_notices"
+      ],
+      "reads": ["n|tbl|public.chats", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chats",
+        "name": "mcp_login_notices",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

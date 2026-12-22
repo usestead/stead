@@ -23,6 +23,12 @@ import { users } from './auth';
 import { projects } from './projects';
 import { type TurnToolAvailabilityEntry } from './model-context';
 import { type PermissionMode } from './permission-mode';
+import { type UnknownRecord } from '@workspace/runtime-safety';
+
+/** One server's last login card, and the user message whose reply holds it. */
+export type McpLoginNotice = { card: UnknownRecord; replyTo: string };
+
+export type McpLoginNotices = Record<string, McpLoginNotice>;
 
 /** A fallback hold: the Chat stays on `modelId` for role `selector` until `revertAt`. */
 export type ChatFallbackHold = {
@@ -174,6 +180,14 @@ export const chats = pgTable(
     // admission falls back to the configured `defaults.selector` without
     // writing the row — a Chat never gets a selection just by being read.
     modelSelection: jsonb('model_selection').$type<ChatModelSelection>(),
+    // The login-notice state (add-owner-mcp-oauth D11): for each owner-scoped
+    // MCP server, the last login card the Chat showed and the user message
+    // whose reply holds it. A server with the same action, digest, and key id
+    // gets no second notice. An owner fork does not copy it.
+    mcpLoginNotices: jsonb('mcp_login_notices')
+      .notNull()
+      .default({})
+      .$type<McpLoginNotices>(),
   },
   (t) => [
     // Matches findByOwner's ORDER BY (recency); pin state now lives in the

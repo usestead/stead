@@ -202,3 +202,23 @@ export const AnotherDomain: Story = {
     ).toBeVisible();
   },
 };
+
+/**
+ * An owner-declared server in `auth`: the notice names the server and offers
+ * Connect in Settings, disabled until the Settings section ships. It shows no
+ * origin, login host, or URL.
+ *
+ * @summary Login notice of a declared MCP server
+ */
+export const DeclaredServer: Story = {
+  args: { card: { serverName: "notes", action: "settings" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(canvas.getByText("notes needs a login")).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Connect in Settings" }),
+    ).toBeDisabled();
+    await expect(canvas.queryByText(/Tokens go to/)).toBeNull();
+  },
+};
