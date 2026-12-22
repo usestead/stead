@@ -236,4 +236,23 @@ describe("useConversationPromptDraft", () => {
     expect(opened.result.current[0]).toBe("");
     expect(result.current[0]).toBe("unrelated New Chat draft");
   });
+
+  it("keeps typed text when a page script mirrors storage events", () => {
+    // TanStack Query Devtools does this: an event with no new value reads as
+    // a removal in another tab, so it removes the key here too.
+    const mirror = (event: StorageEvent) => {
+      if (event.key !== null && event.newValue === null) {
+        localStorage.removeItem(event.key);
+      }
+    };
+
+    window.addEventListener("storage", mirror);
+
+    const { result } = renderHook(() => usePromptDraft("mirrored", "alice"));
+
+    act(() => result.current[1]("typed"));
+    window.removeEventListener("storage", mirror);
+
+    expect(result.current[0]).toBe("typed");
+  });
 });
