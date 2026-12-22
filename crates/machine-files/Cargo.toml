@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 machine-core.workspace = true
+machine-match.workspace = true
 machine-protocol.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
@@ -19,5 +20,4 @@ tonic.workspace = true
 machine-grep.workspace = true
 
 [dev-dependencies]
-proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile.workspace = true

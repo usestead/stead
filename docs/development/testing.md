@@ -88,6 +88,39 @@ needs one literal anchor in its test file; sibling tests may then compose with
 the constant. Iterating an implementation list is tautological only when the
 expected values come from that same list.
 
+## Stronger checks
+
+Example tests cover the inputs someone thought of. When new or changed code
+matches a trigger below, ship its check in the same PR. A row applies to the
+code the PR changes, so untouched code needs no backfill. If a check does not
+fit, give the reason under "Decisions to review" in the PR.
+
+| Trigger                                                                                                                        | Required check                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Pure Rust logic (no I/O, async, or processes) where a wrong result silently corrupts data or admits something it should refuse | Verus proof                                                                                    |
+| Rust that decodes or parses bytes from outside the process                                                                     | Fuzz target                                                                                    |
+| Rust logic with an independent oracle: a round trip, a simpler reference algorithm, or an invariant                            | Proptest                                                                                       |
+| An HTTP operation                                                                                                              | [API DAST](#api-dast), which reads it from `openapi.json`                                      |
+| TypeScript in a mutation-tested workspace                                                                                      | [Mutation gate](#mutation-testing)                                                             |
+| Rust logic without a proof                                                                                                     | Break the implementation by hand and confirm a test fails; Rust has no automated mutation gate |
+
+- **Proof.** Put the logic in a small crate that does no I/O, as
+  `crates/machine-match` does, and state the contract its caller relies on.
+  Add the crate to the path filters and the verify command in
+  `.github/workflows/rust-proofs.yml`. Break the code once and confirm that
+  Verus rejects it; a proof of a weak contract passes on wrong code. Keep the
+  example and property tests, because an ordinary build does not run the proof.
+  If Verus cannot express the code or the proof outgrows its value, use a
+  property test and give the reason in the PR.
+- **Fuzz target.** Add `fuzz/fuzz_targets/<name>.rs`, its `[[bin]]` entry in
+  `fuzz/Cargo.toml`, at least one valid input under `fuzz/seeds/<name>/`, and
+  the name and source paths in `.github/workflows/rust-fuzz.yml`. Assert a
+  property such as a round trip where one exists; otherwise the target only
+  finds panics. Turn each input it finds into a regression test.
+- **Unsuitable targets.** Symlink races, process groups, and job concurrency
+  depend on the operating system. Cover them with integration tests; a proof
+  would only restate assumptions about the kernel.
+
 ## Mutation testing
 
 Mutation covers API, config-interpolation and runtime-safety business logic.
@@ -225,6 +258,13 @@ containers.
 - The Rust fuzz workflow uses a pinned nightly to exercise Machine configuration
   and gRPC request decoding. It starts with the fixtures in `fuzz/seeds/` and
   uploads failing inputs for replay.
+- Rust proofs runs [Verus](https://verus-lang.github.io/verus/guide/) over
+  `crates/machine-match`, the match search that decides where `ReplaceText`
+  edits a file. The proof covers sources and patterns of any length; an
+  ordinary build erases it. Verus does not check callers in other crates, and
+  it does not model the filesystem or processes, so those stay with the tests.
+  Run it locally with the release that `.github/workflows/rust-proofs.yml`
+  pins and `cargo verus verify -p machine-match`.
 - Run `cargo bench --locked -p stead-machine --bench file_service` to measure
   paged search and `ReplaceText` on repeated near-matches. The benchmark uses
   the file service over loopback and excludes fixture setup. The manual Rust
