@@ -273,6 +273,17 @@ describe('grant bindings against the database', () => {
     await expect(bindings.ofEntry(ownerB, ROOT, 'docs')).resolves.toEqual([]);
   });
 
+  it('An owner lists only their own bindings (T8)', async () => {
+    const ownerA = await owner('bind-list-a');
+    const ownerB = await owner('bind-list-b');
+    await confirm(ownerA);
+
+    await expect(bindings.list(ownerA)).resolves.toMatchObject([
+      { ...ROOT, serverName: 'docs', ownerUserId: ownerA },
+    ]);
+    await expect(bindings.list(ownerB)).resolves.toEqual([]);
+  });
+
   it('A purge keeps the binding of a purged grant', async () => {
     const ownerA = await insertUser(sql, 'bind-purge');
     owners.push(ownerA);

@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 
-import type { OwnerMcpLogins } from '../../credential-store/mcp-grants';
+import type { OwnerMcpServers } from '../../credential-store/mcp-grants';
 import { chats } from '../../db/schema';
 import type { TenantRunner } from '../../db/tenant-db.service';
 import {
@@ -14,10 +14,14 @@ import {
   ownerLoginFetch,
   startOwnerLogin,
   type OwnerLoginDeps,
+  type OwnerLoginEntry,
 } from './owner-login';
 
-/** The Credential keys and the read of a Workspace entry. */
-export type OwnerLoginContext = Pick<OwnerLoginDeps, 'ring' | 'readEntry'>;
+/** The Credential keys, and the reads of a Workspace entry and of a declaration. */
+export type OwnerLoginContext = Pick<
+  OwnerLoginDeps,
+  'ring' | 'readEntry' | 'readDeclared'
+>;
 
 /**
  * The dependencies of an owner login. The client settings, the private
@@ -39,6 +43,7 @@ export function ownerLoginDeps(
     fetchFor: () =>
       ownerLoginFetch(disconnect.privateHosts, disconnect.resolve),
     readEntry: context.readEntry,
+    readDeclared: context.readDeclared,
     discardTokens: (grant) => {
       if (grant.refreshToken === undefined) return;
 
@@ -52,17 +57,32 @@ export function ownerLoginDeps(
   };
 }
 
+/** The `oauth` declaration of this exact name, as a login compares it at its completion. */
+export async function readDeclaredEntry(
+  servers: Pick<OwnerMcpServers, 'list'>,
+  ownerUserId: string,
+  serverName: string,
+): Promise<OwnerLoginEntry | undefined> {
+  const rows = await servers.list(ownerUserId);
+
+  const declared = rows.find(
+    ({ name, authMode }) => name === serverName && authMode === 'oauth',
+  );
+
+  return declared === undefined ? undefined : { url: declared.url };
+}
+
 /** Connect and the completion over one owner login. */
 export function ownerLoginRouteDeps(
   login: OwnerLoginDeps,
-  logins: Pick<OwnerMcpLogins, 'binding'>,
+  stores: Pick<OwnerLoginRouteDeps, 'bindings' | 'declarations'>,
   tenantDb: TenantRunner,
 ): OwnerLoginRouteDeps {
   return {
     login,
     readEntry: login.readEntry,
     start: (request) => startOwnerLogin(login, request),
-    bindings: logins,
+    ...stores,
     chatRoot: async (ownerUserId, chatId) => {
       const [row] = await tenantDb.runAs(ownerUserId, (tx) =>
         tx
@@ -80,14 +100,14 @@ export function ownerLoginRouteDeps(
 /** Confirm and disconnect of grant bindings, over the Connect steps. */
 export function ownerBindingDeps(
   route: OwnerLoginRouteDeps,
-  bindings: OwnerBindingDeps['bindings'],
+  stores: Pick<OwnerBindingDeps, 'bindings' | 'grants'>,
   config: InstanceConfigReader,
 ): OwnerBindingDeps {
   return {
     ring: route.login.ring,
     readEntry: route.readEntry,
     chatRoot: route.chatRoot,
-    bindings,
+    ...stores,
     operatorServerIds: Object.keys(config.config.mcpServers),
   };
 }

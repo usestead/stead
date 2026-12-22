@@ -1,6 +1,7 @@
 import type {
   BindingTarget,
   OwnerMcpLogins,
+  OwnerMcpServers,
 } from '../../credential-store/mcp-grants';
 import { machineWorkspaceTarget } from '../workspace/machine-workspace-servers';
 import type {
@@ -19,6 +20,7 @@ export type OwnerConnectDeps = {
   /** Starts the owner login of one entry (`startOwnerLogin`). */
   readonly start: (request: OwnerConnectRequest) => Promise<OwnerConnectOffer>;
   readonly bindings: Pick<OwnerMcpLogins, 'binding'>;
+  readonly declarations: Pick<OwnerMcpServers, 'list'>;
   /**
    * The Workspace root of one Chat of the owner, read under the identity of
    * the owner: `undefined` when the owner has no such Chat, `null` when it is
@@ -93,5 +95,30 @@ export async function connectBinding(
     ownerUserId,
     serverName: binding.serverName,
     target: { machine: binding.machine, rootPath: binding.rootPath },
+  });
+}
+
+/**
+ * Connect from a declaration in Settings: the name and the URL come from the
+ * row of the owner. Returns `undefined` for an id that names no `oauth`
+ * declaration of this owner.
+ */
+export async function connectDeclaration(
+  deps: OwnerConnectDeps,
+  ownerUserId: string,
+  serverId: string,
+): Promise<OwnerConnectOffer | undefined> {
+  const rows = await deps.declarations.list(ownerUserId);
+
+  const declared = rows.find(
+    ({ id, authMode }) => id === serverId && authMode === 'oauth',
+  );
+
+  if (declared === undefined) return undefined;
+
+  return deps.start({
+    ownerUserId,
+    serverName: declared.name,
+    entry: { url: declared.url },
   });
 }

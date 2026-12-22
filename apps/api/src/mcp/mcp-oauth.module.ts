@@ -44,8 +44,11 @@ import {
   ownerBindingDeps,
   ownerLoginDeps,
   ownerLoginRouteDeps,
+  readDeclaredEntry,
   type OwnerLoginContext,
 } from './owner-logins/owner-login-wiring';
+import type { OwnerLoginRouteDeps } from './owner-logins/owner-connect';
+import type { OwnerLoginDeps } from './owner-logins/owner-login';
 import { readMachineOAuthEntry } from './workspace/machine-workspace-servers';
 
 const OWNER_LOGIN_CONTEXT = Symbol('OWNER_LOGIN_CONTEXT');
@@ -63,12 +66,14 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
   providers: [
     {
       provide: OWNER_SERVER_DEPS,
-      inject: [InstanceConfigService, OwnerMcpServers],
+      inject: [InstanceConfigService, OwnerMcpServers, OwnerMcpGrants],
       useFactory: (
         config: InstanceConfigService,
         servers: OwnerMcpServers,
+        grants: OwnerMcpGrants,
       ): OwnerServerRouteDeps => ({
         servers,
+        grants,
         operatorServerIds: () => Object.keys(config.config.mcpServers),
         protect: (value) => protectStoredValue(config.config, value),
       }),
@@ -91,10 +96,11 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
     },
     {
       provide: OWNER_LOGIN_CONTEXT,
-      inject: [CREDENTIAL_KEY_RING, MachineConnector],
+      inject: [CREDENTIAL_KEY_RING, MachineConnector, OwnerMcpServers],
       useFactory: (
         ring: CredentialKeyRing,
         connector: MachineConnector,
+        servers: OwnerMcpServers,
       ): OwnerLoginContext => ({
         ring,
         readEntry: (target, serverName) =>
@@ -103,6 +109,8 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
             { machine: target.machine, path: target.rootPath },
             serverName,
           ),
+        readDeclared: (ownerUserId, serverName) =>
+          readDeclaredEntry(servers, ownerUserId, serverName),
       }),
     },
     {
@@ -117,13 +125,33 @@ const OWNER_LOGIN_DEPS = Symbol('OWNER_LOGIN_DEPS');
     },
     {
       provide: OWNER_CONNECT_DEPS,
-      inject: [OWNER_LOGIN_DEPS, OwnerMcpLogins, TenantDbService],
-      useFactory: ownerLoginRouteDeps,
+      inject: [
+        OWNER_LOGIN_DEPS,
+        OwnerMcpLogins,
+        OwnerMcpServers,
+        TenantDbService,
+      ],
+      useFactory: (
+        login: OwnerLoginDeps,
+        bindings: OwnerMcpLogins,
+        declarations: OwnerMcpServers,
+        tenantDb: TenantDbService,
+      ) => ownerLoginRouteDeps(login, { bindings, declarations }, tenantDb),
     },
     {
       provide: OWNER_BINDING_DEPS,
-      inject: [OWNER_CONNECT_DEPS, OwnerMcpBindings, InstanceConfigService],
-      useFactory: ownerBindingDeps,
+      inject: [
+        OWNER_CONNECT_DEPS,
+        OwnerMcpBindings,
+        OwnerMcpGrants,
+        InstanceConfigService,
+      ],
+      useFactory: (
+        route: OwnerLoginRouteDeps,
+        bindings: OwnerMcpBindings,
+        grants: OwnerMcpGrants,
+        config: InstanceConfigService,
+      ) => ownerBindingDeps(route, { bindings, grants }, config),
     },
     {
       provide: MCP_WEB_ORIGIN,

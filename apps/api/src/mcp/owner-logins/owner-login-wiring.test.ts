@@ -8,7 +8,12 @@ import type { TenantRunner } from '../../db/tenant-db.service';
 import { grantSecret } from '../../testing/mcp-grant-fixtures';
 import type { McpClientRegistry } from '../oauth/client-registry';
 import type { OwnerGrantDisconnectDeps } from '../owner-grants/owner-grant-disconnect';
-import { ownerLoginDeps, ownerLoginRouteDeps } from './owner-login-wiring';
+import {
+  ownerLoginDeps,
+  ownerLoginRouteDeps,
+  readDeclaredEntry,
+} from './owner-login-wiring';
+import { declaredServerRow } from '../../testing/owner-server-rows';
 
 const dialect = new PgDialect();
 
@@ -52,17 +57,20 @@ describe('ownerLoginDeps', () => {
   it('uses the client settings, private hosts, and protection of the grant disconnect', () => {
     const disconnect = disconnectDeps();
     const readEntry = vi.fn();
+    const readDeclared = vi.fn();
     const ring = parseCredentialKeys([Buffer.alloc(32, 3).toString('base64')]);
 
     const deps = ownerLoginDeps(disconnect, loginsDouble(), registry, {
       ring,
       readEntry,
+      readDeclared,
     });
 
     expect(deps.clients).toBe(disconnect.clients);
     expect(deps.registrations).toBe(disconnect.registrations);
     expect(deps.protect).toBe(disconnect.protect);
     expect(deps.readEntry).toBe(readEntry);
+    expect(deps.readDeclared).toBe(readDeclared);
     expect(deps.ring).toBe(ring);
     expect(deps.now()).toBeGreaterThan(0);
 
@@ -78,6 +86,7 @@ describe('ownerLoginDeps', () => {
     const deps = ownerLoginDeps(disconnect, loginsDouble(), registry, {
       ring: parseCredentialKeys([Buffer.alloc(32, 3).toString('base64')]),
       readEntry: vi.fn(),
+      readDeclared: vi.fn(),
     });
 
     deps.discardTokens(grantSecret({ refreshToken: 'refresh-lost' }));
@@ -93,6 +102,7 @@ describe('ownerLoginDeps', () => {
     const deps = ownerLoginDeps(disconnect, loginsDouble(), registry, {
       ring: parseCredentialKeys([Buffer.alloc(32, 3).toString('base64')]),
       readEntry: vi.fn(),
+      readDeclared: vi.fn(),
     });
 
     const { refreshToken: _dropped, ...withoutRefresh } = grantSecret();
@@ -131,10 +141,15 @@ describe('ownerLoginRouteDeps', () => {
     const login = ownerLoginDeps(disconnectDeps(), loginsDouble(), registry, {
       ring: parseCredentialKeys([Buffer.alloc(32, 3).toString('base64')]),
       readEntry: vi.fn(),
+      readDeclared: vi.fn(),
     });
 
     return {
-      deps: ownerLoginRouteDeps(login, loginsDouble(), tenantDb),
+      deps: ownerLoginRouteDeps(
+        login,
+        { bindings: loginsDouble(), declarations: { list: vi.fn() } },
+        tenantDb,
+      ),
       login,
       wheres,
       owners,
@@ -166,6 +181,32 @@ describe('ownerLoginRouteDeps', () => {
     const test = routeDeps([{ root: null }]);
 
     await expect(test.deps.chatRoot('owner-a', 'chat-1')).resolves.toBeNull();
+  });
+});
+
+describe('readDeclaredEntry', () => {
+  const rows = [
+    declaredServerRow({ name: 'docs', url: 'https://mcp.example/mcp' }),
+    declaredServerRow({
+      name: 'open',
+      url: 'https://open.example/mcp',
+      authMode: 'none',
+    }),
+  ];
+
+  const list = vi.fn(() => Promise.resolve(rows));
+
+  it('reads the `oauth` declaration of the owner with exactly that name', async () => {
+    await expect(
+      readDeclaredEntry({ list }, 'owner-a', 'docs'),
+    ).resolves.toEqual({ url: 'https://mcp.example/mcp' });
+    expect(list).toHaveBeenCalledWith('owner-a');
+  });
+
+  it.each(['open', 'DOCS', 'gone'])('finds no entry for %s', async (name) => {
+    await expect(
+      readDeclaredEntry({ list }, 'owner-a', name),
+    ).resolves.toBeUndefined();
   });
 });
 

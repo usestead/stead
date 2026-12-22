@@ -51,6 +51,8 @@ function row(overrides: Partial<McpOwnerServerRow> = {}): McpOwnerServerRow {
 function setup(
   options: {
     readonly current?: McpOwnerServerRow;
+    /** Another declaration of the same URL that logged in. */
+    readonly sibling?: Pick<McpOwnerServerRow, 'resource' | 'issuer'>;
     readonly deleted?: { headerId: string | null };
     readonly failInsert?: Error;
     readonly keyless?: boolean;
@@ -78,6 +80,10 @@ function setup(
           where: () =>
             Object.assign(Promise.resolve(selected), {
               orderBy: () => Promise.resolve(selected),
+              limit: () =>
+                Promise.resolve(
+                  options.sibling === undefined ? [] : [options.sibling],
+                ),
               for: (lock: string) => {
                 statement.lock = lock;
 
@@ -362,16 +368,42 @@ describe('OwnerMcpServers', () => {
 
     expect(test.ops()).toEqual([
       'select mcp_owner_servers',
+      'select mcp_owner_servers',
       'update mcp_owner_servers',
       'delete stored_credentials',
       'insert mcp_owner_server_lists',
     ]);
-    expect(test.statements[1]?.values).toMatchObject({
+    expect(test.statements[2]?.values).toMatchObject({
       headerName: null,
       headerCredentialId: null,
       resource: null,
       issuer: null,
     });
+  });
+
+  it('A new declaration records the grant key of another one with its URL', async () => {
+    const sibling = {
+      resource: 'https://a.example/mcp',
+      issuer: 'https://auth.example',
+    };
+
+    const test = setup({ current: row(), sibling });
+
+    const input = {
+      name: 'second',
+      url: 'https://a.example/v2',
+      mode: 'oauth',
+    } satisfies OwnerServerInput;
+
+    await expect(test.servers.create(OWNER, input)).resolves.toMatchObject({
+      row: sibling,
+    });
+    await expect(
+      test.servers.update(OWNER, 'server-1', input),
+    ).resolves.toMatchObject({ row: sibling });
+    await expect(
+      test.servers.create(OWNER, { ...input, mode: 'none' }),
+    ).resolves.toMatchObject({ row: { resource: null, issuer: null } });
   });
 
   it('keeps the grant key of an oauth declaration whose URL stays', async () => {

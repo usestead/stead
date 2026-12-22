@@ -11,6 +11,7 @@ import type {
   ConfirmOwnerMcpBindingRequest,
   ConnectOwnerMcpServerRequest,
   McpClientMetadataDocumentResponse,
+  OwnerMcpBindingListResponse,
   OwnerMcpConnectResponse,
   OwnerMcpGrantDisconnectResponse,
   OwnerMcpGrantListResponse,
@@ -222,6 +223,48 @@ export const connectOwnerMcpBinding = async (
   return data;
 };
 
+export type connectOwnerMcpDeclarationError = void | void | void | OwnerMcpLoginFailure;
+
+export const getConnectOwnerMcpDeclarationUrl = (id: string) => {
+  return `/api/v1/me/mcp/servers/${id}/connect`;
+};
+
+/**
+ * Starts an owner login for an `oauth` declaration.
+ */
+export const connectOwnerMcpDeclaration = async (
+  id: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpConnectResponse> => {
+  const res = await fetchFn(getConnectOwnerMcpDeclarationUrl(id), {
+    ...options,
+    method: "POST",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: connectOwnerMcpDeclarationError;
+      status?: number;
+    } = new globalThis.Error(
+      `POST ${getConnectOwnerMcpDeclarationUrl(id)} failed (${res.status})`,
+    );
+    const data: connectOwnerMcpDeclarationError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpConnectResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
 export type completeOwnerMcpLoginError =
   | void
   | void
@@ -268,6 +311,47 @@ export const completeOwnerMcpLogin = async (
     throw err;
   }
   const data: CompleteOwnerMcpLoginResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type listOwnerMcpBindingsError = void | void;
+
+export const getListOwnerMcpBindingsUrl = () => {
+  return `/api/v1/me/mcp/bindings`;
+};
+
+/**
+ * Lists the grant bindings of the caller with the state of their grants. It sends no request to a server.
+ */
+export const listOwnerMcpBindings = async (
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<OwnerMcpBindingListResponse> => {
+  const res = await fetchFn(getListOwnerMcpBindingsUrl(), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listOwnerMcpBindingsError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListOwnerMcpBindingsUrl()} failed (${res.status})`,
+    );
+    const data: listOwnerMcpBindingsError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: OwnerMcpBindingListResponse = body ? JSON.parse(body) : {};
   return data;
 };
 

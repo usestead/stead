@@ -46,7 +46,7 @@ import { registrableDomainWarning } from './registrable-domain';
 /** The `state` of an owner login starts with `o.`: the callback page sends it to the API. */
 const STATE_PREFIX = 'o.';
 
-/** A Workspace entry with `oauth`, as the Machine resolved it. */
+/** A Workspace entry with `oauth`, as the Machine resolved it, or a declaration of the owner. */
 export type OwnerLoginEntry = {
   readonly url: string;
   readonly scope?: string;
@@ -57,7 +57,8 @@ export type OwnerConnectRequest = {
   readonly ownerUserId: string;
   readonly serverName: string;
   readonly entry: OwnerLoginEntry;
-  readonly target: BindingTarget;
+  /** The Machine and root of a Workspace entry; absent for a declaration of the owner. */
+  readonly target?: BindingTarget;
   readonly chatId?: string;
 };
 
@@ -93,6 +94,11 @@ export type OwnerLoginDeps = {
   /** Reads the Workspace entry of a login again, from its Machine and root. */
   readonly readEntry: (
     target: BindingTarget,
+    serverName: string,
+  ) => Promise<OwnerLoginEntry | undefined>;
+  /** Reads the `oauth` declaration of this name again, on the owner's lane. */
+  readonly readDeclared: (
+    ownerUserId: string,
     serverName: string,
   ) => Promise<OwnerLoginEntry | undefined>;
   /** Sends the tokens of an exchange that lost its race for revocation, best effort. */
@@ -205,7 +211,7 @@ function recordLogin(
       deps.ring,
       workspaceEntryFacts(request.serverName, request.entry),
     ),
-    target: request.target,
+    ...(request.target !== undefined && { target: request.target }),
     ...(request.chatId !== undefined && { chatId: request.chatId }),
     expiresAt: new Date(deps.now() + LOGIN_LIFETIME_MS),
   });
@@ -328,6 +334,7 @@ async function clientOf(
 /** Every check before the code is sent anywhere: expiry, verifier, definition, callback. */
 async function checkClaimed(
   deps: OwnerLoginDeps,
+  ownerUserId: string,
   login: ClaimedOwnerLogin,
   completion: CompletionValue,
 ) {
@@ -339,7 +346,7 @@ async function checkClaimed(
 
   const entry =
     login.target === undefined
-      ? undefined
+      ? await deps.readDeclared(ownerUserId, login.serverName)
       : await deps.readEntry(login.target, login.serverName);
 
   const facts =
@@ -423,7 +430,7 @@ async function exchangeAndWrite(
     readonly fetch: McpFetchFunction;
   },
 ): Promise<OwnerLoginResult> {
-  const held = await checkClaimed(deps, login, input.completion);
+  const held = await checkClaimed(deps, ownerUserId, login, input.completion);
 
   const { expiresIn, ...grant } = await exchangeCode(
     { registry: deps.registry, fetch: input.fetch, protect: deps.protect },
@@ -439,7 +446,9 @@ async function exchangeAndWrite(
     expiresAt:
       expiresIn === undefined ? null : new Date(deps.now() + expiresIn * 1000),
     fence: login.fence,
-    ...(binding !== undefined && { binding }),
+    ...(binding === undefined
+      ? { declaration: { name: login.serverName, url: held.facts.url } }
+      : { binding }),
   });
 
   if (written === 'login_gone' || written === 'store_conflict') {

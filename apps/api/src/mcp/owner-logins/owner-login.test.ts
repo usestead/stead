@@ -82,6 +82,8 @@ function setup(
     clientSecret?: string;
     /** Connect from a binding: no Chat to link back to. */
     noChat?: boolean;
+    /** The login is of a declaration of the owner, not of a Workspace entry. */
+    declared?: boolean;
   } = {},
 ) {
   const sent: Array<Sent> = [];
@@ -274,7 +276,14 @@ function setup(
       },
       dispose: () => disposed.push('disposed'),
     }),
-    readEntry: () => Promise.resolve(entry),
+    readEntry: () =>
+      Promise.resolve(options.declared === true ? undefined : entry),
+    readDeclared: (owner, name) =>
+      Promise.resolve(
+        options.declared === true && owner === OWNER && name === 'docs'
+          ? entry
+          : undefined,
+      ),
     discardTokens: (grant) => revoked.push(grant),
     protect: (value) => protectedValues.push(value),
     now: () => clock,
@@ -285,7 +294,7 @@ function setup(
       ownerUserId: OWNER,
       serverName: 'docs',
       entry: options.entry ?? { url: SERVER },
-      target: TARGET,
+      ...(options.declared !== true && { target: TARGET }),
       ...(options.noChat !== true && { chatId: 'chat-1' }),
     });
 
@@ -585,6 +594,46 @@ describe('completion', () => {
       completeOwnerLogin(test.deps, OWNER, callbackOf(offer.authorizationUrl)),
     ).resolves.toMatchObject({ serverName: 'docs' });
   });
+
+  it('The login of a declaration records no target and names the declaration at the final write', async () => {
+    const test = setup({ declared: true, noChat: true });
+    const offer = await test.connect();
+
+    await expect(
+      completeOwnerLogin(test.deps, OWNER, callbackOf(offer.authorizationUrl)),
+    ).resolves.toEqual({ serverName: 'docs' });
+
+    const state = new URL(offer.authorizationUrl).searchParams.get('state');
+
+    expect(test.rows.get(state ?? '')).not.toHaveProperty('target');
+    expect(test.finished).toEqual([
+      expect.objectContaining({ declaration: { name: 'docs', url: SERVER } }),
+    ]);
+    expect(test.finished[0]).not.toHaveProperty('binding');
+  });
+
+  it.each([
+    ['a changed URL', { url: 'https://mcp.example/other' }],
+    ['a deleted declaration', undefined],
+  ])(
+    'A declaration changes, %s: the completion fails and sends no code',
+    async (_name, next) => {
+      const test = setup({ declared: true, noChat: true });
+      const offer = await test.connect();
+      test.changeEntry(next);
+
+      expect(
+        await failureOf(
+          completeOwnerLogin(
+            test.deps,
+            OWNER,
+            callbackOf(offer.authorizationUrl),
+          ),
+        ),
+      ).toBe('server_changed');
+      expect(tokenRequests(test.sent)).toEqual([]);
+    },
+  );
 
   it('A forged owner prefix finds no login', async () => {
     const test = setup();

@@ -3,6 +3,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  Get,
   HttpCode,
   Inject,
   NotFoundException,
@@ -17,6 +18,7 @@ import {
   ApiCookieAuth,
   ApiNoContentResponse,
   ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -24,6 +26,10 @@ import {
 } from '@nestjs/swagger';
 
 import { CurrentUser } from '../auth/auth-context';
+import {
+  OwnerMcpBindingListResponse,
+  toOwnerMcpBindingResponse,
+} from './dto/owner-mcp-binding.dto';
 import {
   ConfirmOwnerMcpBindingRequest,
   OwnerMcpLoginFailure,
@@ -46,6 +52,25 @@ export class OwnerMcpBindingsController {
     @Inject(OWNER_BINDING_DEPS)
     private readonly deps: OwnerBindingDeps,
   ) {}
+
+  @Get()
+  @ApiOperation({
+    operationId: 'listOwnerMcpBindings',
+    description:
+      'Lists the grant bindings of the caller with the state of their grants. It sends no request to a server.',
+  })
+  @ApiOkResponse({ type: OwnerMcpBindingListResponse })
+  @ApiUnauthorizedResponse()
+  async list(
+    @CurrentUser() userId: string,
+  ): Promise<OwnerMcpBindingListResponse> {
+    const rows = await this.deps.bindings.list(userId);
+    const grants = await this.deps.grants.list(userId);
+
+    return {
+      bindings: rows.map((row) => toOwnerMcpBindingResponse(row, grants)),
+    };
+  }
 
   @Post()
   @HttpCode(204)
