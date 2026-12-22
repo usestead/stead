@@ -32,6 +32,8 @@ read_when:
 - [Continue or regenerate a turn](continue-a-turn.md): when a failed turn can be
   resumed from its last completed step, when a turn is regenerated from its user
   message, what the new Run sends, what it keeps, and when it leaves a notice.
+- [Your MCP servers](mcp-servers.md): the servers, logins, and Workspaces listed
+  in Settings, what each action changes, and what a login notice asks.
 - [Permission modes](permission-modes.md): what `default` and `bypass` change
   for one Run.
 - [Mutation recovery](mutation-recovery.md): how `edit`, `write`, and `bash`

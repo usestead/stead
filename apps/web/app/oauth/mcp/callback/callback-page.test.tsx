@@ -161,6 +161,24 @@ it("The callback page completes an owner login and links back to the Chat", asyn
   expect(screen.queryByLabelText("Completion value")).toBeNull();
 });
 
+it("A login that started in Settings links back to Settings", async () => {
+  stubApi(200, { serverName: "docs", chatId: null });
+
+  window.history.replaceState(
+    null,
+    "",
+    `/oauth/mcp/callback/${SEGMENT}?code=${CODE}&state=${OWNER_STATE}`,
+  );
+
+  render(<CallbackPage />);
+
+  expect(
+    (
+      await screen.findByRole("link", { name: "Back to Settings" })
+    ).getAttribute("href"),
+  ).toBe("/settings/mcp-servers");
+});
+
 it.each([
   ["An owner state with no login shows a failure", 404],
   ["An owner state with no session shows a failure", 401],

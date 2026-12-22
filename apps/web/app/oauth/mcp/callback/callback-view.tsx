@@ -77,14 +77,16 @@ function OwnerResult({
   return (
     <>
       <p>{state.serverName} is connected.</p>
-      {state.chatId === null ? null : (
-        <Link
-          href={`/chat/${state.chatId}`}
-          className={buttonVariants({ variant: "outline" })}
-        >
-          Back to the Chat
-        </Link>
-      )}
+      <Link
+        href={
+          state.chatId === null
+            ? "/settings/mcp-servers"
+            : `/chat/${state.chatId}`
+        }
+        className={buttonVariants({ variant: "outline" })}
+      >
+        {state.chatId === null ? "Back to Settings" : "Back to the Chat"}
+      </Link>
     </>
   );
 }

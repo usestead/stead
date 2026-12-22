@@ -406,24 +406,55 @@ describe('OwnerMcpServers', () => {
     ).resolves.toMatchObject({ row: { resource: null, issuer: null } });
   });
 
-  it('keeps the grant key of an oauth declaration whose URL stays', async () => {
-    const test = setup({
-      current: row({
-        authMode: 'oauth',
-        headerName: null,
-        headerCredentialId: null,
-        resource: 'https://a.example/mcp',
-        issuer: 'https://auth.example',
+  it('A declaration that changes to oauth at the same URL records the grant key of another one', async () => {
+    const sibling = {
+      resource: 'https://a.example/mcp',
+      issuer: 'https://auth.example',
+    };
+
+    const current = row();
+    const test = setup({ current, sibling });
+
+    await expect(
+      test.servers.update(OWNER, 'server-1', {
+        name: current.name,
+        url: current.url,
+        mode: 'oauth',
       }),
+    ).resolves.toMatchObject({ row: sibling });
+  });
+
+  describe('the grant key of an oauth declaration', () => {
+    const loggedIn = row({
+      authMode: 'oauth',
+      headerName: null,
+      headerCredentialId: null,
+      resource: 'https://a.example/mcp',
+      issuer: 'https://auth.example',
     });
 
-    await test.servers.update(OWNER, 'server-1', {
-      name: 'renamed',
-      url: 'https://a.example/mcp',
-      mode: 'oauth',
+    it('stays when the URL stays', async () => {
+      const test = setup({ current: loggedIn });
+
+      await test.servers.update(OWNER, 'server-1', {
+        name: 'renamed',
+        url: loggedIn.url,
+        mode: 'oauth',
+      });
+
+      expect(test.statements[1]?.values).not.toHaveProperty('resource');
     });
 
-    expect(test.statements[1]?.values).not.toHaveProperty('resource');
+    it.each([
+      ['the URL changes', { url: 'https://b.example/mcp', mode: 'oauth' }],
+      ['the mode changes', { url: loggedIn.url, mode: 'none' }],
+    ] as const)('is forgotten when %s', async (_, change) => {
+      const test = setup({ current: loggedIn });
+
+      await expect(
+        test.servers.update(OWNER, 'server-1', { name: 'docs', ...change }),
+      ).resolves.toMatchObject({ row: { resource: null, issuer: null } });
+    });
   });
 
   it('deletes a declaration, then its header row, then raises the generation', async () => {

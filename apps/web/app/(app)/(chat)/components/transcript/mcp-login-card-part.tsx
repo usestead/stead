@@ -1,6 +1,7 @@
 "use client";
 
 import { KeyRoundIcon } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -10,7 +11,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@workspace/ui/components/alert";
-import { Button } from "@workspace/ui/components/button";
+import { Button, buttonVariants } from "@workspace/ui/components/button";
 
 import type { OwnerMcpConnectResponse } from "@/lib/api/generated/models/ownerMcpConnectResponse";
 import {
@@ -171,10 +172,12 @@ function DeclaredLoginCard({ serverName }: { serverName: string }) {
         <p>Connect it in Settings to use its tools in your Chats.</p>
       </AlertDescription>
       <AlertAction>
-        {/* TODO(#2335): the Settings section "MCP servers" ships with owner-settings. */}
-        <Button size="sm" disabled>
+        <Link
+          href="/settings/mcp-servers"
+          className={buttonVariants({ size: "sm" })}
+        >
           Connect in Settings
-        </Button>
+        </Link>
       </AlertAction>
     </Alert>
   );

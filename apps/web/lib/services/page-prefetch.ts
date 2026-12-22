@@ -10,6 +10,10 @@ import { listRepositories } from "../api/generated/repositories/repositories";
 import type { Prefetch } from "../api/server-prefetch";
 import { type ChatListFilters, chatQueryKeys } from "./chat/queries";
 import { checkoutQueryKeys } from "./checkouts/queries";
+import {
+  ownerMcpQueryKeys,
+  readOwnerMcpSettings,
+} from "./mcp-oauth/owner-settings";
 import { memoryQueryKeys } from "./memory/queries";
 import { orgUnitsQueryKeys } from "./org-units/queries";
 import { projectQueryKeys } from "./project/queries";
@@ -42,6 +46,17 @@ export const prefetchMemory: Prefetch = (client, { options, serverFetch }) => [
   client.prefetchQuery({
     queryKey: memoryQueryKeys.mine(),
     queryFn: () => getMemory(options, serverFetch),
+  }),
+];
+
+/** MCP servers settings: the owner's servers, logins, and grant bindings. */
+export const prefetchOwnerMcpSettings: Prefetch = (
+  client,
+  { options, serverFetch },
+) => [
+  client.prefetchQuery({
+    queryKey: ownerMcpQueryKeys.settings(),
+    queryFn: () => readOwnerMcpSettings(options, serverFetch),
   }),
 ];
 

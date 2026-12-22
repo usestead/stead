@@ -248,7 +248,12 @@ export class OwnerMcpServers {
     return this.write(ownerUserId, async (tx) => {
       const current = await lockedDeclaration(tx, ownerUserId, id);
       const headerId = await this.headerRow(tx, ownerUserId, input, current);
-      const sameUrl = current.url === input.url && input.mode === 'oauth';
+
+      // The recorded grant key belongs to the URL it logged in with.
+      const keepsKey =
+        input.mode === 'oauth' &&
+        current.url === input.url &&
+        current.resource !== null;
 
       const [row] = await tx
         .update(mcpOwnerServers)
@@ -258,8 +263,7 @@ export class OwnerMcpServers {
           authMode: input.mode,
           headerName: input.header?.name ?? null,
           headerCredentialId: headerId,
-          // The recorded grant key belongs to the URL it logged in with.
-          ...(!sameUrl && (await recordedKey(tx, ownerUserId, input))),
+          ...(!keepsKey && (await recordedKey(tx, ownerUserId, input))),
           updatedAt: sql`now()`,
         })
         .where(eq(mcpOwnerServers.id, id))

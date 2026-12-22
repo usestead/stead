@@ -77,6 +77,7 @@ type Story = StoryObj<typeof meta>;
  * @summary Connect card of a Workspace MCP server with no grant
  */
 export const Connect: Story = {
+  tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("docs needs a login")).toBeVisible();
@@ -110,6 +111,7 @@ export const Connect: Story = {
  * @summary Connect shows a changed offer before the login opens
  */
 export const ChangedOffer: Story = {
+  tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
@@ -143,6 +145,7 @@ export const ChangedOffer: Story = {
  * @summary Confirm card of a granted server with no binding here
  */
 export const Confirm: Story = {
+  tags: ["ai-generated"],
   args: {
     card: {
       serverName: "docs",
@@ -184,6 +187,7 @@ export const Confirm: Story = {
  * @summary card with the registrable-domain warning
  */
 export const AnotherDomain: Story = {
+  tags: ["ai-generated"],
   args: {
     card: {
       serverName: "docs",
@@ -205,20 +209,20 @@ export const AnotherDomain: Story = {
 
 /**
  * An owner-declared server in `auth`: the notice names the server and offers
- * Connect in Settings, disabled until the Settings section ships. It shows no
- * origin, login host, or URL.
+ * Connect in Settings. It shows no origin, login host, or URL.
  *
  * @summary Login notice of a declared MCP server
  */
 export const DeclaredServer: Story = {
+  tags: ["ai-generated"],
   args: { card: { serverName: "notes", action: "settings" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
     await expect(canvas.getByText("notes needs a login")).toBeVisible();
     await expect(
-      canvas.getByRole("button", { name: "Connect in Settings" }),
-    ).toBeDisabled();
+      canvas.getByRole("link", { name: "Connect in Settings" }),
+    ).toHaveAttribute("href", "/settings/mcp-servers");
     await expect(canvas.queryByText(/Tokens go to/)).toBeNull();
   },
 };
