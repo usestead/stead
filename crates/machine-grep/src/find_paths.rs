@@ -348,6 +348,28 @@ fn compile_segment(segment: &str, source: &mut String) -> Result<(), Status> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn patterns_match_whole_relative_paths() {
+        for (pattern, matching, other) in [
+            ("a/b", "a/b", "ab"),
+            ("**/a.ts", "x/y/a.ts", "x/b.ts"),
+            ("**/a/b", "x/a/b", "x/ab"),
+            ("a/**", "a/x/y", "b/a"),
+            ("a/**/b", "a/b", "a/x"),
+            ("**/**/a", "a", "x/b"),
+        ] {
+            let compiled = compile_pattern(pattern).unwrap();
+            assert!(compiled.is_match(matching), "{pattern} matches {matching}");
+            assert!(!compiled.is_match(other), "{pattern} rejects {other}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_is_bounded_in_bytes() {
+        assert!(compile_pattern(&"a".repeat(MAX_PATTERN_BYTES)).is_ok());
+        assert!(compile_pattern(&"a".repeat(MAX_PATTERN_BYTES + 1)).is_err());
+    }
+
     #[tokio::test]
     async fn refuses_a_link_substituted_after_enumeration() {
         let fixture = tempfile::tempdir().unwrap();

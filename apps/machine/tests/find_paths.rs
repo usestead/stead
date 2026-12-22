@@ -6,7 +6,7 @@
 
 mod common;
 
-use std::{path::Path, time::Duration};
+use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
 use machine_protocol::v1::{
     EntryKind, FindPathsRequest, PathMatch, PathWalkEnd, PathWalkStop,
@@ -20,6 +20,13 @@ fn request(path: &Path, pattern: &str, entry_budget: u32) -> FindPathsRequest {
         pattern: pattern.to_owned(),
         entry_budget,
     }
+}
+
+fn names(matches: &[PathMatch]) -> Vec<String> {
+    matches
+        .iter()
+        .map(|found| found.components.join("/"))
+        .collect()
 }
 
 async fn walk(
@@ -175,7 +182,92 @@ async fn a_policy_read_bound_ends_the_walk_without_late_candidates() {
         std::fs::write(root.join("b/.ignore"), policy).unwrap();
         let (paths, end) = walk(&mut client, request(root, "**", 32)).await;
         assert_eq!(end.stop(), PathWalkStop::Io);
-        let names: Vec<_> = paths.iter().map(|path| path.components.join("/")).collect();
-        assert_eq!(names, ["a", "b"]);
+        assert_eq!(names(&paths), ["a", "b"]);
     }
+}
+
+#[tokio::test]
+async fn a_nested_repository_scopes_gitignore_rules_to_itself() {
+    let machine = common::Machine::new();
+    let root = machine.root();
+    std::fs::write(root.join(".gitignore"), "outer\n").unwrap();
+    std::fs::create_dir_all(root.join("b/.git")).unwrap();
+    std::fs::write(root.join("b/.gitignore"), "inner\n").unwrap();
+    std::fs::create_dir(root.join("c")).unwrap();
+    for dir in ["b", "c"] {
+        for name in ["inner", "outer"] {
+            std::fs::write(root.join(dir).join(name), []).unwrap();
+        }
+    }
+    let (_child, channel) = machine.attach().await;
+    let mut client = FileServiceClient::new(channel);
+
+    let (matches, _) = walk(&mut client, request(root, "**", 50)).await;
+    assert_eq!(names(&matches), ["b", "b/outer", "c", "c/inner"]);
+    // The scope's ancestors contribute their rules too.
+    let (matches, _) = walk(&mut client, request(&root.join("c"), "**", 50)).await;
+    assert_eq!(names(&matches), ["inner"]);
+}
+
+#[tokio::test]
+async fn an_ignore_file_that_is_a_link_or_a_pipe_is_not_read() {
+    let machine = common::Machine::new();
+    let root = machine.root();
+    let outside = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(outside.path(), "a\n").unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.join(".gitignore")).unwrap();
+    let pipe = std::process::Command::new("mkfifo")
+        .arg(root.join(".ignore"))
+        .status()
+        .unwrap();
+    assert!(pipe.success());
+    std::fs::write(root.join("a"), []).unwrap();
+    let (_child, channel) = machine.attach().await;
+    let mut client = FileServiceClient::new(channel);
+
+    let (matches, end) = tokio::time::timeout(
+        Duration::from_secs(10),
+        walk(&mut client, request(root, "**", 50)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(names(&matches), ["a"]);
+    assert_eq!(end.stop(), PathWalkStop::Complete);
+}
+
+#[tokio::test]
+async fn an_ignore_file_at_the_size_bound_is_applied() {
+    let machine = common::Machine::new();
+    let root = machine.root();
+    let mut policy = b"a\n#".to_vec();
+    policy.resize(1024 * 1024, b'x');
+    std::fs::write(root.join(".ignore"), policy).unwrap();
+    std::fs::write(root.join("a"), []).unwrap();
+    std::fs::write(root.join("b"), []).unwrap();
+    let (_child, channel) = machine.attach().await;
+    let mut client = FileServiceClient::new(channel);
+
+    let (matches, end) = walk(&mut client, request(root, "**", 50)).await;
+    assert_eq!(names(&matches), ["b"]);
+    assert_eq!(end.stop(), PathWalkStop::Complete);
+}
+
+#[tokio::test]
+async fn an_unreadable_directory_ends_the_walk_unless_it_is_ignored() {
+    let machine = common::Machine::new();
+    let root = machine.root();
+    let locked = root.join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let (_child, channel) = machine.attach().await;
+    let mut client = FileServiceClient::new(channel);
+
+    let (_, unignored) = walk(&mut client, request(root, "**", 50)).await;
+    std::fs::write(root.join(".ignore"), "locked/\n").unwrap();
+    let (matches, ignored) = walk(&mut client, request(root, "**", 50)).await;
+    // Lets the fixture remove the directory.
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(unignored.stop(), PathWalkStop::Io);
+    assert_eq!(ignored.stop(), PathWalkStop::Complete);
+    assert!(matches.is_empty());
 }
