@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { CopyIcon, RefreshCcwIcon } from "lucide-react";
-import { expect, fn } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 
 import {
   Message,
@@ -125,6 +125,7 @@ export const Markdown: Story = {
             "```\n\n" +
             "The worker concurrency is $$n = 8$$.\n\n" +
             "```mermaid\n" +
+            '%%{init: {"htmlLabels": true}}%%\n' +
             "flowchart LR\n" +
             "  API --> Worker\n" +
             "```\n\n" +
@@ -132,6 +133,44 @@ export const Markdown: Story = {
         </MessageResponse>
       </MessageContent>
     ),
+  },
+  play: async ({ canvasElement }) => {
+    // Shiki and Mermaid load on demand, which the dev server compiles then.
+    const onDemand = { timeout: 10_000 };
+
+    const code = canvasElement.querySelector(
+      '[data-streamdown="code-block-body"]',
+    );
+
+    // Highlighted text is split into one span per token.
+    await waitFor(
+      () =>
+        expect(
+          canvasElement.querySelectorAll(
+            '[data-streamdown="code-block-body"] code > span > span',
+          ).length,
+        ).toBeGreaterThan(1),
+      onDemand,
+    );
+    await expect(code).toHaveTextContent(
+      "export POSTGRES_URL=postgres://localhost/stead",
+    );
+
+    // The offscreen diagram draws once it is near the viewport.
+    canvasElement
+      .querySelector('[data-streamdown="mermaid-block"]')
+      ?.scrollIntoView();
+
+    // The renderer can mount the chart again, so each try looks it up.
+    const diagram = () =>
+      within(canvasElement).getByRole("img", { name: "Mermaid chart" });
+
+    await waitFor(
+      () => expect(diagram()).toHaveTextContent("Worker"),
+      onDemand,
+    );
+    // The diagram asks for HTML labels; the security settings refuse them.
+    await expect(diagram().querySelector("foreignObject")).toBeNull();
   },
 };
 

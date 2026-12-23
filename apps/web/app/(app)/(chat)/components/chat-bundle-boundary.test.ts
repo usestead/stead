@@ -210,6 +210,26 @@ describe("chat bundle boundary", () => {
     ).toEqual([]);
   });
 
+  test("loads the Markdown renderer's highlighter and diagrams only on demand", () => {
+    // `/shared/[id]` imports the renderer statically, so a static import here
+    // joins that page's first load.
+    const plugins = parse(
+      "packages/ui/src/components/ai-elements/streamdown-plugins.tsx",
+    );
+
+    const onDemand = ["@streamdown/code", "@streamdown/mermaid"];
+
+    expect(staticImports(plugins)).toContain("@streamdown/math");
+    expect(
+      staticImports(plugins).filter((specifier) =>
+        /^(?:shiki|mermaid|@streamdown\/(?:code|mermaid))(?:\/|$)/.test(
+          specifier,
+        ),
+      ),
+    ).toEqual([]);
+    expect(new Set(dynamicImports(plugins))).toEqual(new Set(onDemand));
+  });
+
   test.each([
     ['import { getToolName } from "ai";', true],
     ['import * as ai from "ai";', true],
