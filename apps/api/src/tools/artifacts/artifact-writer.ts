@@ -57,7 +57,8 @@ export type WrittenArtifact = {
  * every part are written in one transaction: a failed insert leaves no
  * artifact, and the call reports a failed write. A unique conflict on
  * `(chat_id, run_id, tool_call_id)` is such a failure — never a lookup of
- * another call's artifact.
+ * another call's artifact. A number that `admits` refuses is a failed write
+ * too, judged before any row exists; the number stays unused.
  */
 export async function writeToolArtifact(
   ownerDb: OwnerRunner,
@@ -65,6 +66,8 @@ export async function writeToolArtifact(
   options: {
     readonly maxBytes: number;
     readonly hostFiles?: boolean;
+    /** Whether the Run can read the artifact under its allocated number. */
+    readonly admits?: (seq: number) => boolean;
     /** Stops host-file materialization when the Run or the call aborts. */
     readonly abortSignal?: AbortSignal | undefined;
     readonly timeoutSignal?: AbortSignal | undefined;
@@ -72,6 +75,10 @@ export async function writeToolArtifact(
 ): Promise<WrittenArtifact> {
   const parts = prepareParts(request, options.maxBytes);
   const seq = await reserveArtifactSeq(ownerDb, request);
+
+  if (options.admits?.(seq) === false) {
+    throw new Error('The Run cannot read the allocated artifact locator.');
+  }
 
   const written = await ownerDb.run((db) =>
     insertArtifact(db, request, seq, parts),

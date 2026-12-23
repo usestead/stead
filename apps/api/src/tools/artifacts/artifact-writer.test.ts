@@ -163,6 +163,21 @@ describe('writeToolArtifact', () => {
     expect(scripted.nextSeq).not.toHaveBeenCalled();
   });
 
+  it('stores nothing under a number the caller refuses', async () => {
+    const scripted = scriptRepository(7);
+    const admits = vi.fn((seq: number) => seq !== 7);
+
+    await expect(
+      writeToolArtifact(tenantRunner(), request(), {
+        maxBytes: MAX_BYTES,
+        admits,
+      }),
+    ).rejects.toThrow('The Run cannot read the allocated artifact locator.');
+    expect(admits).toHaveBeenCalledWith(7);
+    expect(scripted.insertArtifact).not.toHaveBeenCalled();
+    expect(scripted.insertParts).not.toHaveBeenCalled();
+  });
+
   it('refuses an empty part set', async () => {
     scriptRepository();
 

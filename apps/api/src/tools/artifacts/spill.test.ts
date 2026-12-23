@@ -384,8 +384,10 @@ describe('capHeadResult', () => {
       hugeResult(),
     );
 
-    // The probe (sequence 1) admitted the write, but sequence 4 is refused.
-    expect(storage.insertArtifact).toHaveBeenCalledOnce();
+    // The probe (sequence 1) is admitted, but the allocated sequence 4 is
+    // refused, so no row exists for `artifact://` to list.
+    expect(storage.nextSeq).toHaveBeenCalledOnce();
+    expect(storage.insertArtifact).not.toHaveBeenCalled();
     expect(result).not.toHaveProperty('artifact');
     expect(noticeOf(result)).toContain('[full result not stored]');
   });
