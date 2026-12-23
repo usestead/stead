@@ -134,8 +134,13 @@ describe('host files at job settlement', () => {
 
       expect(readFileSync(hostFile('stdout'), 'utf8')).toBe('hello\n');
       expect(statSync(hostFile('stderr')).size).toBe(0);
-      expect(statSync(hostFile('stdout')).mtimeMs).toBe(CREATED_AT.getTime());
-      expect(statSync(hostFile('stderr')).mtimeMs).toBe(CREATED_AT.getTime());
+
+      // A fractional second can be stored just below the requested time, so
+      // this accepts what the reconcile accepts: a difference below 1 ms.
+      for (const stream of ['stdout', 'stderr']) {
+        const { mtimeMs } = statSync(hostFile(stream));
+        expect(Math.abs(mtimeMs - CREATED_AT.getTime())).toBeLessThan(1);
+      }
     },
   );
 
