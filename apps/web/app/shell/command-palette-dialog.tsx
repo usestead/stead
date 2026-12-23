@@ -45,6 +45,14 @@ const UNTITLED_CHAT_LABEL = "New chat";
 // this component ever constructs a value with this prefix (never derived
 // from user input), so the check can't collide with real content.
 const SEARCH_RESULT_VALUE_PREFIX = "search-result ";
+const FAILED_SEARCH_VALUE = `${SEARCH_RESULT_VALUE_PREFIX}search failed`;
+const RECENT_CHAT_VALUE_PREFIX = "chat ";
+
+const searchResultValue = ({ id }: ChatSearchResult) =>
+  `${SEARCH_RESULT_VALUE_PREFIX}${id}`;
+
+const recentChatValue = ({ id, title }: ChatResponse) =>
+  `${RECENT_CHAT_VALUE_PREFIX}${title ?? UNTITLED_CHAT_LABEL} ${id}`;
 
 // cmdk re-scores and re-sorts every item against the raw query using its own
 // fuzzy subsequence match over each item's `value`. That's correct for the
@@ -69,16 +77,30 @@ function passThroughServerResultsFilter(
 }
 
 /**
- * The palette's state: the search query and its debounced/results
- * derivations, and the close-then-act navigation helper. Open/close and the
- * ⌘K listener live with the provider (`command-palette.tsx`), which is in
- * every page's first chunk; this file is not.
+ * The highlighted row, for cmdk's controlled `value`. cmdk highlights the first
+ * row when a row mounts and the value is empty, but when several rows leave at
+ * once it can keep the value of one that is gone, and Enter then does nothing.
+ * So the value of a chat row that is no longer listed counts as empty.
  */
-function useCommandPaletteState(
-  open: boolean,
-  setOpen: (open: boolean) => void,
-) {
-  const router = useRouter();
+function useHighlightedRow(open: boolean, chatRows: Array<string>) {
+  const [value, onValueChange] = useState("");
+
+  // The dialog stays mounted, and each opening starts at the first row.
+  if (!open && value !== "") onValueChange("");
+
+  const isChatRow =
+    value.startsWith(SEARCH_RESULT_VALUE_PREFIX) ||
+    value.startsWith(RECENT_CHAT_VALUE_PREFIX);
+
+  return {
+    value: isChatRow && !chatRows.includes(value) ? "" : value,
+    onValueChange,
+  };
+}
+
+/** What the list shows for `query`: the chats, the state of their search and the
+ *  highlighted row. */
+function useListedRows(open: boolean, query: string) {
   // The dialog stays mounted after a close, so both queries stop with it: a
   // closed palette must not refetch on every chat-list invalidation. Opening
   // always refetches (stale time 0): a live write to the kept list marks it
@@ -90,7 +112,6 @@ function useCommandPaletteState(
   // result item values. Hooks run every render (Rules of Hooks); the query self-
   // gates the fetch (enabled >= MIN). The mode flag uses the DEBOUNCED value so
   // crossing MIN doesn't flash an empty "search" state for the debounce window.
-  const [query, setQuery] = useState("");
   const debounced = useDebouncedValue(query, 300);
 
   const {
@@ -109,6 +130,34 @@ function useCommandPaletteState(
   // this explicitly instead.
   const resultsStale = query !== debounced;
 
+  // What the list shows. A failed refresh keeps the earlier results of the same
+  // term; a search that failed without any falls back to the recent chats.
+  const results = searching && !resultsStale ? searchResults : undefined;
+  const failed = searching && !resultsStale && searchFailed;
+  const recentChats = !searching || (failed && !results) ? chats : [];
+
+  const highlightedRow = useHighlightedRow(open, [
+    ...(failed && !isSearching ? [FAILED_SEARCH_VALUE] : []),
+    ...(results ?? []).map(searchResultValue),
+    ...recentChats.map(recentChatValue),
+  ]);
+
+  return {
+    recentChats,
+    results,
+    isSearching,
+    // Set only while the search has failed.
+    retryFailedSearch: searchFailed ? () => void retrySearch() : undefined,
+    searching,
+    resultsStale,
+    highlightedRow,
+  };
+}
+
+/** The close-then-act navigation helper. Open/close and the ⌘K listener live
+ *  with the provider (`command-palette.tsx`), which is in every page's first
+ *  chunk; this file is not. */
+function useCloseThenRun(setOpen: (open: boolean) => void) {
   // Close FIRST, then act — so navigation doesn't leave the dialog's focus
   // trap / scroll lock behind. The action itself is deferred past the
   // dialog's own close animation (duration-200): running router.push() in
@@ -118,27 +167,13 @@ function useCommandPaletteState(
   // in for a moment before settling. Waiting out the animation avoids that
   // without reintroducing the lingering focus-trap/scroll-lock this
   // close-before-navigate ordering was chosen to avoid in the first place.
-  const run = useCallback(
+  return useCallback(
     (fn: () => void) => {
       setOpen(false);
       setTimeout(fn, 200);
     },
     [setOpen],
   );
-
-  return {
-    router,
-    chats,
-    query,
-    setQuery,
-    searchResults,
-    isSearching,
-    // Set only while the search has failed.
-    retryFailedSearch: searchFailed ? () => void retrySearch() : undefined,
-    searching,
-    resultsStale,
-    run,
-  };
 }
 
 function CommandPaletteSearchInput({
@@ -208,7 +243,7 @@ type CommandPaletteSearchResultsProps = {
   resultsStale: boolean;
   isSearching: boolean;
   retryFailedSearch: (() => void) | undefined;
-  searchResults: Array<ChatSearchResult> | undefined;
+  results: Array<ChatSearchResult> | undefined;
   onSelectChat: (chatId: string) => void;
 };
 
@@ -218,11 +253,11 @@ function CommandPaletteSearchStatus({
   resultsStale,
   isSearching,
   retryFailedSearch,
-  searchResults,
+  results,
 }: Omit<CommandPaletteSearchResultsProps, "onSelectChat">) {
   if (
     resultsStale ||
-    (isSearching && (retryFailedSearch || !searchResults?.length))
+    (isSearching && (retryFailedSearch || !results?.length))
   ) {
     return (
       // Disabled item keeps cmdk's count non-zero, so "Searching…" and
@@ -247,7 +282,7 @@ function CommandPaletteSearchStatus({
     // "Searching…", which cmdk then selects for Enter.
     <CommandItem
       key="failed"
-      value={`${SEARCH_RESULT_VALUE_PREFIX}search failed`}
+      value={FAILED_SEARCH_VALUE}
       onSelect={retryFailedSearch}
     >
       <CircleAlertIcon />
@@ -263,40 +298,35 @@ function CommandPaletteSearchResults({
   onSelectChat,
   ...status
 }: CommandPaletteSearchResultsProps) {
-  const { resultsStale, searchResults } = status;
-
   return (
     <CommandGroup heading="Chats">
       <CommandPaletteSearchStatus {...status} />
-      {/* A failed refresh keeps the earlier results of the same term. */}
-      {!resultsStale &&
-        searchResults?.map((result) => (
-          <CommandItem
-            key={result.id}
-            // The server already matched and ordered these (title,
-            // snippet, AND message content — cmdk only ever sees
-            // title/snippet). passThroughServerResultsFilter treats
-            // any value carrying this prefix as an unconditional
-            // match, so cmdk neither hides content-only matches nor
-            // re-ranks this group — the id suffix just keeps each
-            // item's value unique for cmdk's own selection tracking.
-            value={`${SEARCH_RESULT_VALUE_PREFIX}${result.title ?? ""} ${result.snippet ?? ""} ${result.id}`}
-            onSelect={() => onSelectChat(result.id)}
-          >
-            <MessageSquareTextIcon />
-            <div className="flex min-w-0 flex-col">
-              <span className="truncate">
-                {result.title ?? UNTITLED_CHAT_LABEL}
+      {status.results?.map((result) => (
+        <CommandItem
+          key={result.id}
+          // The server already matched and ordered these by title,
+          // snippet, AND message content. The value's prefix makes
+          // passThroughServerResultsFilter an unconditional match, so
+          // cmdk neither hides content-only matches nor re-ranks this
+          // group. The id keeps the highlight when a refresh changes
+          // the row's text.
+          value={searchResultValue(result)}
+          onSelect={() => onSelectChat(result.id)}
+        >
+          <MessageSquareTextIcon />
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate">
+              {result.title ?? UNTITLED_CHAT_LABEL}
+            </span>
+            {result.snippet && (
+              <span className="truncate text-xs text-muted-foreground">
+                {result.snippet}
               </span>
-              {result.snippet && (
-                <span className="truncate text-xs text-muted-foreground">
-                  {result.snippet}
-                </span>
-              )}
-            </div>
-            <CommandShortcut>Chat</CommandShortcut>
-          </CommandItem>
-        ))}
+            )}
+          </div>
+          <CommandShortcut>Chat</CommandShortcut>
+        </CommandItem>
+      ))}
     </CommandGroup>
   );
 }
@@ -319,7 +349,7 @@ function CommandPaletteRecentChats({
       {chats.map((chat) => (
         <CommandItem
           key={chat.id}
-          value={`chat ${chat.title ?? UNTITLED_CHAT_LABEL} ${chat.id}`}
+          value={recentChatValue(chat)}
           onSelect={() => onSelectChat(chat.id)}
         >
           <MessageSquareTextIcon />
@@ -372,8 +402,8 @@ function CommandPaletteRecentChats({
  */
 type CommandPaletteListProps = {
   query: string;
-  chats: Array<ChatResponse>;
-  searchResults: Array<ChatSearchResult> | undefined;
+  recentChats: Array<ChatResponse>;
+  results: Array<ChatSearchResult> | undefined;
   isSearching: boolean;
   retryFailedSearch: (() => void) | undefined;
   searching: boolean;
@@ -387,8 +417,8 @@ type CommandPaletteListProps = {
  *  that component composes only the dialog chrome around it. */
 function CommandPaletteList({
   query,
-  chats,
-  searchResults,
+  recentChats,
+  results,
   isSearching,
   retryFailedSearch,
   searching,
@@ -397,9 +427,6 @@ function CommandPaletteList({
   onNewChat,
   onOpen,
 }: CommandPaletteListProps) {
-  const failedWithoutResults =
-    retryFailedSearch && !resultsStale && !searchResults;
-
   return (
     <CommandList>
       <CommandEmpty>No matches. Try another term.</CommandEmpty>
@@ -412,17 +439,15 @@ function CommandPaletteList({
           resultsStale={resultsStale}
           isSearching={isSearching}
           retryFailedSearch={retryFailedSearch}
-          searchResults={searchResults}
+          results={results}
           onSelectChat={onSelectChat}
         />
       )}
-      {(!searching || failedWithoutResults) && (
-        <CommandPaletteRecentChats
-          heading={searching ? "Recent chats" : "Chats"}
-          chats={chats}
-          onSelectChat={onSelectChat}
-        />
-      )}
+      <CommandPaletteRecentChats
+        heading={searching ? "Recent chats" : "Chats"}
+        chats={recentChats}
+        onSelectChat={onSelectChat}
+      />
     </CommandList>
   );
 }
@@ -436,9 +461,10 @@ export function CommandPaletteDialog({
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
-  const state = useCommandPaletteState(open, setOpen);
-  const { router, chats, query, setQuery } = state;
-  const { searchResults, isSearching, searching, resultsStale, run } = state;
+  const router = useRouter();
+  const run = useCloseThenRun(setOpen);
+  const [query, setQuery] = useState("");
+  const { highlightedRow, ...rows } = useListedRows(open, query);
 
   return (
     <CommandDialog
@@ -458,17 +484,15 @@ export function CommandPaletteDialog({
       // ordered by the api) — pass them through cmdk's filter untouched;
       // everything else (Actions, recent chats) still gets cmdk's normal
       // fuzzy filter. See passThroughServerResultsFilter.
-      commandProps={{ filter: passThroughServerResultsFilter }}
+      commandProps={{
+        filter: passThroughServerResultsFilter,
+        ...highlightedRow,
+      }}
     >
       <CommandPaletteSearchInput query={query} onQueryChange={setQuery} />
       <CommandPaletteList
+        {...rows}
         query={query}
-        chats={chats}
-        searchResults={searchResults}
-        isSearching={isSearching}
-        retryFailedSearch={state.retryFailedSearch}
-        searching={searching}
-        resultsStale={resultsStale}
         onSelectChat={(chatId) => run(() => router.push(`/chat/${chatId}`))}
         onNewChat={() =>
           run(() => {

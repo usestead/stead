@@ -112,6 +112,9 @@ async function openPalette(canvasElement: HTMLElement) {
   return within(dialog).getByPlaceholderText<HTMLInputElement>(PLACEHOLDER);
 }
 
+/** The row that Enter runs, if one is highlighted. */
+const highlighted = () => screen.queryByRole("option", { selected: true });
+
 /** Wait until the dialog has finished closing. */
 function paletteClosed() {
   return waitFor(() =>
@@ -337,6 +340,81 @@ function searchOrFail(results: Array<ChatSearchResultResponse>) {
 }
 
 /**
+ * The results of a search replace the recent chats, and the first one takes
+ * over the highlight of the recent chat that had it.
+ *
+ * @summary Enter opens the first result of a finished search
+ */
+export const EnterOpensFirstResult: Story = {
+  tags: ["ai-generated"],
+  beforeEach: routeFetch({
+    chats: [
+      recentChat({ id: "chat-1", title: "Weekly plan" }),
+      recentChat({ id: "chat-2", title: "Totally Different" }),
+    ],
+    search: () => [
+      searchResult("chat-3", "First result"),
+      searchResult("chat-4", "Second result"),
+    ],
+  }),
+  play: async ({ canvasElement }) => {
+    const input = await openPalette(canvasElement);
+    await screen.findByText("Weekly plan");
+    await userEvent.type(input, "weekly");
+    await screen.findByText("First result");
+    await waitFor(() =>
+      expect(highlighted()).toHaveTextContent("First result"),
+    );
+
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(routerPush).toHaveBeenCalledWith("/chat/chat-3"),
+    );
+  },
+};
+
+/**
+ * A row that is still listed keeps the highlight when results arrive around it.
+ *
+ * @summary a highlighted action stays highlighted when results arrive
+ */
+export const HighlightStaysOnListedRow: Story = {
+  tags: ["ai-generated"],
+  beforeEach: routeFetch({
+    search: () => [searchResult("chat-3", "First result")],
+  }),
+  play: async ({ canvasElement }) => {
+    const input = await openPalette(canvasElement);
+    await userEvent.type(input, "sett");
+    await waitFor(() => expect(highlighted()).toHaveTextContent("Settings"));
+    await screen.findByText("First result");
+    await expect(highlighted()).toHaveTextContent("Settings");
+  },
+};
+
+/**
+ * A reopened palette starts at its first row, whatever was highlighted when it
+ * closed.
+ *
+ * @summary reopening highlights the first row again
+ */
+export const ReopenHighlightsFirstRow: Story = {
+  tags: ["ai-generated"],
+  beforeEach: routeFetch({}),
+  play: async ({ canvasElement }) => {
+    await openPalette(canvasElement);
+    await waitFor(() => expect(highlighted()).toHaveTextContent("New chat"));
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(highlighted()).toHaveTextContent("Settings"));
+    await userEvent.keyboard("{Escape}");
+    await paletteClosed();
+
+    await openPalette(canvasElement);
+    await waitFor(() => expect(highlighted()).toHaveTextContent("New chat"));
+  },
+};
+
+/**
  * A search that fails says so instead of claiming there are no matches. The
  * actions stay, and the row runs the search again.
  *
@@ -392,7 +470,7 @@ export const SearchFails: Story = {
 
 /**
  * When the search fails, the recent chats whose title matches stay reachable
- * below the failure.
+ * below the failure. Enter runs the search again.
  *
  * @summary a failed search still offers the recent chats
  */
@@ -422,9 +500,10 @@ export const SearchFailsKeepsRecentChats: Story = {
 
     await expect(await screen.findByText("Weekly plan")).toBeVisible();
     await expect(screen.queryByText("Totally Different")).toBeNull();
+    await expect(highlighted()).toBe(failure);
 
     searchFails = false;
-    await userEvent.click(failure);
+    await userEvent.keyboard("{Enter}");
     await expect(await screen.findByText("Found by content")).toBeVisible();
     await expect(screen.queryByText("Weekly plan")).toBeNull();
   },
