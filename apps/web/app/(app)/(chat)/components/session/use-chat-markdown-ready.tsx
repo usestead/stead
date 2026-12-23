@@ -185,7 +185,7 @@ function BrowserMarkdownGate({
   loading: ReactNode;
   children: ReactNode;
 }) {
-  const state = useContext(ChatMarkdownContext);
+  const { renderers } = useContext(ChatMarkdownContext);
 
   const hydrating = useSyncExternalStore(
     subscribeNever,
@@ -198,17 +198,7 @@ function BrowserMarkdownGate({
 
   if (hydrating && !fromServerHtml) setFromServerHtml(true);
 
-  const { renderers } = state;
-
-  if (renderers !== null) {
-    return (
-      <div className="contents">
-        <ChatMarkdownContext.Provider value={{ ...state, renderers }}>
-          {children}
-        </ChatMarkdownContext.Provider>
-      </div>
-    );
-  }
+  if (renderers !== null) return <div className="contents">{children}</div>;
 
   if (fromServerHtml) {
     return (

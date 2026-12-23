@@ -1,3 +1,4 @@
+import { asSchema } from 'ai';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { createClient, createRouterTransport } from '@connectrpc/connect';
 import { create } from '@bufbuild/protobuf';
@@ -16,10 +17,11 @@ import {
   bindOwnerRunner,
   type TenantRunner,
 } from '../db/tenant-db.service';
-import type { Chat, ChatJob } from '../db/schema';
+import type { Chat, ChatJob, JsonSchemaDocument } from '../db/schema';
 import { ChatsRepository } from '../chats/chats-repository';
 import { ArtifactsRepository } from './artifacts/artifacts-repository';
 import { NativeFilesRepository } from '../runs/native-files-repository';
+import { resolveBoundExecutableTools } from '../runs/snapshot-tool-execution';
 import { BashJobRegistry } from '../jobs/bash-job-registry';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { BashJobRegistryRunStageService } from '../jobs/bash-job-registry-run-stage.service';
@@ -28,6 +30,9 @@ import { MachineConnector } from '../machines/machine-connector.service';
 import { bashTool } from './bash';
 import { toToolResult } from './bash-result';
 import { runTool } from './runner';
+import { toFlexibleSchema } from './schema-utils';
+import { splitToolIntent } from './tool-intent';
+import { composeTurnToolCatalog } from './turn-tool-catalog';
 import { type ToolContext } from './types';
 
 const testTenantDb: TenantRunner = {
@@ -126,6 +131,115 @@ describe('bash input validation', () => {
           message: 'monitor: true requires async: true.',
         },
       );
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
+});
+
+/** `bash` as one attempt declares it to the provider and binds it to run. */
+async function boundBash() {
+  const { admitted } = await composeTurnToolCatalog({
+    allowedToolRules: ['bash'],
+    callTimeoutSeconds: 5,
+    candidates: [
+      { source: { type: 'code_owned' }, state: 'available', tool: bashTool },
+    ],
+  });
+
+  const [bound] = await resolveBoundExecutableTools(
+    admitted.map(({ declaration }) => declaration),
+  );
+
+  return bound;
+}
+
+/** The SDK's own check of a model call against the declared schema. */
+async function providerCall(
+  inputSchema: JsonSchemaDocument,
+  env: Readonly<Record<string, string | number>>,
+) {
+  const schema = toFlexibleSchema(inputSchema);
+
+  if (schema === null) throw new Error('Expected a schema');
+
+  return asSchema(schema).validate?.({
+    i: 'Printing a variable',
+    command: 'echo $DEMO_VAR',
+    env,
+  });
+}
+
+describe('bash environment additions', () => {
+  it('declares env to the provider as a map of strings', async () => {
+    const { declaration } = await boundBash();
+
+    expect(declaration.inputSchema).toMatchObject({
+      properties: {
+        env: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+      additionalProperties: false,
+    });
+  });
+
+  it('refuses a provider call with a non-string value', async () => {
+    const { declaration } = await boundBash();
+
+    await expect(
+      providerCall(declaration.inputSchema, { DEMO_VAR: 1 }),
+    ).resolves.toMatchObject({ success: false });
+  });
+
+  it('passes an accepted provider call to the executor with its variables', async () => {
+    const { declaration, executor } = await boundBash();
+    const env = { DEMO_VAR: 'x', OTHER: 'y' };
+    const parsed = await providerCall(declaration.inputSchema, env);
+
+    if (parsed?.success !== true) throw new Error('Expected a valid call');
+
+    const run = vi.fn().mockResolvedValue({ status: 'success' });
+
+    await runTool(
+      executor,
+      splitToolIntent('bash', parsed.value).input,
+      { ...testContext(), bashJobs: { run, recheckJob: vi.fn() } },
+      5,
+    );
+
+    expect(run).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ name: 'host-a' }),
+      expect.objectContaining({
+        command: 'echo $DEMO_VAR',
+        env,
+      }),
+    );
+  });
+
+  it.each([
+    { target: 'the host', cwd: undefined },
+    { target: 'another Machine', cwd: 'machine://host-b/srv' },
+  ])(
+    'refuses a managed base variable on $target by name before an attempt',
+    async ({ cwd }) => {
+      const run = vi.fn();
+
+      await expect(
+        runTool(
+          bashTool,
+          {
+            command: 'printf never',
+            cwd,
+            env: { DEMO_VAR: 'x', PATH: '/tmp' },
+          },
+          { ...testContext(), bashJobs: { run, recheckJob: vi.fn() } },
+          5,
+        ),
+      ).resolves.toEqual({
+        status: 'error',
+        type: 'unavailable',
+        message:
+          'Environment variable PATH cannot replace a managed base variable.',
+      });
       expect(run).not.toHaveBeenCalled();
     },
   );

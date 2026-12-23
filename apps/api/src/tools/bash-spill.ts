@@ -410,20 +410,17 @@ async function writeStreamParts(
       {
         maxBytes: artifactMaxBytes(context),
         hostFiles: context.artifactHostFiles === true,
+        // The probe above cannot know the counter value.
+        admits: (seq) => canReadArtifacts(context, 'bash', seq),
         abortSignal: signal,
         timeoutSignal: context.timeoutSignal,
       },
     );
 
-    // The probe before the write cannot know the counter value, so the
-    // allocated locator is judged again: a denied one is never advertised, and
-    // its row stays an orphan the store has no delete for (D4). A host route
-    // needs the file it would name; without one only `read` reaches it.
-    return (
-      written.hostDirectory === undefined
-        ? readAdmitsArtifact(context, 'bash', written.seq)
-        : canReadArtifacts(context, 'bash', written.seq)
-    )
+    // A host route needs the file it would name; without one only `read`
+    // reaches the artifact.
+    return written.hostDirectory !== undefined ||
+      readAdmitsArtifact(context, 'bash', written.seq)
       ? written
       : undefined;
   });

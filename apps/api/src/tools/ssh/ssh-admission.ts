@@ -23,7 +23,7 @@
 
 import { isString, type UnknownRecord } from '@workspace/runtime-safety';
 
-import { managedEnvironmentCollision } from '../../jobs/bash-contract';
+import { managedEnvironmentRefusal } from '../../jobs/bash-contract';
 
 import {
   formatSshLocator,
@@ -144,13 +144,11 @@ function refusedBashArguments(
       );
   }
 
-  const collision = managedEnvironmentCollision(args.env ?? {});
+  const refused = managedEnvironmentRefusal(args.env);
 
-  return collision === undefined
+  return refused === undefined
     ? undefined
-    : unavailableResult(
-        `Environment variable ${collision} cannot replace a managed base variable.`,
-      );
+    : { kind: 'refused', result: refused };
 }
 
 /**

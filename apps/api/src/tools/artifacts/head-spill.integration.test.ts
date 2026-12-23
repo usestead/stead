@@ -92,6 +92,53 @@ d('head spill', () => {
     );
     expect(stored).toMatchObject({ truncated: true });
   });
+
+  it('lists no artifact whose allocated locator the read group refuses', async () => {
+    const chat = await tenantDb.runAs(owner, (tx) =>
+      new ChatsRepository(tx).create({ ownerUserId: owner, title: 'Refused' }),
+    );
+
+    const spill = () =>
+      capHeadResult(
+        {
+          ...context(),
+          chatId: chat.id,
+          permissionPolicy: compileToolPermissionMap(
+            {
+              read: {
+                allow: [{ field: 'path', regex: '^artifact://' }],
+                reject: [
+                  { field: 'path', literal: 'artifact://mcp__docs__fetch-2' },
+                ],
+              },
+            },
+            'test-policy',
+          ),
+        },
+        'mcp__docs__fetch',
+        { status: 'success', text: 'x'.repeat(40_000) },
+      );
+
+    expect(await spill()).toMatchObject({ artifact: LOCATOR });
+    expect(await spill()).not.toHaveProperty('artifact');
+    // The refused number stays unused, so the next artifact is the third.
+    expect(await spill()).toMatchObject({
+      artifact: 'artifact://mcp__docs__fetch-3',
+    });
+
+    const listed = contentOf(
+      await readArtifact(
+        { ...context(), chatId: chat.id },
+        'read',
+        'artifact://',
+      ),
+    );
+
+    expect(listed.match(/artifact:\/\/mcp__docs__fetch-\d+/gu)).toEqual([
+      'artifact://mcp__docs__fetch-1',
+      'artifact://mcp__docs__fetch-3',
+    ]);
+  });
 });
 
 function contentOf(result: ToolResult): string {
