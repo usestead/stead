@@ -16,7 +16,10 @@ import {
   stopChatMonitor,
 } from "../../api/generated/chats/chats";
 import { ChangeChatJobDtoState } from "../../api/generated/models";
-import type { ChatJobResponse } from "../../api/generated/models";
+import type {
+  ChatJobResponse,
+  ChatMonitorResponse,
+} from "../../api/generated/models";
 import { createAuthenticatedBrowserFetch } from "../../api/fetch";
 import { chatQueryKeys } from "../chat/queries";
 
@@ -59,11 +62,35 @@ export function useChatJobs(chatId: string, enabled: boolean) {
   });
 }
 
-const monitorQueryKey = (chatId: string) => ["chat-monitors", chatId] as const;
+export const chatMonitorsQueryKeys = {
+  all: ["chat-monitors"] as const,
+  chat: (chatId: string) => [...chatMonitorsQueryKeys.all, chatId] as const,
+};
 
-export function useChatMonitors(chatId: string, enabled: boolean) {
+/**
+ * Whether a monitor changes while the Chat has no live Run: while it observes, or while
+ * its last batch waits for one. A settled monitor without a batch can only
+ * expire.
+ */
+function canMonitorChange({ state, delayReason }: ChatMonitorResponse) {
+  return (
+    state === "starting" ||
+    state === "active" ||
+    state === "stale" ||
+    Boolean(delayReason)
+  );
+}
+
+/** `hasLiveRun`: whether the Chat has a Run that can start a monitor. */
+export function useChatMonitors(
+  chatId: string,
+  enabled: boolean,
+  hasLiveRun: boolean,
+) {
+  const liveConnected = useOptionalLiveUpdates()?.connected ?? false;
+
   return useQuery({
-    queryKey: monitorQueryKey(chatId),
+    queryKey: chatMonitorsQueryKeys.chat(chatId),
     queryFn: ({ queryKey: [, id], signal }) =>
       listChatMonitors(
         id,
@@ -71,7 +98,15 @@ export function useChatMonitors(chatId: string, enabled: boolean) {
         createAuthenticatedBrowserFetch(globalThis.fetch),
       ),
     enabled,
-    refetchInterval: JOBS_POLL_MS,
+    // No live message carries a monitor, so poll while a Run could start one
+    // or an existing one can change.
+    refetchInterval: ({ state: { status, data } }) =>
+      liveConnected &&
+      !hasLiveRun &&
+      status === "success" &&
+      !data?.items.some(canMonitorChange)
+        ? false
+        : JOBS_POLL_MS,
   });
 }
 
@@ -88,7 +123,9 @@ export function useStopChatMonitor() {
       ),
     onSettled: async (_data, _error, { chatId }) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: monitorQueryKey(chatId) }),
+        queryClient.invalidateQueries({
+          queryKey: chatMonitorsQueryKeys.chat(chatId),
+        }),
         queryClient.invalidateQueries({
           queryKey: chatQueryKeys.deliveries(chatId),
         }),
