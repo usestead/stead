@@ -2,9 +2,8 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+import { Streamdown, type PluginConfig } from "streamdown";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 // The two packages the plugins load on demand. `loadCode` and `loadMermaid` run
 // when their package is imported, so a test can hold a load or make it fail.
@@ -24,6 +23,7 @@ type Highlight = {
 
 let highlights: Array<Highlight>;
 let root: Root;
+let plugins: PluginConfig;
 
 const tokens = (content: string) => ({
   bg: "transparent",
@@ -49,7 +49,66 @@ function stubIntersectionObserver(visible: boolean) {
   );
 }
 
-beforeEach(() => {
+/** Plugins that load nothing, for the render that loads Streamdown's blocks. */
+const idlePlugins: PluginConfig = {
+  code: {
+    name: "shiki",
+    type: "code-highlighter",
+    getThemes: () => ["github-light", "github-dark"],
+    getSupportedLanguages: () => [],
+    supportsLanguage: () => true,
+    highlight: packages.highlight,
+  },
+  mermaid: {
+    name: "mermaid",
+    type: "diagram",
+    language: "mermaid",
+    getMermaid: () => ({ initialize: () => {}, render: packages.render }),
+  },
+};
+
+const loadLimitMs = 60_000;
+
+// Streamdown imports its code and diagram blocks when it first renders one, and
+// exports neither, so only a render loads them. A slow machine needs seconds
+// for that, which must not count against a test: a test that times out keeps
+// rendering during the next ones. Hence a hook with a limit of its own.
+beforeAll(async () => {
+  stubIntersectionObserver(true);
+  const blocks = createRoot(document.createElement("div"));
+
+  const blocksLoaded = Promise.all([
+    new Promise<void>((resolve) => {
+      packages.highlight.mockImplementation(() => {
+        resolve();
+
+        return null;
+      });
+    }),
+    new Promise<void>((resolve) => {
+      packages.render.mockImplementation(async () => {
+        resolve();
+
+        return { svg: "<svg></svg>" };
+      });
+    }),
+  ]);
+
+  // Not in `act`, which would hold the blocks back until it returns.
+  blocks.render(
+    createElement(
+      Streamdown,
+      { plugins: idlePlugins },
+      "```ts\na\n```\n\n```mermaid\nflowchart LR\n```",
+    ),
+  );
+  await blocksLoaded;
+  blocks.unmount();
+  vi.unstubAllGlobals();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+}, loadLimitMs);
+
+beforeEach(async () => {
   // Each test starts with neither package loaded. A mock keeps what its
   // factory returned, so it is registered again for each test.
   vi.resetModules();
@@ -84,7 +143,9 @@ beforeEach(() => {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-});
+  // Only this module starts afresh; the renderer above stays loaded.
+  plugins = (await import("./streamdown-plugins.js")).streamdownPlugins;
+}, loadLimitMs);
 
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -103,14 +164,10 @@ function heldLoad() {
   return { load: () => held, finish };
 }
 
-async function renderMarkdown() {
-  const { MessageResponse } = await import("./message-response.js");
-
-  return (markdown: string) =>
-    act(async () => {
-      root.render(createElement(MessageResponse, null, markdown));
-    });
-}
+const render = (markdown: string) =>
+  act(async () => {
+    root.render(createElement(Streamdown, { plugins }, markdown));
+  });
 
 const settled = (assertion: () => void) =>
   vi.waitFor(async () => {
@@ -124,19 +181,15 @@ const blockText = () =>
 const isHighlighted = () =>
   document.querySelector("[data-highlighted]") !== null;
 
-async function mermaidPlugin() {
-  const { streamdownPlugins } = await import("./streamdown-plugins.js");
-  const plugin = streamdownPlugins.mermaid;
+function mermaidInstance() {
+  if (!plugins.mermaid) throw new Error("the Mermaid plugin is not configured");
 
-  if (!plugin) throw new Error("the Mermaid plugin is not configured");
-
-  return plugin;
+  return plugins.mermaid.getMermaid();
 }
 
 test("highlights the first code block without another render", async () => {
   const held = heldLoad();
   packages.loadCode = held.load;
-  const render = await renderMarkdown();
   await render("```ts\nconst a = 1;\n```");
   await settled(() => expect(blockText()).toBe("const a = 1;"));
   expect(isHighlighted()).toBe(false);
@@ -151,7 +204,6 @@ test("highlights the first code block without another render", async () => {
 
 test("delivers a result the loaded highlighter already has", async () => {
   packages.highlight.mockImplementation(({ code }) => tokens(code));
-  const render = await renderMarkdown();
   await render("```ts\nconst a = 1;\n```");
 
   await settled(() => expect(isHighlighted()).toBe(true));
@@ -160,7 +212,6 @@ test("delivers a result the loaded highlighter already has", async () => {
 test("a block that streams while the highlighter loads keeps growing", async () => {
   const held = heldLoad();
   packages.loadCode = held.load;
-  const render = await renderMarkdown();
   await render("```ts\nconst");
   await settled(() => expect(blockText()).toBe("const"));
   await render("```ts\nconst a");
@@ -180,7 +231,6 @@ test("a block that streams while the highlighter loads keeps growing", async () 
 });
 
 test("a highlighted block keeps its colors until the next ones arrive", async () => {
-  const render = await renderMarkdown();
   await render("```ts\nconst");
   await settled(() => expect(highlights).toHaveLength(1));
   await act(async () => highlights[0].finish());
@@ -195,20 +245,13 @@ test("a highlighted block keeps its colors until the next ones arrive", async ()
 });
 
 test("a partial language name leaves no result to arrive late", async () => {
-  const { streamdownPlugins } = await import("./streamdown-plugins.js");
   const onResult = vi.fn();
-  const themes = streamdownPlugins.code?.getThemes();
+  const themes = plugins.code?.getThemes();
 
   if (!themes) throw new Error("the code plugin is not configured");
 
-  streamdownPlugins.code?.highlight(
-    { code: "", language: "js", themes },
-    onResult,
-  );
-  streamdownPlugins.code?.highlight(
-    { code: "{}", language: "json", themes },
-    onResult,
-  );
+  plugins.code?.highlight({ code: "", language: "js", themes }, onResult);
+  plugins.code?.highlight({ code: "{}", language: "json", themes }, onResult);
   await settled(() => expect(highlights).toHaveLength(1));
 
   expect(highlights[0].language).toBe("json");
@@ -217,7 +260,6 @@ test("a partial language name leaves no result to arrive late", async () => {
 test("a failed highlighter load leaves the whole text and is tried again", async () => {
   const load = vi.fn().mockRejectedValue(new Error("chunk failed"));
   packages.loadCode = load;
-  const render = await renderMarkdown();
   await render("```ts\nconst");
   await settled(() => expect(load).toHaveBeenCalled());
   await render("```ts\nconst a");
@@ -236,14 +278,17 @@ test("a failed highlighter load leaves the whole text and is tried again", async
 test("an unsafe diagram never loads Mermaid", async () => {
   const load = vi.fn(async () => {});
   packages.loadMermaid = load;
-  const { render } = (await mermaidPlugin()).getMermaid();
+  const diagram = mermaidInstance();
 
   await expect(
-    render("id", 'flowchart LR\n  a@{ img: "https://attacker.example/p" }'),
+    diagram.render(
+      "id",
+      'flowchart LR\n  a@{ img: "https://attacker.example/p" }',
+    ),
   ).rejects.toThrow("Mermaid image nodes are not supported");
   expect(load).not.toHaveBeenCalled();
   // A safe source loads it, and is the only one it receives.
-  await render("id", "flowchart LR\n  API --> Worker");
+  await diagram.render("id", "flowchart LR\n  API --> Worker");
 
   expect(load).toHaveBeenCalledTimes(1);
   expect(packages.render.mock.calls).toEqual([
@@ -263,9 +308,9 @@ test("the first render already has the security configuration", async () => {
 
     return { svg: "<svg></svg>" };
   });
-  const { render } = (await mermaidPlugin()).getMermaid();
+  const diagram = mermaidInstance();
 
-  await expect(render("id", "flowchart LR")).resolves.toEqual({
+  await expect(diagram.render("id", "flowchart LR")).resolves.toEqual({
     svg: "<svg></svg>",
   });
 });
@@ -274,7 +319,6 @@ test("a failed Mermaid load shows the diagram error and is tried again", async (
   const load = vi.fn().mockRejectedValue(new Error("chunk failed"));
   packages.loadMermaid = load;
   stubIntersectionObserver(true);
-  const render = await renderMarkdown();
   await render("```mermaid\nflowchart LR\n  API --> Worker\n```");
   await settled(() =>
     expect(document.body.textContent).toContain(
@@ -283,7 +327,7 @@ test("a failed Mermaid load shows the diagram error and is tried again", async (
   );
   expect(document.body.textContent).not.toContain("Loading diagram");
   await expect(
-    (await mermaidPlugin()).getMermaid().render("id", "flowchart LR"),
+    mermaidInstance().render("id", "flowchart LR"),
   ).rejects.toMatchObject({
     message: "The diagram library could not be loaded",
     cause: expect.any(Error),
@@ -303,9 +347,9 @@ test("a failed Mermaid load shows the diagram error and is tried again", async (
 
 test("an error from Mermaid about the source keeps its own text", async () => {
   packages.render.mockRejectedValue(new Error("Parse error on line 2"));
-  const { render } = (await mermaidPlugin()).getMermaid();
+  const diagram = mermaidInstance();
 
-  await expect(render("id", "flowchart LR\n  API --")).rejects.toThrow(
+  await expect(diagram.render("id", "flowchart LR\n  API --")).rejects.toThrow(
     "Parse error on line 2",
   );
 });
