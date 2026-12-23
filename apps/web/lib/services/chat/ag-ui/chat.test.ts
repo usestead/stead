@@ -426,7 +426,7 @@ describe("AgUiChat", () => {
 
     const listener = vi.fn();
     chat.subscribe(listener);
-    await chat.resumeStream();
+    expect(await chat.resumeStream()).toBe(true);
 
     expect(listener).not.toHaveBeenCalled();
     expect(finishes).toEqual([]);

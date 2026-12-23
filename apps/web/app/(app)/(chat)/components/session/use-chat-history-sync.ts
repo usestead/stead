@@ -21,7 +21,10 @@ import {
   type StreamInterruption,
 } from "@/lib/services/chat/stream-repair";
 
-import { streamingRunId } from "@/lib/services/chat/run-notifications";
+import {
+  isTerminalRunStatus,
+  streamingRunId,
+} from "@/lib/services/chat/run-notifications";
 
 type UseChatHistorySyncArgs = {
   chatExists: boolean;
@@ -50,24 +53,26 @@ type UseChatHistorySyncArgs = {
  *  (#261). */
 export function useChatHistorySync(args: UseChatHistorySyncArgs) {
   const { resume, resumeStream, refreshChatMessages, messages, status } = args;
+  const { latestRun } = args;
   // One attach per mount for the `resume` probe; the repair below claims the
   // same slot so the two cannot start two reconnects on the same chat
   // (#259/#260).
   const attachedRef = useRef(false);
 
-  // Always re-read history once the probe settles, INCLUDING when it answers
-  // 204. `AgUiChat.resumeStream` reports no finish for a Chat with no
-  // executing Run — so that path emits no callback at all, and with a 60s
-  // staleTime nothing else would refetch. That is precisely the case where
-  // the run went terminal between this page's history read and the probe,
-  // i.e. where the answer is durable and the log is the only stale thing
-  // (#261). Cheap and idempotent otherwise: the adoption below is a no-op
-  // when the refetch brings nothing new.
-  // Promise.resolve: a stubbed/void-returning `resumeStream` must not throw
-  // here.
-  const attach = useCallback(() => {
-    void Promise.resolve(resumeStream()).finally(refreshChatMessages);
-  }, [resumeStream, refreshChatMessages]);
+  // Re-read history once the attach settles, INCLUDING when it answers 204.
+  // `AgUiChat.resumeStream` reports no finish for a Chat with no executing
+  // Run, and with a 60s staleTime nothing else would refetch, so a Run that
+  // went terminal between this page's history read and the attach would stay
+  // out of the log although its answer is durable (#261). `historyIsFinal`
+  // rules that case out, and then a 204 needs no second read.
+  const attach = useCallback(
+    (historyIsFinal = false) => {
+      void resumeStream().then((noExecutingRun) => {
+        if (!(noExecutingRun && historyIsFinal)) refreshChatMessages();
+      }, refreshChatMessages);
+    },
+    [resumeStream, refreshChatMessages],
+  );
 
   // One attach per mount: Strict Mode invokes this mount effect twice, and
   // two reconnects on one chat would race on its log (#259/#260). Each route
@@ -75,8 +80,10 @@ export function useChatHistorySync(args: UseChatHistorySyncArgs) {
   useEffect(() => {
     if (!resume || attachedRef.current) return;
     attachedRef.current = true;
-    attach();
-  }, [resume, attach]);
+    // Only this probe follows the history read directly. Every other attach
+    // comes after a send or a drop, when `latestRun` can be an earlier Run.
+    attach(latestRun === null || isTerminalRunStatus(latestRun.status));
+  }, [resume, attach, latestRun]);
 
   // The repair episode itself — immediate first attempt, equal-jitter retries,
   // capped — lives in its own module. This hook owns only the attach and the

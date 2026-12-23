@@ -189,9 +189,10 @@ export class AgUiChat {
    * a send overtakes while it is still connecting yields to that send. With no
    * executing Run, it clears stale disconnect errors for the durable-history
    * handoff. A failed network attach reports interruption for bounded repair.
+   * Resolves to true only when the server answered that no Run executes.
    */
-  readonly resumeStream = async (): Promise<void> => {
-    if (this.active !== null) return;
+  readonly resumeStream = async (): Promise<boolean> => {
+    if (this.active !== null) return false;
     const abort = new AbortController();
     this.active = abort;
     let events: AsyncIterable<AGUIEvent> | null = null;
@@ -211,7 +212,7 @@ export class AgUiChat {
       // Aborting closes whatever response the attach was given.
       abort.abort();
 
-      return;
+      return false;
     }
 
     if (events === null) {
@@ -221,14 +222,18 @@ export class AgUiChat {
         this.reconnectFailed(failure);
       } else if (!abort.signal.aborted) {
         this.clearError();
+
+        return true;
       }
 
-      return;
+      return false;
     }
 
     const attached = events;
 
     await this.stream(() => Promise.resolve(attached), abort);
+
+    return false;
   };
 
   private reconnectFailed(error: Error): void {

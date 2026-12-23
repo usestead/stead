@@ -92,7 +92,7 @@ function historySyncProps(
   return {
     chatExists: true,
     resume: false,
-    resumeStream: vi.fn(async () => {}),
+    resumeStream: vi.fn(async () => false),
     refreshChatMessages: vi.fn(),
     chatMessages: [],
     messages: [],
@@ -103,6 +103,26 @@ function historySyncProps(
     awaitedMessageIds: [],
     onHandoffAttached: vi.fn(),
     ...overrides,
+  };
+}
+
+function runFixture(
+  status: NonNullable<HistorySyncProps["latestRun"]>["status"],
+): HistorySyncProps["latestRun"] {
+  return {
+    id: "run-1",
+    kind: "turn",
+    messageId: "message-1",
+    status,
+    followUpAction: null,
+    selector: "model-1",
+    modelId: "model-1",
+    effort: null,
+    permissionMode: "default",
+    error: null,
+    errorCode: null,
+    errorResetsAt: null,
+    quotaWait: null,
   };
 }
 
@@ -157,6 +177,58 @@ describe("useChatHistorySync", () => {
 
     rerender({ ...props, messages: [] });
     expect(props.resumeStream).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the history re-read after the mount probe", () => {
+    async function historyReadsAfterProbe(
+      latestRun: HistorySyncProps["latestRun"],
+      noExecutingRun: boolean,
+    ) {
+      const props = historySyncProps({
+        resume: true,
+        latestRun,
+        resumeStream: vi.fn(async () => noExecutingRun),
+      });
+
+      renderHistorySync(props);
+      expect(props.resumeStream).toHaveBeenCalledOnce();
+      // A task, so every microtask of the settled probe has run.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+      return vi.mocked(props.refreshChatMessages).mock.calls.length;
+    }
+
+    it("is skipped when no Run executes and history already held the newest Run's end", async () => {
+      expect(await historyReadsAfterProbe(runFixture("completed"), true)).toBe(
+        0,
+      );
+      expect(await historyReadsAfterProbe(null, true)).toBe(0);
+    });
+
+    it("happens when the Run ended between the history read and the probe", async () => {
+      expect(
+        await historyReadsAfterProbe(runFixture("running_model"), true),
+      ).toBe(1);
+    });
+
+    it("happens when the probe attached to a stream or failed", async () => {
+      expect(await historyReadsAfterProbe(runFixture("completed"), false)).toBe(
+        1,
+      );
+    });
+
+    it("happens after a repair, whose Run history has not read", async () => {
+      const props = historySyncProps({
+        latestRun: runFixture("completed"),
+        interruption: { runId: "run-2", seq: 1 },
+        resumeStream: vi.fn(async () => true),
+      });
+
+      renderHistorySync(props);
+      await waitFor(() =>
+        expect(props.refreshChatMessages).toHaveBeenCalledOnce(),
+      );
+    });
   });
 
   it("leaves the log alone when nothing asked for a probe", () => {
