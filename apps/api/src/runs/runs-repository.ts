@@ -658,7 +658,7 @@ export class RunEventsRepository {
     { newest = false }: { newest?: boolean } = {},
   ): Promise<RunEvent | undefined> {
     const [row] = await this.db
-      .select()
+      .select({ run_events: runEvents })
       .from(runEvents)
       .innerJoin(runs, eq(runEvents.runId, runs.id))
       .where(
@@ -705,7 +705,7 @@ export class RunEventsRepository {
     }
 
     const query = this.db
-      .select()
+      .select({ run_events: runEvents })
       .from(runEvents)
       .innerJoin(runs, eq(runEvents.runId, runs.id))
       .where(and(...predicates))
