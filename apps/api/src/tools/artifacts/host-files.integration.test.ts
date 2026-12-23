@@ -5,7 +5,7 @@
  * (tool-artifacts "Missing artifact files are restored").
  */
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { create } from '@bufbuild/protobuf';
@@ -19,6 +19,9 @@ import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import { BashJobRegistryRunStageService } from '../../jobs/bash-job-registry-run-stage.service';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { newChatJob } from '../../testing/chat-job-rows';
+import { compileTestPermissionPolicy } from '../../testing/tool-permission-policy';
+import { bashTool } from '../bash';
+import { type ToolContext, type ToolResult } from '../types';
 import { reserveArtifactSeq, writeToolArtifact } from './artifact-writer';
 import { ArtifactsRepository } from './artifacts-repository';
 import { artifactDirectory, reconcileArtifactFiles } from './host-files';
@@ -162,7 +165,7 @@ describe('artifact host files', () => {
           },
         ],
       },
-      { maxBytes: 1_048_576 },
+      { maxBytes: 8_388_608 },
     );
   }
 
@@ -195,6 +198,93 @@ describe('artifact host files', () => {
         readFile(join(directory, 'stderr.txt'), 'utf8'),
       ).resolves.toBe('warning\n');
     }
+  });
+
+  /** A host `bash` call whose command is `run`, at its start. */
+  function bashContext(
+    chatId: string,
+    run: () => Promise<ToolResult>,
+  ): ToolContext {
+    return {
+      configuredCredentials: [],
+      userId: owner,
+      chatId,
+      ownerDb: bindOwnerRunner(tenantDb, owner),
+      localMachine: 'host',
+      defaultMachine: 'host',
+      artifactHostFiles: true,
+      permissionPolicy: compileTestPermissionPolicy(),
+      bashJobs: { run, recheckJob: vi.fn() },
+    };
+  }
+
+  it.each([
+    { delivery: 'foreground', input: {} },
+    { delivery: 'background', input: { async: true } },
+  ])(
+    'costs a $delivery bash call one listing when every file matches',
+    async ({ input }) => {
+      const chatId = await createChat();
+
+      for (let index = 0; index < 5; index += 1) {
+        await writeStreams(chatId, `output ${index}\n`);
+      }
+
+      const run = vi.fn(() => Promise.resolve({ status: 'success' as const }));
+      const context = bashContext(chatId, run);
+      await reconcileArtifactFiles(context);
+      const transactions = vi.spyOn(tenantDb, 'runAs');
+
+      const listing = vi.spyOn(
+        ArtifactsRepository.prototype,
+        'listChatPartFiles',
+      );
+
+      const content = vi.spyOn(
+        ArtifactsRepository.prototype,
+        'findPartContents',
+      );
+
+      await bashTool.execute(context, { command: 'printf ready', ...input });
+
+      expect(run).toHaveBeenCalledOnce();
+      expect(listing).toHaveBeenCalledOnce();
+      expect(transactions).toHaveBeenCalledOnce();
+      expect(content).not.toHaveBeenCalled();
+    },
+  );
+
+  it('gives every parallel bash call of one step the whole file', async () => {
+    const chatId = await createChat();
+    // Large enough that a write in place takes longer than one read.
+    const stored = Buffer.alloc(8_000_000, 'stored output\n');
+    const { seq } = await writeStreams(chatId, stored.toString());
+    const directory = join(artifactDirectory(chatId), `bash-${seq}`);
+    const file = join(directory, 'stdout.txt');
+    const seen: Array<boolean> = [];
+
+    // Each command reads the file while other calls still repair it.
+    const context = bashContext(chatId, async () => {
+      seen.push((await readFile(file)).equals(stored));
+
+      return { status: 'success' };
+    });
+
+    await reconcileArtifactFiles(context);
+    await writeFile(file, 'changed');
+
+    await Promise.all(
+      Array.from({ length: 8 }, async () =>
+        bashTool.execute(context, { command: 'printf ready' }),
+      ),
+    );
+
+    expect(seen).toEqual(Array.from({ length: 8 }, () => true));
+    expect((await readFile(file)).equals(stored)).toBe(true);
+    expect((await readdir(directory)).toSorted()).toEqual([
+      'stderr.txt',
+      'stdout.txt',
+    ]);
   });
 
   it('reads only the named parts of the given Chat, and only for its owner', async () => {
