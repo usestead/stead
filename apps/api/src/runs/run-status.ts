@@ -7,6 +7,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { storableJson } from '../common/storable-json';
 import { runEvents, runs, type RunStatus } from '../db/schema/chats';
 
 /** A dispatch records availability. The terminal event distinguishes an
@@ -100,7 +101,7 @@ export function markFinishedUpdate(
     finishedAt: new Date(),
   };
 
-  if (options?.error !== undefined) update.error = options.error;
+  if (options?.error !== undefined) update.error = storableJson(options.error);
 
   if (status === 'completed' && options?.attemptId !== undefined) {
     update.completedAttemptId = options.attemptId;

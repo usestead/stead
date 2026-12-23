@@ -51,6 +51,17 @@ function backgroundRefusal(
   };
 }
 
+/** `bash -c` takes the command as a process argument, which cannot hold NUL. */
+function nulCommandRefusal(command: string): ToolResult | undefined {
+  if (!command.includes('\0')) return undefined;
+
+  return {
+    status: 'error',
+    type: 'invalid_input',
+    message: 'The command must not contain NUL. No process started.',
+  };
+}
+
 export const bashTool: Tool<BashInput> = hostCapabilityTool({
   id: 'bash',
   classification: 'execute_code',
@@ -103,10 +114,12 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
 
     if (pinRefusal !== undefined) return pinRefusal;
 
-    // Before the attempt is recorded: the daemon refuses the name too, but the
-    // Machine boundary reports that refusal without naming the variable.
+    // Before the attempt is recorded: the daemon refuses a managed name too, but
+    // the Machine boundary reports that refusal without naming the variable.
     return (
-      managedEnvironmentRefusal(input.env) ?? runDaemonBash(context, routed)
+      nulCommandRefusal(input.command) ??
+      managedEnvironmentRefusal(input.env) ??
+      runDaemonBash(context, routed)
     );
   },
 });

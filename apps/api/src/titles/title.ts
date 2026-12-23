@@ -11,6 +11,7 @@
 
 import { jsonSchema } from 'ai';
 
+import { storableText } from '../common/storable-json';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 
 /**
@@ -123,7 +124,7 @@ export function sanitizeTitle(raw: string): string {
     .replaceAll(/\s+/g, ' ')
     .trim();
 
-  return cleaned.slice(0, MAX_TITLE_LENGTH).trim();
+  return storableText(cleaned.slice(0, MAX_TITLE_LENGTH).trim());
 }
 
 export function titlePromptInput(raw: string): string {
