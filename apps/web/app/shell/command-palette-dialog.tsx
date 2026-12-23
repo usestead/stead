@@ -73,9 +73,15 @@ function passThroughServerResultsFilter(
  * ⌘K listener live with the provider (`command-palette.tsx`), which is in
  * every page's first chunk; this file is not.
  */
-function useCommandPaletteState(setOpen: (open: boolean) => void) {
+function useCommandPaletteState(
+  open: boolean,
+  setOpen: (open: boolean) => void,
+) {
   const router = useRouter();
-  const { data: chatsData } = useChatsQuery();
+  // The dialog stays mounted after a close, so both queries stop with it: a
+  // closed palette must not refetch on every chat-list invalidation. Reopening
+  // refetches what went stale meanwhile.
+  const { data: chatsData } = useChatsQuery(undefined, open);
   const chats = chatsData?.pages.flat() ?? [];
 
   // Controlled input drives both the debounced content search and the server-
@@ -85,8 +91,10 @@ function useCommandPaletteState(setOpen: (open: boolean) => void) {
   const [query, setQuery] = useState("");
   const debounced = useDebouncedValue(query, 300);
 
-  const { data: searchResults, isFetching: isSearching } =
-    useChatSearchQuery(debounced);
+  const { data: searchResults, isFetching: isSearching } = useChatSearchQuery(
+    debounced,
+    open,
+  );
 
   const searching = debounced.trim().length >= MIN_SEARCH_LENGTH;
   // `query` has moved on but the 300ms debounce timer hasn't caught up yet —
@@ -375,7 +383,7 @@ export function CommandPaletteDialog({
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
-  const state = useCommandPaletteState(setOpen);
+  const state = useCommandPaletteState(open, setOpen);
   const { router, chats, query, setQuery } = state;
   const { searchResults, isSearching, searching, resultsStale, run } = state;
 

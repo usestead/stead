@@ -41,16 +41,16 @@ export const chatSearchQueryKey = chatQueryKeys.search;
 
 /**
  * `q` should already be the DEBOUNCED, trimmed term. The query only runs at or
- * above MIN_SEARCH_LENGTH; TanStack passes an AbortSignal that cancels the
- * in-flight request when the term changes (a fresh keystroke).
+ * above MIN_SEARCH_LENGTH while `enabled`; TanStack passes an AbortSignal that
+ * cancels the in-flight request when the term changes (a fresh keystroke).
  */
-export function useChatSearchQuery(q: string) {
+export function useChatSearchQuery(q: string, enabled: boolean) {
   const trimmed = q.trim();
 
   return useQuery({
     queryKey: chatSearchQueryKey({ q: trimmed }),
     queryFn: ({ signal }) => searchChats(trimmed, signal),
-    enabled: trimmed.length >= MIN_SEARCH_LENGTH,
+    enabled: enabled && trimmed.length >= MIN_SEARCH_LENGTH,
     staleTime: 30_000,
   });
 }
