@@ -125,10 +125,8 @@ async function boundedSpill(
  * The full model rendering as one artifact part.
  * `undefined` means the Run has no reader, so nothing is promised; a failed
  * write — including a part over `tools.artifacts.maxBytes`, which the writer
- * refuses before allocating a number — is `not-stored`. The allocated locator
- * is checked against the `read` group again, because the probe before the
- * write cannot know the counter value; a denied locator is not advertised,
- * and its already-written row stays an orphan the store has no delete for.
+ * refuses before allocating a number — is `not-stored`. So is an allocated
+ * locator the Run cannot read.
  */
 async function storeHeadRendering(
   context: ToolContext,
@@ -168,8 +166,7 @@ export type SinglePartArtifact = {
 /**
  * Store one part for a tool, or nothing. A Run without a reader gets nothing;
  * a failed write — the writer refuses a part over `tools.artifacts.maxBytes`
- * before allocating a number — is the same. The allocated locator is judged
- * again, because the probe before the write cannot know the counter value.
+ * before allocating a number — is the same.
  */
 export async function storeSinglePartArtifact(
   context: ToolContext,
@@ -191,7 +188,8 @@ type SinglePartWrite =
   | { readonly kind: 'written'; readonly written: WrittenArtifact };
 
 /**
- * Write one part after probing the Run, then re-check the allocated locator.
+ * Write one part after probing the Run. The probe cannot know the counter
+ * value, so the writer judges the allocated locator before it stores a row.
  * A failed write or an unreachable locator throws, so the caller settles one
  * outcome.
  */
@@ -210,12 +208,12 @@ async function writeSinglePart(
 
   // A host route needs the file it would name: when the writer made none,
   // only `read` reaches the artifact.
-  const reachable =
-    written.hostDirectory === undefined
-      ? readAdmitsArtifact(context, toolName, written.seq)
-      : canReadArtifacts(context, toolName, written.seq);
-
-  if (!reachable) throw new Error('The artifact is not reachable.');
+  if (
+    written.hostDirectory === undefined &&
+    !readAdmitsArtifact(context, toolName, written.seq)
+  ) {
+    throw new Error('The artifact is not reachable.');
+  }
 
   return { kind: 'written', written };
 }
@@ -247,6 +245,7 @@ function writePart(
     {
       maxBytes: artifactMaxBytes(context),
       hostFiles: context.artifactHostFiles === true,
+      admits: (seq) => canReadArtifacts(context, toolName, seq),
       abortSignal: context.abortSignal,
       timeoutSignal: context.timeoutSignal,
     },

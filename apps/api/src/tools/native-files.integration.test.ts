@@ -213,6 +213,45 @@ describe('native file authority and durable effects', () => {
     expect(await readFile(path, 'utf8')).toBe('independent change');
   });
 
+  it('runs bash with the variables env adds', async () => {
+    await expect(
+      runTool(
+        bashTool,
+        {
+          command: 'echo "DEMO_VAR=$DEMO_VAR"',
+          env: { DEMO_VAR: 'injected-value' },
+        },
+        context,
+        5,
+      ),
+    ).resolves.toMatchObject({
+      status: 'success',
+      stdout: 'DEMO_VAR=injected-value\n',
+    });
+  });
+
+  it('refuses a managed base variable before the attempt is recorded', async () => {
+    await expect(
+      runTool(
+        bashTool,
+        { command: 'printf changed > notes', env: { PATH: '/tmp' } },
+        context,
+        5,
+      ),
+    ).resolves.toMatchObject({
+      status: 'error',
+      type: 'unavailable',
+      message:
+        'Environment variable PATH cannot replace a managed base variable.',
+    });
+
+    const events = await tenantDb.runAs(owner, (tx) =>
+      new RunEventsRepository(tx).listByRunId(runId, owner),
+    );
+
+    expect(events.map((event) => event.eventType)).toEqual(['run.started']);
+  });
+
   it('records a daemon result for a large command without legacy process binding', async () => {
     const result = await runTool(
       bashTool,

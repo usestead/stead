@@ -698,7 +698,8 @@ it('does not advertise a locator the read group denies after allocation', async 
 
   expect(result).not.toHaveProperty('artifact');
   expect(spilled(result).truncationNotice).toContain('left out: 10 results');
-  expect(writes.insertParts).toHaveBeenCalled();
+  expect(writes.insertArtifact).not.toHaveBeenCalled();
+  expect(writes.insertParts).not.toHaveBeenCalled();
 });
 
 it('stores nothing without a Run id and keeps the tool name as the call id', async () => {

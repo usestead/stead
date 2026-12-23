@@ -149,6 +149,15 @@ type ChatTranscriptMessageListProps = ChatTranscriptMessagesProps & {
   onForked: (forkedChatId: string) => void;
 };
 
+/** The status an idle row sees: only whether the chat is busy, which disables
+ *  its fork. The steps between busy statuses belong to the last row, so they
+ *  must not break the other rows' memo. */
+function idleRowStatus(status: ChatStatus): ChatStatus {
+  return status === "submitted" || status === "streaming"
+    ? "streaming"
+    : "ready";
+}
+
 /** The mapped message rows only — kept separate so the parent stays under
  *  the per-function line budget after the stable `onForked` callback.
  *  Exported for the memo regression harness (stream-tick idle-row commits). */
@@ -174,21 +183,21 @@ export function ChatTranscriptMessageList({
     absorbedThroughSeq: compaction?.absorbedThroughSeq ?? null,
   });
 
+  const lastIndex = displayMessages.length - 1;
+
   return displayMessages.map((message, index) => (
     <ChatTranscriptMessage
       key={`message-${messageRenderKey(message)}`}
       chatId={chatId}
       message={message}
       index={index}
-      isLast={index === displayMessages.length - 1}
+      isLast={index === lastIndex}
       compaction={compaction}
       compactionIndex={compactionIndex}
       availableModels={availableModels}
       roles={roles}
-      status={status}
-      latestRun={
-        actions && index === displayMessages.length - 1 ? latestRun : null
-      }
+      status={index === lastIndex ? status : idleRowStatus(status)}
+      latestRun={actions && index === lastIndex ? latestRun : null}
       onFollowUp={onFollowUp}
       onInspectContext={onInspectContext}
       onForked={onForked}
