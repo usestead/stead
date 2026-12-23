@@ -222,7 +222,7 @@ describe('createOperatorConnector', () => {
     await repository.markNeedsLogin({ id: row.id, expectedVersion: 1 });
 
     // A login lands right after the opening reads the grants of the resource.
-    vi.spyOn(repository, 'listInstallationGrants').mockImplementationOnce(
+    vi.spyOn(repository, 'listResourceGrants').mockImplementationOnce(
       async () => {
         const rows = [...repository.rows.values()];
         const now = repository.rows.get(row.id);
@@ -438,8 +438,7 @@ describe('createOperatorConnector', () => {
 
     if (opening.kind !== 'connection') throw new Error('expected a connection');
 
-    repository.listInstallationGrants = () =>
-      Promise.reject(new Error('db down'));
+    repository.listResourceGrants = () => Promise.reject(new Error('db down'));
 
     await opening.fetch(GRANT_RESOURCE, {
       method: 'POST',

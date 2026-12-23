@@ -437,6 +437,24 @@ describe('StoredCredentialRepository installation grants', () => {
     ]);
   });
 
+  it('listResourceGrants filters one holder by resource, whatever the issuer', async () => {
+    const rows = [grantRow()];
+    const { repository, executed, wheres } = setup({ selected: rows });
+
+    await expect(
+      repository.listResourceGrants(null, GRANT_KEY.resource),
+    ).resolves.toEqual(rows);
+
+    expect(executed).toEqual([SYSTEM_MARKER]);
+
+    expect(wheres).toEqual([
+      {
+        sql: '(("stored_credentials"."service" = $1) and ("stored_credentials"."kind" = $2) and (("stored_credentials"."owner_user_id" is null)) and ("stored_credentials"."resource" = $3))',
+        params: ['mcp', 'oauth', GRANT_KEY.resource],
+      },
+    ]);
+  });
+
   it('insertInstallationGrant stores generation 1 with no owner and no name', async () => {
     const stored = grantRow({ id: 'g1' });
     const expiresAt = new Date('2030-01-01');

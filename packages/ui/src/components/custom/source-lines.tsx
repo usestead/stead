@@ -6,12 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import {
-  type BundledLanguage,
-  bundledLanguages,
-  codeToTokens,
-  type ThemedToken,
-} from "shiki";
+import type { BundledLanguage, ThemedToken } from "shiki";
 
 import { ScrollRegion } from "@workspace/ui/components/custom/scroll-region";
 import { cn } from "@workspace/ui/lib/utils";
@@ -57,54 +52,52 @@ export function numberLines(text: string, start = 1): Array<SourceLine> {
   }));
 }
 
-/**
- * The Shiki grammar for a path's file extension or bare file name
- * (`Dockerfile`), or `undefined` when Shiki bundles none. A trailing `read`
- * selector (`main.ts:3-4`) is ignored.
- */
-export function languageForPath(path: string): BundledLanguage | undefined {
-  const name = (path.split("/").at(-1) ?? "").toLowerCase();
-
-  const extension = name.includes(".")
-    ? name.slice(name.lastIndexOf(".") + 1)
-    : name;
-
-  const candidate = extension.split(":")[0] ?? "";
-
-  // SAFETY: `Object.hasOwn` just confirmed `candidate` is a key of
-  // `bundledLanguages`, whose keys are exactly `BundledLanguage`.
-  return Object.hasOwn(bundledLanguages, candidate)
-    ? (candidate as BundledLanguage)
-    : undefined;
-}
-
 type HighlightState = {
   code: string;
-  language: BundledLanguage;
+  path: string;
   tokens: Array<Array<ThemedToken>>;
 };
+
+/** `null` when Shiki has no grammar for `path` and none is given instead. */
+async function highlightSource(
+  code: string,
+  path: string,
+  fallbackLanguage: BundledLanguage | undefined,
+) {
+  const { codeToTokens, languageForPath } =
+    await import("@workspace/ui/lib/highlighter");
+
+  const lang = languageForPath(path) ?? fallbackLanguage;
+
+  if (lang === undefined) return null;
+
+  const { tokens } = await codeToTokens(code, {
+    lang,
+    // High-contrast palettes keep every token at WCAG AA on the muted panel.
+    themes: {
+      light: "github-light-high-contrast",
+      dark: "github-dark-high-contrast",
+    },
+  });
+
+  return tokens;
+}
 
 /** Dual-theme tokens for `code`, or `null` before they resolve, without a
  *  grammar, or when highlighting fails; the caller then shows plain text. */
 function useHighlightedTokens(
   code: string,
-  language: BundledLanguage | undefined,
+  path: string | undefined,
+  fallbackLanguage: BundledLanguage | undefined,
 ): Array<Array<ThemedToken>> | null {
   const [state, setState] = useState<HighlightState | null>(null);
   useEffect(() => {
-    if (language === undefined) return;
+    if (path === undefined) return;
     // Ignore a stale result that resolves after `code` changed.
     let active = true;
-    codeToTokens(code, {
-      lang: language,
-      // High-contrast palettes keep every token at WCAG AA on the muted panel.
-      themes: {
-        light: "github-light-high-contrast",
-        dark: "github-dark-high-contrast",
-      },
-    }).then(
-      ({ tokens }) => {
-        if (active) setState({ code, language, tokens });
+    highlightSource(code, path, fallbackLanguage).then(
+      (tokens) => {
+        if (active) setState(tokens && { code, path, tokens });
       },
       () => {
         if (active) setState(null);
@@ -114,11 +107,9 @@ function useHighlightedTokens(
     return () => {
       active = false;
     };
-  }, [code, language]);
+  }, [code, path, fallbackLanguage]);
 
-  return state?.code === code && state.language === language
-    ? state.tokens
-    : null;
+  return state?.code === code && state.path === path ? state.tokens : null;
 }
 
 export type SourceLinesProps = {
@@ -127,8 +118,11 @@ export type SourceLinesProps = {
   lines: ReadonlyArray<SourceLine>;
   /** Accessible name of the height-capped scroll region. */
   label: string;
-  /** Shiki grammar for syntax highlighting; plain text when absent. */
-  language?: BundledLanguage;
+  /** The source's path or URL. Its extension or file name picks the Shiki
+   *  grammar; plain text when there is none, or no path. */
+  path?: string;
+  /** Shiki grammar when `path` names none. */
+  fallbackLanguage?: BundledLanguage;
   /** Source line numbers to emphasize, e.g. a search's matching lines. */
   emphasized?: ReadonlySet<number>;
 };
@@ -234,12 +228,14 @@ function SourceLineRow({
 export function SourceLines({
   lines,
   label,
-  language,
+  path,
+  fallbackLanguage,
   emphasized,
 }: SourceLinesProps): ReactElement {
   const tokens = useHighlightedTokens(
     lines.map((line) => line.text).join("\n"),
-    language,
+    path,
+    fallbackLanguage,
   );
 
   const highlighted = tokens?.length === lines.length ? tokens : null;

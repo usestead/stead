@@ -111,7 +111,7 @@ describe('ssh bash over a real sshd', () => {
 
   afterAll(async () => {
     for (const client of clients) client.dispose();
-    await fixture.dispose();
+    await fixture?.dispose();
   });
 
   beforeEach(() => {

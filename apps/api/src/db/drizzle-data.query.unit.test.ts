@@ -36,6 +36,9 @@ import {
 } from '../chats/messages/recency-digest-message-projections';
 import { createRecencyDigestItem } from '../chats/recency-digest-item';
 import { countAbsorbedMessages } from '../chats/messages/absorbed-message-count';
+import * as runStatus from '../runs/run-status';
+import { RunStreamBridgeService } from '../runs/run-stream-bridge';
+import { RunEventsRepository, RunsRepository } from '../runs/runs-repository';
 
 const text = (value: string) => [{ type: 'text', text: value }];
 
@@ -679,6 +682,58 @@ describe('database data-query PostgreSQL regressions', () => {
           })
         ).map(({ id }) => id),
       ).toEqual([original.id, trigger.id]);
+    });
+  });
+
+  it('streams a terminal event that commits inside the poll that read none', async () => {
+    const owner = await seedUser();
+    const foreignOwner = await seedUser();
+    const chatId = await seedChat(owner, 'streamed');
+
+    const run = await tenantDb.runAs(owner, (tx) =>
+      new RunsRepository(tx).create({
+        chatId,
+        messageId: null,
+        userId: owner,
+        modelId: 'model-a',
+      }),
+    );
+
+    const { findRunStatus } = runStatus;
+
+    // The Run finishes on another connection after the poll's event read and
+    // before its status read.
+    const finish = vi
+      .spyOn(runStatus, 'findRunStatus')
+      .mockImplementationOnce(async (...args) => {
+        await tenantDb.runAs(owner, async (tx) => {
+          await new RunEventsRepository(tx).append(run.id, 'run.cancelled');
+          await tx.execute(
+            sql`update runs set status = 'cancelled' where id = ${run.id}::uuid`,
+          );
+        });
+
+        return findRunStatus(...args);
+      });
+
+    const bridge = new RunStreamBridgeService(tenantDb);
+
+    const stream = (userId: string) =>
+      bridge
+        .createUiMessageStreamResponse({ chatId, runId: run.id, userId })
+        .text();
+
+    await expect(stream(owner)).resolves.toContain(
+      '"outcome":{"type":"cancelled"',
+    );
+    expect(finish).toHaveBeenCalledOnce();
+
+    // A Run of another owner reads as a missing one: no event, no status.
+    await expect(stream(foreignOwner)).resolves.not.toContain('RUN_FINISHED');
+    await tenantDb.runAs(foreignOwner, async (tx) => {
+      await expect(
+        runStatus.findRunStatus(tx, run.id, foreignOwner),
+      ).resolves.toBeUndefined();
     });
   });
 });

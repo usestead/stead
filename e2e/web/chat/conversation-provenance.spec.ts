@@ -276,14 +276,16 @@ test.describe("conversation provenance (browser, full stack)", () => {
     // source message by opaque sequence, not by the position in a page array,
     // and leave it on screen without the test scrolling to it.
     await page.goto(`/chat/${sourceChatId}#msg-${source.seq}`);
-    const target = page.locator(`#msg-${source.seq}`);
+    // Inside the log role, here and after the reload: React's hidden stream
+    // segment can still hold the server's copy of the transcript.
+    const target = log.locator(`#msg-${source.seq}`);
     await expect(target).toHaveCount(1, { timeout: 15_000 });
     await expect(target).toContainText(CONVERSATION_SEARCH_QUERY);
     await expect(target).toBeInViewport();
     await expect(page).toHaveURL(`/chat/${sourceChatId}#msg-${source.seq}`);
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    const reloadedTarget = page.locator(`#msg-${source.seq}`);
+    const reloadedTarget = log.locator(`#msg-${source.seq}`);
     await expect(reloadedTarget).toHaveCount(1, { timeout: 15_000 });
     await expect(reloadedTarget).toContainText(CONVERSATION_SEARCH_QUERY);
     await expect(reloadedTarget).toBeInViewport();

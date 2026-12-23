@@ -181,15 +181,20 @@ describe('Compaction Run execution', () => {
   it('holds a result during a compaction Run and starts its idle-Chat notice Run at completion', async () => {
     const turnModel = `compact-notice-turn-${randomUUID()}`;
     const compactModel = `compact-notice-run-${randomUUID()}`;
+    // Holds the summary request, so the compaction Run cannot complete before
+    // the held result is observed. A failed test releases it too: the harness
+    // drains the worker when it closes.
+    const summaryGate = Promise.withResolvers<void>();
+    onTestFinished(() => summaryGate.resolve());
 
     harness.models.register(turnModel, {
       kind: 'complete',
       text: 'turn answer',
     });
     harness.models.register(compactModel, {
-      kind: 'complete',
-      text: 'notice-test-summary',
-      delayMs: 300,
+      kind: 'step-script',
+      steps: [[{ type: 'text', id: 'summary', text: 'notice-test-summary' }]],
+      beforeStep: () => summaryGate.promise,
     });
 
     const source = await seedRun({
@@ -250,6 +255,8 @@ describe('Compaction Run execution', () => {
       mode: 'notice',
       state: 'pending',
     });
+
+    summaryGate.resolve();
 
     await waitFor(
       async () => {

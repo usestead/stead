@@ -21,6 +21,11 @@ vi.setConfig({ testTimeout: 30_000 });
 const BREACHED = '1qaz2wsx3edc4rfv';
 const REPLACEMENT = `${TEST_PASSWORD}-replacement`;
 
+// A password built from this word is not in the bundled list. A random word
+// would be reported as breached about once in 1,000 runs, because the list is
+// a Bloom filter that is checked before the account words.
+const EMAIL_WORD = 'policyholder';
+
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
 
@@ -179,15 +184,13 @@ describe('password policy and sign-in warning over HTTP and Postgres', () => {
     });
 
     it('rejects the email local part, the name, and the service name', async () => {
-      const local = `leon${randomUUID().slice(0, 4)}`;
-
       const message =
         "Don't use your name, email, or the service name in your password.";
 
       for (const [body, password] of [
         [
-          { email: `${local}@example.com` },
-          `${local.toUpperCase()}-${TEST_PASSWORD}`,
+          { email: `${EMAIL_WORD}@example.com` },
+          `${EMAIL_WORD.toUpperCase()}-${TEST_PASSWORD}`,
         ],
         [
           { email: freshEmail(), name: 'Ada Lovelace' },
@@ -249,9 +252,7 @@ describe('password policy and sign-in warning over HTTP and Postgres', () => {
   });
 
   describe('password change', () => {
-    async function account(name?: string) {
-      const email = freshEmail();
-
+    async function account(name?: string, email = freshEmail()) {
       const registered = await register({
         email,
         password: TEST_PASSWORD,
@@ -298,11 +299,11 @@ describe('password policy and sign-in warning over HTTP and Postgres', () => {
     );
 
     it('rejects the stored email local part', async () => {
-      const { email, cookie } = await account();
+      const { cookie } = await account(undefined, freshEmail(`${EMAIL_WORD}.`));
 
       const response = await change(cookie, {
         currentPassword: TEST_PASSWORD,
-        newPassword: `${email.split('@')[0]}-${TEST_PASSWORD}`.slice(0, 72),
+        newPassword: `${EMAIL_WORD}-${TEST_PASSWORD}`,
       });
 
       expect(response.status).toBe(400);

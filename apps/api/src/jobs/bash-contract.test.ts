@@ -72,6 +72,20 @@ describe('bash result sanitization around transport gaps', () => {
   });
 });
 
+describe('bash result sanitization of a capture Stead did not bound', () => {
+  it('keeps trailing text that only starts like a protected value', () => {
+    const sanitized = sanitizeKnownResultAtBound(
+      result('xxSECRET'),
+      { kind: 'code-units', limit: 64 },
+      ['SECRET-KEY'],
+      { stdout: { endedByStead: false } },
+    );
+
+    expect(sanitized.stdout).toBe('xxSECRET');
+    expect(sanitized.truncated).toBe(false);
+  });
+});
+
 describe('Bash monitor excerpts', () => {
   it('uses the capture before baseline only for redaction', () => {
     const capture = Buffer.from('old ✅ PRIVATE-VALUE new');

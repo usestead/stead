@@ -37,10 +37,18 @@ import {
   ArtifactsRepository,
   type ChatPartFile,
   type NewArtifactPart,
+  type StoredPartContent,
 } from './artifacts-repository';
 
 /** A Chat directory unreconciled for this long is removed by the sweep. */
 export const SWEEP_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * The stored bytes one repair transaction reads, so a host that lost a Chat's
+ * files needs few transactions and holds a bounded amount of content. A larger
+ * part is read alone.
+ */
+const REPAIR_BATCH_BYTES = 8 * 1024 * 1024;
 
 /** A Chat id is a UUID; the sweep leaves any other directory name alone. */
 const UUID_NAME =
@@ -326,10 +334,10 @@ function errorCode(error: unknown): string {
 
 /**
  * Compare the Chat's files with its stored parts and rewrite each absent file
- * and each file whose size or modification time differs. Content is fetched
- * one part at a time, only for a file that must be written; the directory is
- * touched either way, which marks the Chat as seen for the sweep. An aborted
- * Run or an expired call stops the pass between parts.
+ * and each file whose size or modification time differs. Content is fetched in
+ * batches bounded by size, only for a file that must be written; the directory
+ * is touched either way, which marks the Chat as seen for the sweep. An aborted
+ * Run or an expired call stops the pass between batches.
  */
 export async function reconcileArtifactFiles(
   context: ArtifactHostContext,
@@ -356,10 +364,9 @@ export async function reconcileArtifactFiles(
     parts.map((part) => fileMatches(directory, part)),
   );
 
-  for (const [index, part] of parts.entries()) {
+  for (const batch of repairBatches(parts.filter((_, i) => !matches[i]))) {
     if (aborted(context) || context.moveSignal?.aborted) return;
-
-    if (!matches[index]) await repairPart(context, directory, part);
+    await repairBatch(context, directory, batch);
   }
 
   await touch(chatDirectory);
@@ -381,34 +388,74 @@ async function fileMatches(
   );
 }
 
+/** Group stale parts so that one read stays within `REPAIR_BATCH_BYTES`. */
+function repairBatches(
+  parts: ReadonlyArray<ChatPartFile>,
+): Array<Array<ChatPartFile>> {
+  const batches: Array<Array<ChatPartFile>> = [];
+  let bytes = 0;
+
+  for (const part of parts) {
+    const batch = batches.at(-1);
+    bytes += part.byteSize;
+
+    if (batch === undefined || bytes > REPAIR_BATCH_BYTES) {
+      batches.push([part]);
+      bytes = part.byteSize;
+    } else {
+      batch.push(part);
+    }
+  }
+
+  return batches;
+}
+
 /**
- * Fetch and write one stale part. A part that cannot be read or written does
- * not stop the others, and the caller still marks the Chat as seen.
+ * Fetch and write one batch of stale parts. A part that cannot be read or
+ * written does not stop the others, and the caller still marks the Chat as
+ * seen: a batch the store refuses is read again part by part.
  */
-async function repairPart(
+async function repairBatch(
   context: ArtifactHostContext,
   directory: string,
-  part: ChatPartFile,
+  batch: ReadonlyArray<ChatPartFile>,
 ): Promise<void> {
-  try {
-    const [row] = await context.ownerDb.run((db) =>
-      new ArtifactsRepository(db).findPartContent(
-        context.chatId,
-        part.artifactId,
-        part.name,
-      ),
-    );
+  let rows: Array<StoredPartContent>;
 
-    if (row === undefined) return;
+  try {
+    rows = await context.ownerDb.run((db) =>
+      new ArtifactsRepository(db).findPartContents(context.chatId, batch),
+    );
+  } catch (error) {
+    if (batch.length === 1) return warnRepairFailed(error);
+
+    for (const part of batch) {
+      if (aborted(context) || context.moveSignal?.aborted) return;
+      await repairBatch(context, directory, [part]);
+    }
+
+    return;
+  }
+
+  const contents = new Map(
+    rows.map((row) => [`${row.artifactId}/${row.name}`, row.content]),
+  );
+
+  for (const part of batch) {
+    const content = contents.get(`${part.artifactId}/${part.name}`);
+
+    if (content === undefined) continue;
     await writeFileAtomically(
       directory,
       partFileName(part),
-      row.content,
+      content,
       part.createdAt,
-    );
-  } catch (error) {
-    logger.warn(`Artifact host file repair failed: ${errorCode(error)}`);
+    ).catch(warnRepairFailed);
   }
+}
+
+function warnRepairFailed(error: unknown): void {
+  logger.warn(`Artifact host file repair failed: ${errorCode(error)}`);
 }
 
 /** Sweep only when this process keeps host files (D10); never rejects. */

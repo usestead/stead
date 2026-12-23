@@ -14,7 +14,6 @@ import {
 } from "@workspace/ui/components/custom/media-lightbox";
 import { ScrollRegion } from "@workspace/ui/components/custom/scroll-region";
 import {
-  languageForPath,
   parseNumberedLines,
   SourceLines,
 } from "@workspace/ui/components/custom/source-lines";
@@ -303,16 +302,15 @@ function ReadContent({ output }: { output: ReadOutput }) {
   }
 
   if (output.kind === "file" && output.representation !== "raw") {
-    // Web reads arrive as Markdown unless the URL names another type.
-    const language =
-      languageForPath(output.path) ??
-      (output.finalUrl === undefined ? undefined : "markdown");
-
     return (
       <SourceLines
         lines={parseNumberedLines(output.content)}
         label="File contents"
-        language={language}
+        path={output.path}
+        // Web reads arrive as Markdown unless the URL names another type.
+        fallbackLanguage={
+          output.finalUrl === undefined ? undefined : "markdown"
+        }
       />
     );
   }

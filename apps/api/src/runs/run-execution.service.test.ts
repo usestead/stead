@@ -1354,8 +1354,14 @@ describe('RunExecutionService executeRun', () => {
     ]);
     vi.spyOn(
       ArtifactsRepository.prototype,
-      'findPartContent',
-    ).mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+      'findPartContents',
+    ).mockResolvedValue([
+      {
+        artifactId: 'artifact-1',
+        name: 'stdout',
+        content: Buffer.from('hello\n'),
+      },
+    ]);
   }
 
   it('executes a normal attempt when no native mutation needs recovery', async () => {
@@ -33683,7 +33689,21 @@ describe('a send that breaks after a started tool call', () => {
       options.responses,
     );
 
-    const client: ModelClient = wire;
+    // Each failed send, recorded once the Run itself has learned of it: a tool
+    // call starts before its send breaks, so the call alone does not show it.
+    const sendFailures: Array<unknown> = [];
+
+    const client: ModelClient = {
+      ...wire,
+      streamText: (input) =>
+        wire.streamText({
+          ...input,
+          onSendFailed: (failure) => {
+            input.onSendFailed?.(failure);
+            sendFailures.push(failure);
+          },
+        }),
+    };
 
     const execution = makeExecutionService(
       client,
@@ -33707,7 +33727,7 @@ describe('a send that breaks after a started tool call', () => {
 
     runningRuns.push({ drained, settleCalls: options.tools.settleAll });
 
-    return { spies, appended, requests, drained };
+    return { spies, appended, requests, sendFailures, drained };
   }
 
   /** The Runs a case started, so a failing assertion cannot leak one. */
@@ -34064,7 +34084,7 @@ describe('a send that breaks after a started tool call', () => {
       const controller = new AbortController();
       const lookup = deferredTool(LOOKUP_TOOL);
 
-      const { spies, requests, drained } = await startAndDrain({
+      const { spies, requests, sendFailures, drained } = await startAndDrain({
         wire,
         tools: toolset(lookup),
         abortSignal: controller.signal,
@@ -34079,6 +34099,7 @@ describe('a send that breaks after a started tool call', () => {
       });
 
       await vi.waitFor(() => expect(lookup.calls).toEqual(['a']));
+      await vi.waitFor(() => expect(sendFailures).toHaveLength(1));
       controller.abort();
       await drained;
 
@@ -34618,7 +34639,7 @@ describe('a send that breaks after a started tool call', () => {
       const lookup = deferredTool(LOOKUP_TOOL);
       const interrupt = ownerItem('interrupt', 'change course');
 
-      const { spies, drained } = await startAndDrain({
+      const { spies, sendFailures, drained } = await startAndDrain({
         wire,
         tools: toolset(lookup),
         catalog: { segmentAborts: aborts },
@@ -34638,6 +34659,7 @@ describe('a send that breaks after a started tool call', () => {
       });
 
       await vi.waitFor(() => expect(lookup.calls).toEqual(['a']));
+      await vi.waitFor(() => expect(sendFailures).toHaveLength(1));
       expect(interruptCurrent(aborts, runId)).toBe(true);
       // The abort reaches the Run once the started call settles.
       lookup.settle('a');
@@ -34661,7 +34683,7 @@ describe('a send that breaks after a started tool call', () => {
       aborts.register(runId, userId);
       const lookup = deferredTool(LOOKUP_TOOL);
 
-      const { spies, requests, drained } = await startAndDrain({
+      const { spies, requests, sendFailures, drained } = await startAndDrain({
         wire,
         tools: toolset(lookup),
         catalog: { segmentAborts: aborts },
@@ -34682,6 +34704,7 @@ describe('a send that breaks after a started tool call', () => {
       });
 
       await vi.waitFor(() => expect(lookup.calls).toEqual(['a']));
+      await vi.waitFor(() => expect(sendFailures).toHaveLength(1));
       expect(interruptCurrent(aborts, runId)).toBe(true);
       lookup.settle('a');
       await drained;
@@ -34782,26 +34805,28 @@ describe('a send that breaks after a started tool call', () => {
 
       // The failed step is the call's second: the SDK still reports its
       // `onFinish` after the abort, which must not decide the Run again.
-      const { spies, appended, requests, drained } = await startAndDrain({
-        wire,
-        tools: toolset(lookup, grep),
-        catalog: { segmentAborts: aborts },
-        arrange: (repositories) =>
-          serveDelivery(
-            repositories,
-            [ownerItem('interrupt', 'change course')],
-            deliveredMessageOf('change course'),
-          ),
-        responses: [
-          providerResponse([lookupCall('read-call-1', 'a')], 'tool-calls'),
-          brokenSend([grepCall('grep-call', 'b')]),
-          providerText('continued answer'),
-        ],
-      });
+      const { spies, appended, requests, sendFailures, drained } =
+        await startAndDrain({
+          wire,
+          tools: toolset(lookup, grep),
+          catalog: { segmentAborts: aborts },
+          arrange: (repositories) =>
+            serveDelivery(
+              repositories,
+              [ownerItem('interrupt', 'change course')],
+              deliveredMessageOf('change course'),
+            ),
+          responses: [
+            providerResponse([lookupCall('read-call-1', 'a')], 'tool-calls'),
+            brokenSend([grepCall('grep-call', 'b')]),
+            providerText('continued answer'),
+          ],
+        });
 
       await vi.waitFor(() => expect(lookup.calls).toEqual(['a']));
       lookup.settle('a');
       await vi.waitFor(() => expect(grep.calls).toEqual(['b']));
+      await vi.waitFor(() => expect(sendFailures).toHaveLength(1));
       expect(interruptCurrent(aborts, runId)).toBe(true);
       grep.settle('b');
       await drained;
@@ -34826,20 +34851,22 @@ describe('a send that breaks after a started tool call', () => {
       const lookup = deferredTool(LOOKUP_TOOL);
       const grep = deferredTool(GREP_TOOL);
 
-      const { spies, appended, requests, drained } = await startAndDrain({
-        wire,
-        tools: toolset(lookup, grep),
-        abortSignal: controller.signal,
-        responses: [
-          providerResponse([lookupCall('read-call-1', 'a')], 'tool-calls'),
-          brokenSend([grepCall('grep-call', 'b')]),
-          providerText('never sent'),
-        ],
-      });
+      const { spies, appended, requests, sendFailures, drained } =
+        await startAndDrain({
+          wire,
+          tools: toolset(lookup, grep),
+          abortSignal: controller.signal,
+          responses: [
+            providerResponse([lookupCall('read-call-1', 'a')], 'tool-calls'),
+            brokenSend([grepCall('grep-call', 'b')]),
+            providerText('never sent'),
+          ],
+        });
 
       await vi.waitFor(() => expect(lookup.calls).toEqual(['a']));
       lookup.settle('a');
       await vi.waitFor(() => expect(grep.calls).toEqual(['b']));
+      await vi.waitFor(() => expect(sendFailures).toHaveLength(1));
       controller.abort();
       grep.settle('b');
       await drained;
@@ -34900,17 +34927,19 @@ describe('a send that breaks after a started tool call', () => {
 
       // No item is pending when the abort lands: the delivery writes nothing,
       // so the cut it closed must still find its event.
-      const { spies, appended, requests, drained } = await startAndDrain({
-        wire,
-        tools: toolset(lookup),
-        catalog: { segmentAborts: aborts },
-        responses: [
-          brokenSend([lookupCall('read-call', 'a')]),
-          providerText('final answer'),
-        ],
-      });
+      const { spies, appended, requests, sendFailures, drained } =
+        await startAndDrain({
+          wire,
+          tools: toolset(lookup),
+          catalog: { segmentAborts: aborts },
+          responses: [
+            brokenSend([lookupCall('read-call', 'a')]),
+            providerText('final answer'),
+          ],
+        });
 
       await vi.waitFor(() => expect(lookup.calls).toEqual(['a']));
+      await vi.waitFor(() => expect(sendFailures).toHaveLength(1));
       expect(interruptCurrent(aborts, runId)).toBe(true);
       lookup.settle('a');
       await drained;

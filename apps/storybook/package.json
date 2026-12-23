@@ -50,7 +50,7 @@
     "streamdown": "catalog:",
     "typescript": "catalog:",
     "use-stick-to-bottom": "catalog:",
-    "vite": "6.4.5",
+    "vite": "6.4.6",
     "vitest": "catalog:",
     "zod": "catalog:"
   }

@@ -358,11 +358,13 @@ describe('createWorkspaceConnector', () => {
 
     const opening = connected(await connector.open(server));
     repository.rows.delete(grant.id);
-    vi.spyOn(repository, 'listOwnerGrants').mockImplementationOnce(async () => {
-      await seedOwnerGrant(repository, OWNER);
+    vi.spyOn(repository, 'listResourceGrants').mockImplementationOnce(
+      async () => {
+        await seedOwnerGrant(repository, OWNER);
 
-      return [];
-    });
+        return [];
+      },
+    );
     await opening.checkAccess?.();
 
     expect(opening.authFingerprint()).not.toBe(

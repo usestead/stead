@@ -24,6 +24,9 @@ export const MAX_MONITORS_PER_CHAT = 8;
 export const LIVE_MONITOR_STATES = ['starting', 'active', 'stale'] as const;
 const DELIVERABLE = ['active', 'stale', 'settled'] as const;
 
+/** Every state a monitor can still leave; an ended monitor never returns. */
+const RETIRABLE = [...LIVE_MONITOR_STATES, 'settled'] as const;
+
 export type EndedMonitor = Pick<Monitor, 'id' | 'sourceKind' | 'chatId'>;
 
 type MonitorKey = MonitorScope & { readonly id: string };
@@ -131,6 +134,20 @@ export class MonitorStore {
       );
   }
 
+  /**
+   * Whether the Chat holds a monitor that can deliver or still has to end. A
+   * monitor past its deadline counts until `expire` retires it.
+   */
+  async hasRetirable(scope: MonitorScope): Promise<boolean> {
+    const [row] = await this.tx
+      .select({ id: monitors.id })
+      .from(monitors)
+      .where(and(this.inChat(scope), inArray(monitors.state, RETIRABLE)))
+      .limit(1);
+
+    return row !== undefined;
+  }
+
   /** Use only under the Chat lock. Expired monitors do not count. */
   live(scope: MonitorScope, now: Date): Promise<Array<Monitor>> {
     return this.tx
@@ -179,13 +196,7 @@ export class MonitorStore {
     const stopped = await this.tx
       .update(monitors)
       .set({ state, observeAt: null, batchId: null, eligibleAt: null })
-      .where(
-        and(
-          this.inChat(scope),
-          inArray(monitors.state, [...LIVE_MONITOR_STATES, 'settled']),
-          match,
-        ),
-      )
+      .where(and(this.inChat(scope), inArray(monitors.state, RETIRABLE), match))
       .returning({
         id: monitors.id,
         sourceKind: monitors.sourceKind,

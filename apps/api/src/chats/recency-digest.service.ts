@@ -24,12 +24,18 @@ import {
 
 export const RECENCY_DIGEST_LIST_LIMIT = 10;
 
-function announcedEntry(row: ChatRow, pinned: boolean): DigestAnnouncedEntry {
+function announcedEntry(
+  chat: ListedChat,
+  pinned: boolean,
+): DigestAnnouncedEntry {
   return {
-    chatId: row.chatId,
+    chatId: chat.id,
     pinned,
-    ...(row.title !== null && { title: row.title }),
-    workspace: row.workspace,
+    ...(chat.title !== null && { title: chat.title }),
+    workspace: canonicalWorkspaceLocator(
+      chat.workspaceRoot,
+      chat.workspaceExecutorId,
+    ),
   };
 }
 
@@ -205,14 +211,24 @@ export class RecencyDigestService {
     private readonly tenantDb: TenantRunner,
   ) {}
 
+  /**
+   * The Chats of both capped views. `announced` names the Chats an existing
+   * baseline already told: they get no row, so their messages are not read.
+   */
   async resolveCandidate(
     ownerUserId: string,
     currentChatId: string,
+    announced: ReadonlyArray<DigestAnnouncedEntry> = [],
   ): Promise<RecencyDigestResolution> {
     return this.tenantDb.runAs(
       ownerUserId,
       (tx) =>
-        this.resolveCandidateInTransaction(tx, ownerUserId, currentChatId),
+        this.resolveCandidateInTransaction(
+          tx,
+          ownerUserId,
+          currentChatId,
+          new Set(announced.map(({ chatId }) => chatId)),
+        ),
       { isolationLevel: 'repeatable read' },
     );
   }
@@ -221,6 +237,7 @@ export class RecencyDigestService {
     tx: Db,
     ownerUserId: string,
     currentChatId: string,
+    known: ReadonlySet<string>,
   ): Promise<RecencyDigestResolution> {
     const chats = new ChatsRepository(tx);
     const scope = { excludeId: currentChatId, titledOnly: true };
@@ -234,18 +251,18 @@ export class RecencyDigestService {
         chats.countByOwner(ownerUserId, { ...scope, pinned: 'exclude' }),
       ]);
 
-    const rows = await hydrateDigestRows(tx, ownerUserId, [
-      ...pinnedChats,
-      ...recentChats,
-    ]);
-
-    const pinnedIds = new Set(pinnedChats.map(({ id }) => id));
+    const rows = await hydrateDigestRows(
+      tx,
+      ownerUserId,
+      [...pinnedChats, ...recentChats].filter(({ id }) => !known.has(id)),
+    );
 
     return {
       rows,
-      announced: rows.map((row) =>
-        announcedEntry(row, pinnedIds.has(row.chatId)),
-      ),
+      announced: [
+        ...pinnedChats.map((chat) => announcedEntry(chat, true)),
+        ...recentChats.map((chat) => announcedEntry(chat, false)),
+      ],
       pinnedShown: pinnedChats.length,
       pinnedTotal,
       recentShown: recentChats.length,
@@ -269,15 +286,15 @@ export class RecencyDigestService {
       input.announced.map((entry) => [entry.chatId, entry]),
     );
 
-    const additions: Array<RecencyDigestChange['additions'][number]> = [];
+    const pinnedIds = new Set(
+      input.candidate.announced
+        .filter((entry) => entry.pinned)
+        .map(({ chatId }) => chatId),
+    );
 
-    for (const [index, row] of input.candidate.rows.entries()) {
-      if (!known.has(row.chatId))
-        additions.push({
-          row,
-          pinned: index < input.candidate.pinnedShown,
-        });
-    }
+    const additions = input.candidate.rows
+      .filter(({ chatId }) => !known.has(chatId))
+      .map((row) => ({ row, pinned: pinnedIds.has(row.chatId) }));
 
     const chats = new ChatsRepository(input.tx);
 

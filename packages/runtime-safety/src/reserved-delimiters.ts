@@ -142,12 +142,21 @@ export function hasEscapedKeyCollision(value: unknown): boolean {
  * JSON-shaped result, recursively, leaving numbers, booleans, and null alone.
  */
 export function neutralizeReservedDelimitersDeep<T>(value: T): T {
+  return mapJsonText(value, neutralizeReservedDelimiters);
+}
+
+/**
+ * Rebuild a JSON-shaped value with `mapText` applied to every object key and
+ * string value, recursively. Two keys that map to one spelling keep only the
+ * later value.
+ */
+export function mapJsonText<T>(value: T, mapText: (text: string) => string): T {
   // SAFETY: the walk rebuilds the input's own JSON shape — a string stays a
   // string, an array an array of walked elements, a record a record of walked
   // keys and values — so the rebuilt value has its input's type; only character
   // content changes.
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot express "the same shape" for an unconstrained T; the walk above guarantees it structurally, and every caller holds a JSON-shaped tool result.
-  return neutralizeValue(value) as T;
+  return mapValue(value, mapText) as T;
 }
 
 /**
@@ -161,21 +170,21 @@ function isPlainObject(value: UnknownRecord): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** One value inside the deep walk: strings and keys carry the rule, containers
+/** One value inside the deep walk: strings and keys are mapped, containers
  *  are walked, and every other value passes through. */
 // eslint-disable-next-line anti-slop/no-unknown-returns -- a pass-through walk's output is its input's shape, which no annotation can state: unknown in, unknown out, with the exported generic restoring the caller's type.
-function neutralizeValue(value: unknown): unknown {
-  if (isString(value)) return neutralizeReservedDelimiters(value);
+function mapValue(value: unknown, mapText: (text: string) => string): unknown {
+  if (isString(value)) return mapText(value);
 
   if (Array.isArray(value)) {
-    return value.map((entry) => neutralizeValue(entry));
+    return value.map((entry) => mapValue(entry, mapText));
   }
 
   if (isRecord(value) && isPlainObject(value)) {
     return Object.fromEntries(
       Object.entries(value).map(([key, entry]) => [
-        neutralizeReservedDelimiters(key),
-        neutralizeValue(entry),
+        mapText(key),
+        mapValue(entry, mapText),
       ]),
     );
   }

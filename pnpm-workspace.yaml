@@ -194,9 +194,10 @@ overrides:
   # parent that pins below the fix before committing its output.
   # @barney-media/crap-typescript-core pins ~2.1.0.
   "@barney-media/crap-typescript-core>@toon-format/toon": 2.3.1
-  # @esbuild-kit/core-utils, a deprecated dependency of drizzle-kit, pins
-  # ~0.18.20. Its own subtree only ever bundles for drizzle-kit.
-  "@esbuild-kit/core-utils>esbuild": "^0.25.12"
+  # @fission-ai/openspec pins 7.0.6 in every 1.x release (GHSA-ghv9, GHSA-w3gc,
+  # GHSA-m6qr). 2.3.0 pins 7.1.2, but 2.1 and later need Node 22.20, above the
+  # `engines` floor. Delete this with the move to openspec 2.3 or later.
+  "@fission-ai/openspec>cross-spawn": 7.1.2
   # @nestjs/platform-express pins 2.2.0.
   "@nestjs/platform-express>multer": 2.5.0
   # @nestjs/swagger pins 5.2.1.
