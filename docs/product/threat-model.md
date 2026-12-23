@@ -478,6 +478,10 @@ the detail.
   returns.
 - **No Sandbox ships.** `bash`, stdio MCP servers, and Workspace MCP servers
   run with the full authority of the executor's OS user, host included.
+- **A `command` allow rule does not cover `env`.** A `bash` call can set
+  variables such as `BASH_ENV` or `GIT_SSH_COMMAND` that make an allowed
+  command run other code, and no rule can match a variable name. An allow rule
+  on `command`, even an exact one, does not confine `bash`.
 - **Users on one Machine share its OS user.** They can read and change each
   other's files, instructions, and MCP configuration on that Machine. One SSH
   identity is shared the same way.

@@ -11,6 +11,14 @@ import {
 import { z } from 'zod';
 import type { JsonSchemaDocument } from '../db/schema';
 
+async function admittedSchema(schema: z.ZodType): Promise<JsonSchemaDocument> {
+  const admission = await admitToolInputSchema(schema);
+
+  if (!admission.success) throw new Error(admission.message);
+
+  return admission.inputSchema;
+}
+
 describe('buildJsonSchemaValidator', () => {
   it('validates a draft-07 schema (explicit $schema)', () => {
     const schema: JsonSchemaDocument = {
@@ -217,6 +225,24 @@ describe('resolveJsonSchema', () => {
     const result = await resolveJsonSchema(schema);
     expect(result).toHaveProperty('type', 'object');
     expect(result).toHaveProperty('properties');
+  });
+
+  it.each([
+    { label: 'admission', convert: admittedSchema },
+    { label: 'binding', convert: resolveJsonSchema },
+  ])('keeps the value schema of a record through $label', async (row) => {
+    const schema = z.strictObject({
+      scores: z.array(z.record(z.string(), z.number())),
+    });
+
+    await expect(row.convert(schema)).resolves.toMatchObject({
+      properties: {
+        scores: {
+          items: { type: 'object', additionalProperties: { type: 'number' } },
+        },
+      },
+      additionalProperties: false,
+    });
   });
 
   it('returns a JSON Schema document as-is', async () => {

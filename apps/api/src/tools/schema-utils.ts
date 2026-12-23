@@ -8,7 +8,7 @@ import Ajv2019 from 'ajv/dist/2019';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import { type FlexibleSchema, asSchema, jsonSchema } from 'ai';
-import { type z } from 'zod';
+import { z } from 'zod';
 
 import { isRecord, isString } from '@workspace/runtime-safety';
 import type { JsonSchemaDocument } from '../db/schema';
@@ -166,12 +166,7 @@ export async function admitToolInputSchema(
   schema: z.ZodType | JsonSchemaDocument,
 ): Promise<ToolSchemaAdmission> {
   if (isZodSchema(schema)) {
-    const generatedSchema = await asSchema(schema).jsonSchema;
-
-    return {
-      success: true,
-      inputSchema: { ...generatedSchema },
-    };
+    return { success: true, inputSchema: await resolveJsonSchema(schema) };
   }
 
   const compilation = compileJsonSchemaValidator(schema);
@@ -234,17 +229,18 @@ export function safeParseArgs(
 
 /**
  * Resolve a tool's input schema to its JSON Schema representation for
- * snapshotting. The SDK's `asSchema` handles Zod; JSON Schema documents
- * are already in the target form.
+ * snapshotting. JSON Schema documents are already in the target form.
+ *
+ * Zod converts itself here, with the options the SDK's `asSchema` uses. The SDK
+ * then sets `additionalProperties: false` on every object, which replaces the
+ * value schema of a `z.record` and leaves a map that accepts no key.
  */
-export async function resolveJsonSchema(
+export function resolveJsonSchema(
   schema: z.ZodType | JsonSchemaDocument,
 ): Promise<JsonSchemaDocument> {
-  if (isZodSchema(schema)) {
-    const generatedSchema = await asSchema(schema).jsonSchema;
-
-    return { ...generatedSchema };
-  }
-
-  return schema;
+  return Promise.resolve(
+    isZodSchema(schema)
+      ? { ...z.toJSONSchema(schema, { target: 'draft-7', io: 'input' }) }
+      : schema,
+  );
 }
