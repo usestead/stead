@@ -56,7 +56,7 @@ describe('ssh reads over a real sshd', () => {
 
   afterAll(async () => {
     for (const client of clients) client.dispose();
-    await fixture.dispose();
+    await fixture?.dispose();
   });
 
   function client(options: Parameters<MachineSshd['ssh']>[0] = {}): SshClient {
