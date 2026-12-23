@@ -10,7 +10,7 @@ import {
   vi,
   type Mock,
 } from "vitest";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import {
   onlineManager,
   QueryClient,
@@ -19,7 +19,12 @@ import {
 import { chatQueryKeys } from "../chat/queries";
 
 import { useChatDeliveries } from "../chat/deliveries";
-import { useStopChatMonitor, useStopChatJobs } from "./queries";
+import {
+  useChatJobs,
+  useChatMonitors,
+  useStopChatMonitor,
+  useStopChatJobs,
+} from "./queries";
 import { jsonResponse, stubFetch } from "../../test-support/fetch-stub";
 
 let fetchMock: Mock<typeof fetch>;
@@ -145,6 +150,57 @@ function answerStops(statusByJob: Record<string, number>) {
     return Promise.resolve(jsonResponse(body, status));
   });
 }
+
+describe("polling without a live connection", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    {
+      list: "jobs",
+      useList: () => void useChatJobs("chat-1", true),
+    },
+    {
+      list: "monitors",
+      useList: () => void useChatMonitors("chat-1", true, false),
+    },
+  ])(
+    "slows the $list poll while its reads fail and resumes after one succeeds",
+    async ({ useList }) => {
+      let failing = false;
+      fetchMock.mockImplementation(async () =>
+        failing
+          ? jsonResponse({ message: "Unavailable" }, 503)
+          : jsonResponse({ items: [] }),
+      );
+
+      const readsDuring = async (seconds: number) => {
+        const before = fetchMock.mock.calls.length;
+        await act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+
+        return fetchMock.mock.calls.length - before;
+      };
+
+      renderJobsHook(useList);
+      await readsDuring(0.1);
+      expect(await readsDuring(8)).toBe(2);
+
+      // The next poll and its retries after 1, 2 and 4 seconds.
+      failing = true;
+      expect(await readsDuring(11)).toBe(4);
+      expect(await readsDuring(29)).toBe(0);
+
+      failing = false;
+      expect(await readsDuring(1)).toBe(1);
+      expect(await readsDuring(8)).toBe(2);
+    },
+  );
+});
 
 describe("useStopChatJobs", () => {
   it("names each job whose stop failed, and only those", async () => {
