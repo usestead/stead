@@ -317,7 +317,8 @@ containers.
   sorts suites by file name, so an upload carries the leg's flag plus `unit`,
   `integration`, or `component`. Product E2E uploads Playwright's JUnit as
   `e2e`, and each [API DAST](#api-dast) Schemathesis leg uploads as `dast`,
-  apart from the layers. Test Analytics only reports; no gate reads it.
+  apart from the layers. Test Analytics only reports; no gate reads it, so a
+  failed upload is a warning on the run.
 - Evals never run in CI. The [compaction eval](compaction-eval.md) is a
   provider-backed script rather than a Vitest test and remains explicitly
   opt-in.
