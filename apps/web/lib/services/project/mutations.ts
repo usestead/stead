@@ -47,8 +47,18 @@ export function useCreateProject() {
 
   return useMutation({
     mutationFn: createProject,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: projectQueryKeys.lists() }),
+    onSuccess: (project) => {
+      // The composer looks its choice up in this list, so the new project has
+      // to be in it even when the refresh fails. Newest first, as served.
+      queryClient.setQueryData<Array<ProjectResponse>>(
+        projectQueryKeys.lists(),
+        (rows) => rows && [project, ...rows],
+      );
+
+      return queryClient.invalidateQueries({
+        queryKey: projectQueryKeys.lists(),
+      });
+    },
     onError: () => toast.error("Couldn't create the project."),
   });
 }
