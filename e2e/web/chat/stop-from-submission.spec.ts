@@ -153,13 +153,21 @@ test.describe("stop from submission", () => {
       )
       .toBe("cancelled");
 
+    // By role, not text: after a reload the server's transcript can still sit
+    // in React's `<div hidden id="S:…">` stream segment when the live one
+    // mounts. Text alone matches that hidden copy too; a role matches only what
+    // is exposed, and still fails if the page ever shows the label twice.
+    const stoppedUsage = page
+      .getByRole("button", { name: /^Message usage: stopped/ })
+      .getByText(/^stopped/);
+
     // History adoption brings the persisted empty turn; no reload yet.
-    await expect(page.getByText(/^stopped/)).toBeVisible({
+    await expect(stoppedUsage).toBeVisible({
       timeout: 30_000,
     });
 
     await page.reload();
-    await expect(page.getByText(/^stopped/)).toBeVisible({
+    await expect(stoppedUsage).toBeVisible({
       timeout: 20_000,
     });
   });
