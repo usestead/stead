@@ -155,11 +155,11 @@ test.describe("stop from submission", () => {
 
     // By role, not text: after a reload the server's transcript can still sit
     // in React's `<div hidden id="S:…">` stream segment when the live one
-    // mounts. Text matches that hidden copy too; a role matches only what is
-    // exposed, and still fails if the page ever shows the label twice.
-    const stoppedUsage = page.getByRole("button", {
-      name: /^Message usage: stopped/,
-    });
+    // mounts. Text alone matches that hidden copy too; a role matches only what
+    // is exposed, and still fails if the page ever shows the label twice.
+    const stoppedUsage = page
+      .getByRole("button", { name: /^Message usage: stopped/ })
+      .getByText(/^stopped/);
 
     // History adoption brings the persisted empty turn; no reload yet.
     await expect(stoppedUsage).toBeVisible({
