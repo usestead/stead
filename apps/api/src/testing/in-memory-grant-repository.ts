@@ -27,7 +27,7 @@ export class GrantRepositoryFake implements Pick<
   | 'findInstallationGrant'
   | 'listInstallationGrants'
   | 'findOwnerGrant'
-  | 'listOwnerGrants'
+  | 'listResourceGrants'
   | 'insertInstallationGrant'
   | 'replaceGrant'
   | 'replacePayload'
@@ -52,7 +52,7 @@ export class GrantRepositoryFake implements Pick<
   }
 
   listInstallationGrants() {
-    return this.listOwnerGrants(null);
+    return Promise.resolve(this.grantsOf(null));
   }
 
   /** The grant of one holder (`null`: the installation), as the owner lane would see it. */
@@ -67,8 +67,10 @@ export class GrantRepositoryFake implements Pick<
     );
   }
 
-  listOwnerGrants(holder: string | null) {
-    return Promise.resolve(this.grantsOf(holder));
+  listResourceGrants(holder: string | null, resource: string) {
+    return Promise.resolve(
+      this.grantsOf(holder).filter((row) => row.resource === resource),
+    );
   }
 
   private grantsOf(holder: string | null): Array<Row> {

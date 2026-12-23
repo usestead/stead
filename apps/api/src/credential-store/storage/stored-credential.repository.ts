@@ -99,16 +99,23 @@ function clientOfIssuer(issuer: string) {
 
 type GrantKey = { readonly resource: string; readonly issuer: string };
 
-/** The grants of one holder (`null`: the installation), or its one grant of `key`. */
-function grantsOf(holder: string | null, key?: GrantKey) {
+/**
+ * The grants of one holder (`null`: the installation), narrowed to one
+ * resource, or to the one grant of a resource and issuer.
+ */
+function grantsOf(holder: string | null, key?: Partial<GrantKey>) {
   return and(
     eq(storedCredentials.service, 'mcp'),
     eq(storedCredentials.kind, 'oauth'),
     holder === null
       ? isNull(storedCredentials.ownerUserId)
       : eq(storedCredentials.ownerUserId, holder),
-    key && eq(storedCredentials.resource, key.resource),
-    key && eq(storedCredentials.issuer, key.issuer),
+    key?.resource === undefined
+      ? undefined
+      : eq(storedCredentials.resource, key.resource),
+    key?.issuer === undefined
+      ? undefined
+      : eq(storedCredentials.issuer, key.issuer),
   );
 }
 
@@ -373,8 +380,10 @@ export class StoredCredentialRepository {
     return this.findOwnerGrant(null, key);
   }
 
-  listInstallationGrants(): Promise<ReadonlyArray<Row>> {
-    return this.listOwnerGrants(null);
+  async listInstallationGrants(): Promise<ReadonlyArray<Row>> {
+    return inLane(this.db, 'system', async (tx) =>
+      tx.select().from(storedCredentials).where(grantsOf(null)),
+    );
   }
 
   /** The grant of one holder (`null`: the installation) for one key, on that holder's lane. */
@@ -393,10 +402,16 @@ export class StoredCredentialRepository {
     });
   }
 
-  /** Every grant of one holder, on that holder's lane. */
-  async listOwnerGrants(holder: string | null): Promise<ReadonlyArray<Row>> {
+  /**
+   * The grants of one holder for one canonical resource, whatever the issuer,
+   * on that holder's lane.
+   */
+  async listResourceGrants(
+    holder: string | null,
+    resource: string,
+  ): Promise<ReadonlyArray<Row>> {
     return inLane(this.db, laneOf({ ownerUserId: holder }), async (tx) =>
-      tx.select().from(storedCredentials).where(grantsOf(holder)),
+      tx.select().from(storedCredentials).where(grantsOf(holder, { resource })),
     );
   }
 

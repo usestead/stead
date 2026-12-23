@@ -58,9 +58,8 @@ export type McpGrantStoreRepository = RefreshRepository &
   Pick<
     StoredCredentialRepository,
     | 'findInstallationGrant'
-    | 'listInstallationGrants'
     | 'findOwnerGrant'
-    | 'listOwnerGrants'
+    | 'listResourceGrants'
     | 'replacePayloadWhenIdle'
   >;
 
@@ -175,9 +174,8 @@ export class McpGrantStore {
   ): Promise<string> {
     const canonical = canonicalGrantKey(key);
 
-    const others = (await this.listRows()).filter(
-      (row) =>
-        row.resource === canonical.resource && row.issuer !== canonical.issuer,
+    const others = (await this.listRows(canonical.resource)).filter(
+      (row) => row.issuer !== canonical.issuer,
     );
 
     return fingerprintOfGrants([
@@ -266,10 +264,7 @@ export class McpGrantStore {
    * write do not.
    */
   async fingerprint(resource: string): Promise<string> {
-    const canonical = canonicalResourceKey(resource);
-    const rows = await this.listRows();
-
-    return fingerprintOf(rows.filter((row) => row.resource === canonical));
+    return fingerprintOf(await this.listRows(canonicalResourceKey(resource)));
   }
 
   /**
@@ -282,9 +277,7 @@ export class McpGrantStore {
   ): Promise<{ readonly usable: boolean; readonly fingerprint: string }> {
     const canonical = canonicalGrantKey(key);
 
-    const rows = (await this.listRows()).filter(
-      (row) => row.resource === canonical.resource,
-    );
+    const rows = await this.listRows(canonical.resource);
 
     const row = rows.find((candidate) => candidate.issuer === canonical.issuer);
 
@@ -322,13 +315,14 @@ export class McpGrantStore {
     return row;
   }
 
-  /** Every grant of this store's holder. */
-  private listRows(): Promise<ReadonlyArray<StoredCredentialRow>> {
-    const holder = this.deps.holder;
-
-    return holder === undefined
-      ? this.deps.repository.listInstallationGrants()
-      : this.deps.repository.listOwnerGrants(holder);
+  /** Every grant of this store's holder for one canonical resource. */
+  private listRows(
+    resource: string,
+  ): Promise<ReadonlyArray<StoredCredentialRow>> {
+    return this.deps.repository.listResourceGrants(
+      this.deps.holder ?? null,
+      resource,
+    );
   }
 
   private open(row: StoredCredentialRow): McpGrantSecret {
