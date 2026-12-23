@@ -1,9 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type { Db } from '../db/tenant-db.service';
 import { bindOwnerRunner } from '../db/tenant-db.service';
 import type { TenantRunner } from '../db/tenant-db.service';
 import { ArtifactsRepository } from './artifacts/artifacts-repository';
 import { compileTestPermissionPolicy } from '../testing/tool-permission-policy';
+import { compileToolPermissionMap } from './permissions/compile-permissions';
 import { previewStream, spillBashResult, spillBashStreams } from './bash-spill';
 import { renderToolResultText } from './model-text';
 import type { ToolContext, ToolResult } from './types';
@@ -71,7 +75,10 @@ beforeEach(() => {
   };
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe('bash output spill', () => {
   it('keeps head and tail around the omitted line when a stream spills', async () => {
@@ -125,4 +132,60 @@ describe('bash output spill', () => {
     expect(result.streams.stdout).toContain('full result not stored');
     expect(insertWrites.insertParts).not.toHaveBeenCalled();
   });
+
+  it('stores nothing when the read group refuses the allocated locator', async () => {
+    const result = await spillBashStreams(
+      testContext({
+        permissionPolicy: compileToolPermissionMap(
+          {
+            read: {
+              allow: true,
+              reject: [{ field: 'path', literal: `artifact://bash-${SEQ}` }],
+            },
+          },
+          'test-policy',
+        ),
+      }),
+      { stdout: 'a'.repeat(20_000), stderr: '' },
+    );
+
+    expect(insertWrites.nextSeq).toHaveBeenCalledOnce();
+    expect(insertWrites.insertArtifact).not.toHaveBeenCalled();
+    expect(result.artifact).toBeUndefined();
+    expect(result.streams.stdout).toContain('full result not stored');
+  });
+
+  it.each([
+    { hostFile: 'exists', blocked: false, artifact: `artifact://bash-${SEQ}` },
+    { hostFile: 'is missing', blocked: true, artifact: undefined },
+  ])(
+    'names the artifact of a bash-only Run only with a host file: it $hostFile',
+    async ({ blocked, artifact }) => {
+      const root = mkdtempSync(join(tmpdir(), 'bash-spill-host-'));
+      vi.stubEnv('TMPDIR', root);
+
+      // A file where the host root belongs lets no artifact file land.
+      if (blocked) writeFileSync(join(root, 'stead'), '');
+
+      try {
+        const result = await spillBashStreams(
+          testContext({
+            artifactReadable: false,
+            artifactHostFiles: true,
+            localMachine: 'host-a',
+            defaultMachine: 'host-a',
+            permissionPolicy: compileToolPermissionMap(
+              { bash: { allow: true } },
+              'test-policy',
+            ),
+          }),
+          { stdout: 'a'.repeat(20_000), stderr: '' },
+        );
+
+        expect(result.artifact).toBe(artifact);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });

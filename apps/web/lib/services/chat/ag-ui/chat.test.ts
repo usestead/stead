@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
+// The engine schedules its listeners with the browser's animation frames.
+
 import { EventType, type AGUIEvent } from "@ag-ui/core";
 import type { UIMessage } from "ai";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   AgUiChat,
@@ -546,5 +549,123 @@ describe("AgUiChat", () => {
       "user-1",
       "run-2",
     ]);
+  });
+});
+
+describe("AgUiChat listener notifications", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const deltas = (count: number): Array<AGUIEvent> =>
+    Array.from({ length: count }, () => ({
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId: "run-1:text-1",
+      delta: "x",
+    }));
+
+  const replyText = (chat: AgUiChat) =>
+    chat.getSnapshot().messages.at(-1)?.parts[0];
+
+  /** An attached Run that streamed "Hello" and then `count` more characters,
+   *  and is still open. */
+  async function streaming(count: number) {
+    let finish: () => void = () => {};
+
+    const open = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+
+    const { chat } = chatWith({
+      reconnectToStream: () =>
+        Promise.resolve(
+          (async function* () {
+            yield started("run-1");
+            yield* answer("run-1", "Hello").slice(0, 2);
+            yield* deltas(count);
+            await open;
+            yield finished("run-1");
+          })(),
+        ),
+    });
+
+    const heard: Array<{ status: string; part: unknown }> = [];
+    chat.subscribe(() => {
+      heard.push({ status: chat.getSnapshot().status, part: replyText(chat) });
+    });
+    const attached = chat.resumeStream();
+    // Runs the pending microtasks only: no frame or timer is due yet.
+    await vi.advanceTimersByTimeAsync(0);
+
+    return { chat, heard, attached, finish };
+  }
+
+  const wholeReply = {
+    type: "text",
+    text: `Hello${"x".repeat(500)}`,
+    state: "streaming",
+  };
+
+  it("announces a replayed burst once per frame, with the log already current", async () => {
+    const { chat, heard, attached, finish } = await streaming(500);
+
+    // Each status change is announced at once.
+    expect(heard.map(({ status }) => status)).toEqual([
+      "submitted",
+      "streaming",
+    ]);
+    expect(replyText(chat)).toEqual(wholeReply);
+
+    await vi.advanceTimersByTimeAsync(16);
+    expect(heard).toHaveLength(3);
+    expect(heard[2]).toEqual({ status: "streaming", part: wholeReply });
+
+    // One write is announced once: the timer does not repeat the frame.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(heard).toHaveLength(3);
+
+    finish();
+    await attached;
+  });
+
+  it("announces the end of a request at once, with no notice left over", async () => {
+    const { chat, heard, attached, finish } = await streaming(500);
+
+    finish();
+    await attached;
+    expect(heard.at(-1)).toEqual({ status: "ready", part: wholeReply });
+
+    const total = heard.length;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(heard).toHaveLength(total);
+
+    chat.setMessages([USER]);
+    expect(heard).toHaveLength(total + 1);
+  });
+
+  it("announces an aborted reply at once", async () => {
+    const { chat, heard, attached } = await streaming(500);
+
+    chat.stop();
+    await attached;
+
+    expect(heard.at(-1)).toEqual({ status: "ready", part: wholeReply });
+  });
+
+  it("still announces a reply in a hidden tab, which gets no frames", async () => {
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    const { heard, attached, finish } = await streaming(500);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(heard).toHaveLength(3);
+    expect(heard[2]).toEqual({ status: "streaming", part: wholeReply });
+
+    finish();
+    await attached;
   });
 });

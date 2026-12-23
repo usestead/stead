@@ -151,12 +151,21 @@ const BASE_ENVIRONMENT_NAMES = [
   'TERM',
 ] as const;
 
-export function managedEnvironmentCollision(
+/** The refusal of a call whose `env` names a managed base variable. */
+export function managedEnvironmentRefusal(
   additions: Readonly<Record<string, string>> | undefined,
-): string | undefined {
-  return Object.keys(additions ?? {}).find((key) =>
+): BashUnavailableResult | undefined {
+  const collision = Object.keys(additions ?? {}).find((key) =>
     BASE_ENVIRONMENT_NAMES.some((name) => name === key),
   );
+
+  return collision === undefined
+    ? undefined
+    : {
+        status: 'error',
+        type: 'unavailable',
+        message: `Environment variable ${collision} cannot replace a managed base variable.`,
+      };
 }
 
 export type StreamCapture = {

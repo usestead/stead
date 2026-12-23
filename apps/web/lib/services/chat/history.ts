@@ -196,6 +196,9 @@ function samePartList(
   return true;
 }
 
+/** The last merged copy of each live message whose parts the merge changed. */
+const mergedMessages = new WeakMap<UIMessage, UIMessage>();
+
 /**
  * The chat engine freezes its initial history, while the authoritative message query
  * refreshes after a completed turn. Overlay only server-fetched control parts
@@ -243,13 +246,20 @@ export function mergeTrustedModelContextParts(
     );
 
     // Streaming re-runs this merge on every token. Reusing the live object
-    // when the part list is unchanged keeps idle fat turns (80+ tool rows)
-    // referentially stable so memoized rows can skip reconciliation.
+    // when the part list is unchanged, or else its last merged copy, keeps
+    // idle fat turns (80+ tool rows) referentially stable so memoized rows
+    // can skip reconciliation.
     if (samePartList(message.parts, visibleParts)) {
       return message;
     }
 
-    return {
+    const held = mergedMessages.get(message);
+
+    if (held !== undefined && samePartList(held.parts, visibleParts)) {
+      return held;
+    }
+
+    const merged = {
       ...message,
       // SAFETY: `part` is this app's own `data-context` part and
       // `visibleParts` is `message.parts` with every context part filtered
@@ -258,6 +268,10 @@ export function mergeTrustedModelContextParts(
       // structurally match the SDK's wider generic `data-*` part type.
       parts: visibleParts as UIMessage["parts"],
     };
+
+    mergedMessages.set(message, merged);
+
+    return merged;
   });
 }
 

@@ -509,6 +509,40 @@ describe("trusted model-context projection", () => {
     const [again] = mergeTrustedModelContextParts([merged!], [server]);
     expect(again).toBe(merged);
   });
+
+  it("keeps one merged object for a message with a context item this app does not render", () => {
+    const live: UIMessage = {
+      id: "user-1",
+      role: "user",
+      parts: [
+        {
+          type: "data-context",
+          data: { v: 1, producer: "temporal", form: "snapshot", text: "now" },
+        },
+        { type: "text", text: "Continue" },
+      ],
+    };
+
+    const [first] = mergeTrustedModelContextParts([live], []);
+    const [second] = mergeTrustedModelContextParts([live], []);
+
+    expect(first?.parts).toEqual([{ type: "text", text: "Continue" }]);
+    expect(second).toBe(first);
+
+    // A trusted part that history adds later still reaches the row.
+    const server: UIMessage = {
+      id: "user-1",
+      role: "user",
+      parts: [switchPart, { type: "text", text: "Continue" }],
+    };
+
+    const [updated] = mergeTrustedModelContextParts([live], [server]);
+
+    expect(updated?.parts).toEqual([
+      switchPart,
+      { type: "text", text: "Continue" },
+    ]);
+  });
 });
 
 describe("instructions context items", () => {
