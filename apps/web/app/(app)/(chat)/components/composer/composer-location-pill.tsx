@@ -302,20 +302,23 @@ function RetryControl({ location }: { location: ComposerLocation }) {
   );
 }
 
-/** The working directory's own controls; nothing while none resolves. */
+/** The working directory's own controls. Without a checkout there is no
+ *  mode, and the Machine shows only when it cannot serve, so the reason is
+ *  never hidden. */
 export function ComposerLocationPill({
   location,
 }: {
   location: ComposerLocation;
 }) {
-  if (location.location.checkout === null) {
-    return <RetryControl location={location} />;
-  }
+  const { checkout, executor } = location.location;
+  const unusable = (executor?.reason ?? null) !== null;
 
   return (
     <>
-      <MachineControl location={location} />
-      <ModeControl location={location} />
+      {checkout !== null || unusable ? (
+        <MachineControl location={location} />
+      ) : null}
+      {checkout === null ? null : <ModeControl location={location} />}
       <RetryControl location={location} />
     </>
   );

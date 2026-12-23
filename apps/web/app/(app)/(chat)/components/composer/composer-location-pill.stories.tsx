@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { focusManager } from "@tanstack/react-query";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { vi, type Mock } from "vitest";
 
@@ -17,6 +18,7 @@ import {
   stubFetch,
 } from "@/lib/test-support/fetch-stub";
 
+import { useChatPageProject } from "./composer-project";
 import { ComposerStartRow } from "./composer-start-row";
 import { useComposerLocation } from "./use-composer-location";
 
@@ -209,6 +211,13 @@ function PillHarness({ failed = null }: { failed?: WorkspaceFailure | null }) {
   return <ComposerStartRow project={undefined} location={location} />;
 }
 
+/** The start row of a new chat page with its project picker alone. */
+function ProjectHarness() {
+  const { project } = useChatPageProject(false);
+
+  return <ComposerStartRow project={project} location={undefined} />;
+}
+
 const meta = {
   component: PillHarness,
   tags: ["autodocs"],
@@ -396,6 +405,42 @@ export const OfflineChosenMachine: Story = {
 };
 
 /**
+ * The preview names an offline Machine and no checkout: the Machine control
+ * still says which Machine and that it is offline, beside the retry a failed
+ * refresh offers. There is no checkout, so there is no mode.
+ *
+ * @summary an offline Machine without a checkout, beside the retry
+ */
+export const OfflineMachineWithoutCheckout: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    setMachines([
+      machine("nas", { status: "offline", failureReason: "auth_failed" }),
+    ]);
+    previewByQuery = new Map([["", preview({ checkoutId: null })]]);
+  },
+  play: async ({ canvasElement }) => {
+    const control = await cell(canvasElement, /^Machine, nas, Offline/);
+
+    await expect(control).toHaveTextContent("nas · offline");
+
+    // The next refresh of the preview fails; the answer on screen stays.
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(jsonResponse({ message: "down" }, 500)),
+    );
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await expect(await cell(canvasElement, /Retry/)).toBeVisible();
+    focusManager.setFocused(undefined);
+
+    await expect(await cell(canvasElement, /^Machine, nas/)).toBeVisible();
+    await expect(
+      within(canvasElement).queryByRole("button", { name: /^Mode, / }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+/**
  * "No folder" removes the working directory, overriding the project default:
  * the folder control reads "Folder" again, its mode goes, and the start is
  * unbound.
@@ -565,5 +610,64 @@ export const OtherFolderRefused: Story = {
       "That folder is not a git clone.",
     );
     await expect(dialog).toBeVisible();
+  },
+};
+
+/**
+ * A project created from the picker is the choice at once, even when the
+ * refresh of the project list fails.
+ *
+ * @summary a new project stays selected through a failed list refresh
+ */
+export const CreatedProjectSurvivesFailedRefresh: Story = {
+  tags: ["ai-generated"],
+  render: () => <ProjectHarness />,
+  // Base UI's portalled popover leaves aria-hidden focus guards that axe's
+  // aria-hidden-focus rule misreads (as in chat-composer.stories.tsx).
+  parameters: {
+    a11y: {
+      config: { rules: [{ id: "aria-hidden-focus", enabled: false }] },
+    },
+  },
+  beforeEach: () => {
+    let lists = 0;
+
+    fetchMock.mockImplementation((input) => {
+      const key = routeOf(input);
+
+      if (key === "POST /api/v1/projects") {
+        return Promise.resolve(
+          jsonResponse({ id: "p2", name: "Trip planning" }, 201),
+        );
+      }
+
+      if (key === "GET /api/v1/projects") {
+        lists += 1;
+
+        return Promise.resolve(
+          lists === 1
+            ? jsonResponse([])
+            : jsonResponse({ message: "down" }, 500),
+        );
+      }
+
+      throw new Error(`unrouted fetch in story: ${key}`);
+    });
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(sentRoutes()).toContain("GET /api/v1/projects"));
+    await userEvent.click(await cell(canvasElement, /^Project$/));
+    await userEvent.click(
+      await screen.findByRole("option", { name: /new project/i }),
+    );
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: /name/i }),
+      "Trip planning",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await expect(
+      await cell(canvasElement, /^Project, Trip planning/),
+    ).toBeVisible();
   },
 };

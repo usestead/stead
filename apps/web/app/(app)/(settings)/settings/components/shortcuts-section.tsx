@@ -42,10 +42,22 @@ type Settings = ReturnType<typeof useShortcutSettings>;
 
 /** The row being recorded: still listening (after refused keys, `refusal`
  *  says why), or holding keys another changeable shortcut uses until the
- *  owner swaps or cancels. */
+ *  owner swaps or cancels, or until any binding changes: `bindings` is what
+ *  `other` was read from. */
 type Recording =
   | { id: ShortcutId; phase: "listening"; refusal?: string }
-  | { id: ShortcutId; phase: "taken"; chord: Chord; other: ShortcutRow };
+  | {
+      id: ShortcutId;
+      phase: "taken";
+      chord: Chord;
+      other: ShortcutRow;
+      bindings: string;
+    };
+
+/** Every shortcut's keys as one comparable value. */
+function bindingsKey(rows: Settings["rows"]) {
+  return rows.map((row) => chordId(row.chord)).join();
+}
 
 /** While `active`, the next chord goes to `onChord`; the listener runs in
  *  the capture phase and stops the event, so the keys being recorded do not
@@ -128,12 +140,27 @@ function recordChord(
     };
   }
 
-  return { id, phase: "taken", chord, other };
+  return {
+    id,
+    phase: "taken",
+    chord,
+    other,
+    bindings: bindingsKey(settings.rows),
+  };
 }
 
 function useShortcutRecording(settings: Settings) {
   const [recording, setRecording] = useState<Recording | null>(null);
   const modifierKey = usePrimaryModifierKey();
+
+  // A reset, here or in another tab, can give the held keys to a third
+  // shortcut, so swapping then would store them twice.
+  if (
+    recording?.phase === "taken" &&
+    recording.bindings !== bindingsKey(settings.rows)
+  ) {
+    setRecording(null);
+  }
 
   useEscapeCancels(recording?.phase === "taken", () => setRecording(null));
   useChordRecorder(
