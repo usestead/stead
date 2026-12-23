@@ -6,6 +6,7 @@ import { bashMonitorRefusal, renderBashText } from './bash-result';
 import { type Tool, type ToolContext, type ToolResult } from './types';
 import { admitPinnedTarget, workspacePinDenied } from './workspace';
 import { bashAdmission } from './bash/bash-admission';
+import { managedEnvironmentRefusal } from '../jobs/bash-contract';
 import { BASH_SETTLEMENT_GRACE_MS } from './bash-limits';
 import {
   bashPlacement,
@@ -102,6 +103,10 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
 
     if (pinRefusal !== undefined) return pinRefusal;
 
-    return runDaemonBash(context, routed);
+    // Before the attempt is recorded: the daemon refuses the name too, but the
+    // Machine boundary reports that refusal without naming the variable.
+    return (
+      managedEnvironmentRefusal(input.env) ?? runDaemonBash(context, routed)
+    );
   },
 });
