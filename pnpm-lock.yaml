@@ -302,7 +302,6 @@ catalogs:
 
 overrides:
   '@barney-media/crap-typescript-core>@toon-format/toon': 2.3.1
-  '@esbuild-kit/core-utils>esbuild': ^0.25.12
   '@fission-ai/openspec>cross-spawn': 7.1.2
   '@nestjs/platform-express>multer': 2.5.0
   '@nestjs/swagger>js-yaml': 5.4.1
