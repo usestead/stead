@@ -13,14 +13,15 @@
 import { Injectable } from '@nestjs/common';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import type { RunEvent, RunStatus } from '../db/schema';
 import { TenantDbService } from '../db/tenant-db.service';
 import { createAgUiEncoder } from './stream-bridge/ag-ui-events';
 import {
   type RunEventLike,
   type UiChunk,
 } from './stream-bridge/run-event-chunks';
-import { RunEventsRepository, RunsRepository } from './runs-repository';
-import { isTerminalRunStatus } from './run-status';
+import { RunEventsRepository } from './runs-repository';
+import { findRunStatus, isTerminalRunStatus } from './run-status';
 import { RunEventTranslatorImpl } from './stream-bridge/run-event-translator';
 
 /**
@@ -57,6 +58,13 @@ export function createRunEventTranslator(
 ): RunEventTranslator {
   return new RunEventTranslatorImpl(messageId);
 }
+
+/** What one poll read; `ended` once no later poll can find an event. */
+type RunPoll = {
+  readonly events: ReadonlyArray<RunEvent>;
+  readonly ended: boolean;
+  readonly status?: RunStatus;
+};
 
 const POLL_MS = 200;
 const QUOTA_POLL_MS = 2000;
@@ -124,37 +132,36 @@ export class RunStreamBridgeService {
     });
   }
 
-  /** Fetches events past `cursor`, translates each, and emits its UI chunks. */
-  private async drainAndTranslate(options: {
+  /**
+   * One poll, in one transaction: the events past `cursor` and, when there are
+   * none, the Run's status (undefined for a deleted Run). A terminal event
+   * commits with its status, so it can land between the two reads: each
+   * statement sees what committed before it (READ COMMITTED), and the events
+   * are read again after a terminal status.
+   */
+  private poll(options: {
     runId: string;
     userId: string;
     cursor: number;
-    translator: RunEventTranslator;
-    emit: (chunk: UiChunk) => void;
-  }): Promise<{ cursor: number; count: number }> {
-    const { runId, userId, cursor, translator, emit } = options;
+  }): Promise<RunPoll> {
+    const { runId, userId, cursor } = options;
 
-    const events = await this.tenantDb.runAs(userId, (tx) =>
-      new RunEventsRepository(tx).listByRunId(runId, userId, {
-        afterSequence: cursor,
-      }),
-    );
+    return this.tenantDb.runAs(userId, async (tx) => {
+      const readEvents = () =>
+        new RunEventsRepository(tx).listByRunId(runId, userId, {
+          afterSequence: cursor,
+        });
 
-    let nextCursor = cursor;
+      const events = await readEvents();
 
-    for (const event of events) {
-      nextCursor = event.sequence;
+      if (events.length > 0) return { events, ended: false };
 
-      for (const chunk of translator.translate(event)) {
-        emit(chunk);
-      }
+      const status = await findRunStatus(tx, runId, userId);
 
-      // A segment ends at its delivery: the events after it belong to the
-      // next segment's stream, which a resume replays.
-      if (translator.finished()) break;
-    }
-
-    return { cursor: nextCursor, count: events.length };
+      return status === undefined || isTerminalRunStatus(status)
+        ? { events: await readEvents(), ended: true }
+        : { events, ended: false, status };
+    });
   }
 
   /**
@@ -197,17 +204,27 @@ export class RunStreamBridgeService {
         return;
       }
 
-      const drained = await this.drainAndTranslate({
+      const { events, ended, status } = await this.poll({
         runId: input.runId,
         userId: input.userId,
         cursor,
-        translator,
-        emit,
       });
 
-      cursor = drained.cursor;
+      for (const event of events) {
+        cursor = event.sequence;
 
-      if (translator.finished()) {
+        for (const chunk of translator.translate(event)) {
+          emit(chunk);
+        }
+
+        // A segment ends at its delivery: the events after it belong to the
+        // next segment's stream, which a resume replays.
+        if (translator.finished()) break;
+      }
+
+      // Defensive: a run row that reached terminal without a terminal event
+      // (or was deleted) closes the stream instead of spinning.
+      if (ended || translator.finished()) {
         break;
       }
 
@@ -218,30 +235,8 @@ export class RunStreamBridgeService {
         return;
       }
 
-      let pollMilliseconds = POLL_MS;
-
-      // Defensive: if the run row reached terminal without a terminal
-      // event (or was deleted), close instead of spinning. The terminal event
-      // commits with the status, so it can land between this pass's drain and
-      // the row read: drain once more before closing without it.
-      if (drained.count === 0) {
-        const run = await this.tenantDb.runAs(input.userId, (tx) =>
-          new RunsRepository(tx).findById(input.runId, input.userId),
-        );
-
-        if (!run || isTerminalRunStatus(run.status)) {
-          await this.drainAndTranslate({
-            runId: input.runId,
-            userId: input.userId,
-            cursor,
-            translator,
-            emit,
-          });
-          break;
-        }
-
-        if (run.status === 'awaiting_quota') pollMilliseconds = QUOTA_POLL_MS;
-      }
+      const pollMilliseconds =
+        status === 'awaiting_quota' ? QUOTA_POLL_MS : POLL_MS;
 
       // Hold a quiet connection open: the Run is still executing, and an
       // intermediary that sees no bytes for long enough will close the stream

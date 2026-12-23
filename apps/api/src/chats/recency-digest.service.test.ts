@@ -206,7 +206,91 @@ describe('recency digest candidate resolution', () => {
   });
 });
 
+describe('recency digest candidate resolution after a baseline', () => {
+  it('reads the messages of only the Chats not announced yet', async () => {
+    const [known, added] = [chat(ids[0]), chat(ids[1])];
+    vi.spyOn(ChatsRepository.prototype, 'findByOwner').mockImplementation(
+      (_owner, filter) =>
+        Promise.resolve(filter?.pinned === 'only' ? [known] : [added]),
+    );
+    vi.spyOn(ChatsRepository.prototype, 'countByOwner').mockResolvedValue(1);
+
+    const reads = [
+      vi
+        .spyOn(digestMessageProjections, 'findEarliestUserMessagePerChat')
+        .mockResolvedValue([]),
+      vi
+        .spyOn(digestMessageProjections, 'findLatestAssistantPerOwnedChat')
+        .mockResolvedValue([]),
+      vi
+        .spyOn(digestMessageProjections, 'countEligiblePerOwnedChat')
+        .mockResolvedValue(new Map([[added.id, 3]])),
+    ];
+
+    const { service } = serviceDb();
+
+    const result = await service.resolveCandidate('owner', ids[29], [
+      { chatId: known.id, pinned: true },
+    ]);
+
+    for (const read of reads)
+      expect(read).toHaveBeenLastCalledWith(
+        expect.anything(),
+        [added.id],
+        'owner',
+      );
+    expect(result.rows).toEqual([
+      expect.objectContaining({ chatId: added.id, messageCount: 3 }),
+    ]);
+    expect(
+      result.announced.map(({ chatId, pinned }) => [chatId, pinned]),
+    ).toEqual([
+      [known.id, true],
+      [added.id, false],
+    ]);
+  });
+});
+
 describe('recency digest change derivation', () => {
+  it('classifies an added recent Chat when the pinned rows were not read', async () => {
+    const { service, tx } = serviceDb();
+    vi.spyOn(ChatsRepository.prototype, 'findByOwner').mockResolvedValue([
+      chat(ids[0]),
+    ]);
+    vi.spyOn(ChatsRepository.prototype, 'findPinnedChatIds').mockResolvedValue(
+      new Set([ids[0]]),
+    );
+
+    const row = {
+      chatId: ids[1],
+      locator: `chat://${ids[1]}`,
+      title: 'Added',
+      activityAt: '2026-08-12T00:00:00.000Z',
+      messageCount: 1,
+      workspace: 'unbound',
+    };
+
+    const known = { chatId: ids[0], pinned: true, workspace: 'unbound' };
+
+    const result = await service.deriveChanges({
+      tx,
+      ownerUserId: 'owner',
+      currentChatId: ids[29],
+      candidate: {
+        rows: [row],
+        announced: [known, { chatId: ids[1], pinned: false }],
+        pinnedShown: 1,
+        pinnedTotal: 1,
+        recentShown: 1,
+        recentTotal: 1,
+        compiledOn: '2026-08-12',
+      },
+      announced: [known],
+    });
+
+    expect(result.additions).toEqual([{ row, pinned: false }]);
+  });
+
   it('preserves each new row pin classification when earlier pinned rows were already announced', async () => {
     const rows = ids.slice(0, 3).map((chatId) => ({
       chatId,
