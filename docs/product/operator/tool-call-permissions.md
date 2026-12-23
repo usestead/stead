@@ -3,6 +3,7 @@ summary: "tools.permissions: groups, clause matching, decision order, and the re
 read_when:
   - you are configuring, restricting, or rolling back Stead tool-call permissions
   - you need to know why a call was rejected by a clause, or how to allowlist one domain
+  - you want to refuse one web page or one GitHub repository
 behavior:
   - ../reference/tools/bash.md
   - ../reference/tools/read.md
@@ -395,6 +396,52 @@ What the clause matches is locator text, not an address:
   server. Because some servers merge `//` or treat `..;` specially, a
   path-scoped rule can miss the resource the server serves; scope a sensitive
   address by origin instead of path when that is the boundary you need.
+
+## Rejecting a web resource
+
+End a reject that names one web resource in `(?:[?#]|$)`, not in a bare `$`.
+Stead matches the query as part of the URL, so a reject ending in `$` misses
+the same page with a query such as `?plain=1`. The `#` covers the submitted
+text, which keeps its fragment.
+
+This `read` group refuses one file, and then a whole repository:
+
+```jsonc
+{
+  "tools": {
+    "permissions": {
+      "read": {
+        "allow": true,
+        "reject": [
+          // One file, at one spelling of its URL.
+          {
+            "field": "path",
+            "regex": "^https://github\\.com/o/r/blob/main/secret\\.ts(?:[?#]|$)",
+          },
+          // The whole repository, on three GitHub hosts and in any letter case.
+          {
+            "field": "path",
+            "regex": "(?i)^https?://(?:github\\.com|api\\.github\\.com/repos|raw\\.githubusercontent\\.com)/o/r(?:[/?#]|$)",
+          },
+        ],
+      },
+    },
+  },
+}
+```
+
+**A reject for a single file is not a boundary.** The same file has other URLs,
+and the first clause matches none of these:
+
+- a different letter case, such as `https://github.com/O/R/blob/main/secret.ts`
+- `HEAD` or a commit SHA in place of the branch name
+- `https://raw.githubusercontent.com/o/r/main/secret.ts`
+- `https://api.github.com/repos/o/r/contents/secret.ts`
+
+The second clause refuses all of them. It still matches text, so it does not
+cover a fork, a mirror, or an address that omits the repository name. To keep a
+private repository unreadable through the `github` adapter, give the adapter a
+token without access to that repository.
 
 ## Project reads
 
