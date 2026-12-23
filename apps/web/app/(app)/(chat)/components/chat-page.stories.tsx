@@ -71,7 +71,10 @@ import { SessionDetails } from "./session-details";
 import { parseSessionDetailsLayout } from "./session-details/details-cookie";
 import { ChatPage } from "./chat-page";
 import { NewChatHome } from "./new-chat-home";
-import { wideViewport } from "@/lib/test-support/wide-viewport";
+import {
+  resizableViewport,
+  wideViewport,
+} from "@/lib/test-support/wide-viewport";
 import { requestNewChat } from "@/lib/new-chat";
 import {
   setChatMarkdownLoadForTests,
@@ -4753,6 +4756,67 @@ export const SessionDetailsWithRunningJobs: Story = {
     await expect(
       await details.findByRole("button", { name: "Stop all 3 jobs" }),
     ).toBeVisible();
+  },
+};
+
+// Set by the story below; `parameters.wide` alone cannot cross the breakpoint.
+let viewport: ReturnType<typeof resizableViewport>;
+
+/**
+ * Narrowing below 80rem shuts session details, and the finished-jobs panel
+ * with them: widening again shows the details without it.
+ *
+ * @summary a resize below 80rem closes the finished-jobs panel
+ */
+export const ResizeClosesFinishedJobs: Story = {
+  tags: ["ai-generated"],
+  parameters: HEADED_CHAT,
+  render: (args) => <ChatUnderHeader {...args} />,
+  beforeEach: () => {
+    serveChatCard(false);
+
+    const jobs = [
+      chatJob({
+        id: "bash-1",
+        state: "succeeded",
+        settledAt: new Date().toISOString(),
+        exitCode: 0,
+      }),
+    ];
+
+    routeAlso({
+      [JOBS_ROUTE]: () => Promise.resolve(jsonResponse({ items: jobs })),
+    });
+    viewport = resizableViewport();
+
+    return viewport.restore;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const details = () => within(canvas.getByLabelText("Session details"));
+    const toggle = () => details().findByRole("button", { name: /^Finished/ });
+
+    await userEvent.click(await toggle());
+
+    const panel = await canvas.findByRole("complementary", {
+      name: /^Finished jobs/,
+    });
+
+    // The docked panel fades in.
+    await waitFor(() => expect(panel).toBeVisible());
+
+    viewport.resize(false);
+    await waitFor(() =>
+      expect(canvas.queryByLabelText("Session details")).toBeNull(),
+    );
+    viewport.resize(true);
+
+    await waitFor(async () =>
+      expect(await toggle()).toHaveAttribute("aria-expanded", "false"),
+    );
+    await expect(
+      canvas.queryByRole("complementary", { name: /^Finished jobs/ }),
+    ).toBeNull();
   },
 };
 
