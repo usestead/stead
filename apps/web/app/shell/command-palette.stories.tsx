@@ -45,6 +45,22 @@ function searchResult(
 // search route answers per `q`, so a story can type several terms. An
 // unrouted request fails the story.
 let fetchMock: Mock<typeof fetch>;
+let onSearchRequest: (q: string) => void = () => {};
+
+/** Resolves at the `nth` search request for `query` from now on. The debounce
+ *  and the retry delay then have no time limit of their own on a busy
+ *  machine; the wait that follows covers only the render. */
+function searchRequest(query: string, nth = 1) {
+  let count = 0;
+
+  return new Promise<void>((resolve) => {
+    onSearchRequest = (q) => {
+      if (q === query) count += 1;
+
+      if (count === nth) resolve();
+    };
+  });
+}
 
 function routeFetch({
   chats = [],
@@ -61,7 +77,10 @@ function routeFetch({
       const key = `${request.method} ${pathname}`;
 
       if (key === "GET /api/v1/chats/search") {
-        return jsonResponse({ results: search(searchParams.get("q") ?? "") });
+        const q = searchParams.get("q") ?? "";
+        onSearchRequest(q);
+
+        return jsonResponse({ results: search(q) });
       }
 
       if (key === "GET /api/v1/chats") return jsonResponse(chats);
@@ -69,6 +88,8 @@ function routeFetch({
     });
 
     return () => {
+      onSearchRequest = () => {};
+
       vi.unstubAllGlobals();
     };
   };
@@ -92,6 +113,16 @@ function Trigger() {
   );
 }
 
+/** Wait for the dialog's fade to end. A busy machine can take longer than a
+ *  polling limit to draw the first frame of it. */
+async function fadeFinished(dialog: HTMLElement) {
+  // One frame lets the animation start.
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await Promise.all(
+    dialog.getAnimations().map((animation) => animation.finished),
+  );
+}
+
 /** Open the palette through the trigger, wait for it to finish fading in, and
  *  return its search input. */
 async function openPalette(canvasElement: HTMLElement) {
@@ -107,6 +138,7 @@ async function openPalette(canvasElement: HTMLElement) {
     { timeout: FIRST_OPEN_TIMEOUT_MS },
   );
 
+  await fadeFinished(dialog);
   await waitFor(() => expect(dialog).toBeVisible());
 
   return within(dialog).getByPlaceholderText<HTMLInputElement>(PLACEHOLDER);
@@ -116,8 +148,12 @@ async function openPalette(canvasElement: HTMLElement) {
 const highlighted = () => screen.queryByRole("option", { selected: true });
 
 /** Wait until the dialog has finished closing. */
-function paletteClosed() {
-  return waitFor(() =>
+async function paletteClosed() {
+  const dialog = screen.queryByRole("dialog", { name: "Command palette" });
+
+  if (dialog) await fadeFinished(dialog);
+
+  await waitFor(() =>
     expect(screen.queryByPlaceholderText(PLACEHOLDER)).toBeNull(),
   );
 }
@@ -360,7 +396,9 @@ export const EnterOpensFirstResult: Story = {
   play: async ({ canvasElement }) => {
     const input = await openPalette(canvasElement);
     await screen.findByText("Weekly plan");
+    const requested = searchRequest("weekly");
     await userEvent.type(input, "weekly");
+    await requested;
     await screen.findByText("First result");
     await waitFor(() =>
       expect(highlighted()).toHaveTextContent("First result"),
@@ -385,8 +423,10 @@ export const HighlightStaysOnListedRow: Story = {
   }),
   play: async ({ canvasElement }) => {
     const input = await openPalette(canvasElement);
+    const requested = searchRequest("sett");
     await userEvent.type(input, "sett");
     await waitFor(() => expect(highlighted()).toHaveTextContent("Settings"));
+    await requested;
     await screen.findByText("First result");
     await expect(highlighted()).toHaveTextContent("Settings");
   },
@@ -490,20 +530,22 @@ export const SearchFailsKeepsRecentChats: Story = {
   play: async ({ canvasElement }) => {
     const input = await openPalette(canvasElement);
     await screen.findByText("Weekly plan");
+    const retried = searchRequest("weekly", 2);
     await userEvent.type(input, "weekly");
+    await retried;
 
-    const failure = await screen.findByRole(
-      "option",
-      { name: /Could not search chats/ },
-      { timeout: SEARCH_FAILURE_TIMEOUT_MS },
-    );
+    const failure = await screen.findByRole("option", {
+      name: /Could not search chats/,
+    });
 
     await expect(await screen.findByText("Weekly plan")).toBeVisible();
     await expect(screen.queryByText("Totally Different")).toBeNull();
     await expect(highlighted()).toBe(failure);
 
     searchFails = false;
+    const requested = searchRequest("weekly");
     await userEvent.keyboard("{Enter}");
+    await requested;
     await expect(await screen.findByText("Found by content")).toBeVisible();
     await expect(screen.queryByText("Weekly plan")).toBeNull();
   },
