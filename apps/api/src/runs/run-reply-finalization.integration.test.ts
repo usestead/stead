@@ -64,7 +64,7 @@ import {
   type ChatSearchIndexer,
 } from './run-execution.service';
 import { buildRunExecutionService } from '../testing/run-execution-service-builder.test-fixture';
-import { runningReplyUsage } from './run-reply-finalizer';
+import { finalizeRunReply, runningReplyUsage } from './run-reply-finalizer';
 import { type RunStreamResponder } from './run-stream-bridge';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
 
@@ -949,6 +949,89 @@ describeIfDb(
         expect(history.map(({ id }) => id)).toContain(died.replyId);
       },
     );
+
+    it('settles open calls and usage for a live reply without reading its deltas', async () => {
+      const died = await seedDiedAttempt({ openMutation: true });
+      const parts = [{ type: 'text', text: 'the live answer' }];
+
+      const telemetry = {
+        runId: died.runId,
+        attemptId: died.attemptId,
+        modelId: MODEL_ID,
+        latencyMs: 10,
+        inputTokens: 7,
+        outputTokens: 3,
+        finishReason: null,
+        status: 'error' as const,
+        complete: true,
+      };
+
+      const listByRunId = vi.spyOn(
+        RunEventsRepository.prototype,
+        'listByRunId',
+      );
+
+      await tenantDb.runAs(userId, async (tx) => {
+        const events = new RunEventsRepository(tx);
+        await events.append(died.runId, 'reasoning.delta', { text: 'hmm' });
+
+        const abandoned = await events.append(died.runId, 'model.delta', {
+          text: 'an abandoned send',
+        });
+
+        await events.append(died.runId, 'model.superseded', {
+          fromSequence: abandoned.sequence,
+          step: 1,
+        });
+
+        const run = await new RunsRepository(tx).findById(died.runId, userId);
+
+        if (!run) throw new Error('The seeded Run is missing.');
+        listByRunId.mockClear();
+        await finalizeRunReply(tx, {
+          run,
+          status: 'failed',
+          attemptId: died.attemptId,
+          live: {
+            chatId: died.chatId,
+            inReplyTo: died.userMessage.id,
+            parts,
+            telemetry,
+          },
+          models: [],
+        });
+      });
+
+      const settledLog = listByRunId.mock.settledResults[0];
+
+      const readTypes =
+        settledLog?.type === 'fulfilled'
+          ? settledLog.value.map(({ eventType }) => eventType)
+          : [];
+
+      listByRunId.mockRestore();
+      expect(readTypes).toContain('native.attempt');
+      expect(readTypes).not.toContain('model.delta');
+      expect(readTypes).not.toContain('reasoning.delta');
+
+      // The superseded send makes the measured usage incomplete.
+      const reply = await replyRow(died);
+      expect(reply?.id).toBe(died.replyId);
+      expect(reply?.parts).toEqual(parts);
+      expect(reply?.usage).toEqual({ ...telemetry, complete: false });
+
+      // `call-1` had completed; only the open call gets a result.
+      const completedCalls = (await runEvents(died.runId)).flatMap((event) =>
+        event.eventType === 'tool.completed' && isRecord(event.payload)
+          ? [[event.payload['toolCallId'], event.payload['status']]]
+          : [],
+      );
+
+      expect(completedCalls).toEqual([
+        ['call-1', 'success'],
+        ['call-mutation', 'error'],
+      ]);
+    });
 
     describe('model-switch baseline', () => {
       it('announces a switch once when the Run that stored it failed without output', async () => {

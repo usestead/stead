@@ -19,6 +19,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  notInArray,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -684,6 +685,7 @@ export class RunEventsRepository {
     options?: {
       afterSequence?: number;
       eventTypes?: ReadonlyArray<RunEventType>;
+      excludedEventTypes?: ReadonlyArray<RunEventType>;
       attemptId?: string;
       limit?: number;
     },
@@ -702,6 +704,12 @@ export class RunEventsRepository {
 
     if (options?.eventTypes !== undefined) {
       predicates.push(inArray(runEvents.eventType, [...options.eventTypes]));
+    }
+
+    if (options?.excludedEventTypes !== undefined) {
+      predicates.push(
+        notInArray(runEvents.eventType, [...options.excludedEventTypes]),
+      );
     }
 
     const query = this.db
