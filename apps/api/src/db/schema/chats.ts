@@ -483,6 +483,8 @@ export const runs = pgTable(
     index('runs_user_status_idx').on(t.userId, t.status),
     // Serves the source-run FK's referential check when a Run is deleted.
     index('runs_source_run_id_user_id_idx').on(t.sourceRunId, t.userId),
+    // Serves the message FKs' referential checks when a message is deleted.
+    index('runs_message_id_idx').on(t.messageId),
     ...runDomainChecks(t),
     // Composite target for owner-matching system prompt receipts.
     uniqueIndex('runs_id_user_id_unique_idx').on(t.id, t.userId),
@@ -547,6 +549,12 @@ export const runEvents = pgTable(
   (t) => [
     // Replay path: WHERE run_id AND sequence > cursor ORDER BY sequence.
     index('run_events_run_sequence_idx').on(t.runId, t.sequence),
+    // Typed reads: WHERE run_id AND event_type [ORDER BY sequence]. No query
+    // selects the streamed deltas by type, and they are most of the log, so
+    // the index leaves them out of its size and of every delta insert.
+    index('run_events_run_type_sequence_idx')
+      .on(t.runId, t.eventType, t.sequence)
+      .where(sql`event_type NOT IN ('model.delta', 'reasoning.delta')`),
     pgPolicy('run_events_owner_select', {
       for: 'select',
       using: sql`run_id IN (
