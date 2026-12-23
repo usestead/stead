@@ -27,7 +27,7 @@ import {
 } from 'drizzle-orm';
 import { countAbsorbedMessages } from './messages/absorbed-message-count';
 import {
-  hasVisibleText,
+  excerptSource,
   notRunningReply,
   titleMessageRoles,
 } from './title-message-query';
@@ -45,6 +45,9 @@ import { selectEffectiveDigestMessages } from './recency-digest-replay';
 import { carrierOnlyHostMessagePredicate } from './message-eligibility';
 import type { ContextItemPart } from './context-item';
 import { messageInsertChunks } from './messages/message-insert-chunks';
+
+/** A chat-list preview's source row; `parts` omits every non-text part. */
+export type MessagePreview = Pick<Message, 'id' | 'chatId' | 'parts'>;
 
 /** A checkpoint row; the repository guarantees its boundary is present. */
 export type CheckpointMessage = Message & { absorbedThroughSeq: number };
@@ -348,21 +351,26 @@ export class MessagesRepository {
   async findLatestPerOwnedChat(
     ownerUserId: string,
     chatIds?: ReadonlyArray<string>,
-  ): Promise<Array<Message>> {
+  ): Promise<Array<MessagePreview>> {
     if (chatIds?.length === 0) return [];
 
     // Per-chat top-1 LATERAL: `messages_chat_seq_unique_idx` walks each chat
     // from its newest row and stops at the first qualifying one, so the
     // visible-text scan never touches the older messages of a chat.
     const latest = this.db
-      .select()
+      .select({
+        id: messages.id,
+        chatId: messages.chatId,
+        parts: sql<Array<unknown>>`excerpt.parts`.as('parts'),
+      })
       .from(messages)
+      .innerJoinLateral(excerptSource, sql`true`)
       .where(
         and(
           eq(messages.chatId, chats.id),
           inArray(messages.role, ['user', 'assistant']),
           sql`not ${carrierOnlyHostMessagePredicate('messages')}`,
-          hasVisibleText,
+          sql`excerpt.visible`,
           notRunningReply,
         ),
       )
@@ -370,8 +378,8 @@ export class MessagesRepository {
       .limit(1)
       .as('latest');
 
-    const rows = await this.db
-      .select()
+    return this.db
+      .select({ id: latest.id, chatId: latest.chatId, parts: latest.parts })
       .from(chats)
       .innerJoinLateral(latest, sql`true`)
       .where(
@@ -383,8 +391,6 @@ export class MessagesRepository {
         ),
       )
       .orderBy(chats.id);
-
-    return rows.map((r) => r.latest);
   }
 
   /**

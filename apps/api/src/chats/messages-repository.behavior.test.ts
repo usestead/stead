@@ -153,7 +153,7 @@ describe('MessagesRepository query windows and conversation reads', () => {
         // findLatestPerOwnedChat builds its lateral subquery through
         // `db.select()` first, then runs the outer chats query.
         [],
-        [{ chats: chat, latest: message(4) }],
+        [message(4)],
         [{ messages: message(5) }],
       ],
       distinct: [[{ messages: message(5) }]],

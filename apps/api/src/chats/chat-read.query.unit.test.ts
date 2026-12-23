@@ -177,7 +177,9 @@ describe('ChatReadRepository PostgreSQL query', () => {
         };
       });
 
-      expect(result.previews).toMatchObject([{ chatId, seq: 1 }]);
+      expect(result.previews).toMatchObject([
+        { chatId, parts: [{ type: 'text', text: 'safe opening' }] },
+      ]);
       expect(result.page.rows).toHaveLength(1);
       expect(result.page.rows[0]).toMatchObject({
         chatId,

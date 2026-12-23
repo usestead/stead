@@ -123,9 +123,9 @@ describe('TenantLiveRecordLoader.chat', () => {
         callback(db),
     );
 
-    const findById = vi
-      .spyOn(ChatsRepository.prototype, 'findById')
-      .mockResolvedValue(chat);
+    const findByOwner = vi
+      .spyOn(ChatsRepository.prototype, 'findByOwner')
+      .mockResolvedValue([chat]);
 
     const findLatest = vi
       .spyOn(MessagesRepository.prototype, 'findLatestPerOwnedChat')
@@ -140,7 +140,11 @@ describe('TenantLiveRecordLoader.chat', () => {
       lastMessage: 'preview',
       runningJobs: 0,
     });
-    expect(findById).toHaveBeenCalledWith(chatId, owner);
+    // An archived Chat still publishes its own live changes.
+    expect(findByOwner).toHaveBeenCalledWith(owner, {
+      ids: [chatId],
+      archived: 'with',
+    });
     expect(findLatest).toHaveBeenCalledWith(owner, [chatId]);
   });
 });

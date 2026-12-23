@@ -15,6 +15,7 @@ import { TenantDbService } from '../db/tenant-db.service';
 import { runningReplyUsage } from '../runs/run-reply-finalizer';
 import { ChatsRepository } from './chats-repository';
 import { createCompactionCheckpointPart } from './context-item-producers';
+import { toChatListItemResponse } from './dto/chats.dto';
 import { MessagesRepository } from './messages-repository';
 import { RunningReplyRepository } from './running-reply-repository';
 
@@ -347,6 +348,53 @@ describeIfDb('MessagesRepository running replies', () => {
     expect(previewOf(partial.chatId)?.parts).toEqual([
       { type: 'text', text: 'half an answer' },
     ]);
+  });
+
+  it.each([
+    {
+      name: 'text around a tool result, across whitespace runs',
+      parts: [
+        { type: 'text', text: `First${' '.repeat(200)}\n\n\tline ` },
+        {
+          type: 'tool-read',
+          toolCallId: 'call-1',
+          state: 'output-available',
+          input: {},
+          output: { type: 'text', text: 'tool output' },
+        },
+        { type: 'reasoning', text: 'hidden thought' },
+        { type: 'text', text: `\n then ${'x'.repeat(200)}` },
+      ],
+      excerpt: `First line then ${'x'.repeat(143)}…`,
+    },
+    {
+      name: 'text that jsonb cannot represent',
+      parts: [
+        { type: 'text', text: 'before\u0000after' },
+        { type: 'text', text: 'visible' },
+      ],
+      excerpt: 'before\u0000after visible',
+    },
+  ])('builds the list excerpt from $name', async ({ parts, excerpt }) => {
+    const turn = await seedTurn();
+
+    const item = await tenantDb.runAs(owner, async (tx) => {
+      const messages = new MessagesRepository(tx);
+      await messages.create({
+        chatId: turn.chatId,
+        role: 'assistant',
+        parts,
+        usage: { status: 'completed' },
+        inReplyTo: turn.userId,
+      });
+      const ids = [turn.chatId];
+      const [chat] = await new ChatsRepository(tx).findByOwner(owner, { ids });
+      const [preview] = await messages.findLatestPerOwnedChat(owner, ids);
+
+      return toChatListItemResponse(chat, preview, 0);
+    });
+
+    expect(item.lastMessage).toBe(excerpt);
   });
 
   it('limits previews to the requested chats and skips an empty set', async () => {
