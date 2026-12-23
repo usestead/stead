@@ -33,6 +33,7 @@ import { createAuthenticatedBrowserFetch } from "@/lib/api/fetch";
 import type {
   ChatDeliveryResponse,
   ChatJobResponse,
+  ChatMonitorResponse,
   ChatListItemResponse,
   ChatModelSelectionResponse,
   GitStateOkResponse,
@@ -98,6 +99,7 @@ const SEND_ROUTE = `POST /api/v1/chats/${CHAT_ID}/messages`;
 const DELIVERIES_ROUTE = `GET /api/v1/chats/${CHAT_ID}/deliveries`;
 const JOBS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/jobs`;
 const MONITORS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/monitors`;
+const STOP_MONITOR_ROUTE = `DELETE /api/v1/chats/${CHAT_ID}/monitors/monitor-1`;
 const LINKS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/links`;
 
 // The server page seeds an opened chat's history into the query cache, so the
@@ -4753,6 +4755,64 @@ export const SessionDetailsWithRunningJobs: Story = {
     await expect(
       await details.findByRole("button", { name: "Stop all 3 jobs" }),
     ).toBeVisible();
+  },
+};
+
+/**
+ * A pull request monitor has no background job, so it has its own row in the
+ * Jobs section. Stopping it calls the API, and the row leaves.
+ *
+ * @summary a pull request monitor in a Chat without jobs
+ */
+export const SessionDetailsWithPullRequestMonitor: Story = {
+  tags: ["ai-generated"],
+  parameters: HEADED_CHAT,
+  render: (args) => <ChatUnderHeader {...args} />,
+  beforeEach: () => {
+    serveChatCard(false);
+
+    let state: ChatMonitorResponse["state"] = "active";
+
+    routeAlso({
+      [MONITORS_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            items: [
+              {
+                id: "monitor-1",
+                sourceKind: "github_pull_request",
+                state,
+                source: "https://github.com/acme/widgets/pull/7",
+                expiresAt: "2026-11-13T09:00:00.000Z",
+                observedAt: "2026-11-12T09:00:00.000Z",
+                delayReason: null,
+              },
+            ],
+          }),
+        ),
+      [STOP_MONITOR_ROUTE]: () => {
+        state = "stopped";
+
+        return Promise.resolve(emptyResponse());
+      },
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const details = within(
+      within(canvasElement).getByLabelText("Session details"),
+    );
+
+    const stop = await details.findByRole("button", {
+      name: "Stop monitor for https://github.com/acme/widgets/pull/7",
+    });
+
+    await expect(details.getByText("No jobs yet")).toBeVisible();
+    await expect(details.getByText("Monitoring")).toBeVisible();
+    await userEvent.click(stop);
+    await waitFor(() => expect(details.queryByText("Monitoring")).toBeNull());
+    await expect(
+      everyRoute().filter((route) => route === STOP_MONITOR_ROUTE),
+    ).toHaveLength(1);
   },
 };
 

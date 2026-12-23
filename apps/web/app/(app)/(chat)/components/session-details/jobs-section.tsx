@@ -45,8 +45,8 @@ import {
 } from "@/lib/services/jobs/queries";
 
 import {
-  DeniedMonitors,
   JobMonitorDetails,
+  JoblessMonitors,
   MonitorInspectionError,
   useMonitorControls,
   type MonitorControls,
@@ -225,7 +225,7 @@ function JobsList({
           stopFailures={stopFailures}
           onStop={request}
         />
-        <DeniedMonitors controls={monitors} />
+        <JoblessMonitors controls={monitors} />
         <FinishedToggle
           count={finishedCount}
           open={finished.finishedOpen ?? false}
