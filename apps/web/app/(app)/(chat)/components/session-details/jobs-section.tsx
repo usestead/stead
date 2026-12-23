@@ -202,11 +202,22 @@ export function JobsSectionView({
   onRetry,
   ...view
 }: JobsSectionViewProps) {
-  if (loading) return <JobsLoading />;
+  if (!loading && !error) return <JobsList {...view} />;
 
-  if (error) return <JobsLoadError error={error} onRetry={onRetry} />;
-
-  return <JobsList {...view} />;
+  // The monitors are their own read, so they show without the jobs.
+  return (
+    <div className="flex flex-col gap-1 pb-1">
+      <MonitorInspectionError controls={view.monitors} />
+      {error && !loading ? (
+        <JobsLoadError error={error} onRetry={onRetry} />
+      ) : (
+        <JobsLoading />
+      )}
+      <SidebarMenu>
+        <JoblessMonitors controls={view.monitors} />
+      </SidebarMenu>
+    </div>
+  );
 }
 
 /** The loaded section: its stop controls share one confirmation dialog. */

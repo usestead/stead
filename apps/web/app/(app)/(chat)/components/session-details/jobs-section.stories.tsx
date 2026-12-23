@@ -477,6 +477,55 @@ export const PullRequestMonitors: Story = {
   },
 };
 
+/**
+ * The two lists load apart, so a monitor keeps its row and its stop when the
+ * jobs cannot be read.
+ *
+ * @summary a pull request monitor beside a failed job list
+ */
+export const MonitorWithoutJobList: Story = {
+  tags: ["ai-generated"],
+  args: {
+    error: "The request failed (503).",
+    onRetry: fn(),
+    monitors: {
+      stop: fn(),
+      items: [
+        {
+          id: "open-monitor",
+          sourceKind: "github_pull_request",
+          state: "active",
+          source: "https://github.com/acme/widgets/pull/7",
+        },
+      ],
+    },
+  },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByText("Jobs could not be loaded")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await expect(args.onRetry).toHaveBeenCalledOnce();
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Stop monitor for https://github.com/acme/widgets/pull/7",
+      }),
+    );
+    await expect(args.monitors?.stop).toHaveBeenCalledWith("open-monitor");
+  },
+};
+
+/** @summary A pull request monitor while the job list loads */
+export const MonitorWhileJobsLoad: Story = {
+  tags: ["ai-generated"],
+  args: {
+    loading: true,
+    monitors: MonitorWithoutJobList.args?.monitors,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByLabelText("Loading jobs")).toBeVisible();
+    await expect(canvas.getByText("Monitoring")).toBeVisible();
+  },
+};
+
 /** @summary A Chat whose only monitor lost access to its source */
 export const OnlyDeniedMonitor: Story = {
   tags: ["ai-generated"],
