@@ -283,14 +283,19 @@ describe('Compaction Run execution', () => {
   it('leaves a lost job notice pending after a compaction Run', async () => {
     const turnModel = `compact-lost-turn-${randomUUID()}`;
     const compactModel = `compact-lost-run-${randomUUID()}`;
+    // Holds the summary request, so the job settles while the compaction Run is
+    // live and only its completion can start a notice Run.
+    const summaryGate = Promise.withResolvers<void>();
+    onTestFinished(() => summaryGate.resolve());
+
     harness.models.register(turnModel, {
       kind: 'complete',
       text: 'turn answer',
     });
     harness.models.register(compactModel, {
-      kind: 'complete',
-      text: 'lost-notice-summary',
-      delayMs: 300,
+      kind: 'step-script',
+      steps: [[{ type: 'text', id: 'summary', text: 'lost-notice-summary' }]],
+      beforeStep: () => summaryGate.promise,
     });
 
     const source = await completeSourceTurn(
@@ -350,6 +355,10 @@ describe('Compaction Run execution', () => {
       },
     );
 
+    summaryGate.resolve();
+
+    // Completion decides about a notice Run in the transaction that completes
+    // the compaction Run, so `completed` bounds the absence checked below.
     await waitForRun(harness, userId, compaction.id, 'completed');
 
     const state = await harness.tenantDb.runAs(userId, async (tx) => ({
