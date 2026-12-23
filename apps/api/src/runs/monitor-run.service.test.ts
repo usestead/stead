@@ -15,6 +15,7 @@ import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { asDouble } from '../testing/support';
 import { MonitorRunService } from './monitor-run.service';
 import { MonitorRegistry } from './monitor-registry';
+import { MonitorStore } from './monitor-store';
 import type { MonitorBatch, MonitorSource } from './monitor-source';
 import * as batches from './job-notices/monitor-batch-store';
 import * as allowance from './job-notices/monitor-wake-allowance';
@@ -108,6 +109,8 @@ function runFixture(source: MonitorRegistry) {
   const lock = vi
     .spyOn(ChatsRepository.prototype, 'lock')
     .mockResolvedValue(asDouble<Chat>({ archivedAt: null }));
+
+  vi.spyOn(MonitorStore.prototype, 'hasRetirable').mockResolvedValue(true);
 
   const complete = vi.spyOn(batches, 'completeBatch').mockResolvedValue(true);
 

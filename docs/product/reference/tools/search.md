@@ -219,7 +219,7 @@ inside an otherwise successful result. Other scopes still run:
 - `skill_catalog_unavailable`: the skill catalog is unavailable.
 - `skill_unavailable`: the named skill is unavailable.
 - `deadline`: a query scope did not answer before the call deadline.
-- `timed_out`: the Machine call timed out.
+- `timed_out`: the Machine call or the scope's database query timed out.
 - `limit_reached`: the Machine refused work at a configured limit.
 
 ## Configured by

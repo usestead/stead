@@ -67,7 +67,10 @@ export class MonitorRunService {
     @Inject(TenantDbService)
     private readonly tenantDb: TenantRunner,
     @Inject(MonitorRegistry)
-    private readonly source: Pick<MonitorRegistry, 'attach' | 'batches'>,
+    private readonly source: Pick<
+      MonitorRegistry,
+      'attach' | 'batches' | 'hasRetirable'
+    >,
     @Inject(JobNoticeRunService)
     private readonly hostRuns: Pick<
       JobNoticeRunService,
@@ -226,16 +229,28 @@ export class MonitorRunService {
   }
 
   async hasEligible(tx: Db, scope: MonitorScope): Promise<boolean> {
+    return (await this.currentBatches(tx, scope)).length > 0;
+  }
+
+  /**
+   * Every step boundary asks, so a Chat without monitors answers from one read
+   * and takes no lock. An attach that commits after that read has no batch yet:
+   * its first batch needs a later observation, and the next boundary sees it.
+   */
+  private async currentBatches(
+    tx: Db,
+    scope: MonitorScope,
+  ): Promise<Array<MonitorBatch>> {
+    if (!(await this.source.hasRetirable(tx, scope))) return [];
+
     const chat = await new ChatsRepository(tx).lock(
       scope.chatId,
       scope.ownerUserId,
     );
 
-    return (
-      !!chat &&
-      chat.archivedAt === null &&
-      (await this.source.batches(tx, scope, new Date())).length > 0
-    );
+    return !chat || chat.archivedAt !== null
+      ? []
+      : this.source.batches(tx, scope, new Date());
   }
 
   readonly boundaryItems = async (
@@ -268,20 +283,8 @@ export class MonitorRunService {
 
   /** Reads happen without the Chat lock and are still only candidate data. */
   async prepare(trigger: Trigger): Promise<Array<PreparedNotice>> {
-    const scope = ownerOf(trigger);
-
-    const rows = await this.tenantDb.runAs<Array<MonitorBatch>>(
-      trigger.userId,
-      async (tx) => {
-        const chat = await new ChatsRepository(tx).lock(
-          scope.chatId,
-          scope.ownerUserId,
-        );
-
-        return !chat || chat.archivedAt !== null
-          ? []
-          : this.source.batches(tx, scope, new Date());
-      },
+    const rows = await this.tenantDb.runAs(trigger.userId, (tx) =>
+      this.currentBatches(tx, ownerOf(trigger)),
     );
 
     return Promise.all(
