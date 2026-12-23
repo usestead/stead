@@ -11,7 +11,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { type BundledLanguage, codeToHtml, type ShikiTransformer } from "shiki";
+import type { BundledLanguage, ShikiTransformer } from "shiki";
 
 type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   /** Source text to highlight. */
@@ -56,6 +56,8 @@ export async function highlightCode(
   language: BundledLanguage,
   showLineNumbers = false,
 ) {
+  const { codeToHtml } = await import("@workspace/ui/lib/highlighter");
+
   const transformers: Array<ShikiTransformer> = showLineNumbers
     ? [lineNumberTransformer]
     : [];
@@ -77,8 +79,8 @@ export async function highlightCode(
 /**
  * CodeBlock renders `code` as Shiki-highlighted markup, producing separate
  * light/dark themed output shown via `dark:` classes so no runtime theme
- * lookup is needed. Highlighting runs asynchronously after mount, so the
- * first render briefly shows unhighlighted content. Compose `children` (e.g.
+ * lookup is needed. Highlighting runs asynchronously after mount; until it
+ * succeeds, the block shows the plain code. Compose `children` (e.g.
  * `CodeBlockCopyButton`) to overlay actions on top of the block.
  *
  * @see https://elements.ai-sdk.dev/components/code-block
@@ -98,12 +100,14 @@ export const CodeBlock = ({
     // Ignore a stale highlight that resolves after `code` changed (content
     // still streaming in) so the latest result always wins.
     let active = true;
-    highlightCode(code, language, showLineNumbers).then(([light, dark]) => {
-      if (active) {
-        setHtml(light);
-        setDarkHtml(dark);
-      }
-    });
+    highlightCode(code, language, showLineNumbers)
+      .catch(() => ["", ""] as const)
+      .then(([light, dark]) => {
+        if (active) {
+          setHtml(light);
+          setDarkHtml(dark);
+        }
+      });
 
     return () => {
       active = false;
@@ -120,6 +124,9 @@ export const CodeBlock = ({
         {...props}
       >
         <div className="relative">
+          {html === "" && (
+            <pre className="overflow-auto p-4 font-mono text-sm">{code}</pre>
+          )}
           <div
             className="overflow-auto dark:hidden [&>pre]:m-0 [&>pre]:bg-background! [&>pre]:p-4 [&>pre]:text-foreground! [&>pre]:text-sm [&_code]:font-mono [&_code]:text-sm"
             // biome-ignore lint/security/noDangerouslySetInnerHtml: "this is needed."

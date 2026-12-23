@@ -92,16 +92,19 @@ function clientOnlyDynamicImports(source: ts.SourceFile): Array<string> {
 }
 
 /**
- * Whether a module's text imports or re-exports a value from "ai", which
- * ships the whole SDK. Type-only forms, whole or per specifier, ship nothing.
- * Text, not a parse: parsing several hundred files outlasts the test timeout
- * under coverage. An import or export statement ends at its semicolon.
+ * Whether a module's text statically imports or re-exports a value from a
+ * module `specifier` matches. Type-only forms, whole or per specifier, ship
+ * nothing. Text, not a parse: parsing several hundred files outlasts the test
+ * timeout under coverage. An import or export statement ends at its semicolon.
  */
-function loadsAiAtRuntime(text: string): boolean {
-  if (/\bimport\s+"ai"/.test(text)) return true;
+function loadsAtRuntime(text: string, specifier: string): boolean {
+  if (new RegExp(`\\bimport\\s+"${specifier}"`).test(text)) return true;
 
   for (const match of text.matchAll(
-    /\b(?:import|export)\s+([^;]*?)\s+from\s+"ai"/g,
+    new RegExp(
+      `\\b(?:import|export)\\s+([^;]*?)\\s+from\\s+"${specifier}"`,
+      "g",
+    ),
   )) {
     const clause = match[1].trim();
 
@@ -178,7 +181,31 @@ describe("chat bundle boundary", () => {
     expect(sources.length).toBeGreaterThan(100);
     expect(
       sources.filter((file) =>
-        loadsAiAtRuntime(fs.readFileSync(path.join(webRoot, file), "utf8")),
+        loadsAtRuntime(fs.readFileSync(path.join(webRoot, file), "utf8"), "ai"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("loads Shiki only on demand", () => {
+    // The chat page renders tool rows statically, so a static import of Shiki
+    // or its wrapper anywhere below them joins the page's first load.
+    const uiRoot = path.join(repoRoot, "packages/ui/src");
+    const wrapper = "lib/highlighter.ts";
+
+    const sources = fs
+      .globSync("**/*.{ts,tsx}", { cwd: uiRoot })
+      .filter(
+        (file) => !/\.(test|stories)\.tsx?$/.test(file) && file !== wrapper,
+      );
+
+    expect(fs.existsSync(path.join(uiRoot, wrapper))).toBe(true);
+    expect(sources.length).toBeGreaterThan(50);
+    expect(
+      sources.filter((file) =>
+        loadsAtRuntime(
+          fs.readFileSync(path.join(uiRoot, file), "utf8"),
+          String.raw`(?:shiki(?:/[^"]*)?|[^"]*/highlighter(?:\.js)?)`,
+        ),
       ),
     ).toEqual([]);
   });
@@ -195,6 +222,6 @@ describe("chat bundle boundary", () => {
     ['export type { UIMessage } from "ai";', false],
     ['import { z } from "zod";', false],
   ])("reads %j as loading the SDK: %s", (source, loads) => {
-    expect(loadsAiAtRuntime(source)).toBe(loads);
+    expect(loadsAtRuntime(source, "ai")).toBe(loads);
   });
 });

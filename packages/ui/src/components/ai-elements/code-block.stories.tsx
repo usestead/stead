@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, waitFor } from "storybook/test";
+import type { BundledLanguage } from "shiki";
+import { expect, fn, waitFor, within } from "storybook/test";
 
 import { CodeBlock, CodeBlockCopyButton } from "./code-block.js";
 
@@ -50,6 +51,40 @@ export const Basic: Story = {
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     await waitForHighlightedTokens(canvasElement);
+  },
+};
+
+const unknownLanguage: string = "unknown-language";
+
+/**
+ * Code is plain text until its highlighting arrives, and stays so when Shiki
+ * cannot highlight it. Both forms have the same height, so nothing below the
+ * block moves.
+ *
+ * @summary for code that is not highlighted, above its highlighted form
+ */
+export const PlainUntilHighlighted: Story = {
+  tags: ["ai-generated"],
+  render: (args) => (
+    <div className="flex flex-col gap-4">
+      <CodeBlock
+        {...args}
+        data-testid="plain"
+        // SAFETY: deliberately not a bundled language, so that Shiki rejects.
+        language={unknownLanguage as BundledLanguage}
+      />
+      <CodeBlock {...args} data-testid="highlighted" />
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    const plain = canvas.getByTestId("plain");
+    const highlighted = canvas.getByTestId("highlighted");
+    await waitForHighlightedTokens(highlighted);
+
+    await expect(within(plain).getByText(/function greet/)).toBeVisible();
+    await expect(plain.getBoundingClientRect().height).toBe(
+      highlighted.getBoundingClientRect().height,
+    );
   },
 };
 
