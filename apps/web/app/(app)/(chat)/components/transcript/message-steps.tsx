@@ -15,6 +15,7 @@ import {
 } from "@workspace/ui/components/ai-elements/tool";
 import { latestReasoningHeading } from "@workspace/ui/lib/reasoning-blocks";
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from "ai";
+import { memo } from "react";
 
 import { getToolName, isToolUIPart } from "@/lib/services/chat/tool-parts";
 import { z } from "zod";
@@ -112,8 +113,10 @@ function thoughtLabel(duration: number | undefined): string {
     : `Thought for ${duration}s`;
 }
 
-/** A tool call/result: its dedicated row, else the generic tool block. */
-function ToolUIPartView({
+/** A tool call/result: its dedicated row, else the generic tool block.
+ *  Memoized because each stream event re-renders the whole live reply, while
+ *  the reducer keeps the part objects the event did not change. */
+const ToolUIPartView = memo(function ToolUIPartView({
   part,
   renderers,
 }: {
@@ -136,7 +139,7 @@ function ToolUIPartView({
       {row ?? <ToolPartView part={part} />}
     </ToolIntent>
   );
-}
+});
 
 /** One step's trace line: a Thinking line or a tool call. */
 function StepRow({

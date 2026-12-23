@@ -75,11 +75,15 @@ function isConnectionDrop(error: unknown): boolean {
   );
 }
 
+/** The longest a listener waits when no frame comes: a hidden tab has none. */
+const HIDDEN_TAB_NOTIFY_MS = 100;
+
 export class AgUiChat {
   readonly id: string;
   private snapshot: ChatSnapshot;
   private readonly listeners = new Set<() => void>();
   private active: AbortController | null = null;
+  private cancelNotify: (() => void) | null = null;
 
   constructor(private readonly init: ChatInit) {
     this.id = init.id;
@@ -251,8 +255,31 @@ export class AgUiChat {
 
   private set(change: Partial<ChatSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...change };
+    this.notify();
+  }
+
+  private notify(): void {
+    this.cancelNotify?.();
+    this.cancelNotify = null;
 
     for (const listener of this.listeners) listener();
+  }
+
+  /**
+   * Notifies once for every write until the next frame. A reattach replays the
+   * whole segment in one burst, and each notification is a synchronous render.
+   * `getSnapshot` is already current, so a render that comes first reads it.
+   */
+  private notifyNextFrame(): void {
+    if (this.cancelNotify !== null) return;
+    const notify = () => this.notify();
+    const frame = requestAnimationFrame(notify);
+    const timer = setTimeout(notify, HIDDEN_TAB_NOTIFY_MS);
+
+    this.cancelNotify = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   }
 
   private fail(error: Error): void {
@@ -374,12 +401,22 @@ export class AgUiChat {
     // once the Run has produced something.
     const produced = reply.parts.length > 0 || reply.metadata !== undefined;
 
-    this.set({
+    const next: ChatSnapshot = {
+      ...this.snapshot,
       status: produced ? "streaming" : this.snapshot.status,
       messages: replaces
         ? [...messages.slice(0, -1), message]
         : [...messages, message],
-    });
+    };
+
+    if (next.status !== this.snapshot.status) {
+      this.set(next);
+
+      return;
+    }
+
+    this.snapshot = next;
+    this.notifyNextFrame();
   }
 
   private replyMessage(reply: Reply): UIMessage {
