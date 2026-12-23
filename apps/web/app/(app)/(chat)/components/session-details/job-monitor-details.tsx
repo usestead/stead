@@ -159,18 +159,20 @@ function MonitorFacts({
  * request's, and a denied one, of which only the id and state remain. The API
  * keeps listing ended monitors, so an ended one without a job has no row.
  */
+export function joblessMonitors(items: MonitorControls["items"]) {
+  return items.filter(
+    (monitor) =>
+      monitor.state === "denied" ||
+      (monitor.jobId === undefined && isStoppable(monitor)),
+  );
+}
+
 export function JoblessMonitors({ controls }: { controls?: MonitorControls }) {
-  return controls?.items
-    .filter(
-      (monitor) =>
-        monitor.state === "denied" ||
-        (monitor.jobId === undefined && isStoppable(monitor)),
-    )
-    .map((monitor) => (
-      <SidebarMenuItem key={monitor.id}>
-        <JobMonitorDetails monitor={monitor} controls={controls} />
-      </SidebarMenuItem>
-    ));
+  return joblessMonitors(controls?.items ?? []).map((monitor) => (
+    <SidebarMenuItem key={monitor.id}>
+      <JobMonitorDetails monitor={monitor} controls={controls} />
+    </SidebarMenuItem>
+  ));
 }
 
 export function MonitorInspectionError({

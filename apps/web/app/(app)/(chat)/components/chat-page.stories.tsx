@@ -4802,14 +4802,24 @@ export const SessionDetailsWithPullRequestMonitor: Story = {
       within(canvasElement).getByLabelText("Session details"),
     );
 
+    const title = details.getByRole("button", { name: /^Jobs/ });
+
+    // Folded, the title row still says that something can wake the Chat. The
+    // pointer on the row hides its summary, so only presence is checked.
+    await expect(await details.findByText("Monitoring")).toBeVisible();
+    await userEvent.click(title);
+    await expect(await details.findByText("1 monitor")).toBeInTheDocument();
+    await userEvent.click(title);
+
     const stop = await details.findByRole("button", {
       name: "Stop monitor for https://github.com/acme/widgets/pull/7",
     });
 
     await expect(details.getByText("No jobs yet")).toBeVisible();
-    await expect(details.getByText("Monitoring")).toBeVisible();
     await userEvent.click(stop);
     await waitFor(() => expect(details.queryByText("Monitoring")).toBeNull());
+    await userEvent.click(title);
+    await expect(await details.findByText("No jobs")).toBeInTheDocument();
     await expect(
       everyRoute().filter((route) => route === STOP_MONITOR_ROUTE),
     ).toHaveLength(1);

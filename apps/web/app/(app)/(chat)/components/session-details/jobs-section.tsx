@@ -47,6 +47,7 @@ import {
 import {
   JobMonitorDetails,
   JoblessMonitors,
+  joblessMonitors,
   MonitorInspectionError,
   useMonitorControls,
   type MonitorControls,
@@ -63,12 +64,23 @@ export interface JobsSectionParts {
   finishedPanel: ReactNode;
 }
 
-function jobsSummary(running: number, finished: number): string {
-  if (running > 0) return `${String(running)} running`;
+/** The jobs, then the monitors that have their own row. */
+function jobsSummary(
+  jobs: ReadonlyArray<ChatJobResponse>,
+  items: MonitorControls["items"],
+): string {
+  const running = jobs.filter(isLiveChatJob).length;
+  const finished = jobs.length - running;
+  const monitors = joblessMonitors(items).length;
+  const parts: Array<string> = [];
 
-  if (finished > 0) return `${String(finished)} finished`;
+  if (running > 0) parts.push(`${String(running)} running`);
+  else if (finished > 0) parts.push(`${String(finished)} finished`);
 
-  return "No jobs";
+  if (monitors > 0)
+    parts.push(monitors === 1 ? "1 monitor" : `${String(monitors)} monitors`);
+
+  return parts.join(", ") || "No jobs";
 }
 
 /**
@@ -127,7 +139,7 @@ export function useJobsSection(
   return {
     section: {
       title: "Jobs",
-      summary: jobsSummary(jobs.length - finished.length, finished.length),
+      summary: jobsSummary(jobs, monitorControls.items),
       content: (
         <JobsSectionView
           key={chatId}
