@@ -1,0 +1,45 @@
+name: Pull container images
+description: >-
+  Pull pinned images with bounded retries before the step that uses them, so a
+  registry error is retried, and fails here by name instead of inside a test.
+
+# A registry outage can be partial: on 2026-12-11 Docker Hub refused the
+# Postgres pull of 2 of the 6 stacks of one API DAST run with HTTP 500 or 504
+# and served the other 4. Neither `docker run` nor Testcontainers retried it.
+# The timeout covers a pull that stalls instead of failing; a normal one takes
+# under 35 seconds. An image that never arrives fails the step within 4 min
+# 50 s. The images are not kept in the Actions cache, which is already over its
+# 10 GB limit.
+
+inputs:
+  images:
+    description: >-
+      Image references, or files to read every digest-pinned reference from,
+      separated by spaces. Name the file that uses the image rather than
+      repeating its digest: `docker run` and Testcontainers reuse only the
+      exact reference.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        IMAGES: ${{ inputs.images }}
+      run: |
+        pull() {
+          for delay in 0 5 15 30; do
+            sleep "$delay"
+            if timeout --signal=KILL 60 docker pull --quiet "$1"; then return; fi
+          done
+          echo "::error title=Image pull failed::$1 could not be pulled in 4 attempts."
+          return 1
+        }
+        for source in $IMAGES; do
+          images="$source"
+          if [ -f "$source" ]; then
+            images="$(grep -oE '[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' "$source" | sort -u)" ||
+              { echo "::error::$source pins no image by digest."; exit 1; }
+          fi
+          for image in $images; do pull "$image"; done
+        done

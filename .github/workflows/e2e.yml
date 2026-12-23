@@ -55,6 +55,10 @@ jobs:
       # Postgres through the Docker CLI, which a container job cannot reach.
       - run: pnpm exec playwright install --with-deps chromium
 
+      - uses: ./.github/actions/pull-images
+        with:
+          images: e2e/support/db-server.ts
+
       # Boots db + api + worker + the mock model server, builds and starts the
       # production web app, then drives Chromium against the real stack. This
       # is `pnpm test:e2e` with `machine` excluded from the build: the daemon

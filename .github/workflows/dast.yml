@@ -19,6 +19,7 @@ on:
       - "docker/postgres/**"
       - "scripts/dast/**"
       - ".github/actions/dast-stack/**"
+      - ".github/actions/pull-images/**"
       - ".github/actions/setup/**"
       - ".github/workflows/dast.yml"
       - "package.json"
@@ -48,6 +49,7 @@ on:
       - "docker/postgres/**"
       - "scripts/dast/**"
       - ".github/actions/dast-stack/**"
+      - ".github/actions/pull-images/**"
       - ".github/actions/setup/**"
       - ".github/workflows/dast.yml"
       - "package.json"
@@ -77,6 +79,8 @@ permissions:
 
 env:
   TURBO_TELEMETRY_DISABLED: "1"
+  SCHEMATHESIS_IMAGE: schemathesis/schemathesis:4.32.2@sha256:d6d1e1e33718e449006c0c486aa36f6f36c6666e10fc27ea1223430232920ad2
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.17.0@sha256:5ccfff9a411743ab2615136a2edd7416bec9ce41572fa94e935df38c14adb2b6
 
 jobs:
   api-build:
@@ -167,6 +171,10 @@ jobs:
 
       - uses: ./.github/actions/dast-stack
 
+      - uses: ./.github/actions/pull-images
+        with:
+          images: ${{ env.SCHEMATHESIS_IMAGE }}
+
       # Pull requests and master use a fixed seed, so a finding reproduces on
       # the next push; scheduled and on-demand runs let Schemathesis pick one,
       # which it prints with the report.
@@ -186,7 +194,7 @@ jobs:
             -v "$PWD/scripts/dast/schemathesis.toml:/cfg/schemathesis.toml:ro" \
             -v "$RUNNER_TEMP/dast-secrets:/secrets:ro" \
             -v "$PWD/dast-report/schemathesis:/out" \
-            schemathesis/schemathesis:4.32.2@sha256:d6d1e1e33718e449006c0c486aa36f6f36c6666e10fc27ea1223430232920ad2 \
+            "$SCHEMATHESIS_IMAGE" \
             --config-file /cfg/schemathesis.toml \
             run /spec/openapi.json --url http://localhost:4301 \
             ${DAST_SEED:+--seed "$DAST_SEED"} \
@@ -230,6 +238,10 @@ jobs:
 
       - uses: ./.github/actions/dast-stack
 
+      - uses: ./.github/actions/pull-images
+        with:
+          images: ${{ env.ZAP_IMAGE }}
+
       # ZAP adds the Authorization header to requests whose host contains
       # ZAP_AUTH_HEADER_SITE, so every request to the stack is authenticated.
       - name: Run ZAP
@@ -244,7 +256,7 @@ jobs:
             -v "$PWD/apps/api/openapi.json:/zap/wrk/openapi.json:ro" \
             -v "$PWD/scripts/dast/zap-plan.yaml:/zap/wrk/zap-plan.yaml:ro" \
             -v "$PWD/dast-report/zap:/zap/wrk/out" \
-            ghcr.io/zaproxy/zaproxy:2.17.0@sha256:5ccfff9a411743ab2615136a2edd7416bec9ce41572fa94e935df38c14adb2b6 \
+            "$ZAP_IMAGE" \
             zap.sh -cmd -autorun /zap/wrk/zap-plan.yaml \
             2>&1 | tee dast-report/zap/console.txt
 
