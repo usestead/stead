@@ -79,7 +79,7 @@ permissions:
 
 env:
   TURBO_TELEMETRY_DISABLED: "1"
-  SCHEMATHESIS_IMAGE: schemathesis/schemathesis:4.32.2@sha256:d6d1e1e33718e449006c0c486aa36f6f36c6666e10fc27ea1223430232920ad2
+  SCHEMATHESIS_IMAGE: schemathesis/schemathesis:4.34.4@sha256:1d25affc81d9ba08d6a6720ec645d6b95722b510d6ca69ff4395ef146d3270fe
   ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.17.0@sha256:5ccfff9a411743ab2615136a2edd7416bec9ce41572fa94e935df38c14adb2b6
 
 jobs:
