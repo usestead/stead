@@ -223,12 +223,25 @@ describe('chat schema metadata', () => {
       'runs_chat_created_idx',
       'runs_user_status_idx',
       'runs_source_run_id_user_id_idx',
+      'runs_message_id_idx',
       'runs_id_user_id_unique_idx',
       'runs_chat_inflight_unique',
     ]);
     expect(policyNames(runs)).toEqual(['runs_owner']);
     expect(policyContracts(runs)).toEqual(['runs_owner:all:using:-']);
-    expect(indexNames(runEvents)).toEqual(['run_events_run_sequence_idx']);
+    expect(indexNames(runEvents)).toEqual([
+      'run_events_run_sequence_idx',
+      'run_events_run_type_sequence_idx',
+    ]);
+
+    const typeIndex = getTableConfig(runEvents).indexes.find(
+      ({ config }) => config.name === 'run_events_run_type_sequence_idx',
+    );
+
+    expect(
+      typeIndex?.config.where &&
+        new PgDialect().sqlToQuery(typeIndex.config.where).sql,
+    ).toBe("event_type NOT IN ('model.delta', 'reasoning.delta')");
     expect(policyNames(runEvents)).toEqual([
       'run_events_owner_select',
       'run_events_owner_insert',

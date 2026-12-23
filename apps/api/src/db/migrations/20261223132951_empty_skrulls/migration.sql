@@ -1,0 +1,2 @@
+CREATE INDEX "run_events_run_type_sequence_idx" ON "run_events" ("run_id","event_type","sequence") WHERE event_type NOT IN ('model.delta', 'reasoning.delta');--> statement-breakpoint
+CREATE INDEX "runs_message_id_idx" ON "runs" ("message_id");
