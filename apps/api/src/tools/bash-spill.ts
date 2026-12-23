@@ -17,8 +17,8 @@ import { once } from 'node:events';
 import {
   artifactNotice,
   type ArtifactNoticeHostFiles,
-  codePointSafeCutIndex,
   cutStringAtCodePointBoundary,
+  cutTailAtCodePointBoundary,
   RESULT_TRUNCATE_CHARS,
   type ToolResult,
 } from '@workspace/runtime-safety';
@@ -287,21 +287,12 @@ function takeTail(
       continue;
     }
 
-    if (lines.length === 0) lines.push(tailCut(piece, budget));
+    if (lines.length === 0)
+      lines.push(cutTailAtCodePointBoundary(piece, budget));
     break;
   }
 
   return { lines, start };
-}
-
-/** The last `budget` code units of a line, never splitting a surrogate pair. */
-function tailCut(piece: string, budget: number): string {
-  const start = piece.length - budget;
-  // A pair straddling the start moves the cut one unit forward, so the kept
-  // text opens on a whole code point rather than a lone low surrogate.
-  const safe = codePointSafeCutIndex(piece, start);
-
-  return piece.slice(safe === start ? start : start + 1);
 }
 
 /** One stream's inline text: its head, the omitted-range line, its tail. */

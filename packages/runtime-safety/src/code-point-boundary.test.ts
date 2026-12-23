@@ -1,6 +1,7 @@
 import {
   codePointSafeCutIndex,
   cutStringAtCodePointBoundary,
+  cutTailAtCodePointBoundary,
 } from "./code-point-boundary";
 
 describe("cutStringAtCodePointBoundary", () => {
@@ -36,6 +37,21 @@ describe("cutStringAtCodePointBoundary", () => {
   it("does not step back for a BMP character before the cut", () => {
     // `é` is a single code unit, not a surrogate — the guard must not fire.
     expect(cutStringAtCodePointBoundary(`aé${grin}`, 2)).toBe("aé");
+  });
+});
+
+describe("cutTailAtCodePointBoundary", () => {
+  const grin = "\u{1F600}"; // one code point, two UTF-16 code units
+
+  it("keeps the last units and leaves short values alone", () => {
+    expect(cutTailAtCodePointBoundary("abcdef", 3)).toBe("def");
+    expect(cutTailAtCodePointBoundary("abc", 3)).toBe("abc");
+    expect(cutTailAtCodePointBoundary("abc", 5)).toBe("abc");
+  });
+
+  it("drops a pair the cut splits and keeps one it lands before", () => {
+    expect(cutTailAtCodePointBoundary(`${grin}${grin}`, 3)).toBe(grin);
+    expect(cutTailAtCodePointBoundary(`${grin}${grin}`, 2)).toBe(grin);
   });
 });
 

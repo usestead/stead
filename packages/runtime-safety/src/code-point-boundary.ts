@@ -45,3 +45,19 @@ export function cutStringAtCodePointBoundary(
 
   return value.slice(0, codePointSafeCutIndex(value, limit));
 }
+
+/**
+ * The last `limit` UTF-16 code units, code-point-safe: a pair straddling the
+ * cut is dropped whole, so the kept text never opens on a lone low surrogate.
+ */
+export function cutTailAtCodePointBoundary(
+  value: string,
+  limit: number,
+): string {
+  if (value.length <= limit) return value;
+  const start = value.length - limit;
+
+  return value.slice(
+    codePointSafeCutIndex(value, start) === start ? start : start + 1,
+  );
+}

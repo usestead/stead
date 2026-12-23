@@ -148,6 +148,27 @@ describeIfDb('search projection — SearchIndexService + discovery', () => {
     expect(state[0].chunker_version).toBe(CHUNKER_VERSION);
   });
 
+  it('indexes a reply whose text holds a character Postgres cannot store', async () => {
+    const id = await seed('Unstorable', [
+      { role: 'user', text: 'hello' },
+      { role: 'assistant', text: 'before\u0000after' },
+    ]);
+
+    await indexService.reindexChat(id, u);
+
+    const [row] = await ownedRows(
+      sql`
+      SELECT content, normalized_content
+      FROM search_chat_documents WHERE chat_id = ${id}`,
+      z.object({ content: z.string(), normalized_content: z.string() }),
+    );
+
+    expect(row).toEqual({
+      content: '[user] hello\n\n[assistant] before\uFFFDafter',
+      normalized_content: 'hello before\uFFFDafter',
+    });
+  });
+
   it('keeps role labels in snippet content but out of lexical projection data', async () => {
     const id = await seed('Roles', [
       { role: 'user', text: 'hello' },

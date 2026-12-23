@@ -34,6 +34,7 @@ import {
   type RunStatus,
 } from '../db/schema';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { storableJson } from '../common/storable-json';
 import { type Db } from '../db/tenant-db.service';
 import { notifyRunControl } from './run-control';
 import {
@@ -628,7 +629,7 @@ export class RunEventsRepository {
   ): Promise<RunEvent> {
     const [created] = await this.db
       .insert(runEvents)
-      .values({ runId, eventType, payload })
+      .values({ runId, eventType, payload: storableJson(payload) })
       .returning();
 
     return created;
