@@ -377,7 +377,9 @@ export class MessagesRepository {
       .where(
         and(
           eq(chats.ownerUserId, ownerUserId),
-          chatIds === undefined ? undefined : inArray(chats.id, [...chatIds]),
+          chatIds === undefined
+            ? undefined
+            : sql`${chats.id} = ANY(${sql.param([...chatIds])}::uuid[])`,
         ),
       )
       .orderBy(chats.id);
