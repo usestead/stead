@@ -15,7 +15,7 @@ export async function findCheckpoint(
   boundary: SQL,
 ): Promise<CheckpointMessage | undefined> {
   const [row] = await db
-    .select()
+    .select({ messages })
     .from(messages)
     .innerJoin(chats, eq(messages.chatId, chats.id))
     .where(

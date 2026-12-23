@@ -14,7 +14,7 @@ export class NativeReceiptsRepository {
     toolCallId: string,
   ): Promise<RunEvent | undefined> {
     const [row] = await this.db
-      .select()
+      .select({ run_events: runEvents })
       .from(runEvents)
       .innerJoin(runs, eq(runEvents.runId, runs.id))
       .where(

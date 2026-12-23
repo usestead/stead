@@ -147,7 +147,25 @@ describeIfDb(
         await expect(
           new SystemPromptReceiptsRepository(tx).findByOwnedRun(run.id, ownerB),
         ).resolves.toEqual([]);
+
+        for (const owner of [ownerA, ownerB]) {
+          await expect(
+            new SystemPromptReceiptsRepository(tx).findAttemptIdsByOwnedRun(
+              run.id,
+              owner,
+            ),
+          ).resolves.toEqual([]);
+        }
       });
+
+      await expect(
+        tenantDb.runAs(ownerA, (tx) =>
+          new SystemPromptReceiptsRepository(tx).findAttemptIdsByOwnedRun(
+            run.id,
+            ownerA,
+          ),
+        ),
+      ).resolves.toEqual([stored.attemptId]);
 
       // No identity in scope: the policy compares against a missing setting and
       // matches nothing, so the row stays invisible even to a raw read.

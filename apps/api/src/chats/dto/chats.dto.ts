@@ -25,6 +25,7 @@ import {
   type ChatModelSelection,
 } from '../../db/schema';
 import { isRecord, type UnknownRecord } from '@workspace/runtime-safety';
+import { type ListedChat } from '../chats-repository';
 import { checkpointPayload } from '../context-item-producers';
 import {
   CheckpointStatsResponse,
@@ -320,7 +321,7 @@ function toChatModelSelectionResponse(
   };
 }
 
-export function toChatResponse(chat: Chat): ChatResponse {
+export function toChatResponse(chat: ListedChat): ChatResponse {
   return {
     id: chat.id,
     ownerUserId: chat.ownerUserId,
@@ -376,8 +377,8 @@ function partsToExcerpt(parts: Array<unknown>): string {
 }
 
 export function toChatListItemResponse(
-  chat: Chat,
-  lastMessage: Message | undefined,
+  chat: ListedChat,
+  lastMessage: Pick<Message, 'parts'> | undefined,
   runningJobs: number,
 ): ChatListItemResponse {
   return Object.assign(toChatResponse(chat), {

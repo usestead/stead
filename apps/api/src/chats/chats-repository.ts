@@ -18,7 +18,6 @@ import {
   desc,
   eq,
   exists,
-  getColumns,
   inArray,
   isNotNull,
   isNull,
@@ -105,6 +104,25 @@ type ChatOwnerFilter = {
   titledOnly?: boolean;
 };
 
+/** The columns the chat list and the recency digest read. */
+const listedChatColumns = {
+  id: chats.id,
+  ownerUserId: chats.ownerUserId,
+  title: chats.title,
+  visibility: chats.visibility,
+  createdAt: chats.createdAt,
+  updatedAt: chats.updatedAt,
+  archivedAt: chats.archivedAt,
+  projectId: chats.projectId,
+  workspaceRoot: chats.workspaceRoot,
+  workspaceExecutorId: chats.workspaceExecutorId,
+  workspaceGeneration: chats.workspaceGeneration,
+  workspacePin: chats.workspacePin,
+  modelSelection: chats.modelSelection,
+};
+
+export type ListedChat = Pick<Chat, keyof typeof listedChatColumns>;
+
 export class ChatsRepository {
   constructor(private readonly db: Db) {}
 
@@ -165,7 +183,7 @@ export class ChatsRepository {
   async findByOwner(
     ownerUserId: string,
     filter: ChatOwnerFilter = {},
-  ): Promise<Array<Chat>> {
+  ): Promise<Array<ListedChat>> {
     if (filter.ids?.length === 0) return [];
     const conditions = this.buildOwnerFilterConditions(ownerUserId, filter);
 
@@ -173,7 +191,7 @@ export class ChatsRepository {
     // updatedAt DESC (item-archive / add-pinned-items-reorder).
     if (filter.pinned === 'only') {
       const query = this.db
-        .select(getColumns(chats))
+        .select(listedChatColumns)
         .from(chats)
         .innerJoin(
           pins,
@@ -191,7 +209,7 @@ export class ChatsRepository {
     }
 
     const query = this.db
-      .select()
+      .select(listedChatColumns)
       .from(chats)
       .where(and(...conditions))
       .orderBy(desc(chats.updatedAt));
@@ -204,7 +222,7 @@ export class ChatsRepository {
    * Returns `undefined` — no filtering at all — for `'with'` and for an absent
    * mode, which the list treats identically.
    *
-   * A subquery preserves the `Chat[]` row shape for counts and exclusion reads.
+   * A subquery preserves the row shape for counts and exclusion reads.
    * The pinned-only list instead joins pins because it also orders by position.
    */
   private pinCondition(

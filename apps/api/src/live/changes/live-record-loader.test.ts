@@ -6,9 +6,11 @@
 
 import { drizzle } from 'drizzle-orm/postgres-js';
 
-import { ChatsRepository } from '../../chats/chats-repository';
-import { MessagesRepository } from '../../chats/messages-repository';
-import { type Chat, type Message } from '../../db/schema';
+import { ChatsRepository, type ListedChat } from '../../chats/chats-repository';
+import {
+  type MessagePreview,
+  MessagesRepository,
+} from '../../chats/messages-repository';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import type { MachinesConfig } from '../../instance-config/machines-config';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
@@ -75,7 +77,7 @@ describe('TenantLiveRecordLoader.chat', () => {
   const owner = 'owner-1';
   const chatId = 'chat-1';
 
-  const chat: Chat = {
+  const chat: ListedChat = {
     workspacePin: null,
     id: chatId,
     ownerUserId: owner,
@@ -86,33 +88,15 @@ describe('TenantLiveRecordLoader.chat', () => {
     archivedAt: null,
     modelSelection: null,
     projectId: null,
-    skillCatalogBaseline: null,
-    skillCatalogRebakedFrom: null,
-    skillCatalogTold: null,
     workspaceRoot: null,
     workspaceExecutorId: null,
     workspaceGeneration: 0,
-    artifactSeq: 0,
-    mcpLoginNotices: {},
-    workspaceTold: null,
-    workspaceToldFrom: null,
-    workspaceToldAvailable: null,
-    workspaceDetachReason: null,
   };
 
-  const preview: Message = {
+  const preview: MessagePreview = {
     id: 'message-1',
     chatId,
-    seq: 1,
-    role: 'user',
-    senderUserId: owner,
     parts: [{ type: 'text', text: 'preview' }],
-    attachments: [],
-    usage: null,
-    absorbedThroughSeq: null,
-    inReplyTo: null,
-    createdAt: new Date('2026-01-01T00:00:00Z'),
-    revisedAt: null,
   };
 
   it('reads the preview for the requested chat only', async () => {
@@ -123,9 +107,9 @@ describe('TenantLiveRecordLoader.chat', () => {
         callback(db),
     );
 
-    const findById = vi
-      .spyOn(ChatsRepository.prototype, 'findById')
-      .mockResolvedValue(chat);
+    const findByOwner = vi
+      .spyOn(ChatsRepository.prototype, 'findByOwner')
+      .mockResolvedValue([chat]);
 
     const findLatest = vi
       .spyOn(MessagesRepository.prototype, 'findLatestPerOwnedChat')
@@ -140,7 +124,11 @@ describe('TenantLiveRecordLoader.chat', () => {
       lastMessage: 'preview',
       runningJobs: 0,
     });
-    expect(findById).toHaveBeenCalledWith(chatId, owner);
+    // An archived Chat still publishes its own live changes.
+    expect(findByOwner).toHaveBeenCalledWith(owner, {
+      ids: [chatId],
+      archived: 'with',
+    });
     expect(findLatest).toHaveBeenCalledWith(owner, [chatId]);
   });
 });

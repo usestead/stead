@@ -2,11 +2,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { MessagesRepository } from '../../chats/chats-repository';
 
-import {
-  type Run,
-  type RunEvent,
-  type SystemPromptReceipt,
-} from '../../db/schema';
+import { type Run, type RunEvent } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 import { type AssistantTurnTelemetry } from '../run-reply-finalizer';
 import { RunEventsRepository } from '../runs-repository';
@@ -47,19 +43,6 @@ const run: Run = {
   sourceRunId: null,
 };
 
-function receipt(attemptId: string): SystemPromptReceipt {
-  return {
-    id: crypto.randomUUID(),
-    ownerUserId: userId,
-    runId,
-    attemptId,
-    source: 'project_default',
-    systemPrompt: 'prompt',
-    promptHash: 'hash',
-    createdAt: now,
-  };
-}
-
 function event(
   sequence: number,
   eventType: RunEvent['eventType'],
@@ -87,8 +70,8 @@ describe('finalizeUsageCompleteness', () => {
   }) {
     vi.spyOn(
       SystemPromptReceiptsRepository.prototype,
-      'findByOwnedRun',
-    ).mockResolvedValue((state.receipts ?? []).map(receipt));
+      'findAttemptIdsByOwnedRun',
+    ).mockResolvedValue(state.receipts ?? []);
 
     const findFirst = vi
       .spyOn(RunEventsRepository.prototype, 'findFirstByType')
