@@ -1,7 +1,8 @@
 /**
  * Host files of artifacts against a live database: what a job settlement
  * writes is what the next reconcile compares, so the reconcile reads no
- * content for it (tool-artifacts "Missing artifact files are restored").
+ * content for it, and lost files come back in reads bounded by size
+ * (tool-artifacts "Missing artifact files are restored").
  */
 
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -18,7 +19,7 @@ import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import { BashJobRegistryRunStageService } from '../../jobs/bash-job-registry-run-stage.service';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { newChatJob } from '../../testing/chat-job-rows';
-import { reserveArtifactSeq } from './artifact-writer';
+import { reserveArtifactSeq, writeToolArtifact } from './artifact-writer';
 import { ArtifactsRepository } from './artifacts-repository';
 import { artifactDirectory, reconcileArtifactFiles } from './host-files';
 
@@ -34,6 +35,7 @@ describe('artifact host files', () => {
   let sql: Sql;
   let tenantDb: TenantDbService;
   let owner: string;
+  let stranger: string;
   let temporaryRoot: string;
 
   beforeAll(async () => {
@@ -43,12 +45,16 @@ describe('artifact host files', () => {
     });
     tenantDb = new TenantDbService(drizzle({ client: sql }));
     owner = crypto.randomUUID();
-    await sql`INSERT INTO users (id, name, email) VALUES (${owner}, 'A', ${`h-${owner}@t.com`})`;
+    stranger = crypto.randomUUID();
+
+    for (const id of [owner, stranger]) {
+      await sql`INSERT INTO users (id, name, email) VALUES (${id}, 'A', ${`h-${id}@t.com`})`;
+    }
   });
 
   afterAll(async () => {
     if (sql) {
-      await sql`DELETE FROM users WHERE id = ${owner}`;
+      await sql`DELETE FROM users WHERE id IN (${owner}, ${stranger})`;
       await sql.end();
     }
   });
@@ -115,7 +121,7 @@ describe('artifact host files', () => {
   it('reads no part content at the reconcile that follows a settlement', async () => {
     const chatId = await createChat();
     const seq = await settleJob(chatId);
-    const content = vi.spyOn(ArtifactsRepository.prototype, 'findPartContent');
+    const content = vi.spyOn(ArtifactsRepository.prototype, 'findPartContents');
 
     await reconcileArtifactFiles({
       ownerDb: bindOwnerRunner(tenantDb, owner),
@@ -130,5 +136,102 @@ describe('artifact host files', () => {
         'utf8',
       ),
     ).resolves.toBe('settled output\n');
+  });
+
+  /** One stored `bash` artifact, without host files. */
+  function writeStreams(chatId: string, stdout: string) {
+    return writeToolArtifact(
+      bindOwnerRunner(tenantDb, owner),
+      {
+        chatId,
+        userId: owner,
+        runId: crypto.randomUUID(),
+        toolCallId: crypto.randomUUID(),
+        toolName: 'bash',
+        complete: true,
+        parts: [
+          {
+            name: 'stdout',
+            contentType: 'text/plain',
+            content: Buffer.from(stdout),
+          },
+          {
+            name: 'stderr',
+            contentType: 'text/plain',
+            content: Buffer.from('warning\n'),
+          },
+        ],
+      },
+      { maxBytes: 1_048_576 },
+    );
+  }
+
+  it('restores many lost files in one content read', async () => {
+    const chatId = await createChat();
+    const seqs: Array<number> = [];
+
+    for (let index = 0; index < 15; index += 1) {
+      seqs.push((await writeStreams(chatId, `output ${index}\n`)).seq);
+    }
+
+    const transactions = vi.spyOn(tenantDb, 'runAs');
+
+    await reconcileArtifactFiles({
+      ownerDb: bindOwnerRunner(tenantDb, owner),
+      userId: owner,
+      chatId,
+    });
+
+    // The part list, then one read for all 30 parts.
+    expect(transactions).toHaveBeenCalledTimes(2);
+
+    for (const [index, seq] of seqs.entries()) {
+      const directory = join(artifactDirectory(chatId), `bash-${seq}`);
+
+      await expect(
+        readFile(join(directory, 'stdout.txt'), 'utf8'),
+      ).resolves.toBe(`output ${index}\n`);
+      await expect(
+        readFile(join(directory, 'stderr.txt'), 'utf8'),
+      ).resolves.toBe('warning\n');
+    }
+  });
+
+  it('reads only the named parts of the given Chat, and only for its owner', async () => {
+    const chatId = await createChat();
+    const otherChatId = await createChat();
+    const first = await writeStreams(chatId, 'first\n');
+    const second = await writeStreams(chatId, 'second\n');
+    const foreign = await writeStreams(otherChatId, 'other Chat\n');
+
+    const wanted = [
+      { artifactId: first.id, name: 'stdout' },
+      { artifactId: second.id, name: 'stderr' },
+      { artifactId: foreign.id, name: 'stdout' },
+    ];
+
+    const read = (userId: string) =>
+      tenantDb.runAs(userId, (tx) =>
+        new ArtifactsRepository(tx).findPartContents(chatId, wanted),
+      );
+
+    const rows = await read(owner);
+
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        {
+          artifactId: first.id,
+          name: 'stdout',
+          content: Buffer.from('first\n'),
+        },
+        {
+          artifactId: second.id,
+          name: 'stderr',
+          content: Buffer.from('warning\n'),
+        },
+      ]),
+    );
+    await expect(read(stranger)).resolves.toEqual([]);
   });
 });

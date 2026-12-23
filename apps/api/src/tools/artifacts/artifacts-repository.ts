@@ -57,6 +57,13 @@ export type ChatPartFile = {
   readonly byteSize: number;
 };
 
+/** One part's bytes, with the pair that names the part. */
+export type StoredPartContent = {
+  readonly artifactId: string;
+  readonly name: string;
+  readonly content: Buffer;
+};
+
 export type NewArtifactPart = {
   readonly name: string;
   readonly contentType: string;
@@ -334,18 +341,24 @@ export class ArtifactsRepository {
   }
 
   /**
-   * One part's bytes only, for the reconcile's repair (D10): the findings and
-   * the reader's counts are not needed there. The Chat filter keeps the
-   * seatbelt every query of this class carries, so a stray artifact id from
-   * another Chat resolves to nothing.
+   * The bytes of the named parts only, for the reconcile's repair (D10): the
+   * findings and the reader's counts are not needed there. The Chat filter
+   * keeps the seatbelt every query of this class carries, so a stray artifact
+   * id from another Chat resolves to nothing.
    */
-  async findPartContent(
+  async findPartContents(
     chatId: string,
-    artifactId: string,
-    name: string,
-  ): Promise<Array<{ readonly content: Buffer }>> {
+    parts: ReadonlyArray<Pick<ChatPartFile, 'artifactId' | 'name'>>,
+  ): Promise<Array<StoredPartContent>> {
+    const artifactIds = sql.param(parts.map((part) => part.artifactId));
+    const names = sql.param(parts.map((part) => part.name));
+
     return this.db
-      .select({ content: toolArtifactParts.content })
+      .select({
+        artifactId: toolArtifactParts.artifactId,
+        name: toolArtifactParts.name,
+        content: toolArtifactParts.content,
+      })
       .from(toolArtifactParts)
       .innerJoin(
         toolArtifacts,
@@ -354,8 +367,9 @@ export class ArtifactsRepository {
       .where(
         and(
           eq(toolArtifacts.chatId, chatId),
-          eq(toolArtifactParts.artifactId, artifactId),
-          eq(toolArtifactParts.name, name),
+          sql`(${toolArtifactParts.artifactId}, ${toolArtifactParts.name}) in (
+            select * from unnest(${artifactIds}::uuid[], ${names}::text[])
+          )`,
         ),
       );
   }

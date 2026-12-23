@@ -1354,8 +1354,14 @@ describe('RunExecutionService executeRun', () => {
     ]);
     vi.spyOn(
       ArtifactsRepository.prototype,
-      'findPartContent',
-    ).mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+      'findPartContents',
+    ).mockResolvedValue([
+      {
+        artifactId: 'artifact-1',
+        name: 'stdout',
+        content: Buffer.from('hello\n'),
+      },
+    ]);
   }
 
   it('executes a normal attempt when no native mutation needs recovery', async () => {
