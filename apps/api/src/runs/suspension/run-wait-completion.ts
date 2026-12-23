@@ -1,10 +1,7 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import {
-  isRecord,
-  neutralizeReservedDelimiters,
-  type ToolResult,
-} from '@workspace/runtime-safety';
+import { isRecord, type ToolResult } from '@workspace/runtime-safety';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { jobOutputTail } from '../../chats/job-context-item';
 import {
   chatJobs,
   runEvents,
@@ -14,6 +11,7 @@ import {
   type Run,
   type RunEvent,
 } from '../../db/schema';
+import { storableJson } from '../../common/storable-json';
 import { type Db } from '../../db/tenant-db.service';
 import { type RunWaitCause } from '../run-wait.service';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
@@ -43,7 +41,8 @@ export async function completeWaitInTransaction(
 
   const rows = await readWaitJobs(tx, run, request.jobIds);
 
-  const output = await buildWaitResult(tx, run, rows, cause);
+  // The caller returns this output live, so it must equal the stored event.
+  const output = storableJson(await buildWaitResult(tx, run, rows, cause));
 
   const fenced = await new RunsRepository(tx).updateForAttempt(
     run.id,
@@ -158,7 +157,7 @@ async function waitResultEntry(
 
   entry.outputs = outputs.map(({ name, text }) => ({
     name,
-    text: neutralizeReservedDelimiters(text.slice(-2000)),
+    text: jobOutputTail(text),
   }));
 
   if (artifactLocator !== undefined) entry.artifactLocator = artifactLocator;

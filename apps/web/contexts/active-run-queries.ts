@@ -28,7 +28,9 @@ export function useActiveRunQueries(activeEntries: ReadonlyArray<ActiveEntry>) {
     queries: activeEntries.map(([runId]) => ({
       queryKey: activeRunsQueryKeys.run(runId),
       queryFn: () => fetchRun(runId),
-      staleTime: 0,
+      // Tracking a Run the socket just reported mounts this query over that
+      // record; reading it again within one poll learns nothing.
+      staleTime: POLL_MS,
       refetchInterval: (query: { state: { data?: Run | null } }) => {
         const data = query.state.data;
 

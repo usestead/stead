@@ -1,6 +1,9 @@
 /** A settled job notice authored for the first dispatch that receives it. */
 
-import { neutralizeReservedDelimiters } from '@workspace/runtime-safety';
+import {
+  cutTailAtCodePointBoundary,
+  neutralizeReservedDelimiters,
+} from '@workspace/runtime-safety';
 
 import { type ChatJob } from '../db/schema';
 import { formatJobLocator, jobArtifactLocatorOf } from '../jobs/job-locator';
@@ -143,9 +146,14 @@ function renderJobNoticeBody(input: {
         : neutralizeReservedDelimiters(input.hostDirectory),
     outputs: input.outputs.map(({ name, text }) => ({
       name,
-      text: neutralizeReservedDelimiters(text.slice(-2000)),
+      text: jobOutputTail(text),
     })),
   });
+}
+
+/** One output as a job notice or a `wait` result shows it. */
+export function jobOutputTail(text: string): string {
+  return neutralizeReservedDelimiters(cutTailAtCodePointBoundary(text, 2000));
 }
 
 function formatElapsed(milliseconds: number): string {

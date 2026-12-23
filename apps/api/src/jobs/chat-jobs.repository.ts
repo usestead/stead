@@ -13,6 +13,7 @@ import {
   type ChatJobResult,
   type ChatJobStopper,
 } from '../db/schema';
+import { storableText } from '../common/storable-json';
 import { type Db } from '../db/tenant-db.service';
 import { endBashMonitors } from './bash-registry/bash-monitor-end';
 
@@ -56,7 +57,11 @@ export class ChatJobsRepository {
   async insert(job: NewChatJob): Promise<ChatJob> {
     const [row] = await this.db
       .insert(chatJobs)
-      .values({ ...job, outputs: [...job.outputs] })
+      .values({
+        ...job,
+        ...(job.intent !== undefined && { intent: storableText(job.intent) }),
+        outputs: [...job.outputs],
+      })
       .returning();
 
     return row;

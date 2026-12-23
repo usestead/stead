@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { hostCapabilityTool } from './host-capability';
 import { z } from 'zod';
+import { reconcileArtifactFiles } from './artifacts/host-files';
 import { executeSshBash, sshBashResolution } from './ssh';
 import { loadPackagedToolDescription } from '../prompts/tool-descriptions';
 import { bashMonitorRefusal, renderBashText } from './bash-result';
@@ -7,6 +9,7 @@ import { type Tool, type ToolContext, type ToolResult } from './types';
 import { admitPinnedTarget, workspacePinDenied } from './workspace';
 import { bashAdmission } from './bash/bash-admission';
 import { managedEnvironmentRefusal } from '../jobs/bash-contract';
+import { cancelledBeforeExecution } from './cancelled-before-execution';
 import { BASH_SETTLEMENT_GRACE_MS } from './bash-limits';
 import {
   bashPlacement,
@@ -14,6 +17,8 @@ import {
   type BashInput,
   type BashRoute,
 } from './bash-target';
+
+const logger = new Logger('BashTool');
 
 const REMOTE_BACKGROUND_REFUSAL =
   'async and unlimited are supported only for bash commands on the Stead host.';
@@ -32,6 +37,18 @@ async function runDaemonBash(
       message: 'Machine job authority is unavailable.',
     };
 
+  // Repair the Chat's artifact files before this command can open them. They
+  // live on the host, so a command on another Machine cannot open them. A
+  // failed reconcile leaves them as they were (tool-result-artifacts D10).
+  if (routed.target === 'host' && context.artifactHostFiles === true) {
+    await reconcileArtifactFiles(context).catch((error: unknown) => {
+      logger.warn(`Artifact file reconcile failed: ${String(error)}`);
+    });
+
+    // The Run may already report this call as cancelled; do not start it.
+    if (context.abortSignal?.aborted) return cancelledBeforeExecution('bash');
+  }
+
   return context.bashJobs.run(context, routed.machine, routed.input);
 }
 
@@ -48,6 +65,17 @@ function backgroundRefusal(
     status: 'error',
     type: 'invalid_input',
     message: REMOTE_BACKGROUND_REFUSAL,
+  };
+}
+
+/** `bash -c` takes the command as a process argument, which cannot hold NUL. */
+function nulCommandRefusal(command: string): ToolResult | undefined {
+  if (!command.includes('\0')) return undefined;
+
+  return {
+    status: 'error',
+    type: 'invalid_input',
+    message: 'The command must not contain NUL. No process started.',
   };
 }
 
@@ -103,10 +131,12 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
 
     if (pinRefusal !== undefined) return pinRefusal;
 
-    // Before the attempt is recorded: the daemon refuses the name too, but the
-    // Machine boundary reports that refusal without naming the variable.
+    // Before the attempt is recorded: the daemon refuses a managed name too, but
+    // the Machine boundary reports that refusal without naming the variable.
     return (
-      managedEnvironmentRefusal(input.env) ?? runDaemonBash(context, routed)
+      nulCommandRefusal(input.command) ??
+      managedEnvironmentRefusal(input.env) ??
+      runDaemonBash(context, routed)
     );
   },
 });

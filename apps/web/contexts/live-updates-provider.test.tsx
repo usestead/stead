@@ -20,6 +20,7 @@ import {
 import type {
   ActiveRunResponse,
   ChatLatestRunResponse,
+  ChatMonitorResponse,
 } from "@/lib/api/generated/models";
 import {
   activeRunsQueryKeys,
@@ -27,8 +28,10 @@ import {
 } from "@/lib/services/chat/active-runs";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import { chatLinksQueryKeys } from "@/lib/services/chat-links/queries";
+import { useMonitorControls } from "@/app/(app)/(chat)/components/session-details/job-monitor-details";
 import { chatJobsQueryKeys } from "@/lib/services/jobs/queries";
 import type {
+  LiveMessage,
   RunMessage,
   RunProgressMessage,
   RunUpdatedMessage,
@@ -151,6 +154,25 @@ function renderLive(
   return { queryClient, invalidate, view };
 }
 
+const chatUpserted: Extract<LiveMessage, { type: "chat.upserted" }> = {
+  type: "chat.upserted",
+  chat: {
+    workspaceGeneration: 0,
+    id: chatId,
+    ownerUserId: "user-a",
+    title: "Pushed",
+    visibility: "private",
+    createdAt: "2026-10-16T12:00:00.000Z",
+    updatedAt: "2026-10-16T12:00:00.000Z",
+    archivedAt: null,
+    projectId: null,
+    workspace: { root: null, pin: null },
+    modelSelection: null,
+    lastMessage: "hello",
+    runningJobs: 0,
+  },
+};
+
 const runProgress = (
   overrides: Partial<RunProgressMessage>,
 ): RunProgressMessage => ({
@@ -252,26 +274,7 @@ describe("LiveUpdatesProvider", () => {
       pageParams: [undefined],
     });
 
-    latestSocket().serverSend(
-      JSON.stringify({
-        type: "chat.upserted",
-        chat: {
-          workspaceGeneration: 0,
-          id: chatId,
-          ownerUserId: "user-a",
-          title: "Pushed",
-          visibility: "private",
-          createdAt: "2026-10-16T12:00:00.000Z",
-          updatedAt: "2026-10-16T12:00:00.000Z",
-          archivedAt: null,
-          projectId: null,
-          workspace: { root: null, pin: null },
-          modelSelection: null,
-          lastMessage: "hello",
-          runningJobs: 0,
-        },
-      }),
-    );
+    latestSocket().serverSend(JSON.stringify(chatUpserted));
 
     expect(
       queryClient.getQueryData(chatQueryKeys.detail(chatId)),
@@ -329,6 +332,178 @@ describe("LiveUpdatesProvider", () => {
   });
 });
 
+describe("useMonitorControls with live updates", () => {
+  const POLL_MS = 4000;
+  let monitors: Array<ChatMonitorResponse>;
+  let reads: number;
+
+  function MonitorsProbe() {
+    const { items } = useMonitorControls(chatId, true);
+
+    return (
+      <span data-testid="monitors">
+        {items.map(({ state }) => state).join(",")}
+      </span>
+    );
+  }
+
+  const renderMonitors = () =>
+    renderLive(
+      <ActiveRunsProvider>
+        <MonitorsProbe />
+      </ActiveRunsProvider>,
+    );
+
+  /** Lets `ms` of polling elapse and returns the reads it caused. */
+  async function readsDuring(ms: number) {
+    const before = reads;
+    await act(() => vi.advanceTimersByTimeAsync(ms));
+
+    return reads - before;
+  }
+
+  const shown = () => screen.getByTestId("monitors").textContent;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    monitors = [];
+    reads = 0;
+    stubFetch().mockImplementation(async (input) => {
+      const { pathname } = new URL(
+        input instanceof Request ? input.url : String(input),
+      );
+
+      if (pathname.endsWith("/me/runs")) return jsonResponse([]);
+
+      if (pathname !== `/api/v1/chats/${chatId}/monitors`)
+        throw new Error(`unrouted fetch in test: ${pathname}`);
+      reads += 1;
+
+      return jsonResponse({ items: monitors });
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("polls only while a monitor can change", async () => {
+    renderMonitors();
+    latestSocket().serverOpen();
+    await readsDuring(100);
+    expect(await readsDuring(5 * POLL_MS)).toBe(0);
+
+    // A Run started a pull request monitor, which has no job. The change of
+    // the Chat at the end of the turn is what announces it.
+    monitors = [
+      { id: "monitor-1", state: "active", sourceKind: "github_pull_request" },
+    ];
+    latestSocket().serverSend(JSON.stringify(chatUpserted));
+    expect(await readsDuring(100)).toBe(1);
+    expect(shown()).toBe("active");
+    expect(await readsDuring(2 * POLL_MS)).toBe(2);
+
+    // Settled, but its last batch still waits for a Run.
+    monitors = [
+      { id: "monitor-1", state: "settled", delayReason: "run_active" },
+    ];
+    expect(await readsDuring(2 * POLL_MS)).toBe(2);
+
+    monitors = [{ id: "monitor-1", state: "settled", delayReason: null }];
+    expect(await readsDuring(POLL_MS)).toBe(1);
+    expect(shown()).toBe("settled");
+    expect(await readsDuring(5 * POLL_MS)).toBe(0);
+  });
+
+  it("reads once when a settled monitor expires", async () => {
+    const lifetimeMs = 30 * 60_000;
+
+    const settled: ChatMonitorResponse = {
+      id: "monitor-1",
+      state: "settled",
+      delayReason: null,
+      expiresAt: new Date(Date.now() + lifetimeMs).toISOString(),
+    };
+
+    monitors = [settled];
+    renderMonitors();
+    latestSocket().serverOpen();
+    await readsDuring(100);
+    expect(await readsDuring(lifetimeMs - 1000)).toBe(0);
+
+    monitors = [{ ...settled, state: "expired" }];
+    expect(await readsDuring(1000)).toBe(1);
+    expect(shown()).toBe("expired");
+    expect(await readsDuring(lifetimeMs)).toBe(0);
+  });
+
+  it("keeps the normal pace when its clock disagrees with the server's", async () => {
+    // Past here, not yet on the server.
+    monitors = [
+      {
+        id: "monitor-1",
+        state: "settled",
+        delayReason: null,
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    ];
+    renderMonitors();
+    latestSocket().serverOpen();
+    await readsDuring(100);
+    expect(await readsDuring(3 * POLL_MS)).toBe(3);
+  });
+
+  it("waits for an expiry beyond the longest browser timer", async () => {
+    monitors = [
+      {
+        id: "monitor-1",
+        state: "settled",
+        delayReason: null,
+        expiresAt: new Date(Date.now() + 60 * 86_400_000).toISOString(),
+      },
+    ];
+    renderMonitors();
+    latestSocket().serverOpen();
+    await readsDuring(100);
+    expect(await readsDuring(5 * POLL_MS)).toBe(0);
+  });
+
+  it("polls an empty list while the Chat has a live Run", async () => {
+    renderMonitors();
+    latestSocket().serverOpen();
+    await readsDuring(100);
+    expect(await readsDuring(5 * POLL_MS)).toBe(0);
+
+    latestSocket().serverSend(JSON.stringify(runUpdated("running_model")));
+    await readsDuring(100);
+    expect(await readsDuring(2 * POLL_MS)).toBe(2);
+
+    // The `monitor` tool sends no live message; the owner must be able to stop
+    // its monitor before the turn ends.
+    monitors = [
+      { id: "monitor-1", state: "active", sourceKind: "github_pull_request" },
+    ];
+    await readsDuring(POLL_MS);
+    expect(shown()).toBe("active");
+
+    monitors = [];
+    await readsDuring(POLL_MS);
+    latestSocket().serverSend(JSON.stringify(runUpdated("completed")));
+    await readsDuring(100);
+    expect(await readsDuring(5 * POLL_MS)).toBe(0);
+  });
+
+  it("polls while disconnected and reads once more on reconnect", async () => {
+    renderMonitors();
+    await readsDuring(100);
+    expect(await readsDuring(2 * POLL_MS)).toBe(2);
+
+    latestSocket().serverOpen();
+    expect(await readsDuring(100)).toBe(1);
+    expect(await readsDuring(5 * POLL_MS)).toBe(0);
+  });
+});
+
 describe("ActiveRunsProvider with live updates", () => {
   it("signs in again instead of reconnecting when the session ended", async () => {
     const checkSession = vi.fn(async () => ({ kind: "ended" as const }));
@@ -372,6 +547,46 @@ describe("ActiveRunsProvider with live updates", () => {
       expect(screen.getByTestId("processing").textContent).toBe("false"),
     );
   });
+
+  it("reads no Run whose record the socket just delivered", async () => {
+    const fetchMock = stubFetch();
+    fetchMock.mockImplementation(async (input) =>
+      jsonResponse(
+        String(input instanceof Request ? input.url : input).includes(
+          "/me/runs",
+        )
+          ? []
+          : runUpdated("running_model").run,
+      ),
+    );
+    renderLive(
+      <ActiveRunsProvider>
+        <RunsProbe />
+      </ActiveRunsProvider>,
+    );
+    latestSocket().serverOpen();
+
+    // Untracked here: started elsewhere, or untracked when its stream ended.
+    latestSocket().serverSend(JSON.stringify(runUpdated("running_model")));
+    await waitFor(() =>
+      expect(screen.getByTestId("run-status").textContent).toBe(
+        "running_model",
+      ),
+    );
+    latestSocket().serverSend(JSON.stringify(runUpdated("completed")));
+    await waitFor(() =>
+      expect(screen.getByTestId("processing").textContent).toBe("false"),
+    );
+
+    const requested = fetchMock.mock.calls.map(([input]) =>
+      String(input instanceof Request ? input.url : input),
+    );
+
+    expect(requested.filter((url) => url.includes("/api/v1/runs/"))).toEqual(
+      [],
+    );
+  });
+
   it("updates the cached latest run through quota wait, wake, and failure", () => {
     const { queryClient } = renderLive(
       <ActiveRunsProvider>

@@ -34,6 +34,7 @@ import type {
   SearchAdapterCall,
   SearchProducerResult,
 } from '../tools/search/core/search-adapter';
+import { producerErrorReason } from '../tools/search/core/grep-producer-segment';
 import { CHAT_SEARCH_ADAPTER } from './search-adapter/chat-search-adapter';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import { createCompactionCheckpointPart } from './context-item-producers';
@@ -555,6 +556,19 @@ describeIfDb('chat search — searchByOwner (hybrid projection)', () => {
       reason: 'provider_error',
     });
   });
+
+  it('reports a query that its statement timeout cancels as timed out', async () => {
+    // The lock holds the search until its own 3 s limit cancels it.
+    const error: unknown = await sqlClient.begin(async (lock) => {
+      await lock`LOCK TABLE search_chat_documents IN ACCESS EXCLUSIVE MODE`;
+
+      return querySearch(a, 'chat://', 'zorptangle').catch(
+        (error: unknown) => error,
+      );
+    });
+
+    expect(producerErrorReason(error)).toBe('timed_out');
+  }, 15_000);
 
   it('matches by title (snippet null for a title-only match)', async () => {
     const results = await search(a, 'Groceries');

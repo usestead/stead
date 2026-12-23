@@ -1,3 +1,4 @@
+import { useOptionalActiveRuns } from "@/contexts/active-runs-context";
 import {
   useChatMonitors,
   useStopChatMonitor,
@@ -148,7 +149,10 @@ export function useMonitorControls(
   chatId: string,
   enabled: boolean,
 ): MonitorControls {
-  const monitors = useChatMonitors(chatId, enabled);
+  const hasLiveRun =
+    useOptionalActiveRuns()?.activeChatIds.has(chatId) ?? false;
+
+  const monitors = useChatMonitors(chatId, enabled, hasLiveRun);
   const stopMonitor = useStopChatMonitor();
 
   const stopId =

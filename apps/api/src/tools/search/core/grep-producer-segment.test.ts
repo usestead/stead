@@ -1,4 +1,5 @@
 import type { GrepBudget } from '@workspace/native-file-tools';
+import { DrizzleQueryError } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 
 import { bindOwnerRunner } from '../../../db/tenant-db.service';
@@ -39,6 +40,19 @@ const result = {
   outcome: 'complete' as const,
   passages: [{ locator: 'chat://a/1', content: 'needle', matches: [1] }],
 };
+
+/** What Drizzle throws when Postgres refuses or cancels a search query. */
+function failedSearchQuery(
+  sqlState: string,
+  message: string,
+  searchText = 'needle',
+): DrizzleQueryError {
+  return new DrizzleQueryError(
+    "select websearch_to_tsquery('simple', $1)",
+    [searchText],
+    Object.assign(new Error(message), { code: sqlState }),
+  );
+}
 
 function adapter(
   produce: SearchProducerAdapter['produce'],
@@ -128,7 +142,15 @@ describe('producer segment execution', () => {
   });
 
   it('turns producer exceptions into unavailable scope reports and does not call the result consumer', async () => {
-    const produce = vi.fn().mockRejectedValue(new Error('statement timeout'));
+    const produce = vi
+      .fn()
+      .mockRejectedValue(
+        failedSearchQuery(
+          '57014',
+          'canceling statement due to statement timeout',
+        ),
+      );
+
     const report = { scope: 'chat://a', outcome: 'complete' as const };
     const onResult = vi.fn();
     await runProducerSegment({
@@ -293,5 +315,40 @@ describe('producer segment execution', () => {
     expect(producerErrorReason(new Error('backend failure'))).toBe(
       'producer_error',
     );
+  });
+
+  it.each([
+    [
+      'a statement timeout',
+      failedSearchQuery(
+        '57014',
+        'canceling statement due to statement timeout',
+      ),
+      'timed_out',
+    ],
+    [
+      'another database error on a search for "timeout" and "abort"',
+      failedSearchQuery(
+        '53200',
+        'out of memory',
+        'abort after a statement timeout',
+      ),
+      'producer_error',
+    ],
+    [
+      'an abort that carries a Node error code',
+      Object.assign(new Error('The operation was stopped'), {
+        name: 'AbortError',
+        code: 'ABORT_ERR',
+      }),
+      'timed_out',
+    ],
+    [
+      'a request timeout outside the database',
+      new Error('request timeout'),
+      'timed_out',
+    ],
+  ])('classifies %s', (_case, error, reason) => {
+    expect(producerErrorReason(error)).toBe(reason);
   });
 });

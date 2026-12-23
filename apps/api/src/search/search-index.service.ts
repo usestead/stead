@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq, gte, ne, or, sql } from 'drizzle-orm';
 
+import { storableText } from '../common/storable-json';
 import { pgErrorCode } from '../db/pg-error';
 import { type Db, TenantDbService } from '../db/tenant-db.service';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
@@ -82,8 +83,8 @@ function toChunkRow(
     lastMessageAt: chunk.lastMessageAt,
     firstMessageTextOffset: chunk.firstMessageTextOffset,
     lastMessageTextOffsetExclusive: chunk.lastMessageTextOffsetExclusive,
-    content: chunk.content,
-    normalizedContent: chunk.normalizedContent,
+    content: storableText(chunk.content),
+    normalizedContent: storableText(chunk.normalizedContent),
     contentHash: chunk.contentHash,
   };
 }

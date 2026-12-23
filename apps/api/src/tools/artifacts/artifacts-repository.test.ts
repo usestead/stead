@@ -84,22 +84,30 @@ describe('ArtifactsRepository', () => {
     expect(query.params).toEqual(expect.arrayContaining([CHAT_ID, 'bash', 2]));
   });
 
-  it('reads one part with the Chat seatbelt and no findings', async () => {
+  it('reads a set of parts with the Chat seatbelt and no findings', async () => {
     const { db, queries } = makeMockDb();
 
     await new ArtifactsRepository(db)
-      .findPartContent(CHAT_ID, 'artifact-2', 'stdout')
+      .findPartContents(CHAT_ID, [
+        { artifactId: 'artifact-2', name: 'stdout' },
+        { artifactId: 'artifact-3', name: 'stderr' },
+      ])
       .catch(() => []);
 
     const query = lastQuery(queries);
     expect(query.sql).toContain('from "tool_artifact_parts"');
     expect(query.sql).toContain('inner join "tool_artifacts"');
     expect(query.sql).toContain('"tool_artifacts"."chat_id" =');
-    expect(query.sql).toContain('"tool_artifact_parts"."name" =');
-    expect(query.sql).not.toContain('"findings"');
-    expect(query.params).toEqual(
-      expect.arrayContaining([CHAT_ID, 'artifact-2', 'stdout']),
+    expect(query.sql).toContain(
+      '("tool_artifact_parts"."artifact_id", "tool_artifact_parts"."name") in',
     );
+    expect(query.sql).not.toContain('"findings"');
+    // Two arrays, whatever the number of parts.
+    expect(query.params).toEqual([
+      CHAT_ID,
+      ['artifact-2', 'artifact-3'],
+      ['stdout', 'stderr'],
+    ]);
   });
 
   it('reads one named part through one joined locator query', async () => {
