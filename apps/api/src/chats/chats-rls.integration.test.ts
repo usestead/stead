@@ -1169,6 +1169,18 @@ describeIfDb(
       });
 
       expect(bLatest.find((m) => m.chatId === chat.id)).toBeUndefined();
+
+      const bLatestForA = await db.transaction(async (tx) => {
+        await tx.execute(
+          dsql`select set_config('app.current_user_id', ${userBId}, true)`,
+        );
+
+        return new MessagesRepository(tx).findLatestPerOwnedChat(userBId, [
+          chat.id,
+        ]);
+      });
+
+      expect(bLatestForA).toEqual([]);
     });
 
     it('getChatMessages returns owned history but hides the same chat from another user', async () => {

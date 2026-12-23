@@ -829,6 +829,18 @@ describe('MessagesRepository — owner-scoped + chat-scoped', () => {
     expect(queryContains(queries, 100)).toBe(true);
   });
 
+  it('findLatestPerOwnedChat narrows to the requested chat ids', async () => {
+    const { db, queries } = makeMockDb();
+    await new MessagesRepository(db)
+      .findLatestPerOwnedChat(ownerUserId, [chatId, 'chat-2'])
+      .catch(() => null);
+
+    const query = lastQuery(queries);
+    expect(query.sql).toContain('= ANY(');
+    expect(query.sql).toContain('::uuid[]');
+    expect(query.params).toContainEqual([chatId, 'chat-2']);
+  });
+
   it('findByChatId applies the exclusive sinceSeq lower bound (post-compaction reads, #57)', async () => {
     const { db, queries } = makeMockDb();
     await new MessagesRepository(db)

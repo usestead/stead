@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
 import {
   type Chat,
   type ChatJob,
@@ -95,8 +96,8 @@ export class ChatsService {
   /**
    * Owned chats newest-first, each with its latest message (chat-list
    * previews). `filter.projectId` narrows to chats filed into that project
-   * (the /projects page's list). The previews query stays unfiltered — it is
-   * one indexed pass either way, and the map lookup discards the rest.
+   * (the /projects page's list). Previews are computed only for the returned
+   * chats, so filtered-out chats never pay for their own lookup.
    */
   async listChatsWithLastMessage(
     userId: string,
@@ -107,11 +108,21 @@ export class ChatsService {
     } = {},
   ): Promise<Array<{ chat: Chat; lastMessage: Message | undefined }>> {
     return this.tenantDb.runAs(userId, async (tx) => {
-      // Independent queries — let postgres.js pipeline them on the connection.
-      const [chatList, latest] = await Promise.all([
-        new ChatsRepository(tx).findByOwner(userId, filter),
-        new MessagesRepository(tx).findLatestPerOwnedChat(userId),
-      ]);
+      // The preview query is many small indexed lookups; compiling its JSON
+      // predicates with PostgreSQL JIT costs more than running them here.
+      await tx.execute(sql`set local jit = off`);
+
+      const chatList = await new ChatsRepository(tx).findByOwner(
+        userId,
+        filter,
+      );
+
+      if (chatList.length === 0) return [];
+
+      const latest = await new MessagesRepository(tx).findLatestPerOwnedChat(
+        userId,
+        chatList.map((chat) => chat.id),
+      );
 
       const latestByChat = new Map(latest.map((m) => [m.chatId, m]));
 

@@ -343,12 +343,14 @@ export class MessagesRepository {
    *
    * Owner-scoped via the chats join, same defense-in-depth as findByChatId:
    * RLS is the primary guarantee, the ownerUserId predicate is the seatbelt.
-   * `chatId` narrows the result to that one chat (live chat updates).
+   * `chatIds` narrows the result to the listed chats.
    */
   async findLatestPerOwnedChat(
     ownerUserId: string,
-    chatId?: string,
+    chatIds?: ReadonlyArray<string>,
   ): Promise<Array<Message>> {
+    if (chatIds?.length === 0) return [];
+
     // Per-chat top-1 LATERAL: `messages_chat_seq_unique_idx` walks each chat
     // from its newest row and stops at the first qualifying one, so the
     // visible-text scan never touches the older messages of a chat.
@@ -375,7 +377,9 @@ export class MessagesRepository {
       .where(
         and(
           eq(chats.ownerUserId, ownerUserId),
-          chatId === undefined ? undefined : eq(chats.id, chatId),
+          chatIds === undefined
+            ? undefined
+            : sql`${chats.id} = ANY(${sql.param([...chatIds])}::uuid[])`,
         ),
       )
       .orderBy(chats.id);
