@@ -29,7 +29,7 @@ import {
   useUpdateProject,
   useUpdateProjectRepositoryLink,
 } from "./mutations";
-import { projectQueryKeys } from "./queries";
+import { projectQueryKeys, useProjectsQuery } from "./queries";
 import { chatQueryKeys } from "../chat/queries";
 import { pinQueryKeys } from "../pins/queries";
 import { repositoryQueryKeys } from "../repositories/queries";
@@ -65,6 +65,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** A response the test releases; this workspace's TypeScript lib predates
+ *  Promise.withResolvers. */
+function heldResponse() {
+  let resolve: (response: Response) => void = () => {};
+
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+
+  return { promise, resolve };
+}
+
 describe("useCreateProject", () => {
   it("toasts on failure instead of failing silently", async () => {
     fetchMock.mockRejectedValue(new Error("network down"));
@@ -99,6 +111,69 @@ describe("useCreateProject", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(queryClient.getQueryData(projectQueryKeys.lists())).toEqual([live]);
+  });
+
+  it("reads the list again when the first read is still pending", async () => {
+    const created = { id: "p1", name: "Acme" };
+    const firstRead = heldResponse();
+    let reads = 0;
+    fetchMock.mockImplementation((input) => {
+      if (input instanceof Request && input.method === "POST") {
+        return Promise.resolve(jsonResponse(created));
+      }
+
+      reads += 1;
+
+      return reads === 1
+        ? firstRead.promise
+        : Promise.resolve(jsonResponse([created]));
+    });
+    const queryClient = newTestQueryClient();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(
+      () => ({ create: useCreateProject(), list: useProjectsQuery() }),
+      { wrapper: wrapperWithClient(queryClient) },
+    );
+
+    result.current.create.mutate({ name: "Acme", description: null });
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalled());
+    // It was sent before the create, so it answers without the new project.
+    firstRead.resolve(jsonResponse([]));
+
+    await waitFor(() => expect(result.current.create.isSuccess).toBe(true));
+    await waitFor(() => expect(result.current.list.data).toEqual([created]));
+  });
+
+  it("keeps the new row in a cached list when the refresh fails", async () => {
+    const old = { id: "p0", name: "Old" };
+    const created = { id: "p1", name: "Acme" };
+    const staleRead = heldResponse();
+    let reads = 0;
+    fetchMock.mockImplementation((input) => {
+      if (input instanceof Request && input.method === "POST") {
+        return Promise.resolve(jsonResponse(created));
+      }
+
+      reads += 1;
+
+      return reads === 1
+        ? staleRead.promise
+        : Promise.resolve(jsonResponse({ message: "down" }, 500));
+    });
+    const queryClient = newTestQueryClient();
+    queryClient.setQueryData(projectQueryKeys.lists(), [old]);
+
+    const { result } = renderHook(
+      () => ({ create: useCreateProject(), list: useProjectsQuery() }),
+      { wrapper: wrapperWithClient(queryClient) },
+    );
+
+    await waitFor(() => expect(reads).toBe(1));
+    result.current.create.mutate({ name: "Acme", description: null });
+
+    await waitFor(() => expect(result.current.create.isSuccess).toBe(true));
+    expect(result.current.list.data).toEqual([created, old]);
   });
 
   it("invalidates the project list on success", async () => {

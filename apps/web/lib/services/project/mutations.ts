@@ -47,7 +47,11 @@ export function useCreateProject() {
 
   return useMutation({
     mutationFn: createProject,
-    onSuccess: (project) => {
+    onSuccess: async (project) => {
+      // A read still in flight may predate the project, and invalidation
+      // reuses it while the list has no data. Cancel it before the insert: a
+      // cancel after a manual write leaves the query marked as failed.
+      await queryClient.cancelQueries({ queryKey: projectQueryKeys.lists() });
       // The composer looks its choice up in this list, so the new project has
       // to be in it even when the refresh fails. Newest first, as served. A
       // live `project.upserted` may have put it there already, maybe newer.
@@ -59,7 +63,7 @@ export function useCreateProject() {
             : rows && [project, ...rows],
       );
 
-      return queryClient.invalidateQueries({
+      await queryClient.invalidateQueries({
         queryKey: projectQueryKeys.lists(),
       });
     },
