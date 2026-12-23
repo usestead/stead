@@ -5,7 +5,6 @@ import { z } from "zod";
 
 import { PASSAGE_RANGE_SUFFIX } from "@workspace/ui/components/custom/passage-range";
 import {
-  languageForPath,
   parseNumberedLines,
   type SourceLine,
   SourceLines,
@@ -187,7 +186,7 @@ function GrepFile({
       <SourceLines
         lines={file.lines}
         label={`Matches in ${file.path}`}
-        language={languageForPath(file.path)}
+        path={file.path}
         emphasized={file.matches}
       />
     </li>

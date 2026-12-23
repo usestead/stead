@@ -4,7 +4,6 @@ import type { ReactElement } from "react";
 import { z } from "zod";
 
 import {
-  languageForPath,
   numberLines,
   SourceLines,
 } from "@workspace/ui/components/custom/source-lines";
@@ -57,11 +56,7 @@ function WriteContent({
       {lines.length === 0 ? (
         <p className="text-muted-foreground text-sm">Empty file.</p>
       ) : (
-        <SourceLines
-          lines={lines}
-          label="Written content"
-          language={languageForPath(input.path)}
-        />
+        <SourceLines lines={lines} label="Written content" path={input.path} />
       )}
     </ToolSection>
   );
