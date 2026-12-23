@@ -7,8 +7,10 @@
  * mocks; the probe fires only when memo allows a render.
  */
 
-import { cleanup, render } from "@testing-library/react";
-import type { UIMessage } from "ai";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import type { ChatStatus, UIMessage } from "ai";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -24,6 +26,10 @@ import {
   messageRenderKey,
 } from "@/lib/services/chat/history";
 
+import {
+  ChatMarkdownGate,
+  ChatMarkdownProvider,
+} from "../session/use-chat-markdown-ready";
 import {
   ChatTranscriptMessageList,
   setTranscriptMessageRenderProbe,
@@ -235,6 +241,201 @@ describe("chat transcript stream-tick cost (perf)", () => {
       expect(tools.length).toBeGreaterThan(0);
       expect(tools[0]?.hasAttribute("data-transcript-tool")).toBe(true);
       view.unmount();
+    },
+  );
+});
+
+type TranscriptView = { messages: Array<UIMessage>; status: ChatStatus };
+
+const MESSAGE_COUNT = 100;
+const LIVE_ROW = `row-${MESSAGE_COUNT - 1}`;
+
+/** A text part that records which row's body read it: the memo probe above
+ *  cannot see a body that renders under its memo, as a context change makes
+ *  it do. */
+function recordedText(row: string, text: string, reads: Set<string>) {
+  return {
+    type: "text" as const,
+    get text() {
+      reads.add(row);
+
+      return text;
+    },
+  };
+}
+
+/** 100 messages: the first carries a context item this app does not render,
+ *  and the last is a live reply with many settled tool calls. */
+function longConversation(reads: Set<string>): Array<UIMessage> {
+  const settled = Array.from(
+    { length: MESSAGE_COUNT - 1 },
+    (_, index): UIMessage => ({
+      id: `message-${index}`,
+      role: index % 2 === 0 ? "user" : "assistant",
+      parts: [
+        ...(index === 0
+          ? [
+              {
+                type: "data-context" as const,
+                data: {
+                  v: 1,
+                  producer: "temporal",
+                  form: "snapshot",
+                  text: "now",
+                },
+              },
+            ]
+          : []),
+        recordedText(`row-${index}`, `Message ${index}`, reads),
+      ],
+    }),
+  );
+
+  const tools = Array.from({ length: TOOL_COUNT }, (_, index) => ({
+    type: "dynamic-tool" as const,
+    toolName: "bash",
+    toolCallId: `call-${index}`,
+    state: "output-available" as const,
+    get input() {
+      reads.add(`tool-${index}`);
+
+      return { command: `echo ${index}` };
+    },
+    output: { exitCode: 0, output: `ok-${index}` },
+  }));
+
+  return [
+    ...settled,
+    {
+      id: "assistant-live",
+      role: "assistant",
+      parts: [...tools, recordedText(LIVE_ROW, "Answer", reads)],
+    },
+  ];
+}
+
+/** The live reply after one more text event: every other part is the same
+ *  object, as the reply reducer keeps it. */
+function withLiveText(
+  messages: Array<UIMessage>,
+  reads: Set<string>,
+): Array<UIMessage> {
+  return messages.map((message) =>
+    message.id === "assistant-live"
+      ? {
+          ...message,
+          parts: [
+            ...message.parts.slice(0, -1),
+            recordedText(LIVE_ROW, "Answer, continued", reads),
+          ],
+        }
+      : message,
+  );
+}
+
+/** Holds the view as the chat session does: every update renders the Markdown
+ *  gate and merges the log again. */
+function TranscriptSession({
+  initial,
+  onMounted,
+}: {
+  initial: TranscriptView;
+  onMounted: (show: (view: TranscriptView) => void) => void;
+}) {
+  const [view, setView] = useState(initial);
+  useEffect(() => onMounted(setView), [onMounted]);
+
+  return (
+    <ChatMarkdownGate loading={null}>
+      <ChatTranscriptMessageList
+        chatId="chat-1"
+        displayMessages={mergeTrustedModelContextParts(view.messages, [])}
+        compaction={null}
+        compactionIndex={0}
+        availableModels={EMPTY_MODELS}
+        roles={EMPTY_ROLES}
+        status={view.status}
+        latestRun={null}
+        onFollowUp={onFollowUp}
+        onInspectContext={onInspectContext}
+        onForked={onForked}
+      />
+    </ChatMarkdownGate>
+  );
+}
+
+describe("chat transcript update cost (perf)", () => {
+  it(
+    "renders only the rows an update changes, in a chat of 100 messages",
+    { timeout: 60_000 },
+    async () => {
+      const reads = new Set<string>();
+      const before = longConversation(reads);
+      const after = withLiveText(before, reads);
+      let show: (view: TranscriptView) => void = () => {};
+
+      const onMounted = (update: typeof show) => {
+        show = update;
+      };
+
+      const { container } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMarkdownProvider>
+            <TranscriptSession
+              initial={{ messages: before, status: "streaming" }}
+              onMounted={onMounted}
+            />
+          </ChatMarkdownProvider>
+        </QueryClientProvider>,
+      );
+
+      // The renderer chunks load through the real dynamic import.
+      await waitFor(
+        () =>
+          expect(container.querySelectorAll("[data-message-key]")).toHaveLength(
+            MESSAGE_COUNT,
+          ),
+        { timeout: 30_000 },
+      );
+      expect(reads.size).toBe(MESSAGE_COUNT + TOOL_COUNT);
+
+      function rendered(update: string, view: TranscriptView) {
+        reads.clear();
+        const start = performance.now();
+        act(() => show(view));
+        const rows = [...reads].filter((read) => read.startsWith("row-"));
+
+        console.log(
+          JSON.stringify({
+            metric: "transcript-update",
+            update,
+            rows: rows.length,
+            toolRows: reads.size - rows.length,
+            ms: Number((performance.now() - start).toFixed(2)),
+          }),
+        );
+
+        return [...reads];
+      }
+
+      expect
+        .soft(
+          rendered("stream event", { messages: after, status: "streaming" }),
+        )
+        .toEqual([LIVE_ROW]);
+      // A keystroke renders the session again with the same log.
+      expect
+        .soft(rendered("keystroke", { messages: after, status: "streaming" }))
+        .toEqual([]);
+      expect
+        .soft(
+          rendered("status change", { messages: after, status: "submitted" }),
+        )
+        .toEqual([LIVE_ROW]);
+      // Settling enables every row's fork button, but no settled tool call.
+      expect
+        .soft(rendered("settle", { messages: after, status: "ready" }))
+        .toHaveLength(MESSAGE_COUNT);
     },
   );
 });
