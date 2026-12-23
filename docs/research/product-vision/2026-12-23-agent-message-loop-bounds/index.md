@@ -15,3 +15,7 @@ be.
   budgets in systems built for agent discussion, the round counts that debate
   studies report, runaway exchanges, review-loop limits, and what budgets of 25,
   50, and 100 would cut.
+- [Agent messages when a session is stopped or deleted](./stop-and-deletion.md) - What
+  peer harnesses do with a message for a stopped session, how far a stop reaches,
+  what a sender learns when its recipient ends early, and what deletion does to
+  queued messages.
