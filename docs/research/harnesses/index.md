@@ -128,6 +128,8 @@ capability behavior and fit with the meta-harness architecture come first,
 followed by focused mechanisms and cautionary comparisons. OMP's and OpenClaw's
 priorities are project decisions; the remaining order is a moderate-confidence
 assessment.
+[Popularity of the reference harnesses](./popularity.md) ranks the same references
+by GitHub stars.
 
 1. [oh-my-pi](./oh-my-pi.md) — Primary reference for agentic capabilities and tool shape
 2. [OpenClaw](./openclaw.md) — Primary alpha implementation reference for broader product behavior
