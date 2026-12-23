@@ -271,7 +271,7 @@
     //   "providerModelId": "glm-5.3-flash",
     //   "name": "GLM-5.3 Flash",
     //   "description": "Fast general-purpose coding model on the OpenCode Go subscription.",
-    //   "contextWindowTokens": 200000,
+    //   "contextWindowTokens": 1000000,
     // },
     // {
     //   "id": "system:opencode-go:deepseek-v4.1-flash",
@@ -279,7 +279,7 @@
     //   "providerModelId": "deepseek-v4.1-flash",
     //   "name": "DeepSeek V4.1 Flash",
     //   "description": "Low-cost reasoning model on the OpenCode Go subscription.",
-    //   "contextWindowTokens": 200000,
+    //   "contextWindowTokens": 1000000,
     //   "reasoning": {
     //     "effortLevels": ["low", "medium", "high"],
     //     "defaultEffort": "medium"
