@@ -500,6 +500,8 @@ export class AttemptStagedContextService {
       candidate = await this.recencyDigest.resolveCandidate(
         input.input.userId,
         input.input.chatId,
+        // A baseline lists every Chat; a later notice adds only the new ones.
+        state.baseline === undefined ? [] : state.announced,
       );
     } catch {
       this.logger.error('recency_digest_resolution_failed');

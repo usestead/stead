@@ -47,6 +47,10 @@ import { PromptImportPartsRepository } from './prompt-import-parts.repository';
 import { SessionsRepository } from '../auth/sessions/sessions.repository';
 import { isRecord } from '@workspace/runtime-safety';
 import { ChatsService } from './management/chats.service';
+import {
+  findEarliestUserMessagePerChat,
+  findLatestAssistantPerOwnedChat,
+} from './messages/recency-digest-message-projections';
 import { createCompactionCheckpointPart } from './context-item-producers';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
@@ -444,6 +448,36 @@ describeIfDb('RLS integration — cross-tenant isolation under FORCE', () => {
       );
 
       expect(rows.length).toBe(0);
+    } finally {
+      await asUser(userAId, (tx) => tx`DELETE FROM chats WHERE id = ${chatId}`);
+    }
+  });
+
+  it('digest excerpts cross-tenant: B reads none of A messages, whatever owner it names', async () => {
+    const chatId = crypto.randomUUID();
+
+    await asUser(userAId, async (tx) => {
+      await tx`INSERT INTO chats (id, owner_user_id, title) VALUES (${chatId}, ${userAId}, 'Private Chat')`;
+      await tx`
+        INSERT INTO messages (id, chat_id, seq, role, sender_user_id, parts)
+        VALUES
+          (${crypto.randomUUID()}, ${chatId}, 1, 'user', ${userAId}, ${tx.json([{ type: 'text', text: 'secret question' }])}),
+          (${crypto.randomUUID()}, ${chatId}, 2, 'assistant', NULL, ${tx.json([{ type: 'text', text: 'secret answer' }])})`;
+    });
+
+    const excerptsAs = (userId: string, ownerUserId: string) =>
+      new TenantDbService(db).runAs(userId, async (tx) => [
+        ...(await findEarliestUserMessagePerChat(tx, [chatId], ownerUserId)),
+        ...(await findLatestAssistantPerOwnedChat(tx, [chatId], ownerUserId)),
+      ]);
+
+    try {
+      expect(
+        (await excerptsAs(userAId, userAId)).map(({ seq }) => seq),
+      ).toEqual([1, 2]);
+      // RLS alone, then the owner predicate alone.
+      expect(await excerptsAs(userBId, userAId)).toEqual([]);
+      expect(await excerptsAs(userAId, userBId)).toEqual([]);
     } finally {
       await asUser(userAId, (tx) => tx`DELETE FROM chats WHERE id = ${chatId}`);
     }
