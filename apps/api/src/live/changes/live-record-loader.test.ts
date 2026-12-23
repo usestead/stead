@@ -6,8 +6,12 @@
 
 import { drizzle } from 'drizzle-orm/postgres-js';
 
+import { ChatsRepository } from '../../chats/chats-repository';
+import { MessagesRepository } from '../../chats/messages-repository';
+import { type Chat, type Message } from '../../db/schema';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import type { MachinesConfig } from '../../instance-config/machines-config';
+import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { MachineConnector } from '../../machines/machine-connector.service';
 import type { MachineStatusRow } from '../../machines/machines-status';
 import { MachinesStatusRepository } from '../../machines/machines-status.repository';
@@ -35,12 +39,13 @@ const ROW: MachineStatusRow = {
 };
 
 function makeLoader(machines: MachinesConfig | undefined) {
+  const db = drizzle.mock();
+
   const tenantDb = new TenantDbService({
-    transaction: async <T>(callback: (tx: Db) => Promise<T>) =>
-      callback(drizzle.mock()),
+    transaction: async <T>(callback: (tx: Db) => Promise<T>) => callback(db),
   });
 
-  const repository = new MachinesStatusRepository(drizzle.mock(), tenantDb);
+  const repository = new MachinesStatusRepository(db, tenantDb);
 
   const findForLive = vi
     .spyOn(repository, 'findForLive')
@@ -57,8 +62,88 @@ function makeLoader(machines: MachinesConfig | undefined) {
   return {
     loader: new TenantLiveRecordLoader(tenantDb, repository, connector),
     findForLive,
+    db,
+    tenantDb,
   };
 }
+
+describe('TenantLiveRecordLoader.chat', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const owner = 'owner-1';
+  const chatId = 'chat-1';
+
+  const chat: Chat = {
+    workspacePin: null,
+    id: chatId,
+    ownerUserId: owner,
+    title: 'Chat',
+    visibility: 'private',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+    archivedAt: null,
+    modelSelection: null,
+    projectId: null,
+    skillCatalogBaseline: null,
+    skillCatalogRebakedFrom: null,
+    skillCatalogTold: null,
+    workspaceRoot: null,
+    workspaceExecutorId: null,
+    workspaceGeneration: 0,
+    artifactSeq: 0,
+    mcpLoginNotices: {},
+    workspaceTold: null,
+    workspaceToldFrom: null,
+    workspaceToldAvailable: null,
+    workspaceDetachReason: null,
+  };
+
+  const preview: Message = {
+    id: 'message-1',
+    chatId,
+    seq: 1,
+    role: 'user',
+    senderUserId: owner,
+    parts: [{ type: 'text', text: 'preview' }],
+    attachments: [],
+    usage: null,
+    absorbedThroughSeq: null,
+    inReplyTo: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    revisedAt: null,
+  };
+
+  it('reads the preview for the requested chat only', async () => {
+    const { loader, db, tenantDb } = makeLoader(MACHINES);
+
+    vi.spyOn(tenantDb, 'runAs').mockImplementation(
+      async <T>(_owner: string, callback: (tx: Db) => Promise<T>) =>
+        callback(db),
+    );
+
+    const findById = vi
+      .spyOn(ChatsRepository.prototype, 'findById')
+      .mockResolvedValue(chat);
+
+    const findLatest = vi
+      .spyOn(MessagesRepository.prototype, 'findLatestPerOwnedChat')
+      .mockResolvedValue([preview]);
+
+    vi.spyOn(ChatJobsRepository.prototype, 'countRunning').mockResolvedValue(
+      new Map(),
+    );
+
+    await expect(loader.chat(owner, chatId)).resolves.toMatchObject({
+      id: chatId,
+      lastMessage: 'preview',
+      runningJobs: 0,
+    });
+    expect(findById).toHaveBeenCalledWith(chatId, owner);
+    expect(findLatest).toHaveBeenCalledWith(owner, [chatId]);
+  });
+});
 
 describe('TenantLiveRecordLoader.machine', () => {
   it('returns the record of a configured Machine', async () => {
