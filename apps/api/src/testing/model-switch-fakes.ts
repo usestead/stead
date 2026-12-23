@@ -91,7 +91,7 @@ function mockSwitchLocks(
 function mockBoundaryFakes(input: ModelSwitchFakeInput) {
   vi.spyOn(
     SystemPromptReceiptsRepository.prototype,
-    'findByOwnedRun',
+    'findAttemptIdsByOwnedRun',
   ).mockResolvedValue([]);
 
   const lockPending = vi

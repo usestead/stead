@@ -1049,8 +1049,8 @@ function mockNormalExecutionRepositories() {
     'hasNativeAttempt',
   ).mockResolvedValue(false);
 
-  const findByOwnedRun = vi
-    .spyOn(SystemPromptReceiptsRepository.prototype, 'findByOwnedRun')
+  const findAttemptIdsByOwnedRun = vi
+    .spyOn(SystemPromptReceiptsRepository.prototype, 'findAttemptIdsByOwnedRun')
     .mockResolvedValue([]);
 
   const createAssistantReplyIfAbsent = vi
@@ -1137,7 +1137,7 @@ function mockNormalExecutionRepositories() {
     createReceipt,
     findById,
     hasMutation,
-    findByOwnedRun,
+    findAttemptIdsByOwnedRun,
     findLatestReplyModelId,
     findCompleted,
     findDispatched,
@@ -7792,17 +7792,8 @@ describe('RunExecutionService executeRun — stream completion', () => {
 
   it('marks completed usage incomplete when an earlier attempt prepared the run', async () => {
     const spies = mockNormalExecutionRepositories();
-    spies.findByOwnedRun.mockResolvedValue([
-      {
-        id: '11111111-1111-4111-8111-111111111111',
-        ownerUserId: userId,
-        runId,
-        attemptId: '22222222-2222-4222-8222-222222222222',
-        source: 'project_default',
-        systemPrompt: 'previous attempt prompt',
-        promptHash: 'previous-attempt-hash',
-        createdAt: now,
-      },
+    spies.findAttemptIdsByOwnedRun.mockResolvedValue([
+      '22222222-2222-4222-8222-222222222222',
     ]);
     const appended = recordAppendedEvents();
     const capturing = makeCapturingClient();
@@ -7821,7 +7812,7 @@ describe('RunExecutionService executeRun — stream completion', () => {
       stepCount: 1,
     });
 
-    expect(spies.findByOwnedRun).toHaveBeenCalledWith(runId, userId);
+    expect(spies.findAttemptIdsByOwnedRun).toHaveBeenCalledWith(runId, userId);
     const usage = spies.createAssistantReplyIfAbsent.mock.calls[0]?.[0]?.usage;
     expect(usage).toMatchObject({
       status: 'completed',
@@ -7837,18 +7828,7 @@ describe('RunExecutionService executeRun — stream completion', () => {
 
   it('keeps usage complete when the only prompt receipt belongs to this attempt', async () => {
     const spies = mockNormalExecutionRepositories();
-    spies.findByOwnedRun.mockResolvedValue([
-      {
-        id: '11111111-1111-4111-8111-111111111111',
-        ownerUserId: userId,
-        runId,
-        attemptId: testAttemptId,
-        source: 'project_default',
-        systemPrompt: 'current attempt prompt',
-        promptHash: 'current-attempt-hash',
-        createdAt: now,
-      },
-    ]);
+    spies.findAttemptIdsByOwnedRun.mockResolvedValue([testAttemptId]);
     const capturing = makeCapturingClient();
     const execution = makeExecutionService(capturing.client);
 
@@ -14422,22 +14402,10 @@ describe('RunExecutionService executeRun — a Continue Run', () => {
     resolvedSkills.mockResolvedValue(new Set());
 
     if (options.receipts !== undefined) {
-      // Only the receipt's attempt id decides completeness here.
       vi.spyOn(
         SystemPromptReceiptsRepository.prototype,
-        'findByOwnedRun',
-      ).mockResolvedValue(
-        options.receipts.map((receipt) => ({
-          id: `receipt-${receipt.attemptId}`,
-          runId,
-          attemptId: receipt.attemptId,
-          ownerUserId: userId,
-          source: 'model_override' as const,
-          promptHash: 'hash',
-          systemPrompt: 'prompt',
-          createdAt: now,
-        })),
-      );
+        'findAttemptIdsByOwnedRun',
+      ).mockResolvedValue(options.receipts.map(({ attemptId }) => attemptId));
     }
 
     vi.spyOn(
@@ -14693,7 +14661,7 @@ describe('RunExecutionService executeRun — a Continue Run', () => {
     ]);
     vi.spyOn(
       SystemPromptReceiptsRepository.prototype,
-      'findByOwnedRun',
+      'findAttemptIdsByOwnedRun',
     ).mockResolvedValue([]);
     const capturing = makeCapturingClient();
     const execution = makeExecutionService(capturing.client);
@@ -19775,7 +19743,7 @@ describe('RunExecutionService runtime-context lifecycle', () => {
     });
     vi.spyOn(
       SystemPromptReceiptsRepository.prototype,
-      'findByOwnedRun',
+      'findAttemptIdsByOwnedRun',
     ).mockResolvedValue([]);
 
     const updateAssistantReply = vi

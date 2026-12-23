@@ -58,6 +58,24 @@ export class SystemPromptReceiptsRepository {
       .orderBy(asc(systemPromptReceipts.createdAt));
   }
 
+  /** The attempts of one owner's run that prepared a prompt, without its text. */
+  async findAttemptIdsByOwnedRun(
+    runId: string,
+    ownerUserId: string,
+  ): Promise<Array<string>> {
+    const rows = await this.db
+      .select({ attemptId: systemPromptReceipts.attemptId })
+      .from(systemPromptReceipts)
+      .where(
+        and(
+          eq(systemPromptReceipts.runId, runId),
+          eq(systemPromptReceipts.ownerUserId, ownerUserId),
+        ),
+      );
+
+    return rows.map(({ attemptId }) => attemptId);
+  }
+
   /**
    * Find the receipt for a specific attempt of a run, owner-scoped.
    */

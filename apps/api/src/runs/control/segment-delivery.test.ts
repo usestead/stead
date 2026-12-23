@@ -180,7 +180,7 @@ describe('deliverPendingSteering', () => {
     // No other attempt's receipt, so the closing usage stays complete.
     vi.spyOn(
       SystemPromptReceiptsRepository.prototype,
-      'findByOwnedRun',
+      'findAttemptIdsByOwnedRun',
     ).mockResolvedValue([]);
 
     const lockForDelivery = vi
@@ -1234,8 +1234,11 @@ describe('deliverPendingSteering closing usage', () => {
     ).mockResolvedValue(undefined);
 
     return {
-      findByOwnedRun: vi
-        .spyOn(SystemPromptReceiptsRepository.prototype, 'findByOwnedRun')
+      findAttemptIdsByOwnedRun: vi
+        .spyOn(
+          SystemPromptReceiptsRepository.prototype,
+          'findAttemptIdsByOwnedRun',
+        )
         .mockResolvedValue([]),
       findTurnState: vi
         .spyOn(MessagesRepository.prototype, 'findTurnState')
@@ -1278,18 +1281,7 @@ describe('deliverPendingSteering closing usage', () => {
 
   it('marks the closing usage incomplete when another attempt prepared the Run', async () => {
     const spies = serve([first]);
-    spies.findByOwnedRun.mockResolvedValue([
-      {
-        id: '77777777-7777-4777-8777-777777777777',
-        ownerUserId: userId,
-        runId,
-        attemptId: 'earlier-attempt',
-        source: 'project_default',
-        systemPrompt: 'prompt',
-        promptHash: 'hash',
-        createdAt: now,
-      },
-    ]);
+    spies.findAttemptIdsByOwnedRun.mockResolvedValue(['earlier-attempt']);
 
     const telemetry = await deliver();
 
