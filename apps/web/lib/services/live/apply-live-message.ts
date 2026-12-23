@@ -12,7 +12,7 @@ import {
 } from "../chat/queries";
 import type { ChatSearchResult } from "../chat/search";
 import { chatLinksQueryKeys } from "../chat-links/queries";
-import { chatJobsQueryKeys } from "../jobs/queries";
+import { chatJobsQueryKeys, chatMonitorsQueryKeys } from "../jobs/queries";
 import { machinesQueryKeys } from "../machines/queries";
 import { pinQueryKeys } from "../pins/queries";
 import type { PinnedItem } from "../pins/types";
@@ -85,7 +85,8 @@ export function applyLiveMessage(
   }
 }
 
-/** A changed Chat, and the jobs and links a Run of it may have changed. */
+/** A changed Chat, and the jobs, monitors and links a Run of it may have
+ *  changed. */
 function applyChatUpserted(
   queryClient: QueryClient,
   chat: Extract<LiveMessage, { type: "chat.upserted" }>["chat"],
@@ -95,17 +96,21 @@ function applyChatUpserted(
     queryKey: chatJobsQueryKeys.chat(chat.id),
     exact: true,
   });
-  void refreshLinks(queryClient, {
+  void cancelAndRefetch(queryClient, {
+    queryKey: chatMonitorsQueryKeys.chat(chat.id),
+    exact: true,
+  });
+  void cancelAndRefetch(queryClient, {
     queryKey: chatLinksQueryKeys.chat(chat.id),
     exact: true,
   });
 }
 
 /**
- * A first links read still in flight may predate the change; without cached
+ * A first read still in flight may predate the change; without cached
  * data, invalidation would reuse it, so cancel it before reading again.
  */
-async function refreshLinks(
+async function cancelAndRefetch(
   queryClient: QueryClient,
   filters: { queryKey: ReadonlyArray<unknown>; exact?: boolean },
 ): Promise<void> {
@@ -117,7 +122,8 @@ async function refreshLinks(
 export function invalidateOwnerLists(queryClient: QueryClient): void {
   // `chatQueryKeys.all` covers lists and every chat's detail and messages:
   // a Run that finished while disconnected changed the open transcript too.
-  // Jobs also need a refetch because resync can hide a missed chat upsert.
+  // Jobs and monitors also need a refetch because resync can hide a missed
+  // chat upsert.
   for (const queryKey of [
     chatQueryKeys.all,
     chatJobsQueryKeys.all,
@@ -129,7 +135,8 @@ export function invalidateOwnerLists(queryClient: QueryClient): void {
     void queryClient.invalidateQueries({ queryKey });
   }
 
-  void refreshLinks(queryClient, { queryKey: chatLinksQueryKeys.all });
+  void cancelAndRefetch(queryClient, { queryKey: chatMonitorsQueryKeys.all });
+  void cancelAndRefetch(queryClient, { queryKey: chatLinksQueryKeys.all });
 }
 
 type PinFilter = "only" | "exclude" | "with" | undefined;
