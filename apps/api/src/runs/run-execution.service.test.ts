@@ -3431,6 +3431,10 @@ describe('RunExecutionService executeRun', () => {
   });
 
   describe('in-Run context items', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     /** Adapts one `prepareStep` callback into a registered producer. */
     function stepProducer(
       prepareStep: InRunAttemptProducer['prepareStep'],
@@ -3516,6 +3520,11 @@ describe('RunExecutionService executeRun', () => {
       broken: boolean,
       maxStepsPerRun = 2,
     ) {
+      // The request carries `Message received` to the minute, so two runs that
+      // straddle a minute boundary would differ in the system prompt alone.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-09-01T12:00:00.000Z'));
+
       const spies = mockNormalExecutionRepositories();
       vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue({
         ...run,
@@ -3728,35 +3737,26 @@ describe('RunExecutionService executeRun', () => {
     );
 
     it('does not emit a second cap notice when the forced answer restarts', async () => {
-      // The request carries `Message received` to the minute, so two runs that
-      // straddle a minute boundary would differ in the system prompt alone.
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date('2026-09-01T12:00:00.000Z'));
+      const clean = await runScriptedRestart(1, false, 1);
+      vi.restoreAllMocks();
+      const restarted = await runScriptedRestart(1, true, 1);
 
-      try {
-        const clean = await runScriptedRestart(1, false, 1);
-        vi.restoreAllMocks();
-        const restarted = await runScriptedRestart(1, true, 1);
-
-        expect(restarted.requests).toHaveLength(clean.requests.length + 1);
-        expect(restarted.requests[2]).toEqual(clean.requests[1]);
-        expect(restarted.reply.parts).toEqual(clean.reply.parts);
-        expect(
-          restarted.appended.filter(({ type }) => type === 'tool.completed'),
-        ).toHaveLength(1);
-        expect(
-          restarted.appended.filter(
-            ({ type }) => type === 'run.step_cap_reached',
-          ),
-        ).toHaveLength(1);
-        expect(
-          restarted.reply.parts.filter(
-            (part) => isRecord(part) && part['type'] === 'data-cap-notice',
-          ),
-        ).toHaveLength(1);
-      } finally {
-        vi.useRealTimers();
-      }
+      expect(restarted.requests).toHaveLength(clean.requests.length + 1);
+      expect(restarted.requests[2]).toEqual(clean.requests[1]);
+      expect(restarted.reply.parts).toEqual(clean.reply.parts);
+      expect(
+        restarted.appended.filter(({ type }) => type === 'tool.completed'),
+      ).toHaveLength(1);
+      expect(
+        restarted.appended.filter(
+          ({ type }) => type === 'run.step_cap_reached',
+        ),
+      ).toHaveLength(1);
+      expect(
+        restarted.reply.parts.filter(
+          (part) => isRecord(part) && part['type'] === 'data-cap-notice',
+        ),
+      ).toHaveLength(1);
     });
 
     it('restarts an answer-only send with its own event window', async () => {
