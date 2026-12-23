@@ -1,8 +1,30 @@
-import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
-import { createMermaidPlugin, type MermaidConfig } from "@streamdown/mermaid";
+import type { MermaidConfig } from "@streamdown/mermaid";
 import { decodeString } from "micromark-util-decode-string";
 import type { PluginConfig } from "streamdown";
+
+type CodePlugin = NonNullable<PluginConfig["code"]>;
+
+type DiagramPlugin = NonNullable<PluginConfig["mermaid"]>;
+
+type HighlightResult = NonNullable<ReturnType<CodePlugin["highlight"]>>;
+
+/**
+ * Loads a module on the first call and keeps it. A failed load is forgotten,
+ * so a later call tries again.
+ */
+function loadOnce<T>(load: () => Promise<T>): () => Promise<T> {
+  let loading: Promise<T> | undefined;
+
+  return () => {
+    loading ??= load().catch((error: unknown) => {
+      loading = undefined;
+      throw error;
+    });
+
+    return loading;
+  };
+}
 
 // `@streamdown/math`'s packaged `math` export hardcodes
 // `singleDollarTextMath: false`, so `$x$` stays literal text and only `$$x$$`
@@ -264,8 +286,10 @@ const mermaidSecurityConfig = {
   },
 } satisfies MermaidConfig;
 
-const streamdownMermaid = createMermaidPlugin({
-  config: mermaidSecurityConfig,
+const loadMermaid = loadOnce(async () => {
+  const { createMermaidPlugin } = await import("@streamdown/mermaid");
+
+  return createMermaidPlugin({ config: mermaidSecurityConfig });
 });
 
 const mermaidImageAttribute = /\bimg\s*:/i;
@@ -349,28 +373,106 @@ export const assertSafeMermaidSource = (source: string) => {
   }
 };
 
-const mermaid = {
-  ...streamdownMermaid,
-  getMermaid: (...args: Parameters<typeof streamdownMermaid.getMermaid>) => {
-    const instance = streamdownMermaid.getMermaid(...args);
+/** Mermaid, loaded by the first diagram that passes the source check. */
+const mermaid: DiagramPlugin = {
+  name: "mermaid",
+  type: "diagram",
+  language: "mermaid",
+  getMermaid: (config) => {
+    let instanceConfig = config;
 
     return {
-      ...instance,
-      render: (id: string, source: string) => {
+      initialize: (next) => {
+        instanceConfig = next;
+      },
+      render: async (id, source) => {
         assertSafeMermaidSource(source);
+        const plugin = await loadMermaid();
 
-        return instance.render(id, source);
+        return plugin.getMermaid(instanceConfig).render(id, source);
       },
     };
   },
 };
 
-export const streamdownPlugins: PluginConfig = {
+let loadedCode: CodePlugin | undefined;
+
+/** Languages whose grammar has loaded: their results arrive before a paint. */
+const readyLanguages = new Set<string>();
+
+const loadCode = loadOnce(async () => {
+  const { code } = await import("@streamdown/code");
   // Streamdown and @streamdown/code resolve different Shiki minor versions.
   // Their runtime plugin contract matches; only the language-name union
   // differs. SAFETY: `code` implements CodeHighlighterPlugin's actual runtime
   // shape, so this cast only bridges that nominal, version-local type gap.
-  code: code as NonNullable<PluginConfig["code"]>,
-  math,
-  mermaid,
+  loadedCode = code as CodePlugin;
+
+  return loadedCode;
+});
+
+/** Unhighlighted tokens, in the shape Streamdown gives a block's raw text. */
+const plainTokens = (source: string): HighlightResult => ({
+  bg: "transparent",
+  fg: "inherit",
+  tokens: source.split("\n").map((content) => [
+    {
+      content,
+      color: "inherit",
+      bgColor: "transparent",
+      htmlStyle: {},
+      offset: 0,
+    },
+  ]),
+});
+
+/**
+ * The Shiki highlighter, loaded by the first code block.
+ *
+ * A block keeps showing its last result until the next one, so a call that
+ * has no highlighted tokens yet returns the current text unhighlighted: a
+ * block that streams during a load keeps growing, and stays complete when the
+ * load fails.
+ */
+const code: CodePlugin = {
+  name: "shiki",
+  type: "code-highlighter",
+  getThemes: () => ["github-light", "github-dark"],
+  // Streamdown calls neither of these. An unknown language highlights as text.
+  getSupportedLanguages: () => [],
+  supportsLanguage: () => true,
+  highlight: (options, callback) => {
+    const plain = plainTokens(options.code);
+
+    // The language name can still be streaming while a block is empty. Results
+    // arrive in call order within one language only, so a result for a partial
+    // name could replace a newer one.
+    if (options.code.trim() === "") return plain;
+
+    const deliver = (result: HighlightResult) => {
+      readyLanguages.add(options.language);
+      callback?.(result);
+    };
+
+    if (loadedCode) {
+      const result = loadedCode.highlight(options, deliver);
+
+      // Keep the block's colors until the new ones replace them.
+      return readyLanguages.has(options.language) ? result : (result ?? plain);
+    }
+
+    void loadCode().then(
+      (plugin) => {
+        const result = plugin.highlight(options, deliver);
+
+        if (result) deliver(result);
+      },
+      // The block already shows its plain text, and the next call loads again.
+      () => {},
+    );
+
+    return plain;
+  },
 };
+
+export const streamdownPlugins: PluginConfig = { code, math, mermaid };
