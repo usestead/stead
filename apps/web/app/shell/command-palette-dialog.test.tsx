@@ -17,6 +17,9 @@ import {
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 
 import { chatQueryKeys } from "@/lib/services/chat/queries";
+import type { ChatSearchResult } from "@/lib/services/chat/search";
+import { applyLiveMessage } from "@/lib/services/live/apply-live-message";
+import type { LiveMessage } from "@/lib/services/live/live-messages";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 import { newTestQueryClient } from "@/lib/test-support/query-client";
 
@@ -24,10 +27,40 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import { CommandPaletteDialog } from "./command-palette-dialog";
 
+const chatId = "11111111-1111-4111-8111-111111111111";
+
+const searchResult: ChatSearchResult = {
+  id: chatId,
+  title: "hello",
+  snippet: null,
+  updatedAt: "2026-10-16T12:00:00.000Z",
+};
+
+const chatUpserted: Extract<LiveMessage, { type: "chat.upserted" }> = {
+  type: "chat.upserted",
+  chat: {
+    workspaceGeneration: 0,
+    id: chatId,
+    ownerUserId: "user-a",
+    title: "hello",
+    visibility: "private",
+    createdAt: "2026-10-16T12:00:00.000Z",
+    updatedAt: "2026-10-16T12:00:00.000Z",
+    archivedAt: null,
+    projectId: null,
+    workspace: { root: null, pin: null },
+    modelSelection: null,
+    lastMessage: "hello",
+    runningJobs: 0,
+  },
+};
+
 let requests: Array<string>;
+let searchResults: Array<ChatSearchResult>;
 
 beforeEach(() => {
   requests = [];
+  searchResults = [];
   // cmdk observes its list's size and scrolls the selected row into view.
   vi.stubGlobal(
     "ResizeObserver",
@@ -46,7 +79,9 @@ beforeEach(() => {
 
     requests.push(pathname);
 
-    return jsonResponse(pathname.endsWith("/search") ? { results: [] } : []);
+    return jsonResponse(
+      pathname.endsWith("/search") ? { results: searchResults } : [],
+    );
   });
 });
 
@@ -95,4 +130,40 @@ it("sends no request while closed and refreshes the kept search on reopen", asyn
       new Set(["/api/v1/chats", "/api/v1/chats/search"]),
     ),
   );
+});
+
+it("reads a chat it missed although a live write came before the reopen", async () => {
+  const queryClient = newTestQueryClient();
+  queryClient.setDefaultOptions({
+    queries: { retry: false, staleTime: 60_000 },
+  });
+  searchResults = [searchResult];
+
+  const { rerender } = render(palette(queryClient, true));
+  fireEvent.change(searchInput(), { target: { value: "hello" } });
+  await waitFor(() => expect(requests).toHaveLength(2));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  rerender(palette(queryClient, false));
+
+  // A reconnect marks both lists stale. A change of one chat then writes both,
+  // which marks them fresh again, without the chats created while offline.
+  await act(async () => {
+    applyLiveMessage(queryClient, { type: "resync" });
+    applyLiveMessage(queryClient, chatUpserted);
+  });
+  requests.length = 0;
+
+  rerender(palette(queryClient, true));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(new Set(requests)).toEqual(
+    new Set(["/api/v1/chats", "/api/v1/chats/search"]),
+  );
+
+  // Typing reads the new term, never the list again.
+  requests.length = 0;
+  fireEvent.change(searchInput(), { target: { value: "hello world" } });
+  await waitFor(() => expect(requests).toEqual(["/api/v1/chats/search"]));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(requests).toEqual(["/api/v1/chats/search"]);
 });

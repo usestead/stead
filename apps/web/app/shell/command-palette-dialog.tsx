@@ -79,9 +79,10 @@ function useCommandPaletteState(
 ) {
   const router = useRouter();
   // The dialog stays mounted after a close, so both queries stop with it: a
-  // closed palette must not refetch on every chat-list invalidation. Reopening
-  // refetches what went stale meanwhile.
-  const { data: chatsData } = useChatsQuery(undefined, open);
+  // closed palette must not refetch on every chat-list invalidation. Opening
+  // always refetches (stale time 0): a live write to the kept list marks it
+  // fresh, although it may lack chats created while the connection was down.
+  const { data: chatsData } = useChatsQuery(undefined, open, 0);
   const chats = chatsData?.pages.flat() ?? [];
 
   // Controlled input drives both the debounced content search and the server-

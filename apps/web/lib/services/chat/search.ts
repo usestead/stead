@@ -51,6 +51,8 @@ export function useChatSearchQuery(q: string, enabled: boolean) {
     queryKey: chatSearchQueryKey({ q: trimmed }),
     queryFn: ({ signal }) => searchChats(trimmed, signal),
     enabled: enabled && trimmed.length >= MIN_SEARCH_LENGTH,
-    staleTime: 30_000,
+    // A live write marks kept results fresh without the matches it does not
+    // know of, so enabling the query always reads them again.
+    staleTime: 0,
   });
 }
