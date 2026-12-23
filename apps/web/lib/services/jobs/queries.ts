@@ -68,9 +68,9 @@ export const chatMonitorsQueryKeys = {
 };
 
 /**
- * Whether a monitor changes while the Chat has no live Run: while it observes, or while
- * its last batch waits for one. A settled monitor without a batch can only
- * expire.
+ * Whether a monitor changes while the Chat has no live Run: while it observes,
+ * or while its last batch waits for one. A settled monitor without a batch can
+ * only expire.
  */
 function canMonitorChange({ state, delayReason }: ChatMonitorResponse) {
   return (
@@ -78,6 +78,28 @@ function canMonitorChange({ state, delayReason }: ChatMonitorResponse) {
     state === "active" ||
     state === "stale" ||
     Boolean(delayReason)
+  );
+}
+
+// A longer browser timer fires at once.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * The time until the first settled monitor expires, or `false` without one.
+ * Never shorter than a poll, for a clock that is ahead of the server's.
+ */
+function untilNextExpiry(
+  monitors: ReadonlyArray<ChatMonitorResponse>,
+): number | false {
+  const expiries = monitors.flatMap(({ state, expiresAt }) =>
+    state === "settled" && expiresAt ? [Date.parse(expiresAt)] : [],
+  );
+
+  if (expiries.length === 0) return false;
+
+  return Math.min(
+    Math.max(Math.min(...expiries) - Date.now(), JOBS_POLL_MS),
+    MAX_TIMER_MS,
   );
 }
 
@@ -99,13 +121,14 @@ export function useChatMonitors(
       ),
     enabled,
     // No live message carries a monitor, so poll while a Run could start one
-    // or an existing one can change.
+    // or an existing one can change. Otherwise read once more at an expiry.
     refetchInterval: ({ state: { status, data } }) =>
       liveConnected &&
       !hasLiveRun &&
       status === "success" &&
-      !data?.items.some(canMonitorChange)
-        ? false
+      data &&
+      !data.items.some(canMonitorChange)
+        ? untilNextExpiry(data.items)
         : JOBS_POLL_MS,
   });
 }

@@ -415,6 +415,59 @@ describe("useMonitorControls with live updates", () => {
     expect(await readsDuring(5 * POLL_MS)).toBe(0);
   });
 
+  it("reads once when a settled monitor expires", async () => {
+    const lifetimeMs = 30 * 60_000;
+
+    const settled: ChatMonitorResponse = {
+      id: "monitor-1",
+      state: "settled",
+      delayReason: null,
+      expiresAt: new Date(Date.now() + lifetimeMs).toISOString(),
+    };
+
+    monitors = [settled];
+    renderMonitors();
+    latestSocket().serverOpen();
+    await readsDuring(100);
+    expect(await readsDuring(lifetimeMs - 1000)).toBe(0);
+
+    monitors = [{ ...settled, state: "expired" }];
+    expect(await readsDuring(1000)).toBe(1);
+    expect(shown()).toBe("expired");
+    expect(await readsDuring(lifetimeMs)).toBe(0);
+  });
+
+  it("keeps the normal pace when its clock disagrees with the server's", async () => {
+    // Past here, not yet on the server.
+    monitors = [
+      {
+        id: "monitor-1",
+        state: "settled",
+        delayReason: null,
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    ];
+    renderMonitors();
+    latestSocket().serverOpen();
+    await readsDuring(100);
+    expect(await readsDuring(3 * POLL_MS)).toBe(3);
+  });
+
+  it("waits for an expiry beyond the longest browser timer", async () => {
+    monitors = [
+      {
+        id: "monitor-1",
+        state: "settled",
+        delayReason: null,
+        expiresAt: new Date(Date.now() + 60 * 86_400_000).toISOString(),
+      },
+    ];
+    renderMonitors();
+    latestSocket().serverOpen();
+    await readsDuring(100);
+    expect(await readsDuring(5 * POLL_MS)).toBe(0);
+  });
+
   it("polls an empty list while the Chat has a live Run", async () => {
     renderMonitors();
     latestSocket().serverOpen();
