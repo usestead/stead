@@ -239,7 +239,7 @@ export class MessagesRepository {
     options?: { limit?: number },
   ): Promise<Array<Message>> {
     const query = this.db
-      .select()
+      .select({ messages })
       .from(messages)
       .innerJoin(chats, eq(messages.chatId, chats.id))
       .where(and(...predicates, notRunningReply));
@@ -266,7 +266,7 @@ export class MessagesRepository {
     messageId: string,
   ): Promise<Message | undefined> {
     const rows = await this.db
-      .select()
+      .select({ messages })
       .from(messages)
       .innerJoin(chats, eq(messages.chatId, chats.id))
       .where(
@@ -441,7 +441,7 @@ export class MessagesRepository {
     options?: { orderBySeq?: boolean },
   ): Promise<Message | undefined> {
     const query = this.db
-      .select()
+      .select({ messages })
       .from(messages)
       .innerJoin(chats, eq(messages.chatId, chats.id))
       .where(and(...predicates));
