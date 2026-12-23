@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import { asSchema } from 'ai';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { createClient, createRouterTransport } from '@connectrpc/connect';
@@ -673,6 +677,90 @@ describe('bash daemon job dispatch', () => {
       type: 'executor_unavailable',
     });
     expect(jobsClient).not.toHaveBeenCalled();
+  });
+});
+
+describe('bash artifact file repair', () => {
+  let temporaryRoot: string;
+
+  beforeEach(async () => {
+    temporaryRoot = await mkdtemp(join(tmpdir(), 'bash-repair-'));
+    vi.stubEnv('TMPDIR', temporaryRoot);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await rm(temporaryRoot, { recursive: true, force: true });
+  });
+
+  function repairContext(overrides: Partial<ToolContext> = {}) {
+    const run = vi.fn(() => Promise.resolve({ status: 'success' as const }));
+
+    const context: ToolContext = {
+      ...testContext(),
+      artifactHostFiles: true,
+      bashJobs: { run, recheckJob: vi.fn() },
+      ...overrides,
+    };
+
+    return { run, context };
+  }
+
+  it('runs the command when the artifact files cannot be reconciled', async () => {
+    vi.spyOn(
+      ArtifactsRepository.prototype,
+      'listChatPartFiles',
+    ).mockRejectedValue(new Error('the store is unavailable'));
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockReturnValue();
+    const { run, context } = repairContext();
+
+    await expect(
+      bashTool.execute(context, { command: 'printf ready' }),
+    ).resolves.toEqual({ status: 'success' });
+    expect(run).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('Artifact file reconcile failed'),
+    );
+  });
+
+  it('starts no command when the Run is cancelled during the reconcile', async () => {
+    const controller = new AbortController();
+    vi.spyOn(
+      ArtifactsRepository.prototype,
+      'listChatPartFiles',
+    ).mockImplementation(() => {
+      controller.abort();
+
+      return Promise.resolve([]);
+    });
+    const { run, context } = repairContext({ abortSignal: controller.signal });
+
+    await expect(
+      bashTool.execute(context, { command: 'printf never' }),
+    ).resolves.toMatchObject({ status: 'error', type: 'cancelled' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: 'the Run keeps no host files',
+      overrides: { artifactHostFiles: false },
+      cwd: '/srv',
+    },
+    {
+      label: 'the command runs on another Machine',
+      overrides: {},
+      cwd: 'machine://host-b/srv',
+    },
+  ])('reads no artifact when $label', async ({ overrides, cwd }) => {
+    const list = vi.spyOn(ArtifactsRepository.prototype, 'listChatPartFiles');
+    const { run, context } = repairContext(overrides);
+
+    await bashTool.execute(context, { command: 'printf ready', cwd });
+
+    expect(run).toHaveBeenCalledOnce();
+    expect(list).not.toHaveBeenCalled();
   });
 });
 

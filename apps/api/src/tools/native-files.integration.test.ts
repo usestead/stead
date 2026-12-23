@@ -27,6 +27,11 @@ import { type ToolContext } from './types';
 import { compileTestPermissionPolicy } from '../testing/tool-permission-policy';
 import { startLocalDaemon, type LocalDaemon } from '../testing/local-daemon';
 import { hostBashJobs } from '../testing/host-bash-jobs';
+import { writeToolArtifact } from './artifacts/artifact-writer';
+import {
+  artifactDirectory,
+  reconcileArtifactFiles,
+} from './artifacts/host-files';
 import { bashTool } from './bash';
 
 const PERSONAL_SPACE = { name: 'Personal' };
@@ -250,6 +255,58 @@ describe('native file authority and durable effects', () => {
     );
 
     expect(events.map((event) => event.eventType)).toEqual(['run.started']);
+  });
+
+  it('repairs an artifact file one command changed before the next command starts', async () => {
+    vi.stubEnv('TMPDIR', directory);
+    const hostContext: ToolContext = { ...context, artifactHostFiles: true };
+
+    const { seq } = await writeToolArtifact(
+      context.ownerDb,
+      {
+        chatId: context.chatId,
+        userId: owner,
+        runId,
+        toolCallId: randomUUID(),
+        toolName: 'bash',
+        complete: true,
+        parts: [
+          {
+            name: 'stdout',
+            contentType: 'text/plain',
+            content: Buffer.from('stored output\n'),
+          },
+        ],
+      },
+      { maxBytes: 1_048_576 },
+    );
+
+    // The attempt start writes the file.
+    await reconcileArtifactFiles(hostContext);
+
+    const file = join(
+      artifactDirectory(context.chatId),
+      `bash-${seq}`,
+      'stdout.txt',
+    );
+
+    const bash = (command: string) =>
+      runTool(
+        bashTool,
+        { command },
+        { ...hostContext, toolCallId: randomUUID() },
+        5,
+      );
+
+    await expect(bash(`printf changed > '${file}'`)).resolves.toMatchObject({
+      status: 'success',
+    });
+    expect(await readFile(file, 'utf8')).toBe('changed');
+
+    await expect(bash(`cat '${file}'`)).resolves.toMatchObject({
+      status: 'success',
+      stdout: 'stored output\n',
+    });
   });
 
   it('records a daemon result for a large command without legacy process binding', async () => {

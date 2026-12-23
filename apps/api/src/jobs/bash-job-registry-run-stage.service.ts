@@ -7,6 +7,7 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { JobNoticeRunService } from '../runs/job-notice-run.service';
 import { RunWaitService } from '../runs/run-wait.service';
 import { TenantDbService, type TenantRunner } from '../db/tenant-db.service';
+import { hostFilesEnabled } from '../tools/artifacts';
 import { type JobSettlement } from './chat-jobs.repository';
 import { settleBashJob } from './bash-registry/bash-job-store';
 import { lostCause } from './bash-registry/bash-job-registry-shared';
@@ -44,7 +45,7 @@ export class BashJobRegistryRunStageService {
       { output, settlement: settled },
       {
         maxBytes: this.config.config.tools.artifacts.maxBytes,
-        hostFiles: false,
+        hostFiles: hostFilesEnabled(this.config.config),
         backgrounded,
         noticeRuns: this.noticeRuns,
         wake: this.runWait,

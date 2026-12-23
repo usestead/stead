@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Logger } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { type MockInstance } from 'vitest';
 
 import { type Db, type OwnerRunner } from '../../db/tenant-db.service';
 import { ArtifactsRepository, type ChatPartFile } from './artifacts-repository';
@@ -602,6 +603,26 @@ describe('reconciling host files', () => {
     };
   }
 
+  function storedContent(name: string, content: string) {
+    return { artifactId: 'artifact-12', name, content: Buffer.from(content) };
+  }
+
+  /** The part names each content read asked for, one entry per read. */
+  function readNames(
+    find: MockInstance<ArtifactsRepository['findPartContents']>,
+  ): Array<Array<string>> {
+    return find.mock.calls.map(([, parts]) => parts.map(({ name }) => name));
+  }
+
+  /** A store that answers `text` for every part a read asks for. */
+  function answerEveryPart(text: string) {
+    return vi
+      .spyOn(ArtifactsRepository.prototype, 'findPartContents')
+      .mockImplementation((_chatId, parts) =>
+        Promise.resolve(parts.map(({ name }) => storedContent(name, text))),
+      );
+  }
+
   function context(chatId = CHAT) {
     return { ownerDb: ownerDb(), userId: 'owner', chatId };
   }
@@ -620,14 +641,16 @@ describe('reconciling host files', () => {
     ]);
 
     const find = vi
-      .spyOn(ArtifactsRepository.prototype, 'findPartContent')
-      .mockResolvedValueOnce([{ content: Buffer.from('hello\n') }])
-      .mockResolvedValueOnce([{ content: Buffer.from('warn\n') }]);
+      .spyOn(ArtifactsRepository.prototype, 'findPartContents')
+      .mockResolvedValueOnce([
+        storedContent('stderr', 'warn\n'),
+        storedContent('stdout', 'hello\n'),
+      ]);
 
     await reconcileArtifactFiles(context());
 
-    expect(find).toHaveBeenCalledWith(CHAT, 'artifact-12', 'stdout');
-    expect(find).toHaveBeenCalledTimes(2);
+    expect(readNames(find)).toEqual([['stdout', 'stderr']]);
+    expect(find.mock.calls[0]?.[0]).toBe(CHAT);
     const directory = path.join(artifactDirectory(CHAT), 'bash-12');
     expect(readFileSync(path.join(directory, 'stdout.txt'), 'utf8')).toBe(
       'hello\n',
@@ -641,8 +664,8 @@ describe('reconciling host files', () => {
     scriptParts([storedPart('stdout', 'hello\n')]);
 
     const find = vi
-      .spyOn(ArtifactsRepository.prototype, 'findPartContent')
-      .mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+      .spyOn(ArtifactsRepository.prototype, 'findPartContents')
+      .mockResolvedValue([storedContent('stdout', 'hello\n')]);
 
     await writeArtifactHostFiles({
       chatId: CHAT,
@@ -673,8 +696,8 @@ describe('reconciling host files', () => {
     utimesSync(stdout, later, later);
 
     const find = vi
-      .spyOn(ArtifactsRepository.prototype, 'findPartContent')
-      .mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+      .spyOn(ArtifactsRepository.prototype, 'findPartContents')
+      .mockResolvedValue([storedContent('stdout', 'hello\n')]);
 
     await reconcileArtifactFiles(context());
 
@@ -690,8 +713,8 @@ describe('reconciling host files', () => {
     utimesSync(stdout, CREATED_AT, CREATED_AT);
     vi.spyOn(
       ArtifactsRepository.prototype,
-      'findPartContent',
-    ).mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+      'findPartContents',
+    ).mockResolvedValue([storedContent('stdout', 'hello\n')]);
 
     await reconcileArtifactFiles(context());
 
@@ -708,8 +731,8 @@ describe('reconciling host files', () => {
     scriptParts([storedPart('stdout', 'hello\n')]);
     vi.spyOn(
       ArtifactsRepository.prototype,
-      'findPartContent',
-    ).mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+      'findPartContents',
+    ).mockResolvedValue([storedContent('stdout', 'hello\n')]);
 
     await reconcileArtifactFiles(context());
 
@@ -721,8 +744,8 @@ describe('reconciling host files', () => {
     scriptParts([storedPart('stdout', 'hello\n')]);
     vi.spyOn(
       ArtifactsRepository.prototype,
-      'findPartContent',
-    ).mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+      'findPartContents',
+    ).mockResolvedValue([storedContent('stdout', 'hello\n')]);
     const seen = new Date('2026-10-01T00:00:00.000Z');
     mkdirPrivate(chatRoot(CHAT));
     utimesSync(chatRoot(CHAT), seen, seen);
@@ -739,9 +762,15 @@ describe('reconciling host files', () => {
       storedPart('stdout', 'hello\n'),
       storedPart('stderr', 'warn\n'),
     ]);
-    vi.spyOn(ArtifactsRepository.prototype, 'findPartContent')
-      .mockRejectedValueOnce(new Error('the store refused the read'))
-      .mockResolvedValueOnce([{ content: Buffer.from('warn\n') }]);
+    // The store refuses every read that includes `stdout`.
+    vi.spyOn(
+      ArtifactsRepository.prototype,
+      'findPartContents',
+    ).mockImplementation((_chatId, parts) =>
+      parts.some(({ name }) => name === 'stdout')
+        ? Promise.reject(new Error('the store refused the read'))
+        : Promise.resolve([storedContent('stderr', 'warn\n')]),
+    );
     const seen = new Date('2026-10-01T00:00:00.000Z');
     mkdirPrivate(chatRoot(CHAT));
     utimesSync(chatRoot(CHAT), seen, seen);
@@ -778,8 +807,8 @@ describe('reconciling host files', () => {
     }
 
     const find = vi
-      .spyOn(ArtifactsRepository.prototype, 'findPartContent')
-      .mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+      .spyOn(ArtifactsRepository.prototype, 'findPartContents')
+      .mockResolvedValue([storedContent('stdout', 'hello\n')]);
 
     await reconcileArtifactFiles(context());
 
@@ -801,7 +830,7 @@ describe('reconciling host files', () => {
     mkdirSync(path.dirname(chatRoot(CHAT)), { recursive: true, mode: 0o700 });
     symlinkSync(outside, chatRoot(CHAT));
     scriptParts([storedPart('stdout', 'hello\n')]);
-    const find = vi.spyOn(ArtifactsRepository.prototype, 'findPartContent');
+    const find = vi.spyOn(ArtifactsRepository.prototype, 'findPartContents');
 
     await reconcileArtifactFiles(context());
 
@@ -829,7 +858,7 @@ describe('reconciling host files', () => {
     scriptParts([storedPart('stdout', 'hello\n')]);
     vi.spyOn(
       ArtifactsRepository.prototype,
-      'findPartContent',
+      'findPartContents',
     ).mockResolvedValue([]);
 
     await reconcileArtifactFiles(context());
@@ -839,25 +868,97 @@ describe('reconciling host files', () => {
     ).toBe(false);
   });
 
-  it('stops repairing the remaining parts once the abort fires', async () => {
+  it('reads any number of small missing files in one transaction', async () => {
+    const names = Array.from({ length: 60 }, (_, index) => `part_${index}`);
+    scriptParts(names.map((name) => storedPart(name, 'x\n')));
+    const find = answerEveryPart('x\n');
+    const runner = ownerDb();
+    const run = vi.spyOn(runner, 'run');
+
+    await reconcileArtifactFiles({ ...context(), ownerDb: runner });
+
+    expect(readNames(find)).toEqual([names]);
+    // The part list, then one content read.
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(
+      readdirSync(path.join(artifactDirectory(CHAT), 'bash-12')),
+    ).toHaveLength(60);
+  });
+
+  it('keeps each content read within eight mebibytes, and reads a larger part alone', async () => {
+    const mebibyte = 1024 * 1024;
+
+    const sized = (name: string, byteSize: number): ChatPartFile => ({
+      ...storedPart(name, ''),
+      byteSize,
+    });
+
     scriptParts([
-      storedPart('stdout', 'hello\n'),
-      storedPart('stderr', 'warn\n'),
+      sized('a', 5 * mebibyte),
+      sized('b', 3 * mebibyte),
+      sized('c', 1),
+      sized('d', 9 * mebibyte),
+      sized('e', 1),
+      sized('f', 1),
     ]);
-    vi.spyOn(
-      ArtifactsRepository.prototype,
-      'findPartContent',
-    ).mockResolvedValue([{ content: Buffer.from('hello\n') }]);
+    const find = answerEveryPart('x');
+
+    await reconcileArtifactFiles(context());
+
+    expect(readNames(find)).toEqual([['a', 'b'], ['c'], ['d'], ['e', 'f']]);
+  });
+
+  it('repairs the other parts when one cannot be written', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    scriptParts([storedPart('stdout', 'x\n'), storedPart('stderr', 'x\n')]);
+    const find = answerEveryPart('x\n');
+    const directory = path.join(artifactDirectory(CHAT), 'bash-12');
+    // A directory at the file's place makes the final rename fail.
+    mkdirPrivate(path.join(directory, 'stdout.txt'));
+
+    await reconcileArtifactFiles(context());
+
+    expect(readFileSync(path.join(directory, 'stderr.txt'), 'utf8')).toBe(
+      'x\n',
+    );
+    expect(find).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('starts no further batch once the abort fires', async () => {
+    const large = { byteSize: 8 * 1024 * 1024 };
+    scriptParts([
+      { ...storedPart('stdout', ''), ...large },
+      { ...storedPart('stderr', ''), ...large },
+    ]);
+    const find = answerEveryPart('x\n');
 
     await reconcileArtifactFiles({
       ...context(),
-      // Entry, first part, second part: the second one never starts.
+      // Entry, first batch, second batch: the second one never starts.
       abortSignal: flippingSignal(3),
     });
 
+    expect(readNames(find)).toEqual([['stdout']]);
     const directory = path.join(artifactDirectory(CHAT), 'bash-12');
     expect(existsSync(path.join(directory, 'stdout.txt'))).toBe(true);
     expect(existsSync(path.join(directory, 'stderr.txt'))).toBe(false);
+  });
+
+  it('stops the part-by-part reads of a refused batch once the abort fires', async () => {
+    scriptParts([storedPart('stdout', 'x\n'), storedPart('stderr', 'x\n')]);
+
+    const find = vi
+      .spyOn(ArtifactsRepository.prototype, 'findPartContents')
+      .mockRejectedValue(new Error('the store refused the read'));
+
+    await reconcileArtifactFiles({
+      ...context(),
+      // Entry, the batch, `stdout` alone, then `stderr`, which never starts.
+      abortSignal: flippingSignal(4),
+    });
+
+    expect(readNames(find)).toEqual([['stdout', 'stderr'], ['stdout']]);
   });
 
   it('logs an unknown code when a repair fails without one', async () => {
@@ -865,7 +966,7 @@ describe('reconciling host files', () => {
     scriptParts([storedPart('stdout', 'hello\n')]);
     vi.spyOn(
       ArtifactsRepository.prototype,
-      'findPartContent',
+      'findPartContents',
     ).mockRejectedValue('the store refused the read');
 
     await reconcileArtifactFiles(context());
