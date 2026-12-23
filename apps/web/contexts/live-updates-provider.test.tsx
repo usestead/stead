@@ -494,6 +494,46 @@ describe("ActiveRunsProvider with live updates", () => {
       expect(screen.getByTestId("processing").textContent).toBe("false"),
     );
   });
+
+  it("reads no Run whose record the socket just delivered", async () => {
+    const fetchMock = stubFetch();
+    fetchMock.mockImplementation(async (input) =>
+      jsonResponse(
+        String(input instanceof Request ? input.url : input).includes(
+          "/me/runs",
+        )
+          ? []
+          : runUpdated("running_model").run,
+      ),
+    );
+    renderLive(
+      <ActiveRunsProvider>
+        <RunsProbe />
+      </ActiveRunsProvider>,
+    );
+    latestSocket().serverOpen();
+
+    // Untracked here: started elsewhere, or untracked when its stream ended.
+    latestSocket().serverSend(JSON.stringify(runUpdated("running_model")));
+    await waitFor(() =>
+      expect(screen.getByTestId("run-status").textContent).toBe(
+        "running_model",
+      ),
+    );
+    latestSocket().serverSend(JSON.stringify(runUpdated("completed")));
+    await waitFor(() =>
+      expect(screen.getByTestId("processing").textContent).toBe("false"),
+    );
+
+    const requested = fetchMock.mock.calls.map(([input]) =>
+      String(input instanceof Request ? input.url : input),
+    );
+
+    expect(requested.filter((url) => url.includes("/api/v1/runs/"))).toEqual(
+      [],
+    );
+  });
+
   it("updates the cached latest run through quota wait, wake, and failure", () => {
     const { queryClient } = renderLive(
       <ActiveRunsProvider>
