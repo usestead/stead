@@ -175,6 +175,17 @@ describe('MessagesRepository query windows and conversation reads', () => {
     ).resolves.toEqual([message(5)]);
   });
 
+  it('skips the preview query for an empty requested chat set', async () => {
+    const db: Db = drizzle.mock();
+    const select = vi.spyOn(db, 'select');
+    const repository = new MessagesRepository(db);
+
+    await expect(
+      repository.findLatestPerOwnedChat(chat.ownerUserId, []),
+    ).resolves.toEqual([]);
+    expect(select).not.toHaveBeenCalled();
+  });
+
   it('short-circuits empty bounded sets and maps grouped counts', async () => {
     const db = makeDb({
       select: [[]],

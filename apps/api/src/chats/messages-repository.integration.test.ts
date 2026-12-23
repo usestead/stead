@@ -348,4 +348,25 @@ describeIfDb('MessagesRepository running replies', () => {
       { type: 'text', text: 'half an answer' },
     ]);
   });
+
+  it('limits previews to the requested chats and skips an empty set', async () => {
+    const first = await seedTurn();
+    const second = await seedTurn();
+
+    await expect(
+      withMessages((messages) =>
+        messages.findLatestPerOwnedChat(owner, [first.chatId]),
+      ),
+    ).resolves.toMatchObject([{ chatId: first.chatId, id: first.userId }]);
+    await expect(
+      withMessages((messages) =>
+        messages.findLatestPerOwnedChat(owner, [second.chatId]),
+      ),
+    ).resolves.toEqual([
+      expect.objectContaining({ chatId: second.chatId, id: second.userId }),
+    ]);
+    await expect(
+      withMessages((messages) => messages.findLatestPerOwnedChat(owner, [])),
+    ).resolves.toEqual([]);
+  });
 });

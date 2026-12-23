@@ -7,6 +7,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 import type {
   Chat,
@@ -72,6 +74,131 @@ describe('ChatsService.searchChats', () => {
         },
       ],
     );
+  });
+});
+
+describe('ChatsService.listChatsWithLastMessage', () => {
+  const ownerUserId = 'owner-list';
+
+  const chat: Chat = {
+    workspacePin: null,
+    id: 'chat-list-1',
+    ownerUserId,
+    title: 'List chat',
+    visibility: 'private',
+    createdAt: new Date('2026-08-28T00:00:00.000Z'),
+    updatedAt: new Date('2026-08-28T00:00:00.000Z'),
+    archivedAt: null,
+    projectId: null,
+    skillCatalogBaseline: null,
+    skillCatalogRebakedFrom: null,
+    skillCatalogTold: null,
+    workspaceRoot: null,
+    workspaceExecutorId: null,
+    workspaceGeneration: 0,
+    artifactSeq: 0,
+    mcpLoginNotices: {},
+    workspaceTold: null,
+    workspaceToldFrom: null,
+    workspaceToldAvailable: null,
+    workspaceDetachReason: null,
+    modelSelection: null,
+  };
+
+  const preview: Message = {
+    id: 'message-list-1',
+    chatId: chat.id,
+    seq: 1,
+    role: 'user',
+    senderUserId: ownerUserId,
+    parts: [{ type: 'text', text: 'preview' }],
+    attachments: [],
+    usage: null,
+    absorbedThroughSeq: null,
+    inReplyTo: null,
+    createdAt: new Date('2026-08-28T00:00:00.000Z'),
+    revisedAt: null,
+  };
+
+  const emptyExecuteResult = () =>
+    Object.assign([], {
+      columns: [],
+      count: 0,
+      command: 'SELECT',
+      statement: { name: '', string: '', types: [], columns: [] },
+      state: { status: 'I', pid: 0, secret: 0 },
+    });
+
+  function makeService(db: Db): ChatsService {
+    const tenantDb = new TenantDbService({
+      transaction: async <T>(callback: (tx: Db) => Promise<T>) => callback(db),
+    });
+
+    vi.spyOn(tenantDb, 'runAs').mockImplementation(
+      async <T>(_userId: string, callback: (tx: Db) => Promise<T>) =>
+        callback(db),
+    );
+
+    return new ChatsService(
+      tenantDb,
+      noopReindexDispatch(),
+      noopEmbedDispatch(),
+      noopQueryEmbedder(),
+      { archive: vi.fn() },
+    );
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('queries previews only for the chats the filter returns', async () => {
+    const db: Db = drizzle.mock();
+
+    const execute = vi
+      .spyOn(db, 'execute')
+      .mockResolvedValue(emptyExecuteResult());
+
+    const findByOwner = vi
+      .spyOn(ChatsRepository.prototype, 'findByOwner')
+      .mockResolvedValue([chat]);
+
+    const findLatest = vi
+      .spyOn(MessagesRepository.prototype, 'findLatestPerOwnedChat')
+      .mockResolvedValue([preview]);
+
+    await expect(
+      makeService(db).listChatsWithLastMessage(ownerUserId, {
+        pinned: 'only',
+      }),
+    ).resolves.toEqual([{ chat, lastMessage: preview }]);
+
+    const statement = execute.mock.calls[0]?.[0];
+
+    if (!(statement instanceof SQL)) expect.unreachable('expected SQL');
+
+    expect(new PgDialect().sqlToQuery(statement).sql).toBe(
+      'set local jit = off',
+    );
+    expect(findByOwner).toHaveBeenCalledWith(ownerUserId, { pinned: 'only' });
+    expect(findLatest).toHaveBeenCalledWith(ownerUserId, [chat.id]);
+  });
+
+  it('does not query previews when the filter returns no chats', async () => {
+    const db: Db = drizzle.mock();
+
+    vi.spyOn(db, 'execute').mockResolvedValue(emptyExecuteResult());
+    vi.spyOn(ChatsRepository.prototype, 'findByOwner').mockResolvedValue([]);
+
+    const findLatest = vi.spyOn(
+      MessagesRepository.prototype,
+      'findLatestPerOwnedChat',
+    );
+
+    await expect(
+      makeService(db).listChatsWithLastMessage(ownerUserId),
+    ).resolves.toEqual([]);
+    expect(findLatest).not.toHaveBeenCalled();
   });
 });
 
