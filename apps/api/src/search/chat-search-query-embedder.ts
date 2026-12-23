@@ -4,6 +4,7 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { CredentialResolver } from '../credential-store/credential-resolver';
 
 import { type EmbeddingBackend } from '../retrieval/embedding-backend';
+import { classifyEmbeddingFailure } from './embedding/openai-embedding-backend';
 import { resolveActiveEmbeddingBackend } from './embedding/resolve-active-embedding-backend';
 
 export type EmbedSurface = 'tool' | 'web';
@@ -12,6 +13,10 @@ const QUERY_EMBED_BUDGET_MS = {
   tool: 10_000,
   web: 1500,
 } as const satisfies Record<EmbedSurface, number>;
+
+/** Long enough for a self-hosted server to load its model, and well under the
+ *  5-minute sweep interval. */
+const AVAILABILITY_BUDGET_MS = 60_000;
 
 export type EmbedFallbackReason =
   | 'no_model'
@@ -104,6 +109,24 @@ export class ChatSearchQueryEmbedder {
       );
 
       return { fallback: reason };
+    }
+  }
+
+  /**
+   * One minimal request that tells the discovery sweep whether embed jobs can
+   * succeed now. Only a transient failure answers `false`. A terminal
+   * rejection answers `true`, because an embed job must still run to record
+   * it on the documents.
+   */
+  async isBackendAvailable(): Promise<boolean> {
+    if (!this.backend) return false;
+
+    try {
+      await embedWithBudget(this.backend, 'ping', AVAILABILITY_BUDGET_MS);
+
+      return true;
+    } catch (error) {
+      return classifyEmbeddingFailure(error).terminal;
     }
   }
 }
