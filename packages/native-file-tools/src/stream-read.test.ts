@@ -777,41 +777,42 @@ describe("markdown ancestor range selection", () => {
     );
   });
 
-  it("matches text retention and rollback for large comma ranges", async () => {
-    const blank = "\n".repeat(5000);
-    const directory = await mkdtemp(join(tmpdir(), "native-retention-"));
+  // One test for each read: the line cap fixes how many lines each one emits,
+  // so all of them in one test would share one time limit.
+  it.each([
+    // Same-length names keep the serialized budgets identical.
+    ["notes.md", "1-1499,3000-4500", 1500, 2998],
+    ["note.txt", "1-1499,3000-4500", 1500, 2998],
+    ["notes.md", "1-1000,2000-3000", 1001, 1998],
+    ["note.txt", "1-1000,2000-3000", 1001, 1998],
+    ["notes.md", "1-2500,4000-4010", 2000, 2000],
+    ["note.txt", "1-2500,4000-4010", 2000, 2000],
+    ["head.md", "3-2500,4000-4010", 2000, 2000],
+  ] as const)(
+    "matches text retention and rollback for large comma ranges: %s:%s",
+    async (name, selector, endLine, nextOffset) => {
+      const blank = "\n".repeat(5000);
+      const directory = await mkdtemp(join(tmpdir(), "native-retention-"));
 
-    try {
-      // Same-length names keep the serialized budgets identical.
-      await writeFile(join(directory, "notes.md"), blank);
-      await writeFile(join(directory, "note.txt"), blank);
-      await writeFile(join(directory, "head.md"), `# H\n${blank.slice(1)}`);
-
-      const cases = [
-        ["notes.md", "1-1499,3000-4500", 1500, 2998],
-        ["note.txt", "1-1499,3000-4500", 1500, 2998],
-        ["notes.md", "1-1000,2000-3000", 1001, 1998],
-        ["note.txt", "1-1000,2000-3000", 1001, 1998],
-        ["notes.md", "1-2500,4000-4010", 2000, 2000],
-        ["note.txt", "1-2500,4000-4010", 2000, 2000],
-        ["head.md", "3-2500,4000-4010", 2000, 2000],
-      ] as const;
-
-      for (const [name, selector, endLine, nextOffset] of cases) {
-        const result = asMulti(
-          await readFile({ path: `${join(directory, name)}:${selector}` }),
+      try {
+        const path = join(directory, name);
+        await writeFile(
+          path,
+          name === "head.md" ? `# H\n${blank.slice(1)}` : blank,
         );
 
-        expect(result).toMatchObject({
+        expect(
+          asMulti(await readFile({ path: `${path}:${selector}` })),
+        ).toMatchObject({
           shownRanges: [{ startLine: 1, endLine }],
           nextOffset,
           truncated: true,
         });
+      } finally {
+        await rm(directory, { recursive: true, force: true });
       }
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   it("keeps byte-budget Markdown and text ranges identical", async () => {
     const source = `${Array.from({ length: 500 }, () => "x".repeat(200)).join(
