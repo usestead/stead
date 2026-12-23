@@ -251,7 +251,7 @@ describe("AgUiChat", () => {
       reconnectToStream: () => Promise.reject(new TypeError("Load failed")),
     });
 
-    await chat.resumeStream();
+    expect(await chat.resumeStream()).toBe(false);
 
     expect(finishes[0]).toMatchObject({ isError: true, isDisconnect: true });
   });
@@ -474,7 +474,7 @@ describe("AgUiChat", () => {
       [USER, partial],
     );
 
-    await chat.resumeStream();
+    expect(await chat.resumeStream()).toBe(false);
 
     expect(chat.getSnapshot().messages).toEqual([
       USER,
