@@ -49,10 +49,14 @@ export function useCreateProject() {
     mutationFn: createProject,
     onSuccess: (project) => {
       // The composer looks its choice up in this list, so the new project has
-      // to be in it even when the refresh fails. Newest first, as served.
+      // to be in it even when the refresh fails. Newest first, as served. A
+      // live `project.upserted` may have put it there already, maybe newer.
       queryClient.setQueryData<Array<ProjectResponse>>(
         projectQueryKeys.lists(),
-        (rows) => rows && [project, ...rows],
+        (rows) =>
+          rows?.some((row) => row.id === project.id)
+            ? rows
+            : rows && [project, ...rows],
       );
 
       return queryClient.invalidateQueries({

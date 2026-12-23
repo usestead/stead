@@ -84,6 +84,23 @@ describe("useCreateProject", () => {
     });
   });
 
+  it("keeps one row when the live record arrived before the response", async () => {
+    // Nothing observes the list, so it keeps what a failed refresh would.
+    fetchMock.mockResolvedValue(jsonResponse({ id: "p1", name: "Acme" }));
+    const queryClient = newTestQueryClient();
+    const live = { id: "p1", name: "Renamed since" };
+    queryClient.setQueryData(projectQueryKeys.lists(), [live]);
+
+    const { result } = renderHook(() => useCreateProject(), {
+      wrapper: wrapperWithClient(queryClient),
+    });
+
+    result.current.mutate({ name: "Acme", description: null });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(queryClient.getQueryData(projectQueryKeys.lists())).toEqual([live]);
+  });
+
   it("invalidates the project list on success", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ id: "p1" }));
     const queryClient = newTestQueryClient();
