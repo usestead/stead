@@ -120,6 +120,9 @@ Permission admission is unchanged. The submitted text keeps the fragment and
 the projected text drops it, so a reject written against the blob URL refuses
 the anchored read ([matching](tool-call-permissions.md#matching)). An anchor
 never reaches a resource that the fragment-free locator does not.
+A query stays in both texts. See [rejecting a web
+resource](tool-call-permissions.md#rejecting-a-web-resource) for a reject that
+also covers `?plain=1`.
 
 ## Derived locators and permission admission
 
