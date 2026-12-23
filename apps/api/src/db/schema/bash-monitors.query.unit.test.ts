@@ -30,6 +30,7 @@ import {
 import type { MonitorSource } from '../../runs/monitor-source';
 import { asDouble } from '../../testing/support';
 import { MonitorRegistry } from '../../runs/monitor-registry';
+import { MonitorRunService } from '../../runs/monitor-run.service';
 import { MonitorStore } from '../../runs/monitor-store';
 import { BashMonitorSource } from '../../jobs/bash-registry/bash-monitor-source';
 import {
@@ -1425,6 +1426,107 @@ describe('Bash monitor lifecycle behaviour', () => {
           ids(await store.eligible(job, now, { includeUnready: true })),
         ),
       ).resolves.toEqual([row.id, other.id, future.id]);
+    });
+  });
+
+  describe('checking a step boundary', () => {
+    function boundary({ job }: Awaited<ReturnType<typeof seeded>>) {
+      const observer = new BashMonitorObserver(
+        { enqueue: vi.fn() },
+        tenantDb,
+        localMachineConnector(),
+        { config: BUILT_IN_DEFAULTS },
+      );
+
+      vi.spyOn(observer, 'allowsSource').mockReturnValue(true);
+
+      const service = new MonitorRunService(
+        tenantDb,
+        new MonitorRegistry([new BashMonitorSource(observer)]),
+        asDouble<ConstructorParameters<typeof MonitorRunService>[2]>({}),
+      );
+
+      const scope = { chatId: job.chatId, ownerUserId: job.ownerUserId };
+
+      return {
+        scope,
+        /** Fails, rather than waits, when the check needs a held Chat lock. */
+        hasEligible: (owner = job.ownerUserId) =>
+          tenantDb.runAs(owner, async (tx) => {
+            await tx.execute(sql`set local lock_timeout = '250ms'`);
+
+            return service.hasEligible(tx, { ...scope, ownerUserId: owner });
+          }),
+        prepare: () =>
+          service.prepare({
+            chatId: job.chatId,
+            userId: job.ownerUserId,
+            runId: crypto.randomUUID(),
+            userMessage: { id: crypto.randomUUID() },
+          }),
+      };
+    }
+
+    it.each(['stopped', 'expired', 'denied'] as const)(
+      'takes no Chat lock when the only monitor is %s, and sees one attached meanwhile at the next boundary',
+      async (state) => {
+        const watch = await seeded({ state });
+        const { scope, hasEligible, prepare } = boundary(watch);
+
+        await watch.run(async (_store, tx) => {
+          await new ChatsRepository(tx).lock(scope.chatId, scope.ownerUserId);
+
+          const batchId = crypto.randomUUID();
+          const eligibleAt = new Date(Date.now() - 1000);
+
+          const [attached] = await insertBashMonitors(tx, {
+            ...scope,
+            jobId: watch.job.id,
+            state: 'active',
+            expiresAt: new Date(Date.now() + 600_000),
+            batchId,
+            eligibleAt,
+          });
+
+          await tx.insert(chatDeliveries).values({
+            ...scope,
+            id: batchId,
+            producer: 'monitor',
+            senderRef: attached.id,
+            mode: 'notice',
+            parts: [],
+            settings: null,
+          });
+
+          await expect(hasEligible()).resolves.toBe(false);
+          await expect(prepare()).resolves.toEqual([]);
+        });
+
+        await expect(hasEligible()).resolves.toBe(true);
+      },
+    );
+
+    it.each(['starting', 'active', 'stale', 'settled'] as const)(
+      'still retires a %s monitor past its deadline',
+      async (state) => {
+        const watch = await seeded({ state, expiresAt: new Date(0) });
+        const { hasEligible } = boundary(watch);
+
+        await expect(hasEligible()).resolves.toBe(false);
+        expect(await watch.run((store) => store.find(watch.row))).toMatchObject(
+          { state: 'expired', observeAt: null },
+        );
+      },
+    );
+
+    it('finds no monitor of another owner', async () => {
+      const watch = await seeded({ expiresAt: new Date(0) });
+      const { hasEligible } = boundary(watch);
+
+      await expect(hasEligible(await createOwner())).resolves.toBe(false);
+      expect(await watch.run((store) => store.find(watch.row))).toEqual(
+        watch.row,
+      );
     });
   });
 

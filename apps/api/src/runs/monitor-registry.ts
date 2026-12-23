@@ -101,6 +101,11 @@ export class MonitorRegistry implements OnApplicationBootstrap {
     );
   }
 
+  /** False means `batches` has nothing to deliver, deny or expire. */
+  hasRetirable(tx: Db, scope: MonitorScope): Promise<boolean> {
+    return new MonitorStore(tx, this.end).hasRetirable(scope);
+  }
+
   async inspect(
     tx: Db,
     rows: ReadonlyArray<Monitor>,
