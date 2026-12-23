@@ -3,7 +3,7 @@
  * non-superuser table owner that production uses (add-owner-mcp-oauth T8,
  * T13). Every owner row is created through the owner RLS lane only.
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
@@ -251,16 +251,18 @@ describe('owner Credential lane', () => {
       await expect(
         repository.findOwnerGrant(ownerA, KEY),
       ).resolves.toMatchObject({ id: grantA, ownerUserId: ownerA });
-      await expect(repository.listOwnerGrants(ownerA)).resolves.toMatchObject([
-        { id: grantA },
-      ]);
+      await expect(
+        repository.listResourceGrants(ownerA, KEY.resource),
+      ).resolves.toMatchObject([{ id: grantA }]);
     });
 
     it('Another owner reads no grant of A, by key or by list', async () => {
       await expect(repository.findOwnerGrant(ownerB, KEY)).resolves.toBe(
         undefined,
       );
-      await expect(repository.listOwnerGrants(ownerB)).resolves.toEqual([]);
+      await expect(
+        repository.listResourceGrants(ownerB, KEY.resource),
+      ).resolves.toEqual([]);
     });
 
     it('The installation reads no owner grant of the same key', async () => {
@@ -270,6 +272,75 @@ describe('owner Credential lane', () => {
       await expect(
         repository.listInstallationGrants(),
       ).resolves.not.toContainEqual(expect.objectContaining({ id: grantA }));
+      await expect(
+        repository.listResourceGrants(null, KEY.resource),
+      ).resolves.not.toContainEqual(expect.objectContaining({ id: grantA }));
+    });
+
+    it('A resource read returns every issuer of that resource and no other resource', async () => {
+      const resource = 'https://listed.example/mcp';
+      const otherResource = 'https://unlisted.example/mcp';
+
+      const keys = [
+        { resource, issuer: KEY.issuer },
+        { resource, issuer: 'https://second-auth.example' },
+        { resource: otherResource, issuer: KEY.issuer },
+        { resource: otherResource, issuer: 'https://third-auth.example' },
+      ];
+
+      const ownerIds = await Promise.all(
+        keys.map((key) =>
+          insertOwnerGrant(sql, {
+            ownerUserId: ownerB,
+            ring,
+            secret: grantSecret(key),
+          }),
+        ),
+      );
+
+      const installationIds = keys.map(() => randomUUID());
+
+      await Promise.all(
+        keys.map((key, index) =>
+          repository.insertInstallationGrant({
+            id: installationIds[index] ?? '',
+            ...key,
+            keyId: 'k',
+            payloadFormat: 1,
+            payload: Buffer.alloc(1),
+            expiresAt: null,
+          }),
+        ),
+      );
+
+      try {
+        const idsOf = async (holder: string | null) => {
+          const rows = await repository.listResourceGrants(holder, resource);
+
+          return rows.map((row) => row.id).toSorted();
+        };
+
+        await expect(idsOf(ownerB)).resolves.toEqual(
+          ownerIds.slice(0, 2).toSorted(),
+        );
+        await expect(idsOf(null)).resolves.toEqual(
+          installationIds.slice(0, 2).toSorted(),
+        );
+        // Owner A holds no grant of this resource.
+        await expect(idsOf(ownerA)).resolves.toEqual([]);
+      } finally {
+        await asOwner(
+          sql,
+          ownerB,
+          (tx) =>
+            tx`delete from stored_credentials where id in ${tx(ownerIds)}`,
+        );
+        await Promise.all(
+          installationIds.map((id) =>
+            repository.deleteById({ id, expectedVersion: 1 }),
+          ),
+        );
+      }
     });
   });
 
