@@ -247,6 +247,24 @@ describe('bash environment additions', () => {
       expect(run).not.toHaveBeenCalled();
     },
   );
+
+  it('refuses a command with NUL before an attempt', async () => {
+    const run = vi.fn();
+
+    await expect(
+      runTool(
+        bashTool,
+        { command: 'printf never\0' },
+        { ...testContext(), bashJobs: { run, recheckJob: vi.fn() } },
+        5,
+      ),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'invalid_input',
+      message: 'The command must not contain NUL. No process started.',
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
 });
 
 describe('bash daemon job dispatch', () => {

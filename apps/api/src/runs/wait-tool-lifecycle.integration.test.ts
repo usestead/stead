@@ -68,13 +68,14 @@ describe('wait tool lifecycle through real Run streams', () => {
   async function settle(
     job: ChatJob,
     state: 'failed' | 'succeeded' = 'failed',
+    stdout = 'actual settled job output',
   ) {
     await settleBashJob(
       fx.harness.tenantDb,
       job,
       {
         output: {
-          stdout: 'actual settled job output',
+          stdout,
           stderr: '',
           truncated: false,
           truncatedStreams: { stdout: false, stderr: false },
@@ -538,6 +539,80 @@ describe('wait tool lifecycle through real Run streams', () => {
           eventPayloadString(event.payload, 'toolCallId') === 'settled-wait',
       ),
     ).toBe(false);
+  });
+
+  // U+0000, and an emoji that straddles the 2,000-unit tail cut.
+  const unstorableOutput = `${'\u{1F600}'.repeat(1000)}\u0000`;
+  const storedOutput = `${'\u{1F600}'.repeat(999)}\uFFFD`;
+
+  it.each(['suspended', 'live'] as const)(
+    'completes a %s wait on a job whose output jsonb cannot store',
+    async (mode) => {
+      const seeded = await fx.seed(`${mode} wait with unstorable output`);
+      const job = await seedJob(seeded);
+
+      if (mode === 'live') await settle(job, 'succeeded', unstorableOutput);
+
+      await fx.launch(seeded, [
+        call('unstorable-wait', 'wait', { jobs: [locator()], timeout: 3600 }),
+        answer('received'),
+      ]);
+
+      if (mode === 'suspended') {
+        await awaiting(seeded.runId);
+        answerAfterWake(seeded, 'received');
+        await settle(job, 'succeeded', unstorableOutput);
+      }
+
+      expect((await fx.terminal(seeded.runId)).status).toBe('completed');
+
+      const outputs = [
+        { name: 'stdout', text: storedOutput },
+        { name: 'stderr', text: '' },
+      ];
+
+      expect(toolResults(fx.harness.models.prompts.at(-1) ?? [])).toMatchObject(
+        [{ output: { type: 'json', value: { jobs: [{ outputs }] } } }],
+      );
+      expect(
+        (await fx.events(seeded.runId)).find(
+          ({ eventType }) => eventType === 'tool.completed',
+        )?.payload,
+      ).toMatchObject({ output: { jobs: [{ outputs }] } });
+    },
+  );
+
+  it('completes a Run whose tool result, tool input, and text jsonb cannot store', async () => {
+    const seeded = await fx.seed('unstorable tool result');
+    const path = join(fx.directory, 'nul.txt');
+    await writeFile(path, 'before\u0000after\n');
+
+    await fx.launch(seeded, [
+      [
+        ...call('nul-result', 'read', { path }),
+        ...call('nul-input', 'read', { path: `${path}\u0000` }),
+      ],
+      answer('text\u0000end'),
+    ]);
+
+    expect((await fx.terminal(seeded.runId)).status).toBe('completed');
+    const events = await fx.events(seeded.runId);
+
+    const payloads = (type: string) =>
+      events
+        .filter(({ eventType }) => eventType === type)
+        .map(({ payload }) => payload);
+
+    expect(payloads('tool.requested')).toMatchObject([
+      { input: { path } },
+      { input: { path: `${path}\uFFFD` } },
+    ]);
+    expect(JSON.stringify(payloads('tool.completed'))).toContain(
+      'before\uFFFDafter',
+    );
+    expect(payloads('model.delta')).toContainEqual(
+      expect.objectContaining({ text: 'text\uFFFDend' }),
+    );
   });
 
   it('delivers an owner steer before the next provider request after an open wait', async () => {

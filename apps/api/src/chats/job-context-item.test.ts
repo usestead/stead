@@ -194,6 +194,18 @@ describe('createJobNoticeItem', () => {
     expect(item.data.text).not.toContain('b'.repeat(1989));
   });
 
+  it('drops a surrogate pair the output cut would split', () => {
+    const item = createJobNoticeItem({
+      runId: RUN_ID,
+      job: job(),
+      outputs: [{ name: 'stdout', text: `${'\u{1F600}'.repeat(1000)}a` }],
+    });
+
+    expect(item.data.text).not.toMatch(/[\uD800-\uDFFF]/u);
+    expect(item.data.text).toContain(`${'\u{1F600}'.repeat(999)}a`);
+    expect(item.data.text).not.toContain('\u{1F600}'.repeat(1000));
+  });
+
   it('places a job notice after the provider-failure notice and before every other producer', () => {
     const interrupted = createInterruptedItem({
       runId: RUN_ID,

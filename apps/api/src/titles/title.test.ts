@@ -55,6 +55,10 @@ describe('sanitizeTitle', () => {
     expect(result.endsWith(' ')).toBe(false);
   });
 
+  it('replaces a character the title column cannot store', () => {
+    expect(sanitizeTitle('Weather\u0000in NYC')).toBe('Weather\uFFFDin NYC');
+  });
+
   it('returns empty string for unusable output', () => {
     expect(sanitizeTitle('')).toBe('');
     expect(sanitizeTitle('  "#  " ')).toBe('');
