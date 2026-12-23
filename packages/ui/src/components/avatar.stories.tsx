@@ -319,10 +319,20 @@ export const Sizes: Story = {
 };
 
 /**
+ * A local image for the story that runs the color-contrast check: the fallback
+ * that fails it (#232) renders until the image loads, and a remote image may
+ * never load.
+ */
+const localAvatar = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#525252"/></svg>',
+)}`;
+
+/**
  * Use the avatar as a dropdown menu trigger for account actions; the play
  * function verifies the menu opens with its items.
  *
- * Verbatim from [shadcn Avatar › Dropdown](https://ui.shadcn.com/docs/components/base/avatar#dropdown).
+ * Adapted from [shadcn Avatar › Dropdown](https://ui.shadcn.com/docs/components/base/avatar#dropdown)
+ * (a local image replaces the remote one).
  *
  * @summary for an avatar that triggers an account menu
  */
@@ -346,7 +356,7 @@ export const Dropdown: Story = {
         render={<Button variant="ghost" size="icon" className="rounded-full" />}
       >
         <Avatar {...args}>
-          <AvatarImage src="https://github.com/shadcn.png" alt="shadcn" />
+          <AvatarImage src={localAvatar} alt="shadcn" />
           <AvatarFallback>CN</AvatarFallback>
         </Avatar>
       </DropdownMenuTrigger>
@@ -364,6 +374,9 @@ export const Dropdown: Story = {
     </DropdownMenu>
   ),
   play: async ({ canvas, userEvent }) => {
+    // Loaded before axe runs, so the fallback is gone.
+    await canvas.findByRole("img", { name: "shadcn" });
+
     const trigger = canvas.getByRole("button");
     await userEvent.click(trigger);
 

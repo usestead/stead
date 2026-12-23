@@ -130,7 +130,9 @@ test.describe("message target scroll (#1237)", () => {
 
     // The tall first message is the target: taller than the viewport, so the
     // bottom pin would show only its last paragraphs.
-    const target = page.locator("#msg-1");
+    // Inside the log role: after the page loads below, React's hidden stream
+    // segment can still hold the server's copy of the transcript.
+    const target = log.locator("#msg-1");
     const viewportHeight = page.viewportSize()?.height ?? 720;
     const targetHeight = (await target.boundingBox())?.height ?? 0;
     expect(targetHeight).toBeGreaterThan(2 * viewportHeight);

@@ -116,9 +116,11 @@ export const ConfirmationActions: Story = {
 
       await userEvent.click(actions.getByRole("button", { name: "Copy link" }));
       await expect(copy).toHaveBeenCalledWith(url);
-      await expect(
-        await actions.findByRole("button", { name: "Copied" }),
-      ).toBeVisible();
+      const copied = await actions.findByRole("button", { name: "Copied" });
+      // The dialog fades in from opacity 0, which counts as not visible.
+      await waitFor(async () => {
+        await expect(copied).toBeVisible();
+      });
       await expect(open).not.toHaveBeenCalled();
 
       await userEvent.click(actions.getByRole("button", { name: "Open link" }));
@@ -174,8 +176,14 @@ export const CopyLinkWithoutClipboardApi: Story = {
       within(dialog).getByRole("button", { name: "Copy link" }),
     );
     await expect(document.execCommand).toHaveBeenCalledWith("copy");
-    await expect(
-      await within(dialog).findByRole("button", { name: "Copied" }),
-    ).toBeVisible();
+
+    const copied = await within(dialog).findByRole("button", {
+      name: "Copied",
+    });
+
+    // The dialog fades in from opacity 0, which counts as not visible.
+    await waitFor(async () => {
+      await expect(copied).toBeVisible();
+    });
   },
 };
