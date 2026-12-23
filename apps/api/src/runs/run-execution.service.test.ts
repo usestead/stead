@@ -33730,6 +33730,20 @@ describe('a send that breaks after a started tool call', () => {
     return { spies, appended, requests, sendFailures, drained };
   }
 
+  /** Loses the write of the delta that carries `text`; the others are kept. */
+  function loseDelta(text: string): void {
+    const append = vi.spyOn(RunEventsRepository.prototype, 'append');
+    const record = append.getMockImplementation();
+
+    if (record === undefined) throw new Error('No event log is recorded.');
+
+    append.mockImplementation((id, type, payload) =>
+      isRecord(payload) && payload['text'] === text
+        ? Promise.reject(new Error('event log unavailable'))
+        : record(id, type, payload),
+    );
+  }
+
   /** The Runs a case started, so a failing assertion cannot leak one. */
   const runningRuns: Array<{
     readonly drained: Promise<void>;
@@ -35166,7 +35180,7 @@ describe('a send that breaks after a started tool call', () => {
   );
 
   it.each<Wire>(['responses', 'completions'])(
-    '%s wire: A lost cut anchor leaves the cut unapplied',
+    '%s wire: A lost write before the cut anchor leaves the cut unapplied',
     async (wire) => {
       const lookup = deferredTool(LOOKUP_TOOL);
 
@@ -35177,25 +35191,11 @@ describe('a send that breaks after a started tool call', () => {
       const { spies, appended, drained } = await startAndDrain({
         wire,
         tools: toolset(lookup),
-        arrangeEvents: () => {
-          // The step's own boundary read is served; the cut anchor's read —
-          // the step's second, queued at the tool-call part — is the read that
-          // fails, as a lost event log leaves it.
-          let reads = 0;
-
-          vi.spyOn(
-            RunEventsRepository.prototype,
-            'latestSequence',
-          ).mockImplementation(() => {
-            reads += 1;
-
-            return reads === 1
-              ? Promise.resolve(0)
-              : Promise.reject(new Error('event log unavailable'));
-          });
-        },
+        // The text before the call is flushed just before the anchor is taken.
+        arrangeEvents: () => loseDelta('Before the call. '),
         responses: [
           brokenSend([
+            ...textParts('Before the call. '),
             lookupCall('read-call', 'a'),
             ...textParts('TRAILING TEXT MUST NOT SURVIVE'),
           ]),
@@ -35203,7 +35203,7 @@ describe('a send that breaks after a started tool call', () => {
         ],
       });
 
-      // The read fails the progress writes that follow it, so the call is
+      // The loss fails the progress writes that follow it, so the call is
       // never admitted; its own settlement is a no-op here.
       await vi.waitFor(() =>
         expect(eventsOf(appended, 'run.failed')).toHaveLength(1),
@@ -35211,10 +35211,10 @@ describe('a send that breaks after a started tool call', () => {
       lookup.settleAll();
       await drained;
 
-      // The read names itself in the log, and the lost progress write ends the
-      // Run through its shipped settlement: no cut, no notice, no second send.
+      // The lost progress write ends the Run through its shipped settlement: no
+      // cut, no notice, no second send.
       expect(logged).toHaveBeenCalledWith(
-        `Failed to record the cut anchor for run ${runId}`,
+        `Failed to record run progress for run ${runId}`,
         expect.anything(),
       );
       expect(eventsOf(appended, 'model.superseded')).toEqual([]);
@@ -35223,7 +35223,7 @@ describe('a send that breaks after a started tool call', () => {
   );
 
   it.each<Wire>(['responses', 'completions'])(
-    '%s wire: A lost cut anchor keeps the usage of the steps before it',
+    '%s wire: A lost write before the cut anchor keeps the usage of the steps before it',
     async (wire) => {
       const lookup = echoTool(LOOKUP_TOOL);
       const grep = echoTool(GREP_TOOL);
@@ -35231,23 +35231,8 @@ describe('a send that breaks after a started tool call', () => {
       const { appended, drained } = await startAndDrain({
         wire,
         tools: toolset(lookup, grep),
-        arrangeEvents: (_spies, events) => {
-          // The anchor's read fails only for the send that broke: the delta it
-          // flushes just before the read marks that point in the log.
-          vi.spyOn(
-            RunEventsRepository.prototype,
-            'latestSequence',
-          ).mockImplementation(() =>
-            events.some(
-              ({ type, payload }) =>
-                type === 'model.delta' &&
-                isRecord(payload) &&
-                payload['text'] === 'CUT MARK ',
-            )
-              ? Promise.reject(new Error('event log unavailable'))
-              : Promise.resolve(events.length),
-          );
-        },
+        // The write fails only for the send that broke.
+        arrangeEvents: () => loseDelta('CUT MARK '),
         responses: [
           // The step before the break reports usage, so the attempt has a rate
           // of its own to report.
@@ -35280,7 +35265,7 @@ describe('a send that breaks after a started tool call', () => {
       await drained;
 
       // The failed send reported no usage, so nothing was discarded: the rate
-      // of the steps that did report one survives the lost cut anchor.
+      // of the steps that did report one survives the lost write.
       const completed = eventsOf(appended, 'model.completed').at(-1);
 
       const telemetry = isRecord(completed?.payload)

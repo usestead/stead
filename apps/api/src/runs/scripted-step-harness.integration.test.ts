@@ -22,13 +22,18 @@ import {
 import { MessagesRepository } from '../chats/chats-repository';
 import { waitFor } from '../testing/support';
 import { reconstructDurableAssistant } from './stream-bridge/assistant-transcript';
+import { supersededWindows } from './stream-bridge/superseded-output';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
 import { isTerminalRunStatus } from './run-status';
+import { ProviderFailure } from '../models/provider-failure';
 import { type ScriptedBehavior } from '../testing/scripted-model-client';
+import { type ScriptedStep } from '../testing/scripted-model-step';
 import {
   bootWorkerHarness,
   createUser,
+  dispatchRun,
   seedAndDispatchRun,
+  seedRun,
   type WorkerHarness,
 } from '../testing/worker-harness';
 
@@ -406,5 +411,122 @@ describeIfDb('whole-step scripted model client', () => {
         providerMetadata: FAILED_REASONING_METADATA,
       }),
     ]);
+  });
+
+  it('reads the latest event sequence once in a Run of ten steps with two calls each', async () => {
+    const modelId = `step-script-sequence-${randomUUID()}`;
+    harness.models.register(modelId, {
+      kind: 'step-script',
+      steps: [
+        ...Array.from({ length: 10 }, (_, step): ScriptedStep => [
+          { type: 'text', id: `t${step}`, text: `Step ${step}. ` },
+          ...['a', 'b'].map((call) => ({
+            type: 'tool-call' as const,
+            toolCallId: `call-${step}-${call}`,
+            toolName: 'read',
+            input: { path: filePath },
+          })),
+        ]),
+        [{ type: 'text', id: 'final', text: 'Finished.' }],
+      ],
+    });
+    const reads = vi.spyOn(RunEventsRepository.prototype, 'latestSequence');
+
+    try {
+      const seeded = await seedAndDispatchRun(harness, { userId, modelId });
+      expect((await terminal(seeded.runId)).status).toBe('completed');
+      expect(
+        (await assistantParts(seeded.chatId)).filter(
+          (part) => part['type'] === 'tool-read',
+        ),
+      ).toHaveLength(20);
+      expect(
+        reads.mock.calls.filter(([runId]) => runId === seeded.runId),
+      ).toHaveLength(1);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
+  it('cuts only the broken send when another writer appends to the same Run', async () => {
+    const modelId = `step-script-writers-${randomUUID()}`;
+
+    const seeded = await seedRun({
+      tenantDb: harness.tenantDb,
+      userId,
+      modelId,
+    });
+
+    harness.models.register(modelId, {
+      kind: 'step-script',
+      // A paused worker of an earlier attempt still appends to its own chain.
+      beforeStep: async (stepIndex) => {
+        if (stepIndex !== 1) return;
+        await harness.tenantDb.runAs(userId, (tx) =>
+          new RunEventsRepository(tx).append(seeded.runId, 'model.delta', {
+            text: 'STALE',
+            partId: 'stale',
+            stepNumber: 1,
+          }),
+        );
+      },
+      steps: [
+        [
+          { type: 'text', id: 'kept', text: 'Kept. ' },
+          {
+            type: 'tool-call',
+            toolCallId: 'call-kept',
+            toolName: 'read',
+            input: { path: filePath },
+          },
+        ],
+        [
+          { type: 'text', id: 'broken', text: 'Discarded.' },
+          {
+            type: 'error',
+            error: new ProviderFailure('scripted broken stream', {
+              code: 'stream_broken',
+              superseded: { retry: 1, delayMs: 0 },
+            }),
+          },
+        ],
+        [{ type: 'text', id: 'final', text: 'Finished.' }],
+      ],
+    });
+
+    await dispatchRun({
+      queue: harness.queue,
+      userId,
+      chatId: seeded.chatId,
+      runId: seeded.runId,
+      modelId,
+      userMessage: seeded.userMessage,
+    });
+    expect((await terminal(seeded.runId)).status).toBe('completed');
+
+    const events = await harness.tenantDb.runAs(userId, (tx) =>
+      new RunEventsRepository(tx).listByRunId(seeded.runId, userId),
+    );
+
+    const sequenceOf = (text: string) =>
+      events.find(
+        ({ payload }) => isRecord(payload) && payload['text'] === text,
+      )?.sequence;
+
+    const [window] = supersededWindows(events);
+    expect(window?.from).toBeGreaterThan(sequenceOf('Kept. ') ?? Infinity);
+    expect(window?.from).toBeLessThanOrEqual(sequenceOf('Discarded.') ?? 0);
+
+    const texts = ['Kept. ', 'Finished.'];
+    expect(
+      partsOf(await assistantParts(seeded.chatId), 'text').map(
+        ({ text }) => text,
+      ),
+    ).toEqual(texts);
+    expect(
+      reconstructDurableAssistant(events)
+        .collector.parts()
+        .flatMap((part) => (part.type === 'text' ? [part.text] : [])),
+    ).toEqual(texts);
   });
 });

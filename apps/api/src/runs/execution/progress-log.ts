@@ -37,6 +37,8 @@ export class ProgressLog {
   readonly deltas = createDeltaBuffer();
   readonly reasoningDeltas = createDeltaBuffer();
   readonly #deps: ProgressLogDeps;
+  /** The latest sequence this attempt wrote, or read before its first write. */
+  #lastSequence: number | undefined;
 
   constructor(deps: ProgressLogDeps) {
     this.#deps = deps;
@@ -82,11 +84,13 @@ export class ProgressLog {
           ? await payloadInTransaction(tx)
           : payload;
 
-        await new RunEventsRepository(tx).append(
+        const { sequence } = await new RunEventsRepository(tx).append(
           input.runId,
           eventType,
           storedPayload,
         );
+
+        this.#lastSequence = sequence;
       };
 
       let recorded: boolean;
@@ -163,35 +167,33 @@ export class ProgressLog {
   };
 
   /**
-   * Queues a `latestSequence() + 1` read behind every progress write already
-   * made, so the number it reports is the one the next event will carry, and
-   * hands it to `record` once it is known. A failed read fails the Run's
-   * progress writes, as every other queued write does.
+   * Hands `record` a sequence above every progress event already queued and at
+   * or below the next one. Only this log writes the attempt's deltas, so its
+   * own last sequence separates them whatever another writer appends to the
+   * Run; the log is read once, for a boundary before this attempt's first
+   * write. A failed read fails the Run's progress writes, as every other
+   * queued write does.
    */
   readonly queueNextSequence = (
-    label: string,
     record: (sequence: number) => void,
   ): Promise<void> => {
     const { state, input, tenantDb, logger } = this.#deps;
 
     return state.chainDeltaWrite(async () => {
       try {
-        record(
-          await retryRunTransaction(() =>
-            tenantDb.runAs(
+        this.#lastSequence ??= await retryRunTransaction(() =>
+          tenantDb.runAs(input.userId, (tx) =>
+            new RunEventsRepository(tx).latestSequence(
+              input.runId,
               input.userId,
-              async (tx) =>
-                (await new RunEventsRepository(tx).latestSequence(
-                  input.runId,
-                  input.userId,
-                )) + 1,
             ),
           ),
         );
+        record(this.#lastSequence + 1);
       } catch (error) {
         state.recordProgressWriteFailed();
         logger.error(
-          `Failed to record the ${label} for run ${input.runId}`,
+          `Failed to record the model request boundary for run ${input.runId}`,
           loggableError(error),
         );
       }
@@ -201,7 +203,7 @@ export class ProgressLog {
   readonly persistStepStartSequence = async (): Promise<number> => {
     const { state } = this.#deps;
 
-    await this.queueNextSequence('model request boundary', (sequence) => {
+    await this.queueNextSequence((sequence) => {
       state.step.recordStartSequence(sequence);
     });
 
