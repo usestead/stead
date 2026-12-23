@@ -1,0 +1,17 @@
+# Bounds on message chains between agents
+
+Evidence for
+[loop bound for chained Chat writes](https://github.com/usestead/stead/issues/1905)
+on the map
+[the way to subagents](https://github.com/usestead/stead/issues/1754): what a
+bound on `write chat://` chains should count, and how large its default should
+be.
+
+- [Units that bound message chains between agents](./bound-units.md) - The unit each agent
+  system and message protocol counts to bound a chain, where the counter lives,
+  the failures each unit let through, and each unit graded against five Stead
+  scenarios.
+- [How long agents discuss: budgets, studies, and runaway exchanges](./discussion-lengths.md) - Default
+  budgets in systems built for agent discussion, the round counts that debate
+  studies report, runaway exchanges, review-loop limits, and what budgets of 25,
+  50, and 100 would cut.
