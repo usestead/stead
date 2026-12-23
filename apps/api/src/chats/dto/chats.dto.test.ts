@@ -926,7 +926,6 @@ describe('toChatMessageResponse — owner egress preserves stored parts', () => 
       {
         type: 'reasoning',
         text: 'PRIVATE_REASONING',
-        providerMetadata: { provider: 'PRIVATE_PROVIDER' },
       },
       {
         type: 'source-url',
@@ -966,7 +965,7 @@ describe('toChatMessageResponse — owner egress preserves stored parts', () => 
     expect(toChatMessageResponse(message).parts).toEqual(parts);
   });
 
-  it('omits a text part’s and a tool call’s provider metadata, keeping the rest', () => {
+  it('omits the provider metadata of text, tool, and reasoning parts, keeping the rest', () => {
     const parts = [
       {
         type: 'text',
@@ -996,8 +995,18 @@ describe('toChatMessageResponse — owner egress preserves stored parts', () => 
       {
         type: 'reasoning',
         text: 'think',
+        step: 1,
         providerMetadata: { anthropic: { signature: 'SIG' } },
       },
+      // A block whose text the provider withheld holds only metadata, and it
+      // still keeps its place.
+      {
+        type: 'reasoning',
+        text: '',
+        step: 2,
+        providerMetadata: { anthropic: { redactedData: 'REDACTED' } },
+      },
+      { type: 'text', text: 'the end' },
     ];
 
     const message: Message = {
@@ -1026,11 +1035,15 @@ describe('toChatMessageResponse — owner egress preserves stored parts', () => 
         outcome: 'success',
       },
       parts[2],
-      parts[3],
+      { type: 'reasoning', text: 'think', step: 1 },
+      { type: 'reasoning', text: '', step: 2 },
+      { type: 'text', text: 'the end' },
     ]);
     // The stored row keeps what a later request replays.
     expect(parts[0]).toHaveProperty('providerMetadata');
     expect(parts[1]).toHaveProperty('providerMetadata');
+    expect(parts[3]).toHaveProperty('providerMetadata');
+    expect(parts[4]).toHaveProperty('providerMetadata');
   });
 
   it('omits a refused call’s SDK-only fields, keeping Stead’s error', () => {

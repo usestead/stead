@@ -582,14 +582,11 @@ describe('RunsController', () => {
     ]);
   });
 
-  it('strips text and tool-call provider metadata from the owner frames without changing stored events', async () => {
+  it('strips text, tool-call, and reasoning provider metadata from the owner frames without changing stored events', async () => {
     const textMetadata = { openai: { itemId: 'msg_1' } };
     const callMetadata = { openai: { itemId: 'fc_1' } };
     const keptTextMetadata = { openai: { itemId: 'msg_2' } };
     const keptCallMetadata = { openai: { itemId: 'fc_2' } };
-    // The reasoning part's metadata is carried today, so this strip leaves it
-    // alone: this change adds text and call metadata, it does not alter
-    // reasoning.
     const reasoningMetadata = { anthropic: { signature: 'SIG_1' } };
 
     const events: Array<RunEvent> = [
@@ -648,6 +645,18 @@ describe('RunsController', () => {
         },
         createdAt: new Date('2026-07-18T10:00:02.500Z'),
       },
+      // The live writer records a part's metadata on an event of its own.
+      {
+        runId: run.id,
+        sequence: 11,
+        eventType: 'reasoning.delta',
+        payload: {
+          partId: '0:0',
+          providerMetadata: reasoningMetadata,
+          stepNumber: 0,
+        },
+        createdAt: new Date('2026-07-18T10:00:03.000Z'),
+      },
     ];
 
     vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue(run);
@@ -703,18 +712,22 @@ describe('RunsController', () => {
       `id: 10\ndata: ${JSON.stringify({
         sequence: 10,
         eventType: 'reasoning.delta',
-        payload: {
-          text: 'think',
-          partId: '0:0',
-          providerMetadata: reasoningMetadata,
-        },
+        payload: { text: 'think', partId: '0:0' },
         createdAt: events[3].createdAt,
+      })}\n\n`,
+      `id: 11\ndata: ${JSON.stringify({
+        sequence: 11,
+        eventType: 'reasoning.delta',
+        payload: { partId: '0:0', stepNumber: 0 },
+        createdAt: events[4].createdAt,
       })}\n\n`,
       'data: [DONE]\n\n',
     ]);
     // The stored events keep their metadata: the next attempt replays them.
     expect(events[0].payload).toHaveProperty('providerMetadata');
     expect(events[1].payload).toHaveProperty('providerMetadata');
+    expect(events[3].payload).toHaveProperty('providerMetadata');
+    expect(events[4].payload).toHaveProperty('providerMetadata');
     // The adapter item id is server-side plumbing too: on the Responses wire
     // it is the metadata's own `itemId`, and the owner stream names no part.
     expect(sse.writes.join('')).not.toContain('msg_1');
