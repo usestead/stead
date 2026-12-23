@@ -115,6 +115,8 @@ export const bashMonitorCursors = pgTable(
       columns: [t.jobId, t.chatId, t.ownerUserId],
       foreignColumns: [chatJobs.id, chatJobs.chatId, chatJobs.ownerUserId],
     }).onDelete('cascade'),
+    // Serves the job FK's cascade and the reads of one job's monitors.
+    index('bash_monitor_cursors_job_idx').on(t.jobId),
     check(
       'bash_monitor_cursors_cursor_order',
       sql`0 <= ${t.stdoutBaseline}

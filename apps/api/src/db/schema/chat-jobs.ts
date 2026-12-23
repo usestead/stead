@@ -116,6 +116,10 @@ export const chatJobs = pgTable(
     ),
     unique('chat_jobs_id_owner_unique').on(t.id, t.ownerUserId),
     unique('chat_jobs_id_chat_owner_unique').on(t.id, t.chatId, t.ownerUserId),
+    // Serves the artifact FK's SET NULL when an artifact is deleted.
+    index('chat_jobs_artifact_idx')
+      .on(t.artifactId)
+      .where(sql`${t.artifactId} is not null`),
     index('chat_jobs_chat_running_idx')
       .on(t.chatId)
       .where(sql`state = 'running'`),

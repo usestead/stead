@@ -2,7 +2,10 @@ import { is, SQL } from 'drizzle-orm';
 import { getTableConfig, PgDialect, type PgTable } from 'drizzle-orm/pg-core';
 
 import { externalIdentities, memberships, orgUnits } from './identity';
+import { chatDeliveries } from './chat-deliveries';
+import { chatJobs } from './chat-jobs';
 import { chats, messages, runEvents, runs } from './chats';
+import { bashMonitorCursors } from './monitors';
 import { pins } from './pins';
 import {
   embeddingModelBindings,
@@ -250,6 +253,26 @@ describe('chat schema metadata', () => {
       'run_events_owner_select:select:using:-',
       'run_events_owner_insert:insert:-:check',
     ]);
+  });
+
+  it('indexes the foreign keys that Chat deletion cascades through', () => {
+    expect(indexNames(chatDeliveries)).toContain('chat_deliveries_chat_idx');
+    expect(indexNames(bashMonitorCursors)).toEqual([
+      'bash_monitor_cursors_job_idx',
+    ]);
+    expect(indexNames(chatJobs)).toEqual([
+      'chat_jobs_artifact_idx',
+      'chat_jobs_chat_running_idx',
+    ]);
+
+    const artifactIndex = getTableConfig(chatJobs).indexes.find(
+      ({ config }) => config.name === 'chat_jobs_artifact_idx',
+    );
+
+    expect(
+      artifactIndex?.config.where &&
+        new PgDialect().sqlToQuery(artifactIndex.config.where).sql,
+    ).toBe('"chat_jobs"."artifact_id" is not null');
   });
 });
 
