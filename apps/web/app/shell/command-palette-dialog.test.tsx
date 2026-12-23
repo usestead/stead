@@ -12,7 +12,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import {
   onlineManager,
@@ -67,6 +66,8 @@ beforeEach(() => {
   requests = [];
   searchResults = [];
   searchFails = false;
+  // The search waits for a debounce; the tests pass it themselves.
+  vi.useFakeTimers();
   // cmdk observes its list's size and scrolls the selected row into view.
   vi.stubGlobal(
     "ResizeObserver",
@@ -101,6 +102,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Passes the search debounce and settles the requests it starts. */
+const pastDebounce = () => act(() => vi.advanceTimersByTimeAsync(300));
+
 const searchInput = () =>
   screen.getByPlaceholderText<HTMLInputElement>(/^Search chats/);
 
@@ -121,10 +125,9 @@ it("sends no request while closed and refreshes the kept search on reopen", asyn
 
   const { rerender } = render(palette(queryClient, true));
   fireEvent.change(searchInput(), { target: { value: "hello" } });
-  await waitFor(() =>
-    expect(requests).toEqual(["/api/v1/chats", "/api/v1/chats/search"]),
-  );
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await pastDebounce();
+  expect(requests).toEqual(["/api/v1/chats", "/api/v1/chats/search"]);
+  expect(queryClient.isFetching()).toBe(0);
 
   rerender(palette(queryClient, false));
   requests.length = 0;
@@ -136,10 +139,9 @@ it("sends no request while closed and refreshes the kept search on reopen", asyn
 
   rerender(palette(queryClient, true));
   expect(searchInput().value).toBe("hello");
-  await waitFor(() =>
-    expect(new Set(requests)).toEqual(
-      new Set(["/api/v1/chats", "/api/v1/chats/search"]),
-    ),
+  await pastDebounce();
+  expect(new Set(requests)).toEqual(
+    new Set(["/api/v1/chats", "/api/v1/chats/search"]),
   );
 });
 
@@ -152,8 +154,9 @@ it("reads a chat it missed although a live write came before the reopen", async 
 
   const { rerender } = render(palette(queryClient, true));
   fireEvent.change(searchInput(), { target: { value: "hello" } });
-  await waitFor(() => expect(requests).toHaveLength(2));
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await pastDebounce();
+  expect(requests).toHaveLength(2);
+  expect(queryClient.isFetching()).toBe(0);
   rerender(palette(queryClient, false));
 
   // A reconnect marks both lists stale. A change of one chat then writes both,
@@ -165,8 +168,9 @@ it("reads a chat it missed although a live write came before the reopen", async 
   requests.length = 0;
 
   rerender(palette(queryClient, true));
-  await waitFor(() => expect(requests).toHaveLength(2));
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await pastDebounce();
+  expect(requests).toHaveLength(2);
+  expect(queryClient.isFetching()).toBe(0);
   expect(new Set(requests)).toEqual(
     new Set(["/api/v1/chats", "/api/v1/chats/search"]),
   );
@@ -174,20 +178,19 @@ it("reads a chat it missed although a live write came before the reopen", async 
   // Typing reads the new term, never the list again.
   requests.length = 0;
   fireEvent.change(searchInput(), { target: { value: "hello world" } });
-  await waitFor(() => expect(requests).toEqual(["/api/v1/chats/search"]));
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await pastDebounce();
+  expect(queryClient.isFetching()).toBe(0);
   expect(requests).toEqual(["/api/v1/chats/search"]);
 });
 
 it("reports a failed search after one retry", async () => {
-  vi.useFakeTimers();
   searchFails = true;
   // The app's client keeps TanStack's default of three retries.
   render(palette(new QueryClient(), true));
   fireEvent.change(searchInput(), { target: { value: "hello" } });
 
   // The debounce, then the pause before the one retry.
-  await act(() => vi.advanceTimersByTimeAsync(300));
+  await pastDebounce();
   await act(() => vi.advanceTimersByTimeAsync(1100));
   expect(screen.getByText("Could not search chats.")).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(60_000));
@@ -195,7 +198,6 @@ it("reports a failed search after one retry", async () => {
 });
 
 it("reports a search made offline, and runs it again once online", async () => {
-  vi.useFakeTimers();
   searchFails = true;
   searchResults = [{ ...searchResult, title: "Weekly plan" }];
   onlineManager.setOnline(false);
@@ -204,7 +206,7 @@ it("reports a search made offline, and runs it again once online", async () => {
   fireEvent.change(searchInput(), { target: { value: "zzz" } });
 
   // The debounce, then the pause before the one retry.
-  await act(() => vi.advanceTimersByTimeAsync(300));
+  await pastDebounce();
   await act(() => vi.advanceTimersByTimeAsync(1100));
   expect(screen.queryByText(/No matches/)).toBeNull();
   expect(screen.getByText("Could not search chats.")).toBeTruthy();
