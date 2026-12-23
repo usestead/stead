@@ -1,5 +1,7 @@
 import type { GrepBudget } from '@workspace/native-file-tools';
+import { DrizzleQueryError } from 'drizzle-orm';
 
+import { pgErrorCode } from '../../../db/pg-error';
 import type { ToolContext } from '../../types';
 import type { GrepReadAdmission } from './grep-admission';
 import {
@@ -100,6 +102,11 @@ export function producerErrorReason(
   error: unknown,
 ): 'timed_out' | 'producer_error' {
   if (!(error instanceof Error)) return 'producer_error';
+
+  // Drizzle's message is the SQL and its parameters, so it holds the search
+  // text. Only the SQLSTATE says what failed; 57014 is a cancelled query.
+  if (error instanceof DrizzleQueryError)
+    return pgErrorCode(error) === '57014' ? 'timed_out' : 'producer_error';
 
   return /abort|timeout|statement timeout/iu.test(
     `${error.name} ${error.message}`,
