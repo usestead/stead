@@ -179,3 +179,22 @@ export const CopyLinkWithoutClipboardApi: Story = {
     ).toBeVisible();
   },
 };
+
+/**
+ * A link the sanitizer strips of its destination, such as a `machine://`
+ * locator, keeps its label as plain text: no control, no `[blocked]` mark and
+ * no tooltip naming a URL Stead never had.
+ *
+ * @summary for a link with an unsupported destination left as plain text
+ */
+export const UnsupportedLinkDestination: Story = {
+  tags: ["ai-generated"],
+  args: { children: "[Preview](machine://example-machine/tmp/preview.png)" },
+  play: async ({ canvas, canvasElement }) => {
+    const label = await canvas.findByText(/Preview/);
+
+    await expect(label).toHaveTextContent(/^Preview$/);
+    await expect(label.closest("a, button, [title]")).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent("[blocked]");
+  },
+};
