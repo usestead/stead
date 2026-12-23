@@ -391,6 +391,46 @@ export const SearchFails: Story = {
 };
 
 /**
+ * When the search fails, the recent chats whose title matches stay reachable
+ * below the failure.
+ *
+ * @summary a failed search still offers the recent chats
+ */
+export const SearchFailsKeepsRecentChats: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    searchFails = true;
+
+    return routeFetch({
+      chats: [
+        recentChat({ id: "chat-1", title: "Weekly plan" }),
+        recentChat({ id: "chat-2", title: "Totally Different" }),
+      ],
+      search: () => searchOrFail([searchResult("chat-3", "Found by content")]),
+    })();
+  },
+  play: async ({ canvasElement }) => {
+    const input = await openPalette(canvasElement);
+    await screen.findByText("Weekly plan");
+    await userEvent.type(input, "weekly");
+
+    const failure = await screen.findByRole(
+      "option",
+      { name: /Could not search chats/ },
+      { timeout: SEARCH_FAILURE_TIMEOUT_MS },
+    );
+
+    await expect(await screen.findByText("Weekly plan")).toBeVisible();
+    await expect(screen.queryByText("Totally Different")).toBeNull();
+
+    searchFails = false;
+    await userEvent.click(failure);
+    await expect(await screen.findByText("Found by content")).toBeVisible();
+    await expect(screen.queryByText("Weekly plan")).toBeNull();
+  },
+};
+
+/**
  * Reopening the palette runs the kept search again. When that fails, the
  * earlier results stay below the failure.
  *

@@ -1,0 +1,6 @@
+---
+"web": patch
+---
+
+- A chat search in the command palette that you make while offline now says that it could not search, and runs again when the connection returns. It used to show "No matches".
+- When a chat search fails, the palette still lists your recent chats whose titles match.

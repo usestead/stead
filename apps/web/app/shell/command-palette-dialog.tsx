@@ -301,19 +301,21 @@ function CommandPaletteSearchResults({
   );
 }
 
-/** The "Chats" group at rest (no active search term) — the client-side
- *  recent-chats list, distinct from the server search results above. */
+/** The client-side recent-chats list, distinct from the server search results
+ *  above: shown at rest, and below a search that failed without results. */
 function CommandPaletteRecentChats({
+  heading,
   chats,
   onSelectChat,
 }: {
+  heading: string;
   chats: Array<ChatResponse>;
   onSelectChat: (chatId: string) => void;
 }) {
   if (chats.length === 0) return null;
 
   return (
-    <CommandGroup heading="Chats">
+    <CommandGroup heading={heading}>
       {chats.map((chat) => (
         <CommandItem
           key={chat.id}
@@ -395,13 +397,16 @@ function CommandPaletteList({
   onNewChat,
   onOpen,
 }: CommandPaletteListProps) {
+  const failedWithoutResults =
+    retryFailedSearch && !resultsStale && !searchResults;
+
   return (
     <CommandList>
       <CommandEmpty>No matches. Try another term.</CommandEmpty>
 
       <CommandPaletteActions onNewChat={onNewChat} onOpen={onOpen} />
 
-      {searching ? (
+      {searching && (
         <CommandPaletteSearchResults
           query={query}
           resultsStale={resultsStale}
@@ -410,8 +415,13 @@ function CommandPaletteList({
           searchResults={searchResults}
           onSelectChat={onSelectChat}
         />
-      ) : (
-        <CommandPaletteRecentChats chats={chats} onSelectChat={onSelectChat} />
+      )}
+      {(!searching || failedWithoutResults) && (
+        <CommandPaletteRecentChats
+          heading={searching ? "Recent chats" : "Chats"}
+          chats={chats}
+          onSelectChat={onSelectChat}
+        />
       )}
     </CommandList>
   );

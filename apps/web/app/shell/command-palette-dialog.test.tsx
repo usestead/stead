@@ -14,7 +14,11 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import type { ChatSearchResult } from "@/lib/services/chat/search";
@@ -92,6 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -187,4 +192,26 @@ it("reports a failed search after one retry", async () => {
   expect(screen.getByText("Could not search chats.")).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   expect(requests.filter((path) => path.endsWith("/search"))).toHaveLength(2);
+});
+
+it("reports a search made offline, and runs it again once online", async () => {
+  vi.useFakeTimers();
+  searchFails = true;
+  searchResults = [{ ...searchResult, title: "Weekly plan" }];
+  onlineManager.setOnline(false);
+  render(palette(new QueryClient(), true));
+  // No action and no chat title matches it.
+  fireEvent.change(searchInput(), { target: { value: "zzz" } });
+
+  // The debounce, then the pause before the one retry.
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  await act(() => vi.advanceTimersByTimeAsync(1100));
+  expect(screen.queryByText(/No matches/)).toBeNull();
+  expect(screen.getByText("Could not search chats.")).toBeTruthy();
+
+  searchFails = false;
+  onlineManager.setOnline(true);
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(screen.getByText("Weekly plan")).toBeTruthy();
+  expect(screen.queryByText("Could not search chats.")).toBeNull();
 });
