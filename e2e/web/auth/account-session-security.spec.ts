@@ -26,6 +26,24 @@ async function signInAt(
   await expect(page).toHaveURL(new RegExp(`${target}$`));
 }
 
+/**
+ * A fresh navigation, not a reload: a revoked tab may already be leaving for
+ * sign-in on its own, and a reload would race that redirect. The redirect can
+ * still abort this navigation. Tolerate only that abort: the caller's sign-in
+ * page assertion decides the result.
+ */
+async function gotoRevoked(page: Page) {
+  try {
+    await page.goto(accountPath, { waitUntil: "commit" });
+  } catch (error) {
+    if (
+      !(error instanceof Error && error.message.includes("net::ERR_ABORTED"))
+    ) {
+      throw error;
+    }
+  }
+}
+
 async function submitPassword(
   page: Page,
   currentPassword: string,
@@ -142,10 +160,8 @@ test("revokes one other session and then all remaining other sessions", async ({
     await expect(
       page.getByRole("button", { name: "Sign out other sessions" }),
     ).toBeDisabled();
-    // A fresh navigation, not a reload: a revoked tab may already be leaving
-    // for sign-in on its own, and a reload would race that.
-    await secondPage.goto(accountPath, { waitUntil: "commit" });
-    await thirdPage.goto(accountPath, { waitUntil: "commit" });
+    await gotoRevoked(secondPage);
+    await gotoRevoked(thirdPage);
     await expectLoginPage(secondPage);
     await expectLoginPage(thirdPage);
     await expect(page).toHaveURL(/\/settings\/account$/);
