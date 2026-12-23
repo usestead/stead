@@ -6,7 +6,7 @@ import * as schema from '../db/schema';
 import type { Chat, FollowUpAction, Message } from '../db/schema';
 import type { Db } from '../db/tenant-db.service';
 import { type UnknownRecord } from '@workspace/runtime-safety';
-import { MessagesRepository } from './messages-repository';
+import { type MessagePreview, MessagesRepository } from './messages-repository';
 import { RunningReplyRepository } from './running-reply-repository';
 import type { RunningReplyUsage } from '../runs/run-reply-finalizer';
 import { createRecencyDigestItem } from './recency-digest-item';
@@ -146,6 +146,12 @@ const message = (
 
 describe('MessagesRepository query windows and conversation reads', () => {
   it('maps unlimited and limited chat windows, latest rows, and public rows', async () => {
+    const preview: MessagePreview = {
+      id: 'message-4',
+      chatId: chat.id,
+      parts: [{ type: 'text', text: 'message 4' }],
+    };
+
     const db = makeDb({
       select: [
         [{ messages: message(1) }, { messages: message(2) }],
@@ -153,7 +159,7 @@ describe('MessagesRepository query windows and conversation reads', () => {
         // findLatestPerOwnedChat builds its lateral subquery through
         // `db.select()` first, then runs the outer chats query.
         [],
-        [message(4)],
+        [preview],
         [{ messages: message(5) }],
       ],
       distinct: [[{ messages: message(5) }]],
@@ -169,7 +175,7 @@ describe('MessagesRepository query windows and conversation reads', () => {
     ).resolves.toEqual([message(3)]);
     await expect(
       repository.findLatestPerOwnedChat(chat.ownerUserId),
-    ).resolves.toEqual([message(4)]);
+    ).resolves.toEqual([preview]);
     await expect(
       repository.listPublicByChatId(chat.id, { limit: 1 }),
     ).resolves.toEqual([message(5)]);
