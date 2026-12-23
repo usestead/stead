@@ -277,9 +277,17 @@ test("a failed Mermaid load shows the diagram error and is tried again", async (
   const render = await renderMarkdown();
   await render("```mermaid\nflowchart LR\n  API --> Worker\n```");
   await settled(() =>
-    expect(document.body.textContent).toContain("Mermaid Error:"),
+    expect(document.body.textContent).toContain(
+      "Mermaid Error: The diagram library could not be loaded",
+    ),
   );
   expect(document.body.textContent).not.toContain("Loading diagram");
+  await expect(
+    (await mermaidPlugin()).getMermaid().render("id", "flowchart LR"),
+  ).rejects.toMatchObject({
+    message: "The diagram library could not be loaded",
+    cause: expect.any(Error),
+  });
 
   load.mockResolvedValue(undefined);
   await render(
@@ -291,4 +299,13 @@ test("a failed Mermaid load shows the diagram error and is tried again", async (
     ),
   );
   expect(document.body.textContent).not.toContain("Mermaid Error:");
+});
+
+test("an error from Mermaid about the source keeps its own text", async () => {
+  packages.render.mockRejectedValue(new Error("Parse error on line 2"));
+  const { render } = (await mermaidPlugin()).getMermaid();
+
+  await expect(render("id", "flowchart LR\n  API --")).rejects.toThrow(
+    "Parse error on line 2",
+  );
 });

@@ -287,7 +287,14 @@ const mermaidSecurityConfig = {
 } satisfies MermaidConfig;
 
 const loadMermaid = loadOnce(async () => {
-  const { createMermaidPlugin } = await import("@streamdown/mermaid");
+  // The diagram block shows this message to the reader.
+  const { createMermaidPlugin } = await import("@streamdown/mermaid").catch(
+    (error: unknown) => {
+      throw new Error("The diagram library could not be loaded", {
+        cause: error,
+      });
+    },
+  );
 
   return createMermaidPlugin({ config: mermaidSecurityConfig });
 });
