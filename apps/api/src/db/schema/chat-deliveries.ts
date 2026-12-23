@@ -95,6 +95,9 @@ export const chatDeliveries = pgTable(
       columns: [t.chatId, t.ownerUserId],
       foreignColumns: [chats.id, chats.ownerUserId],
     }).onDelete('cascade'),
+    // Serves the Chat FK's cascade and the monitor-trigger check of each Run
+    // attempt. The partial indexes below cover neither.
+    index('chat_deliveries_chat_idx').on(t.chatId),
     // The pending order of one Chat.
     index('chat_deliveries_chat_pending_idx')
       .on(t.chatId, t.position)
