@@ -19,6 +19,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  notInArray,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -659,7 +660,7 @@ export class RunEventsRepository {
     { newest = false }: { newest?: boolean } = {},
   ): Promise<RunEvent | undefined> {
     const [row] = await this.db
-      .select()
+      .select({ run_events: runEvents })
       .from(runEvents)
       .innerJoin(runs, eq(runEvents.runId, runs.id))
       .where(
@@ -685,6 +686,7 @@ export class RunEventsRepository {
     options?: {
       afterSequence?: number;
       eventTypes?: ReadonlyArray<RunEventType>;
+      excludedEventTypes?: ReadonlyArray<RunEventType>;
       attemptId?: string;
       limit?: number;
     },
@@ -705,8 +707,14 @@ export class RunEventsRepository {
       predicates.push(inArray(runEvents.eventType, [...options.eventTypes]));
     }
 
+    if (options?.excludedEventTypes !== undefined) {
+      predicates.push(
+        notInArray(runEvents.eventType, [...options.excludedEventTypes]),
+      );
+    }
+
     const query = this.db
-      .select()
+      .select({ run_events: runEvents })
       .from(runEvents)
       .innerJoin(runs, eq(runEvents.runId, runs.id))
       .where(and(...predicates))

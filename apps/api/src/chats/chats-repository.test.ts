@@ -75,6 +75,14 @@ function lastQuery(queries: Array<LoggedQuery>): LoggedQuery {
   return query;
 }
 
+/** The select list of the first `select ... from "table"` in the last query. */
+function selectList(queries: Array<LoggedQuery>, table: string): string {
+  const { sql } = lastQuery(queries);
+  const end = sql.indexOf(` from "${table}"`);
+
+  return sql.slice(sql.lastIndexOf('select ', end) + 7, end);
+}
+
 function updateSetSql(queries: Array<LoggedQuery>): string {
   const sql = lastQuery(queries).sql;
 
@@ -91,6 +99,23 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
     expect(queries).not.toHaveLength(0);
     expect(queryContains(queries, ownerUserId)).toBe(true);
   });
+
+  it.each(['with', 'only'] as const)(
+    'findByOwner reads only the list columns (pinned: %s)',
+    async (pinned) => {
+      const { db, queries } = makeMockDb();
+      await new ChatsRepository(db)
+        .findByOwner(ownerUserId, { pinned })
+        .catch(() => null);
+
+      expect(selectList(queries, 'chats').replaceAll('"chats".', '')).toBe(
+        '"id", "owner_user_id", "title", "visibility", "created_at", ' +
+          '"updated_at", "archived_at", "project_id", "workspace_root", ' +
+          '"workspace_executor_id", "workspace_generation", ' +
+          '"workspace_pin", "model_selection"',
+      );
+    },
+  );
 
   it('findByOwner applies the caller cap and filters polymorphic pins to chats', async () => {
     const { db, queries } = makeMockDb();
@@ -839,6 +864,20 @@ describe('MessagesRepository — owner-scoped + chat-scoped', () => {
     expect(query.sql).toContain('= ANY(');
     expect(query.sql).toContain('::uuid[]');
     expect(query.params).toContainEqual([chatId, 'chat-2']);
+  });
+
+  it('findLatestPerOwnedChat reads only the preview columns', async () => {
+    const { db, queries } = makeMockDb();
+    await new MessagesRepository(db)
+      .findLatestPerOwnedChat(ownerUserId)
+      .catch(() => null);
+
+    expect(selectList(queries, 'chats')).toBe(
+      '"latest"."id", "latest"."chat_id", "latest"."parts"',
+    );
+    expect(selectList(queries, 'messages')).toBe(
+      '"messages"."id", "messages"."chat_id", excerpt.parts as "parts"',
+    );
   });
 
   it('findByChatId applies the exclusive sinceSeq lower bound (post-compaction reads, #57)', async () => {

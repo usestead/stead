@@ -622,7 +622,15 @@ export async function finalizeRunReply(
   const reply = turn?.assistantMessage;
 
   if (reply !== undefined && isCompletedAssistantTurn(reply)) return undefined;
-  const log = await new RunEventsRepository(tx).listByRunId(run.id, run.userId);
+
+  // The live collector already holds the streamed text and reasoning, so its
+  // settler reads every event except their deltas. A rebuild needs them all.
+  const log = await new RunEventsRepository(tx).listByRunId(
+    run.id,
+    run.userId,
+    live && { excludedEventTypes: ['model.delta', 'reasoning.delta'] },
+  );
+
   const settled = await settleOpenToolCalls(tx, run, input.status, log);
 
   if (inReplyTo === null || turn === undefined) return undefined;

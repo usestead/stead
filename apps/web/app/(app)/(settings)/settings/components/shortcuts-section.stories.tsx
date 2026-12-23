@@ -217,6 +217,45 @@ export const TakenKeysSwap: Story = {
 };
 
 /**
+ * Resetting every shortcut while a swap waits for an answer withdraws the
+ * swap: its keys may belong to another shortcut again, and confirming it
+ * would store them twice.
+ *
+ * @summary a reset withdraws a pending swap
+ */
+export const ResetCancelsPendingSwap: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const canvas = await startFresh(canvasElement);
+    const composer = "Expand or collapse the composer";
+    // Move New chat off its keys, then give those keys to the composer.
+    await startRecording(canvasElement, "New chat");
+    await userEvent.keyboard("{Control>}{Shift>}y{/Shift}{/Control}");
+    await startRecording(canvasElement, composer);
+    await userEvent.keyboard("{Control>}{Shift>}o{/Shift}{/Control}");
+
+    await startRecording(canvasElement, "Search chats and commands");
+    await userEvent.keyboard("{Control>}{Shift>}o{/Shift}{/Control}");
+    const search = row(canvasElement, "Search chats and commands");
+    await expect(
+      search.getByRole("button", { name: "Swap keys" }),
+    ).toBeVisible();
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Reset all shortcuts" }),
+    );
+
+    await expect(
+      search.queryByRole("button", { name: "Swap keys" }),
+    ).toBeNull();
+    await expect(keyCaps(canvasElement, "Search chats and commands")).toEqual([
+      "Ctrl",
+      "K",
+    ]);
+  },
+};
+
+/**
  * A changed shortcut offers its default back in its text line.
  *
  * @summary a changed shortcut reset to its default

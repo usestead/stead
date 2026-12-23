@@ -641,11 +641,11 @@ export function useActiveRuns(): ActiveRunsContextValue {
 }
 
 /**
- * Run status for components the shared shell renders under more than one
- * provider set — the pinned rail lives inside `AppSidebar`, which the admin
- * layout mounts deliberately without this provider. Absent provider means no
- * run is known to be active here, which is the truth on those routes: it is
- * the caller's cue to show nothing, not to guess.
+ * Run status for components that also render where no provider is mounted,
+ * such as stories of the pinned rail and chat rows. In the app the signed-in
+ * layout (`app/(app)/layout.tsx`) provides it to every area. An absent
+ * provider means no run is known to be active, which is the caller's cue to
+ * show nothing, not to guess.
  *
  * Anything that cannot function without run state should keep using
  * `useActiveRuns` and fail loudly instead.

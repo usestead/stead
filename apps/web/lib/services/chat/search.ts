@@ -54,5 +54,9 @@ export function useChatSearchQuery(q: string, enabled: boolean) {
     // A live write marks kept results fresh without the matches it does not
     // know of, so enabling the query always reads them again.
     staleTime: 0,
+    // The client's default of three retries kept a failure hidden for 7
+    // seconds, and 19 when the server timed out each attempt. The palette
+    // offers a retry of its own.
+    retry: 1,
   });
 }

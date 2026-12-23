@@ -63,8 +63,21 @@ const modelOutputRemarkPlugins = [
   remarkRegexTokens,
 ];
 
-const modelOutputRehypePlugins = [
-  ...Object.values(defaultRehypePlugins),
+type RehypePlugins = NonNullable<StreamdownProps["rehypePlugins"]>;
+
+// SAFETY: streamdown sets `harden` to a plugin and options pair; its declared
+// type, any pluggable, does not say so.
+const [harden, hardenOptions] = defaultRehypePlugins.harden as [
+  Extract<RehypePlugins[number], (...args: never) => void>,
+  object,
+];
+
+const modelOutputRehypePlugins: RehypePlugins = [
+  defaultRehypePlugins.raw,
+  defaultRehypePlugins.sanitize,
+  // The sanitizer strips an unsupported `href`, and `harden` would then mark
+  // the label `[blocked]` with a tooltip reading "Blocked URL: undefined".
+  [harden, { ...hardenOptions, linkBlockPolicy: "text-only" }],
   rehypeRegexTokens,
 ];
 

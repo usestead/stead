@@ -77,8 +77,11 @@ export class TenantLiveRecordLoader implements LiveRecordLoader {
 
   chat(owner: string, chatId: string) {
     return this.tenantDb.runAs(owner, async (tx) => {
-      const [chat, [lastMessage], running] = await Promise.all([
-        new ChatsRepository(tx).findById(chatId, owner),
+      const [[chat], [lastMessage], running] = await Promise.all([
+        new ChatsRepository(tx).findByOwner(owner, {
+          ids: [chatId],
+          archived: 'with',
+        }),
         new MessagesRepository(tx).findLatestPerOwnedChat(owner, [chatId]),
         new ChatJobsRepository(tx).countRunning(owner),
       ]);

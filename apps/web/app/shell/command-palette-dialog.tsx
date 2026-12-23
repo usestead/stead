@@ -5,9 +5,10 @@ import { useCallback, useState } from "react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import {
+  CircleAlertIcon,
+  KeyboardIcon,
   LoaderCircleIcon,
   MessageSquareTextIcon,
-  KeyboardIcon,
   SettingsIcon,
   SquarePenIcon,
   XIcon,
@@ -92,10 +93,12 @@ function useCommandPaletteState(
   const [query, setQuery] = useState("");
   const debounced = useDebouncedValue(query, 300);
 
-  const { data: searchResults, isFetching: isSearching } = useChatSearchQuery(
-    debounced,
-    open,
-  );
+  const {
+    data: searchResults,
+    isFetching: isSearching,
+    isError: searchFailed,
+    refetch: retrySearch,
+  } = useChatSearchQuery(debounced, open);
 
   const searching = debounced.trim().length >= MIN_SEARCH_LENGTH;
   // `query` has moved on but the 300ms debounce timer hasn't caught up yet —
@@ -130,6 +133,8 @@ function useCommandPaletteState(
     setQuery,
     searchResults,
     isSearching,
+    // Set only while the search has failed.
+    retryFailedSearch: searchFailed ? () => void retrySearch() : undefined,
     searching,
     resultsStale,
     run,
@@ -202,34 +207,69 @@ type CommandPaletteSearchResultsProps = {
   query: string;
   resultsStale: boolean;
   isSearching: boolean;
+  retryFailedSearch: (() => void) | undefined;
   searchResults: Array<ChatSearchResult> | undefined;
   onSelectChat: (chatId: string) => void;
 };
 
-/** The "Chats" group while a search term is active — server-matched and
- *  -ordered results, distinct from the client-side recent-chats list below. */
-function CommandPaletteSearchResults({
+/** The row that says a search is running or has failed, if either is so. */
+function CommandPaletteSearchStatus({
   query,
   resultsStale,
   isSearching,
+  retryFailedSearch,
   searchResults,
+}: Omit<CommandPaletteSearchResultsProps, "onSelectChat">) {
+  if (
+    resultsStale ||
+    (isSearching && (retryFailedSearch || !searchResults?.length))
+  ) {
+    return (
+      // Disabled item keeps cmdk's count non-zero, so "Searching…" and
+      // cmdk's own CommandEmpty never render together. Also covers
+      // the mid-debounce window (resultsStale): searchResults still
+      // answers the PREVIOUS term there, and — since server results
+      // now bypass cmdk's filter entirely (see
+      // passThroughServerResultsFilter) — showing them unguarded
+      // would flash the old term's matches for up to 300ms.
+      <CommandItem disabled value={`${query} searching`}>
+        <LoaderCircleIcon className="animate-spin" />
+        Searching…
+      </CommandItem>
+    );
+  }
+
+  if (!retryFailedSearch) return null;
+
+  return (
+    // The prefix passes cmdk's filter, so this row also keeps CommandEmpty
+    // from claiming that nothing matched. The key makes it a new row after
+    // "Searching…", which cmdk then selects for Enter.
+    <CommandItem
+      key="failed"
+      value={`${SEARCH_RESULT_VALUE_PREFIX}search failed`}
+      onSelect={retryFailedSearch}
+    >
+      <CircleAlertIcon />
+      Could not search chats.
+      <CommandShortcut>Try again</CommandShortcut>
+    </CommandItem>
+  );
+}
+
+/** The "Chats" group while a search term is active — server-matched and
+ *  -ordered results, distinct from the client-side recent-chats list below. */
+function CommandPaletteSearchResults({
   onSelectChat,
+  ...status
 }: CommandPaletteSearchResultsProps) {
+  const { resultsStale, searchResults } = status;
+
   return (
     <CommandGroup heading="Chats">
-      {resultsStale || (isSearching && !searchResults?.length) ? (
-        // Disabled item keeps cmdk's count non-zero, so "Searching…" and
-        // cmdk's own CommandEmpty never render together. Also covers
-        // the mid-debounce window (resultsStale): searchResults still
-        // answers the PREVIOUS term there, and — since server results
-        // now bypass cmdk's filter entirely (see
-        // passThroughServerResultsFilter) — showing them unguarded
-        // would flash the old term's matches for up to 300ms.
-        <CommandItem disabled value={`${query} searching`}>
-          <LoaderCircleIcon className="animate-spin" />
-          Searching…
-        </CommandItem>
-      ) : (
+      <CommandPaletteSearchStatus {...status} />
+      {/* A failed refresh keeps the earlier results of the same term. */}
+      {!resultsStale &&
         searchResults?.map((result) => (
           <CommandItem
             key={result.id}
@@ -256,8 +296,7 @@ function CommandPaletteSearchResults({
             </div>
             <CommandShortcut>Chat</CommandShortcut>
           </CommandItem>
-        ))
-      )}
+        ))}
     </CommandGroup>
   );
 }
@@ -334,6 +373,7 @@ type CommandPaletteListProps = {
   chats: Array<ChatResponse>;
   searchResults: Array<ChatSearchResult> | undefined;
   isSearching: boolean;
+  retryFailedSearch: (() => void) | undefined;
   searching: boolean;
   resultsStale: boolean;
   onSelectChat: (chatId: string) => void;
@@ -348,6 +388,7 @@ function CommandPaletteList({
   chats,
   searchResults,
   isSearching,
+  retryFailedSearch,
   searching,
   resultsStale,
   onSelectChat,
@@ -365,6 +406,7 @@ function CommandPaletteList({
           query={query}
           resultsStale={resultsStale}
           isSearching={isSearching}
+          retryFailedSearch={retryFailedSearch}
           searchResults={searchResults}
           onSelectChat={onSelectChat}
         />
@@ -414,6 +456,7 @@ export function CommandPaletteDialog({
         chats={chats}
         searchResults={searchResults}
         isSearching={isSearching}
+        retryFailedSearch={state.retryFailedSearch}
         searching={searching}
         resultsStale={resultsStale}
         onSelectChat={(chatId) => run(() => router.push(`/chat/${chatId}`))}

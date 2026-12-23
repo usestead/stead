@@ -28,7 +28,12 @@ import {
   SearchReindexDispatchService,
   type ChatReindexDispatcher,
 } from '../../search/search-reindex-dispatch.service';
-import { ChatsRepository, MessagesRepository } from '../chats-repository';
+import {
+  ChatsRepository,
+  MessagesRepository,
+  type ListedChat,
+} from '../chats-repository';
+import { type MessagePreview } from '../messages-repository';
 import {
   copyMessagesIntoNewChat,
   copyOwnedChat,
@@ -106,7 +111,9 @@ export class ChatsService {
       pinned?: 'only' | 'with' | 'exclude';
       archived?: 'only' | 'with';
     } = {},
-  ): Promise<Array<{ chat: Chat; lastMessage: Message | undefined }>> {
+  ): Promise<
+    Array<{ chat: ListedChat; lastMessage: MessagePreview | undefined }>
+  > {
     return this.tenantDb.runAs(userId, async (tx) => {
       // The preview query is many small indexed lookups; compiling its JSON
       // predicates with PostgreSQL JIT costs more than running them here.

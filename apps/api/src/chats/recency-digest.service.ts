@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { visibleMessageText } from './conversation-evidence';
-import { type Chat, type Message } from '../db/schema';
+import { type Message } from '../db/schema';
 import {
   TenantDbService,
   type Db,
@@ -11,7 +11,7 @@ import {
   canonicalWorkspaceLocator,
   formatChatExcerpt,
 } from './chat-row';
-import { ChatsRepository } from './chats-repository';
+import { ChatsRepository, type ListedChat } from './chats-repository';
 import {
   countEligiblePerOwnedChat,
   findEarliestUserMessagePerChat,
@@ -24,7 +24,10 @@ import {
 
 export const RECENCY_DIGEST_LIST_LIMIT = 10;
 
-function announcedEntry(chat: Chat, pinned: boolean): DigestAnnouncedEntry {
+function announcedEntry(
+  chat: ListedChat,
+  pinned: boolean,
+): DigestAnnouncedEntry {
   return {
     chatId: chat.id,
     pinned,
@@ -68,7 +71,7 @@ export type RecencyDigestResolver = Pick<
 >;
 
 function digestRow(
-  chat: Chat,
+  chat: ListedChat,
   opening: Message | undefined,
   latest: Message | undefined,
   messageCount: number,
@@ -101,7 +104,7 @@ function digestRow(
 async function hydrateDigestRows(
   tx: Db,
   ownerUserId: string,
-  candidates: ReadonlyArray<Chat>,
+  candidates: ReadonlyArray<ListedChat>,
 ): Promise<Array<ChatRow>> {
   const ids = candidates.map(({ id }) => id);
 
@@ -159,7 +162,7 @@ function changedFields(
 
 function batchCorrections(
   known: ReadonlyMap<string, DigestAnnouncedEntry>,
-  owned: ReadonlyMap<string, Chat>,
+  owned: ReadonlyMap<string, ListedChat>,
   pinned: ReadonlySet<string>,
   ids: ReadonlyArray<string>,
 ) {

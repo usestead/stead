@@ -326,6 +326,103 @@ export const SearchResults: Story = {
   },
 };
 
+// The failed search is retried once, a second later, before it is reported.
+const SEARCH_FAILURE_TIMEOUT_MS = 5000;
+let searchFails = false;
+
+function searchOrFail(results: Array<ChatSearchResultResponse>) {
+  if (searchFails) throw new TypeError("Failed to fetch");
+
+  return results;
+}
+
+/**
+ * A search that fails says so instead of claiming there are no matches. The
+ * actions stay, and the row runs the search again.
+ *
+ * @summary a failed search, and retrying it
+ */
+export const SearchFails: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    searchFails = true;
+
+    return routeFetch({
+      search: () => searchOrFail([searchResult("chat-1", "Settled plan")]),
+    })();
+  },
+  play: async ({ canvasElement }) => {
+    const input = await openPalette(canvasElement);
+    await userEvent.type(input, "sett");
+
+    const failure = await screen.findByRole(
+      "option",
+      { name: /Could not search chats/ },
+      { timeout: SEARCH_FAILURE_TIMEOUT_MS },
+    );
+
+    await expect(failure).toBeVisible();
+    await expect(screen.getByText("Settings")).toBeVisible();
+
+    // Settings is selected first here, so the retry is one arrow key away.
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await screen.findByText("Searching…");
+    await screen.findByRole(
+      "option",
+      { name: /Could not search chats/ },
+      { timeout: SEARCH_FAILURE_TIMEOUT_MS },
+    );
+
+    // Nothing local matches this term, which used to read as "No matches".
+    await userEvent.type(input, "led");
+    await screen.findByText("Searching…");
+    await screen.findByRole(
+      "option",
+      { name: /Could not search chats/ },
+      { timeout: SEARCH_FAILURE_TIMEOUT_MS },
+    );
+    await expect(screen.queryByText(/No matches/)).toBeNull();
+
+    searchFails = false;
+    await userEvent.keyboard("{Enter}");
+    await expect(await screen.findByText("Settled plan")).toBeVisible();
+    await expect(screen.queryByText("Could not search chats.")).toBeNull();
+  },
+};
+
+/**
+ * Reopening the palette runs the kept search again. When that fails, the
+ * earlier results stay below the failure.
+ *
+ * @summary a failed refresh keeps the earlier results
+ */
+export const SearchRefreshFails: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    searchFails = false;
+
+    return routeFetch({
+      search: () => searchOrFail([searchResult("chat-1", "My chat")]),
+    })();
+  },
+  play: async ({ canvasElement }) => {
+    const input = await openPalette(canvasElement);
+    await userEvent.type(input, "hello");
+    await screen.findByText("My chat");
+    await userEvent.keyboard("{Escape}");
+    await paletteClosed();
+
+    searchFails = true;
+    await openPalette(canvasElement);
+    await screen.findByText(
+      "Could not search chats.",
+      {},
+      { timeout: SEARCH_FAILURE_TIMEOUT_MS },
+    );
+    await expect(screen.getByText("My chat")).toBeVisible();
+  },
+};
+
 /**
  * A clear button appears once a query is typed and empties the input.
  *

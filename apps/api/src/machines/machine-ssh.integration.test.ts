@@ -87,7 +87,7 @@ describe('Machine SSH transport over a jump host (remote-machines)', () => {
   });
 
   afterAll(async () => {
-    await fixture.dispose();
+    await fixture?.dispose();
   });
 
   it('resolves the included alias through the bastion and runs paths.list, fs.read, and proc.bash', async () => {

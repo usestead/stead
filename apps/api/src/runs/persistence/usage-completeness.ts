@@ -110,15 +110,14 @@ export async function finalizeUsageCompleteness(
 ): Promise<void> {
   const { userId, runId, run, telemetry } = input;
 
-  const receipts = await new SystemPromptReceiptsRepository(tx).findByOwnedRun(
-    runId,
-    userId,
-  );
+  const attemptIds = await new SystemPromptReceiptsRepository(
+    tx,
+  ).findAttemptIdsByOwnedRun(runId, userId);
 
   // The segment read matters only when a receipt names another attempt or the
   // follow-up flag below is in play.
-  const others = receipts.filter(
-    ({ attemptId }) => attemptId !== input.attemptId,
+  const others = attemptIds.filter(
+    (attemptId) => attemptId !== input.attemptId,
   );
 
   const segmentAttempts =
@@ -138,6 +137,6 @@ export async function finalizeUsageCompleteness(
   telemetry.complete =
     telemetry.complete === true &&
     (input.closedBySteer === true || run?.status === 'completed') &&
-    !others.some(({ attemptId }) => segmentAttempts?.has(attemptId) ?? true) &&
+    !others.some((attemptId) => segmentAttempts?.has(attemptId) ?? true) &&
     !replacedUsage;
 }
