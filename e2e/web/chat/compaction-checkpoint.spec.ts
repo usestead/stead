@@ -154,7 +154,13 @@ test.describe("compaction checkpoint (worker execution mode)", () => {
     // The server's transcript is replaced by the live one once its renderer
     // loads; `precedes` holds element handles, so take them from the live one.
     await expect(page.locator("[data-held-transcript]")).toHaveCount(0);
-    const triggeringMessage = page.getByText("And what about next steps?");
+
+    // Inside the log role: React's hidden stream segment can still hold the
+    // server's copy of the transcript, which a page-wide lookup also matches.
+    const triggeringMessage = page
+      .getByRole("log")
+      .getByText("And what about next steps?");
+
     await expect(triggeringMessage).toBeVisible();
     // Between the absorbed first answer and the triggering turn.
     expect(
