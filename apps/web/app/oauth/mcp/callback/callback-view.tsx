@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 
 import {
@@ -77,7 +76,9 @@ function OwnerResult({
   return (
     <>
       <p>{state.serverName} is connected.</p>
-      <Link
+      {/* Not `Link`: a client-side navigation keeps this document, and with it
+          this page's Content-Security-Policy, for the rest of the app. */}
+      <a
         href={
           state.chatId === null
             ? "/settings/mcp-servers"
@@ -86,7 +87,7 @@ function OwnerResult({
         className={buttonVariants({ variant: "outline" })}
       >
         {state.chatId === null ? "Back to Settings" : "Back to the Chat"}
-      </Link>
+      </a>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import { contrastKnownIssue232 } from "@workspace/ui/components/known-a11y-issues";
 
@@ -89,11 +89,30 @@ export const OwnerConnected: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
+    const link = canvas.getByRole("link", { name: "Back to the Chat" });
+
     await expect(canvas.getByText("docs is connected.")).toBeVisible();
-    await expect(
-      canvas.getByRole("link", { name: "Back to the Chat" }),
-    ).toHaveAttribute("href", "/chat/00000000-0000-4000-8000-000000000001");
+    await expect(link).toHaveAttribute(
+      "href",
+      "/chat/00000000-0000-4000-8000-000000000001",
+    );
     await expect(canvas.queryByLabelText("Completion value")).toBeNull();
+
+    // The browser must load the Chat as a new document: a client-side
+    // navigation would keep this page's Content-Security-Policy.
+    const leaving = new Promise<boolean>((resolve) => {
+      window.addEventListener(
+        "click",
+        (event) => {
+          resolve(!event.defaultPrevented);
+          event.preventDefault();
+        },
+        { once: true },
+      );
+    });
+
+    await userEvent.click(link);
+    await expect(await leaving).toBe(true);
   },
 };
 
