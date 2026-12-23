@@ -272,6 +272,21 @@ describe('readJob live output redaction', () => {
     expect(content).toContain(' after');
   });
 
+  it('drops a credential prefix that the live capture ends on', async () => {
+    const prefix = SECRET.slice(0, 9);
+
+    const result = await readJob(
+      contextOf(outputAt(`printed so far ${prefix}`)),
+      'read',
+      'job://bash-1/stdout',
+    );
+
+    const content = contentOf(result);
+
+    expect(content).toContain('printed so far ');
+    expect(content).not.toContain(prefix);
+  });
+
   it('does not expose a credential prefix cut by the live-read byte bound', async () => {
     const byteBound = BASH_BOUNDS.outputBound * 4;
     const prefixLength = 9;
