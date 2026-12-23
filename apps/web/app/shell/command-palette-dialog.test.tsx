@@ -14,7 +14,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import type { ChatSearchResult } from "@/lib/services/chat/search";
@@ -57,10 +57,12 @@ const chatUpserted: Extract<LiveMessage, { type: "chat.upserted" }> = {
 
 let requests: Array<string>;
 let searchResults: Array<ChatSearchResult>;
+let searchFails: boolean;
 
 beforeEach(() => {
   requests = [];
   searchResults = [];
+  searchFails = false;
   // cmdk observes its list's size and scrolls the selected row into view.
   vi.stubGlobal(
     "ResizeObserver",
@@ -79,6 +81,9 @@ beforeEach(() => {
 
     requests.push(pathname);
 
+    if (searchFails && pathname.endsWith("/search"))
+      throw new TypeError("Failed to fetch");
+
     return jsonResponse(
       pathname.endsWith("/search") ? { results: searchResults } : [],
     );
@@ -87,6 +92,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -166,4 +172,19 @@ it("reads a chat it missed although a live write came before the reopen", async 
   await waitFor(() => expect(requests).toEqual(["/api/v1/chats/search"]));
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expect(requests).toEqual(["/api/v1/chats/search"]);
+});
+
+it("reports a failed search after one retry", async () => {
+  vi.useFakeTimers();
+  searchFails = true;
+  // The app's client keeps TanStack's default of three retries.
+  render(palette(new QueryClient(), true));
+  fireEvent.change(searchInput(), { target: { value: "hello" } });
+
+  // The debounce, then the pause before the one retry.
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  await act(() => vi.advanceTimersByTimeAsync(1100));
+  expect(screen.getByText("Could not search chats.")).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(requests.filter((path) => path.endsWith("/search"))).toHaveLength(2);
 });
