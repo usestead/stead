@@ -15,12 +15,13 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { TenantDbService, type Db } from '../db/tenant-db.service';
 import type { ProjectBoundPayload } from './project-selection';
-import { RunEventsRepository, RunsRepository } from './runs-repository';
+import * as runStatus from './run-status';
+import { RunEventsRepository } from './runs-repository';
 import {
   createRunEventTranslator,
   RunStreamBridgeService,
 } from './run-stream-bridge';
-import type { Run, RunEvent } from '../db/schema/chats';
+import type { RunEvent } from '../db/schema/chats';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -79,14 +80,17 @@ function bridgeFixture() {
     transaction: async <T>(callback: (tx: Db) => Promise<T>) => callback(db),
   });
 
-  vi.spyOn(tenantDb, 'runAs').mockImplementation(
-    async <T>(_userId: string, callback: (tx: Db) => Promise<T>) =>
-      callback(db),
-  );
+  const runAs = vi
+    .spyOn(tenantDb, 'runAs')
+    .mockImplementation(
+      async <T>(_userId: string, callback: (tx: Db) => Promise<T>) =>
+        callback(db),
+    );
 
   return {
     bridge: new RunStreamBridgeService(tenantDb),
     tenantDb,
+    runAs,
   };
 }
 
@@ -1535,37 +1539,9 @@ describe('RunStreamBridgeService', () => {
       .spyOn(RunEventsRepository.prototype, 'listByRunId')
       .mockResolvedValue([]);
 
-    const findById = vi
-      .spyOn(RunsRepository.prototype, 'findById')
-      .mockResolvedValue({
-        id: RUN_ID,
-        kind: 'turn',
-        origin: 'owner',
-        chatId: '00000000-0000-4000-8000-000000000002',
-        messageId: null,
-        userId: 'user-1',
-        modelId: 'model-1',
-        selector: 'model-1',
-        activeAttemptId: null,
-        completedAttemptId: null,
-        turnToolAvailability: null,
-        status: 'completed',
-        workerId: null,
-        cancelRequestedAt: null,
-        error: null,
-        createdAt: new Date('2026-01-01T00:00:00.000Z'),
-        startedAt: null,
-        finishedAt: null,
-        wakeGeneration: 0,
-        currentJobId: null,
-        awaiting: null,
-        effort: null,
-        selectedEffort: null,
-        selectionRevision: null,
-        permissionMode: 'default' as const,
-        followUpAction: null,
-        sourceRunId: null,
-      });
+    const findRunStatus = vi
+      .spyOn(runStatus, 'findRunStatus')
+      .mockResolvedValue('completed');
 
     const { bridge } = bridgeFixture();
 
@@ -1574,7 +1550,11 @@ describe('RunStreamBridgeService', () => {
     await expect(response.text()).resolves.toBe(RUN_STARTED_FRAME);
     // The pass that saw no events, then the re-drain after the terminal row.
     expect(listByRunId).toHaveBeenCalledTimes(2);
-    expect(findById).toHaveBeenCalledWith(RUN_ID, 'user-1');
+    expect(findRunStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      RUN_ID,
+      'user-1',
+    );
   });
 
   it('emits the terminal event that commits between the drain and the row read', async () => {
@@ -1583,35 +1563,7 @@ describe('RunStreamBridgeService', () => {
     vi.spyOn(RunEventsRepository.prototype, 'listByRunId')
       .mockResolvedValueOnce([])
       .mockResolvedValue([runEvent(1, 'run.cancelled', null)]);
-    vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue({
-      id: RUN_ID,
-      kind: 'turn',
-      origin: 'owner',
-      chatId: '00000000-0000-4000-8000-000000000002',
-      messageId: null,
-      userId: 'user-1',
-      modelId: 'model-1',
-      selector: 'model-1',
-      activeAttemptId: null,
-      completedAttemptId: null,
-      turnToolAvailability: null,
-      status: 'cancelled',
-      workerId: null,
-      cancelRequestedAt: new Date('2026-01-01T00:00:00.000Z'),
-      error: null,
-      createdAt: new Date('2026-01-01T00:00:00.000Z'),
-      startedAt: null,
-      finishedAt: new Date('2026-01-01T00:00:00.000Z'),
-      wakeGeneration: 0,
-      currentJobId: null,
-      awaiting: null,
-      effort: null,
-      selectedEffort: null,
-      selectionRevision: null,
-      permissionMode: 'default' as const,
-      followUpAction: null,
-      sourceRunId: null,
-    });
+    vi.spyOn(runStatus, 'findRunStatus').mockResolvedValue('cancelled');
     const { bridge } = bridgeFixture();
 
     const body = await bridge
@@ -1644,35 +1596,7 @@ describe('RunStreamBridgeService', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValue([runEvent(1, 'run.completed', null)]);
 
-    vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue({
-      id: RUN_ID,
-      kind: 'turn',
-      origin: 'owner',
-      chatId: '00000000-0000-4000-8000-000000000002',
-      messageId: null,
-      userId: 'user-1',
-      modelId: 'model-1',
-      selector: 'model-1',
-      activeAttemptId: null,
-      completedAttemptId: null,
-      turnToolAvailability: null,
-      status: 'running_model',
-      workerId: null,
-      cancelRequestedAt: null,
-      error: null,
-      createdAt: new Date('2026-01-01T00:00:00.000Z'),
-      startedAt: null,
-      finishedAt: null,
-      wakeGeneration: 0,
-      currentJobId: null,
-      awaiting: null,
-      effort: null,
-      selectedEffort: null,
-      selectionRevision: null,
-      permissionMode: 'default' as const,
-      followUpAction: null,
-      sourceRunId: null,
-    });
+    vi.spyOn(runStatus, 'findRunStatus').mockResolvedValue('running_model');
     const { bridge } = bridgeFixture();
 
     const body = await bridge
@@ -1686,50 +1610,30 @@ describe('RunStreamBridgeService', () => {
     expect(body.endsWith(RUN_FINISHED_FRAME)).toBe(true);
     expect(listByRunId).toHaveBeenCalledTimes(4);
   });
+
+  it('opens one transaction per poll of an idle run', async () => {
+    vi.spyOn(RunEventsRepository.prototype, 'listByRunId')
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([runEvent(1, 'run.completed', null)]);
+    vi.spyOn(runStatus, 'findRunStatus').mockResolvedValue('running_model');
+    const { bridge, runAs } = bridgeFixture();
+
+    await bridge.createUiMessageStreamResponse(STREAM_INPUT).text();
+
+    // Two idle polls, then the one that reads the terminal event.
+    expect(runAs).toHaveBeenCalledTimes(3);
+  });
+
   it('closes a quota-waiting stream when cancelled during its poll delay', async () => {
     const firstPoll = Promise.withResolvers<void>();
     vi.spyOn(RunEventsRepository.prototype, 'listByRunId').mockResolvedValue(
       [],
     );
-    vi.spyOn(RunsRepository.prototype, 'findById').mockImplementation(() => {
+    vi.spyOn(runStatus, 'findRunStatus').mockImplementation(() => {
       firstPoll.resolve();
 
-      return Promise.resolve({
-        id: RUN_ID,
-        kind: 'turn',
-        origin: 'owner',
-        chatId: '00000000-0000-4000-8000-000000000002',
-        messageId: null,
-        userId: 'user-1',
-        modelId: 'model-1',
-        selector: 'model-1',
-        activeAttemptId: null,
-        completedAttemptId: null,
-        turnToolAvailability: null,
-        status: 'awaiting_quota',
-        workerId: null,
-        cancelRequestedAt: null,
-        error: null,
-        createdAt: new Date('2026-01-01T00:00:00.000Z'),
-        startedAt: null,
-        finishedAt: null,
-        wakeGeneration: 3,
-        currentJobId: 'quota-wake-job',
-        awaiting: {
-          kind: 'quota',
-          failureClass: 'quota_exhausted',
-          resetsAt: '2026-11-19T14:00:00.000Z',
-          wakeAt: '2026-11-19T14:01:00.000Z',
-          resumeAt: 'request',
-          waitCount: 1,
-        },
-        effort: null,
-        selectedEffort: null,
-        selectionRevision: null,
-        permissionMode: 'default',
-        followUpAction: null,
-        sourceRunId: null,
-      });
+      return Promise.resolve('awaiting_quota');
     });
     const controller = new AbortController();
     const { bridge } = bridgeFixture();
@@ -2145,36 +2049,6 @@ describe('RunStreamBridgeService response contract', () => {
 });
 
 describe('RunStreamBridgeService terminal-status fallbacks', () => {
-  const terminalRun = (status: Run['status']): Run => ({
-    id: RUN_ID,
-    kind: 'turn',
-    origin: 'owner',
-    chatId: '00000000-0000-4000-8000-000000000002',
-    messageId: null,
-    userId: 'user-1',
-    modelId: 'model-1',
-    selector: 'model-1',
-    activeAttemptId: null,
-    completedAttemptId: null,
-    turnToolAvailability: null,
-    status,
-    workerId: null,
-    cancelRequestedAt: null,
-    error: null,
-    createdAt: new Date('2026-01-01T00:00:00.000Z'),
-    startedAt: null,
-    finishedAt: null,
-    effort: null,
-    selectedEffort: null,
-    selectionRevision: null,
-    permissionMode: 'default' as const,
-    followUpAction: null,
-    sourceRunId: null,
-    wakeGeneration: 0,
-    currentJobId: null,
-    awaiting: null,
-  });
-
   it('stops on a terminal run row that never published a terminal event', async () => {
     for (const status of ['cancelled', 'expired'] as const) {
       vi.restoreAllMocks();
@@ -2182,16 +2056,20 @@ describe('RunStreamBridgeService terminal-status fallbacks', () => {
         [],
       );
 
-      const findById = vi
-        .spyOn(RunsRepository.prototype, 'findById')
-        .mockResolvedValue(terminalRun(status));
+      const findRunStatus = vi
+        .spyOn(runStatus, 'findRunStatus')
+        .mockResolvedValue(status);
 
       const { bridge } = bridgeFixture();
 
       await expect(
         bridge.createUiMessageStreamResponse(STREAM_INPUT).text(),
       ).resolves.toBe(RUN_STARTED_FRAME);
-      expect(findById).toHaveBeenCalledWith(RUN_ID, 'user-1');
+      expect(findRunStatus).toHaveBeenCalledWith(
+        expect.anything(),
+        RUN_ID,
+        'user-1',
+      );
     }
   });
 

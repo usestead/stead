@@ -8,6 +8,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { runEvents, runs, type RunStatus } from '../db/schema/chats';
+import { type Db } from '../db/tenant-db.service';
 
 /** A dispatch records availability. The terminal event distinguishes an
  * empty monitor completion from a legacy completion without that record. */
@@ -149,4 +150,19 @@ export function markFinishedPredicate(
       ? [queueIdentityPredicate(expectedQueueIdentity)]
       : []),
   );
+}
+
+/** The status of one Run, owner-scoped; undefined when it does not exist. */
+export async function findRunStatus(
+  db: Db,
+  runId: string,
+  userId: string,
+): Promise<RunStatus | undefined> {
+  const [row] = await db
+    .select({ status: runs.status })
+    .from(runs)
+    .where(and(eq(runs.id, runId), eq(runs.userId, userId)))
+    .limit(1);
+
+  return row?.status;
 }
