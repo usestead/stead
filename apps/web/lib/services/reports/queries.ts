@@ -40,7 +40,7 @@ export function useReportsQuery(type: ReportType | null) {
       ),
     initialPageParam: undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    // A filter change dims the list instead of emptying it.
+    // A filter change keeps the old rows until the new ones arrive.
     placeholderData: keepPreviousData,
   });
 }

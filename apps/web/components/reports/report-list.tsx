@@ -11,7 +11,6 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@workspace/ui/components/toggle-group";
-import { cn } from "@workspace/ui/lib/utils";
 
 import { ReportType, type ReportTypeCount } from "@/lib/api/generated/models";
 import { REPORT_TYPE_LABELS } from "@/lib/services/reports/labels";
@@ -51,8 +50,16 @@ type ReportListProps<Row> = {
   renderAction?: (report: Row) => ReactNode;
 };
 
-const total = (counts: ReadonlyArray<ReportTypeCount>) =>
-  counts.reduce((sum, { count }) => sum + count, 0);
+/** How many reports the filter covers; `null` is every type. */
+const total = (
+  counts: ReadonlyArray<ReportTypeCount>,
+  type: ReportType | null,
+) =>
+  counts.reduce(
+    (sum, entry) =>
+      type === null || entry.type === type ? sum + entry.count : sum,
+    0,
+  );
 
 /** All types, then each type that has reports or is the filter. */
 function filterOptions(
@@ -60,7 +67,7 @@ function filterOptions(
   counts: ReadonlyArray<ReportTypeCount>,
 ) {
   return [
-    { value: ALL_TYPES, label: "All", count: total(counts) },
+    { value: ALL_TYPES, label: "All", count: total(counts, null) },
     ...Object.values(ReportType).flatMap((value) => {
       const count = counts.find((entry) => entry.type === value)?.count ?? 0;
 
@@ -181,7 +188,8 @@ function MoreReports<Row>({
       </LoadError>
     );
 
-  if (!query.hasNextPage) return null;
+  // While a filter loads, the rows and pages are still the previous one's.
+  if (!query.hasNextPage || query.isPlaceholderData) return null;
 
   return (
     <div className="flex items-center justify-between gap-3">
@@ -216,11 +224,7 @@ function ReportRows<Row extends ReportRow>({
   return (
     <Card>
       <CardContent>
-        <ul
-          aria-label="Reports"
-          aria-busy={busy}
-          className={cn("divide-y transition-opacity", busy && "opacity-50")}
-        >
+        <ul aria-label="Reports" aria-busy={busy} className="divide-y">
           {items.map((report) => (
             <ReportItem
               key={report.id}
@@ -260,6 +264,10 @@ export function ReportList<Row extends ReportRow>({
   const items = query.data.pages.flatMap((page) => page.items);
   const counts = query.data.pages.at(-1)?.counts ?? [];
 
+  // The previous filter had no rows, so there is nothing to keep meanwhile.
+  if (query.isPlaceholderData && items.length === 0)
+    return <ReportListSkeleton />;
+
   if (type === null && items.length === 0)
     return <EmptyReports>{empty}</EmptyReports>;
 
@@ -276,11 +284,7 @@ export function ReportList<Row extends ReportRow>({
       <MoreReports
         query={query}
         shown={items.length}
-        of={total(
-          type === null
-            ? counts
-            : counts.filter((entry) => entry.type === type),
-        )}
+        of={total(counts, type)}
       />
     </div>
   );

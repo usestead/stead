@@ -309,3 +309,36 @@ export const LoadMore: Story = {
     await expect(fetchNextReports).toHaveBeenCalledOnce();
   },
 };
+
+/** While another type loads, the old rows stay, without their page count. */
+export const FilterLoading: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    useReportsQuery.mockReturnValue({
+      ...loaded([toolReport]),
+      isPlaceholderData: true,
+      hasNextPage: true,
+    });
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("list", { name: "Reports" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await expect(canvas.queryByText(/^Showing/)).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Load more" }),
+    ).toBeNull();
+  },
+};
+
+/** Leaving a type whose last report was deleted does not claim that no report exists. */
+export const FilterLoadingFromEmpty: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    useReportsQuery.mockReturnValue({ ...loaded([]), isPlaceholderData: true });
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByText("No reports yet")).toBeNull();
+  },
+};
