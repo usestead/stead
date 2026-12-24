@@ -105,7 +105,7 @@ therefore takes part in every place where a pending steer does:
 - `lockPendingBoundary` (`:238`) at a step boundary, at the final answer, and when a user message of
   the owner starts a Run: a send, a promoted queue item, or a paused item that the owner releases.
 
-Each of those reads applies the eligibility filter. An item that is not eligible is in none of
+A withdrawal can make a later item eligible, so the withdrawal of a `chat` item runs the same signal and wake as an admission. Each of those reads applies the eligibility filter. An item that is not eligible is in none of
 them: it cannot hold a higher-mode Run open, and it starts a Run of its own after that Run
 completes. No message wakes a quota wait, and no owner steer does either (`quota-wait`, "Only the
 deadline job, a cancellation, and Continue on next candidate wake a quota wait").
@@ -123,8 +123,7 @@ later message arrives, which is the answer to the order question.
 promotion (`runs/queue-promotion.ts:74`) takes the first owner queue item whenever a Run completes.
 A message-started Run that completes in a stopped Chat would therefore start the owner's paused
 items. Leo decided on 2026-12-24 that the message still starts its Run and that the owner's items
-stay paused. `chats.queue_paused_at` is set where `pauseBehind` runs today and where a promotion
-finds an item that it cannot start. It is cleared by each act of the owner that `run-steering`
+stay paused. `chats.queue_paused_at` is set whenever a Run ends and an owner item stays pending with no Run for it: where `pauseBehind` runs today, where a promotion finds an item that it cannot start, and where a promotion returns early for an archived Chat. It is cleared by each act of the owner that `run-steering`
 lists: a send, a follow-up Run, `/compact`, and a mode change to steer or interrupt. Promotion reads
 it, the deliveries API reports it, and the web labels the queue from it. The web derives the label
 today from "no live Run and a pending owner item", which is false while a message-started Run is
@@ -382,6 +381,7 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 - [Each eligible message moves the recipient's open foreground command to the background, as an
   owner steer does] → Leo chose one logic for owner and peer messages. A message that is not
   eligible has no such effect, and the write chain bounds how often it can occur.
+- [A message that joins a message-started Run at its final answer changes what the fallback relay carries: the last reply answers the later message] → An owner steer has the same effect today. The first sender can read the earlier reply through the `chat://` locator that the relay names.
 - [Two Chats that steer each other keep both Runs live] → Each steer is one charge on the write
   chain, and the execution ceiling of each Run still applies.
 - [A coordinator with several workers shares one count of 100] → The operator raises or disables
@@ -407,8 +407,7 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 
 The schema change is additive: one table, one column on `runs` with a default, nullable columns on
 `chat_deliveries` for the body, the kind, the source Run, and the write chain, and one more value
-for two text columns that have no database enum. The column default gives each existing Run a chain
-of its own, so no backfill statement is needed.
+for two text columns that have no database enum. The column default gives each existing Run a chain of its own. One statement in the migration sets the queue pause for each Chat that has a pending owner item and no live Run, because such a queue is paused today without a stored state.
 
 An installation that allows the whole `write` tool admits Chat writes from the first deploy. The
 operator page says how a reject clause refuses them in a `default` Run, and that `bypass` skips it.

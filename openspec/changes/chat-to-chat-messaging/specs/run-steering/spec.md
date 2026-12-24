@@ -32,7 +32,7 @@ A `chat` item MUST have mode `chat`, no parts, and the sender Chat of `chat-mess
 
 ### Requirement: The queue pauses after a Run that does not complete
 
-A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `interrupt` items MUST then become `queue` items before the other queue items, in their order. The queue of the Chat MUST then be paused, and it MUST stay paused until the owner acts. While the queue is paused, a pending item other than a `chat` item MUST NOT start a Run. This rule MUST apply also when a Run of the Chat completes. The owner acts when they send a message, start a follow-up Run, send `/compact`, or change an item to `steer` or `interrupt`. `GET /api/v1/chats/:chatId/deliveries` MUST report if the queue is paused. `chat-messaging` specifies when a pending `chat` item starts a Run.
+A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `interrupt` items MUST then become `queue` items before the other queue items, in their order. The queue of the Chat MUST then be paused. The queue MUST also be paused when a Run completes and a pending `owner` item starts no Run. A paused queue MUST stay paused until the owner acts. While the queue is paused, a pending `owner` item MUST NOT start a Run. This rule MUST apply also when a Run of the Chat completes. The owner acts when they send a message, start a follow-up Run, send `/compact`, or change an item to `steer` or `interrupt`. `GET /api/v1/chats/:chatId/deliveries` MUST report if the queue is paused. `chat-messaging` specifies when a pending `chat` item starts a Run.
 
 #### Scenario: A failed Run pauses the queue
 
@@ -49,6 +49,16 @@ A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `inte
 
 - **WHEN** the queue is paused with one owner queue item, and a Run that a host message started completes
 - **THEN** the owner queue item stays pending, and the queue stays paused
+
+#### Scenario: The deliveries list reports the pause
+
+- **WHEN** the owner sends `GET` for the deliveries of a Chat whose queue is paused
+- **THEN** the result reports that the queue is paused
+
+#### Scenario: A job notice still starts a Run on a paused queue
+
+- **WHEN** the queue is paused, the latest Run of the Chat is `completed`, and a job of the Chat succeeds
+- **THEN** the job notice starts a Run as `background-jobs` specifies, and the owner queue item stays pending
 
 ### Requirement: A delivered message is a Run event
 

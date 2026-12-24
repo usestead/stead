@@ -50,7 +50,7 @@ for each scenario of that requirement passes. Requirement names are from
 - [ ] 1.2 Add the chain store: the one-statement charge with a limit argument, and removal with the last Run or item that holds the chain id (D6). Verify with database tests of the store: two parallel first charges of one chain give the count 2, two charges at one below the limit give exactly one success, and a chain row stays while another Run holds its id.
 - [ ] 1.3 Verify isolation in the database.
   - "A write chain belongs to one owner"
-- [ ] 1.4 Store the queue pause on the Chat: set it where a Run ends without completion and where a promotion cannot start its item, clear it on each act of the owner, read it in promotion, and report it in the deliveries API (design D2). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation. Verify that `pnpm db:generate` reports no schema changes.
+- [ ] 1.4 Store the queue pause on the Chat: set it whenever a Run ends and an owner item stays pending with no Run for it, clear it on each act of the owner, read it in promotion, and report it in the deliveries API (design D2). The migration sets it for each Chat that is paused today. Prove the completed-Run scenarios through a job-notice Run on a queue that a promotion paused, because no Chat-to-Chat message exists in this layer. Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation. Verify that `pnpm db:generate` reports no schema changes.
   - `run-steering`: "The queue pauses after a Run that does not complete"
   - `run-steering`: "Queue items start one Run each after a completed Run"
 - [ ] 1.5 Label the queue as paused from the stored state in the web client. Verify with stories. Update the queue pause paragraph of `SPEC.md`, and add `.changeset/chat-to-chat-messaging.md`.
@@ -92,6 +92,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "The messages of one step boundary share one message"
   - "A message that joins a Run does not change that Run"
   - "An eligible message acts on a live Run as an owner steer does"
+  - "A message can become eligible after its write"
   - "A message that is not eligible has no effect on a live Run"
   - "A message does not end a Run of the recipient Chat"
   - "A message that a Run took but did not send returns to pending"
@@ -104,6 +105,9 @@ for each scenario of that requirement passes. Requirement names are from
   - `run-steering`: "A steer and a notice signal the worker"
   - `durable-runs`: "A Run starts to wait only when nothing is pending"
   - `durable-runs`: "One waker resumes a Run that waits"
+  - `bash-execution`: "A foreground host command moves to the background"
+  - `background-jobs`: "A wait ends early without a settlement"
+  - `tool-calling`: "A tool can yield to a steer"
 - [ ] 2.7 Set chain membership on each Run start path, reset it when an owner steer or interrupt reaches a Run, charge each accepted write, and refuse at `runs.maxWritesPerChain` (D6, D12). Add the setting to the configuration schema, the defaults, and the example configuration.
   - "Each Run is on one write chain"
   - "An action of the owner starts a new write chain"
@@ -148,6 +152,8 @@ for each scenario of that requirement passes. Requirement names are from
   - A new `docs/product/operator/chat-messaging.md` with an entry in the operator index: the limit, the reject clause for a `default` Run, and the fact that `bypass` skips it.
   - `docs/product/operator/native-files.md`, which says that `write` refuses the scheme.
   - `docs/product/reference/mutation-recovery.md`, which describes an unknown outcome only for a file or a Machine.
+  - `docs/product/reference/tools/bash.md` and `docs/product/reference/tools/wait.md`, which name only a steer, an interrupt, and a job notice as what ends a foreground command or a wait.
+  - `SPEC.md`: the paragraph on what wakes a Run that waits.
   - `docs/product/threat-model.md`: a passage on writes between Chats (design T10 to T12).
 
 ## 3. `chat-to-chat-messaging/owner-surfaces`

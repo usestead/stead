@@ -161,6 +161,10 @@ New decisions:
   messages and interrupts" make the pause a stored state.
 - `durable-runs`: "A Run starts to wait only when nothing is pending" and "One waker resumes a Run
   that waits" name an eligible `chat` item.
+- `bash-execution`, `background-jobs`, and `tool-calling`: one requirement each lists what makes an
+  open call return early, and each now names an eligible `chat` item. They are "A foreground host
+  command moves to the background", "A wait ends early without a settlement", and "A tool can yield
+  to a steer".
 - `turn-actions`: "A turn that a host message started accepts follow-up Runs" keeps every context
   item of the host message, not only `job` items.
 - `model-failover`: "Every Run records its origin" names the Run that a Chat-to-Chat message starts.

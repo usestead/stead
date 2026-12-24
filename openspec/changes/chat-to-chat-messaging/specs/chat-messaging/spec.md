@@ -246,7 +246,7 @@ Stead MUST deliver the Chat-to-Chat messages of one recipient Chat in the order 
 
 ### Requirement: A message joins a Run only if it cannot raise authority
 
-A pending Chat-to-Chat message is eligible for a Run when the mode of its source Run is not lower. The comparison is with the mode of the Run that takes it. A Run MUST take its eligible messages in their order. It takes them at the user message of the owner that starts it, and at each step boundary. A message that is not eligible MUST stay pending.
+A pending Chat-to-Chat message is eligible for a Run when two conditions hold. The mode of its source Run is not lower than the mode of that Run. Each older pending Chat-to-Chat message of that Chat is eligible also. A Run MUST take its eligible messages in their order. It takes them at the user message of the owner that starts it, and at each step boundary. A message that is not eligible MUST stay pending.
 
 #### Scenario: A bypass writer steers a default Run
 
@@ -263,6 +263,11 @@ A pending Chat-to-Chat message is eligible for a Run when the mode of its source
 
 - **WHEN** a message from a `default` Run is pending for a live `bypass` Run, and a `bypass` Run then writes to the same Chat
 - **THEN** both messages stay pending, and the live Run gets neither
+
+#### Scenario: A held pair lets the Run complete
+
+- **WHEN** those two messages are pending while the live `bypass` Run writes its last reply
+- **THEN** the Run completes, and one Run then starts on the older message
 
 ### Requirement: The messages of one step boundary share one message
 
@@ -306,6 +311,16 @@ An eligible pending Chat-to-Chat message MUST act on a live Run as a pending `st
 
 - **WHEN** an eligible message arrives while the model writes its last reply of the Run
 - **THEN** the Run does not complete, and its next model request holds the message
+
+### Requirement: A message can become eligible after its write
+
+A pending Chat-to-Chat message can become eligible when the owner withdraws an older message that was not eligible. Stead MUST then apply the effects of an eligible message, as at a write.
+
+#### Scenario: The owner withdraws the message that held another
+
+- **WHEN** a message that is not eligible holds back an eligible one, and the live Run waits on a background job
+- **AND** the owner withdraws the first message
+- **THEN** one queue job continues the Run, and the Run takes the second message at that step boundary
 
 ### Requirement: A message that is not eligible has no effect on a live Run
 
