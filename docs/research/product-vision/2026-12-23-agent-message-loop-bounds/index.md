@@ -19,3 +19,9 @@ be.
   peer harnesses do with a message for a stopped session, how far a stop reaches,
   what a sender learns when its recipient ends early, and what deletion does to
   queued messages.
+- [Agent sessions that a person stopped: refuse, hold, or start](./stopped-recipient-agents.md) -
+  Which of refuse, hold, and start thirteen agent systems use after a person
+  stops a session, the hybrids among them, and the failures reported under each.
+- [Messages for a deliberately stopped recipient outside agent harnesses](./stopped-recipient-systems.md) -
+  The same choice in actor runtimes, workflow engines, job queues, messaging,
+  and CI, with what a hold costs and what the sender is told.
