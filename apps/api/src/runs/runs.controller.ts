@@ -462,9 +462,9 @@ function formatSseEvent(event: RunEvent): string {
 
 /**
  * The owner's view of a stored event: no resolved host cwd, no retained read
- * bytes (retain-read-media D4), and no text-part or tool-call provider
- * metadata or `model.delta` part id (design A7) — the adapter's ids and
- * metadata stay on the server.
+ * bytes (retain-read-media D4), and no opaque provider metadata or
+ * `model.delta` part id (design A7) — provider metadata never leaves the
+ * server.
  */
 function ownerEventForSse(event: RunEvent): RunEvent {
   if (!isRecord(event.payload)) {

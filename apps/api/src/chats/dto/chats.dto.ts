@@ -496,8 +496,8 @@ export function toChatMessageResponse(
     senderUserId: message.senderUserId,
     host: message.role === 'user' && message.senderUserId === null,
     // Retained bytes stay on the server (retain-read-media D4), and so does
-    // the opaque provider metadata of a text part or a tool call (design A7):
-    // replay reads the stored row, never this response.
+    // the opaque provider metadata of every part (design A7): replay reads the
+    // stored row, never this response.
     parts: withoutProviderMetadata(withoutRetainedMedia(message.parts)),
     attachments: message.attachments,
     usage: isRecord(message.usage) ? message.usage : null,

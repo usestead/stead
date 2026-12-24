@@ -1,4 +1,7 @@
-import { withoutProviderMetadataPayload } from './provider-metadata-egress';
+import {
+  withoutProviderMetadata,
+  withoutProviderMetadataPayload,
+} from './provider-metadata-egress';
 
 /** The opaque continuation state a Responses-wire adapter attaches to a call. */
 const PROVIDER_METADATA = {
@@ -26,7 +29,52 @@ const TOOL_READ_PART_WITHOUT_METADATA = {
   outcome: 'success',
 };
 
+/** A stored reasoning part, and what every client must receive of it. */
+const REASONING_PART = {
+  type: 'reasoning',
+  text: 'think',
+  step: 2,
+  state: 'done',
+  providerMetadata: PROVIDER_METADATA,
+};
+
+const REASONING_PART_WITHOUT_METADATA = {
+  type: 'reasoning',
+  text: 'think',
+  step: 2,
+  state: 'done',
+};
+
+describe('withoutProviderMetadata', () => {
+  it('removes only a reasoning part’s provider metadata', () => {
+    expect(withoutProviderMetadata([REASONING_PART])).toEqual([
+      REASONING_PART_WITHOUT_METADATA,
+    ]);
+    // The stored part keeps its metadata: a later request replays it.
+    expect(REASONING_PART.providerMetadata).toBe(PROVIDER_METADATA);
+  });
+
+  it('returns a reasoning part without metadata by identity', () => {
+    const bare = { type: 'reasoning', text: 'think', step: 0 };
+    const parts = [bare];
+
+    expect(withoutProviderMetadata(parts)).toBe(parts);
+    expect(withoutProviderMetadata([REASONING_PART, bare])[1]).toBe(bare);
+  });
+});
+
 describe('withoutProviderMetadataPayload', () => {
+  it('removes a run.continued payload’s reasoning metadata from its kept parts', () => {
+    const payload = { runId: 'run-1', parts: [REASONING_PART, TOOL_READ_PART] };
+
+    expect(withoutProviderMetadataPayload('run.continued', payload)).toEqual({
+      runId: 'run-1',
+      parts: [REASONING_PART_WITHOUT_METADATA, TOOL_READ_PART_WITHOUT_METADATA],
+    });
+    // The stored payload keeps its metadata: the Continue Run replays it.
+    expect(payload.parts[0]).toBe(REASONING_PART);
+  });
+
   it('removes a run.suspended payload’s part metadata from its kept parts', () => {
     const textPart = { type: 'text', text: 'kept' };
 
