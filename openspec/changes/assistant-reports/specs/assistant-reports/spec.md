@@ -91,12 +91,13 @@ The `report` tool MUST declare the read-only classification. A `read-only` Run M
 
 ### Requirement: The owner lists and deletes own reports
 
-The API MUST let an owner list the reports of that owner, newest first, one page at a time. The list MUST accept a `type` filter. Each item MUST include the Chat ID, the Chat title, and the sequence of the message that the Run answered when it recorded the report. A later steer MUST NOT change that sequence. The API MUST let the owner delete one report.
+The API MUST let an owner list the reports of that owner, newest first, one page at a time. The list MUST accept a `type` filter. Each page MUST include the number of reports of each type, without regard to the filter. Each item MUST include the Chat ID, the Chat title, and the sequence of the message that the Run answered when it recorded the report. A later steer MUST NOT change that sequence. The API MUST let the owner delete one report.
 
 #### Scenario: The owner filters by type
 
 - **WHEN** the owner has reports of the types `tool` and `prompt_injection` and lists the type `prompt_injection`
 - **THEN** the list contains only the `prompt_injection` reports
+- **AND** the page shows how many reports of each type the owner has
 
 #### Scenario: The owner deletes the last item of a page
 
@@ -134,7 +135,7 @@ When an owner deletes a Chat, Stead MUST delete all reports of that Chat.
 
 ### Requirement: Administration lists the reports of all owners
 
-The API MUST let a user with Administration access list the reports of all owners, newest first, with the same filter and pages. Each item MUST include the name and email of the owner, the Chat ID, and the Run ID. An item MUST NOT include the Chat title or a message. This access MUST NOT let the user change or delete a report of another owner.
+The API MUST let a user with Administration access list the reports of all owners, newest first, with the same filter, counts, and pages. Each item MUST include the name and email of the owner, the Chat ID, and the Run ID. An item MUST NOT include the Chat title or a message. This access MUST NOT let the user change or delete a report of another owner.
 
 #### Scenario: An administrator lists all reports
 

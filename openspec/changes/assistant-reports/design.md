@@ -115,8 +115,10 @@ those to identifiers, timestamps, and counts, and this read returns text.
 | `DELETE /api/v1/reports/:id`         | session        | `204`, or `404` for an absent or foreign report        |
 | `GET /api/v1/administration/reports` | administration | the page over all owners, with owner name and email    |
 
-Both lists take `type`, `before`, and `limit`, and return `{ items, nextCursor }` with the last id
-as the cursor, as `GET /api/v1/media` does. An id cursor stays valid when the owner deletes the row
+Both lists take `type`, `before`, and `limit`, and return `{ items, nextCursor, counts }` with the
+last id as the cursor, as `GET /api/v1/media` does. `counts` has one entry for each type that has
+reports, over the whole list and not only the filtered page. The page then offers only useful
+filters and can say how much is loaded. An id cursor stays valid when the owner deletes the row
 it names. The two responses are separate DTOs, so a field added for the owner does not reach
 Administration by accident.
 
@@ -125,8 +127,9 @@ the link then opens the Chat.
 
 ### D7. Pages
 
-One shared list component renders both pages, with the owner column and the ids only in
-Administration. The description is plain text in both: no Markdown, no link detection, no image.
+One shared list component renders both pages. A row shows the start of the description, the type, the
+source, and the age. Its details open in place: the full text, the time, the model, and the version.
+The source is the Chat in Settings and the owner in Administration, which also shows the ids. The description is plain text in both: no Markdown, no link detection, no image.
 Text from a hostile page must not become a clickable link in an administrator's session.
 
 ## Risks / Trade-offs
