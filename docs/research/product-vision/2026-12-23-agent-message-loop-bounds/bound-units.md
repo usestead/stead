@@ -180,7 +180,7 @@ Four rows need detail that the table cannot hold:
 - **Hermes.** `max_hops` has two meanings. In a channel, the receiver counts every admitted bot message of the conversation.[^hermes-guard] In Bot Mode, the envelope carries the hop of one path, and the receiver takes the larger of that value and its own count. A bot-started turn adds one hop per `message_agent` call. One call to many targets is one hop. A person's turn always sends at hop 1, whatever number of calls it makes.[^hermes-chain]
 - **Codync.** Local chains have no default hop limit, and a user can enable one of 2 to 50 rounds. The count rises once per round of the lead bot, so ten requests in one turn cost one hop. The network guard still stops a chain between computers after 8 handoffs.[^codync-guard]
 - **OpenClaw.** `sessions_send` returns one reply and starts no automatic answer. An agent continues by calling the tool again, and that explicit call has no count.[^openclaw-once] The channel guard is a separate mechanism.[^openclaw-pair]
-- **oh-my-pi.** The earlier entry of "none" holds only inside one process. A receiver refuses the 21st message from one peer process inside ten minutes.[^omp-wake]
+- **oh-my-pi.** It has no bound inside one process. A receiver refuses the 21st message from one peer process inside ten minutes.[^omp-wake]
 
 ## Bounds outside agent harnesses
 

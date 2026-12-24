@@ -174,7 +174,7 @@ The Claude Agent SDK is the only one of the three that fits one bounded child ta
 7. Disable nesting with `disallowedTools: ["Agent"]` until Stead models grandchildren.
 8. On worker restart, call `query({ resume: session_id })` on the same machine. Resume without a prompt after a deferred question.
 
-Step 8 is the binding constraint. The session file lives with the binary, so either the binary runs on the Machine that holds the Workspace, through `spawnClaudeCodeProcess`, or Stead accepts that a child is pinned to one worker host.
+Step 8 is the binding constraint. The session file lives with the binary, so either the binary runs on the Machine that holds the Workspace, through `spawnClaudeCodeProcess`, or Stead accepts that a child is pinned to one worker host. The alpha `SessionStore` is a third route: the SDK can load session messages from a store that the host holds instead of the local filesystem.[^cas-dts]
 
 The Codex TypeScript SDK supports only a fire-and-forget child: `startThread`, one `run()` with `outputSchema`, `approvalPolicy: "never"` inside a `workspace-write` sandbox, and `resumeThread` for revive. Owner approvals, steer, and `needs_input` inside a turn require the app server.
 

@@ -149,11 +149,11 @@ sources:
 
 # Agent sessions that a person stopped: refuse, hold, or start
 
-A person can stop an agent session, and other input can still arrive for it. This study records what thirteen more systems do next, and closes three gaps in [stop and deletion](./stop-and-deletion.md). The question comes from [ticket 2467](https://github.com/usestead/stead/issues/2467). Claims about open systems come from their source or documentation at a pinned commit. Claims about Claude Code, Cursor, and Devin come from vendor pages without a version, except the Claude Code changelog. Nothing was run.
+A person can stop an agent session, and other input can still arrive for it. This study records what thirteen more systems do next, and covers oh-my-pi, OpenClaw, and Claude Code in more depth than [stop and deletion](./stop-and-deletion.md). The question comes from [ticket 2467](https://github.com/usestead/stead/issues/2467). Claims about open systems come from their source or documentation at a pinned commit. Claims about Claude Code, Cursor, and Devin come from vendor pages without a version, except the Claude Code changelog. Nothing was run.
 
 ## Summary
 
-Of the thirteen systems in the table, ten start the session for new input, two refuse it, and one holds it. This count uses input that arrives after the stop and does not come from the person. Five of the ten that start still hold messages that were already waiting when the person pressed Stop. Automatic work, such as goal loops, stays stopped in four systems that let an explicit message start the session: oh-my-pi, OpenClaw, DeepSeek Harness, and oh-my-openagent. The rule follows the kind of stop: an interrupt of the current turn starts, and a pause, cancel, kill, or terminate refuses. Reports exist against all three rules.
+Of the thirteen systems in the table, ten start the session for new input, two refuse it, and one holds it. This count uses input that arrives after the stop and does not come from the person. Five of the ten that start still hold messages that were already waiting when the person pressed Stop. Automatic work, such as goal loops, stays stopped in four systems that let an explicit message start the session: oh-my-pi, OpenClaw, DeepSeek Harness, and oh-my-openagent. Every refusal in the table follows a stop that the system stores as a separate state, such as a pause, a cancel, or a terminate. Such a state does not always refuse: OpenHands and Qwen Code start from `paused`, and Devin starts from a suspended session. Reports exist against all three rules.
 
 ## oh-my-pi, OpenClaw, and Claude Code
 

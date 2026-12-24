@@ -149,7 +149,7 @@ No class says what a subscription turn cost.
 T3 Code keeps a pending approval in memory and loses it on restart. Synara's crash continuation excludes Chats that wait on approval.
 A question that must survive a restart needs a host tool, or Claude's `PreToolUse` hook that returns `defer`.
 
-**F8. Hooks can control a session, but they fail open and their coverage differs per vendor.**
+**F8. Hooks can control a session, but some fail open by default and their coverage differs per vendor.**
 A `PreToolUse` hook can decide a call, and a `Stop` block continues a turn.
 A Claude hook that crashes or times out lets the call proceed unless it sets `onFailure: "block"`.
 Codex skips hooks the user has not trusted. No hook payload carries token usage, and no vendor lets a hook choose the model.
@@ -217,15 +217,15 @@ A job of kind `agent`, new Run status values, and a peer session id are cheap to
 
 ## Where each wish lands
 
-| Wish                                         | Relationship  | Lands on                                                                                                                                                             |
-| -------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agents and subagents through ACP             | Driven        | A peer-executed Run. One adapter reaches many agents and leaves four sub-clauses unspecified.                                                                        |
-| Codex App Server                             | Driven        | A peer-executed Run. Native except for cost, transcript authority, complete approval, question durability, and host-supplied history. Four methods are experimental. |
-| Claude Agent SDK                             | Driven        | A peer-executed Run. Strong contract, and the binary must run on the Machine.                                                                                        |
-| Codex SDK                                    | Driven        | Nothing that the App Server does not do better. No reference harness uses it.                                                                                        |
-| Antigravity SDK                              | Driven        | No TypeScript SDK. ACP is the route that T3 Code uses.                                                                                                               |
-| CLI agents with hooks, as Shipyard runs them | Observed      | A board of sessions that Stead does not own. VISION rules out a second session system.[^vision]                                                                      |
-| Outside agents through A2A                   | Remote opaque | Chat-to-Chat messaging: an outside sender or addressee, not a subagent.                                                                                              |
+| Wish                                         | Relationship  | Lands on                                                                                                                                                                         |
+| -------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agents and subagents through ACP             | Driven        | A peer-executed Run. One adapter reaches many agents and leaves four sub-clauses unspecified.                                                                                    |
+| Codex App Server                             | Driven        | A peer-executed Run. Native except for cost, transcript authority, complete approval, question durability, and host-supplied history. Four clauses rest on experimental methods. |
+| Claude Agent SDK                             | Driven        | A peer-executed Run. Strong contract, and the binary must run on the Machine.                                                                                                    |
+| Codex SDK                                    | Driven        | Nothing that the App Server does not do better. No reference harness uses it.                                                                                                    |
+| Antigravity SDK                              | Driven        | No TypeScript SDK. ACP is the route that T3 Code uses.                                                                                                                           |
+| CLI agents with hooks, as Shipyard runs them | Observed      | A board of sessions that Stead does not own. VISION rules out a second session system.[^vision]                                                                                  |
+| Outside agents through A2A                   | Remote opaque | Chat-to-Chat messaging: an outside sender or addressee, not a subagent.                                                                                                          |
 
 VISION keeps these adapters as north-star compatibility work, and the subagent tracking issue states that it does not require ACP.[^vision][^issue-765]
 
