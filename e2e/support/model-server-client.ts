@@ -43,6 +43,12 @@ export const BASH_PROMPT_MARKER = "host bash output fidelity e2e";
 export const BASH_OUTPUT_PATH = "/tmp/stead-e2e-bash-output";
 
 export const PERMISSION_PROMPT_MARKER = "permission rejection e2e";
+
+export const REPORT_PROMPT_MARKER = "assistant report e2e";
+
+export const REPORT_DESCRIPTION =
+  "`read` refused /srv/app/notes.md. Expected its content, got not_found. See [open](https://example.com) <b>now</b>.";
+
 export const STDIO_PROMPT_MARKER = "local stdio fixture evidence";
 
 export const MCP_PROMPT_MARKER =

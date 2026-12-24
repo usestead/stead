@@ -33,6 +33,7 @@ import {
   prefetchOwnerMcpSettings,
   prefetchProject,
   prefetchRepositories,
+  prefetchReports,
 } from "./page-prefetch";
 import { usePermissionModesQuery } from "./permission-modes/queries";
 import { usePersonalizationQuery } from "./personalization/queries";
@@ -44,6 +45,7 @@ import {
 } from "./project/queries";
 import { useQuietHoursQuery } from "./quiet-hours/queries";
 import { useRepositoriesQuery } from "./repositories/queries";
+import { useReportsQuery } from "./reports/queries";
 import { prefetchShell } from "./shell/server";
 
 // Endpoints whose body is one object; every other read returns a list.
@@ -177,6 +179,7 @@ describe("server prefetches hydrate the browser queries", () => {
       prefetchOwnerMcpSettings,
       () => ({ settings: useOwnerMcpSettings() }),
     ],
+    ["reports", prefetchReports, () => ({ reports: useReportsQuery(null) })],
     ["organizations", prefetchOrgUnits, () => ({ units: useOrgUnitsQuery() })],
     [
       "repositories",

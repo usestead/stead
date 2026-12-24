@@ -1,5 +1,6 @@
 import {
   BrainIcon,
+  FlagIcon,
   HeartIcon,
   KeyboardIcon,
   PaletteIcon,
@@ -77,6 +78,12 @@ export const SETTINGS_AREA: SectionArea = {
           label: "Memory",
           icon: BrainIcon,
           href: "/settings/memory",
+        },
+        {
+          key: "reports",
+          label: "Reports",
+          icon: FlagIcon,
+          href: "/settings/reports",
         },
       ],
     },

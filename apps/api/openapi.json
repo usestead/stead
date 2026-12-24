@@ -3754,6 +3754,111 @@
         "tags": ["chats"]
       }
     },
+    "/api/v1/reports": {
+      "get": {
+        "operationId": "listReports",
+        "parameters": [
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Return only reports of this type.",
+            "schema": {
+              "$ref": "#/components/schemas/ReportType"
+            }
+          },
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "description": "Cursor: return only reports older than this id, i.e. the previous page's `nextCursor`.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed type, cursor, or limit"
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["reports"]
+      }
+    },
+    "/api/v1/reports/{id}": {
+      "delete": {
+        "operationId": "deleteReport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The report was deleted."
+          },
+          "400": {
+            "description": "Malformed id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Report not found or not owned"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["reports"]
+      }
+    },
     "/api/v1/repositories": {
       "post": {
         "operationId": "createRepository",
@@ -9771,6 +9876,114 @@
         },
         "required": ["url"],
         "additionalProperties": false
+      },
+      "ReportType": {
+        "type": "string",
+        "enum": [
+          "tool",
+          "configuration",
+          "model",
+          "context",
+          "prompt_injection",
+          "other"
+        ]
+      },
+      "ReportResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportType"
+              }
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "What the assistant observed. Plain text, never markup."
+          },
+          "modelId": {
+            "type": "string",
+            "description": "The model that wrote the report."
+          },
+          "steadVersion": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "chatId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chatTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "messageSequence": {
+            "type": "integer",
+            "nullable": true,
+            "description": "The sequence of the message the Run answered when it recorded the report; null when that message is gone."
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "description",
+          "modelId",
+          "steadVersion",
+          "createdAt",
+          "chatId",
+          "chatTitle",
+          "messageSequence"
+        ]
+      },
+      "ReportTypeCount": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportType"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": ["type", "count"]
+      },
+      "ReportPageResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportResponse"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The `before` of the next page; null on the last page."
+          },
+          "counts": {
+            "description": "How many reports of each type exist, whatever the page and filter. A type without reports is absent.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportTypeCount"
+            }
+          }
+        },
+        "required": ["items", "nextCursor", "counts"]
       },
       "CreateRepositoryDto": {
         "type": "object",

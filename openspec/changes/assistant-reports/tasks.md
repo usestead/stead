@@ -39,10 +39,10 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 ## 2. `assistant-reports/owner-surface`
 
-- [ ] 2.1 Add the owner list and delete routes (D6). Verify with integration tests for "The owner filters by type", "The owner deletes the last item of a page", "Another owner lists reports", and "Another owner deletes a report".
-- [ ] 2.2 Regenerate the OpenAPI document and the web client. Verify OpenAPI lint and a clean second generation.
-- [ ] 2.3 Add Settings → Reports (D7). Verify with stories for the list, the filter, delete, "The owner has no reports", "The owner opens the source of a report", and "A description contains markup".
-- [ ] 2.4 Add the owner page to the product documentation and amend the changeset. Verify `pnpm lint:markdown`.
+- [x] 2.1 Add the owner list and delete routes (D6). Verify with integration tests for "The owner filters by type", "The owner deletes the last item of a page", "Another owner lists reports", and "Another owner deletes a report".
+- [x] 2.2 Regenerate the OpenAPI document and the web client. Verify OpenAPI lint and a clean second generation.
+- [x] 2.3 Add Settings → Reports (D7). Verify with stories for the list, the filter, delete, "The owner has no reports", "The owner opens the source of a report", and "A description contains markup".
+- [x] 2.4 Add the owner page to the product documentation and amend the changeset. Verify `pnpm lint:markdown`.
 
 ## 3. `assistant-reports/administration-surface`
 
