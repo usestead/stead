@@ -26,7 +26,9 @@ import type { LiveMessage } from "@/lib/services/live/live-messages";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 import { newTestQueryClient } from "@/lib/test-support/query-client";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 import { CommandPaletteDialog } from "./command-palette-dialog";
 
@@ -53,17 +55,20 @@ const chatUpserted: Extract<LiveMessage, { type: "chat.upserted" }> = {
     projectId: null,
     workspace: { root: null, pin: null },
     modelSelection: null,
-    lastMessage: "hello",
+    lastMessage: "last message",
     runningJobs: 0,
   },
 };
 
 let requests: Array<string>;
+let chats: Array<typeof chatUpserted.chat>;
 let searchResults: Array<ChatSearchResult>;
 let searchFails: boolean;
 
 beforeEach(() => {
+  push.mockClear();
   requests = [];
+  chats = [];
   searchResults = [];
   searchFails = false;
   // The search waits for a debounce; the tests pass it themselves.
@@ -90,7 +95,7 @@ beforeEach(() => {
       throw new TypeError("Failed to fetch");
 
     return jsonResponse(
-      pathname.endsWith("/search") ? { results: searchResults } : [],
+      pathname.endsWith("/search") ? { results: searchResults } : chats,
     );
   });
 });
@@ -107,6 +112,8 @@ const pastDebounce = () => act(() => vi.advanceTimersByTimeAsync(300));
 
 const searchInput = () =>
   screen.getByPlaceholderText<HTMLInputElement>(/^Search chats/);
+
+const highlighted = () => screen.queryByRole("option", { selected: true });
 
 function palette(queryClient: QueryClient, open: boolean) {
   return (
@@ -216,4 +223,41 @@ it("reports a search made offline, and runs it again once online", async () => {
   await act(() => vi.advanceTimersByTimeAsync(100));
   expect(screen.getByText("Weekly plan")).toBeTruthy();
   expect(screen.queryByText("Could not search chats.")).toBeNull();
+});
+
+it("lists the recent chats when the refresh of an empty search fails", async () => {
+  chats = [{ ...chatUpserted.chat, title: "Weekly plan" }];
+  const queryClient = newTestQueryClient();
+  const { rerender } = render(palette(queryClient, true));
+  fireEvent.change(searchInput(), { target: { value: "weekly" } });
+  await pastDebounce();
+  expect(screen.queryByText("Weekly plan")).toBeNull();
+
+  rerender(palette(queryClient, false));
+  searchFails = true;
+  rerender(palette(queryClient, true));
+  await pastDebounce();
+  // The pause before the one retry.
+  await act(() => vi.advanceTimersByTimeAsync(1100));
+  expect(screen.getByText("Could not search chats.")).toBeTruthy();
+  expect(screen.getByText("Weekly plan")).toBeTruthy();
+});
+
+it("keeps a recent chat highlighted when it gets its title", async () => {
+  chats = [{ ...chatUpserted.chat, title: null }];
+  const queryClient = newTestQueryClient();
+  render(palette(queryClient, true));
+  await pastDebounce();
+  fireEvent.keyDown(searchInput(), { key: "End" });
+  await pastDebounce();
+  expect(highlighted()?.textContent).toContain("last message");
+
+  await act(async () => applyLiveMessage(queryClient, chatUpserted));
+  await pastDebounce();
+  expect(screen.getByText("hello")).toBeTruthy();
+  expect(highlighted()?.textContent).toContain("hello");
+
+  fireEvent.keyDown(searchInput(), { key: "Enter" });
+  await pastDebounce();
+  expect(push).toHaveBeenCalledWith(`/chat/${chatId}`);
 });

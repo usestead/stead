@@ -54,6 +54,13 @@ const searchResultValue = ({ id }: ChatSearchResult) =>
 const recentChatValue = ({ id, title }: ChatResponse) =>
   `${RECENT_CHAT_VALUE_PREFIX}${title ?? UNTITLED_CHAT_LABEL} ${id}`;
 
+/** A row's value without the title of a recent chat, which can change while the
+ *  row is listed. */
+const rowIdentity = (value: string) =>
+  value.startsWith(RECENT_CHAT_VALUE_PREFIX)
+    ? `${RECENT_CHAT_VALUE_PREFIX}${value.slice(value.lastIndexOf(" ") + 1)}`
+    : value;
+
 // cmdk re-scores and re-sorts every item against the raw query using its own
 // fuzzy subsequence match over each item's `value`. That's correct for the
 // static Actions and the client-only recent-chats list, but wrong for server
@@ -80,7 +87,8 @@ function passThroughServerResultsFilter(
  * The highlighted row, for cmdk's controlled `value`. cmdk highlights the first
  * row when a row mounts and the value is empty, but when several rows leave at
  * once it can keep the value of one that is gone, and Enter then does nothing.
- * So the value of a chat row that is no longer listed counts as empty.
+ * So the value of a chat row that is no longer listed counts as empty, and one
+ * whose title changed gets its new value.
  */
 function useHighlightedRow(open: boolean, chatRows: Array<string>) {
   const [value, onValueChange] = useState("");
@@ -93,7 +101,9 @@ function useHighlightedRow(open: boolean, chatRows: Array<string>) {
     value.startsWith(RECENT_CHAT_VALUE_PREFIX);
 
   return {
-    value: isChatRow && !chatRows.includes(value) ? "" : value,
+    value: isChatRow
+      ? (chatRows.find((row) => rowIdentity(row) === rowIdentity(value)) ?? "")
+      : value,
     onValueChange,
   };
 }
@@ -134,7 +144,7 @@ function useListedRows(open: boolean, query: string) {
   // term; a search that failed without any falls back to the recent chats.
   const results = searching && !resultsStale ? searchResults : undefined;
   const failed = searching && !resultsStale && searchFailed;
-  const recentChats = !searching || (failed && !results) ? chats : [];
+  const recentChats = !searching || (failed && !results?.length) ? chats : [];
 
   const highlightedRow = useHighlightedRow(open, [
     ...(failed && !isSearching ? [FAILED_SEARCH_VALUE] : []),
