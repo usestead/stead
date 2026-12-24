@@ -12,6 +12,11 @@ import { CredentialResolver } from '../../credential-store/credential-resolver';
  * TEST_DATABASE_URL-gated; run by test:integration.
  */
 
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { text as readText } from 'node:stream/consumers';
+
+import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { sql } from 'drizzle-orm';
@@ -28,12 +33,14 @@ import { type EmbeddingModelCatalogEntry } from '../../instance-config/stead-con
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import { WorkerProfileService } from '../../instance-config/worker-profile.service';
 import { QUEUE } from '../../queue/queue';
-import { type UnknownRecord } from '@workspace/runtime-safety';
+import { isString, type UnknownRecord } from '@workspace/runtime-safety';
 import { type EmbeddingBackend } from '../../retrieval/embedding-backend';
+import { ChatSearchQueryEmbedder } from '../chat-search-query-embedder';
 import { SearchEmbedDispatchService } from '../search-embed-dispatch.service';
 import { SearchEmbedWorker } from '../embedding/search-embed.worker';
 import { SearchIndexService } from '../search-index.service';
 import { SearchReindexDispatchService } from '../search-reindex-dispatch.service';
+import { SEARCH_EMBED_QUEUE, type SearchEmbedJob } from './reindex-queues';
 import { SearchReindexWorker } from './search-reindex.worker';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
@@ -42,6 +49,112 @@ const describeIfDb = TEST_DB_URL ? describe : describe.skip;
 type SqlClient = ReturnType<typeof postgres>;
 
 const text = (t: string) => [{ type: 'text', text: t }];
+
+const embeddingRequestSchema = z.object({ input: z.array(z.string()) });
+
+type EmbeddingServerState = {
+  mode: 'up' | 'down' | 'rejecting';
+  requests: number;
+};
+
+/** An OpenAI-compatible embeddings server that counts every request it gets. */
+async function startEmbeddingServer() {
+  const state: EmbeddingServerState = { mode: 'up', requests: 0 };
+
+  const server = createServer((request, response) => {
+    state.requests += 1;
+
+    if (state.mode === 'down') {
+      request.socket.destroy();
+
+      return;
+    }
+
+    if (state.mode === 'rejecting') {
+      response.writeHead(400, { 'content-type': 'application/json' });
+      response.end('{}');
+
+      return;
+    }
+
+    void readText(request).then((body) => {
+      const { input } = embeddingRequestSchema.parse(JSON.parse(body));
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          data: input.map((_, index) => ({
+            object: 'embedding',
+            index,
+            embedding: [0.1, 0.2, 0.3],
+          })),
+          model: 'embedding',
+        }),
+      );
+    });
+  });
+
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+
+  if (!address || isString(address)) throw new Error('No TCP address');
+
+  return {
+    state,
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    async close() {
+      server.closeAllConnections();
+      server.close();
+      await once(server, 'close');
+    },
+  };
+}
+
+/** The embed queue without its waits: one pending job per Chat, and a failed
+ *  job runs again at once until the queue's own retry limit. */
+function createImmediateEmbedQueue() {
+  const pending = new Map<string, SearchEmbedJob>();
+  let handler: ((job: SearchEmbedJob) => Promise<void>) | undefined;
+
+  async function runToSettlement(job: SearchEmbedJob): Promise<void> {
+    const attempts = 1 + (SEARCH_EMBED_QUEUE.options?.retryLimit ?? 0);
+
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        await handler?.(job);
+
+        return;
+      } catch {
+        // The queue retries.
+      }
+    }
+  }
+
+  return {
+    queue: {
+      ensureQueue: () => Promise.resolve(),
+      consume: (
+        _queue: typeof SEARCH_EMBED_QUEUE,
+        consumer: (job: SearchEmbedJob) => Promise<void>,
+      ) => {
+        handler = consumer;
+
+        return Promise.resolve('consumer-id');
+      },
+      enqueue: (_queue: typeof SEARCH_EMBED_QUEUE, job: SearchEmbedJob) => {
+        pending.set(job.chatId, job);
+
+        return Promise.resolve('job-id');
+      },
+    },
+    async drain() {
+      for (const [chatId, job] of pending) {
+        pending.delete(chatId);
+        await runToSettlement(job);
+      }
+    },
+  };
+}
 
 describeIfDb(
   'SearchReindexWorker.runEmbedBacklogSweep — D1/D6 ledger gate',
@@ -95,7 +208,10 @@ describeIfDb(
       };
     }
 
-    function fakeInstanceConfig(modelId: string) {
+    function fakeInstanceConfig(
+      modelId: string,
+      baseUrl: string | null = null,
+    ) {
       return {
         config: {
           ...BUILT_IN_DEFAULTS,
@@ -105,7 +221,7 @@ describeIfDb(
               type: 'openai-responses' as const,
               key: 'k',
               credential: null,
-              baseUrl: null,
+              baseUrl,
               headers: {},
             },
           ],
@@ -131,6 +247,10 @@ describeIfDb(
           {
             provide: SearchEmbedDispatchService,
             useValue: { enqueueChatEmbed },
+          },
+          {
+            provide: ChatSearchQueryEmbedder,
+            useValue: { isBackendAvailable: () => Promise.resolve(true) },
           },
           {
             provide: WorkerProfileService,
@@ -275,6 +395,141 @@ describeIfDb(
       await worker.runEmbedBacklogSweep();
 
       expect(enqueueChatEmbed).toHaveBeenCalledWith(outstandingChat, u);
+    });
+
+    describe('against a backend that fails', () => {
+      const STALE_CHATS = 5;
+      let server: Awaited<ReturnType<typeof startEmbeddingServer>>;
+
+      beforeEach(async () => {
+        server = await startEmbeddingServer();
+        vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+        vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      });
+
+      afterEach(async () => {
+        vi.restoreAllMocks();
+        await server.close();
+      });
+
+      /** An in-service model, STALE_CHATS Chats that still need embedding, and
+       *  both real workers joined by the queue. */
+      async function buildStaleCorpus() {
+        const modelId = `outage-model-${crypto.randomUUID()}`;
+        const embedQueue = createImmediateEmbedQueue();
+
+        const moduleRef = await Test.createTestingModule({
+          providers: [
+            SearchReindexWorker,
+            SearchEmbedWorker,
+            SearchEmbedDispatchService,
+            ChatSearchQueryEmbedder,
+            { provide: QUEUE, useValue: embedQueue.queue },
+            { provide: TenantDbService, useFactory: () => tenantDb },
+            { provide: SearchIndexService, useValue: {} },
+            { provide: SearchReindexDispatchService, useValue: {} },
+            {
+              provide: WorkerProfileService,
+              useValue: { concurrencyFor: () => 1 },
+            },
+            {
+              provide: InstanceConfigService,
+              useValue: fakeInstanceConfig(modelId, server.baseUrl),
+            },
+            { provide: CredentialResolver, useValue: { resolve: vi.fn() } },
+          ],
+        }).compile();
+
+        openModules.push(moduleRef);
+        await moduleRef.get(SearchEmbedWorker).onApplicationBootstrap();
+
+        const seedStaleChat = async (title: string) => {
+          const id = await seed(title, [{ role: 'user', text: title }]);
+          await indexService.reindexChat(id, u);
+
+          return id;
+        };
+
+        const firstChat = await seedStaleChat(`first ${modelId}`);
+        await moduleRef
+          .get(SearchEmbedDispatchService)
+          .enqueueChatEmbed(firstChat, u);
+        await embedQueue.drain();
+        expect(await ledgerRowExists(modelId)).toBe(true);
+
+        const staleChats: Array<string> = [];
+
+        for (let index = 0; index < STALE_CHATS; index++) {
+          staleChats.push(await seedStaleChat(`stale ${index} ${modelId}`));
+        }
+
+        server.state.requests = 0;
+
+        return {
+          async sweep() {
+            await moduleRef.get(SearchReindexWorker).runEmbedBacklogSweep();
+            await embedQueue.drain();
+          },
+          /** How many stale Chats hold a vector, and how many a failure. */
+          async settled() {
+            const rows = await ownedRows(
+              sql`SELECT chat_id, bool_and(embedding IS NOT NULL) AS embedded,
+                         bool_and(embedding_fail_reason IS NOT NULL) AS failed
+                  FROM search_chat_documents GROUP BY chat_id`,
+              z.object({
+                chat_id: z.string(),
+                embedded: z.boolean(),
+                failed: z.boolean(),
+              }),
+            );
+
+            const stale = rows.filter((row) =>
+              staleChats.includes(row.chat_id),
+            );
+
+            return {
+              embedded: stale.filter((row) => row.embedded).length,
+              failed: stale.filter((row) => row.failed).length,
+            };
+          },
+        };
+      }
+
+      it('makes one request per sweep while the backend refuses connections, whatever the number of stale Chats', async () => {
+        const corpus = await buildStaleCorpus();
+        server.state.mode = 'down';
+
+        await corpus.sweep();
+
+        expect(server.state.requests).toBe(1);
+        expect(await corpus.settled()).toEqual({ embedded: 0, failed: 0 });
+      });
+
+      it('embeds every stale Chat in the first sweep after the backend returns', async () => {
+        const corpus = await buildStaleCorpus();
+        server.state.mode = 'down';
+        await corpus.sweep();
+        server.state.mode = 'up';
+
+        await corpus.sweep();
+
+        expect(await corpus.settled()).toEqual({
+          embedded: STALE_CHATS,
+          failed: 0,
+        });
+      });
+
+      it('still records a terminal rejection on every stale Chat', async () => {
+        const corpus = await buildStaleCorpus();
+        server.state.mode = 'rejecting';
+
+        await corpus.sweep();
+
+        expect(await corpus.settled()).toEqual({
+          embedded: 0,
+          failed: STALE_CHATS,
+        });
+      });
     });
   },
 );

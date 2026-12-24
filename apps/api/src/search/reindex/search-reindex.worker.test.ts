@@ -38,6 +38,7 @@ import {
   SEARCH_SWEEP_QUEUE,
   type SearchReindexJob,
 } from './reindex-queues';
+import { ChatSearchQueryEmbedder } from '../chat-search-query-embedder';
 import { SearchEmbedDispatchService } from '../search-embed-dispatch.service';
 import { SearchReindexDispatchService } from '../search-reindex-dispatch.service';
 import { SearchReindexWorker } from './search-reindex.worker';
@@ -181,6 +182,10 @@ async function buildWorker(
         provide: InstanceConfigService,
         useValue: { config: BUILT_IN_DEFAULTS },
       },
+      {
+        provide: ChatSearchQueryEmbedder,
+        useValue: { isBackendAvailable: vi.fn() },
+      },
     ],
   }).compile();
 
@@ -207,6 +212,7 @@ async function buildWorker(
 async function buildBacklogWorker(options: {
   binding: boolean;
   backlog: ReadonlyArray<BacklogRow>;
+  backendAvailable?: boolean;
 }) {
   const selectWhere = vi.fn().mockResolvedValue(options.binding ? [{}] : []);
 
@@ -225,6 +231,11 @@ async function buildBacklogWorker(options: {
   );
 
   const enqueueChatEmbed = vi.fn().mockResolvedValue(undefined);
+
+  const isBackendAvailable = vi
+    .fn()
+    .mockResolvedValue(options.backendAvailable ?? true);
+
   const config = structuredClone(BUILT_IN_DEFAULTS);
   config.search.chats.embeddingModelId = 'embed-a';
 
@@ -241,12 +252,20 @@ async function buildBacklogWorker(options: {
         useValue: { concurrencyFor: () => 1 },
       },
       { provide: InstanceConfigService, useValue: { config } },
+      { provide: ChatSearchQueryEmbedder, useValue: { isBackendAvailable } },
     ],
   }).compile();
 
   openModules.push(moduleRef);
 
-  return { enqueueChatEmbed, moduleRef, runAsPublic, selectWhere, tx };
+  return {
+    enqueueChatEmbed,
+    isBackendAvailable,
+    moduleRef,
+    runAsPublic,
+    selectWhere,
+    tx,
+  };
 }
 
 describe('SearchReindexWorker.assertDiscoveryProvisioned', () => {
@@ -550,5 +569,37 @@ describe('SearchReindexWorker.assertDiscoveryProvisioned', () => {
     expect(logSpy).toHaveBeenCalledWith(
       `Sweep enqueued ${backlog.length} chat embed job(s)`,
     );
+  });
+
+  it('enqueues nothing while the embedding backend is unavailable', async () => {
+    const harness = await buildBacklogWorker({
+      binding: true,
+      backlog: [
+        { chat_id: 'chat-1', owner_user_id: 'owner-1' },
+        { chat_id: 'chat-2', owner_user_id: 'owner-2' },
+      ],
+      backendAvailable: false,
+    });
+
+    const warnSpy = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+
+    await harness.moduleRef.get(SearchReindexWorker).runEmbedBacklogSweep();
+
+    expect(harness.isBackendAvailable).toHaveBeenCalledTimes(1);
+    expect(harness.enqueueChatEmbed).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledWith(
+      'Embedding backend unavailable; 2 chat(s) stay outstanding until the next sweep',
+    );
+  });
+
+  it('sends the backend no request when no chat is lagging', async () => {
+    const harness = await buildBacklogWorker({ binding: true, backlog: [] });
+
+    await harness.moduleRef.get(SearchReindexWorker).runEmbedBacklogSweep();
+
+    expect(harness.isBackendAvailable).not.toHaveBeenCalled();
+    expect(harness.enqueueChatEmbed).not.toHaveBeenCalled();
   });
 });

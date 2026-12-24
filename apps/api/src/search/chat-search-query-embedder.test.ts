@@ -36,6 +36,11 @@ describe('ChatSearchQueryEmbedder', () => {
     expect(result).toEqual({ fallback: 'no_model' });
   });
 
+  it('reports no available backend when no model is configured', async () => {
+    const embedder = new ChatSearchQueryEmbedder(configWith());
+    await expect(embedder.isBackendAvailable()).resolves.toBe(false);
+  });
+
   it('does not construct a backend when no model is configured', () => {
     const spy = vi.spyOn(openaiBackend, 'createOpenAIEmbeddingBackend');
     new ChatSearchQueryEmbedder(configWith());
@@ -216,6 +221,35 @@ describe('ChatSearchQueryEmbedder', () => {
       await expect(
         embedder.embedQueryForSearch('tool', 'test'),
       ).resolves.toBeDefined();
+    });
+
+    it('reports the backend available when it answers', async () => {
+      mockEmbedQuery.mockResolvedValueOnce([1, 2, 3, 4]);
+      await expect(createEmbedder().isBackendAvailable()).resolves.toBe(true);
+    });
+
+    it('reports the backend unavailable on a transient failure', async () => {
+      mockEmbedQuery.mockRejectedValueOnce(
+        new openaiBackend.EmbeddingBackendError('down', false),
+      );
+      await expect(createEmbedder().isBackendAvailable()).resolves.toBe(false);
+    });
+
+    it('reports the backend available on a terminal rejection, so embed jobs record it', async () => {
+      mockEmbedQuery.mockRejectedValueOnce(
+        new openaiBackend.EmbeddingBackendError('HTTP 401', true),
+      );
+      await expect(createEmbedder().isBackendAvailable()).resolves.toBe(true);
+    });
+
+    it('reports a backend that never answers unavailable after 60 seconds', async () => {
+      const timeout = vi
+        .spyOn(AbortSignal, 'timeout')
+        .mockReturnValue(AbortSignal.abort());
+
+      mockEmbedQuery.mockReturnValueOnce(new Promise(() => {}));
+      await expect(createEmbedder().isBackendAvailable()).resolves.toBe(false);
+      expect(timeout).toHaveBeenCalledWith(60_000);
     });
 
     it('log line contains reason, surface, and model key but not the query', async () => {
