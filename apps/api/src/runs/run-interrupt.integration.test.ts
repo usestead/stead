@@ -33,6 +33,7 @@ import {
   type TurnToolCandidate,
 } from '../tools/turn-tool-catalog';
 import { NativeFilesRepository } from './native-files-repository';
+import { RunAbortRegistry } from './control/run-abort-registry';
 import { notifyRunControl } from './run-control';
 import {
   answer,
@@ -264,6 +265,13 @@ describe('run steering interrupts', () => {
       10_000,
       'the command to record its pid',
     );
+    // The command outlives its test, and its end starts a job-notice Run. That
+    // Run must not replay the script: a second command holds the one `runs`
+    // slot of the worker for another minute.
+    fx.harness.models.register(seeded.modelId, {
+      kind: 'step-script',
+      steps: [answer('noted')],
+    });
   }
 
   const slowBash = (pidFile: string) => ({
@@ -749,8 +757,23 @@ describe('run steering interrupts', () => {
       const held = await lock.promise;
       await lockWaiterAppears();
 
-      await interrupt(seeded, 'stop writing');
-      await held.release();
+      const step = fx.harness.moduleRef
+        .get(RunAbortRegistry)
+        .segmentOf(seeded.runId);
+
+      try {
+        await interrupt(seeded, 'stop writing');
+        // The worker reads the item without the Run lock. Released sooner, the
+        // step can end first, and the item is then delivered at the step end.
+        await waitFor(
+          () => (step?.control.abort.signal.aborted ? true : undefined),
+          20_000,
+          'the worker to stop the step',
+        );
+      } finally {
+        await held.release();
+      }
+
       const finished = await terminal(seeded.runId);
 
       expect(finished.status).toBe('completed');
@@ -860,8 +883,25 @@ describe('run steering interrupts', () => {
       });
       await entered.promise;
 
-      await interrupt(second, 'redirect');
-      release.resolve();
+      const stepLookup = vi.spyOn(
+        fx.harness.moduleRef.get(RunAbortRegistry),
+        'segmentOf',
+      );
+
+      try {
+        await interrupt(second, 'redirect');
+        // Released before the worker handles the signal, the first step can
+        // start, and the interrupt then stops that step.
+        await waitFor(
+          () => (stepLookup.mock.results.length > 0 ? true : undefined),
+          20_000,
+          'the worker to handle the interrupt signal',
+        );
+        expect(stepLookup.mock.results[0]?.value).toBeUndefined();
+      } finally {
+        release.resolve();
+      }
+
       const finished = await terminal(second.runId);
 
       expect(finished.status).toBe('completed');
