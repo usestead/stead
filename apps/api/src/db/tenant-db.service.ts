@@ -98,12 +98,12 @@ export class TenantDbService {
   }
 
   /**
-   * Run `fn` with NO tenant identity — the ONLY non-owner read path, for public
-   * chat sharing. Sets `app.current_user_id` to the empty string (transaction-
-   * local), so every owner policy (`owner_user_id = ''`) matches nothing and
-   * ONLY the SELECT-only `*_public_read` policies (gated on `visibility='public'`)
-   * apply. A private chat is invisible here. This context can only READ public
-   * rows — the public-read policies grant no write.
+   * Run `fn` with NO tenant identity. Sets `app.current_user_id` to the empty
+   * string (transaction-local), so every owner policy (`owner_user_id = ''`)
+   * matches nothing and only SELECT-only policies apply: the `*_public_read`
+   * ones (gated on `visibility='public'`), and `reports_administration_read`
+   * when `ReportsService.listAll` has set its marker. A private chat is
+   * invisible here, and none of these policies grants a write.
    */
   async runAsPublic<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
     return this.db.transaction(async (tx) => {

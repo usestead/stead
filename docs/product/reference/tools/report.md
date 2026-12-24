@@ -50,6 +50,10 @@ with how many there are of each type. The owner can filter by type, open the
 Chat at the turn that produced a report, and delete a report. A deleted report is gone for every reader. The page shows the
 description as plain text, so markup in it is neither rendered nor followed.
 
+**Administration → Reports** lists the reports of all owners, read-only, for
+users with [Administration access](../../operator/administration.md). It adds
+the owner's name and email and shows the Chat and Run as ids.
+
 ## Bounds
 
 A Run holds at most 20 reports.

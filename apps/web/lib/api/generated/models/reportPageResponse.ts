@@ -9,7 +9,6 @@ import type { ReportResponse } from "./reportResponse";
 import type { ReportTypeCount } from "./reportTypeCount";
 
 export interface ReportPageResponse {
-  items: ReportResponse[];
   /**
    * The `before` of the next page; null on the last page.
    * @nullable
@@ -17,4 +16,5 @@ export interface ReportPageResponse {
   nextCursor: string | null;
   /** How many reports of each type exist, whatever the page and filter. A type without reports is absent. */
   counts: ReportTypeCount[];
+  items: ReportResponse[];
 }

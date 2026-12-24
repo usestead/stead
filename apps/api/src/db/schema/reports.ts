@@ -72,5 +72,12 @@ export const reports = pgTable(
     pgPolicy('reports_owner', {
       using: sql`owner_user_id = current_setting('app.current_user_id', true)`,
     }),
+    // Every owner's rows, read-only. Only `ReportsService.listAll` sets the
+    // marker, behind the Administration guard. An owner identity cancels it, so
+    // it never widens an owner's transaction (assistant-reports design D5).
+    pgPolicy('reports_administration_read', {
+      for: 'select',
+      using: sql`current_setting('app.reports_administration', true) = '1' and coalesce(current_setting('app.current_user_id', true), '') = ''`,
+    }),
   ],
 ).enableRLS();

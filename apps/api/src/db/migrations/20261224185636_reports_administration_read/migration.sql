@@ -1,0 +1,1 @@
+CREATE POLICY "reports_administration_read" ON "reports" AS PERMISSIVE FOR SELECT TO public USING (current_setting('app.reports_administration', true) = '1' and coalesce(current_setting('app.current_user_id', true), '') = '');

@@ -71,4 +71,42 @@ describe('ReportsService', () => {
 
     expect(await service.deleteOwned('owner', 'a')).toBe(deleted);
   });
+
+  it('sets the Administration marker without an owner before it reads all reports', async () => {
+    const owner = ['owner-b', 'Ada', 'ada@example.com'];
+
+    const { service, statements } = scriptedService([
+      ['c', 'b', 'a'].map((id) => [
+        ...ownRow(id).slice(0, 7),
+        'run-1',
+        ...owner,
+      ]),
+      [['tool', '3']],
+    ]);
+
+    const page = await service.listAll({ limit: 2, type: 'tool' });
+
+    expect(statements.slice(0, 2)).toEqual([
+      {
+        sql: "select set_config('app.current_user_id', '', true)",
+        params: [],
+      },
+      {
+        sql: "select set_config('app.reports_administration', '1', true)",
+        params: [],
+      },
+    ]);
+    expect(statements[2]?.params).toEqual(['tool', 3]);
+    expect(page).toMatchObject({
+      nextCursor: 'b',
+      counts: [{ type: 'tool', count: 3 }],
+    });
+    expect(page.items).toHaveLength(2);
+    expect(page.items[0]).toMatchObject({
+      id: 'c',
+      chatId: 'chat-1',
+      runId: 'run-1',
+      owner: { id: 'owner-b', name: 'Ada', email: 'ada@example.com' },
+    });
+  });
 });

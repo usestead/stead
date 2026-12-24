@@ -1,6 +1,7 @@
 import { fn } from "storybook/test";
 
 import type {
+  AdministrationReportPageResponse,
   ReportPageResponse,
   ReportType,
 } from "../../../api/generated/models";
@@ -14,6 +15,8 @@ export const reportQueryKeys = {
   all: ["reports"] as const,
   mine: (type: ReportType | null) =>
     [...reportQueryKeys.all, "mine", type] as const,
+  administration: (type: ReportType | null) =>
+    [...reportQueryKeys.all, "administration", type] as const,
 };
 
 export const refetchReports = fn().mockName("refetchReports");
@@ -28,6 +31,15 @@ export const useReportsQuery = fn(
       isError: boolean;
     },
 ).mockName("useReportsQuery");
+
+export const useAdministrationReportsQuery = fn(
+  (_type: ReportType | null) =>
+    ({ data: undefined, isPending: true, isError: false }) satisfies {
+      data: { pages: Array<AdministrationReportPageResponse> } | undefined;
+      isPending: boolean;
+      isError: boolean;
+    },
+).mockName("useAdministrationReportsQuery");
 
 export const deleteReportMutate = fn().mockName("deleteReportMutate");
 

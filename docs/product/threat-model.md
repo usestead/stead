@@ -77,8 +77,9 @@ and model arguments never select the acting user or tenant scope.
 - Proxy headers are ignored unless the operator sets `http.trustProxy`.
 - The API checks Administration access against the authenticated user ID on
   each protected request. A browser flag or an organization role cannot grant
-  this access. Listed users still have only their existing organization roles
-  and row visibility.
+  this access. Listed users have only their existing organization roles and
+  row visibility, with one exception: they read the
+  [reports](reference/tools/report.md) of every owner.
 - Stale API replicas can admit a removed user until they leave service. Browser
   history can show content delivered before revocation. Neither a restored view
   nor a stale sidebar grants new API access after the cutover. See
@@ -132,7 +133,9 @@ Tenant isolation is enforced in the datastore, and it fails closed.
 
 - Every tenant table has row-level security with `ENABLE` and `FORCE`.
 - Queries run with a transaction-local trusted user id. A query with no
-  identity sees no tenant rows.
+  identity sees no tenant rows, with one exception: Administration reads
+  `reports` of every owner under a transaction-local marker,
+  `app.reports_administration`, through a policy for `SELECT` only.
 - The public-share read runs with an empty identity, so only select-only
   public-read policies match.
 - Cross-tenant discovery functions are `SECURITY DEFINER` and run as
@@ -476,6 +479,16 @@ the detail.
   authorization server returns, join the same way. This hides output; it
   reveals nothing. A shorter value is redacted only in what its own server
   returns.
+- **Administrators read report text from every owner's Chats.** The assistant
+  writes a report during an owner's Run, so its description can repeat what the
+  Chat contained. The tool description tells the model to leave out secrets,
+  personal data, and quoted messages, and Stead replaces configured credential
+  values; neither is a guarantee. Administration shows the owner, the Chat and
+  Run ids, and the description, and never a Chat title or message. The database
+  admits this read through a policy for `SELECT` only. **Settings → Reports**
+  tells the owner, who can delete a report. An operator stops new reports with
+  `tools.permissions.report: false`, and closes the read with an empty
+  `adminUserIds`.
 - **No Sandbox ships.** `bash`, stdio MCP servers, and Workspace MCP servers
   run with the full authority of the executor's OS user, host included.
 - **A `command` allow rule does not cover `env`.** A `bash` call can set

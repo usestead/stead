@@ -1,5 +1,5 @@
 ---
-summary: "Configure who can open Administration and use its organization editor"
+summary: "Configure who can open Administration, use its organization editor, and read the reports of all users"
 read_when:
   - you need to grant or remove Administration access
   - you are upgrading an installation that uses Administration
@@ -29,6 +29,23 @@ match. Check `/admin` with one listed user and one unlisted user.
 If nobody can open `/admin`, correct the list in the operator configuration
 and restart the API replicas. You do not need to revoke existing sessions.
 Organization roles still control which rows a listed user can access or change.
+Reports are the exception.
+
+## Reports of all users
+
+**Administration → Reports** lists what the assistant
+[reported](../reference/tools/report.md) about Stead in the Chats of every
+user, newest first, with a count and filter for each type. `GET /api/v1/administration/reports`
+returns the same list. Each report shows its owner's name and email, the Chat
+and Run ids, the model, and the Stead version. It never shows a Chat title or
+a message, and only the owner can delete it.
+
+The assistant writes the description during a user's Chat, so it can repeat
+something from that Chat. Tell your users that listed administrators read
+reports. To record none, set `tools.permissions.report` to `false`; reports
+that already exist stay until their owners delete them or their Chats.
+
+## Rollback
 
 For rollback, remove `adminUserIds` before you start the old API revision and
 restore the matching web revision. The old schema rejects this key. Keep

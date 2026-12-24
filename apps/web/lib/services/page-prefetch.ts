@@ -6,7 +6,10 @@ import {
   listProjectRepositories,
   listProjects,
 } from "../api/generated/projects/projects";
-import { listReports } from "../api/generated/reports/reports";
+import {
+  listAdministrationReports,
+  listReports,
+} from "../api/generated/reports/reports";
 import { listRepositories } from "../api/generated/repositories/repositories";
 import type { Prefetch } from "../api/server-prefetch";
 import { type ChatListFilters, chatQueryKeys } from "./chat/queries";
@@ -68,6 +71,18 @@ export const prefetchOwnerMcpSettings: Prefetch = (
   client.prefetchQuery({
     queryKey: ownerMcpQueryKeys.settings(),
     queryFn: () => readOwnerMcpSettings(options, serverFetch),
+  }),
+];
+
+/** Administration: the first page of the reports of all users. */
+export const prefetchAdministrationReports: Prefetch = (
+  client,
+  { options, serverFetch },
+) => [
+  client.prefetchInfiniteQuery({
+    queryKey: reportQueryKeys.administration(null),
+    queryFn: () => listAdministrationReports({}, options, serverFetch),
+    initialPageParam: undefined,
   }),
 ];
 

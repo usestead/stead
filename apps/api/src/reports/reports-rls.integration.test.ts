@@ -6,7 +6,7 @@
  * TEST_DATABASE_URL-gated; run by test:integration.
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
@@ -14,7 +14,7 @@ import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { toSharedChatResponse } from '../chats/dto/chats.dto';
 import { ChatsService } from '../chats/management/chats.service';
 import { reports } from '../db/schema';
-import { TenantDbService } from '../db/tenant-db.service';
+import { type Db, TenantDbService } from '../db/tenant-db.service';
 import { noopQueryEmbedder } from '../testing/chat-search-query-embedder.stub';
 import { noopEmbedDispatch } from '../testing/search-embed-dispatch.stub';
 import { noopReindexDispatch } from '../testing/search-reindex-dispatch.stub';
@@ -120,6 +120,16 @@ describe('reports isolation', () => {
       tx.select().from(reports).where(eq(reports.chatId, chatId)),
     );
 
+  /** A transaction with the Administration marker, as `listAll` opens it. */
+  const marked = <T>(fn: (tx: Db) => Promise<T>) =>
+    tenantDb.runAsPublic(async (tx) => {
+      await tx.execute(
+        sql`select set_config('app.reports_administration', '1', true)`,
+      );
+
+      return fn(tx);
+    });
+
   it('forces RLS on reports', async () => {
     const [table] =
       await client`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'reports'`;
@@ -161,6 +171,63 @@ describe('reports isolation', () => {
     expect(await reportsOf(ownerA, chatId)).toHaveLength(1);
   });
 
+  it('admits the Administration marker for reads only, for one transaction', async () => {
+    const chatA = await reportedChat();
+    const report = reportRow(ownerB, chatA);
+
+    const ofChat = eq(reports.chatId, chatA);
+
+    expect(
+      await marked((tx) => tx.select().from(reports).where(ofChat)),
+    ).toHaveLength(1);
+    expect(
+      await marked((tx) => tx.delete(reports).where(ofChat).returning()),
+    ).toEqual([]);
+    expect(
+      await marked((tx) =>
+        tx
+          .update(reports)
+          .set({ description: 'changed' })
+          .where(ofChat)
+          .returning(),
+      ),
+    ).toEqual([]);
+    await expect(
+      marked((tx) => tx.insert(reports).values(report)),
+    ).rejects.toMatchObject({ cause: { code: '42501' } });
+
+    const withIdentity = await tenantDb.runAs(ownerB, async (tx) => {
+      await tx.execute(
+        sql`select set_config('app.reports_administration', '1', true)`,
+      );
+
+      return tx.select().from(reports).where(ofChat);
+    });
+
+    expect(withIdentity).toEqual([]);
+
+    // The marker ends with its transaction: one connection, read again.
+    const single = postgres(TEST_DB_URL, { max: 1 });
+
+    try {
+      const db = new TenantDbService(drizzle({ client: single }));
+
+      const count = (isMarked: boolean) =>
+        db.runAsPublic(async (tx) => {
+          if (isMarked)
+            await tx.execute(
+              sql`select set_config('app.reports_administration', '1', true)`,
+            );
+
+          return (await tx.select().from(reports).where(ofChat)).length;
+        });
+
+      expect([await count(true), await count(false)]).toEqual([1, 0]);
+    } finally {
+      await single.end();
+    }
+  });
+
   it('starts an owner fork and a shared fork with no reports', async () => {
     const chatId = await reportedChat('public');
     const ownerFork = await service.forkChat(chatId, ownerA);
@@ -189,5 +256,10 @@ describe('reports isolation', () => {
     await service.deleteChat(ownerA, chatId);
 
     expect(await reportsOf(ownerA, chatId)).toEqual([]);
+    expect(
+      await marked((tx) =>
+        tx.select().from(reports).where(eq(reports.chatId, chatId)),
+      ),
+    ).toEqual([]);
   });
 });
