@@ -6,6 +6,7 @@ import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -36,7 +37,7 @@ const PERMISSION_MODE_DETAILS: Record<PermissionMode, PermissionModeDetails> = {
   },
   bypass: {
     title: "Bypass",
-    description: "Skips tool-permission checks for this chat.",
+    description: "Skips the operator's tool policy.",
   },
   "read-only": {
     title: "Read-only",
@@ -60,7 +61,10 @@ function PermissionModeItem({ mode }: { mode: PermissionMode }) {
 }
 
 export type PermissionModeSelectorProps = {
+  /** The Chat whose next Run will request the selected mode. */
   chatId: string;
+  /** Show which delivery choices use the selection in a live composer. */
+  runActive?: boolean;
 };
 
 function PermissionModeTrigger({
@@ -118,42 +122,62 @@ function useReconcileWithdrawnMode(
   }, [chatId, modes, selectedMode, setPermissionMode]);
 }
 
+function PermissionModeMenu({
+  runActive,
+  children,
+}: {
+  runActive: boolean;
+  children: React.ReactNode;
+}) {
+  const guidanceId = React.useId();
+
+  return (
+    <DropdownMenuContent
+      side="top"
+      align="start"
+      // Size to the one-line mode descriptions. Only the guidance wraps.
+      className="w-auto min-w-72"
+      aria-label="Permission mode"
+      aria-describedby={runActive ? guidanceId : undefined}
+    >
+      {runActive && (
+        <DropdownMenuLabel id={guidanceId} className="max-w-72">
+          Steer and Interrupt keep the current Run's permissions. Choose Queue
+          to request this mode for a new Run.
+        </DropdownMenuLabel>
+      )}
+      {children}
+    </DropdownMenuContent>
+  );
+}
+
 /**
- * Per-chat tool permission mode. The operator controls which modes appear in
- * the listing; with only the safe default enabled, the composer has no control
- * to show.
+ * Selects the mode to request for a new Run. The operator controls which
+ * modes appear. With only the default enabled, there is no choice to show.
  */
 export function PermissionModeSelector({
   chatId,
+  runActive = false,
 }: PermissionModeSelectorProps) {
   const [open, setOpen] = React.useState(false);
   const { getPermissionMode, setPermissionMode } = useChatContext();
-  const modesQuery = usePermissionModesQuery();
-  const modes = modesQuery.data?.modes;
+  const modes = usePermissionModesQuery().data?.modes;
   const selectedMode = getPermissionMode(chatId);
 
   useReconcileWithdrawnMode(chatId, modes);
 
   if (modes === undefined || modes.length < 2) return null;
 
-  const selectedDetails = PERMISSION_MODE_DETAILS[selectedMode];
+  const { title } = PERMISSION_MODE_DETAILS[selectedMode];
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <PermissionModeTrigger
         open={open}
         selectedMode={selectedMode}
-        title={selectedDetails.title}
+        title={runActive ? `New Run: ${title}` : title}
       />
-      <DropdownMenuContent
-        side="top"
-        align="start"
-        // The descriptions are one line each (permission-modes spec) and
-        // `whitespace-nowrap`, so the menu sizes to its content instead of
-        // clipping them at a fixed width.
-        className="w-auto min-w-72"
-        aria-label="Permission mode"
-      >
+      <PermissionModeMenu runActive={runActive}>
         <DropdownMenuRadioGroup
           value={selectedMode}
           onValueChange={(value) => {
@@ -166,7 +190,7 @@ export function PermissionModeSelector({
             return <PermissionModeItem key={value} mode={value} />;
           })}
         </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
+      </PermissionModeMenu>
     </DropdownMenu>
   );
 }

@@ -137,10 +137,12 @@ function ChatComposerSendButton({
  *  input. */
 function ChatComposerEnvironmentRow({
   chatId,
+  runActive,
   project,
   location,
 }: {
   chatId: string;
+  runActive: boolean;
   project: ComposerProject | undefined;
   location: ComposerLocation | undefined;
 }) {
@@ -148,7 +150,7 @@ function ChatComposerEnvironmentRow({
     <div className="@container mt-1.5 flex min-w-0 items-center gap-2 px-1.5">
       <ComposerStartRow project={project} location={location} />
       <div className="ml-auto shrink-0">
-        <PermissionModeSelector chatId={chatId} />
+        <PermissionModeSelector chatId={chatId} runActive={runActive} />
       </div>
     </div>
   );
@@ -326,12 +328,8 @@ function ChatComposerForm({
       >
         <ComposerAttachmentRow attachments={attachments} />
         <ComposerMessageField
-          input={input}
-          onInputChange={onInputChange}
-          attachments={attachments}
+          {...{ input, onInputChange, attachments, disabled, expand }}
           onModEnter={queueOnModEnter(sends)}
-          disabled={disabled}
-          expand={expand}
         />
         <ChatComposerToolbar
           {...sends}
@@ -339,7 +337,10 @@ function ChatComposerForm({
           locked={disabled}
         />
       </PromptInput>
-      <ChatComposerEnvironmentRow {...{ chatId, project, location }} />
+      <ChatComposerEnvironmentRow
+        {...{ chatId, project, location }}
+        runActive={toolbar.runActive}
+      />
     </fieldset>
   );
 }

@@ -10,7 +10,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { isRecord } from '@workspace/runtime-safety';
@@ -18,6 +18,7 @@ import { isRecord } from '@workspace/runtime-safety';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { type Run } from '../db/schema';
+import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { waitFor } from '../testing/support';
 import { finalizeRunReply } from './run-reply-finalizer';
 import {
@@ -41,6 +42,106 @@ if (!process.env['TEST_DATABASE_URL']) {
 }
 
 vi.setConfig({ testTimeout: 90_000 });
+
+describe('permission mode at a delivery boundary', () => {
+  const fx = useSegmentsFixture('delivery-permissions', {
+    localMachine: 'delivery-host',
+    allowedTools: ['enter_workspace', 'write'],
+    toolPermissions: {
+      write: {
+        allow: true,
+        reject: [{ field: 'path', literal: 'restricted.md' }],
+      },
+    },
+  });
+
+  it('keeps default for a Bypass steer but admits the same write in the queued Run', async () => {
+    const { config } = fx.harness.moduleRef.get(InstanceConfigService);
+    config.tools.permissionModes = ['default', 'bypass'];
+    const target = { path: 'restricted.md', content: 'fixture' };
+    const steer = randomUUID();
+    const queue = randomUUID();
+
+    const settings = {
+      selector: 'queued-model',
+      permissionMode: 'bypass',
+    } as const;
+
+    fx.harness.models.register(settings.selector, {
+      kind: 'step-script',
+      steps: [call('queued', 'write', target), answer('done')],
+    });
+
+    const active = await fx.startRun(
+      [
+        call('enter', 'enter_workspace', { path: fx.directory }),
+        call('before', 'write', target),
+        call('steered', 'write', target),
+        answer('done'),
+      ],
+      async (index, { chatId }) => {
+        if (index !== 1) return;
+
+        await fx.db(async (tx) => {
+          const deliveries = new ChatDeliveriesRepository(tx);
+
+          for (const [mode, id] of [
+            ['steer', steer],
+            ['queue', queue],
+          ] as const) {
+            await deliveries.insertPending({
+              id,
+              chatId,
+              ownerUserId: fx.userId,
+              mode,
+              parts: [{ type: 'text', text: mode }],
+              settings,
+            });
+          }
+        });
+      },
+    );
+
+    expect(await fx.terminal(active.runId)).toMatchObject({
+      status: 'completed',
+      permissionMode: 'default',
+    });
+
+    const decisionsAndDeliveries = async (id: string) =>
+      (await fx.events(id))
+        .filter(
+          ({ eventType }) =>
+            eventType === 'tool.requested' || eventType === 'run.delivered',
+        )
+        .map(({ payload }) => payload);
+
+    const rejection = { decision: 'reject', reason: 'explicit_reject' };
+    expect(await decisionsAndDeliveries(active.runId)).toMatchObject([
+      { toolCallId: 'enter' },
+      { toolCallId: 'before', permission: rejection },
+      { cause: 'steer', deliveryIds: [steer] },
+      { toolCallId: 'steered', permission: rejection },
+    ]);
+
+    const queuedId = (await fx.itemState(queue))?.runId;
+
+    if (!queuedId) throw new Error('Queue did not start a Run');
+    expect(queuedId).not.toBe(active.runId);
+    expect(await fx.terminal(queuedId)).toMatchObject({
+      status: 'completed',
+      permissionMode: 'bypass',
+    });
+    expect(await decisionsAndDeliveries(queuedId)).toMatchObject([
+      {
+        toolCallId: 'queued',
+        permission: { decision: 'allow', reason: 'permission_mode_bypass' },
+      },
+    ]);
+    expect(await readFile(join(fx.directory, target.path), 'utf8')).toBe(
+      'fixture',
+    );
+  });
+});
 
 describe('run steering segments', () => {
   const fx = useSegmentsFixture('run-segments', {

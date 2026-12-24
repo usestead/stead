@@ -3646,6 +3646,56 @@ export const EnterSteersDuringARun: Story = {
 };
 
 /**
+ * A permission change during a Run belongs to a new Run, even when the owner
+ * picks a more restrictive mode. Queue sends that selection explicitly.
+ *
+ * @summary permission changes apply to a new Run, not a steer
+ */
+export const PermissionsForANewRun: Story = {
+  tags: ["ai-generated"],
+  parameters: { latestRun: liveRun() } satisfies ChatPageParameters,
+  beforeEach: () => {
+    usePermissionModesQuery.mockReturnValue({
+      data: { modes: [...BOTH_MODES.modes, { value: "read-only" }] },
+      isError: false,
+      isPending: false,
+    });
+    routeAlso(acceptingDeliveries());
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const input = await openedLiveRun(canvasElement);
+    const trigger = canvas.getByRole("button", { name: /^Permission mode/ });
+    await userEvent.click(trigger);
+    const menu = await screen.findByRole("menu");
+
+    const guidance =
+      "Steer and Interrupt keep the current Run's permissions. Choose Queue to request this mode for a new Run.";
+
+    await expect(menu).toHaveAccessibleDescription(guidance);
+    await waitFor(() => expect(within(menu).getByText(guidance)).toBeVisible());
+    await userEvent.click(
+      within(menu).getByRole("menuitemradio", { name: /Bypass/ }),
+    );
+    await expect(trigger).toHaveTextContent("New Run: Bypass");
+    await expect(trigger).toHaveAccessibleName(
+      "Permission mode, New Run: Bypass",
+    );
+    await expect(trigger).toHaveAttribute("data-variant", "destructive");
+    await userEvent.click(
+      within(menu).getByRole("menuitemradio", { name: /Read-only/ }),
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect(trigger).toHaveTextContent("New Run: Read-only");
+    await userEvent.type(input, "check the notes{Control>}{Enter}{/Control}");
+    await canvas.findByRole("region", PENDING_REGION);
+    await expect(await deliverySent()).toMatchObject({
+      delivery: "queue",
+      permissionMode: "read-only",
+    });
+  },
+};
+
+/**
  * Queue is a choice in the Send menu, never the default: only that choice
  * holds the message until the Run ends.
  *
