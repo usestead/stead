@@ -86,6 +86,9 @@ function queryBatch(batch) {
   });
 }
 
+// Repositories known to be gone. Any other failure must fail the run.
+const KNOWN_UNRESOLVED = new Set(["DITlieD/ELAI-archive"]);
+
 function refresh() {
   const all = readNotes();
   const hosted = all.filter((note) => note.repository);
@@ -103,6 +106,16 @@ function refresh() {
     resultFile,
     `${JSON.stringify({ observed, entries }, null, 2)}\n`,
   );
+  // An unresolved repository drops out of the table and shifts every rank below it.
+  const failed = entries.filter(
+    (entry) => entry.error && !KNOWN_UNRESOLVED.has(entry.repository),
+  );
+  if (failed.length > 0) {
+    console.error(
+      `unresolved: ${failed.map((entry) => entry.repository).join(", ")}`,
+    );
+    process.exitCode = 1;
+  }
   return entries.filter((entry) => entry.stargazerCount !== undefined);
 }
 

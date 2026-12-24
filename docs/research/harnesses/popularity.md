@@ -150,6 +150,7 @@ The [AionUi](./aionui.md) engine and the [Happy](./happy.md) desktop app live in
 ### Shared and renamed repositories
 
 [OpenCode](./opencode.md) and [OpenCode V2](./opencode-v2.md) share one repository and one count.
+Each note takes its own rank, so a repository that two notes share fills two ranks.
 [earendil-pi](./earendil-pi.md) and [pi-mono](./pi-mono.md) also share one, because GitHub redirects the older name.
 Stars follow a rename, so a count can predate the current product name.
 The [Superset](./superset.md) repository now resolves to `ParadevAI/Paradev`.
