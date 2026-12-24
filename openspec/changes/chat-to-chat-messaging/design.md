@@ -427,14 +427,13 @@ does not read the stored pause in promotion. In a mixed set of workers, an old w
 complete a message-started Run and start an owner item that the pause must hold.
 
 - **Rollout.** Stop new Run admission and keep the old API and workers until each live Run settles.
-  Switch the API and every worker together. Resume admission.
+  Switch the API and every worker together. Run the pause statement of the layer 1 migration again, because an old worker ends a Run without the stored pause. Resume admission.
 - **Rollback.** Stop new Run admission and let each live Run settle. Pending `chat` items stay as
   rows that the old revision does not read, so the owner withdraws them first or leaves them. Switch
   the API and every worker back together.
 
 The operator page for scaling gets this procedure beside the Project context boundary. Layer 1
-needs no boundary of its own: its stored pause only narrows what promotion starts, and an old
-worker behaves as `master` does today.
+needs no boundary of its own: its stored pause only narrows what promotion starts, and an old worker behaves as `master` does today. A Chat that an old worker pauses after the migration has no stored pause, which the second run of the statement repairs before any message can start a Run.
 
 ## Open Questions
 

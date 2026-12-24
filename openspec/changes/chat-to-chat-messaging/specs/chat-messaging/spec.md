@@ -201,7 +201,7 @@ A Run that a Chat-to-Chat message starts MUST take the pending job notices of it
 
 ### Requirement: A job notice starts its Run before a message does
 
-A pending job notice can start a Run as `background-jobs` specifies. Such a notice and a Chat-to-Chat message can be pending for a Chat with no live Run. The job notice MUST then start the Run, with the settings that `background-jobs` gives it. The message MUST then follow the rules for a live Run.
+`background-jobs` starts a Run for a job notice at a job settlement and after a compaction Run completes. At those two times, the job notice MUST start the Run with its own settings, also when a Chat-to-Chat message is pending. The message MUST then follow the rules for a live Run. At another time, a pending job notice MUST NOT start a Run in place of a message.
 
 #### Scenario: Both are pending after a compaction Run
 
