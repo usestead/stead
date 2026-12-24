@@ -101,7 +101,7 @@ Streamable HTTP is an RFD, not a stable transport.
 **Session lifecycle.** Stead plays the client role.
 
 1. `initialize` negotiates the protocol version and capabilities in both directions.
-2. `authenticate` runs one of the agent's advertised `authMethods` of type `agent`. For a `terminal` method, the client runs the agent program interactively and must not pass that method to `authenticate`[^acp-auth].
+2. `authenticate` runs one of the agent's advertised `authMethods` of type `agent`. For a `terminal` method, the client runs the agent program interactively and must not pass that method to `authenticate`. After a successful terminal login, the client reconnects and initializes the agent again before `session/new`[^acp-auth].
 3. `session/new` takes an absolute `cwd`, `mcpServers`, and optional `additionalDirectories`, `systemPrompt` and `configOptions`[^acp-schema]. The agent returns the `sessionId`.
 4. `session/prompt` starts a turn. The agent streams `session/update` notifications and calls client methods. The response carries only a `stopReason`: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or `cancelled`[^acp-prompt-turn].
 5. `session/cancel` is a notification. The agent aborts work and answers the open prompt with `cancelled`.

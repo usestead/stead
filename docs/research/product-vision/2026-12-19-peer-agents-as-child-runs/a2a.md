@@ -166,7 +166,7 @@ The minimum to run one bounded child task on a remote A2A peer agent:
 
 1. The operator or owner registers a peer by Agent Card URL. Stead fetches the card, checks `protocolVersion` `1.0`, and stores the card digest.
 2. Stead stores the peer Credential per owner and sends it on every request. It sends `tenant` when the chosen interface declares one.
-3. The child Run sends one `SendMessage` with `returnImmediately: true`. The brief is a text Part. Input files are `raw` or `url` Parts. `messageId` derives from the child Run id so a retried send carries the same id. A peer need not deduplicate on it, so a retry after a lost response can start a second task.
+3. The child Run sends one `SendMessage` with `returnImmediately: true`. The brief is a text Part. Input files are `raw` or `url` Parts. `messageId` derives from the child Run id so a retried send carries the same id. A peer need not deduplicate on it, so a retry after a lost response can start a second task. Stead's rule for an unproven outcome applies: the adapter does not retry, and the Run records the outcome as unknown.
 4. Stead persists the returned task id and `contextId` on the child Run before it acknowledges the spawn. A peer may answer with a direct `Message` and no task. The child Run then settles on that message, because there is no task to follow. The `contextId` is stored on the child Chat.
 5. Stead follows the task with `SubscribeToTask` when the card declares streaming, and with `GetTask` polling otherwise. After a worker crash, it calls `GetTask` first.
 6. Each status message and artifact chunk becomes a Run event and a stored part. Tool and reasoning parts stay empty.
