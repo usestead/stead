@@ -33,6 +33,7 @@ import {
   type TurnToolCandidate,
 } from '../tools/turn-tool-catalog';
 import { NativeFilesRepository } from './native-files-repository';
+import { RunAbortRegistry } from './control/run-abort-registry';
 import { notifyRunControl } from './run-control';
 import {
   answer,
@@ -749,7 +750,18 @@ describe('run steering interrupts', () => {
       const held = await lock.promise;
       await lockWaiterAppears();
 
+      const step = fx.harness.moduleRef
+        .get(RunAbortRegistry)
+        .segmentOf(seeded.runId);
+
       await interrupt(seeded, 'stop writing');
+      // The worker reads the item without the Run lock. Released sooner, the
+      // step can end first, and the item is then delivered at the step end.
+      await waitFor(
+        () => (step?.control.abort.signal.aborted ? true : undefined),
+        20_000,
+        'the worker to stop the step',
+      );
       await held.release();
       const finished = await terminal(seeded.runId);
 
@@ -860,7 +872,20 @@ describe('run steering interrupts', () => {
       });
       await entered.promise;
 
+      const stepLookup = vi.spyOn(
+        fx.harness.moduleRef.get(RunAbortRegistry),
+        'segmentOf',
+      );
+
       await interrupt(second, 'redirect');
+      // Released before the worker handles the signal, the first step can
+      // start, and the interrupt then stops that step.
+      await waitFor(
+        () => (stepLookup.mock.results.length > 0 ? true : undefined),
+        20_000,
+        'the worker to handle the interrupt signal',
+      );
+      expect(stepLookup.mock.results[0]?.value).toBeUndefined();
       release.resolve();
       const finished = await terminal(second.runId);
 
