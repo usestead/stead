@@ -131,8 +131,8 @@ New decisions:
 
 - The shipped example configuration allows the whole `write` tool, so it already admits a Chat
   locator.
-- A `read-only` Run cannot send, because that mode admits no `write`. It can receive, and its final
-  reply reaches the sender through the fallback relay.
+- A `read-only` Run cannot send, because that mode admits no `write`. It can receive. When the
+  message started that Run, its final reply reaches the sender through the fallback relay.
 - Owner MCP credentials serve `agent` Runs today (`mcp-oauth`), so a message-started Run has the
   owner's MCP servers.
 
@@ -178,9 +178,9 @@ other requirements.
 - `apps/web`: one transcript notice, one row kind in the pending list, and one notice for a dropped
   relay.
 - `packages/runtime-safety`: the body rule for the `<chat-message>` element.
-- `docs/product`: the glossary, the `write` and `chat://` reference pages and their indexes, a new
-  operator page, the native-files operator page, and the threat model, which today has no passage
-  on writes between Chats.
+- `docs/product`: the glossary, the `write` and `chat://` reference pages and their indexes, the
+  mutation recovery page, a new operator page, the native-files operator page, and the threat
+  model, which today has no passage on writes between Chats.
 - `SPEC.md`: the queue pause paragraph and the list of Run event families.
 - `apps/api/stead.config.jsonc.example`: the new limit, with its default.
 - No new dependency.

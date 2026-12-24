@@ -200,20 +200,20 @@ Stead MUST commit five records in one owner transaction. They are the pending it
 - **AND** the recipient Chat has no pending item, no host message, and no Run
 - **AND** the count of the write chain does not change
 
-### Requirement: Only the current attempt of a live Run sends a message
+### Requirement: Only the current attempt of a live Run sends a written message
 
-`write` on a Chat locator MUST check its Run in the transaction of the write, as `durable-runs` specifies for a native effect. A superseded attempt MUST send no message. A Run with a cancellation request and a terminal Run MUST send no message. Such a call MUST return `unavailable` and MUST have no effect.
+`write` on a Chat locator MUST check its Run in the transaction of the write, as `durable-runs` specifies for a native effect. A superseded attempt MUST send no written message. A Run with a cancellation request and a terminal Run MUST send no written message. Such a call MUST return `executor_unavailable` and MUST have no effect. This rule MUST NOT apply to a fallback relay or a failure notice.
 
 #### Scenario: A superseded worker calls write
 
 - **WHEN** the queue gives a Run to a new attempt, and the worker of the old attempt then calls `write` with a Chat locator
-- **THEN** the call returns `unavailable`
+- **THEN** the call returns `executor_unavailable`
 - **AND** the recipient Chat gets no message, and the write chain gets no charge
 
 #### Scenario: A stopped Run calls write
 
 - **WHEN** the owner requests a cancellation of a Run, and that Run then calls `write` with a Chat locator
-- **THEN** the call returns `unavailable`, and no Run starts in the recipient Chat
+- **THEN** the call returns `executor_unavailable`, and no Run starts in the recipient Chat
 
 ### Requirement: A Chat write is not repeated after a worker failure
 
@@ -236,7 +236,7 @@ Stead MUST deliver the Chat-to-Chat messages of one recipient Chat in the order 
 
 ### Requirement: A message joins a Run only if it cannot raise authority
 
-A pending Chat-to-Chat message is eligible for a Run when the mode of its source Run is not lower. The comparison is with the mode of the Run that takes it. A Run MUST take its eligible messages, in their order, at its first user message and at each step boundary. A message that is not eligible MUST stay pending.
+A pending Chat-to-Chat message is eligible for a Run when the mode of its source Run is not lower. The comparison is with the mode of the Run that takes it. A Run MUST take its eligible messages in their order. It takes them at the user message of the owner send that starts it, and at each step boundary. A message that is not eligible MUST stay pending.
 
 #### Scenario: A bypass writer steers a default Run
 
@@ -347,7 +347,7 @@ When a Run of the recipient Chat ends `failed`, `cancelled`, or `expired`, a pen
 #### Scenario: The owner starts a Run later
 
 - **WHEN** the owner then sends a message in that Chat with a mode that makes the pending message eligible
-- **THEN** the Run of that send takes the pending message at its first user message
+- **THEN** the Run of that send takes the pending message into the user message of that send
 
 #### Scenario: A message that is not eligible for the owner Run starts a Run after it
 
@@ -439,7 +439,7 @@ The context item MUST name the `chat://` locator of the sender Chat. It MUST say
 
 #### Scenario: An owner send takes a pending message
 
-- **WHEN** a Run that an owner send started takes a pending message at its first user message
+- **WHEN** a Run that an owner send started takes a pending message into the user message of that send
 - **THEN** the context item says that the message joined a Run that it did not start
 
 ### Requirement: The context item shows the title of the sender Chat as a label

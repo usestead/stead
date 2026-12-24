@@ -101,7 +101,7 @@ a live Run. An eligible `chat` item takes part in one of them:
 - `hasPendingSteering` (`:355`) and the wait check keep a Run from a wait. A `chat` item is in
   neither, so it does not hold a Run awake.
 - `lockPendingBoundary` (`:238`) returns the items of a boundary. It returns eligible `chat` items at
-  a step boundary and when a Run adds its first user message. It returns none at the final answer,
+  a step boundary and when an owner send starts a Run and stores its user message. It returns none at the final answer,
   because the completion path keeps a Run alive for each item that it returns
   (`runs/control/segment-delivery.ts:212`).
 
@@ -136,10 +136,11 @@ the item that started the Run. A failed message-started Run earns a failure noti
 return. The context item is authored at dispatch (D7), so a returned item leaves no stored copy.
 
 A message-started Run can end before its first dispatch, at pickup or by a Stop while it is queued.
-Its host message then has no item. A Continue or a Regenerate of that turn authors the item at its
-own first dispatch, from the delivered row that names the host message. The job-notice path skips a
+Its host message then has no item. A Regenerate of that turn authors the item at its own first
+dispatch, from the delivered row that names the host message. The job-notice path skips a
 row whose Run is not the current one (`runs/job-notices/job-notice-context.ts:32`), so this lookup
-is by the message and not by the Run.
+is by the message and not by the Run. A Continue cannot reach this case, because `turn-actions`
+refuses a Continue of a turn with no reply.
 
 ### D3. The mode is the lower of two owner-accepted modes
 
@@ -187,8 +188,9 @@ another Chat, and that insert takes a key-share lock on the other Chat row, whic
 `FOR UPDATE` holder. Two Chats that end at the same time and relay to each other would deadlock.
 
 Settlement therefore enqueues one job inside its transaction (`job-queue`, "A producer may enqueue a
-job inside its own transaction"). The job names the ended Run. Its worker runs the same code as a
-written message, with one Chat lock.
+job inside its own transaction"). The job names the ended Run. Its worker runs the delivery code of a
+written message, with one Chat lock. It skips the admission check of D4 and records no native
+attempt: its source Run is terminal by definition, and the unique key below prevents a repeat.
 
 The guards read recorded facts about the written message that started the turn:
 
@@ -288,13 +290,15 @@ tool parts. The fork keeps the inline head. A copy rule would modify `owner-chat
 | Missing, foreign, or deleted Chat               | `not_found`             |
 | `replace: true`, or empty content               | `invalid_input`         |
 | The Chat of the source Run                      | `unsupported_operation` |
+| A superseded attempt, or a stopped or ended Run | `executor_unavailable`  |
 | Archived recipient                              | `conflict`              |
 | No owner-accepted mode, or no settings to start | `unavailable`           |
 | Write chain at its limit                        | `rate_limited`          |
 
 `not_found` reuses the text of the Chat reader, "The Chat resource was not found.", and the same
-owner query, so the three cases cannot diverge. The order of checks is locator, owner, own Chat,
-archive, mode, limit.
+owner query, so the three cases cannot diverge. The order of checks is locator, the admission check
+of D4, owner, own Chat, archive, mode, limit. The admission check returns the shipped
+`executor_unavailable`.
 
 The transaction of a Chat write records a `native.attempt` event for the source Run. A retry of a
 segment starts the model again, and the new call has a new tool call id, so a key on the call cannot

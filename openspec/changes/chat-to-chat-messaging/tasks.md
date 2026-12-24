@@ -61,7 +61,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A Run cannot write to its own Chat"
   - "An archived Chat gets no Chat-to-Chat message"
   - "A Chat without an owner-accepted mode gets no Chat-to-Chat message"
-  - "Only the current attempt of a live Run sends a message"
+  - "Only the current attempt of a live Run sends a written message"
   - "A Chat write is not repeated after a worker failure"
   - `conversation-reads`: "Chat locators do not admit edits or implicit imports"
   - `native-file-tools`: "Chat locators route to the owner datastore before Machine resolution"
