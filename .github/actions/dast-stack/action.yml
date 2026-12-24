@@ -13,6 +13,12 @@ runs:
       with:
         name: api-build
 
+    # Before the stack starts, so a slow pull does not spend the 180 seconds
+    # `ready` gives the database.
+    - uses: ./.github/actions/pull-images
+      with:
+        images: e2e/support/db-server.ts
+
     - name: Start the stack
       shell: bash
       env:

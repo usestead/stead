@@ -159,8 +159,17 @@ jobs:
       # but excludes `machine`, so it does not compile the daemon again.
       - uses: ./.github/actions/machine-daemon
 
+      - uses: ./.github/actions/pull-images
+        with:
+          images: >-
+            apps/api/vitest.integration.global-setup.mts
+            apps/api/src/testing/machine-sshd/Dockerfile
+
+      # Ryuk, Testcontainers' cleanup container, is one more image to pull, and
+      # the runner is discarded with whatever containers a suite leaves behind.
       - env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          TESTCONTAINERS_RYUK_DISABLED: "true"
         run: pnpm --filter api test:coverage:shard --shard="$SHARD"
 
       # A failed shard still uploads: its blob carries the failures, which the
