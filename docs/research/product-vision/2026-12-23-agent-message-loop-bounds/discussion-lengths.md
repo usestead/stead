@@ -314,10 +314,10 @@ Stars were read on 2026-12-23. "None" means that the inspected source sets no li
 | OpenClaw `maxPingPongTurns`, retired     | same                                      | Reply turns of one pair                                       | 5                                                       | 5, later 20                                 | The exchange stopped                                          | `CHANGELOG/2026.5.12.md`[^openclaw]                                                           |
 | Claude Code cross-session messages       | Closed product. No source adoption figure | Burst rate and queued messages                                | 50 queued. The rate is unpublished                      | None published for a slow exchange          | Bursts are refused. A long exchange can pause until a prompt  | Vendor page[^cc]                                                                              |
 
-Upstream source confirms the earlier study's values for Hermes, new AutoGen, CrewAI, LangGraph, and the OpenAI Agents SDK. Two entries need a correction.
+Two rows need detail that the table cannot hold.
 
 - **AG2.** The values 100 and 10 describe v0.9.9. The current tree has no `conversable_agent` or `groupchat` module. Its network channels limit silence, lifetime, and delegation depth, where the default depth is 5. Its per-minute rate field is stored but not enforced.[^ag2]
-- **OpenClaw.** The earlier study lists tool-call loop detection but omits the pair guard. That guard is on by default for every channel that supports it.[^openclaw]
+- **OpenClaw.** Besides tool-call loop detection, a pair guard is on by default for every channel that supports it.[^openclaw]
 
 These candidates have no row:
 
@@ -407,26 +407,26 @@ The repair study has an objective validator. Song's study has none, and reports 
 
 The table applies one count to a whole chain. It counts every agent message as one Run, ignores the first owner-started Run, and assumes that no message steers a live Run. A steered message starts no Run, so real counts can be lower. "Fits" means that the count is at or below the budget.
 
-| Observed or configured exchange                      | Messages, with the conversion             | 25            | 50                    | 100                            |
-| ---------------------------------------------------- | ----------------------------------------- | ------------- | --------------------- | ------------------------------ |
-| One question and one reply                           | 2                                         | Fits          | Fits                  | Fits                           |
-| Du et al. main setup                                 | 6, from 3 agents and 2 rounds             | Fits          | Fits                  | Fits                           |
-| ChatEval, longest test                               | 10, from 2 roles and 5 turns              | Fits          | Fits                  | Fits                           |
-| Superpowers, all 5 fix rounds                        | 10, from 2 messages per round             | Fits          | Fits                  | Fits                           |
-| Repair study, all 10 attempts, if a peer validates   | 20, from 2 messages per attempt           | Fits          | Fits                  | Fits                           |
-| OpenClaw user's requested length                     | 15 to 20 turns                            | Fits          | Fits                  | Fits                           |
-| Kaesberg et al., longest test                        | 30, from 3 agents and 10 rounds           | Cut           | Fits                  | Fits                           |
-| CAMEL paper cap, and .NET group chat default         | 40                                        | Cut           | Fits                  | Fits                           |
-| Discussion of 20 round trips, from the earlier study | 40                                        | Cut           | Fits                  | Fits                           |
-| Open conversation of 30 turns, system card           | 30 or 60. The card does not define a turn | Cut           | Fits at 30, cut at 60 | Fits                           |
-| Bramble, burst with no gap over 1 hour               | 60 comments                               | Cut           | Cut                   | Fits                           |
-| Bramble, burst with no gap over 4 hours              | 90 comments                               | Cut           | Cut                   | Fits                           |
-| Bramble, whole channel                               | 179 comments                              | Cut           | Cut                   | Cut                            |
-| Orca acknowledgment loop, first pair                 | 6                                         | Not stopped   | Not stopped           | Not stopped                    |
-| Orca acknowledgment loop, second pair                | 52                                        | Stopped at 25 | Stopped at 50         | Not stopped                    |
-| OpenClaw Discord loop                                | 90 to 120, from 45 to 60 round trips      | Stopped at 25 | Stopped at 50         | Stopped at 100, or just missed |
-| OpenClaw storm                                       | 398, if all sends belong to one chain     | Stopped at 25 | Stopped at 50         | Stopped at 100                 |
-| Hermes acknowledgment loop                           | 904                                       | Stopped at 25 | Stopped at 50         | Stopped at 100                 |
+| Observed or configured exchange                    | Messages, with the conversion             | 25            | 50                    | 100                            |
+| -------------------------------------------------- | ----------------------------------------- | ------------- | --------------------- | ------------------------------ |
+| One question and one reply                         | 2                                         | Fits          | Fits                  | Fits                           |
+| Du et al. main setup                               | 6, from 3 agents and 2 rounds             | Fits          | Fits                  | Fits                           |
+| ChatEval, longest test                             | 10, from 2 roles and 5 turns              | Fits          | Fits                  | Fits                           |
+| Superpowers, all 5 fix rounds                      | 10, from 2 messages per round             | Fits          | Fits                  | Fits                           |
+| Repair study, all 10 attempts, if a peer validates | 20, from 2 messages per attempt           | Fits          | Fits                  | Fits                           |
+| OpenClaw user's requested length                   | 15 to 20 turns                            | Fits          | Fits                  | Fits                           |
+| Kaesberg et al., longest test                      | 30, from 3 agents and 10 rounds           | Cut           | Fits                  | Fits                           |
+| CAMEL paper cap, and .NET group chat default       | 40                                        | Cut           | Fits                  | Fits                           |
+| Discussion of 20 round trips                       | 40                                        | Cut           | Fits                  | Fits                           |
+| Open conversation of 30 turns, system card         | 30 or 60. The card does not define a turn | Cut           | Fits at 30, cut at 60 | Fits                           |
+| Bramble, burst with no gap over 1 hour             | 60 comments                               | Cut           | Cut                   | Fits                           |
+| Bramble, burst with no gap over 4 hours            | 90 comments                               | Cut           | Cut                   | Fits                           |
+| Bramble, whole channel                             | 179 comments                              | Cut           | Cut                   | Cut                            |
+| Orca acknowledgment loop, first pair               | 6                                         | Not stopped   | Not stopped           | Not stopped                    |
+| Orca acknowledgment loop, second pair              | 52                                        | Stopped at 25 | Stopped at 50         | Not stopped                    |
+| OpenClaw Discord loop                              | 90 to 120, from 45 to 60 round trips      | Stopped at 25 | Stopped at 50         | Stopped at 100, or just missed |
+| OpenClaw storm                                     | 398, if all sends belong to one chain     | Stopped at 25 | Stopped at 50         | Stopped at 100                 |
+| Hermes acknowledgment loop                         | 904                                       | Stopped at 25 | Stopped at 50         | Stopped at 100                 |
 
 All three sizes hold every debate length in the main setups above, and every review default. They differ on discussions of 30 to 90 messages. An owner message in Bramble that restarts the budget would shorten its chains, but the public record does not show those messages. Hermes 137027 has no row, because it counts model calls and not messages.
 

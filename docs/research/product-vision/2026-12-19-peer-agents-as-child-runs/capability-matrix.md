@@ -49,7 +49,7 @@ This study grades five peer agent classes against 17 clauses of that contract.[^
 The five classes are three different relationships: a driven peer, an observed peer, and a remote opaque peer.
 Only a driven peer can execute a child Run. Codex App Server and the Claude Agent SDK meet almost every clause.
 ACP leaves steer, complete approval, tool restriction, and subagent bounds unspecified. The Codex SDK rules out steer, interrupt, and per-call approval by design.
-No class lets Stead hold the only durable transcript and still resume the session.
+Only the Claude Agent SDK lets Stead hold the only durable transcript and still resume, through an alpha `SessionStore` that keeps SDK transcript entries.
 Stead has none of the four prerequisites today: a seam for an outside producer of a Reply, a channel from a worker to a long-lived peer process on a Machine, a login per owner, and a held approval.
 
 ## Three relationships
@@ -84,17 +84,17 @@ The matrix grades each part from the mechanism text in the class file. The [ACP 
 | C3c  | Queue after the turn              | E               | N\*                                       | N                                   | E                            | N / E                                           | E                                        | E               |
 | C4   | Resume                            | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
 | C5   | Stop                              | N               | N                                         | N                                   | E                            | N / ?                                           | E                                        | E               |
-| C6a  | Decide a call the peer asks about | N               | N                                         | N                                   | I                            | N / E                                           | E                                        | I               |
+| C6a  | Decide a call the peer asks about | N               | N                                         | N                                   | I                            | N / E                                           | E                                        | E               |
 | C6b  | Every call reaches the host       | ?               | ?                                         | N                                   | I                            | E                                               | E                                        | I               |
 | C6c  | Restrict the tool set             | ?               | N\*                                       | N                                   | ?                            | N / ?                                           | N / ?                                    | I               |
 | C7   | Validated result                  | E               | N                                         | N                                   | N                            | N                                               | E                                        | E               |
 | C8a  | Ask and pause                     | N               | N\*                                       | N                                   | I                            | N / ?                                           | E                                        | N               |
 | C8b  | The question survives a restart   | E               | ?                                         | N                                   | E                            | N / ?                                           | E                                        | N               |
 | C9   | Revive                            | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
-| C10  | Usage and cost                    | E               | E                                         | N                                   | E                            | N                                               | ?                                        | ?               |
+| C10  | Usage and cost                    | E               | E                                         | N                                   | E                            | N / E                                           | ?                                        | ?               |
 | C11  | Model selection                   | N               | N                                         | N                                   | E                            | E                                               | E                                        | ?               |
 | C12a | Fork a peer session               | N\*             | N                                         | N                                   | ?                            | N / ?                                           | N / ?                                    | ?               |
-| C12b | Start from host-supplied history  | ?               | E                                         | E                                   | ?                            | ?                                               | ?                                        | E               |
+| C12b | Start from host-supplied history  | E               | E                                         | E                                   | ?                            | ?                                               | ?                                        | E               |
 | C13  | Transcript authority              | I               | E                                         | E                                   | E                            | E                                               | I                                        | I               |
 | C14a | See the peer's subagents          | N               | N                                         | N                                   | N                            | N                                               | E                                        | I               |
 | C14b | Bound or disable them             | ?               | N                                         | N                                   | ?                            | N / ?                                           | N / ?                                    | I               |
@@ -102,12 +102,13 @@ The matrix grades each part from the mechanism text in the class file. The [ACP 
 | C16  | Host tools                        | N               | N\*                                       | N                                   | E                            | N / ?                                           | N                                        | ?               |
 | C17  | Provider auth                     | N               | N                                         | N                                   | N                            | N                                               | N                                        | N               |
 
-Four cells need a caveat that the grade hides.
+Five cells need a caveat that the grade hides.
 
 - **C6b on Codex App Server.** Codex never sends the host a command that its sandbox already allows, under any approval policy that was read.
 - **C6b on the Claude Agent SDK.** `canUseTool` skips a call that an allow rule approved. A `PreToolUse` hook sees every call, and the grade rests on that hook.
 - **C10 on the Claude Agent SDK.** The vendor calls `total_cost_usd` an estimate. It is cumulative and includes the peer's own subagents.
 - **C15 on A2A.** The placement is defined, but it is a remote URL with no access to the Workspace.
+- **C6a on A2A.** The peer can move a task to `auth-required` and ask the client, and it alone chooses when to ask.
 
 ## Findings
 
@@ -116,6 +117,8 @@ Codex resumes from rollout files under `CODEX_HOME`. Claude Code resumes from it
 An ACP agent mints the session id and keeps the history that `session/load` replays.
 Turning the peer's store off also turns resume and revival off.
 Stead can keep `messages.parts` as the record that the owner reads and searches. It cannot be the record that the peer continues from.
+The Claude Agent SDK is the one exception. Its alpha `SessionStore` loads a session from a store that the host holds, so that store can be the only durable copy.
+It holds SDK transcript entries, not `messages.parts`, and the CLI still writes a local copy during the run ([agent SDKs](./agent-sdks.md)).
 
 **F2. Reference harnesses use a native wire for the two major peers and ACP for the rest.**
 T3 Code runs Codex through `codex app-server`, Claude through the Claude Agent SDK, and Antigravity, Kiro, and fx through one ACP adapter ([Codex App Server](./codex-app-server.md)).
@@ -146,7 +149,8 @@ No class says what a subscription turn cost.
 T3 Code keeps a pending approval in memory and loses it on restart. Synara's crash continuation excludes Chats that wait on approval.
 A question that must survive a restart needs a host tool, or Claude's `PreToolUse` hook that returns `defer`.
 
-**F8. Hooks are an observation channel, not a control channel.**
+**F8. Hooks can control a session, but they fail open and their coverage differs per vendor.**
+A `PreToolUse` hook can decide a call, and a `Stop` block continues a turn.
 A Claude hook that crashes or times out lets the call proceed unless it sets `onFailure: "block"`.
 Codex skips hooks the user has not trusted. No hook payload carries token usage, and no vendor lets a hook choose the model.
 
@@ -177,22 +181,22 @@ A peer agent that an owner selects on purpose is a different case from a fallbac
 
 ### Settled decisions
 
-| Decision                                       | With a driven peer                                                                                                                     |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Child Chat with stored lineage                 | Holds. Lineage names Stead ids, and the peer's session id is a reference on the child Chat.                                            |
-| Validated `yield` and `needs_input`            | Holds. The mechanism differs per class (F4, F7).                                                                                       |
-| Revival on `write chat://`                     | Holds while the peer's session files exist on the Machine (F1). Without them the child restarts from its transcript as text.           |
-| Steer, interrupt, and queue                    | Holds on Codex App Server and the Claude Agent SDK. Steer degrades to a queued message on ACP (F3).                                    |
-| Two-stage Stop                                 | Holds. The forced stage kills a process that the Machine daemon owns.                                                                  |
-| Model roles and failover at request boundaries | Does not apply inside a peer turn. Stead sees no request boundary and cannot switch the model there.                                   |
-| One model per Reply, a switch opens a Segment  | Holds only if the whole peer turn is one Segment. A peer that routes to several models in one turn breaks the one-model rule.          |
-| Durable quota wait                             | Holds where the peer reports a reset. Codex does through `account/rateLimits/*`.                                                       |
-| Authority is the lower of two permission modes | Maps to a sandbox and approval policy per turn on Codex. Other classes set a mode per session, and each agent defines its own modes.   |
-| Child permissions never exceed the parent's    | Weaker. Enforcement is the peer's sandbox plus its cooperation (C6), not a check that Stead makes before dispatch.                     |
-| Fork-mode spawn from the parent's history      | Holds only when parent and child run on the same peer (`thread/fork`, `forkSession`). From Stead history it becomes text in the brief. |
-| One append-only owner cost ledger              | Holds if a row can carry tokens with no price, a vendor estimate, or no usage at all (F6).                                             |
-| Sender framing in host-authored blocks         | Holds. The block is text in the prompt.                                                                                                |
-| A fork's copy of a child is made later         | Needs the peer's own fork operation. Copying `messages.parts` alone yields a child that cannot be revived.                             |
+| Decision                                       | With a driven peer                                                                                                                                                            |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Child Chat with stored lineage                 | Holds. Lineage names Stead ids, and the peer's session id is a reference on the child Chat.                                                                                   |
+| Validated `yield` and `needs_input`            | Holds. The mechanism differs per class (F4, F7).                                                                                                                              |
+| Revival on `write chat://`                     | Holds while the peer's session state exists, on the Machine or in a host-held store for the Claude Agent SDK (F1). Without it the child restarts from its transcript as text. |
+| Steer, interrupt, and queue                    | Holds on Codex App Server and the Claude Agent SDK. Steer degrades to a queued message on ACP (F3).                                                                           |
+| Two-stage Stop                                 | Holds. The forced stage kills a process that the Machine daemon owns.                                                                                                         |
+| Model roles and failover at request boundaries | Does not apply inside a peer turn. Stead sees no request boundary and cannot switch the model there.                                                                          |
+| One model per Reply, a switch opens a Segment  | Holds only if the whole peer turn is one Segment. A peer that routes to several models in one turn breaks the one-model rule.                                                 |
+| Durable quota wait                             | Holds where the peer reports a reset. Codex does through `account/rateLimits/*`.                                                                                              |
+| Authority is the lower of two permission modes | Maps to a sandbox and approval policy per turn on Codex. Other classes set a mode per session, and each agent defines its own modes.                                          |
+| Child permissions never exceed the parent's    | Weaker. Enforcement is the peer's sandbox plus its cooperation (C6), not a check that Stead makes before dispatch.                                                            |
+| Fork-mode spawn from the parent's history      | Holds only when parent and child run on the same peer (`thread/fork`, `forkSession`). From Stead history it becomes text in the brief.                                        |
+| One append-only owner cost ledger              | Holds if a row can carry tokens with no price, a vendor estimate, or no usage at all (F6).                                                                                    |
+| Sender framing in host-authored blocks         | Holds. The block is text in the prompt.                                                                                                                                       |
+| A fork's copy of a child is made later         | Needs the peer's own fork operation. Copying `messages.parts` alone yields a child that cannot be revived.                                                                    |
 
 ### Open tickets
 
@@ -200,8 +204,8 @@ A peer agent that an owner selects on purpose is a different case from a fallbac
 - **Subagent depth, concurrency and tree limits.** Sensitive. A peer child is one node that may fan out unseen. The limit must say whether the adapter disables the peer's subagents, mirrors them, or ignores them (F5).
 - **Child Runs as a background job kind.** Not sensitive. `chat_jobs` requires a daemon binding today, and a native child Run has none either, so the ticket already has to settle that.
 - **Confirm the blind-spot defaults.** Not sensitive. Item 2 describes the native nudge. A peer's nudge is one more turn, and the retry cap is the peer's own.
-- **Child handles in forks**, **forking while the spawning reply is still running**, **cost ledger rows after account deletion**, and **loop bound for chained Chat writes**. Not sensitive for a driven peer.
-- **Loop bound for chained Chat writes** gains one constraint from A2A. A2A carries no hop or provenance field, so Stead must count an inbound sender itself.
+- **Child handles in forks**, **forking while the spawning reply is still running**, and **cost ledger rows after account deletion**. Not sensitive for a driven peer.
+- The [loop bound for chained Chat writes](https://github.com/usestead/stead/issues/1905) is 100 writes per write chain. A2A carries no hop or provenance field, so Stead has to count an inbound A2A sender itself.
 
 ### Timing of stored fields
 
@@ -213,15 +217,15 @@ A job of kind `agent`, new Run status values, and a peer session id are cheap to
 
 ## Where each wish lands
 
-| Wish                                         | Relationship  | Lands on                                                                                           |
-| -------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
-| Agents and subagents through ACP             | Driven        | A peer-executed Run. One adapter reaches many agents and leaves four sub-clauses unspecified.      |
-| Codex App Server                             | Driven        | A peer-executed Run. Every clause but cost, transcript authority, and complete approval is native. |
-| Claude Agent SDK                             | Driven        | A peer-executed Run. Strong contract, and the binary must run on the Machine.                      |
-| Codex SDK                                    | Driven        | Nothing that the App Server does not do better. No reference harness uses it.                      |
-| Antigravity SDK                              | Driven        | No TypeScript SDK. ACP is the route that T3 Code uses.                                             |
-| CLI agents with hooks, as Shipyard runs them | Observed      | A board of sessions that Stead does not own. VISION rules out a second session system.[^vision]    |
-| Outside agents through A2A                   | Remote opaque | Chat-to-Chat messaging: an outside sender or addressee, not a subagent.                            |
+| Wish                                         | Relationship  | Lands on                                                                                                                                                             |
+| -------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agents and subagents through ACP             | Driven        | A peer-executed Run. One adapter reaches many agents and leaves four sub-clauses unspecified.                                                                        |
+| Codex App Server                             | Driven        | A peer-executed Run. Native except for cost, transcript authority, complete approval, question durability, and host-supplied history. Four methods are experimental. |
+| Claude Agent SDK                             | Driven        | A peer-executed Run. Strong contract, and the binary must run on the Machine.                                                                                        |
+| Codex SDK                                    | Driven        | Nothing that the App Server does not do better. No reference harness uses it.                                                                                        |
+| Antigravity SDK                              | Driven        | No TypeScript SDK. ACP is the route that T3 Code uses.                                                                                                               |
+| CLI agents with hooks, as Shipyard runs them | Observed      | A board of sessions that Stead does not own. VISION rules out a second session system.[^vision]                                                                      |
+| Outside agents through A2A                   | Remote opaque | Chat-to-Chat messaging: an outside sender or addressee, not a subagent.                                                                                              |
 
 VISION keeps these adapters as north-star compatibility work, and the subagent tracking issue states that it does not require ACP.[^vision][^issue-765]
 

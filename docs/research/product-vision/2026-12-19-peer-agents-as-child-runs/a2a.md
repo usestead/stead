@@ -99,7 +99,7 @@ A2A 1.0 delegates a task to an opaque remote peer agent over HTTPS and returns s
 It carries the brief, the result, `input-required` questions, cancellation, and continuation by `contextId` natively.
 It carries no working directory, model choice, tool calls, approvals, usage, or transcript, because the specification makes opaque execution a guiding principle.
 A peer agent never touches a Stead Workspace or Machine, so a coding child on A2A works only on files shipped as Parts or on its own storage.
-As a server, Stead can map an A2A context onto a Chat and a task onto a Run, but the writer-mode rule of #1759 has no input and the loop bound stays open.
+As a server, Stead can map an A2A context onto a Chat and a task onto a Run, but the writer-mode rule of #1759 has no input, and A2A carries no field for the write chain's count.
 Treat A2A as a remote-delegation adapter for non-coding peers, not as a substitute for a coding child.
 
 ## Mechanism
@@ -203,9 +203,9 @@ A sender field in client metadata is sender-controlled and grants no authority.
 **How loop bounds apply.**
 A2A defines no hop, depth, or turn bound, according to the [loop-bounds research](https://github.com/usestead/stead/issues/1904)[^stead-1904].
 The only duplicate check is an optional server-side `messageId` match[^spec-exec-mode].
-The chained-write bound itself is undecided, and Leo has asked that it weigh time and not only count hops[^stead-1905].
+The chained-write bound is 100 writes per write chain, counted from the owner's last message[^stead-1905].
 A hop counter cannot ride in client metadata, because the client controls it.
-An inbound A2A message would have to start or join a chain under the rule #1905 settles.
+An inbound A2A message would have to start or join a chain under that rule.
 Status: open.
 
 **Task state to Run status.**
@@ -227,7 +227,7 @@ The working assumption is one A2A context per Chat and one A2A task per Run. Tha
 
 Two structural conflicts remain open.
 An `input-required` task stays open under one task id, but Stead answers `needs_input` with a new Run in the child Chat. One A2A task would then span several Runs.
-A second inbound message to a live task has no mode, while Stead delivers as steer, interrupt, or queue. #1903 delivers writes from other Chats as steers, and whether inbound A2A follows that rule is undecided.
+A second inbound message to a live task has no mode, while Stead delivers as steer, interrupt, or queue. #1903 steers a write from another Chat when that cannot raise authority, and queues it otherwise. Whether inbound A2A follows that rule is undecided.
 
 ## Unverified
 
