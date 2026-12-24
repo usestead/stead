@@ -32,7 +32,7 @@ A `chat` item MUST have mode `chat`, no parts, and the sender Chat of `chat-mess
 
 ### Requirement: The queue pauses after a Run that does not complete
 
-A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `interrupt` items MUST then become `queue` items before the other queue items, in their order. A pending item other than a `chat` item MUST NOT start a Run until the owner acts. `chat-messaging` specifies when a pending `chat` item starts a Run. The owner acts when they send a message, start a follow-up Run, send `/compact`, or change an item to `steer` or `interrupt`.
+A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `interrupt` items MUST then become `queue` items before the other queue items, in their order. The queue of the Chat MUST then be paused, and it MUST stay paused until the owner acts. While the queue is paused, a pending item other than a `chat` item MUST NOT start a Run. This rule MUST apply also when a Run of the Chat completes. The owner acts when they send a message, start a follow-up Run, send `/compact`, or change an item to `steer` or `interrupt`. `GET /api/v1/chats/:chatId/deliveries` MUST report if the queue is paused. `chat-messaging` specifies when a pending `chat` item starts a Run.
 
 #### Scenario: A failed Run pauses the queue
 
@@ -45,10 +45,10 @@ A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `inte
 - **WHEN** the queue is paused with two queue items, and the owner sends `/compact` to the idle Chat
 - **THEN** a compaction Run starts, and the two items stay pending until it completes
 
-#### Scenario: A chat item does not start a paused owner item
+#### Scenario: A completed Run does not start a paused item
 
-- **WHEN** the queue is paused with one owner queue item, and a Chat-to-Chat message arrives
-- **THEN** no Run starts, and the owner queue item stays pending
+- **WHEN** the queue is paused with one owner queue item, and a Run that a host message started completes
+- **THEN** the owner queue item stays pending, and the queue stays paused
 
 ### Requirement: A delivered message is a Run event
 
@@ -92,3 +92,120 @@ stream MUST end its current segment at that event and name the delivered message
 
 - **WHEN** a Run takes one `chat` item and no other item at a step boundary
 - **THEN** the `run.delivered` event names the host message and the cause `chat`
+
+### Requirement: Queue items start one Run each after a completed Run
+
+The transaction that completes a Run MUST take the first pending `queue` item of the Chat, unless
+the queue is paused. It MUST
+store a message item as a user message and create a Run for it with the settings of the item. A
+command item MUST start a compaction Run with its settings and focus, and MUST store no message. A Run that
+does not complete MUST NOT start a queue item. A follow-up Run or a compaction Run that completes also starts one.
+
+#### Scenario: Three queue items run in order
+
+- **WHEN** three queue items are pending and the Run completes
+- **THEN** the first item starts a Run with its own model, effort, and permission mode
+- **AND** the second item starts a Run only after that Run completes
+
+#### Scenario: A queue item that a send cannot use stays pending
+
+- **WHEN** the model of the first queue item left the catalog before the Run completes
+- **THEN** the item stays `pending`, no Run starts, and the queue is paused
+
+#### Scenario: A queued compact starts a compaction Run
+
+- **WHEN** a `/compact keep the plan` item is the first queue item and the Run completes
+- **THEN** a compaction Run with the focus `keep the plan` and the settings of the item starts
+- **AND** the Chat gets no user message for the item
+
+#### Scenario: A completed compaction Run promotes the next item
+
+- **WHEN** a compaction Run completes and a queue item is pending
+- **THEN** that item starts a Run
+
+#### Scenario: A Run completes on a paused queue
+
+- **WHEN** a Run that a host message started completes while the queue is paused with one queue item
+- **THEN** that item stays `pending`, and no Run starts for it
+
+### Requirement: A pending item at the final answer continues the Run
+
+When the model gives a final answer, the transaction that would complete the Run MUST first look
+for pending `steer` and `interrupt` items. A command item MUST first compact the Run. It MUST also look for
+eligible pending `chat` items of `chat-messaging`. If it finds
+one or more message, `notice`, or eligible `chat` items, the Run MUST NOT complete. It MUST deliver them and send a
+further model request. With only command items, the Run MUST complete after the compaction. If that compaction fails, the Run still completes and records the failure on the reply. A Run with no tools follows the same rule.
+
+#### Scenario: A steer during the final answer
+
+- **WHEN** the owner sends a steer while the model writes its final answer
+- **THEN** the Run stays non-terminal after that answer
+- **AND** its next model request carries the steer
+
+#### Scenario: A steer after completion starts a Run
+
+- **WHEN** the transaction that completes the Run commits before the steer is admitted, and no queue item is pending
+- **THEN** the send finds no live Run and starts a new Run for the message
+
+#### Scenario: A compact at the final answer
+
+- **WHEN** the owner sends `/compact` as a steer while the model writes its final answer
+- **THEN** a checkpoint absorbs that answer, and the Run completes with no further model request
+
+#### Scenario: An eligible chat item during the final answer
+
+- **WHEN** an eligible `chat` item becomes pending while the model writes its final answer
+- **THEN** the Run stays non-terminal after that answer
+- **AND** its next model request carries the Chat-to-Chat message
+
+### Requirement: A steer and a notice signal the worker
+
+Admission of a `steer` item or a job notice MUST signal the worker that executes the Run, also in another process. Admission of an eligible `chat` item of `chat-messaging` MUST signal that worker in the same way. The worker MUST make each open call of a tool that yields return early. A monitor notice MUST NOT cause an open call to return early. The stored item MUST stay the source of truth. If the signal does not arrive, the Run MUST find the item at its next step boundary at the latest.
+
+#### Scenario: A steer reaches a dedicated worker
+
+- **WHEN** the API and worker run in different processes and the owner steers during a host `bash` call
+- **THEN** the call returns `backgrounded` before its foreground bound
+
+#### Scenario: A lost signal delays the steer
+
+- **WHEN** the signal for a steer does not reach the worker during a host `bash` call
+- **THEN** the call returns at its foreground bound and the Run gets the steer at that boundary
+
+#### Scenario: Monitor progress does not promote a foreground tool call
+
+- **WHEN** an eligible monitor batch arrives during a foreground `bash` call in the same Chat
+- **THEN** the notice does not cause the foreground call to return early
+- **AND** the Run can receive the notice at its next safe boundary
+
+#### Scenario: An eligible chat item reaches the worker
+
+- **WHEN** an eligible `chat` item becomes pending during a host `bash` call of the live Run
+- **THEN** the call returns `backgrounded` before its foreground bound
+
+### Requirement: The transcript shows delivered messages and interrupts
+
+The web MUST show a delivered message of the owner as an owner message between the replies of
+its segments. It MUST show a host message as `background-jobs` requires. It MUST show the
+`interrupted` item as a muted notice. When the queue of the Chat is paused and holds one or more pending
+`owner` items, the web MUST label the queue as paused.
+
+#### Scenario: A reload shows the segments
+
+- **WHEN** the owner reloads a Chat whose Run delivered one interrupt
+- **THEN** the transcript shows the first reply, the interrupted notice, the owner message, and the second reply
+
+#### Scenario: A failed Run shows a paused queue
+
+- **WHEN** a Run fails while two queue items are pending
+- **THEN** the stack labels the queue as paused, and the Continue action stays available
+
+#### Scenario: A held notice alone does not label a paused queue
+
+- **WHEN** the Chat has no live Run and its only pending item is a `notice` item
+- **THEN** the stack shows the notice and no paused label
+
+#### Scenario: A live Run does not remove the paused label
+
+- **WHEN** the queue is paused with one owner item, and a Run that a host message started is live
+- **THEN** the stack still labels the queue as paused

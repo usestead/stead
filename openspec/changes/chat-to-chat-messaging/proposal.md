@@ -15,11 +15,11 @@ another Chat of the same owner.
   item names the sender Chat, holds the body in a `<chat-message>` element, and says what authority
   the message has: a request to act on within the recipient's own permissions.
 - Delivery depends on the recipient Chat:
-  - with no live Run and nothing else pending, the message starts a Run there, whatever the status
-    of the latest Run;
-  - with a live Run, the message joins it at the next step boundary, but only when the writer's
+  - with no live Run, the message starts a Run there, whatever the status of the latest Run;
+  - with a live Run, the message joins it as an owner steer does, but only when the writer's
     permission mode is not lower than the mode of that Run;
   - otherwise it stays pending and starts its own Run later.
+
 - A Run that a message starts takes the lower of two permission modes: the writer's, and the mode
   that the owner last accepted in the recipient Chat. It uses the recipient's Workspace, executor,
   model, and effort, and it records origin `agent`.
@@ -36,9 +36,9 @@ another Chat of the same owner.
 
 ## Decisions that the brief left open
 
-The spec stage settled these with Leo on 2026-12-24. The
-[decision comment](https://github.com/usestead/stead/issues/1903#issuecomment-8046448273) on the
-issue holds each one with its reason.
+The spec stage settled these with Leo on 2026-12-24. Two comments on the issue hold each one with
+its reason: the [first round](https://github.com/usestead/stead/issues/1903#issuecomment-8046448273)
+and the [second round](https://github.com/usestead/stead/issues/1903#issuecomment-8048756225).
 
 - A write is refused when the recipient Chat has no Run that the owner started there. An empty Chat
   and a fresh fork are such Chats.
@@ -49,6 +49,16 @@ issue holds each one with its reason.
 - A fallback relay that the limit drops becomes a Run event that the owner sees. No model is told.
 - The `write` result names the delivery: `started`, `steered`, or `queued`.
 - A sender learns nothing while the Run it started waits on a usage limit.
+- **An eligible message acts on a live Run as an owner steer does.** It signals the worker, makes
+  an open call of a tool that yields return early, wakes a Run that waits on a job, and continues a
+  Run at its final answer. Leo chose one logic for owner messages and messages from another Chat.
+- **The queue pause is a stored state.** A message starts a Run in a stopped Chat also when the
+  owner's own queue item is pending there, and that item stays paused until the owner acts. Today
+  the pause exists only because nothing completes.
+- **The write-back line is present whenever `write` is offered.** The loop-bound ticket omitted it
+  when the recipient may not write to the sender. `permission-modes` forbids a context item that
+  reveals the mode or a policy decision, so a `read-only` recipient learns from the
+  `permission_denied` result.
 
 ## Decisions for the reviewer
 
@@ -56,20 +66,6 @@ Leo did not rule on these. Each has its reason in `design.md`.
 
 Changes to a recorded decision:
 
-- **The write-back line does not depend on the mode.** The loop-bound ticket says that the host
-  omits the line "when the recipient may not write to the sender". `permission-modes` forbids a
-  context item that reveals the mode or a policy decision. The line is present whenever `write` is
-  offered, and a `read-only` recipient learns from the `permission_denied` result (D7).
-- **A pending owner item holds every message to that Chat.** "Stop is an interrupt" says that a
-  later write starts a Run in a stopped Chat. If the owner left a queue item there, the completion
-  of that Run would start the owner's paused item. The message waits for the owner (D2).
-- **A message does not wake a Run that waits and does not cut an open tool call.** An owner steer
-  does both. A message reaches a Run at its next step boundary, so it can wait up to an hour behind
-  a `wait`. A wake would modify `durable-runs` and `run-steering`, and it can follow in a later
-  change (D2).
-- **A `steered` message can still start its own Run.** An owner steer at the final answer continues
-  the Run. A message that arrives after the last step boundary does not. It starts a Run when the
-  first one completes, and the sender then gets a fallback relay (D2).
 - **An eligible message waits behind an older one that is not eligible.** The loop-bound ticket
   steers a write whose mode is high enough. The order decision comes first here (D2).
 - **A write is refused for a missing mode only when it must start a Run.** The decision comment says
@@ -95,10 +91,11 @@ New decisions:
 - **A message-started Run takes the job notices that its Chat held.** After a Stop, a job notice
   starts no Run. The Run that a message starts takes them into its host message, as a Run that adds a
   user message does today. Its final reply then answers the message, and the fallback relay carries
-  that. A pending notice does not keep a message from a start.
+  that.
 - **An empty final reply sends no fallback relay** and records no event.
-- **The item mode is `chat`, not `notice`.** The shipped rules for a notice apply to every notice,
-  and four of them are wrong for a message that a Run may not be allowed to take (D1).
+- **The item mode is `chat`, not `notice`.** The shipped rules for a notice apply to every notice.
+  A message that a Run may not take must have none of their effects, so the rules for a `chat` item
+  name the eligible ones (D1, D2).
 - **One producer, one form.** Context item forms are a closed set of three, so every kind uses
   producer `chat-message` and form `notice`. The brief called the failure notice "a separate form".
 - **A monitor-triggered Run begins a new write chain.** The settled chain rules name writes, relays,
@@ -118,7 +115,6 @@ New decisions:
   [#2479](https://github.com/usestead/stead/issues/2479). This change stores the kind, the sender
   Chat, and the body as separate fields, so that change can index them.
 - **A notice while a Run waits on a usage limit.** Leo wants it reconsidered after use.
-- **A wake or a tool cut for a message**, as listed above.
 - **A Stop that ends a whole write chain.** Stop cancels one Run. The second stage belongs to
   [What the second stage of Stop cancels](https://github.com/usestead/stead/issues/2468).
 - **Subagent lineage.** Stored parent and child relations, and a notice to a parent when the owner
@@ -157,9 +153,14 @@ New decisions:
   `write` to `chat-messaging`, and "A write result carries no content" gains the result of a Chat
   write.
 - `tool-result-rendering`: "A write renders one status line" gains the line of a Chat write.
-- `run-steering`: "A pending item records a producer and a sender" accepts the producer kind `chat`
-  with its own mode, "The queue pauses after a Run that does not complete" names the one exception,
-  and "A delivered message is a Run event" gains the cause `chat`.
+- `run-steering`: seven requirements. "A pending item records a producer and a sender" accepts the
+  producer kind `chat` with its own mode. "A delivered message is a Run event" gains the cause
+  `chat`. "A pending item at the final answer continues the Run" and "A steer and a notice signal
+  the worker" name an eligible `chat` item. "The queue pauses after a Run that does not complete",
+  "Queue items start one Run each after a completed Run", and "The transcript shows delivered
+  messages and interrupts" make the pause a stored state.
+- `durable-runs`: "A Run starts to wait only when nothing is pending" and "One waker resumes a Run
+  that waits" name an eligible `chat` item.
 - `turn-actions`: "A turn that a host message started accepts follow-up Runs" keeps every context
   item of the host message, not only `job` items.
 - `model-failover`: "Every Run records its origin" names the Run that a Chat-to-Chat message starts.
@@ -175,12 +176,13 @@ other requirements.
 
 ## Impact
 
-- `apps/api`: one tenant table for write chains under forced RLS, one column on `runs`, the producer
-  kind and mode `chat` on `chat_deliveries` with its columns, the Chat writer beside the Chat
-  reader, the start of a message-started Run, one queue job for relays and failure notices, one
+- `apps/api`: one tenant table for write chains under forced RLS, one column on `runs`, one column
+  on `chats` for the queue pause, the producer kind and mode `chat` on `chat_deliveries` with its
+  columns, the Chat writer beside the Chat reader, the start of a message-started Run, the wake and
+  the worker signal for an eligible message, one queue job for relays and failure notices, one
   context producer with its packaged template, and the regenerated OpenAPI document and client.
-- `apps/web`: one transcript notice, one row kind in the pending list, and one notice for a dropped
-  relay.
+- `apps/web`: one transcript notice, one row kind in the pending list, one notice for a dropped
+  relay, and the paused label from the stored state.
 - `packages/runtime-safety`: the body rule for the `<chat-message>` element.
 - `docs/product`: the glossary, the `write` and `chat://` reference pages and their indexes, the
   mutation recovery page, a new operator page, the native-files operator page, and the threat

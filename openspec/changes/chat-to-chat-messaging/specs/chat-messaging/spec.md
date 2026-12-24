@@ -172,7 +172,7 @@ A Run that a Chat-to-Chat message starts MUST use the Workspace and the executor
 
 ### Requirement: A message to a Chat with no live Run starts a Run
 
-An accepted Chat-to-Chat message MUST start a Run when three conditions hold. The recipient Chat has no live Run. It has no pending owner item. It has no older pending Chat-to-Chat message. A pending job notice or monitor notice MUST NOT prevent that start. This rule MUST apply for each terminal status of the latest Run. Stead MUST store a host message that carries the message, as `background-jobs` defines a host message.
+An accepted Chat-to-Chat message MUST start a Run when two conditions hold. The recipient Chat has no live Run. It has no older pending Chat-to-Chat message. A pending owner item, job notice, or monitor notice MUST NOT prevent that start. This rule MUST apply for each terminal status of the latest Run. Stead MUST store a host message that carries the message, as `background-jobs` defines a host message.
 
 #### Scenario: A message starts a Run after a completed Run
 
@@ -181,7 +181,7 @@ An accepted Chat-to-Chat message MUST start a Run when three conditions hold. Th
 
 #### Scenario: A message starts a Run after a Stop
 
-- **WHEN** the owner cancels the Run of Chat B with no owner item pending, and a Run of Chat A then writes to Chat B
+- **WHEN** the owner cancels the Run of Chat B, and a Run of Chat A then writes to Chat B
 - **THEN** one Run starts in Chat B
 
 #### Scenario: A message starts a Run after a failed Run
@@ -288,19 +288,38 @@ A Chat-to-Chat message that joins a Run MUST NOT change the origin or the write 
 - **THEN** the origin of that Run stays `owner`
 - **AND** the Run stays on that write chain, and its count stays 3
 
-### Requirement: A message does not wake, cut, or hold a Run
+### Requirement: An eligible message acts on a live Run as an owner steer does
 
-A Chat-to-Chat message MUST NOT make an open tool call return early. It MUST NOT wake a Run that waits on background jobs or on a usage limit. A pending Chat-to-Chat message MUST NOT keep a Run from completion or from a wait. The Run takes an eligible message at its next step boundary.
+An eligible pending Chat-to-Chat message MUST act on a live Run as a pending `steer` item of the owner does. It MUST signal the worker, and each open call of a tool that yields MUST return early. It MUST wake a Run that waits on background jobs, and it MUST keep a Run from such a wait. At the final answer, it MUST continue the Run.
 
-#### Scenario: A Run waits on a job
+#### Scenario: A message arrives during a foreground command
+
+- **WHEN** an eligible message arrives while the live Run has an open host `bash` call
+- **THEN** the call returns `backgrounded` before its foreground bound, and the Run takes the message at that step boundary
+
+#### Scenario: A message wakes a Run that waits on a job
 
 - **WHEN** an eligible message arrives while the live Run waits on a background job
-- **THEN** the Run stays in its wait, and it takes the message at the first step boundary after it continues
+- **THEN** one queue job continues the Run, and the Run takes the message at that step boundary
 
-#### Scenario: A message arrives after the last step boundary
+#### Scenario: A message arrives during the final answer of the model
 
-- **WHEN** an eligible message arrives after the last step boundary of a Run
+- **WHEN** an eligible message arrives while the model writes its last reply of the Run
+- **THEN** the Run does not complete, and its next model request holds the message
+
+### Requirement: A message that is not eligible has no effect on a live Run
+
+A pending Chat-to-Chat message that is not eligible MUST NOT signal the worker and MUST NOT wake a Run. It MUST NOT keep a Run from a wait or from completion. A Chat-to-Chat message MUST NOT wake a Run that waits on a usage limit.
+
+#### Scenario: A message that is not eligible lets the Run complete
+
+- **WHEN** a message from a `default` Run is pending while a `bypass` Run writes its last reply
 - **THEN** the Run completes, and the message then starts a Run of its own
+
+#### Scenario: A message arrives during a quota wait
+
+- **WHEN** an eligible message arrives while the live Run waits on a usage limit
+- **THEN** the Run stays in its wait, and the message stays pending
 
 ### Requirement: A message does not end a Run of the recipient Chat
 
@@ -323,7 +342,7 @@ A Run can end before the model request that holds a Chat-to-Chat message. A mess
 
 ### Requirement: A pending message starts a Run after a completed Run
 
-A Run of the recipient Chat can end `completed` while no owner item is pending. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes. A compaction Run MUST take no Chat-to-Chat message.
+A Run of the recipient Chat can end `completed` and start no owner queue item. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes. A compaction Run MUST take no Chat-to-Chat message.
 
 #### Scenario: A held message starts a Run when the Run completes
 
@@ -335,10 +354,10 @@ A Run of the recipient Chat can end `completed` while no owner item is pending. 
 - **WHEN** a Run completes while an owner queue item and a Chat-to-Chat message are pending
 - **THEN** the owner queue item starts the next Run
 
-#### Scenario: An owner queue item that cannot start holds the message
+#### Scenario: A paused queue does not hold a message
 
-- **WHEN** a Run completes while a Chat-to-Chat message and an owner queue item whose model left the catalog are pending
-- **THEN** no Run starts, and both stay pending
+- **WHEN** a Run completes while a Chat-to-Chat message is pending and the queue is paused with one owner item
+- **THEN** one Run starts on the message, and the owner item stays pending
 
 #### Scenario: A compaction Run leaves a message pending
 
@@ -347,7 +366,7 @@ A Run of the recipient Chat can end `completed` while no owner item is pending. 
 
 ### Requirement: A pending message waits after a Run that does not complete
 
-When a Run of the recipient Chat ends `failed`, `cancelled`, or `expired`, a pending Chat-to-Chat message MUST start no Run at that time. It MUST stay pending until the owner starts a Run in that Chat. With no pending owner item, a later Chat-to-Chat message also ends that wait.
+When a Run of the recipient Chat ends `failed`, `cancelled`, or `expired`, a pending Chat-to-Chat message MUST start no Run at that time. It MUST stay pending until the owner starts a Run in that Chat or a later Chat-to-Chat message arrives.
 
 #### Scenario: A Stop leaves a message pending
 
@@ -366,7 +385,7 @@ When a Run of the recipient Chat ends `failed`, `cancelled`, or `expired`, a pen
 
 ### Requirement: A later message releases older pending messages
 
-A Chat-to-Chat message can arrive at a recipient Chat that has no live Run and has older pending Chat-to-Chat messages. With no pending owner item, the oldest pending message MUST then start the Run. The later message MUST stay pending behind the older messages.
+A Chat-to-Chat message can arrive at a recipient Chat that has no live Run and has older pending Chat-to-Chat messages. The oldest pending message MUST then start the Run. The later message MUST stay pending behind the older messages.
 
 #### Scenario: Round 4 releases round 3
 
@@ -374,20 +393,20 @@ A Chat-to-Chat message can arrive at a recipient Chat that has no live Run and h
 - **THEN** one Run starts in Chat B on `round 3`
 - **AND** `round 4` stays pending behind it
 
-### Requirement: A paused owner queue holds Chat-to-Chat messages
+### Requirement: A message-started Run leaves a paused queue paused
 
-A recipient Chat with no live Run can have a pending owner item. A Chat-to-Chat message MUST then start no Run there. It MUST stay pending until the owner acts in that Chat, as `run-steering` specifies for a paused queue. A withdrawal of the owner item MUST start no Run.
+A Chat-to-Chat message MUST start a Run on a recipient Chat whose queue is paused, as on another Chat with no live Run. The completion of that Run MUST start no owner item of the paused queue, as `run-steering` specifies. The queue MUST stay paused until the owner acts.
 
 #### Scenario: The owner stopped a Chat with a queue item
 
 - **WHEN** the owner cancels the Run of Chat B while an owner queue item is pending, and Chat A then writes to Chat B
-- **THEN** no Run starts in Chat B
-- **AND** the owner queue item and the Chat-to-Chat message both stay pending
+- **THEN** one Run starts in Chat B on the message
+- **AND** when that Run completes, the owner queue item stays pending and starts no Run
 
-#### Scenario: The owner withdraws the queue item
+#### Scenario: The owner acts during a message-started Run
 
-- **WHEN** the owner then withdraws that queue item
-- **THEN** no Run starts at the withdrawal, and the next Chat-to-Chat message to Chat B starts a Run on the oldest pending message
+- **WHEN** the owner sends a queue item during that message-started Run
+- **THEN** the queue is no longer paused, and both owner items start in their order after the Run completes
 
 ### Requirement: The write result names the delivery
 
@@ -395,7 +414,7 @@ A successful `write` on a Chat locator MUST return the canonical locator and one
 
 #### Scenario: A write to an idle Chat reports a start
 
-- **WHEN** a Run writes to a Chat with no live Run, no pending owner item, and no pending Chat-to-Chat message
+- **WHEN** a Run writes to a Chat with no live Run and no pending Chat-to-Chat message
 - **THEN** the result holds the delivery `started`
 
 #### Scenario: A write that joins a live Run reports a steer
@@ -723,7 +742,7 @@ The Run that ended is the source Run of a fallback relay and of a failure notice
 
 #### Scenario: A relay starts a Run in an idle Chat
 
-- **WHEN** a fallback relay goes to Chat A while Chat A has no live Run, no pending owner item, and no pending Chat-to-Chat message
+- **WHEN** a fallback relay goes to Chat A while Chat A has no live Run and no pending Chat-to-Chat message
 - **THEN** one Run starts in Chat A with the lower of the mode of the ended Run and the owner-accepted mode of Chat A
 
 #### Scenario: A relay after an owner steer is charged to the new write chain

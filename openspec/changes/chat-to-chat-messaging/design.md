@@ -59,7 +59,6 @@ What ships today:
 
 - A new context item form or a new tool.
 - A bus, a mailbox service, or a process-local queue. The pending item is the mailbox.
-- A wake of a Run that waits, or a cut of an open tool call. An owner steer does both.
 - Lineage columns for parent and child Chats.
 
 ## Decisions
@@ -87,46 +86,49 @@ the owner as sender, and starts a Run with the item's own settings.
 Alternative: a new table for messages between Chats. Rejected, because the owner's pending list,
 withdrawal, the order column, and the fork rule would each need a second implementation.
 
-### D2. Delivery is one rule: the oldest eligible prefix, at a step boundary
+### D2. Delivery is one rule: the oldest eligible prefix, with the effects of an owner steer
 
 A Run takes pending `chat` items in order, and it stops at the first one whose source mode is lower
 than the mode of the Run. That prefix rule gives the order requirement and the authority requirement
-together.
+together. An item is eligible when it is in that prefix.
 
-Three shipped predicates in `chats/chat-deliveries.repository.ts` decide what a pending item does to
-a live Run. An eligible `chat` item takes part in one of them:
+Leo decided on 2026-12-24 that an eligible message acts on a live Run as an owner steer does, so
+that owner messages and messages from another Chat share one logic. An eligible `chat` item
+therefore takes part in every place where a pending steer does:
 
-- `stepEndSignal` (`:326`) ends the model's step loop so that a boundary can deliver. An eligible
-  `chat` item is in it, or a message alone would never reach a Run that keeps calling tools.
-- `hasPendingSteering` (`:355`) and the wait check keep a Run from a wait. A `chat` item is in
-  neither, so it does not hold a Run awake.
-- `lockPendingBoundary` (`:238`) returns the items of a boundary. It returns eligible `chat` items at
-  a step boundary and when a user message of the owner starts a Run: a send, a promoted queue item, or
-  a paused item that the owner releases. It returns none at the final answer,
-  because the completion path keeps a Run alive for each item that it returns
-  (`runs/control/segment-delivery.ts:212`).
+- the worker signal at admission, which makes an open call of a tool that yields return early
+  (`run-steering`, "A steer and a notice signal the worker");
+- `stepEndSignal` (`chats/chat-deliveries.repository.ts:326`), which ends the model's step loop so
+  that a boundary can deliver;
+- `hasPendingSteering` (`:355`) and the wait check, which keep a Run from a wait, and the waker
+  that moves a Run out of `awaiting_jobs` (`durable-runs`, "One waker resumes a Run that waits");
+- `lockPendingBoundary` (`:238`) at a step boundary, at the final answer, and when a user message of
+  the owner starts a Run: a send, a promoted queue item, or a paused item that the owner releases.
 
-A message that arrives after the last step boundary therefore starts a Run of its own when the Run
-completes. The sender then gets a fallback relay, which a steered message does not get.
+Each of those reads applies the eligibility filter. An item that is not eligible is in none of
+them: it cannot hold a higher-mode Run open, and it starts a Run of its own after that Run
+completes. No message wakes a quota wait, and no owner steer does either (`quota-wait`, "Only the
+deadline job, a cancellation, and Continue on next candidate wake a quota wait").
 
-A Run starts for the oldest pending `chat` item in three places, each only when no owner item is
-pending:
+A Run starts for the oldest pending `chat` item in three places:
 
 - at the write, relay, or failure notice, when the recipient Chat has no live Run;
-- in the settlement transaction of a `completed` Run;
+- in the settlement transaction of a `completed` Run that starts no owner queue item;
 - after a compaction Run completes, where job notices are rechecked today.
 
 After a Run that does not complete, nothing starts. The first place releases the backlog when a
 later message arrives, which is the answer to the order question.
 
-**A pending owner item holds the Chat.** A pending owner item with no live Run is a paused queue.
-If a message started a Run there, the completion of that Run would promote the owner's paused item,
-because promotion has no paused state. The owner pressed Stop and would see their own queued work
-start. A message to such a Chat therefore waits. This narrows "Stop is an interrupt" in one corner.
-The alternative is a paused flag that promotion reads. It costs a stored state and a rule for when
-an owner action during a message-started Run clears it. A withdrawal of the owner item starts
-nothing, because `run-steering` does not count it as an act of the owner. The next message or the
-next owner send then finds no owner item.
+**The queue pause becomes a stored state.** Today a queue is paused only because nothing completes:
+promotion (`runs/queue-promotion.ts:74`) takes the first owner queue item whenever a Run completes.
+A message-started Run that completes in a stopped Chat would therefore start the owner's paused
+items. Leo decided on 2026-12-24 that the message still starts its Run and that the owner's items
+stay paused. `chats.queue_paused_at` is set where `pauseBehind` runs today and where a promotion
+finds an item that it cannot start. It is cleared by each act of the owner that `run-steering`
+lists: a send, a follow-up Run, `/compact`, and a mode change to steer or interrupt. Promotion reads
+it, the deliveries API reports it, and the web labels the queue from it. The web derives the label
+today from "no live Run and a pending owner item", which is false while a message-started Run is
+live.
 
 One Run starts per item, not one Run for all pending items as job notices do. A Run that several
 senders started would have several write chains and several relay recipients. The other pending
@@ -138,10 +140,10 @@ return. The context item is authored at dispatch (D7), so a returned item leaves
 
 A message-started Run can end before its first dispatch, at pickup or by a Stop while it is queued.
 Its host message then has no item. A Regenerate of that turn authors the item at its own first
-dispatch, from the delivered row that names the host message. The job-notice path skips a
-row whose Run is not the current one (`runs/job-notices/job-notice-context.ts:32`), so this lookup
-is by the message and not by the Run. A Continue cannot reach this case, because `turn-actions`
-refuses a Continue of a turn with no reply.
+dispatch, from the delivered row that names the host message. The job-notice path skips a row whose
+Run is not the current one (`runs/job-notices/job-notice-context.ts:32`), so this lookup is by the
+message and not by the Run. A Continue cannot reach this case, because `turn-actions` refuses a
+Continue of a turn with no reply.
 
 ### D3. The mode is the lower of two owner-accepted modes
 
@@ -312,8 +314,7 @@ the Run that sent it fails. A message-started Run that fails this way sends a fa
 ### D10. The result is the delivery word
 
 The structured result is `{ status, operation: 'write', path, delivery }`, and the model text is
-`sent <locator> (<delivery>)`. The word reflects the state at the write. A `steered` message whose
-Run ends before the next step boundary starts a Run of its own, by D2.
+`sent <locator> (<delivery>)`. The word reflects the state at the write. A `steered` message whose Run ends before it takes the message stays pending and follows D2.
 
 ### D11. Owner surfaces reuse the notice row
 
@@ -349,7 +350,7 @@ a chain that is already over it.
 | T8. A message reaches the public view                     | Host messages and context items are already outside the public projection. Two scenarios pin it.          |
 | T9. Another Chat reads the artifact of a long body        | The artifact belongs to the recipient Chat. The shipped rule returns `not_found` elsewhere.               |
 | T10. Injected text in one Chat directs another Chat       | Accepted, within the owner's authority, and bounded by D3. The threat model gains this passage.           |
-| T11. Another Chat releases work that the owner paused     | A pending owner item with no live Run holds every message to that Chat (D2).                              |
+| T11. Another Chat releases work that the owner paused     | The stored queue pause: a completed Run starts no owner item while the queue is paused (D2).              |
 | T12. A context item reveals the mode or a policy decision | The write-back line depends only on the tool catalog (D7).                                                |
 | T13. A crash sends a message twice                        | The native attempt of the write (D9), and the unique key on the written message and the kind (D5).        |
 
@@ -378,15 +379,19 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 
 ## Risks / Trade-offs
 
-- [A message can wait up to an hour for a Run that sits in `wait`, and days for a quota wait] → A
-  later change can add the wake that an owner steer has. It modifies `durable-runs` and
-  `run-steering`.
+- [Each eligible message moves the recipient's open foreground command to the background, as an
+  owner steer does] → Leo chose one logic for owner and peer messages. A message that is not
+  eligible has no such effect, and the write chain bounds how often it can occur.
+- [Two Chats that steer each other keep both Runs live] → Each steer is one charge on the write
+  chain, and the execution ceiling of each Run still applies.
 - [A coordinator with several workers shares one count of 100] → The operator raises or disables
   the limit. The refusal names the limit, so the cause is visible.
 - [A slow loop through monitors is outside the write chain] → The monitor wake allowance bounds it.
   Revisit if a monitor-driven exchange appears in use.
 - [One message from a low-mode writer holds later messages behind it while a higher-mode Run is
   live] → It follows from the order decision. All of them start when that Run completes.
+- [A message waits days behind a Run in a quota wait] → No owner steer wakes a quota wait either.
+  Leo deferred a notice to the sender for this case.
 - [A pending item that can no longer start blocks the items behind it] → The owner sees it in the
   pending list and withdraws it. An operator change of the enabled modes causes it.
 - [A stuck Run in the recipient holds its messages] → The owner's next send expires it, as today.

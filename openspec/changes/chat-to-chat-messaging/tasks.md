@@ -6,47 +6,55 @@ No implementation branch exists before Leo approves the proposal.
 
 ```text
 master <- chat-to-chat-messaging/proposal
-       <- chat-to-chat-messaging/write-chain
+       <- chat-to-chat-messaging/foundations
        <- chat-to-chat-messaging/send
        <- chat-to-chat-messaging/owner-surfaces
        <- chat-to-chat-messaging/replies
        <- chat-to-chat-messaging/finalize
 ```
 
-| Layer | Branch                                  | Parent                                  | Owns                                                                                      | Authored estimate | Closes              |
-| ----- | --------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------: | ------------------- |
-| 1     | `chat-to-chat-messaging/write-chain`    | `chat-to-chat-messaging/proposal`       | The write chain table, its RLS, and the store that creates, charges, and removes a chain  |              ~450 | none (`Refs #1903`) |
-| 2     | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/write-chain`    | `write` on a Chat locator, delivery, the message-started Run, the context item, the limit |            ~2,700 | none (`Refs #1903`) |
-| 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/send`           | The transcript notice and the pending list row                                            |              ~800 | none (`Refs #1903`) |
-| 4     | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/owner-surfaces` | The fallback relay, the failure notice, dropped events, and their notices                 |            ~1,600 | `Closes #1903`      |
-| F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/replies`        | Spec sync, task records, and archive                                                      |       ~0 authored | none                |
+| Layer | Branch                                  | Parent                                  | Owns                                                                                            | Authored estimate | Closes              |
+| ----- | --------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------: | ------------------- |
+| 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                      |              ~900 | none (`Refs #1903`) |
+| 2     | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/foundations`    | `write` on a Chat locator, delivery to a live Run, the message-started Run, the item, the limit |            ~2,900 | none (`Refs #1903`) |
+| 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/send`           | The transcript notice and the pending list row                                                  |              ~800 | none (`Refs #1903`) |
+| 4     | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/owner-surfaces` | The fallback relay, the failure notice, dropped events, and their notices                       |            ~1,600 | `Closes #1903`      |
+| F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/replies`        | Spec sync, task records, and archive                                                            |       ~0 authored | none                |
 
 The layers are one linear stack, because each reads what the layer below adds.
 
-- **Layer 1 merges alone.** It exposes nothing: no path charges a chain, and no setting exists yet.
+- **Layer 1 merges alone.** No path charges a chain yet, and no setting exists. The stored queue
+  pause changes one thing on its own: a Run that a host message started no longer starts a paused
+  owner item when it completes. It ships with a changeset for that.
 - **Layers 2 and 3 merge together.** After layer 2 alone, a message starts a Run that the transcript
   does not explain. Layer 2 is the first layer that lets one Run start another. It ships the limit
   and its setting in the same layer, on the store of layer 1.
 - **Layer 4 merges alone.** Until it merges, a Run writes back only with `write`, and the context
   item makes no statement about what occurs without one.
 
-Layer 2 is over the review target. Its parts are one safety unit: admission, the authority of the
-started Run, the count, and the isolation tests cannot merge apart.
+Layer 2 is about 45% over the review target. Its parts are one safety unit: admission, the
+authority of the started Run, the eligibility of a message for a live Run, the count, and the
+isolation tests cannot merge apart.
 
 Create, publish, and rebase each layer with `$gh-stack`. Implement each layer with
-`$openspec-apply-change`. Layer 2 creates `.changeset/chat-to-chat-messaging.md`, and layers 3 and 4
-amend it. Layer 1 changes no product behavior and writes no changeset.
+`$openspec-apply-change`. Layer 1 creates `.changeset/chat-to-chat-messaging.md`, and layers 2, 3,
+and 4 amend it.
 
 Each task below names the requirements that it verifies. A task verifies a requirement when a test
 for each scenario of that requirement passes. Requirement names are from
 `specs/chat-messaging/spec.md` unless a capability name comes first.
 
-## 1. `chat-to-chat-messaging/write-chain`
+## 1. `chat-to-chat-messaging/foundations`
 
 - [ ] 1.1 Add the `write_chains` table with forced RLS and an owner policy, `runs.write_chain_id` with its default, and `chat_deliveries.write_chain_id` (design D6). Verify that `pnpm db:generate` then reports no schema changes and that `pnpm --filter api db:check` passes.
 - [ ] 1.2 Add the chain store: the one-statement charge with a limit argument, and removal with the last Run or item that holds the chain id (D6). Verify with database tests of the store: two parallel first charges of one chain give the count 2, two charges at one below the limit give exactly one success, and a chain row stays while another Run holds its id.
 - [ ] 1.3 Verify isolation in the database.
   - "A write chain belongs to one owner"
+- [ ] 1.4 Store the queue pause on the Chat: set it where a Run ends without completion and where a promotion cannot start its item, clear it on each act of the owner, read it in promotion, and report it in the deliveries API (design D2). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation. Verify that `pnpm db:generate` reports no schema changes.
+  - `run-steering`: "The queue pauses after a Run that does not complete"
+  - `run-steering`: "Queue items start one Run each after a completed Run"
+- [ ] 1.5 Label the queue as paused from the stored state in the web client. Verify with stories. Update the queue pause paragraph of `SPEC.md`, and add `.changeset/chat-to-chat-messaging.md`.
+  - `run-steering`: "The transcript shows delivered messages and interrupts"
 
 ## 2. `chat-to-chat-messaging/send`
 
@@ -78,20 +86,24 @@ for each scenario of that requirement passes. Requirement names are from
   - "The start of a message-started Run is atomic"
   - "A message-started Run uses the bindings of the recipient Chat"
   - `model-failover`: "Every Run records its origin"
-- [ ] 2.6 Deliver by the oldest eligible prefix at the user message of the owner that starts a Run and at each step boundary, start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
+- [ ] 2.6 Deliver by the oldest eligible prefix wherever a pending steer of the owner is delivered, with the worker signal and the wake of D2. Start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
   - "Chat-to-Chat messages reach a Chat in the order of their writes"
   - "A message joins a Run only if it cannot raise authority"
   - "The messages of one step boundary share one message"
   - "A message that joins a Run does not change that Run"
-  - "A message does not wake, cut, or hold a Run"
+  - "An eligible message acts on a live Run as an owner steer does"
+  - "A message that is not eligible has no effect on a live Run"
   - "A message does not end a Run of the recipient Chat"
   - "A message that a Run took but did not send returns to pending"
   - "A pending message starts a Run after a completed Run"
   - "A pending message waits after a Run that does not complete"
   - "A later message releases older pending messages"
-  - "A paused owner queue holds Chat-to-Chat messages"
-  - `run-steering`: "The queue pauses after a Run that does not complete"
+  - "A message-started Run leaves a paused queue paused"
   - `run-steering`: "A delivered message is a Run event"
+  - `run-steering`: "A pending item at the final answer continues the Run"
+  - `run-steering`: "A steer and a notice signal the worker"
+  - `durable-runs`: "A Run starts to wait only when nothing is pending"
+  - `durable-runs`: "One waker resumes a Run that waits"
 - [ ] 2.7 Set chain membership on each Run start path, reset it when an owner steer or interrupt reaches a Run, charge each accepted write, and refuse at `runs.maxWritesPerChain` (D6, D12). Add the setting to the configuration schema, the defaults, and the example configuration.
   - "Each Run is on one write chain"
   - "An action of the owner starts a new write chain"
@@ -130,14 +142,13 @@ for each scenario of that requirement passes. Requirement names are from
   - "The write description names Chat locators"
   - "A Run writes back with an ordinary write"
   - `context-injection`: "The envelope states its own provenance and an operator cannot remove it"
-- [ ] 2.13 Update the documentation and add `.changeset/chat-to-chat-messaging.md`. Verify `pnpm lint:markdown`.
+- [ ] 2.13 Update the documentation and amend the changeset. Verify `pnpm lint:markdown`.
   - `docs/product/glossary.md`: Chat-to-Chat message, written message, write chain, sender Chat, recipient Chat, source Run, and owner-accepted mode. Revise "Delivery" and "Pending item", which name only the owner and job notices, and "Native attempt", which names only file and shell changes.
   - `docs/product/reference/tools/write.md`, `docs/product/reference/tools/index.md`, `docs/product/reference/locators/chat.md`, and `docs/product/reference/locators/index.md`.
   - A new `docs/product/operator/chat-messaging.md` with an entry in the operator index: the limit, the reject clause for a `default` Run, and the fact that `bypass` skips it.
   - `docs/product/operator/native-files.md`, which says that `write` refuses the scheme.
   - `docs/product/reference/mutation-recovery.md`, which describes an unknown outcome only for a file or a Machine.
   - `docs/product/threat-model.md`: a passage on writes between Chats (design T10 to T12).
-  - `SPEC.md`: the queue pause paragraph.
 
 ## 3. `chat-to-chat-messaging/owner-surfaces`
 
@@ -177,7 +188,7 @@ Create this layer with `$gh-stack` before `$openspec-sync-specs` writes, and onl
 above are published and their CI is green.
 
 - [ ] 5.1 Run `$openspec-sync-specs`, and set `spec` in the frontmatter of the changed reference pages. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
-- [ ] 5.2 Check the synced `conversation-reads`, `native-file-tools`, `run-steering`, and `context-injection` text against each other and against `chat-messaging` for one meaning of each term.
+- [ ] 5.2 Check the synced `conversation-reads`, `native-file-tools`, `run-steering`, `durable-runs`, and `context-injection` text against each other and against `chat-messaging` for one meaning of each term.
 - [ ] 5.3 Confirm archive readiness from GitHub: approval of the proposal, and CI, reviews, and threads of each layer.
 
 Archive movement follows the tasks above. The finalize draft, its self-review, and its review loop
