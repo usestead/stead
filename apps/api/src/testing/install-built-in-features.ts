@@ -7,9 +7,12 @@ import { installFeatures } from '../features/registry';
 // would install, so no test silently runs without tools. The features load in
 // beforeAll, after the test file's imports, so a file that mocks a module
 // (`vi.mock('node:fs')`) still reaches the tool code that imports it.
+//
+// The hook's own limit covers a module load only: on a slow runner the default
+// 10 s is exceeded and every test of the file is skipped.
 beforeAll(async () => {
   const builtIns: { readonly BUILT_IN_FEATURES: ReadonlyArray<Feature> } =
     await import('../features.js');
 
   installFeatures(builtIns.BUILT_IN_FEATURES);
-});
+}, 120_000);
