@@ -191,7 +191,7 @@ An accepted Chat-to-Chat message MUST start a Run when three conditions hold. Th
 
 ### Requirement: A message-started Run takes the pending notices of its Chat
 
-A Run that a Chat-to-Chat message starts MUST take the pending job notices and monitor notices of its Chat, as `run-steering` specifies for a live Run. This rule MUST apply also to a notice that waited after a Stop.
+A Run that a Chat-to-Chat message starts MUST take the pending job notices of its Chat, as `run-steering` specifies for a live Run. This rule MUST apply also to a notice that waited after a Stop.
 
 #### Scenario: A stopped Chat holds a job notice
 
