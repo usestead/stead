@@ -57,7 +57,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 Create this layer with `$gh-stack` before `$openspec-sync-specs` writes, and only after the layers
 above are published and their CI is green.
 
-- [ ] 4.1 Run `$openspec-sync-specs`, and change `spec` to `assistant-reports` in the frontmatter of the tool reference page. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [x] 4.1 Run `$openspec-sync-specs`, and change `spec` to `assistant-reports` in the frontmatter of the tool reference page. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
 - [ ] 4.2 Confirm archive readiness from GitHub: approval, CI, and reviews of each layer.
 
 Archive movement follows the tasks above, then the finalize draft and its review loop.

@@ -3,7 +3,7 @@ summary: "The report tool: records a problem with Stead that the assistant obser
 read_when:
   - you need to know what a model's report call stores and who can read it
   - you need to know why a report call is refused
-spec: tool-calling
+spec: assistant-reports
 configured_by: ../../operator/tool-call-permissions.md
 ---
 
