@@ -93,8 +93,9 @@ New decisions:
   the shipped recovery settles the Run `outcome_unknown` and never asks the model again. The message
   stays delivered. A retry would send it twice, because the model's new call has a new id (D9).
 - **A message-started Run takes the job notices that its Chat held.** After a Stop, a job notice
-  starts no Run. The shipped rule gives every pending notice to a live Run at a step boundary, so
-  the Run that a message starts takes them. A pending notice does not keep a message from a start.
+  starts no Run. The Run that a message starts takes them into its host message, as a Run that adds a
+  user message does today. Its final reply then answers the message, and the fallback relay carries
+  that. A pending notice does not keep a message from a start.
 - **An empty final reply sends no fallback relay** and records no event.
 - **The item mode is `chat`, not `notice`.** The shipped rules for a notice apply to every notice,
   and four of them are wrong for a message that a Run may not be allowed to take (D1).
