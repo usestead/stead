@@ -15,13 +15,18 @@ import {
 } from '../../../skills/skill-catalog';
 import { createProtocolPeer } from '../../../testing/machine-protocol-peer';
 import { type GrepReadAdmission } from './grep-admission';
-import { SEARCH_ADAPTER_POINT, type SearchAdapter } from './search-adapter';
+import {
+  parseSearchScopeFilter,
+  SEARCH_ADAPTER_POINT,
+  type SearchAdapter,
+} from './search-adapter';
 import { machineUnsupportedResult } from './grep-results';
 import {
   machineBackendUnavailable,
   projectGrepScope,
   resolveScopes as resolveSearchScopes,
   refuseUnsearchableGrepScopes,
+  WALKED_SEARCH_ADAPTERS,
 } from './grep-scopes';
 import { type ScopeOutcome } from './grep-scope-shape';
 import { type ToolContext } from '../../types';
@@ -807,6 +812,45 @@ describe('refuseUnsearchableGrepScopes', () => {
       message:
         'The glob operator `[` is not supported; write `*`, `**`, and `?` instead.',
     });
+  });
+
+  it('uses declared path filters to translate and admit language selectors', () => {
+    const host = WALKED_SEARCH_ADAPTERS.find(
+      (adapter) => adapter.scheme === '',
+    );
+
+    if (host === undefined) throw new Error('host path adapter is registered');
+
+    expect(parseSearchScopeFilter(host, '/repo:lang:typescript')).toEqual({
+      scope: '/repo/**/*.ts',
+    });
+    expect(parseSearchScopeFilter(host, '/repo:glob:src/**/*.md')).toEqual({
+      scope: '/repo/src/**/*.md',
+    });
+    expect(refused(['/repo:lang:typescript'])).toBeUndefined();
+    expect(refused(['/repo:lang:unknown'])).toMatchObject({
+      type: 'invalid_path',
+      message: 'Invalid value "unknown" for search filter "lang".',
+    });
+
+    const withoutLanguage = {
+      ...host,
+      filters: host.filters?.filter((filter) => filter.token !== 'lang'),
+    };
+
+    const read = vi
+      .spyOn(SEARCH_ADAPTER_POINT, 'read')
+      .mockReturnValue([withoutLanguage]);
+
+    try {
+      expect(refused(['/repo:lang:typescript'])).toMatchObject({
+        type: 'invalid_path',
+        message:
+          'Filter "lang" is not declared by the host path search adapter.',
+      });
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('passes a searchable shape, including a placed host scope', () => {
