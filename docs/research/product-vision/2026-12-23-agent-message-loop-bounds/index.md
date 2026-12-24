@@ -25,3 +25,6 @@ be.
 - [Messages for a deliberately stopped recipient outside agent harnesses](./stopped-recipient-systems.md) -
   The same choice in actor runtimes, workflow engines, job queues, messaging,
   and CI, with what a hold costs and what the sender is told.
+- [Framing a message from another agent](./agent-message-framing.md) - The wrapper,
+  the sender's identity, the escaping of the sender's text, and the host's own
+  lines in nine agent systems, with reported spoofing and injection.
