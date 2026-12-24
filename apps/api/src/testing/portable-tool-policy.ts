@@ -108,4 +108,5 @@ export const PORTABLE_TOOL_PERMISSIONS: ToolPermissionMap = {
   monitor: { allow: true },
   link: { allow: true },
   unlink: { allow: true },
+  report: { allow: true },
 };
