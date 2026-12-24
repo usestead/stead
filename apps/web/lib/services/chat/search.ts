@@ -58,5 +58,11 @@ export function useChatSearchQuery(q: string, enabled: boolean) {
     // seconds, and 19 when the server timed out each attempt. The palette
     // offers a retry of its own.
     retry: 1,
+    // Offline, the default mode holds the request back and reports neither a
+    // fetch nor an error, so the palette claimed that nothing matched. Sent
+    // anyway, it fails like any other; this mode turns off the refetch on
+    // reconnect unless it is asked for.
+    networkMode: "always",
+    refetchOnReconnect: true,
   });
 }

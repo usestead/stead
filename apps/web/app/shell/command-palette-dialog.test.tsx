@@ -12,9 +12,12 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import type { ChatSearchResult } from "@/lib/services/chat/search";
@@ -23,7 +26,9 @@ import type { LiveMessage } from "@/lib/services/live/live-messages";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 import { newTestQueryClient } from "@/lib/test-support/query-client";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 import { CommandPaletteDialog } from "./command-palette-dialog";
 
@@ -50,19 +55,24 @@ const chatUpserted: Extract<LiveMessage, { type: "chat.upserted" }> = {
     projectId: null,
     workspace: { root: null, pin: null },
     modelSelection: null,
-    lastMessage: "hello",
+    lastMessage: "last message",
     runningJobs: 0,
   },
 };
 
 let requests: Array<string>;
+let chats: Array<typeof chatUpserted.chat>;
 let searchResults: Array<ChatSearchResult>;
 let searchFails: boolean;
 
 beforeEach(() => {
+  push.mockClear();
   requests = [];
+  chats = [];
   searchResults = [];
   searchFails = false;
+  // The search waits for a debounce; the tests pass it themselves.
+  vi.useFakeTimers();
   // cmdk observes its list's size and scrolls the selected row into view.
   vi.stubGlobal(
     "ResizeObserver",
@@ -85,19 +95,25 @@ beforeEach(() => {
       throw new TypeError("Failed to fetch");
 
     return jsonResponse(
-      pathname.endsWith("/search") ? { results: searchResults } : [],
+      pathname.endsWith("/search") ? { results: searchResults } : chats,
     );
   });
 });
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
+/** Passes the search debounce and settles the requests it starts. */
+const pastDebounce = () => act(() => vi.advanceTimersByTimeAsync(300));
+
 const searchInput = () =>
   screen.getByPlaceholderText<HTMLInputElement>(/^Search chats/);
+
+const highlighted = () => screen.queryByRole("option", { selected: true });
 
 function palette(queryClient: QueryClient, open: boolean) {
   return (
@@ -116,10 +132,9 @@ it("sends no request while closed and refreshes the kept search on reopen", asyn
 
   const { rerender } = render(palette(queryClient, true));
   fireEvent.change(searchInput(), { target: { value: "hello" } });
-  await waitFor(() =>
-    expect(requests).toEqual(["/api/v1/chats", "/api/v1/chats/search"]),
-  );
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await pastDebounce();
+  expect(requests).toEqual(["/api/v1/chats", "/api/v1/chats/search"]);
+  expect(queryClient.isFetching()).toBe(0);
 
   rerender(palette(queryClient, false));
   requests.length = 0;
@@ -131,10 +146,9 @@ it("sends no request while closed and refreshes the kept search on reopen", asyn
 
   rerender(palette(queryClient, true));
   expect(searchInput().value).toBe("hello");
-  await waitFor(() =>
-    expect(new Set(requests)).toEqual(
-      new Set(["/api/v1/chats", "/api/v1/chats/search"]),
-    ),
+  await pastDebounce();
+  expect(new Set(requests)).toEqual(
+    new Set(["/api/v1/chats", "/api/v1/chats/search"]),
   );
 });
 
@@ -147,8 +161,9 @@ it("reads a chat it missed although a live write came before the reopen", async 
 
   const { rerender } = render(palette(queryClient, true));
   fireEvent.change(searchInput(), { target: { value: "hello" } });
-  await waitFor(() => expect(requests).toHaveLength(2));
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await pastDebounce();
+  expect(requests).toHaveLength(2);
+  expect(queryClient.isFetching()).toBe(0);
   rerender(palette(queryClient, false));
 
   // A reconnect marks both lists stale. A change of one chat then writes both,
@@ -160,8 +175,9 @@ it("reads a chat it missed although a live write came before the reopen", async 
   requests.length = 0;
 
   rerender(palette(queryClient, true));
-  await waitFor(() => expect(requests).toHaveLength(2));
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await pastDebounce();
+  expect(requests).toHaveLength(2);
+  expect(queryClient.isFetching()).toBe(0);
   expect(new Set(requests)).toEqual(
     new Set(["/api/v1/chats", "/api/v1/chats/search"]),
   );
@@ -169,22 +185,79 @@ it("reads a chat it missed although a live write came before the reopen", async 
   // Typing reads the new term, never the list again.
   requests.length = 0;
   fireEvent.change(searchInput(), { target: { value: "hello world" } });
-  await waitFor(() => expect(requests).toEqual(["/api/v1/chats/search"]));
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await pastDebounce();
+  expect(queryClient.isFetching()).toBe(0);
   expect(requests).toEqual(["/api/v1/chats/search"]);
 });
 
 it("reports a failed search after one retry", async () => {
-  vi.useFakeTimers();
   searchFails = true;
   // The app's client keeps TanStack's default of three retries.
   render(palette(new QueryClient(), true));
   fireEvent.change(searchInput(), { target: { value: "hello" } });
 
   // The debounce, then the pause before the one retry.
-  await act(() => vi.advanceTimersByTimeAsync(300));
+  await pastDebounce();
   await act(() => vi.advanceTimersByTimeAsync(1100));
   expect(screen.getByText("Could not search chats.")).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   expect(requests.filter((path) => path.endsWith("/search"))).toHaveLength(2);
+});
+
+it("reports a search made offline, and runs it again once online", async () => {
+  searchFails = true;
+  searchResults = [{ ...searchResult, title: "Weekly plan" }];
+  onlineManager.setOnline(false);
+  render(palette(new QueryClient(), true));
+  // No action and no chat title matches it.
+  fireEvent.change(searchInput(), { target: { value: "zzz" } });
+
+  // The debounce, then the pause before the one retry.
+  await pastDebounce();
+  await act(() => vi.advanceTimersByTimeAsync(1100));
+  expect(screen.queryByText(/No matches/)).toBeNull();
+  expect(screen.getByText("Could not search chats.")).toBeTruthy();
+
+  searchFails = false;
+  onlineManager.setOnline(true);
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(screen.getByText("Weekly plan")).toBeTruthy();
+  expect(screen.queryByText("Could not search chats.")).toBeNull();
+});
+
+it("lists the recent chats when the refresh of an empty search fails", async () => {
+  chats = [{ ...chatUpserted.chat, title: "Weekly plan" }];
+  const queryClient = newTestQueryClient();
+  const { rerender } = render(palette(queryClient, true));
+  fireEvent.change(searchInput(), { target: { value: "weekly" } });
+  await pastDebounce();
+  expect(screen.queryByText("Weekly plan")).toBeNull();
+
+  rerender(palette(queryClient, false));
+  searchFails = true;
+  rerender(palette(queryClient, true));
+  await pastDebounce();
+  // The pause before the one retry.
+  await act(() => vi.advanceTimersByTimeAsync(1100));
+  expect(screen.getByText("Could not search chats.")).toBeTruthy();
+  expect(screen.getByText("Weekly plan")).toBeTruthy();
+});
+
+it("keeps a recent chat highlighted when it gets its title", async () => {
+  chats = [{ ...chatUpserted.chat, title: null }];
+  const queryClient = newTestQueryClient();
+  render(palette(queryClient, true));
+  await pastDebounce();
+  fireEvent.keyDown(searchInput(), { key: "End" });
+  await pastDebounce();
+  expect(highlighted()?.textContent).toContain("last message");
+
+  await act(async () => applyLiveMessage(queryClient, chatUpserted));
+  await pastDebounce();
+  expect(screen.getByText("hello")).toBeTruthy();
+  expect(highlighted()?.textContent).toContain("hello");
+
+  fireEvent.keyDown(searchInput(), { key: "Enter" });
+  await pastDebounce();
+  expect(push).toHaveBeenCalledWith(`/chat/${chatId}`);
 });

@@ -45,6 +45,22 @@ function searchResult(
 // search route answers per `q`, so a story can type several terms. An
 // unrouted request fails the story.
 let fetchMock: Mock<typeof fetch>;
+let onSearchRequest: (q: string) => void = () => {};
+
+/** Resolves at the `nth` search request for `query` from now on. The debounce
+ *  and the retry delay then have no time limit of their own on a busy
+ *  machine; the wait that follows covers only the render. */
+function searchRequest(query: string, nth = 1) {
+  let count = 0;
+
+  return new Promise<void>((resolve) => {
+    onSearchRequest = (q) => {
+      if (q === query) count += 1;
+
+      if (count === nth) resolve();
+    };
+  });
+}
 
 function routeFetch({
   chats = [],
@@ -61,7 +77,10 @@ function routeFetch({
       const key = `${request.method} ${pathname}`;
 
       if (key === "GET /api/v1/chats/search") {
-        return jsonResponse({ results: search(searchParams.get("q") ?? "") });
+        const q = searchParams.get("q") ?? "";
+        onSearchRequest(q);
+
+        return jsonResponse({ results: search(q) });
       }
 
       if (key === "GET /api/v1/chats") return jsonResponse(chats);
@@ -69,6 +88,8 @@ function routeFetch({
     });
 
     return () => {
+      onSearchRequest = () => {};
+
       vi.unstubAllGlobals();
     };
   };
@@ -92,6 +113,16 @@ function Trigger() {
   );
 }
 
+/** Wait for the dialog's fade to end. A busy machine can take longer than a
+ *  polling limit to draw the first frame of it. */
+async function fadeFinished(dialog: HTMLElement) {
+  // One frame lets the animation start.
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await Promise.all(
+    dialog.getAnimations().map((animation) => animation.finished),
+  );
+}
+
 /** Open the palette through the trigger, wait for it to finish fading in, and
  *  return its search input. */
 async function openPalette(canvasElement: HTMLElement) {
@@ -107,14 +138,22 @@ async function openPalette(canvasElement: HTMLElement) {
     { timeout: FIRST_OPEN_TIMEOUT_MS },
   );
 
+  await fadeFinished(dialog);
   await waitFor(() => expect(dialog).toBeVisible());
 
   return within(dialog).getByPlaceholderText<HTMLInputElement>(PLACEHOLDER);
 }
 
+/** The row that Enter runs, if one is highlighted. */
+const highlighted = () => screen.queryByRole("option", { selected: true });
+
 /** Wait until the dialog has finished closing. */
-function paletteClosed() {
-  return waitFor(() =>
+async function paletteClosed() {
+  const dialog = screen.queryByRole("dialog", { name: "Command palette" });
+
+  if (dialog) await fadeFinished(dialog);
+
+  await waitFor(() =>
     expect(screen.queryByPlaceholderText(PLACEHOLDER)).toBeNull(),
   );
 }
@@ -311,13 +350,21 @@ export const SearchResults: Story = {
     await expect(within(row).getByText("hello world")).toBeVisible();
     await expect(within(row).getByText("Chat")).toBeVisible();
 
+    // Navigation comes after the close: the push records what it finds.
+    let openAtPush: boolean | undefined;
+    routerPush.mockImplementationOnce(() => {
+      openAtPush =
+        screen
+          .queryByRole("dialog", { name: "Command palette" })
+          ?.hasAttribute("data-open") ?? false;
+    });
+
     await userEvent.click(row);
-    // Navigation waits out the close animation: nothing is pushed yet.
-    await expect(routerPush).not.toHaveBeenCalled();
     await paletteClosed();
     await waitFor(() =>
       expect(routerPush).toHaveBeenCalledWith("/chat/chat-1"),
     );
+    await expect(openAtPush).toBe(false);
 
     // Reopening resumes the same search, so the next result is one click away.
     const reopened = await openPalette(canvasElement);
@@ -335,6 +382,85 @@ function searchOrFail(results: Array<ChatSearchResultResponse>) {
 
   return results;
 }
+
+/**
+ * The results of a search replace the recent chats, and the first one takes
+ * over the highlight of the recent chat that had it.
+ *
+ * @summary Enter opens the first result of a finished search
+ */
+export const EnterOpensFirstResult: Story = {
+  tags: ["ai-generated"],
+  beforeEach: routeFetch({
+    chats: [
+      recentChat({ id: "chat-1", title: "Weekly plan" }),
+      recentChat({ id: "chat-2", title: "Totally Different" }),
+    ],
+    search: () => [
+      searchResult("chat-3", "First result"),
+      searchResult("chat-4", "Second result"),
+    ],
+  }),
+  play: async ({ canvasElement }) => {
+    const input = await openPalette(canvasElement);
+    await screen.findByText("Weekly plan");
+    const requested = searchRequest("weekly");
+    await userEvent.type(input, "weekly");
+    await requested;
+    await screen.findByText("First result");
+    await waitFor(() =>
+      expect(highlighted()).toHaveTextContent("First result"),
+    );
+
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(routerPush).toHaveBeenCalledWith("/chat/chat-3"),
+    );
+  },
+};
+
+/**
+ * A row that is still listed keeps the highlight when results arrive around it.
+ *
+ * @summary a highlighted action stays highlighted when results arrive
+ */
+export const HighlightStaysOnListedRow: Story = {
+  tags: ["ai-generated"],
+  beforeEach: routeFetch({
+    search: () => [searchResult("chat-3", "First result")],
+  }),
+  play: async ({ canvasElement }) => {
+    const input = await openPalette(canvasElement);
+    const requested = searchRequest("sett");
+    await userEvent.type(input, "sett");
+    await waitFor(() => expect(highlighted()).toHaveTextContent("Settings"));
+    await requested;
+    await screen.findByText("First result");
+    await expect(highlighted()).toHaveTextContent("Settings");
+  },
+};
+
+/**
+ * A reopened palette starts at its first row, whatever was highlighted when it
+ * closed.
+ *
+ * @summary reopening highlights the first row again
+ */
+export const ReopenHighlightsFirstRow: Story = {
+  tags: ["ai-generated"],
+  beforeEach: routeFetch({}),
+  play: async ({ canvasElement }) => {
+    await openPalette(canvasElement);
+    await waitFor(() => expect(highlighted()).toHaveTextContent("New chat"));
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(highlighted()).toHaveTextContent("Settings"));
+    await userEvent.keyboard("{Escape}");
+    await paletteClosed();
+
+    await openPalette(canvasElement);
+    await waitFor(() => expect(highlighted()).toHaveTextContent("New chat"));
+  },
+};
 
 /**
  * A search that fails says so instead of claiming there are no matches. The
@@ -387,6 +513,49 @@ export const SearchFails: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(await screen.findByText("Settled plan")).toBeVisible();
     await expect(screen.queryByText("Could not search chats.")).toBeNull();
+  },
+};
+
+/**
+ * When the search fails, the recent chats whose title matches stay reachable
+ * below the failure. Enter runs the search again.
+ *
+ * @summary a failed search still offers the recent chats
+ */
+export const SearchFailsKeepsRecentChats: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    searchFails = true;
+
+    return routeFetch({
+      chats: [
+        recentChat({ id: "chat-1", title: "Weekly plan" }),
+        recentChat({ id: "chat-2", title: "Totally Different" }),
+      ],
+      search: () => searchOrFail([searchResult("chat-3", "Found by content")]),
+    })();
+  },
+  play: async ({ canvasElement }) => {
+    const input = await openPalette(canvasElement);
+    await screen.findByText("Weekly plan");
+    const retried = searchRequest("weekly", 2);
+    await userEvent.type(input, "weekly");
+    await retried;
+
+    const failure = await screen.findByRole("option", {
+      name: /Could not search chats/,
+    });
+
+    await expect(await screen.findByText("Weekly plan")).toBeVisible();
+    await expect(screen.queryByText("Totally Different")).toBeNull();
+    await expect(highlighted()).toBe(failure);
+
+    searchFails = false;
+    const requested = searchRequest("weekly");
+    await userEvent.keyboard("{Enter}");
+    await requested;
+    await expect(await screen.findByText("Found by content")).toBeVisible();
+    await expect(screen.queryByText("Weekly plan")).toBeNull();
   },
 };
 
