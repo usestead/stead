@@ -67,4 +67,5 @@ Readiness, read from GitHub on 2026-12-24:
 - CI passed on the head of each layer: [#2473](https://github.com/usestead/stead/pull/2473) at `8c29583feb`, [#2474](https://github.com/usestead/stead/pull/2474) at `620b3b04be`, [#2476](https://github.com/usestead/stead/pull/2476) at `d6c121de1c`, and [#2477](https://github.com/usestead/stead/pull/2477) at `69d05710a2`.
 - No review thread was open. All layers were drafts, and no review bot had reviewed them. Those reviews are still outstanding.
 - The proposal had no GitHub approval. Leo asked for the finalize layer and the archive in the working session, and the archive follows that request. It authorizes no merge.
-- The feature ran in a real stack on the final code: a Run recorded a report, the owner read and deleted it, and an administrator read it. Another user got an empty list, `404` for a delete, and `403` for the Administration route.
+- The feature ran in a real stack at those heads: a Run recorded a report, the owner read and deleted it, and an administrator read it. Another user got an empty list, `404` for a delete, and `403` for the Administration route.
+- After the archive, one web fix to the list footer moved #2476 to `a206b7db5d` and #2477 to `1e9f227e48`. The contract did not change. Stories cover the fix, and the real-stack run was not repeated. The CI results of these heads are on the PRs.
