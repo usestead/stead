@@ -350,13 +350,21 @@ export const SearchResults: Story = {
     await expect(within(row).getByText("hello world")).toBeVisible();
     await expect(within(row).getByText("Chat")).toBeVisible();
 
+    // Navigation comes after the close: the push records what it finds.
+    let openAtPush: boolean | undefined;
+    routerPush.mockImplementationOnce(() => {
+      openAtPush =
+        screen
+          .queryByRole("dialog", { name: "Command palette" })
+          ?.hasAttribute("data-open") ?? false;
+    });
+
     await userEvent.click(row);
-    // Navigation waits out the close animation: nothing is pushed yet.
-    await expect(routerPush).not.toHaveBeenCalled();
     await paletteClosed();
     await waitFor(() =>
       expect(routerPush).toHaveBeenCalledWith("/chat/chat-1"),
     );
+    await expect(openAtPush).toBe(false);
 
     // Reopening resumes the same search, so the next result is one click away.
     const reopened = await openPalette(canvasElement);
