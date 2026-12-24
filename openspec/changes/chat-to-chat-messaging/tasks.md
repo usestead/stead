@@ -78,7 +78,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "The start of a message-started Run is atomic"
   - "A message-started Run uses the bindings of the recipient Chat"
   - `model-failover`: "Every Run records its origin"
-- [ ] 2.6 Deliver by the oldest eligible prefix at the first user message and at each step boundary, start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
+- [ ] 2.6 Deliver by the oldest eligible prefix at the user message of the owner that starts a Run and at each step boundary, start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
   - "Chat-to-Chat messages reach a Chat in the order of their writes"
   - "A message joins a Run only if it cannot raise authority"
   - "The messages of one step boundary share one message"
