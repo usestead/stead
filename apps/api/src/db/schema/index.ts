@@ -46,6 +46,8 @@ export * from './project-links';
 
 export * from './projects';
 
+export * from './reports';
+
 export * from './repositories';
 
 export * from './search';

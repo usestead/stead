@@ -490,6 +490,10 @@
       "unlink": {
         "allow": true,
       },
+      // Administrators can read the reports of all owners. False turns it off.
+      "report": {
+        "allow": true,
+      },
       "enter_workspace": {
         // Edit to your own roots: each admitted root can run code and read secrets.
         "allow": [

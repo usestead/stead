@@ -284,6 +284,10 @@ describe('interrupt fate (run-steering D7)', () => {
     expect(fateOfId('unlink')).toBe('finish');
   });
 
+  it('A report finishes although it is read-only', () => {
+    expect(fateOfId('report')).toBe('finish');
+  });
+
   it('Workspace entry finishes', () => {
     expect(fateOfId('enter_workspace')).toBe('finish');
     expect(fateOfId('exit_workspace')).toBe('finish');

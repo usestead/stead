@@ -31,11 +31,11 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 ## 1. `assistant-reports/store-and-tool`
 
-- [ ] 1.1 Add the `reports` table with forced RLS, the owner policy, the composite Chat foreign key, and the checks (design D1). Verify that `pnpm db:generate` then reports no schema changes and `pnpm --filter api db:check` passes.
-- [ ] 1.2 Add the report store (D1, D3). Verify with database tests for "A provider repeats a tool call ID", "The limit stops a loop", and "A report after a model switch".
-- [ ] 1.3 Add the `report` tool and its packaged description (D2, D4). Verify with tests for both record scenarios, "An oversized description is refused", "An unknown type is refused", "The model names another owner", "The description quotes a provider key", "The database refuses the write", "A read-only Run records a report", and "The operator turns reports off".
-- [ ] 1.4 Verify isolation in the database: no identity reads no row; owner B reads, inserts, and deletes no row of owner A; "A fork starts with no reports"; "The owner deletes the source Chat".
-- [ ] 1.5 Add the `report` allow group to the example configuration and the portable policy, the tool reference page, the glossary term, and `.changeset/assistant-reports.md`. Verify with the config loader test and `pnpm lint:markdown`.
+- [x] 1.1 Add the `reports` table with forced RLS, the owner policy, the composite Chat foreign key, and the checks (design D1). Verify that `pnpm db:generate` then reports no schema changes and `pnpm --filter api db:check` passes.
+- [x] 1.2 Add the report store (D1, D3). Verify with database tests for "A provider repeats a tool call ID", "The limit stops a loop", and "A report after a model switch".
+- [x] 1.3 Add the `report` tool and its packaged description (D2, D4). Verify with tests for both record scenarios, "An oversized description is refused", "An unknown type is refused", "The model names another owner", "The description quotes a provider key", "The database refuses the write", "A read-only Run records a report", and "The operator turns reports off".
+- [x] 1.4 Verify isolation in the database: no identity reads no row; owner B reads, inserts, and deletes no row of owner A; "A fork starts with no reports"; "The owner deletes the source Chat".
+- [x] 1.5 Add the `report` allow group to the example configuration and the portable policy, the tool reference page, the glossary term, and `.changeset/assistant-reports.md`. Verify with the config loader test and `pnpm lint:markdown`.
 
 ## 2. `assistant-reports/owner-surface`
 
@@ -57,7 +57,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 Create this layer with `$gh-stack` before `$openspec-sync-specs` writes, and only after the layers
 above are published and their CI is green.
 
-- [ ] 4.1 Run `$openspec-sync-specs`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [ ] 4.1 Run `$openspec-sync-specs`, and change `spec` to `assistant-reports` in the frontmatter of the tool reference page. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
 - [ ] 4.2 Confirm archive readiness from GitHub: approval, CI, and reviews of each layer.
 
 Archive movement follows the tasks above, then the finalize draft and its review loop.

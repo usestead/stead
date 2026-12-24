@@ -119,6 +119,11 @@ The pull request URL of a Chat link with lowercase owner and repository names.
 A Chat has at most one Chat link for each link key.
 _Avoid_: canonical URL (the URL GitHub returns)
 
+**Report**:
+A record the assistant makes, during a Run, of a problem it observed with
+Stead. It is an observation, not a verified incident, and it starts no work.
+_Avoid_: issue, ticket, bug, feedback
+
 ## Execution
 
 **Installation**:

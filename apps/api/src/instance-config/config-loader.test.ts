@@ -308,7 +308,7 @@ describe('loadInstanceConfig — file presence', () => {
       ...BUILT_IN_DEFAULTS,
       tools: {
         ...BUILT_IN_DEFAULTS.tools,
-        allowed: ['search', 'wait', 'monitor', 'link', 'unlink'],
+        allowed: ['search', 'wait', 'monitor', 'link', 'unlink', 'report'],
         // The built-in defaults hold no adapters: the loader resolves them
         // from the installed point.
         webAdapters: resolveBuiltInWebAdapters(),
@@ -998,6 +998,11 @@ describe('loadInstanceConfig — tools.* (openspec/changes/tool-calling-loop)', 
     expect(allowed).not.toContain('web_search');
     expect(allowed).not.toContain('read');
     expect(allowed).not.toContain('bash');
+  });
+
+  it('does not offer report when the operator sets its group to false', () => {
+    writeConfig('{ "tools": { "permissions": { "report": false } } }');
+    expect(loadInstanceConfig().tools.allowed).not.toContain('report');
   });
 
   it('ignores a stale retired permission value without hiding search', () => {
