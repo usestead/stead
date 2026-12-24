@@ -32,7 +32,7 @@ A `chat` item MUST have mode `chat`, no parts, and the sender Chat of `chat-mess
 
 ### Requirement: The queue pauses after a Run that does not complete
 
-A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `interrupt` items MUST then become `queue` items before the other queue items, in their order. The queue of the Chat MUST then be paused. The queue MUST also be paused when a Run completes and a pending `owner` item starts no Run. A paused queue MUST stay paused until the owner acts. While the queue is paused, a pending `owner` item MUST NOT start a Run. This rule MUST apply also when a Run of the Chat completes. The owner acts when they send a message, start a follow-up Run, send `/compact`, or change an item to `steer` or `interrupt`. `GET /api/v1/chats/:chatId/deliveries` MUST report if the queue is paused. `chat-messaging` specifies when a pending `chat` item starts a Run.
+A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `interrupt` items MUST then become `queue` items before the other queue items, in their order. The queue of the Chat MUST then be paused. The queue MUST also be paused when a Run completes while `owner` items are pending and none of them starts a Run. A paused queue MUST stay paused until the owner acts. While the queue is paused, a pending `owner` item MUST NOT start a Run. This rule MUST apply also when a Run of the Chat completes. The owner acts when they send a message, start a follow-up Run, send `/compact`, or change an item to `steer` or `interrupt`. `GET /api/v1/chats/:chatId/deliveries` MUST report if the queue is paused. `chat-messaging` specifies when a pending `chat` item starts a Run.
 
 #### Scenario: A failed Run pauses the queue
 

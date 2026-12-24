@@ -123,7 +123,7 @@ later message arrives, which is the answer to the order question.
 promotion (`runs/queue-promotion.ts:74`) takes the first owner queue item whenever a Run completes.
 A message-started Run that completes in a stopped Chat would therefore start the owner's paused
 items. Leo decided on 2026-12-24 that the message still starts its Run and that the owner's items
-stay paused. `chats.queue_paused_at` is set whenever a Run ends and an owner item stays pending with no Run for it: where `pauseBehind` runs today, where a promotion finds an item that it cannot start, and where a promotion returns early for an archived Chat. It is cleared by each act of the owner that `run-steering`
+stay paused. `chats.queue_paused_at` is set whenever a Run ends while owner items are pending and none of them starts a Run: where `pauseBehind` runs today, where a promotion finds an item that it cannot start, and where a promotion returns early for an archived Chat. It is cleared by each act of the owner that `run-steering`
 lists: a send, a follow-up Run, `/compact`, and a mode change to steer or interrupt. Promotion reads
 it, the deliveries API reports it, and the web labels the queue from it. The web derives the label
 today from "no live Run and a pending owner item", which is false while a message-started Run is

@@ -66,7 +66,7 @@ Leo did not rule on these. Each has its reason in `design.md`.
 
 Changes to a recorded decision:
 
-- **An eligible message waits behind an older one that is not eligible.** The loop-bound ticket
+- **A message whose mode is high enough waits behind an older one whose mode is not.** The loop-bound ticket
   steers a write whose mode is high enough. The order decision comes first here (D2).
 - **A write is refused for a missing mode only when it must start a Run.** The decision comment says
   that with no enabled mode "the write is refused". A write to a Chat with a live Run is accepted,
@@ -188,9 +188,8 @@ other requirements.
 - `apps/web`: one transcript notice, one row kind in the pending list, one notice for a dropped
   relay, and the paused label from the stored state.
 - `packages/runtime-safety`: the body rule for the `<chat-message>` element.
-- `docs/product`: the glossary, the `write` and `chat://` reference pages and their indexes, the
-  mutation recovery page, a new operator page, the native-files operator page, and the threat
+- `docs/product`: the glossary, the `write`, `bash`, `wait`, and `chat://` reference pages and their indexes, the mutation recovery page, a new operator page, the native-files operator page, and the threat
   model, which today has no passage on writes between Chats.
-- `SPEC.md`: the queue pause paragraph and the list of Run event families.
+- `SPEC.md`: the queue pause paragraph, the paragraph on what wakes a Run that waits, and the list of Run event families.
 - `apps/api/stead.config.jsonc.example`: the new limit, with its default.
 - No new dependency.

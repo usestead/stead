@@ -318,7 +318,7 @@ A pending Chat-to-Chat message can become eligible when the owner withdraws an o
 
 #### Scenario: The owner withdraws the message that held another
 
-- **WHEN** a message that is not eligible holds back an eligible one, and the live Run waits on a background job
+- **WHEN** a message that is not eligible holds back one whose mode is high enough, and the live Run waits on a background job
 - **AND** the owner withdraws the first message
 - **THEN** one queue job continues the Run, and the Run takes the second message at that step boundary
 
