@@ -101,7 +101,8 @@ a live Run. An eligible `chat` item takes part in one of them:
 - `hasPendingSteering` (`:355`) and the wait check keep a Run from a wait. A `chat` item is in
   neither, so it does not hold a Run awake.
 - `lockPendingBoundary` (`:238`) returns the items of a boundary. It returns eligible `chat` items at
-  a step boundary and when an owner send starts a Run and stores its user message. It returns none at the final answer,
+  a step boundary and when a user message of the owner starts a Run: a send, a promoted queue item, or
+  a paused item that the owner releases. It returns none at the final answer,
   because the completion path keeps a Run alive for each item that it returns
   (`runs/control/segment-delivery.ts:212`).
 
@@ -172,7 +173,8 @@ A Chat write is a native effect, so it starts with the shipped admission check (
 "Native effect admission"). `NativeFilesRepository` locks the source `runs` row, checks the owner,
 the expected attempt, the status, and the cancellation request, and only then records
 `native.attempt` (`runs/native-files-repository.ts:175`). A superseded worker and a stopped Run
-therefore send nothing.
+therefore send nothing. The Chat writer records the attempt only when it accepts the write, after
+the other checks of D9, so a refused write leaves no attempt for recovery to find.
 
 The lock order is the source `runs` row, then the recipient Chat row, then the write chain row. That
 is the Run-then-Chat order of a shipped delivery (`SPEC.md`, "In-Run steering"), with another Chat

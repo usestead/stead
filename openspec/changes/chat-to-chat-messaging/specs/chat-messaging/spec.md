@@ -236,7 +236,7 @@ Stead MUST deliver the Chat-to-Chat messages of one recipient Chat in the order 
 
 ### Requirement: A message joins a Run only if it cannot raise authority
 
-A pending Chat-to-Chat message is eligible for a Run when the mode of its source Run is not lower. The comparison is with the mode of the Run that takes it. A Run MUST take its eligible messages in their order. It takes them at the user message of the owner send that starts it, and at each step boundary. A message that is not eligible MUST stay pending.
+A pending Chat-to-Chat message is eligible for a Run when the mode of its source Run is not lower. The comparison is with the mode of the Run that takes it. A Run MUST take its eligible messages in their order. It takes them at the user message of the owner that starts it, and at each step boundary. A message that is not eligible MUST stay pending.
 
 #### Scenario: A bypass writer steers a default Run
 
