@@ -43,17 +43,17 @@ for each scenario of that requirement passes. Requirement names are from
 
 ## 1. `chat-to-chat-messaging/write-chain`
 
-- [ ] 1.1 Add the `write_chains` table with forced RLS and an owner policy, `runs.write_chain_id`, and `chat_deliveries.write_chain_id` (design D6). Verify that `pnpm db:generate` then reports no schema changes and that `pnpm --filter api db:check` passes.
-- [ ] 1.2 Add the chain store: create at the first charge under the `runs` row, the atomic charge with a limit argument, and removal with the last Run or item that names the chain (D6). Verify with database tests of the store: two parallel first charges of one Run create one chain, two charges at one below the limit give exactly one success, and a chain stays while another Run names it.
+- [ ] 1.1 Add the `write_chains` table with forced RLS and an owner policy, `runs.write_chain_id` with its default, and `chat_deliveries.write_chain_id` (design D6). Verify that `pnpm db:generate` then reports no schema changes and that `pnpm --filter api db:check` passes.
+- [ ] 1.2 Add the chain store: the one-statement charge with a limit argument, and removal with the last Run or item that holds the chain id (D6). Verify with database tests of the store: two parallel first charges of one chain give the count 2, two charges at one below the limit give exactly one success, and a chain row stays while another Run holds its id.
 - [ ] 1.3 Verify isolation in the database.
   - "A write chain belongs to one owner"
 
 ## 2. `chat-to-chat-messaging/send`
 
-- [ ] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the kind, the source Run, and the tool call (D1). Verify that `pnpm db:generate` reports no schema changes.
+- [ ] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the body, the kind, and the source Run (D1). Verify that `pnpm db:generate` reports no schema changes.
   - `run-steering`: "A pending item records a producer and a sender"
   - "Only a Chat write creates a chat item"
-- [ ] 2.2 Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the unique key on the source Run and the tool call. The negative isolation scenarios run in the API integration suite.
+- [ ] 2.2 Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
   - "Write sends a Chat-to-Chat message"
   - "Only a whole-Chat locator names a recipient Chat"
   - "Write refuses arguments that have no meaning for a Chat"
@@ -61,7 +61,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A Run cannot write to its own Chat"
   - "An archived Chat gets no Chat-to-Chat message"
   - "A Chat without an owner-accepted mode gets no Chat-to-Chat message"
-  - "One tool call sends a maximum of one message"
+  - "A Chat write is not repeated after a worker failure"
   - `conversation-reads`: "Chat locators do not admit edits or implicit imports"
   - `native-file-tools`: "Chat locators route to the owner datastore before Machine resolution"
 - [ ] 2.3 Authorize a Chat write on its canonical locator.
@@ -76,7 +76,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "The start of a message-started Run is atomic"
   - "A message-started Run uses the bindings of the recipient Chat"
   - `model-failover`: "Every Run records its origin"
-- [ ] 2.6 Deliver by the oldest eligible prefix at the first user message and at each step boundary, start a Run for a pending message in the three places of D2, and return a taken item that a Run did not send.
+- [ ] 2.6 Deliver by the oldest eligible prefix at the first user message and at each step boundary, start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
   - "Chat-to-Chat messages reach a Chat in the order of their writes"
   - "A message joins a Run only if it cannot raise authority"
   - "The messages of one step boundary share one message"
@@ -89,6 +89,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A later message releases older pending messages"
   - "A paused owner queue holds Chat-to-Chat messages"
   - `run-steering`: "The queue pauses after a Run that does not complete"
+  - `run-steering`: "A delivered message is a Run event"
 - [ ] 2.7 Set chain membership on each Run start path, reset it when an owner steer or interrupt reaches a Run, charge each accepted write, and refuse at `runs.maxWritesPerChain` (D6, D12). Add the setting to the configuration schema, the defaults, and the example configuration.
   - "Each Run is on one write chain"
   - "An action of the owner starts a new write chain"
@@ -127,7 +128,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A Run writes back with an ordinary write"
   - `context-injection`: "The envelope states its own provenance and an operator cannot remove it"
 - [ ] 2.13 Update the documentation and add `.changeset/chat-to-chat-messaging.md`. Verify `pnpm lint:markdown`.
-  - `docs/product/glossary.md`: Chat-to-Chat message with its three kinds, write chain, sender Chat, recipient Chat, source Run, and owner-accepted mode. Revise "Delivery" and "Pending item", which name only the owner and job notices.
+  - `docs/product/glossary.md`: Chat-to-Chat message, written message, write chain, sender Chat, recipient Chat, source Run, and owner-accepted mode. Revise "Delivery" and "Pending item", which name only the owner and job notices, and "Native attempt", which names only file and shell changes.
   - `docs/product/reference/tools/write.md`, `docs/product/reference/tools/index.md`, `docs/product/reference/locators/chat.md`, and `docs/product/reference/locators/index.md`.
   - A new `docs/product/operator/chat-messaging.md` with an entry in the operator index: the limit, the reject clause for a `default` Run, and the fact that `bypass` skips it.
   - `docs/product/operator/native-files.md`, which says that `write` refuses the scheme.
@@ -164,7 +165,7 @@ for each scenario of that requirement passes. Requirement names are from
 - [ ] 4.6 Render the three notices in the transcript. Verify with stories.
   - "The transcript shows a fallback relay and a failure notice"
   - "The transcript shows a relay or a notice that Stead dropped"
-- [ ] 4.7 Verify two Chats in a running stack with a limit of 4: the exchange stops with a refused write, and the transcript shows the dropped relay. Update the reference pages, the operator page, and the Run event families in `SPEC.md`. Amend the changeset. Verify `pnpm lint:markdown`.
+- [ ] 4.7 Verify two Chats in a running stack with a limit of 4: the exchange stops with a refused write, and the transcript shows the dropped relay. Add the glossary entries for fallback relay and failure notice. Update the reference pages, the operator page, and the Run event families in `SPEC.md`. Amend the changeset. Verify `pnpm lint:markdown`.
 
 ## 5. `chat-to-chat-messaging/finalize`
 

@@ -21,7 +21,7 @@ Native `read` MUST accept `chat://`, `chat://<uuid>`, and `chat://<uuid>/<seq>` 
 
 ### Requirement: A write result carries no content
 
-A successful `write` on a file locator or a Knowledge locator MUST store the mutated locator and the `created` or `replaced` marker. It MUST also store the line count of the written file as `lineCount`. A successful `write` on a Chat locator MUST store the canonical locator and the delivery of `chat-messaging`. A successful `write` MUST NOT store the written content or a diff. The owner UI MUST render the written content from the `content` argument of the call.
+A successful `write` on a locator other than a Chat locator MUST store the mutated locator and the `created` or `replaced` marker. It MUST also store the line count of the written file as `lineCount`. A successful `write` on a Chat locator MUST store the canonical locator and the delivery of `chat-messaging`. A successful `write` MUST NOT store the written content or a diff. The owner UI MUST render the written content from the `content` argument of the call.
 
 #### Scenario: A stored write is status only
 

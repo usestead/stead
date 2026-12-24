@@ -66,10 +66,14 @@ What ships today:
 
 ### D1. A Chat-to-Chat message is a pending item with producer kind `chat` and mode `chat`
 
-The item has the sender Chat as `sender_ref`, the body as its one part, and columns for the kind
+The item has the sender Chat as `sender_ref`, no parts, and columns for the body, the kind
 (`written`, `relay`, or `failure`), the source Run, the permission mode of that Run, and the write
 chain. A fallback relay and a failure notice are the same row with another kind, so one delivery
 path serves all three.
+
+The body is not a part. `storeDeliveredMessage` (`runs/segment-delivery-close.ts:207`) copies the
+parts of a delivered item into the user message, with the owner as sender when a steer shares the
+boundary. A body in a column of its own cannot become owner text by that path.
 
 The first draft gave the item mode `notice`. Review round 1 showed that the shipped notice rules
 listed under Context apply to every notice, and each one is wrong for a message that a Run may not
@@ -86,19 +90,28 @@ withdrawal, the order column, and the fork rule would each need a second impleme
 
 A Run takes pending `chat` items in order, and it stops at the first one whose source mode is lower
 than the mode of the Run. That prefix rule gives the order requirement and the authority requirement
-together. `lockPendingBoundary` (`chats/chat-deliveries.repository.ts:238`) gains this filter, and
-the same filter applies when a Run adds its first user message.
+together.
 
-A `chat` item is not in the predicates that keep a Run alive or awake: `stepEndSignal`,
-`hasPendingSteering`, and the wait check (`chats/chat-deliveries.repository.ts:326,355,554`). A
-message that misses the last step boundary starts a Run of its own after the Run completes. The
-sender then gets a fallback relay, which a steered message does not get.
+Three shipped predicates in `chats/chat-deliveries.repository.ts` decide what a pending item does to
+a live Run. An eligible `chat` item takes part in one of them:
 
-A Run starts for the oldest pending `chat` item in three places:
+- `stepEndSignal` (`:326`) ends the model's step loop so that a boundary can deliver. An eligible
+  `chat` item is in it, or a message alone would never reach a Run that keeps calling tools.
+- `hasPendingSteering` (`:355`) and the wait check keep a Run from a wait. A `chat` item is in
+  neither, so it does not hold a Run awake.
+- `lockPendingBoundary` (`:238`) returns the items of a boundary. It returns eligible `chat` items at
+  a step boundary and when a Run adds its first user message. It returns none at the final answer,
+  because the completion path keeps a Run alive for each item that it returns
+  (`runs/control/segment-delivery.ts:212`).
 
-- at the write, relay, or failure notice, when the recipient Chat has no live Run and no pending
-  owner item;
-- in the settlement transaction of a `completed` Run, after owner queue promotion found nothing;
+A message that arrives after the last step boundary therefore starts a Run of its own when the Run
+completes. The sender then gets a fallback relay, which a steered message does not get.
+
+A Run starts for the oldest pending `chat` item in three places, each only when no owner item is
+pending:
+
+- at the write, relay, or failure notice, when the recipient Chat has no live Run;
+- in the settlement transaction of a `completed` Run;
 - after a compaction Run completes, where job notices are rechecked today.
 
 After a Run that does not complete, nothing starts. The first place releases the backlog when a
@@ -109,14 +122,17 @@ If a message started a Run there, the completion of that Run would promote the o
 because promotion has no paused state. The owner pressed Stop and would see their own queued work
 start. A message to such a Chat therefore waits. This narrows "Stop is an interrupt" in one corner.
 The alternative is a paused flag that promotion reads. It costs a stored state and a rule for when
-an owner action during a message-started Run clears it.
+an owner action during a message-started Run clears it. A withdrawal of the owner item starts
+nothing, because `run-steering` does not count it as an act of the owner. The next message or the
+next owner send then finds no owner item.
 
 One Run starts per item, not one Run for all pending items as job notices do. A Run that several
 senders started would have several write chains and several relay recipients. The other pending
 items still reach that Run at its first step boundary when they are eligible.
 
-`markFinished` returns to `pending` each `chat` item that a Run took and did not send, except the
-item that started the Run. A failed message-started Run earns a failure notice in place of a return.
+`markFinished` returns to `pending` each `chat` item that a Run took and did not dispatch, except
+the item that started the Run. A failed message-started Run earns a failure notice in place of a
+return. The context item is authored at dispatch (D7), so a returned item leaves no stored copy.
 
 ### D3. The mode is the lower of two owner-accepted modes
 
@@ -144,9 +160,9 @@ selection, the mode of D3, and origin `agent`. The host message carries one `cha
 item. The transaction locks the recipient Chat row, as job settlement does, so single-flight and the
 archive check use the same lock.
 
-The source Run's Chat is not locked. The transaction takes the recipient Chat row, then the source
-`runs` row when it creates the chain (D6), then the chain row. Settlement of the source Run holds
-its own Chat row and its `runs` row and needs no other Chat, so the order has no cycle.
+The transaction takes the recipient Chat row and then the write chain row, and no other Chat and no
+`runs` row (D6). Two Chats that write to each other each hold one Chat row and wait for the same
+chain row, which is not a cycle.
 
 ### D5. Relays and failure notices leave through a queue job
 
@@ -168,46 +184,51 @@ The guards read recorded facts about the written message that started the turn:
 
 A Continue or a Regenerate of a message-started turn keeps the host message, so its Run reads the
 same item, which promises the relay. The follow-up Run therefore inherits the turn's rules. It is an
-`owner` Run on a new write chain, and its relay is charged to that chain.
+`owner` Run on a new write chain, and its relay is charged to that chain. After an owner steer, the
+latest turn is the owner's, and a Continue of it owes the sender nothing.
 
 A fallback relay names the `chat://` message locator of the final reply. The recipient of the relay
 is the same owner and can read that message, so a long reply needs no artifact.
 
 ### D6. The write chain is a table of its own
 
-`write_chains` holds `id`, `owner_user_id`, `count`, and `created_at`, under forced RLS with an owner
-policy. `runs.write_chain_id` and `chat_deliveries.write_chain_id` are nullable foreign keys to it.
-A Run with no chain row is on a new chain with the count zero.
+Every Run has a chain id from its creation, in `runs.write_chain_id`. The column is not null and
+defaults to a new identifier, so the existing Runs and every start path that says nothing get a
+chain of their own. `write_chains` holds `id`, `owner_user_id`, `count`, and `created_at`, under
+forced RLS with an owner policy. A chain row exists from the first charge. A Run whose id has no row
+is on a chain with the count zero.
 
-The first charge of a Run creates the row. It inserts the chain and sets `runs.write_chain_id` with
-`UPDATE runs … WHERE id = $1 AND write_chain_id IS NULL`. A parallel call of the same Run waits on
-the `runs` row, updates nothing, and reads the id that the first call set.
+Membership is a copy of the id at the start of a Run:
 
-The charge is one statement, `UPDATE write_chains SET count = count + 1 WHERE id = $1 AND count <
-$2 RETURNING count`. No returned row means the limit. With the limit disabled, the predicate is
-dropped. This is the same shape as `chats.artifact_seq`.
-
-Membership:
-
-- a message-started Run copies `write_chain_id` from its item;
-- a job-notice Run copies it from the Run that started the job, read when the notice starts the Run;
-- an owner steer or interrupt sets it to null when it reaches the Run;
-- every other start path leaves it null, monitors included.
+- a message-started Run copies it from its item, which copied it from the source Run at the write;
+- a job-notice Run copies it from the Run that started the job. Two jobs of one Run give two Runs on
+  one chain, also when the first Run sent nothing;
+- an owner steer or interrupt gives the Run a new id when it reaches the Run;
+- every other start path takes the default, monitors included.
 
 The settled rules name writes, relays, and job notices as joins, and they do not name monitors. A
 monitor has its own wake allowance (`runs/job-notices/monitor-wake-allowance.ts`).
 
+The charge is one statement. It inserts the row with the count 1, and on a conflict it adds one
+where the count is below the limit. No returned row means the limit. With the limit disabled, the
+predicate is dropped. A write changes no `runs` row, so it needs no lock there.
+
 Runs cascade with their Chat, so the count cannot live on a Run. The delete of a Chat removes, in
-the same transaction, each chain that no remaining Run and no remaining item names. The foreign keys
-make that check exact.
+the same transaction, each chain row whose id no remaining Run and no remaining item holds. A Run
+that can still charge a chain holds its id, so that removal cannot race a charge.
+
+Alternative: a chain row for every Run, with a foreign key. Rejected, because nearly every Run sends
+no message, and the table would hold one unused row for each.
 
 Alternative: a counter per Run pair, or a hop depth on the message. Rejected by the loop-bound
 decision: Leo's Chats hold long discussions, and a per-chain count of writes is the unit he chose.
 
-### D7. One context producer, authored at delivery
+### D7. One context producer, authored at dispatch
 
-`chat-message` joins `CONTEXT_ITEM_RAIL` after `monitor`. The item is authored when a Run takes the
-message, because the relation line and the line about a write back depend on that Run. Its payload
+`chat-message` joins `CONTEXT_ITEM_RAIL` after `monitor`. The item is authored in the transaction that
+dispatches the model request, from the delivered rows, as job notices are
+(`runs/job-notices/job-notice-context.ts`). The relation line and the line about a write back depend
+on that Run, and an item that a Run took and never dispatched then leaves no copy in the history. Its payload
 holds `kind`, `senderChatId`, `sourceRunId`, `relation`, `title`, `body`, and the locator of the
 artifact or of the relayed reply. Those fields are the hook for
 [#2479](https://github.com/usestead/stead/issues/2479).
@@ -240,7 +261,7 @@ An owner fork of the recipient does not copy this artifact, because `fork-artifa
 tool parts. The fork keeps the inline head. A copy rule would modify `owner-chat-forks`, which
 `tool-search` also modifies.
 
-### D9. Refusals use the shipped error types, and a write is at most once
+### D9. Refusals use the shipped error types, and a write is never repeated
 
 | Case                                            | Type                    |
 | ----------------------------------------------- | ----------------------- |
@@ -256,9 +277,12 @@ tool parts. The fork keeps the inline head. A copy rule would modify `owner-chat
 owner query, so the three cases cannot diverge. The order of checks is locator, owner, own Chat,
 archive, mode, limit.
 
-The recipient transaction can commit before the worker records the tool result. A unique key on the
-source Run and the tool call id makes the write idempotent: a new attempt finds the committed item
-and returns its result. No second message, charge, or Run follows.
+The transaction of a Chat write records a `native.attempt` event for the source Run. A retry of a
+segment starts the model again, and the new call has a new tool call id, so a key on the call cannot
+stop a second message. The shipped rule can: a redelivered attempt that finds a native mutation in
+its segment settles the Run `outcome_unknown` without a model request
+(`runs/execution/run-claim.ts:239`). The message that the first attempt sent stays delivered, and
+the Run that sent it fails. A message-started Run that fails this way sends a failure notice.
 
 ### D10. The result is the delivery word
 
@@ -302,7 +326,7 @@ a chain that is already over it.
 | T10. Injected text in one Chat directs another Chat       | Accepted, within the owner's authority, and bounded by D3. The threat model gains this passage.           |
 | T11. Another Chat releases work that the owner paused     | A pending owner item with no live Run holds every message to that Chat (D2).                              |
 | T12. A context item reveals the mode or a policy decision | The write-back line depends only on the tool catalog (D7).                                                |
-| T13. A crash sends a message twice                        | The unique key on the source Run and the tool call id (D9), and on the written message and kind (D5).     |
+| T13. A crash sends a message twice                        | The native attempt of the write (D9), and the unique key on the written message and the kind (D5).        |
 
 T10 is the risk that the authority ticket accepted: an instruction injected into Chat A can make
 Chat B read from its own Workspace and send the result back. The lower-of-two rule limits writes and
@@ -351,10 +375,10 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 
 ## Migration Plan
 
-The schema change is additive: one table, one nullable column on `runs`, nullable columns on
-`chat_deliveries` for the kind, the source Run, the tool call, and the write chain, and one more value
-for two text columns that have no database enum. No backfill
-is needed, because a Run with no chain is on a new chain.
+The schema change is additive: one table, one column on `runs` with a default, nullable columns on
+`chat_deliveries` for the body, the kind, the source Run, and the write chain, and one more value
+for two text columns that have no database enum. The column default gives each existing Run a chain
+of its own, so no backfill statement is needed.
 
 An installation that allows the whole `write` tool admits Chat writes from the first deploy. The
 operator page says how a reject clause refuses them in a `default` Run, and that `bypass` skips it.

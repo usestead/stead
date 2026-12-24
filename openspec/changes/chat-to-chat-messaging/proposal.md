@@ -52,8 +52,9 @@ issue holds each one with its reason.
 
 ## Decisions for the reviewer
 
-Leo did not rule on these. The first seven narrow or change a recorded decision, and each has a
-reason in `design.md`.
+Leo did not rule on these. Each has its reason in `design.md`.
+
+Changes to a recorded decision:
 
 - **The write-back line does not depend on the mode.** The loop-bound ticket says that the host
   omits the line "when the recipient may not write to the sender". `permission-modes` forbids a
@@ -66,24 +67,36 @@ reason in `design.md`.
   does both. A message reaches a Run at its next step boundary, so it can wait up to an hour behind
   a `wait`. A wake would modify `durable-runs` and `run-steering`, and it can follow in a later
   change (D2).
+- **A `steered` message can still start its own Run.** An owner steer at the final answer continues
+  the Run. A message that arrives after the last step boundary does not. It starts a Run when the
+  first one completes, and the sender then gets a fallback relay (D2).
 - **An eligible message waits behind an older one that is not eligible.** The loop-bound ticket
   steers a write whose mode is high enough. The order decision comes first here (D2).
+- **A write is refused for a missing mode only when it must start a Run.** The decision comment says
+  that with no enabled mode "the write is refused". A write to a Chat with a live Run is accepted,
+  and it stays pending if no mode is available when its turn comes (D3).
 - **A follow-up Run inherits the relay and the failure notice of its turn**, with one of each for
   one written message. The stored item promises the relay, and a Continue reads the same item (D5).
 - **A fallback relay names the reply's `chat://` locator and has no artifact.** The size decision
   put the rest of a long body behind `artifact://`. That holds for a written message (D5, D8).
-- **An empty final reply sends no fallback relay** and records no event.
 - **The title sits on its own labelled line.** The rendered shape on
   [the framing ticket](https://github.com/usestead/stead/issues/2469#issuecomment-8039965732) put it
   in quotes inside a sentence, where a title could imitate the host's own words.
+- **The dropped-relay notice is in the transcript.** The answer to Leo named Session details, which
+  has no section for Run events today.
+
+New decisions:
+
+- **A worker failure after a Chat write fails the Run.** The write records a native attempt, and
+  the shipped recovery settles the Run `outcome_unknown` and never asks the model again. The message
+  stays delivered. A retry would send it twice, because the model's new call has a new id (D9).
+- **An empty final reply sends no fallback relay** and records no event.
 - **The item mode is `chat`, not `notice`.** The shipped rules for a notice apply to every notice,
   and four of them are wrong for a message that a Run may not be allowed to take (D1).
 - **One producer, one form.** Context item forms are a closed set of three, so every kind uses
   producer `chat-message` and form `notice`. The brief called the failure notice "a separate form".
 - **A monitor-triggered Run begins a new write chain.** The settled chain rules name writes, relays,
   and job notices, and they do not name monitors. A monitor has its own wake allowance.
-- **The dropped-relay notice is in the transcript.** The answer to Leo named Session details, which
-  has no section for Run events today.
 - **No change to `permission-modes`.** Its rule that a mode comes only from the sender's request
   already has two shipped exceptions, for job notices and monitors. This change adds a third in its
   own capability and derives the mode from two owner-accepted modes only.
@@ -139,8 +152,8 @@ reason in `design.md`.
   write.
 - `tool-result-rendering`: "A write renders one status line" gains the line of a Chat write.
 - `run-steering`: "A pending item records a producer and a sender" accepts the producer kind `chat`
-  with its own mode, and "The queue pauses after a Run that does not complete" names the one
-  exception.
+  with its own mode, "The queue pauses after a Run that does not complete" names the one exception,
+  and "A delivered message is a Run event" gains the cause `chat`.
 - `turn-actions`: "A turn that a host message started accepts follow-up Runs" keeps every context
   item of the host message, not only `job` items.
 - `model-failover`: "Every Run records its origin" names the Run that a Chat-to-Chat message starts.

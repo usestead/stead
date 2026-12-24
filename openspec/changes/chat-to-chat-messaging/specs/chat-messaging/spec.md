@@ -200,15 +200,15 @@ Stead MUST commit five records in one owner transaction. They are the pending it
 - **AND** the recipient Chat has no pending item, no host message, and no Run
 - **AND** the count of the write chain does not change
 
-### Requirement: One tool call sends a maximum of one message
+### Requirement: A Chat write is not repeated after a worker failure
 
-Stead MUST send a maximum of one Chat-to-Chat message for one tool call. This rule MUST hold after a worker failure and in a new attempt of the Run. A new attempt MUST get the result of the accepted write, and it MUST NOT charge the write chain again.
+Stead MUST record a native attempt for a Chat write, in the transaction of the write. After a worker failure in the segment of that write, recovery MUST follow the native attempt rule of `durable-runs`. Stead MUST NOT ask the model again for that segment, and it MUST NOT send the message a second time.
 
 #### Scenario: A worker fails after the write commits
 
-- **WHEN** the transaction of a Chat write commits, and the worker fails before it records the tool result
-- **THEN** the next attempt of the Run sends no second message
-- **AND** the tool call gets the result of the first write
+- **WHEN** the transaction of a Chat write commits, and the worker fails before the segment ends
+- **THEN** the redelivered attempt settles the Run `outcome_unknown` without a model request
+- **AND** the recipient Chat has exactly one message from that call, and the write chain has one charge for it
 
 ### Requirement: Chat-to-Chat messages reach a Chat in the order of their writes
 
@@ -241,7 +241,7 @@ A pending Chat-to-Chat message is eligible for a Run when the mode of its source
 
 ### Requirement: The messages of one step boundary share one message
 
-The Chat-to-Chat messages that a Run takes at one step boundary MUST become `chat-message` context items of the message of that boundary, in their order. With no owner message item at that boundary, they MUST go into one host message. Each taken item MUST record the id of that message.
+The Chat-to-Chat messages that a Run takes at one step boundary MUST become `chat-message` context items of the message of that boundary, in their order. With no owner message item at that boundary, they MUST go into one host message. Each taken item MUST record the id of that message. A reply that such a delivery closes MUST record the usage status `completed`.
 
 #### Scenario: A message and an owner steer share a boundary
 
@@ -288,16 +288,17 @@ A Chat-to-Chat message MUST NOT cancel, interrupt, or expire a Run of the recipi
 
 ### Requirement: A message that a Run took but did not send returns to pending
 
-A Run can end before the model request that holds a Chat-to-Chat message. A message that joined that Run MUST then return to `pending` at its place in the order. The message that started that Run MUST NOT return.
+A Run can end before the model request that holds a Chat-to-Chat message. A message that joined that Run MUST then return to `pending` at its place in the order. The history MUST hold no context item of that message from that Run. The message that started that Run MUST NOT return.
 
 #### Scenario: A Run fails before it sends a joined message
 
 - **WHEN** a Run takes a message at a step boundary and fails before the next model request
 - **THEN** the message is `pending` again, before each later Chat-to-Chat message of that Chat
+- **AND** the next Run that takes it stores its context item one time
 
 ### Requirement: A pending message starts a Run after a completed Run
 
-A Run of the recipient Chat can end `completed` while no owner queue item starts a Run. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes. A compaction Run MUST take no Chat-to-Chat message.
+A Run of the recipient Chat can end `completed` while no owner item is pending. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes. A compaction Run MUST take no Chat-to-Chat message.
 
 #### Scenario: A held message starts a Run when the Run completes
 
@@ -309,6 +310,11 @@ A Run of the recipient Chat can end `completed` while no owner queue item starts
 - **WHEN** a Run completes while an owner queue item and a Chat-to-Chat message are pending
 - **THEN** the owner queue item starts the next Run
 
+#### Scenario: An owner queue item that cannot start holds the message
+
+- **WHEN** a Run completes while a Chat-to-Chat message and an owner queue item whose model left the catalog are pending
+- **THEN** no Run starts, and both stay pending
+
 #### Scenario: A compaction Run leaves a message pending
 
 - **WHEN** a Chat-to-Chat message arrives while a compaction Run is live
@@ -316,7 +322,7 @@ A Run of the recipient Chat can end `completed` while no owner queue item starts
 
 ### Requirement: A pending message waits after a Run that does not complete
 
-When a Run of the recipient Chat ends `failed`, `cancelled`, or `expired`, a pending Chat-to-Chat message MUST start no Run at that time. It MUST stay pending until the owner starts a Run in that Chat or a later Chat-to-Chat message arrives.
+When a Run of the recipient Chat ends `failed`, `cancelled`, or `expired`, a pending Chat-to-Chat message MUST start no Run at that time. It MUST stay pending until the owner starts a Run in that Chat. With no pending owner item, a later Chat-to-Chat message also ends that wait.
 
 #### Scenario: A Stop leaves a message pending
 
@@ -345,13 +351,18 @@ A Chat-to-Chat message can arrive at a recipient Chat that has no live Run and h
 
 ### Requirement: A paused owner queue holds Chat-to-Chat messages
 
-A recipient Chat with no live Run can have a pending owner item. A Chat-to-Chat message MUST then start no Run there. It MUST stay pending until the owner acts in that Chat, as `run-steering` specifies for a paused queue.
+A recipient Chat with no live Run can have a pending owner item. A Chat-to-Chat message MUST then start no Run there. It MUST stay pending until the owner acts in that Chat, as `run-steering` specifies for a paused queue. A withdrawal of the owner item MUST start no Run.
 
 #### Scenario: The owner stopped a Chat with a queue item
 
 - **WHEN** the owner cancels the Run of Chat B while an owner queue item is pending, and Chat A then writes to Chat B
 - **THEN** no Run starts in Chat B
 - **AND** the owner queue item and the Chat-to-Chat message both stay pending
+
+#### Scenario: The owner withdraws the queue item
+
+- **WHEN** the owner then withdraws that queue item
+- **THEN** no Run starts at the withdrawal, and the next Chat-to-Chat message to Chat B starts a Run on the oldest pending message
 
 ### Requirement: The write result names the delivery
 
@@ -374,7 +385,7 @@ A successful `write` on a Chat locator MUST return the canonical locator and one
 
 ### Requirement: A Chat-to-Chat message reaches the model as one context item
 
-A delivered Chat-to-Chat message MUST reach the model as one context item with the producer `chat-message` and the form `notice`, under `context-injection`. Stead MUST author the item when a Run takes the message. The message MUST NOT be a text part of a user message, and it MUST NOT carry the owner as its sender.
+A delivered Chat-to-Chat message MUST reach the model as one context item with the producer `chat-message` and the form `notice`, under `context-injection`. Stead MUST author the item in the transaction that dispatches the model request that holds it. The message MUST NOT be a text part of a user message, and it MUST NOT carry the owner as its sender.
 
 #### Scenario: A message is not a user message
 
@@ -487,7 +498,7 @@ Stead MUST store the artifact of a long body only when the Run that takes the me
 
 #### Scenario: The Run has no read tool
 
-- **WHEN** a long written message reaches a Run to which `read` is not offered
+- **WHEN** a long written message reaches a Run whose tool catalog does not offer `read`
 - **THEN** Stead stores no artifact, and the item says how many characters it left out
 
 ### Requirement: The context item tells the model how to write back
@@ -635,7 +646,7 @@ The context item of a failure notice MUST name the Chat of the Run that ended an
 
 ### Requirement: A follow-up Run continues the turn of its written message
 
-A written message can start a turn that the owner then continues with a Continue or a Regenerate. That follow-up Run MUST follow the fallback relay rules and the failure notice rules of the turn. Stead MUST send a maximum of one fallback relay and one failure notice for one written message.
+A written message can start a turn that the owner then continues with a Continue or a Regenerate. That follow-up Run MUST follow the fallback relay rules and the failure notice rules of the turn. Stead MUST send a maximum of one fallback relay and one failure notice for one written message. A follow-up Run of a later turn of that Chat MUST send neither.
 
 #### Scenario: A Continue sends the relay that the failed Run did not send
 
@@ -651,6 +662,11 @@ A written message can start a turn that the owner then continues with a Continue
 
 - **WHEN** a message-started Run fails, and a Continue of that turn fails also
 - **THEN** Chat A gets one failure notice in total
+
+#### Scenario: A Continue after an owner steer continues the turn of the owner
+
+- **WHEN** an owner steer reached a message-started Run, that Run failed, and the owner starts a Continue
+- **THEN** the Continue Run sends no fallback relay and no failure notice to Chat A
 
 ### Requirement: A Run that waits sends nothing
 
@@ -727,6 +743,12 @@ A Run that a Chat-to-Chat message starts MUST join the write chain of that messa
 
 - **WHEN** a Run on a write chain with the count 10 starts a background job, and the job settles on an idle Chat
 - **THEN** the job-notice Run is on that write chain
+
+#### Scenario: Two jobs of a Run that sent nothing share its write chain
+
+- **WHEN** a Run that sent no Chat-to-Chat message starts two background jobs, and each job later starts a job-notice Run
+- **THEN** both job-notice Runs are on the write chain of that Run
+- **AND** a message of the first Run adds to the count that limits the second
 
 ### Requirement: Each message is charged to the write chain of its source Run
 

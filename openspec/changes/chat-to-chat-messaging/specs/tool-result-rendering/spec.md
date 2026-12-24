@@ -2,7 +2,7 @@
 
 ### Requirement: A write renders one status line
 
-A `write` text for a file locator or a Knowledge locator MUST be `created <locator>` or `replaced <locator>`. When the result carries `lineCount`, the line continues with `(<lineCount> lines)` after one space. A `write` text for a Chat locator MUST be `sent <locator> (<delivery>)`. Only attribution lines can follow. The text MUST NOT render `content`, even when a stored part carries it.
+A `write` text for a locator other than a Chat locator MUST be `created <locator>` or `replaced <locator>`. When the result carries `lineCount`, the line continues with `(<lineCount> lines)` after one space. A `write` text for a Chat locator MUST be `sent <locator> (<delivery>)`. Only attribution lines can follow. The text MUST NOT render `content`, even when a stored part carries it.
 
 #### Scenario: A created file reports its size
 
