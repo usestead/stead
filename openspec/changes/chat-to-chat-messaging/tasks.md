@@ -83,6 +83,7 @@ for each scenario of that requirement passes. Requirement names are from
 - [ ] 2.5 Start the Run through the host-Run path with origin `agent` and the bindings of the recipient Chat (D4). Verify with integration tests.
   - "A message to a Chat with no live Run starts a Run"
   - "A message-started Run takes the pending notices of its Chat"
+  - "A job notice starts its Run before a message does"
   - "The start of a message-started Run is atomic"
   - "A message-started Run uses the bindings of the recipient Chat"
   - `model-failover`: "Every Run records its origin"
@@ -93,6 +94,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A message that joins a Run does not change that Run"
   - "An eligible message acts on a live Run as an owner steer does"
   - "A message can become eligible after its write"
+  - "A compaction Run takes no Chat-to-Chat message"
   - "A message that is not eligible has no effect on a live Run"
   - "A message does not end a Run of the recipient Chat"
   - "A message that a Run took but did not send returns to pending"
@@ -154,6 +156,7 @@ for each scenario of that requirement passes. Requirement names are from
   - `docs/product/reference/mutation-recovery.md`, which describes an unknown outcome only for a file or a Machine.
   - `docs/product/reference/tools/bash.md` and `docs/product/reference/tools/wait.md`, which name only a steer, an interrupt, and a job notice as what ends a foreground command or a wait.
   - `SPEC.md`: the paragraph on what wakes a Run that waits.
+  - `docs/product/operator/scaling.md`: the revision boundary of this layer, with its rollout and rollback steps (design, "Revision boundary").
   - `docs/product/threat-model.md`: a passage on writes between Chats (design T10 to T12).
 
 ## 3. `chat-to-chat-messaging/owner-surfaces`

@@ -38,7 +38,7 @@ A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `inte
 
 - **WHEN** a Run fails while one steer and two queue items are pending
 - **THEN** three queue items are pending, with the former steer first
-- **AND** no Run starts until the owner acts
+- **AND** no owner item starts a Run until the owner acts
 
 #### Scenario: A compact on a paused queue
 

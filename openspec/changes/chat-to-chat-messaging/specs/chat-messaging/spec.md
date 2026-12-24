@@ -191,13 +191,23 @@ An accepted Chat-to-Chat message MUST start a Run when two conditions hold. The 
 
 ### Requirement: A message-started Run takes the pending notices of its Chat
 
-A Run that a Chat-to-Chat message starts MUST take the pending job notices of its Chat into its host message. `background-jobs` specifies the same for a Run that adds a user message. This rule MUST apply also to a notice that waited after a Stop.
+A Run that a Chat-to-Chat message starts MUST take the pending job notices of its Chat into its host message. `background-jobs` specifies the same for a Run that adds a user message. This rule MUST apply also to a notice that waited after a Stop. The settings of a notice MUST NOT set the mode, the model, or the effort of that Run.
 
 #### Scenario: A stopped Chat holds a job notice
 
 - **WHEN** the owner cancels a Run, its job then succeeds, and a Chat-to-Chat message then arrives
 - **THEN** the message starts a Run
 - **AND** the host message of that Run holds the `job` item and then the `chat-message` item
+
+### Requirement: A job notice starts its Run before a message does
+
+A pending job notice can start a Run as `background-jobs` specifies. Such a notice and a Chat-to-Chat message can be pending for a Chat with no live Run. The job notice MUST then start the Run, with the settings that `background-jobs` gives it. The message MUST then follow the rules for a live Run.
+
+#### Scenario: Both are pending after a compaction Run
+
+- **WHEN** a compaction Run completes while a notice of a succeeded job and a Chat-to-Chat message are pending
+- **THEN** one Run starts on the job notice, with the settings of that notice
+- **AND** the message joins that Run if it is eligible, and it stays pending if it is not
 
 ### Requirement: The start of a message-started Run is atomic
 
@@ -322,6 +332,16 @@ A pending Chat-to-Chat message can become eligible when the owner withdraws an o
 - **AND** the owner withdraws the first message
 - **THEN** one queue job continues the Run, and the Run takes the second message at that step boundary
 
+### Requirement: A compaction Run takes no Chat-to-Chat message
+
+A Chat-to-Chat message MUST NOT be eligible for a compaction Run, whatever the mode of its source Run is. A `write` to a Chat whose live Run is a compaction Run MUST return the delivery `queued`. The message MUST have no effect on that Run.
+
+#### Scenario: A compaction Run leaves a message pending
+
+- **WHEN** a `bypass` Run writes to a Chat while a `default` compaction Run is live there
+- **THEN** the result holds the delivery `queued`, and the compaction Run gets no signal
+- **AND** the message stays pending until the compaction Run completes, and a Run then starts on it
+
 ### Requirement: A message that is not eligible has no effect on a live Run
 
 A pending Chat-to-Chat message that is not eligible MUST NOT signal the worker and MUST NOT wake a Run. It MUST NOT keep a Run from a wait or from completion. A Chat-to-Chat message MUST NOT wake a Run that waits on a usage limit.
@@ -357,7 +377,7 @@ A Run can end before the model request that holds a Chat-to-Chat message. A mess
 
 ### Requirement: A pending message starts a Run after a completed Run
 
-A Run of the recipient Chat can end `completed` and start no owner queue item. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes. A compaction Run MUST take no Chat-to-Chat message.
+A Run of the recipient Chat can end `completed` and start no owner queue item. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes.
 
 #### Scenario: A held message starts a Run when the Run completes
 
@@ -373,11 +393,6 @@ A Run of the recipient Chat can end `completed` and start no owner queue item. T
 
 - **WHEN** a Run completes while a Chat-to-Chat message is pending and the queue is paused with one owner item
 - **THEN** one Run starts on the message, and the owner item stays pending
-
-#### Scenario: A compaction Run leaves a message pending
-
-- **WHEN** a Chat-to-Chat message arrives while a compaction Run is live
-- **THEN** the message stays pending until the compaction Run completes, and a Run then starts on it
 
 ### Requirement: A pending message waits after a Run that does not complete
 
@@ -673,7 +688,7 @@ The body of a fallback relay MUST be the text parts of the final reply, up to th
 
 - **WHEN** the final reply holds 50,000 characters of text
 - **THEN** the item holds the start of that text and the `chat://` locator of the reply
-- **AND** a `read` of that locator returns the full text
+- **AND** a `read` of that locator returns the full text while the owner does not replace that reply
 
 ### Requirement: The context item of a fallback relay is information
 

@@ -129,6 +129,8 @@ it, the deliveries API reports it, and the web labels the queue from it. The web
 today from "no live Run and a pending owner item", which is false while a message-started Run is
 live.
 
+A job notice that can start a Run by its own rule does so first, with the settings of the notice, and a pending message then meets a live Run. A message-started Run takes only the notices that could not start a Run, such as one held after a Stop, and its mode is that of D3. No Chat-to-Chat message is eligible for a compaction Run, which has no step boundary (`run-steering`, "Owner items during a compaction Run are queue items").
+
 One Run starts per item, not one Run for all pending items as job notices do. A Run that several
 senders started would have several write chains and several relay recipients. The other pending
 items still reach that Run at its first step boundary when they are eligible.
@@ -396,6 +398,9 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
   pending list and withdraws it. An operator change of the enabled modes causes it.
 - [A stuck Run in the recipient holds its messages] → The owner's next send expires it, as today.
 - [Messages are invisible to `read` and `search`] → [#2479](https://github.com/usestead/stead/issues/2479).
+- [A fallback relay names the reply's `chat://` locator, and a Regenerate of that reply makes it unreadable]
+  → The relay keeps its inline part, up to the tool-result cap. An artifact for a relay would need a
+  name that is not a tool, which `tool-artifacts` does not allow today.
 - [A fork of the recipient loses the artifact of a long body] → The inline head stays. Documented on
   the `chat://` reference page.
 - [The settlement path gains a queue job] → It is one enqueue in an existing transaction, and the
@@ -413,6 +418,23 @@ An installation that allows the whole `write` tool admits Chat writes from the f
 operator page says how a reject clause refuses them in a `default` Run, and that `bypass` skips it.
 Rollback is a revert of the layers. Pending `chat` items of a reverted installation are rows that no
 code reads, and they cascade with their Chat.
+
+### Revision boundary
+
+The release of layer 2 is one API and worker revision boundary (`REVIEW.md`, "Durable history and
+Runs"). An older worker does not read a `chat` item, does not author the `chat-message` item, and
+does not read the stored pause in promotion. In a mixed set of workers, an old worker could
+complete a message-started Run and start an owner item that the pause must hold.
+
+- **Rollout.** Stop new Run admission and keep the old API and workers until each live Run settles.
+  Switch the API and every worker together. Resume admission.
+- **Rollback.** Stop new Run admission and let each live Run settle. Pending `chat` items stay as
+  rows that the old revision does not read, so the owner withdraws them first or leaves them. Switch
+  the API and every worker back together.
+
+The operator page for scaling gets this procedure beside the Project context boundary. Layer 1
+needs no boundary of its own: its stored pause only narrows what promotion starts, and an old
+worker behaves as `master` does today.
 
 ## Open Questions
 

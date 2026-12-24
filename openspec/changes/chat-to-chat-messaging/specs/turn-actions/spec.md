@@ -11,5 +11,5 @@ A host message of `background-jobs` that has a Run MUST accept a follow-up Run u
 
 #### Scenario: A Continue after a message-started Run failed
 
-- **WHEN** a Chat-to-Chat message starts a Run, the Run fails, and the owner chooses Continue
+- **WHEN** a Chat-to-Chat message starts a Run, the Run fails after it stored a part of its reply, and the owner chooses Continue
 - **THEN** the Continue Run starts on the host message, and its first request carries the same `chat-message` context item
