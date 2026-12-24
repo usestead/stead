@@ -3,6 +3,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryStatus,
 } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -32,6 +33,11 @@ export const chatJobsQueryKeys = {
 };
 
 const JOBS_POLL_MS = 4000;
+const FAILED_POLL_MS = 30_000;
+
+/** Each failed read already retries three times, so the next one waits longer. */
+const pollMs = (status: QueryStatus) =>
+  status === "error" ? FAILED_POLL_MS : JOBS_POLL_MS;
 
 export function chatJobsQueryOptions(chatId: string, liveConnected: boolean) {
   return queryOptions({
@@ -44,7 +50,8 @@ export function chatJobsQueryOptions(chatId: string, liveConnected: boolean) {
       ),
     // `chat.upserted` refreshes this cache while connected. Poll only when
     // the live connection is absent; the hook is enabled only while open.
-    refetchInterval: liveConnected ? false : JOBS_POLL_MS,
+    refetchInterval: ({ state }) =>
+      liveConnected ? false : pollMs(state.status),
   });
 }
 
@@ -129,7 +136,7 @@ export function useChatMonitors(
       data &&
       !data.items.some(canMonitorChange)
         ? untilNextExpiry(data.items)
-        : JOBS_POLL_MS,
+        : pollMs(status),
   });
 }
 
