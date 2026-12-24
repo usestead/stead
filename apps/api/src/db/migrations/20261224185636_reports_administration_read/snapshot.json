@@ -1,0 +1,35 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "41014a92-58d7-46ee-ab34-c90f06699a3e",
+  "prevIds": ["dc595c0d-bb65-4f03-9a14-3350e603cf92"],
+  "footprints": [
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "reports"],
+      "writes": [
+        "s|pol|public.reports.reports_administration_read",
+        "n|pol|public.reports.reports_administration_read",
+        "e|pol|public.reports.reports_administration_read"
+      ],
+      "reads": ["n|tbl|public.reports", "n|sch|public", "e|rls|public.reports"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "reports",
+        "name": "reports_administration_read",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": ["public"],
+        "using": "current_setting('app.reports_administration', true) = '1' and coalesce(current_setting('app.current_user_id', true), '') = ''",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    }
+  ]
+}

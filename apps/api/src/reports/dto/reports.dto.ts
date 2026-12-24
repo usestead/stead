@@ -40,8 +40,8 @@ export class ListReportsQueryDto {
   limit: number = REPORT_PAGE_DEFAULT_LIMIT;
 }
 
-/** One of the owner's reports, with the Chat and turn it came from. */
-export class ReportResponse {
+/** The fields every reader of a report receives. */
+class ReportFields {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
@@ -64,7 +64,10 @@ export class ReportResponse {
 
   @ApiProperty({ format: 'uuid' })
   chatId!: string;
+}
 
+/** One of the owner's reports, with the Chat and turn it came from. */
+export class ReportResponse extends ReportFields {
   @ApiProperty({ type: String, nullable: true })
   chatTitle!: string | null;
 
@@ -85,11 +88,8 @@ export class ReportTypeCount {
   count!: number;
 }
 
-/** One newest-first page of the owner's reports. */
-export class ReportPageResponse {
-  @ApiProperty({ type: [ReportResponse] })
-  items!: Array<ReportResponse>;
-
+/** What every page of reports carries beside its items. */
+class ReportPage {
   @ApiProperty({
     type: String,
     format: 'uuid',
@@ -104,4 +104,39 @@ export class ReportPageResponse {
       'How many reports of each type exist, whatever the page and filter. A type without reports is absent.',
   })
   counts!: Array<ReportTypeCount>;
+}
+
+/** One newest-first page of the owner's reports. */
+export class ReportPageResponse extends ReportPage {
+  @ApiProperty({ type: [ReportResponse] })
+  items!: Array<ReportResponse>;
+}
+
+export class ReportOwnerResponse {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  name!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  email!: string | null;
+}
+
+/**
+ * A report as an administrator reads it: the owner and the ids of its source.
+ * Nothing from the Chat itself, whose title and messages stay with the owner.
+ */
+export class AdministrationReportResponse extends ReportFields {
+  @ApiProperty({ format: 'uuid' })
+  runId!: string;
+
+  @ApiProperty({ type: ReportOwnerResponse })
+  owner!: ReportOwnerResponse;
+}
+
+/** One newest-first page of the reports of all owners. */
+export class AdministrationReportPageResponse extends ReportPage {
+  @ApiProperty({ type: [AdministrationReportResponse] })
+  items!: Array<AdministrationReportResponse>;
 }

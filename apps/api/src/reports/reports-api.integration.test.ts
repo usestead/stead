@@ -12,6 +12,7 @@ import { configureApp } from '../app.setup';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { reports, runs, type ReportType } from '../db/schema';
 import { TenantDbService } from '../db/tenant-db.service';
+import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { ModelsService } from '../models/models.service';
 import { RunsRepository } from '../runs/runs-repository';
 import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
@@ -66,13 +67,13 @@ describe('/reports', () => {
   });
 
   async function owner() {
-    const registered = await request(http)
-      .post('/auth/v1/register')
-      .send({
-        email: `reports-${crypto.randomUUID()}@example.com`,
-        password: TEST_PASSWORD,
-        name: 'Owner',
-      });
+    const email = `reports-${crypto.randomUUID()}@example.com`;
+
+    const registered = await request(http).post('/auth/v1/register').send({
+      email,
+      password: TEST_PASSWORD,
+      name: 'Owner',
+    });
 
     const body: unknown = registered.body;
     expectRegisteredUserId(body);
@@ -136,11 +137,26 @@ describe('/reports', () => {
           .set({ messageId: steer.id })
           .where(eq(runs.id, run.id));
 
-        return { chatId: chat.id, sequence: message.seq, ids };
+        return {
+          chatId: chat.id,
+          runId: run.id,
+          sequence: message.seq,
+          ids,
+        };
       });
 
     return {
+      ownerUserId,
+      email,
       seed,
+      listAll: (query: Record<string, string> = {}) =>
+        request(http)
+          .get('/api/v1/administration/reports')
+          .query(query)
+          .set('Cookie', cookie),
+      makeAdministrator: () => {
+        app.get(InstanceConfigService).config.adminUserIds = [ownerUserId];
+      },
       list: (query: Record<string, string> = {}) =>
         request(http).get('/api/v1/reports').query(query).set('Cookie', cookie),
       remove: (id: string) =>
@@ -230,8 +246,63 @@ describe('/reports', () => {
     expect(idsOf(await a.list())).toEqual([]);
   });
 
+  it('lists the reports of all owners for an administrator only', async () => {
+    const a = await owner();
+    const b = await owner();
+    const administrator = await owner();
+    const older = await a.seed(['configuration']);
+    const newer = await b.seed(['tool']);
+
+    const refused = await administrator.listAll();
+
+    expect(refused.status).toBe(403);
+    expect(refused.body).not.toHaveProperty('items');
+
+    administrator.makeAdministrator();
+
+    const listed = await administrator.listAll({ limit: '2' });
+    const second = pageOf(listed).items[1];
+
+    expect(listed.status).toBe(200);
+    expect(idsOf(listed)).toEqual([newer.ids[0], older.ids[0]]);
+    // Exact, so that no other column of the report or its owner gets out.
+    expect({ ...second, createdAt: undefined }).toEqual({
+      id: older.ids[0],
+      type: 'configuration',
+      description: 'observation 0',
+      modelId: 'system:test:model',
+      steadVersion: '1.2.3',
+      createdAt: undefined,
+      chatId: older.chatId,
+      runId: older.runId,
+      owner: { id: a.ownerUserId, name: 'Owner', email: a.email },
+    });
+    expect(
+      pageOf(listed)
+        .counts.map(({ type }) => type)
+        .filter((type) => type === 'configuration' || type === 'tool'),
+    ).toEqual(['configuration', 'tool']);
+
+    const filtered = await administrator.listAll({
+      type: 'configuration',
+      limit: '1',
+    });
+
+    expect(idsOf(filtered)).toEqual(older.ids);
+
+    // Administration reads; the owner routes still see only own rows.
+    const id = older.ids[0] ?? '';
+    expect(idsOf(await administrator.list())).toEqual([]);
+    expect((await administrator.remove(id)).status).toBe(404);
+    expect(idsOf(await a.list())).toEqual([id]);
+    expect((await b.listAll()).status).toBe(403);
+  });
+
   it('refuses a request without a session', async () => {
     expect((await request(http).get('/api/v1/reports')).status).toBe(401);
+    expect(
+      (await request(http).get('/api/v1/administration/reports')).status,
+    ).toBe(401);
     expect(
       (await request(http).delete(`/api/v1/reports/${crypto.randomUUID()}`))
         .status,

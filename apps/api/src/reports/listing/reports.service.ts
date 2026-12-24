@@ -1,14 +1,34 @@
 import { Injectable } from '@nestjs/common';
-import { and, count, desc, eq, lt, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, lt, sql, type SQL } from 'drizzle-orm';
 
-import { chats, messages, reports, type ReportType } from '../../db/schema';
+import {
+  chats,
+  messages,
+  reports,
+  users,
+  type ReportType,
+} from '../../db/schema';
 import { type Db, TenantDbService } from '../../db/tenant-db.service';
-import { type ReportPageResponse } from '../dto/reports.dto';
+import {
+  type AdministrationReportPageResponse,
+  type ReportPageResponse,
+} from '../dto/reports.dto';
 
 type ReportPageQuery = {
   readonly type?: ReportType;
   readonly before?: string;
   readonly limit: number;
+};
+
+/** The columns every reader of a report receives. */
+const REPORT_FIELDS = {
+  id: reports.id,
+  type: reports.type,
+  description: reports.description,
+  modelId: reports.modelId,
+  steadVersion: reports.steadVersion,
+  createdAt: reports.createdAt,
+  chatId: reports.chatId,
 };
 
 /** Ids are UUIDv7, so the last id of a page is the cursor of the next. */
@@ -53,13 +73,7 @@ export class ReportsService {
     return this.tenantDb.runAs(ownerUserId, async (tx) => {
       const rows = await tx
         .select({
-          id: reports.id,
-          type: reports.type,
-          description: reports.description,
-          modelId: reports.modelId,
-          steadVersion: reports.steadVersion,
-          createdAt: reports.createdAt,
-          chatId: reports.chatId,
+          ...REPORT_FIELDS,
           chatTitle: chats.title,
           messageSequence: messages.seq,
         })
@@ -74,6 +88,36 @@ export class ReportsService {
         ...toPage(rows, query.limit),
         counts: await countByType(tx, owned),
       };
+    });
+  }
+
+  /**
+   * One newest-first page of the reports of all owners. The caller must have
+   * checked Administration access. The marker is transaction-local and admits
+   * a SELECT on `reports` only, and the empty tenant identity keeps every
+   * private Chat out of reach (assistant-reports design D5).
+   */
+  async listAll(
+    query: ReportPageQuery,
+  ): Promise<AdministrationReportPageResponse> {
+    return this.tenantDb.runAsPublic(async (tx) => {
+      await tx.execute(
+        sql`select set_config('app.reports_administration', '1', true)`,
+      );
+
+      const rows = await tx
+        .select({
+          ...REPORT_FIELDS,
+          runId: reports.runId,
+          owner: { id: users.id, name: users.name, email: users.email },
+        })
+        .from(reports)
+        .innerJoin(users, eq(users.id, reports.ownerUserId))
+        .where(pageFilter(query))
+        .orderBy(desc(reports.id))
+        .limit(query.limit + 1);
+
+      return { ...toPage(rows, query.limit), counts: await countByType(tx) };
     });
   }
 

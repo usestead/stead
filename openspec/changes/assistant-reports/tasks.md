@@ -46,11 +46,11 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 ## 3. `assistant-reports/administration-surface`
 
-- [ ] 3.1 Add the SELECT-only Administration policy and the marked read (D5). Verify with database tests that the marked read returns the rows of two owners and writes nothing, and that an owner transaction without the marker still sees no foreign row, also when the marker is set together with an owner identity. Add a source test that one file sets the marker, transaction-local.
-- [ ] 3.2 Add the Administration route (D6). Verify with integration tests for "An administrator lists all reports", "A user without Administration access is refused", and "An administrator tries to delete a report of another owner".
-- [ ] 3.3 Add Administration → Reports (D7) with stories for the list, the ids without a Chat link, and "A description contains markup".
-- [ ] 3.4 Update the threat model and the administration page, which today say that Administration shows no foreign rows. Amend the changeset. Verify `pnpm lint:markdown`.
-- [ ] 3.5 Verify the feature in a running stack: one Run records a report, the owner sees it in Settings, and an administrator sees it in Administration.
+- [x] 3.1 Add the SELECT-only Administration policy and the marked read (D5). Verify with database tests that the marked read returns the rows of two owners and writes nothing, and that an owner transaction without the marker still sees no foreign row, also when the marker is set together with an owner identity. Add a source test that one file sets the marker, transaction-local.
+- [x] 3.2 Add the Administration route (D6). Verify with integration tests for "An administrator lists all reports", "A user without Administration access is refused", and "An administrator tries to delete a report of another owner".
+- [x] 3.3 Add Administration → Reports (D7) with stories for the list, the ids without a Chat link, and "A description contains markup".
+- [x] 3.4 Update the threat model and the administration page, which today say that Administration shows no foreign rows. Amend the changeset. Verify `pnpm lint:markdown`.
+- [x] 3.5 Verify the feature in a running stack: one Run records a report, the owner sees it in Settings, and an administrator sees it in Administration.
 
 ## 4. `assistant-reports/finalize`
 

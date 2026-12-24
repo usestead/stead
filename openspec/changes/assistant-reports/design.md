@@ -147,4 +147,4 @@ Text from a hostile page must not become a clickable link in an administrator's 
 
 ## Migration Plan
 
-One additive migration creates the table and its policies. No backfill. Rollback drops the table.
+Two additive migrations: one creates the table and its owner policy, the other adds the Administration policy. No backfill. Rollback drops the table.

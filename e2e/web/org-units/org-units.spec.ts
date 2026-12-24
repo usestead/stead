@@ -57,6 +57,7 @@ test.describe("org-units admin UI", () => {
       "/admin/organizations",
       "/admin/machines",
       "/admin/models",
+      "/admin/reports",
       "/settings/organizations",
     ]) {
       await page.goto(route);

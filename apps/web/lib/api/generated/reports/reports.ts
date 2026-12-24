@@ -5,7 +5,12 @@
  * Stead auth and domain API
  * OpenAPI spec version: 0.1
  */
-import type { ListReportsParams, ReportPageResponse } from "../models";
+import type {
+  AdministrationReportPageResponse,
+  ListAdministrationReportsParams,
+  ListReportsParams,
+  ReportPageResponse,
+} from "../models";
 
 export type listReportsError = void | void;
 
@@ -92,5 +97,58 @@ export const deleteReport = async (
     throw err;
   }
   const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export type listAdministrationReportsError = void | void | void;
+
+export const getListAdministrationReportsUrl = (
+  params?: ListAdministrationReportsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/administration/reports?${stringifiedParams}`
+    : `/api/v1/administration/reports`;
+};
+
+export const listAdministrationReports = async (
+  params: ListAdministrationReportsParams | undefined = undefined,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<AdministrationReportPageResponse> => {
+  const res = await fetchFn(getListAdministrationReportsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listAdministrationReportsError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListAdministrationReportsUrl(params)} failed (${res.status})`,
+    );
+    const data: listAdministrationReportsError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: AdministrationReportPageResponse = body ? JSON.parse(body) : {};
   return data;
 };
