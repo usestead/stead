@@ -59,6 +59,9 @@ sb.mock(import("../../web/lib/services/media/uploads.ts"));
 //   Machines without an SSH-backed backend.
 sb.mock(import("../../web/lib/services/machines/queries.ts"));
 
+// - reports/queries: controllable pages and a delete spy for the report lists.
+sb.mock(import("../../web/lib/services/reports/queries.ts"));
+
 // One QueryClient shared across stories (retry off so any mutation/query hook
 // in an apps/web component doesn't hammer a nonexistent backend), cleared
 // between stories. Display stories don't seed data — the hooks only need a

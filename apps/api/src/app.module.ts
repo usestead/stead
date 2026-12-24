@@ -12,6 +12,7 @@ import { ChatsModule } from './chats/chats.module';
 import { ChatLinksModule } from './chat-links/chat-links.module';
 import { PinsModule } from './pins/pins.module';
 import { ProjectsModule } from './projects/projects.module';
+import { ReportsModule } from './reports/reports.module';
 import { RepositoriesModule } from './repositories/repositories.module';
 import { RunsModule } from './runs/runs.module';
 import { SearchModule } from './search/search.module';
@@ -65,6 +66,7 @@ const API_RATE_LIMIT_PER_MINUTE = (() => {
     UsersModule,
     ChatsModule,
     ChatLinksModule,
+    ReportsModule,
     ProjectsModule,
     RepositoriesModule,
     PinsModule,

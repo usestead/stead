@@ -6,6 +6,7 @@ import {
   listProjectRepositories,
   listProjects,
 } from "../api/generated/projects/projects";
+import { listReports } from "../api/generated/reports/reports";
 import { listRepositories } from "../api/generated/repositories/repositories";
 import type { Prefetch } from "../api/server-prefetch";
 import { type ChatListFilters, chatQueryKeys } from "./chat/queries";
@@ -17,6 +18,7 @@ import {
 import { memoryQueryKeys } from "./memory/queries";
 import { orgUnitsQueryKeys } from "./org-units/queries";
 import { projectQueryKeys } from "./project/queries";
+import { reportQueryKeys } from "./reports/queries";
 import { repositoryQueryKeys } from "./repositories/queries";
 
 /*
@@ -46,6 +48,15 @@ export const prefetchMemory: Prefetch = (client, { options, serverFetch }) => [
   client.prefetchQuery({
     queryKey: memoryQueryKeys.mine(),
     queryFn: () => getMemory(options, serverFetch),
+  }),
+];
+
+/** Reports settings: the first page of every type. */
+export const prefetchReports: Prefetch = (client, { options, serverFetch }) => [
+  client.prefetchInfiniteQuery({
+    queryKey: reportQueryKeys.mine(null),
+    queryFn: () => listReports({}, options, serverFetch),
+    initialPageParam: undefined,
   }),
 ];
 

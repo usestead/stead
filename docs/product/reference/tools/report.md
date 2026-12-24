@@ -45,6 +45,11 @@ public share does not copy or show reports, and deleting the Chat deletes them.
 `report` is read-only for [permission modes](../permission-modes.md): a
 `read-only` Run can call it.
 
+**Settings → Reports** lists the owner's reports, newest first, 25 at a time,
+with how many there are of each type. The owner can filter by type, open the
+Chat at the turn that produced a report, and delete a report. A deleted report is gone for every reader. The page shows the
+description as plain text, so markup in it is neither rendered nor followed.
+
 ## Bounds
 
 A Run holds at most 20 reports.

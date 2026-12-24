@@ -58,6 +58,8 @@ import {
   KNOWLEDGE_PROMPT_MARKER,
   MCP_PROMPT_MARKER,
   PERMISSION_PROMPT_MARKER,
+  REPORT_DESCRIPTION,
+  REPORT_PROMPT_MARKER,
   STDIO_PROMPT_MARKER,
 } from "./model-server-client";
 
@@ -1184,9 +1186,29 @@ function tryBashFirstTurn(ctx: ChunkContext): boolean {
   return true;
 }
 
+// `report` first turn: the description holds markup that both Reports pages
+// must show as text. The answer falls through to the ordinary tool answer.
+function tryReportFirstTurn(ctx: ChunkContext): boolean {
+  if (
+    !ctx.lastUserContent.includes(REPORT_PROMPT_MARKER) ||
+    ctx.hasCurrentTurnToolResult
+  ) {
+    return false;
+  }
+
+  writeToolCall(ctx.res, {
+    id: "call_report_e2e",
+    name: "report",
+    arguments: { type: "tool", description: REPORT_DESCRIPTION },
+  });
+
+  return true;
+}
+
 function tryHostBashTurn(ctx: ChunkContext): boolean {
   return (
     tryBashFirstTurn(ctx) ||
+    tryReportFirstTurn(ctx) ||
     tryBackgroundJobFirstTurn(ctx) ||
     tryBackgroundJobHostAnswer(ctx)
   );
