@@ -15,16 +15,17 @@ another Chat of the same owner.
   item names the sender Chat, holds the body in a `<chat-message>` element, and says what authority
   the message has: a request to act on within the recipient's own permissions.
 - Delivery depends on the recipient Chat:
-  - with no live Run, the message starts a Run there, whatever the status of the latest Run;
+  - with no live Run and nothing else pending, the message starts a Run there, whatever the status
+    of the latest Run;
   - with a live Run, the message joins it at the next step boundary, but only when the writer's
     permission mode is not lower than the mode of that Run;
   - otherwise it stays pending and starts its own Run later.
 - A Run that a message starts takes the lower of two permission modes: the writer's, and the mode
   that the owner last accepted in the recipient Chat. It uses the recipient's Workspace, executor,
   model, and effort, and it records origin `agent`.
-- Replies are explicit: the recipient calls `write` on the sender's locator. Two host-made kinds
-  cover the silent cases:
-  - a **fallback relay** sends the final Reply once when a message-started Run never wrote back;
+- The recipient writes back with `write` on the sender's locator. Two host-made kinds cover the
+  silent cases:
+  - a **fallback relay** sends the final reply once when a message-started turn never wrote back;
   - a **failure notice** tells the sender that the Run ended `failed` or `expired`.
 - A **write chain** bounds the exchange. Every accepted write, fallback relay, and failure notice
   that one owner action led to adds one to a count that spans Chats. At
@@ -51,18 +52,34 @@ issue holds each one with its reason.
 
 ## Decisions for the reviewer
 
-These follow from shipped behavior or from the decisions above. Leo did not rule on each one
-separately.
+Leo did not rule on these. The first seven narrow or change a recorded decision, and each has a
+reason in `design.md`.
 
-- **Terms.** The change names four concepts: Chat-to-Chat message, write chain, fallback relay, and
-  failure notice. Leo chose only "write chain".
-- **One producer, one form.** Context item forms are a closed set of three, so every kind uses
-  producer `chat-message` and form `notice`. The brief called the failure notice "a separate form".
+- **The write-back line does not depend on the mode.** The loop-bound ticket says that the host
+  omits the line "when the recipient may not write to the sender". `permission-modes` forbids a
+  context item that reveals the mode or a policy decision. The line is present whenever `write` is
+  offered, and a `read-only` recipient learns from the `permission_denied` result (D7).
+- **A pending owner item holds every message to that Chat.** "Stop is an interrupt" says that a
+  later write starts a Run in a stopped Chat. If the owner left a queue item there, the completion
+  of that Run would start the owner's paused item. The message waits for the owner (D2).
+- **A message does not wake a Run that waits and does not cut an open tool call.** An owner steer
+  does both. A message reaches a Run at its next step boundary, so it can wait up to an hour behind
+  a `wait`. A wake would modify `durable-runs` and `run-steering`, and it can follow in a later
+  change (D2).
+- **An eligible message waits behind an older one that is not eligible.** The loop-bound ticket
+  steers a write whose mode is high enough. The order decision comes first here (D2).
+- **A follow-up Run inherits the relay and the failure notice of its turn**, with one of each for
+  one written message. The stored item promises the relay, and a Continue reads the same item (D5).
+- **A fallback relay names the reply's `chat://` locator and has no artifact.** The size decision
+  put the rest of a long body behind `artifact://`. That holds for a written message (D5, D8).
+- **An empty final reply sends no fallback relay** and records no event.
 - **The title sits on its own labelled line.** The rendered shape on
   [the framing ticket](https://github.com/usestead/stead/issues/2469#issuecomment-8039965732) put it
   in quotes inside a sentence, where a title could imitate the host's own words.
-- **The recipient Chat owns the artifact of a long body.** `tool-artifacts` makes an artifact
-  readable only in its own Chat, so no other owner is possible without a change to that rule.
+- **The item mode is `chat`, not `notice`.** The shipped rules for a notice apply to every notice,
+  and four of them are wrong for a message that a Run may not be allowed to take (D1).
+- **One producer, one form.** Context item forms are a closed set of three, so every kind uses
+  producer `chat-message` and form `notice`. The brief called the failure notice "a separate form".
 - **A monitor-triggered Run begins a new write chain.** The settled chain rules name writes, relays,
   and job notices, and they do not name monitors. A monitor has its own wake allowance.
 - **The dropped-relay notice is in the transcript.** The answer to Leo named Session details, which
@@ -70,6 +87,10 @@ separately.
 - **No change to `permission-modes`.** Its rule that a mode comes only from the sender's request
   already has two shipped exceptions, for job notices and monitors. This change adds a third in its
   own capability and derives the mode from two owner-accepted modes only.
+- **Terms.** Leo chose "write chain". The change also names Chat-to-Chat message, with its kinds
+  written message, fallback relay, and failure notice, and sender Chat, recipient Chat, source Run,
+  and owner-accepted mode. All go into the glossary. The glossary's "reply" is the assistant
+  message, so the specs say "write back" for a message to the sender.
 
 ## Non-goals
 
@@ -78,6 +99,7 @@ separately.
   [#2479](https://github.com/usestead/stead/issues/2479). This change stores the kind, the sender
   Chat, and the body as separate fields, so that change can index them.
 - **A notice while a Run waits on a usage limit.** Leo wants it reconsidered after use.
+- **A wake or a tool cut for a message**, as listed above.
 - **A Stop that ends a whole write chain.** Stop cancels one Run. The second stage belongs to
   [What the second stage of Stop cancels](https://github.com/usestead/stead/issues/2468).
 - **Subagent lineage.** Stored parent and child relations, and a notice to a parent when the owner
@@ -87,12 +109,15 @@ separately.
 - **A copy of the artifact in an owner fork.** A fork of the recipient keeps the inline part of a
   long body and loses the artifact, because the shipped fork rule copies only artifacts that tool
   parts name.
+- **An operator switch for the feature.** A reject clause refuses a Chat write in a `default` Run.
+  A `bypass` Run skips permission groups for every tool.
 
 ## Assumptions
 
 - The shipped example configuration allows the whole `write` tool, so it already admits a Chat
-  locator. An operator who does not want Chat-to-Chat messages adds a reject clause for `^chat://`.
-- A `read-only` Run cannot send, because that mode admits no `write`. It can receive.
+  locator.
+- A `read-only` Run cannot send, because that mode admits no `write`. It can receive, and its final
+  reply reaches the sender through the fallback relay.
 - Owner MCP credentials serve `agent` Runs today (`mcp-oauth`), so a message-started Run has the
   owner's MCP servers.
 
@@ -101,7 +126,8 @@ separately.
 ### New Capabilities
 
 - `chat-messaging`: admission of `write` on a Chat locator, delivery and order, the authority of a
-  message-started Run, the context item, replies, the write chain, and the owner surfaces.
+  message-started Run, the context item, the messages that Stead sends back, the write chain, and
+  the owner surfaces.
 
 ### Modified Capabilities
 
@@ -109,8 +135,14 @@ separately.
   "Chat locators do not admit edits or implicit imports" replaces it. The validator does not let a
   modified requirement drop the scenario "A Chat write is still unavailable".
 - `native-file-tools`: "Chat locators route to the owner datastore before Machine resolution" sends
-  `write` to `chat-messaging`.
-- `run-steering`: "A pending item records a producer and a sender" accepts the producer kind `chat`.
+  `write` to `chat-messaging`, and "A write result carries no content" gains the result of a Chat
+  write.
+- `tool-result-rendering`: "A write renders one status line" gains the line of a Chat write.
+- `run-steering`: "A pending item records a producer and a sender" accepts the producer kind `chat`
+  with its own mode, and "The queue pauses after a Run that does not complete" names the one
+  exception.
+- `turn-actions`: "A turn that a host message started accepts follow-up Runs" keeps every context
+  item of the host message, not only `job` items.
 - `model-failover`: "Every Run records its origin" names the Run that a Chat-to-Chat message starts.
 - `context-injection`: the producer order gains `chat-message`, and the packaged prompt names a
   reminder that carries a message from another Chat.
@@ -120,18 +152,20 @@ separately.
 The open change `tool-search` adds requirements to `context-injection`, `instance-config`, and
 `tool-call-permissions`, and modifies "Recommended portable policy with explicit replacement". This
 change touches none of its requirements. `prompt-sections` and `session-details-job-names` modify
-other capabilities.
+other requirements.
 
 ## Impact
 
 - `apps/api`: one tenant table for write chains under forced RLS, one column on `runs`, the producer
-  kind `chat` on `chat_deliveries`, the Chat writer beside the Chat reader, the start of a
-  message-started Run, one queue job for relays and failure notices, one context producer with its
-  packaged template, and the regenerated OpenAPI document and client.
+  kind and mode `chat` on `chat_deliveries` with its columns, the Chat writer beside the Chat
+  reader, the start of a message-started Run, one queue job for relays and failure notices, one
+  context producer with its packaged template, and the regenerated OpenAPI document and client.
 - `apps/web`: one transcript notice, one row kind in the pending list, and one notice for a dropped
   relay.
 - `packages/runtime-safety`: the body rule for the `<chat-message>` element.
-- `docs/product`: the glossary, the `write` and `chat://` reference pages, the operator page for the
-  limit, and the threat model, which today has no passage on writes between Chats.
+- `docs/product`: the glossary, the `write` and `chat://` reference pages and their indexes, a new
+  operator page, the native-files operator page, and the threat model, which today has no passage
+  on writes between Chats.
+- `SPEC.md`: the queue pause paragraph and the list of Run event families.
 - `apps/api/stead.config.jsonc.example`: the new limit, with its default.
 - No new dependency.

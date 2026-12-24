@@ -18,3 +18,19 @@ Native `read` MUST accept `chat://`, `chat://<uuid>`, and `chat://<uuid>/<seq>` 
 
 - **WHEN** an admitted `write` on `chat://<uuid>` runs without a reachable current Machine
 - **THEN** it sends the Chat-to-Chat message through the owner datastore and contacts no Machine
+
+### Requirement: A write result carries no content
+
+A successful `write` on a file locator or a Knowledge locator MUST store the mutated locator and the `created` or `replaced` marker. It MUST also store the line count of the written file as `lineCount`. A successful `write` on a Chat locator MUST store the canonical locator and the delivery of `chat-messaging`. A successful `write` MUST NOT store the written content or a diff. The owner UI MUST render the written content from the `content` argument of the call.
+
+#### Scenario: A stored write is status only
+
+- **WHEN** the model writes a 216-line file
+- **THEN** the stored result carries `created: true` and `lineCount: 216`
+- **AND** it carries no `content` and no `diff` key
+
+#### Scenario: A stored Chat write holds its delivery
+
+- **WHEN** the model writes to `chat://<uuid>`, and the message starts a Run
+- **THEN** the stored result carries the canonical locator and the delivery `started`
+- **AND** it carries no `content` key and no `created` marker
