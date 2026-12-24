@@ -265,6 +265,13 @@ describe('run steering interrupts', () => {
       10_000,
       'the command to record its pid',
     );
+    // The command outlives its test, and its end starts a job-notice Run. That
+    // Run must not replay the script: a second command holds the one `runs`
+    // slot of the worker for another minute.
+    fx.harness.models.register(seeded.modelId, {
+      kind: 'step-script',
+      steps: [answer('noted')],
+    });
   }
 
   const slowBash = (pidFile: string) => ({
