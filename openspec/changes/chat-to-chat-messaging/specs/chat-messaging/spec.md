@@ -172,7 +172,7 @@ A Run that a Chat-to-Chat message starts MUST use the Workspace and the executor
 
 ### Requirement: A message to a Chat with no live Run starts a Run
 
-An accepted Chat-to-Chat message MUST start a Run when the recipient Chat has no live Run and no other pending item. A pending owner item or an older pending Chat-to-Chat message is such an item. This rule MUST apply for each terminal status of the latest Run. Stead MUST store a host message that carries the message, as `background-jobs` defines a host message.
+An accepted Chat-to-Chat message MUST start a Run when three conditions hold. The recipient Chat has no live Run. It has no pending owner item. It has no older pending Chat-to-Chat message. A pending job notice or monitor notice MUST NOT prevent that start. This rule MUST apply for each terminal status of the latest Run. Stead MUST store a host message that carries the message, as `background-jobs` defines a host message.
 
 #### Scenario: A message starts a Run after a completed Run
 
@@ -181,13 +181,23 @@ An accepted Chat-to-Chat message MUST start a Run when the recipient Chat has no
 
 #### Scenario: A message starts a Run after a Stop
 
-- **WHEN** the owner cancels the Run of Chat B with no item pending, and a Run of Chat A then writes to Chat B
+- **WHEN** the owner cancels the Run of Chat B with no owner item pending, and a Run of Chat A then writes to Chat B
 - **THEN** one Run starts in Chat B
 
 #### Scenario: A message starts a Run after a failed Run
 
 - **WHEN** the latest Run of Chat B is `failed`, and a Run of Chat A writes to Chat B
 - **THEN** one Run starts in Chat B
+
+### Requirement: A message-started Run takes the pending notices of its Chat
+
+A Run that a Chat-to-Chat message starts MUST take the pending job notices and monitor notices of its Chat, as `run-steering` specifies for a live Run. This rule MUST apply also to a notice that waited after a Stop.
+
+#### Scenario: A stopped Chat holds a job notice
+
+- **WHEN** the owner cancels a Run, its job then succeeds, and a Chat-to-Chat message then arrives
+- **THEN** the message starts a Run
+- **AND** that Run gets the job notice no later than its first step boundary
 
 ### Requirement: The start of a message-started Run is atomic
 
@@ -385,7 +395,7 @@ A successful `write` on a Chat locator MUST return the canonical locator and one
 
 #### Scenario: A write to an idle Chat reports a start
 
-- **WHEN** a Run writes to a Chat with no live Run and no pending item
+- **WHEN** a Run writes to a Chat with no live Run, no pending owner item, and no pending Chat-to-Chat message
 - **THEN** the result holds the delivery `started`
 
 #### Scenario: A write that joins a live Run reports a steer
@@ -713,7 +723,7 @@ The Run that ended is the source Run of a fallback relay and of a failure notice
 
 #### Scenario: A relay starts a Run in an idle Chat
 
-- **WHEN** a fallback relay goes to Chat A while Chat A has no live Run and no pending item
+- **WHEN** a fallback relay goes to Chat A while Chat A has no live Run, no pending owner item, and no pending Chat-to-Chat message
 - **THEN** one Run starts in Chat A with the lower of the mode of the ended Run and the owner-accepted mode of Chat A
 
 #### Scenario: A relay after an owner steer is charged to the new write chain

@@ -54,7 +54,7 @@ A Run can end `failed`, `cancelled`, or `expired`. Its pending `steer` and `inte
 
 Each delivery MUST append one `run.delivered` event. The event MUST name the delivered message, its
 items, and a `cause`. A compaction at the final answer with only command items stores no message and
-is not a delivery: it appends no `run.delivered` event, and the Run completes. The cause is
+is not a delivery. It appends no `run.delivered` event, and the Run completes. The cause is
 `failover` when a model switch of `model-roles` delivers the message. Otherwise the cause is
 `interrupt` when an interrupt stopped the step or an interrupt item is delivered. Otherwise it is
 `steer` when a message item is delivered, and `notice` when a `notice` item is delivered. Otherwise it is

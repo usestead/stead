@@ -74,6 +74,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A pending message that cannot start a Run stays pending"
 - [ ] 2.5 Start the Run through the host-Run path with origin `agent` and the bindings of the recipient Chat (D4). Verify with integration tests.
   - "A message to a Chat with no live Run starts a Run"
+  - "A message-started Run takes the pending notices of its Chat"
   - "The start of a message-started Run is atomic"
   - "A message-started Run uses the bindings of the recipient Chat"
   - `model-failover`: "Every Run records its origin"
