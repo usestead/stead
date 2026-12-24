@@ -111,7 +111,7 @@ export class AttemptFailedSend {
   /**
    * Captures the cut anchor of a just-arrived complete tool-call part (D3):
    * both delta buffers flush first, so a short text prefix before the call
-   * stays outside the cut, and the sequence read queues behind every event
+   * stays outside the cut, and the sequence is taken behind every event
    * written so far, exactly as `persistStepStartSequence` does.
    */
   readonly persistCutAnchor = (): void => {
@@ -130,7 +130,7 @@ export class AttemptFailedSend {
 
     let sequence = 0;
 
-    const read = progress.queueNextSequence('cut anchor', (next) => {
+    const read = progress.queueNextSequence((next) => {
       sequence = next;
     });
 
