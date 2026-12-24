@@ -58,6 +58,13 @@ Create this layer with `$gh-stack` before `$openspec-sync-specs` writes, and onl
 above are published and their CI is green.
 
 - [x] 4.1 Run `$openspec-sync-specs`, and change `spec` to `assistant-reports` in the frontmatter of the tool reference page. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
-- [ ] 4.2 Confirm archive readiness from GitHub: approval, CI, and reviews of each layer.
+- [x] 4.2 Confirm archive readiness from GitHub: approval, CI, and reviews of each layer.
 
 Archive movement follows the tasks above, then the finalize draft and its review loop.
+
+Readiness, read from GitHub on 2026-12-24:
+
+- CI passed on the head of each layer: [#2473](https://github.com/usestead/stead/pull/2473) at `8c29583feb`, [#2474](https://github.com/usestead/stead/pull/2474) at `620b3b04be`, [#2476](https://github.com/usestead/stead/pull/2476) at `d6c121de1c`, and [#2477](https://github.com/usestead/stead/pull/2477) at `69d05710a2`.
+- No review thread was open. All layers were drafts, and no review bot had reviewed them. Those reviews are still outstanding.
+- The proposal had no GitHub approval. Leo asked for the finalize layer and the archive in the working session, and the archive follows that request. It authorizes no merge.
+- The feature ran in a real stack on the final code: a Run recorded a report, the owner read and deleted it, and an administrator read it. Another user got an empty list, `404` for a delete, and `403` for the Administration route.
