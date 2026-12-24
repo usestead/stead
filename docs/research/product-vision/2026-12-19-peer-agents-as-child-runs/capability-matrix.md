@@ -49,7 +49,7 @@ This study grades five peer agent classes against 17 clauses of that contract.[^
 The five classes are three different relationships: a driven peer, an observed peer, and a remote opaque peer.
 Only a driven peer can execute a child Run. Codex App Server and the Claude Agent SDK meet almost every clause.
 ACP leaves steer, complete approval, tool restriction, and subagent bounds unspecified. The Codex SDK rules out steer, interrupt, and per-call approval by design.
-Only the Claude Agent SDK lets Stead hold the only durable transcript and still resume, through an alpha `SessionStore` that keeps SDK transcript entries.
+Only the Claude Agent SDK lets Stead hold the only durable transcript and still resume, through an alpha `SessionStore` that keeps SDK transcript entries and can miss some after a failed append.
 Stead has none of the four prerequisites today: a seam for an outside producer of a Reply, a channel from a worker to a long-lived peer process on a Machine, a login per owner, and a held approval.
 
 ## Three relationships
@@ -119,6 +119,7 @@ Turning the peer's store off also turns resume and revival off.
 Stead can keep `messages.parts` as the record that the owner reads and searches. It cannot be the record that the peer continues from.
 The Claude Agent SDK is the one exception. Its alpha `SessionStore` loads a session from a store that the host holds, so that store can be the only durable copy.
 It holds SDK transcript entries, not `messages.parts`, and the CLI still writes a local copy during the run ([agent SDKs](./agent-sdks.md)).
+The store can also miss entries. After three failed appends the SDK drops the batch and reports `mirror_error`, so the local file can hold entries that the store lacks.
 
 **F2. Reference harnesses use a native wire for the two major peers and ACP for the rest.**
 T3 Code runs Codex through `codex app-server`, Claude through the Claude Agent SDK, and Antigravity, Kiro, and fx through one ACP adapter ([Codex App Server](./codex-app-server.md)).

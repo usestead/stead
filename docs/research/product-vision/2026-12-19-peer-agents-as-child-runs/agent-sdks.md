@@ -166,15 +166,15 @@ Other peers ship embeddable surfaces too. This table records the surface without
 The Claude Agent SDK is the only one of the three that fits one bounded child task without a second protocol. The minimum a Stead worker needs:
 
 1. Spawn with `query()` and a streaming-input generator. Pass `cwd`, `model`, `effort`, `settingSources: []`, `permissionMode: "dontAsk"` or `"default"`, and a per-owner `env` with its own `CLAUDE_CONFIG_DIR` and credential.
-2. Set `outputFormat` to the `yield` schema. Treat a result without `structured_output` or with `is_error` as a failed child.
+2. Set `outputFormat` to the `yield` schema. Treat a completed result without `structured_output` or with `is_error` as a failed child. A result that carries `deferred_tool_use` is a question, not a failure.
 3. Register a `PreToolUse` hook that maps each call to Stead's permission decision. Return `defer` for `AskUserQuestion`, then store `deferred_tool_use` as `needs_input`.
 4. Persist each `SDKMessage` as a Run event before acknowledging it. Persist `session_id` on the child Run from the init message.
 5. Map steer, queue, and interrupt to `priority` `next`, `later`, and `now`. Map graceful stop to `interrupt()` and forced stop to `close()`.
 6. Record the latest result's `modelUsage` and `total_cost_usd` as an estimate. Cap spend with `maxBudgetUsd`.
 7. Disable nesting with `disallowedTools: ["Agent"]` until Stead models grandchildren.
-8. On worker restart, call `query({ resume: session_id })` on the same machine. Resume without a prompt after a deferred question.
+8. On worker restart, call `query({ resume: session_id })` on the same machine. After a deferred question, resume without a prompt, and have the hook return `allow` with the answer in `updatedInput`.
 
-Step 8 is the binding constraint. The session file lives with the binary, so either the binary runs on the Machine that holds the Workspace, through `spawnClaudeCodeProcess`, or Stead accepts that a child is pinned to one worker host. The alpha `SessionStore` is a third route: the SDK can load session messages from a store that the host holds instead of the local filesystem.[^cas-dts]
+Step 8 is the binding constraint. The session file lives with the binary, so either the binary runs on the Machine that holds the Workspace, through `spawnClaudeCodeProcess`, or Stead accepts that a child is pinned to one worker host. The alpha `SessionStore` is a third route: the SDK can load session messages from a store that the host holds instead of the local filesystem.[^cas-dts] That store can miss entries: after three failed appends the SDK drops the batch and emits `mirror_error`.[^cas-dts]
 
 The Codex TypeScript SDK supports only a fire-and-forget child: `startThread`, one `run()` with `outputSchema`, `approvalPolicy: "never"` inside a `workspace-write` sandbox, and `resumeThread` for revive. Owner approvals, steer, and `needs_input` inside a turn require the app server.
 

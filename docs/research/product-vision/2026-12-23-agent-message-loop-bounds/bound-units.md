@@ -64,6 +64,9 @@ sources:
   - id: omp-wake
     resource: "https://github.com/can1357/oh-my-pi/blob/d9e4c21738b0da0a2dde24d51698c006df991577/packages/coding-agent/src/irc/mesh-link.ts#L31-L74"
     title: "oh-my-pi: per-peer wake budget"
+  - id: omp-progress
+    resource: "https://github.com/can1357/oh-my-pi/blob/d9e4c21738b0da0a2dde24d51698c006df991577/packages/coding-agent/src/irc/mesh-link.ts#L335-L343"
+    title: "oh-my-pi: a progress note skips the wake budget"
   - id: omp-bridge
     resource: "https://github.com/can1357/oh-my-pi/blob/d9e4c21738b0da0a2dde24d51698c006df991577/packages/coding-agent/src/session/irc-bridge.ts#L214-L334"
     title: "oh-my-pi: delivery into a streaming or idle session"
@@ -163,7 +166,7 @@ Stars were read from the GitHub API on 2026-12-23. Limits are defaults. "Sender 
 | CrewAI (62,186)                           | turn count per agent                                                                                              | `max_iter` 25                                                                | executor state                                                                                         | each task                                              | forced final answer[^prior-study]                                                           |
 | AutoGen (62,042, archived)                | turn count per team run                                                                                           | none unless set                                                              | group chat manager                                                                                     | each limit stop                                        | stop reason[^prior-study]                                                                   |
 | LangGraph (46,712)                        | turn count (super-steps)                                                                                          | 10,007                                                                       | loop object, recomputed on resume                                                                      | each invocation                                        | `GraphRecursionError`[^langgraph] [^prior-study]                                            |
-| oh-my-pi (41,871)                         | pair rate between processes, `none` within one                                                                    | 20 messages in 10 min per sending process                                    | process memory of the receiver                                                                         | time, or user input at the receiver                    | failed receipt that names the budget[^omp-wake]                                             |
+| oh-my-pi (41,871)                         | pair rate between processes, `none` within one                                                                    | 20 messages in 10 min per sending process. Progress notes are exempt         | process memory of the receiver                                                                         | time, or user input at the receiver                    | failed receipt that names the budget[^omp-wake]                                             |
 | ChatDev (35,006)                          | turn count per graph cycle                                                                                        | 100 iterations                                                               | workflow execution state                                                                               | each execution                                         | forced termination[^chatdev]                                                                |
 | OpenAI Agents SDK (31,518)                | turn count, handoffs included                                                                                     | 10                                                                           | serialized run state                                                                                   | each new run                                           | `MaxTurnsExceeded`[^openai-state] [^prior-study]                                            |
 | A2A protocol (27,060)                     | `none`                                                                                                            | none                                                                         | not applicable                                                                                         | not applicable                                         | errors only for terminal tasks[^prior-study]                                                |
@@ -180,7 +183,7 @@ Four rows need detail that the table cannot hold:
 - **Hermes.** `max_hops` has two meanings. In a channel, the receiver counts every admitted bot message of the conversation.[^hermes-guard] In Bot Mode, the envelope carries the hop of one path, and the receiver takes the larger of that value and its own count. A bot-started turn adds one hop per `message_agent` call. One call to many targets is one hop. A person's turn always sends at hop 1, whatever number of calls it makes.[^hermes-chain]
 - **Codync.** Local chains have no default hop limit, and a user can enable one of 2 to 50 rounds. The count rises once per round of the lead bot, so ten requests in one turn cost one hop. The network guard still stops a chain between computers after 8 handoffs.[^codync-guard]
 - **OpenClaw.** `sessions_send` returns one reply and starts no automatic answer. An agent continues by calling the tool again, and that explicit call has no count.[^openclaw-once] The channel guard is a separate mechanism.[^openclaw-pair]
-- **oh-my-pi.** It has no bound inside one process. A receiver refuses the 21st message from one peer process inside ten minutes.[^omp-wake]
+- **oh-my-pi.** It has no bound inside one process. A receiver refuses the 21st message from one peer process inside ten minutes.[^omp-wake] A message that the sender marks as a progress note skips that budget.[^omp-progress]
 
 ## Bounds outside agent harnesses
 
@@ -227,7 +230,7 @@ Systems treat the last row as follows:
 
 - **Hermes** sets the chain count only when a turn starts. A person's steer therefore does not reset it.[^hermes-steer] Its `message_agent` delivery waits for the running turn to finish, so a peer message does not steer there.[^hermes-docs]
 - **Claude Code** reads a peer message between tool calls of an active turn. Its documentation applies the sender rate limit without a separate rule for active turns.[^claude-cross]
-- **oh-my-pi** injects a message into a streaming session with no count inside one process.[^omp-bridge] Between processes, the receiver spends the wake budget before delivery, so a steer and a wake cost the same.[^omp-wake]
+- **oh-my-pi** injects a message into a streaming session with no count inside one process.[^omp-bridge] Between processes, the receiver spends the wake budget before delivery, so a steer and a wake cost the same.[^omp-wake] A progress note costs nothing.[^omp-progress]
 - **Codex** `send_input` submits the input and records the root turn id. It checks no message count.[^codex-send]
 - **OpenClaw** joins a busy target's run by default and returns `steered`. The `sessions_send` documentation gives no count.[^openclaw-send]
 
@@ -287,6 +290,8 @@ Hermes combines the first and last rows. After a restart, an incoming envelope r
 [^codex-send]: [Codex CLI: send_input handler](https://github.com/openai/codex/blob/c0b7c8fdf612027e34882661609362ea20bf42a6/codex-rs/core/src/tools/handlers/multi_agents/send_input.rs#L34-L163)
 
 [^omp-wake]: [oh-my-pi: per-peer wake budget](https://github.com/can1357/oh-my-pi/blob/d9e4c21738b0da0a2dde24d51698c006df991577/packages/coding-agent/src/irc/mesh-link.ts#L31-L74)
+
+[^omp-progress]: [oh-my-pi: a progress note skips the wake budget](https://github.com/can1357/oh-my-pi/blob/d9e4c21738b0da0a2dde24d51698c006df991577/packages/coding-agent/src/irc/mesh-link.ts#L335-L343)
 
 [^omp-bridge]: [oh-my-pi: delivery into a streaming or idle session](https://github.com/can1357/oh-my-pi/blob/d9e4c21738b0da0a2dde24d51698c006df991577/packages/coding-agent/src/session/irc-bridge.ts#L214-L334)
 
