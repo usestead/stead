@@ -43,13 +43,12 @@ Stead MUST take the owner, Chat, Run, tool call, model, Stead version, and time 
 
 ### Requirement: Reports of one Run are bounded
 
-A repeated execution of the same tool call MUST return the first report and MUST NOT store a second one. A Run MUST have a maximum of 20 reports. A call above the limit MUST fail with `limit`.
+A Run MUST have a maximum of 20 reports. A call above the limit MUST fail with `limit`.
 
-#### Scenario: The same tool call runs again
+#### Scenario: A provider repeats a tool call ID
 
-- **WHEN** Stead executes the same `report` tool call two times
-- **THEN** both executions return the same report ID
-- **AND** the Run has one report
+- **WHEN** the assistant calls `report` two times in one Run and the provider gives both calls the same ID
+- **THEN** Stead stores two reports
 
 #### Scenario: The limit stops a loop
 
@@ -92,7 +91,7 @@ The `report` tool MUST declare the read-only classification. A `read-only` Run M
 
 ### Requirement: The owner lists and deletes own reports
 
-The API MUST let an owner list the reports of that owner, newest first, one page at a time. The list MUST accept a `type` filter. Each item MUST include the Chat ID, the Chat title, and the message sequence of the turn that started the Run. The API MUST let the owner delete one report.
+The API MUST let an owner list the reports of that owner, newest first, one page at a time. The list MUST accept a `type` filter. Each item MUST include the Chat ID, the Chat title, and the sequence of the message that the Run answered when it recorded the report. A later steer MUST NOT change that sequence. The API MUST let the owner delete one report.
 
 #### Scenario: The owner filters by type
 
@@ -160,7 +159,7 @@ Settings MUST have a Reports page with the reports of the owner. Administration 
 #### Scenario: The owner opens the source of a report
 
 - **WHEN** the owner selects the Chat link of a report in Settings
-- **THEN** the web app opens that Chat at the message that started the Run
+- **THEN** the web app opens that Chat at the message that the Run answered when it recorded the report
 
 #### Scenario: The owner has no reports
 

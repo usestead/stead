@@ -31,8 +31,8 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 ## 1. `assistant-reports/store-and-tool`
 
-- [ ] 1.1 Add the `reports` table with forced RLS, the owner policy, the composite Chat foreign key, the unique key, and the checks (design D1). Verify that `pnpm db:generate` then reports no schema changes and `pnpm --filter api db:check` passes.
-- [ ] 1.2 Add the report store (D1, D3). Verify with database tests for "The same tool call runs again", "The limit stops a loop", and "A report after a model switch".
+- [ ] 1.1 Add the `reports` table with forced RLS, the owner policy, the composite Chat foreign key, and the checks (design D1). Verify that `pnpm db:generate` then reports no schema changes and `pnpm --filter api db:check` passes.
+- [ ] 1.2 Add the report store (D1, D3). Verify with database tests for "A provider repeats a tool call ID", "The limit stops a loop", and "A report after a model switch".
 - [ ] 1.3 Add the `report` tool and its packaged description (D2, D4). Verify with tests for both record scenarios, "An oversized description is refused", "An unknown type is refused", "The model names another owner", "The description quotes a provider key", "The database refuses the write", "A read-only Run records a report", and "The operator turns reports off".
 - [ ] 1.4 Verify isolation in the database: no identity reads no row; owner B reads, inserts, and deletes no row of owner A; "A fork starts with no reports"; "The owner deletes the source Chat".
 - [ ] 1.5 Add the `report` allow group to the example configuration and the portable policy, the tool reference page, the glossary term, and `.changeset/assistant-reports.md`. Verify with the config loader test and `pnpm lint:markdown`.
@@ -46,7 +46,7 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each layer wi
 
 ## 3. `assistant-reports/administration-surface`
 
-- [ ] 3.1 Add the SELECT-only Administration policy and the marked read (D5). Verify with database tests that the marked read returns the rows of two owners and writes nothing, and that an owner transaction without the marker still sees no foreign row.
+- [ ] 3.1 Add the SELECT-only Administration policy and the marked read (D5). Verify with database tests that the marked read returns the rows of two owners and writes nothing, and that an owner transaction without the marker still sees no foreign row, also when the marker is set together with an owner identity. Add a source test that one file sets the marker, transaction-local.
 - [ ] 3.2 Add the Administration route (D6). Verify with integration tests for "An administrator lists all reports", "A user without Administration access is refused", and "An administrator tries to delete a report of another owner".
 - [ ] 3.3 Add Administration → Reports (D7) with stories for the list, the ids without a Chat link, and "A description contains markup".
 - [ ] 3.4 Update the threat model and the administration page, which today say that Administration shows no foreign rows. Amend the changeset. Verify `pnpm lint:markdown`.
