@@ -67,8 +67,9 @@ What ships today:
 ### D1. A Chat-to-Chat message is a pending item with producer kind `chat` and mode `chat`
 
 The item has the sender Chat as `sender_ref`, no parts, and columns for the body, the kind
-(`written`, `relay`, or `failure`), the source Run, the permission mode of that Run, and the write
-chain. A fallback relay and a failure notice are the same row with another kind, so one delivery
+(`written`, `relay`, or `failure`), the title of the sender Chat at the write, the source Run, the
+permission mode of that Run, and the write chain. The title is a copy, so the pending list and the
+context item need no read of a sender Chat that the owner may have deleted. A fallback relay and a failure notice are the same row with another kind, so one delivery
 path serves all three.
 
 The body is not a part. `storeDeliveredMessage` (`runs/segment-delivery-close.ts:207`) copies the
@@ -134,6 +135,12 @@ items still reach that Run at its first step boundary when they are eligible.
 the item that started the Run. A failed message-started Run earns a failure notice in place of a
 return. The context item is authored at dispatch (D7), so a returned item leaves no stored copy.
 
+A message-started Run can end before its first dispatch, at pickup or by a Stop while it is queued.
+Its host message then has no item. A Continue or a Regenerate of that turn authors the item at its
+own first dispatch, from the delivered row that names the host message. The job-notice path skips a
+row whose Run is not the current one (`runs/job-notices/job-notice-context.ts:32`), so this lookup
+is by the message and not by the Run.
+
 ### D3. The mode is the lower of two owner-accepted modes
 
 `latestOwnerMode` moves out of the monitor service and loses its `bypass` mapping for this caller.
@@ -160,9 +167,18 @@ selection, the mode of D3, and origin `agent`. The host message carries one `cha
 item. The transaction locks the recipient Chat row, as job settlement does, so single-flight and the
 archive check use the same lock.
 
-The transaction takes the recipient Chat row and then the write chain row, and no other Chat and no
-`runs` row (D6). Two Chats that write to each other each hold one Chat row and wait for the same
-chain row, which is not a cycle.
+A Chat write is a native effect, so it starts with the shipped admission check (`durable-runs`,
+"Native effect admission"). `NativeFilesRepository` locks the source `runs` row, checks the owner,
+the expected attempt, the status, and the cancellation request, and only then records
+`native.attempt` (`runs/native-files-repository.ts:175`). A superseded worker and a stopped Run
+therefore send nothing.
+
+The lock order is the source `runs` row, then the recipient Chat row, then the write chain row. That
+is the Run-then-Chat order of a shipped delivery (`SPEC.md`, "In-Run steering"), with another Chat
+in the second place. Two writes in opposite directions each hold their own `runs` row and want the
+other's Chat row, which is not a cycle. A cycle needs four parties: two such writes and an owner send
+in each Chat, because a send takes the Chat row first. The transaction runs under the shipped
+`retryRunTransaction`, which runs a deadlock victim again.
 
 ### D5. Relays and failure notices leave through a queue job
 
@@ -201,8 +217,9 @@ is on a chain with the count zero.
 Membership is a copy of the id at the start of a Run:
 
 - a message-started Run copies it from its item, which copied it from the source Run at the write;
-- a job-notice Run copies it from the Run that started the job. Two jobs of one Run give two Runs on
-  one chain, also when the first Run sent nothing;
+- a job-notice Run copies it from the Run that started the job of its first pending notice, where
+  it also takes its settings. Two jobs of one Run give two Runs on one chain, also when the first
+  Run sent nothing;
 - an owner steer or interrupt gives the Run a new id when it reaches the Run;
 - every other start path takes the default, monitors included.
 
@@ -211,10 +228,12 @@ monitor has its own wake allowance (`runs/job-notices/monitor-wake-allowance.ts`
 
 The charge is one statement. It inserts the row with the count 1, and on a conflict it adds one
 where the count is below the limit. No returned row means the limit. With the limit disabled, the
-predicate is dropped. A write changes no `runs` row, so it needs no lock there.
+predicate is dropped. A write changes no `runs` row. It holds the lock of D4 on its own Run only.
 
-Runs cascade with their Chat, so the count cannot live on a Run. The delete of a Chat removes, in
-the same transaction, each chain row whose id no remaining Run and no remaining item holds. A Run
+Runs cascade with their Chat, so the count cannot live on a Run. The delete of a Chat removes each
+chain row whose id no remaining Run and no remaining item holds. That removal is a statement of its
+own, after the delete of the Chat in the same transaction, so that it reads the rows that a
+concurrent write committed. A Run
 that can still charge a chain holds its id, so that removal cannot race a charge.
 
 Alternative: a chain row for every Run, with a foreign key. Rejected, because nearly every Run sends
@@ -248,7 +267,7 @@ fallback relay still carries its final reply.
 
 ### D8. A long written message spills into an artifact of the recipient Chat
 
-The author uses the shipped artifact store in the delivery transaction, as settled jobs do
+The author uses the shipped artifact store in the dispatch transaction of D7, as settled jobs do
 (`jobs/bash-registry/bash-job-store.ts:145`). The tool name is `write`, the tool that made the
 content, so the locator is `artifact://write-<n>` and `tool-artifacts` needs no change. The row names
 the receiving Run and the delivery id in place of a tool call id.

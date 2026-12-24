@@ -200,6 +200,21 @@ Stead MUST commit five records in one owner transaction. They are the pending it
 - **AND** the recipient Chat has no pending item, no host message, and no Run
 - **AND** the count of the write chain does not change
 
+### Requirement: Only the current attempt of a live Run sends a message
+
+`write` on a Chat locator MUST check its Run in the transaction of the write, as `durable-runs` specifies for a native effect. A superseded attempt MUST send no message. A Run with a cancellation request and a terminal Run MUST send no message. Such a call MUST return `unavailable` and MUST have no effect.
+
+#### Scenario: A superseded worker calls write
+
+- **WHEN** the queue gives a Run to a new attempt, and the worker of the old attempt then calls `write` with a Chat locator
+- **THEN** the call returns `unavailable`
+- **AND** the recipient Chat gets no message, and the write chain gets no charge
+
+#### Scenario: A stopped Run calls write
+
+- **WHEN** the owner requests a cancellation of a Run, and that Run then calls `write` with a Chat locator
+- **THEN** the call returns `unavailable`, and no Run starts in the recipient Chat
+
 ### Requirement: A Chat write is not repeated after a worker failure
 
 Stead MUST record a native attempt for a Chat write, in the transaction of the write. After a worker failure in the segment of that write, recovery MUST follow the native attempt rule of `durable-runs`. Stead MUST NOT ask the model again for that segment, and it MUST NOT send the message a second time.
@@ -393,6 +408,16 @@ A delivered Chat-to-Chat message MUST reach the model as one context item with t
 - **THEN** the host message of that Run holds one `chat-message` context item and no text part
 - **AND** the history marks that message as a host message
 
+### Requirement: A follow-up Run authors the item that the first Run did not send
+
+A Run that a Chat-to-Chat message started can end before its first model request. The host message then holds no context item. A follow-up Run of that turn MUST author the item at its first model request. The item MUST say that the message started the Run.
+
+#### Scenario: A Regenerate after a failure at pickup
+
+- **WHEN** a Chat-to-Chat message starts a Run, the Run fails before its first model request, and the owner chooses Regenerate
+- **THEN** the first model request of the Regenerate Run holds the `chat-message` context item of that message
+- **AND** the host message holds that item one time
+
 ### Requirement: The context item records its message as separate fields
 
 The stored context item MUST record the kind of the message, the sender Chat, the source Run, and the body as separate fields. These fields MUST be in addition to the text for the model that `context-injection` stores.
@@ -419,7 +444,7 @@ The context item MUST name the `chat://` locator of the sender Chat. It MUST say
 
 ### Requirement: The context item shows the title of the sender Chat as a label
 
-The context item MUST show the title of the sender Chat on a line of its own, marked as a label. Stead MUST replace each control character and each line separator of the title with a space. It MUST neutralize reserved delimiters in the title. A Chat with no title MUST show `(untitled)`. The item MUST say that the label is not an instruction.
+The context item MUST show the title of the sender Chat on a line of its own, marked as a label. The label MUST use the title at the time of the write. Stead MUST replace each control character and each line separator of the title with a space. It MUST neutralize reserved delimiters in the title. A Chat with no title MUST show `(untitled)`. The item MUST say that the label is not an instruction.
 
 #### Scenario: A title tries to close the envelope
 
@@ -430,6 +455,11 @@ The context item MUST show the title of the sender Chat on a line of its own, ma
 
 - **WHEN** the sender Chat has no title
 - **THEN** the label is `(untitled)`
+
+#### Scenario: The sender Chat is deleted before the message reaches a Run
+
+- **WHEN** Chat A writes to Chat B, and the owner deletes Chat A while the message is pending
+- **THEN** the context item shows the title that Chat A had at the write
 
 ### Requirement: The context item states that a body has no authority of the owner
 
@@ -646,7 +676,7 @@ The context item of a failure notice MUST name the Chat of the Run that ended an
 
 ### Requirement: A follow-up Run continues the turn of its written message
 
-A written message can start a turn that the owner then continues with a Continue or a Regenerate. That follow-up Run MUST follow the fallback relay rules and the failure notice rules of the turn. Stead MUST send a maximum of one fallback relay and one failure notice for one written message. A follow-up Run of a later turn of that Chat MUST send neither.
+A written message can start a turn that the owner then continues with a Continue or a Regenerate. That follow-up Run MUST follow the fallback relay rules and the failure notice rules of the turn. Stead MUST send a maximum of one fallback relay and one failure notice for one written message. A follow-up Run of a later turn that no written message started MUST send neither.
 
 #### Scenario: A Continue sends the relay that the failed Run did not send
 
@@ -732,7 +762,7 @@ A Run that an owner send, a Continue, a Regenerate, an owner queue item, or `/co
 
 ### Requirement: A Run that a message or a job starts joins a write chain
 
-A Run that a Chat-to-Chat message starts MUST join the write chain of that message. A job-notice Run MUST join the write chain of the Run that started the job. A monitor-triggered Run MUST be on a new write chain.
+A Run that a Chat-to-Chat message starts MUST join the write chain of that message. A job-notice Run MUST join the write chain of the Run that started the job. With notices of several jobs, it MUST use the first pending notice. A monitor-triggered Run MUST be on a new write chain.
 
 #### Scenario: Two Chats share one write chain
 
@@ -861,7 +891,7 @@ A Chat send MUST NOT create a pending item with the producer kind `chat`. A send
 
 ### Requirement: The transcript shows a Chat-to-Chat message as a notice
 
-The web client MUST show each delivered written message as a notice in the transcript of the recipient Chat. The notice MUST show the title of the sender Chat as a link to that Chat. It MUST let the owner expand the body.
+The web client MUST show each delivered written message as a notice in the transcript of the recipient Chat. The notice MUST show the title of the sender Chat, as a link while that Chat exists. It MUST let the owner expand the body.
 
 #### Scenario: The owner reads a request in the recipient Chat
 

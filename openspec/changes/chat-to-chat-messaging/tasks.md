@@ -50,7 +50,7 @@ for each scenario of that requirement passes. Requirement names are from
 
 ## 2. `chat-to-chat-messaging/send`
 
-- [ ] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the body, the kind, and the source Run (D1). Verify that `pnpm db:generate` reports no schema changes.
+- [ ] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the body, the kind, the title, and the source Run (D1). Verify that `pnpm db:generate` reports no schema changes.
   - `run-steering`: "A pending item records a producer and a sender"
   - "Only a Chat write creates a chat item"
 - [ ] 2.2 Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
@@ -61,6 +61,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A Run cannot write to its own Chat"
   - "An archived Chat gets no Chat-to-Chat message"
   - "A Chat without an owner-accepted mode gets no Chat-to-Chat message"
+  - "Only the current attempt of a live Run sends a message"
   - "A Chat write is not repeated after a worker failure"
   - `conversation-reads`: "Chat locators do not admit edits or implicit imports"
   - `native-file-tools`: "Chat locators route to the owner datastore before Machine resolution"
@@ -101,6 +102,7 @@ for each scenario of that requirement passes. Requirement names are from
   - `instance-config`: "The write chain limit is an operator setting"
 - [ ] 2.8 Add the `chat-message` producer, its packaged template for a written message, the body rule, and the title rule (D7). Check the wording with `$prompt-review`.
   - "A Chat-to-Chat message reaches the model as one context item"
+  - "A follow-up Run authors the item that the first Run did not send"
   - "The context item records its message as separate fields"
   - "The context item names the sender Chat"
   - "The context item shows the title of the sender Chat as a label"
@@ -132,6 +134,7 @@ for each scenario of that requirement passes. Requirement names are from
   - `docs/product/reference/tools/write.md`, `docs/product/reference/tools/index.md`, `docs/product/reference/locators/chat.md`, and `docs/product/reference/locators/index.md`.
   - A new `docs/product/operator/chat-messaging.md` with an entry in the operator index: the limit, the reject clause for a `default` Run, and the fact that `bypass` skips it.
   - `docs/product/operator/native-files.md`, which says that `write` refuses the scheme.
+  - `docs/product/reference/mutation-recovery.md`, which describes an unknown outcome only for a file or a Machine.
   - `docs/product/threat-model.md`: a passage on writes between Chats (design T10 to T12).
   - `SPEC.md`: the queue pause paragraph.
 

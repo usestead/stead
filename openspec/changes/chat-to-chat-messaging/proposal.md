@@ -76,7 +76,9 @@ Changes to a recorded decision:
   that with no enabled mode "the write is refused". A write to a Chat with a live Run is accepted,
   and it stays pending if no mode is available when its turn comes (D3).
 - **A follow-up Run inherits the relay and the failure notice of its turn**, with one of each for
-  one written message. The stored item promises the relay, and a Continue reads the same item (D5).
+  one written message. The stored item promises the relay, and a Continue reads the same item. A
+  Continue after an owner steer continues the owner's turn and sends nothing, although the stored
+  item still promises the relay (D5).
 - **A fallback relay names the reply's `chat://` locator and has no artifact.** The size decision
   put the rest of a long body behind `artifact://`. That holds for a written message (D5, D8).
 - **The title sits on its own labelled line.** The rendered shape on
