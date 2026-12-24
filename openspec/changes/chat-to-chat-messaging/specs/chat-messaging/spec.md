@@ -254,9 +254,23 @@ Stead MUST deliver the Chat-to-Chat messages of one recipient Chat in the order 
 - **WHEN** Chat A writes `round 3` and then `round 4` to Chat B, and both are pending
 - **THEN** the model of Chat B gets `round 3` before `round 4`
 
+### Requirement: A message is eligible for a Run under three conditions
+
+A pending Chat-to-Chat message is eligible for a Run when three conditions hold. The Run is not a compaction Run. The mode of the source Run of the message is not lower than the mode of that Run. Each older pending Chat-to-Chat message of that Chat is eligible also. Stead MUST treat a message as eligible only when all three hold.
+
+#### Scenario: A lower mode makes a message not eligible
+
+- **WHEN** a message from a `default` Run is pending for a live `bypass` Run
+- **THEN** the message is not eligible for that Run
+
+#### Scenario: A compaction Run makes a message not eligible
+
+- **WHEN** a message from a `bypass` Run is pending while a `default` compaction Run is live
+- **THEN** the message is not eligible for that Run
+
 ### Requirement: A message joins a Run only if it cannot raise authority
 
-A pending Chat-to-Chat message is eligible for a Run when two conditions hold. The mode of its source Run is not lower than the mode of that Run. Each older pending Chat-to-Chat message of that Chat is eligible also. A Run MUST take its eligible messages in their order. It takes them at the user message of the owner that starts it, and at each step boundary. A message that is not eligible MUST stay pending.
+A Run MUST take its eligible Chat-to-Chat messages in their order. It takes them at the user message of the owner that starts it, and at each step boundary. A message that is not eligible MUST stay pending, and it MUST give no content to that Run.
 
 #### Scenario: A bypass writer steers a default Run
 
@@ -377,7 +391,7 @@ A Run can end before the model request that holds a Chat-to-Chat message. A mess
 
 ### Requirement: A pending message starts a Run after a completed Run
 
-A Run of the recipient Chat can end `completed` and start no owner queue item. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes.
+A Run of the recipient Chat can end `completed` and start neither an owner queue item nor a job-notice Run. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes.
 
 #### Scenario: A held message starts a Run when the Run completes
 
@@ -449,7 +463,7 @@ A successful `write` on a Chat locator MUST return the canonical locator and one
 
 #### Scenario: A write that joins a live Run reports a steer
 
-- **WHEN** a `bypass` Run writes to a Chat whose live Run has the mode `default`
+- **WHEN** a `bypass` Run writes to a Chat whose live Run has the mode `default` and is not a compaction Run
 - **THEN** the result holds the delivery `steered`
 
 #### Scenario: A write that must wait reports a queue

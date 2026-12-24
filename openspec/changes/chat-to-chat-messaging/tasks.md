@@ -88,7 +88,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A message-started Run uses the bindings of the recipient Chat"
   - `model-failover`: "Every Run records its origin"
 - [ ] 2.6 Deliver by the oldest eligible prefix wherever a pending steer of the owner is delivered, with the worker signal and the wake of D2. Start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
-  - "Chat-to-Chat messages reach a Chat in the order of their writes"
+  - "Chat-to-Chat messages reach a Chat in the order of their writes" - "A message is eligible for a Run under three conditions"
   - "A message joins a Run only if it cannot raise authority"
   - "The messages of one step boundary share one message"
   - "A message that joins a Run does not change that Run"

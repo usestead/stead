@@ -89,8 +89,7 @@ withdrawal, the order column, and the fork rule would each need a second impleme
 ### D2. Delivery is one rule: the oldest eligible prefix, with the effects of an owner steer
 
 A Run takes pending `chat` items in order, and it stops at the first one whose source mode is lower
-than the mode of the Run. That prefix rule gives the order requirement and the authority requirement
-together. An item is eligible when it is in that prefix.
+than the mode of the Run. That prefix rule gives the order requirement and the authority requirement together. An item is eligible when it is in that prefix and the Run is not a compaction Run.
 
 Leo decided on 2026-12-24 that an eligible message acts on a live Run as an owner steer does, so
 that owner messages and messages from another Chat share one logic. An eligible `chat` item
