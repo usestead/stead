@@ -81,7 +81,11 @@ const report = (context: ToolContext, args: Record<string, string> = VALID) =>
 
 const rows = (context: ToolContext) =>
   context.ownerDb.run((tx) =>
-    tx.select().from(reports).where(eq(reports.chatId, context.chatId)),
+    tx
+      .select()
+      .from(reports)
+      .where(eq(reports.chatId, context.chatId))
+      .orderBy(reports.id),
   );
 
 describe('report', () => {
@@ -128,32 +132,55 @@ describe('report', () => {
     ).toMatchObject({ status: 'success' });
   });
 
-  it('names the model that serves the Run after a model switch', async () => {
+  it('keeps the model and message of the Run at the time of the call', async () => {
     const context = await runContext();
 
-    await context.ownerDb.run((tx) =>
+    const [before] = await context.ownerDb.run((tx) =>
       tx
-        .update(runs)
-        .set({ modelId: 'system:test:model-b' })
+        .select({ messageId: runs.messageId })
+        .from(runs)
         .where(eq(runs.id, context.runId)),
     );
+
     await report(context);
 
-    expect(await rows(context)).toMatchObject([
-      { modelId: 'system:test:model-b' },
+    // A steer with a model switch moves the Run to a new message and model.
+    const steer = await context.ownerDb.run(async (tx) => {
+      const message = await new MessagesRepository(tx).create({
+        chatId: context.chatId,
+        role: 'user',
+        senderUserId: context.userId,
+        parts: [{ type: 'text', text: 'steer' }],
+      });
+
+      await tx
+        .update(runs)
+        .set({ messageId: message.id, modelId: 'system:test:model-b' })
+        .where(eq(runs.id, context.runId));
+
+      return message;
+    });
+
+    await report({ ...context, toolCallId: 'call-2' });
+
+    const stored = await rows(context);
+
+    expect(stored).toMatchObject([
+      { modelId: 'system:test:model-a', messageId: before?.messageId },
+      { modelId: 'system:test:model-b', messageId: steer.id },
     ]);
   });
 
-  it('returns the first report when the same tool call runs again', async () => {
+  it('stores both reports when a provider repeats a tool call ID', async () => {
     const context = await runContext();
-    const first = await report(context);
 
-    expect(first).toMatchObject({ status: 'success' });
-    expect(await report(context)).toEqual(first);
-    expect(await rows(context)).toHaveLength(1);
+    await report(context);
+    await report(context, { type: 'other', description: 'another problem' });
+
+    expect(await rows(context)).toHaveLength(2);
   });
 
-  it('stops concurrent calls of one Run at 20 reports, but repeats an old one', async () => {
+  it('stops concurrent calls of one Run at 20 reports', async () => {
     const context = await runContext();
 
     const results = await Promise.all(
@@ -173,12 +200,7 @@ describe('report', () => {
       })),
     );
 
-    const stored = await rows(context);
-
-    expect(stored).toHaveLength(20);
-    expect(
-      await report({ ...context, toolCallId: stored[0]?.toolCallId }),
-    ).toEqual({ status: 'success', id: stored[0]?.id });
+    expect(await rows(context)).toHaveLength(20);
   });
 
   it('stores no configured credential, also when redaction lengthens the text', async () => {
@@ -232,6 +254,27 @@ describe('report', () => {
       message: 'This Chat is no longer available.',
     });
     expect(await rows(other)).toEqual([]);
+  });
+
+  it('stores nothing after the Chat is deleted', async () => {
+    const context = await runContext();
+
+    await context.ownerDb.run((tx) =>
+      tx.execute(sql`delete from chats where id = ${context.chatId}`),
+    );
+
+    expect(await report(context)).toMatchObject({ type: 'not_found' });
+  });
+
+  it('refuses a call outside a Run', async () => {
+    const context = await runContext();
+
+    await expect(
+      reportTool.execute(
+        { ...context, runId: undefined },
+        { type: 'tool', description: 'x' },
+      ),
+    ).rejects.toThrow('report runs only inside a Run');
   });
 
   it('rejects the call without a permission group', async () => {

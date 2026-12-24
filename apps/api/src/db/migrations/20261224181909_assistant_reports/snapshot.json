@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "1094d1b2-9616-4d99-83b7-92c9165dec1d",
+  "id": "dc595c0d-bb65-4f03-9a14-3350e603cf92",
   "prevIds": ["61f2e5ad-af58-4e5c-86fa-69e6b281bd9b"],
   "footprints": [
     {
@@ -14,10 +14,24 @@
         "e|tbl|public.reports",
         "n|rel|public.reports",
         "n|type|public.reports",
-        "n|rel|public.reports_pkey",
-        "n|rel|public.reports_run_tool_call_unique"
+        "n|rel|public.reports_pkey"
       ],
       "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "reports", "reports_run_idx"],
+      "writes": [
+        "s|idx|public.reports_run_idx",
+        "n|idx|public.reports_run_idx",
+        "e|idx|public.reports_run_idx",
+        "n|rel|public.reports_run_idx"
+      ],
+      "reads": [
+        "n|tbl|public.reports",
+        "n|sch|public",
+        "n|col|public.reports.run_id"
+      ]
     },
     {
       "statementType": "create_index",
@@ -161,6 +175,22 @@
       "row": {
         "schema": "public",
         "table": "reports",
+        "name": "message_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "reports",
         "name": "tool_call_id",
         "type": "text",
         "typeSchema": null,
@@ -257,6 +287,30 @@
       "row": {
         "schema": "public",
         "table": "reports",
+        "name": "reports_run_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "run_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "reports",
         "name": "reports_owner_id_idx",
         "nameExplicit": true,
         "columns": [
@@ -332,18 +386,6 @@
         "columns": ["id"],
         "nameExplicit": false,
         "entityType": "pks"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "reports",
-        "name": "reports_run_tool_call_unique",
-        "nameExplicit": true,
-        "columns": ["run_id", "tool_call_id"],
-        "nullsNotDistinct": false,
-        "entityType": "uniques"
       }
     },
     {

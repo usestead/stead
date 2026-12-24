@@ -32,6 +32,7 @@ function reportRow(ownerUserId: string, chatId: string) {
     ownerUserId,
     chatId,
     runId: crypto.randomUUID(),
+    messageId: crypto.randomUUID(),
     toolCallId: 'call-1',
     type: 'tool' as const,
     description: DESCRIPTION,
@@ -95,7 +96,16 @@ describe('reports isolation', () => {
       await messages.create({
         chatId: chat.id,
         role: 'assistant',
-        parts: [{ type: 'text', text: 'a' }],
+        parts: [
+          { type: 'text', text: 'a' },
+          {
+            type: 'tool-report',
+            toolCallId: 'call-1',
+            state: 'output-available',
+            input: { type: 'tool', description: DESCRIPTION },
+            output: { status: 'success', id: 'report-1' },
+          },
+        ],
         inReplyTo: user.id,
       });
 

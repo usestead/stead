@@ -1,4 +1,4 @@
-import { type InferSelectModel, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import {
   check,
   foreignKey,
@@ -6,7 +6,6 @@ import {
   pgPolicy,
   pgTable,
   text,
-  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -29,8 +28,9 @@ export const MAX_REPORT_DESCRIPTION_LENGTH = 2000;
 /**
  * What the assistant observed during a Run (assistant-reports design D1). `id`
  * is a UUIDv7 from the API, so id order is time order and the last id is the
- * page cursor. `run_id` has no foreign key: the Chat cascade already removes
- * the row with its Run. `FORCE ROW LEVEL SECURITY` is hand-appended in the
+ * page cursor. `run_id` and `message_id` have no foreign key: the Chat cascade
+ * already removes the row with them. `tool_call_id` is not unique in a Run,
+ * since some providers number calls per response. `FORCE ROW LEVEL SECURITY` is hand-appended in the
  * migration.
  */
 export const reports = pgTable(
@@ -40,6 +40,8 @@ export const reports = pgTable(
     ownerUserId: text('owner_user_id').notNull(),
     chatId: uuid('chat_id').notNull(),
     runId: uuid('run_id').notNull(),
+    // The message the Run answered at that time; a steer moves the Run on.
+    messageId: uuid('message_id'),
     toolCallId: text('tool_call_id').notNull(),
     type: text('type').notNull().$type<ReportType>(),
     description: text('description').notNull(),
@@ -54,7 +56,8 @@ export const reports = pgTable(
       columns: [t.chatId, t.ownerUserId],
       foreignColumns: [chats.id, chats.ownerUserId],
     }).onDelete('cascade'),
-    unique('reports_run_tool_call_unique').on(t.runId, t.toolCallId),
+    // Serves the per-Run count.
+    index('reports_run_idx').on(t.runId),
     index('reports_owner_id_idx').on(t.ownerUserId, t.id),
     // Serves the cascade when a Chat is deleted.
     index('reports_chat_idx').on(t.chatId),
@@ -71,5 +74,3 @@ export const reports = pgTable(
     }),
   ],
 ).enableRLS();
-
-export type Report = InferSelectModel<typeof reports>;

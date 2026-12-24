@@ -32,7 +32,7 @@ reports(
   owner_user_id text not null,
   chat_id uuid not null,
   run_id uuid not null,
-  message_id uuid not null,       -- runs.message_id when the report was written
+  message_id uuid,                -- runs.message_id when the report was written
   tool_call_id text not null,
   type text not null,             -- closed set, with a check
   description text not null,      -- 1 to 2000 characters, with a check

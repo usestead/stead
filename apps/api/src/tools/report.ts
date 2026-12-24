@@ -13,9 +13,7 @@ import { type Tool, type ToolContext } from './types';
 
 type ReportInput = { type: ReportType; description: string };
 
-type ReportFailure = 'not_found' | 'limit';
-
-const renderFailure = loadPackagedTemplate<Record<ReportFailure, boolean>>(
+const renderFailure = loadPackagedTemplate<{ limit: boolean }>(
   __dirname,
   'report-failure',
 );
@@ -73,10 +71,7 @@ export const reportTool: Tool<ReportInput> = {
     return {
       status: 'error',
       type: result.status,
-      message: renderFailure({
-        not_found: result.status === 'not_found',
-        limit: result.status === 'limit',
-      }),
+      message: renderFailure({ limit: result.status === 'limit' }),
     };
   },
 };

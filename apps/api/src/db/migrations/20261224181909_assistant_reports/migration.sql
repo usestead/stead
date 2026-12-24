@@ -7,18 +7,19 @@ CREATE TABLE "reports" (
 	"owner_user_id" text NOT NULL,
 	"chat_id" uuid NOT NULL,
 	"run_id" uuid NOT NULL,
+	"message_id" uuid,
 	"tool_call_id" text NOT NULL,
 	"type" text NOT NULL,
 	"description" text NOT NULL,
 	"model_id" text NOT NULL,
 	"stead_version" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "reports_run_tool_call_unique" UNIQUE("run_id","tool_call_id"),
 	CONSTRAINT "reports_type" CHECK ("type" in ('tool', 'configuration', 'model', 'context', 'prompt_injection', 'other')),
 	CONSTRAINT "reports_description_length" CHECK (char_length("description") between 1 and 2000)
 );
 --> statement-breakpoint
 ALTER TABLE "reports" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE INDEX "reports_run_idx" ON "reports" ("run_id");--> statement-breakpoint
 CREATE INDEX "reports_owner_id_idx" ON "reports" ("owner_user_id","id");--> statement-breakpoint
 CREATE INDEX "reports_chat_idx" ON "reports" ("chat_id");--> statement-breakpoint
 ALTER TABLE "reports" ADD CONSTRAINT "reports_chat_owner_fk" FOREIGN KEY ("chat_id","owner_user_id") REFERENCES "chats"("id","owner_user_id") ON DELETE CASCADE;--> statement-breakpoint
