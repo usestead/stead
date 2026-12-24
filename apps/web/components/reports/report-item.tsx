@@ -18,7 +18,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@workspace/ui/components/collapsible";
-import { Timestamp } from "@workspace/ui/components/custom/timestamp";
+import {
+  LOCAL_ZONE,
+  Timestamp,
+} from "@workspace/ui/components/custom/timestamp";
 import { cn } from "@workspace/ui/lib/utils";
 
 import { RelativeTime } from "@/components/relative-time";
@@ -77,7 +80,11 @@ function ReportDetails({
         <dl className="space-y-1.5">
           {details}
           <ReportDetail label="Recorded">
-            <Timestamp at={report.createdAt} />
+            <Timestamp
+              at={report.createdAt}
+              format="absolute"
+              zones={[LOCAL_ZONE, "UTC"]}
+            />
           </ReportDetail>
           <ReportDetail label="Model">
             {modelDisplayName(report.modelId, data?.models)}
