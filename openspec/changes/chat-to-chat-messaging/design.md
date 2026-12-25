@@ -497,6 +497,10 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 - [A fallback relay names the reply's `chat://` locator, and a Regenerate of that reply makes it unreadable]
   → The relay keeps its inline part, up to the tool-result cap. An artifact for a relay would need a
   name that is not a tool, which `tool-artifacts` does not allow today.
+- [A final reply with one line over the result bound cannot be read through its locator] → `conversation-reads`
+  returns `representation_too_large` for a first source line that does not fit. The relay then holds
+  only the start of that reply. A relay stores no artifact, so the rest stays in the transcript of the
+  recipient Chat for the owner.
 - [A fork of the recipient loses the artifact of a long body] → The inline head stays. Documented on
   the `chat://` reference page.
 - [The settlement path gains a queue job] → It is one enqueue in an existing transaction, and the

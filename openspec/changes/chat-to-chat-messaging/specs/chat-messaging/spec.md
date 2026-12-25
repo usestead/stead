@@ -746,7 +746,7 @@ The body of a fallback relay MUST be the text parts of the final reply, up to th
 
 - **WHEN** the final reply holds 50,000 characters of text
 - **THEN** the item holds the start of that text and the `chat://` locator of the reply
-- **AND** a `read` of that locator returns the full text while the owner does not replace that reply
+- **AND** a `read` of that locator returns that text as `conversation-reads` reads a message, while the owner does not replace that reply
 
 ### Requirement: The context item of a fallback relay is information
 
