@@ -17,6 +17,7 @@ import { and, eq } from 'drizzle-orm';
 import { isNumber, isRecord } from '@workspace/runtime-safety';
 
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
 import { isCompactCommand } from '../../chats/commands';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { createModelChangeItem } from '../../chats/context-item-producers';
@@ -184,6 +185,12 @@ async function deliverSwitch(
   await finalizeRunReply(tx, { run, status: 'failed', models: catalog });
 
   const { items, message } = await storeSwitchMessage(tx, input);
+
+  // Before the move: its `run.delivered` event starts a segment of its own.
+  await new ChatMessageDeliveriesRepository(tx).moveUndispatched(
+    run,
+    message.id,
+  );
 
   const effort = effortFor(
     run.selectedEffort,

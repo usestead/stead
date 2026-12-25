@@ -15,8 +15,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import { isRecord, isString } from '@workspace/runtime-safety';
 
+import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
 import {
   ChatsRepository,
   MessagesRepository,
@@ -27,7 +30,7 @@ import {
 } from '../../chats/context-item';
 import { isModelChangePayload } from '../../chats/context-item-producers';
 import { RunningReplyRepository } from '../../chats/running-reply-repository';
-import { type AwaitingQuota, type Message } from '../../db/schema';
+import { runs, type AwaitingQuota, type Message } from '../../db/schema';
 import { type SteadConfig } from '../../instance-config/stead-config';
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import { InstanceConfigService } from '../../instance-config/instance-config.service';
@@ -150,12 +153,14 @@ describe('Continue on next candidate from a quota wait', () => {
     );
   }
 
-  const awaited = (): AwaitingQuota => ({
+  const awaited = (
+    resumeAt: AwaitingQuota['resumeAt'] = 'request',
+  ): AwaitingQuota => ({
     kind: 'quota',
     failureClass: 'quota_exhausted',
     resetsAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
     wakeAt: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString(),
-    resumeAt: 'request',
+    resumeAt,
     waitCount: 1,
   });
 
@@ -163,7 +168,13 @@ describe('Continue on next candidate from a quota wait', () => {
    * A Run of `@coding` on `codex` parked in `awaiting_quota`: it dispatched on
    * an attempt, its reply holds one part, and a steer waits at the boundary.
    */
-  async function parkedRun(selector = '@coding'): Promise<ParkedRun> {
+  async function parkedRun(
+    selector = '@coding',
+    options: {
+      resumeAt?: AwaitingQuota['resumeAt'];
+      beforeWait?: (seeded: SeededRun) => Promise<void>;
+    } = {},
+  ): Promise<ParkedRun> {
     const seeded = await fx.seed('park this turn');
 
     const attemptId = await fx.db(async (tx) => {
@@ -214,7 +225,8 @@ describe('Continue on next candidate from a quota wait', () => {
     });
 
     await fx.storeItems(seeded.chatId, ['steer while parked']);
-    const waiting = awaited();
+    await options.beforeWait?.(seeded);
+    const waiting = awaited(options.resumeAt);
 
     await fx.harness.moduleRef.get(RunWaitService).suspendForQuota({
       runId: seeded.runId,
@@ -410,6 +422,85 @@ describe('Continue on next candidate from a quota wait', () => {
       'The active model changed during this Run',
     );
     expect(prompts.join('\n')).toContain('You are now Claude Sonnet');
+  });
+
+  describe('with a Chat-to-Chat message', () => {
+    const writeMessage = (chatId: string, body: string) =>
+      fx.db((tx) =>
+        new ChatMessageDeliveriesRepository(tx).insertPending({
+          chatId,
+          ownerUserId: fx.userId,
+          senderChatId: randomUUID(),
+          kind: 'written',
+          title: 'Planner',
+          body,
+          sourceRun: {
+            id: randomUUID(),
+            permissionMode: 'default',
+            writeChainId: randomUUID(),
+          },
+        }),
+      );
+
+    /** The Run takes `body` as the message that started it. */
+    const startOn = async (seeded: SeededRun, body: string) => {
+      const { id } = await writeMessage(seeded.chatId, body);
+      await fx.db(async (tx) => {
+        await tx
+          .update(runs)
+          .set({ origin: 'agent' })
+          .where(eq(runs.id, seeded.runId));
+        await new ChatDeliveriesRepository(tx).markDelivered(id, fx.userId, {
+          messageId: seeded.userMessage.id,
+          runId: seeded.runId,
+        });
+      });
+    };
+
+    /** Continue on the next candidate, and each `chat-message` item stored. */
+    async function continueRun(parked: ParkedRun) {
+      fx.harness.models.register(SONNET.id, {
+        kind: 'step-script',
+        steps: [answer('sonnet answer')],
+      });
+      await endpoint().nextCandidate(fx.userId, parked.runId);
+      const finished = await fx.terminal(parked.runId);
+      expect(finished.status).toBe('completed');
+
+      const stored = (await fx.messages(parked.chatId)).flatMap(
+        ({ id, parts }) =>
+          parts
+            .filter(isContextItemPart)
+            .filter(({ data }) => data.producer === 'chat-message')
+            .map(({ data: { payload } }) => ({
+              onSwitch: id === finished.messageId,
+              body: payload['body'],
+              relation: payload['relation'],
+            })),
+      );
+
+      return { stored, events: await fx.events(parked.runId) };
+    }
+
+    it('keeps the message of a Run that parked before its first dispatch', async () => {
+      const parked = await parkedRun('@coding', {
+        resumeAt: 'preDispatch',
+        beforeWait: async (seeded) => {
+          await startOn(seeded, 'round 3');
+          await writeMessage(seeded.chatId, 'round 4');
+        },
+      });
+
+      const { stored, events } = await continueRun(parked);
+
+      expect(stored).toEqual([
+        { onSwitch: true, body: 'round 3', relation: 'started' },
+        { onSwitch: true, body: 'round 4', relation: 'joined' },
+      ]);
+      expect(
+        events.filter(({ eventType }) => eventType === 'run.delivered'),
+      ).toMatchObject([{ payload: { cause: 'failover' } }]);
+    });
   });
 
   it('Another owner calls the action', async () => {

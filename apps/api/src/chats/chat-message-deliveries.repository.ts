@@ -10,6 +10,7 @@ import {
   chatDeliveries,
   type ChatDelivery,
   type ChatMessageKind,
+  type Run,
 } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
@@ -17,7 +18,10 @@ import {
   eligibleChatItem,
   type BoundaryRun,
 } from './deliveries/boundary-items';
-import { startedItsRun } from './deliveries/undispatched-items';
+import {
+  currentSegmentDispatched,
+  startedItsRun,
+} from './deliveries/undispatched-items';
 
 export type NewChatMessage = {
   /** The recipient Chat. */
@@ -111,6 +115,34 @@ export class ChatMessageDeliveriesRepository {
           eq(chatDeliveries.ownerUserId, run.userId),
           eq(chatDeliveries.state, 'pending'),
           eligibleChatItem(this.db, run),
+        ),
+      );
+  }
+
+  /**
+   * Carry the messages of a segment that never dispatched to `messageId`, when
+   * the Run moves to it. Only the current message of a Run authors its items,
+   * so a message left behind would never reach the model or return.
+   */
+  async moveUndispatched(run: Run, messageId: string): Promise<void> {
+    if (
+      run.messageId === null ||
+      (await currentSegmentDispatched(this.db, run))
+    ) {
+      return;
+    }
+
+    await this.db
+      .update(chatDeliveries)
+      .set({ deliveredMessageId: messageId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(chatDeliveries.chatId, run.chatId),
+          eq(chatDeliveries.ownerUserId, run.userId),
+          eq(chatDeliveries.producer, 'chat'),
+          eq(chatDeliveries.state, 'delivered'),
+          eq(chatDeliveries.runId, run.id),
+          eq(chatDeliveries.deliveredMessageId, run.messageId),
         ),
       );
   }

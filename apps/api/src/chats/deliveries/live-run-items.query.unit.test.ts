@@ -420,6 +420,43 @@ describe('the messages of a segment that never dispatched', () => {
     expect(await outcomeOf(run)).toEqual({ started: [], returned: [id] });
   });
 
+  /** Move the undispatched messages, and list what the new message holds. */
+  const movedBy = (run: Run, as = run.userId) =>
+    tenantDb.runAs(as, async (tx) => {
+      const messages = new ChatMessageDeliveriesRepository(tx);
+      const messageId = crypto.randomUUID();
+      await messages.moveUndispatched(run, messageId);
+
+      return messages.listDeliveredFor(run.chatId, run.userId, messageId);
+    });
+
+  it('a Run that moves before its dispatch carries its messages', async () => {
+    const { run, id } = await runWithMessage('agent');
+    const joined = await delivered(run);
+    await append(run, 'run.delivered', [joined]);
+    // Only the messages of this Run move, and only the delivered ones.
+    await message(run, 'default');
+    const other = await delivered({ ...run, id: crypto.randomUUID() });
+
+    expect(await movedBy(run, await createOwner())).toEqual([]);
+    expect(await movedBy(run)).toMatchObject([
+      { item: { id, runId: run.id }, started: true },
+      { item: { id: joined, runId: run.id }, started: false },
+    ]);
+    expect(
+      await tenantDb.runAs(run.userId, (tx) =>
+        new ChatDeliveriesRepository(tx).findById(other, run.userId),
+      ),
+    ).toMatchObject({ deliveredMessageId: run.messageId });
+  });
+
+  it('a Run that moves after its dispatch carries nothing', async () => {
+    const { run } = await runWithMessage('owner');
+    await append(run, 'model.requested');
+
+    expect(await movedBy(run)).toEqual([]);
+  });
+
   it('another owner returns no message', async () => {
     const { run, id } = await runWithMessage('owner');
 

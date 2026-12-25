@@ -159,6 +159,9 @@ return. The context item is authored at dispatch (D7), so a returned item leaves
 column records which item started a Run. The item started its Run when that Run has the origin `agent`
 and no `run.delivered` event of that Run names the item. The same rule gives the relation of D7.
 
+Continue on next candidate moves a Run to a new message, also before its first dispatch. The items of
+the old message then move with the Run, because D7 reads the items of the current message.
+
 A message-started Run can end before its first dispatch, at pickup or by a Stop while it is queued.
 Its host message then has no item. A Regenerate of that turn authors the item at its own first
 dispatch, from the delivered row that names the host message. The job-notice path skips a row whose
