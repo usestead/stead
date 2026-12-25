@@ -28,6 +28,7 @@ import {
   isContextItemPart,
   type ContextItemPart,
 } from '../../chats/context-item';
+import { createRunForMessage } from '../../chats/run-creation';
 import { isModelChangePayload } from '../../chats/context-item-producers';
 import { RunningReplyRepository } from '../../chats/running-reply-repository';
 import { runs, type AwaitingQuota, type Message } from '../../db/schema';
@@ -172,10 +173,12 @@ describe('Continue on next candidate from a quota wait', () => {
     selector = '@coding',
     options: {
       resumeAt?: AwaitingQuota['resumeAt'];
-      beforeWait?: (seeded: SeededRun) => Promise<void>;
+      /** Prepares the turn before its Run starts, and names the Run to park. */
+      prepare?: (seeded: SeededRun) => Promise<SeededRun>;
     } = {},
   ): Promise<ParkedRun> {
-    const seeded = await fx.seed('park this turn');
+    const first = await fx.seed('park this turn');
+    const seeded = (await options.prepare?.(first)) ?? first;
 
     const attemptId = await fx.db(async (tx) => {
       await new ChatsRepository(tx).setModelSelection(
@@ -225,7 +228,6 @@ describe('Continue on next candidate from a quota wait', () => {
     });
 
     await fx.storeItems(seeded.chatId, ['steer while parked']);
-    await options.beforeWait?.(seeded);
     const waiting = awaited(options.resumeAt);
 
     await fx.harness.moduleRef.get(RunWaitService).suspendForQuota({
@@ -485,9 +487,11 @@ describe('Continue on next candidate from a quota wait', () => {
     it('keeps the message of a Run that parked before its first dispatch', async () => {
       const parked = await parkedRun('@coding', {
         resumeAt: 'preDispatch',
-        beforeWait: async (seeded) => {
+        prepare: async (seeded) => {
           await startOn(seeded, 'round 3');
           await writeMessage(seeded.chatId, 'round 4');
+
+          return seeded;
         },
       });
 
@@ -500,6 +504,59 @@ describe('Continue on next candidate from a quota wait', () => {
       expect(
         events.filter(({ eventType }) => eventType === 'run.delivered'),
       ).toMatchObject([{ payload: { cause: 'failover' } }]);
+    });
+
+    it('keeps the message of an earlier Run that a Regenerate then parked with', async () => {
+      const parked = await parkedRun('@coding', {
+        resumeAt: 'preDispatch',
+        prepare: async (seeded) => {
+          await startOn(seeded, 'round 3');
+
+          const { run } = await fx.db(async (tx) => {
+            await new RunsRepository(tx).markFinished(
+              seeded.runId,
+              fx.userId,
+              'failed',
+            );
+
+            const message = await new MessagesRepository(tx).findById(
+              seeded.chatId,
+              fx.userId,
+              seeded.userMessage.id,
+            );
+
+            if (!message) throw new Error('The turn has no message.');
+
+            return createRunForMessage(
+              tx,
+              {
+                userId: fx.userId,
+                chatId: seeded.chatId,
+                modelId: CODEX.id,
+                selector: '@coding',
+                effort: 'high',
+                selectedEffort: 'high',
+                selectionRevision: 1,
+                permissionMode: 'default',
+                targetRunId: randomUUID(),
+                followUp: {
+                  action: 'regenerate',
+                  sourceRunId: seeded.runId,
+                  replacesUsage: false,
+                  notice: false,
+                },
+              },
+              message,
+            );
+          });
+
+          return { ...seeded, runId: run.id };
+        },
+      });
+
+      expect((await continueRun(parked)).stored).toEqual([
+        { onSwitch: true, body: 'round 3', relation: 'started' },
+      ]);
     });
   });
 

@@ -9,13 +9,11 @@
 import {
   chatMessageHead,
   createChatMessageItem,
+  holdsChatMessageItem,
   type ChatMessage,
 } from '../../chats/chat-message-item';
 import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
-import {
-  isContextItemPart,
-  type AuthoredContextItemPart,
-} from '../../chats/context-item';
+import { type AuthoredContextItemPart } from '../../chats/context-item';
 import { type ChatDelivery } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 import { formatArtifactLocator } from '../../tools/artifact-locator';
@@ -76,11 +74,7 @@ export async function createChatMessageContext(
 ): Promise<ChatMessageContext> {
   const context: ChatMessageContext = { items: [], artifacts: [] };
 
-  const authored = input.triggerParts.some(
-    (part) => isContextItemPart(part) && part.data.producer === 'chat-message',
-  );
-
-  if (authored) return context;
+  if (holdsChatMessageItem(input.triggerParts)) return context;
 
   const { run } = input;
 

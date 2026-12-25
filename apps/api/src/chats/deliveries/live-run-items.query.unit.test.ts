@@ -2,11 +2,17 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { chatDeliveries, users, type Run } from '../../db/schema';
+import {
+  chatDeliveries,
+  messages as storedMessages,
+  users,
+  type Run,
+} from '../../db/schema';
 import { type PermissionMode } from '../../db/schema/permission-mode';
 import { TenantDbService } from '../../db/tenant-db.service';
 import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { createChatMessageItem } from '../chat-message-item';
 import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { type BoundaryRun } from './boundary-items';
@@ -420,41 +426,58 @@ describe('the messages of a segment that never dispatched', () => {
     expect(await outcomeOf(run)).toEqual({ started: [], returned: [id] });
   });
 
-  /** Move the undispatched messages, and list what the new message holds. */
+  /** Move the unsent messages of the turn, and list what the new message holds. */
   const movedBy = (run: Run, as = run.userId) =>
     tenantDb.runAs(as, async (tx) => {
       const messages = new ChatMessageDeliveriesRepository(tx);
-      const messageId = crypto.randomUUID();
-      await messages.moveUndispatched(run, messageId);
+      const to = crypto.randomUUID();
+      await messages.moveUnsent(run, run.messageId ?? '', to);
 
-      return messages.listDeliveredFor(run.chatId, run.userId, messageId);
+      return messages.listDeliveredFor(run.chatId, run.userId, to);
     });
 
-  it('a Run that moves before its dispatch carries its messages', async () => {
+  it('a turn that moves carries its unsent messages, also of an earlier Run', async () => {
     const { run, id } = await runWithMessage('agent');
     const joined = await delivered(run);
     await append(run, 'run.delivered', [joined]);
-    // Only the messages of this Run move, and only the delivered ones.
     await message(run, 'default');
-    const other = await delivered({ ...run, id: crypto.randomUUID() });
+    // A follow-up Run of the turn moves it.
+    const followUp = { ...run, id: crypto.randomUUID() };
 
-    expect(await movedBy(run, await createOwner())).toEqual([]);
-    expect(await movedBy(run)).toMatchObject([
+    expect(await movedBy(followUp, await createOwner())).toEqual([]);
+    expect(await movedBy(followUp)).toMatchObject([
       { item: { id, runId: run.id }, started: true },
       { item: { id: joined, runId: run.id }, started: false },
     ]);
-    expect(
-      await tenantDb.runAs(run.userId, (tx) =>
-        new ChatDeliveriesRepository(tx).findById(other, run.userId),
-      ),
-    ).toMatchObject({ deliveredMessageId: run.messageId });
   });
 
-  it('a Run that moves after its dispatch carries nothing', async () => {
-    const { run } = await runWithMessage('owner');
-    await append(run, 'model.requested');
+  it('a turn whose message holds the stored item carries nothing', async () => {
+    const { run, id } = await runWithMessage('agent');
+    await tenantDb.runAs(run.userId, (tx) =>
+      tx
+        .update(storedMessages)
+        .set({
+          parts: [
+            createChatMessageItem({
+              runId: run.id,
+              message: {
+                kind: 'written',
+                senderChatId: crypto.randomUUID(),
+                sourceRunId: crypto.randomUUID(),
+                title: null,
+                body: 'default',
+              },
+              started: true,
+              artifactLocator: undefined,
+              writeOffered: true,
+            }),
+          ],
+        })
+        .where(eq(storedMessages.id, run.messageId ?? '')),
+    );
 
     expect(await movedBy(run)).toEqual([]);
+    expect((await outcomeOf(run)).started).toEqual([id]);
   });
 
   it('another owner returns no message', async () => {

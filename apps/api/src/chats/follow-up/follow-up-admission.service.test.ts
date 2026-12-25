@@ -32,6 +32,7 @@ import {
   RunsRepository,
 } from '../../runs/runs-repository';
 import { asDouble } from '../../testing/support';
+import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
 import { QueuePauseRepository } from '../queue-pause-repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { type CheckpointMessage } from '../messages-repository';
@@ -367,6 +368,11 @@ function makeService() {
         sourceRunId: runInput.sourceRunId ?? null,
       }),
     );
+
+  vi.spyOn(
+    ChatMessageDeliveriesRepository.prototype,
+    'moveUnsent',
+  ).mockResolvedValue(undefined);
 
   const resumeQueue = vi
     .spyOn(QueuePauseRepository.prototype, 'clear')

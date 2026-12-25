@@ -15,7 +15,10 @@ import { type ChatMessageKind } from '../db/schema';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import { formatChatLocator } from './chat-locator';
 import { chatTitleLabel } from './chat-row';
-import { type AuthoredContextItemPart } from './context-item';
+import {
+  isContextItemPart,
+  type AuthoredContextItemPart,
+} from './context-item';
 import { createRenderedContextItem } from './context-item-shared';
 
 const renderChatMessage = loadPackagedTemplate<{
@@ -36,6 +39,13 @@ export type ChatMessage = {
   readonly title: string | null;
   readonly body: string;
 };
+
+/** Whether a received message holds the items of its Chat-to-Chat messages. */
+export function holdsChatMessageItem(parts: ReadonlyArray<unknown>): boolean {
+  return parts.some(
+    (part) => isContextItemPart(part) && part.data.producer === 'chat-message',
+  );
+}
 
 /** The start of a body, up to the inline bound of a tool result. */
 export function chatMessageHead(body: string): string {

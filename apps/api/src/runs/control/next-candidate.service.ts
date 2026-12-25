@@ -186,11 +186,12 @@ async function deliverSwitch(
 
   const { items, message } = await storeSwitchMessage(tx, input);
 
-  // Before the move: its `run.delivered` event starts a segment of its own.
-  await new ChatMessageDeliveriesRepository(tx).moveUndispatched(
-    run,
-    message.id,
-  );
+  if (run.messageId !== null)
+    await new ChatMessageDeliveriesRepository(tx).moveUnsent(
+      run,
+      run.messageId,
+      message.id,
+    );
 
   const effort = effortFor(
     run.selectedEffort,

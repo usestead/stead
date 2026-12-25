@@ -251,8 +251,8 @@ function makeService(
     'lockPendingBoundary',
   ).mockResolvedValue(input.pending ?? []);
 
-  const moveUndispatched = vi
-    .spyOn(ChatMessageDeliveriesRepository.prototype, 'moveUndispatched')
+  const moveUnsent = vi
+    .spyOn(ChatMessageDeliveriesRepository.prototype, 'moveUnsent')
     .mockResolvedValue(undefined);
 
   vi.spyOn(RunEventsRepository.prototype, 'listByRunId').mockResolvedValue([]);
@@ -294,7 +294,7 @@ function makeService(
     createMessage,
     createUserMessage,
     markDelivered,
-    moveUndispatched,
+    moveUnsent,
   };
 }
 
@@ -324,8 +324,9 @@ describe('moving a quota-waiting Run to its next candidate', () => {
     });
 
     expect(outcome.kind).toBe('moved');
-    expect(api.moveUndispatched).toHaveBeenCalledExactlyOnceWith(
+    expect(api.moveUnsent).toHaveBeenCalledExactlyOnceWith(
       parkedRun,
+      parkedRun.messageId,
       deliveredMessage.id,
     );
     expect(api.setModelSelection).toHaveBeenCalledWith(

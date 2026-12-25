@@ -396,7 +396,7 @@ A Chat-to-Chat message MUST NOT cancel, interrupt, or expire a Run of the recipi
 
 #### Scenario: The recipient Chat has a stuck Run
 
-- **WHEN** a Chat-to-Chat message arrives at a Chat whose Run is stuck
+- **WHEN** a Chat-to-Chat message arrives at a Chat whose stuck Run has the status `running_model`
 - **THEN** the Run keeps its status, and the message stays pending
 
 ### Requirement: A message that a Run took but did not send returns to pending
@@ -521,6 +521,12 @@ A Run that a Chat-to-Chat message started can end before its first model request
 - **WHEN** a Chat-to-Chat message starts a Run, the Run fails before its first model request, and the owner chooses Regenerate
 - **THEN** the first model request of the Regenerate Run holds the `chat-message` context item of that message
 - **AND** the host message holds that item one time
+
+#### Scenario: Continue on next candidate after a failure at pickup
+
+- **WHEN** a Chat-to-Chat message starts a Run, the Run fails before its first model request, and the owner continues on the next candidate
+- **THEN** the first model request of the new Run holds the `chat-message` context item of that message
+- **AND** the item says that the message started the Run
 
 ### Requirement: The context item records its message as separate fields
 

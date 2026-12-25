@@ -10,18 +10,16 @@ import {
   chatDeliveries,
   type ChatDelivery,
   type ChatMessageKind,
-  type Run,
 } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
+import { holdsChatMessageItem } from './chat-message-item';
+import { MessagesRepository } from './chats-repository';
 import {
   eligibleChatItem,
   type BoundaryRun,
 } from './deliveries/boundary-items';
-import {
-  currentSegmentDispatched,
-  startedItsRun,
-} from './deliveries/undispatched-items';
+import { startedItsRun } from './deliveries/undispatched-items';
 
 export type NewChatMessage = {
   /** The recipient Chat. */
@@ -120,29 +118,34 @@ export class ChatMessageDeliveriesRepository {
   }
 
   /**
-   * Carry the messages of a segment that never dispatched to `messageId`, when
-   * the Run moves to it. Only the current message of a Run authors its items,
-   * so a message left behind would never reach the model or return.
+   * Carry the messages of a received message that no request sent to `to`, when
+   * the turn moves there. The lookup is by the message and not by the Run, as
+   * for the author of the items, because a follow-up Run can hold the message
+   * of an earlier Run. Each item keeps its Run, which tells if it started one.
    */
-  async moveUndispatched(run: Run, messageId: string): Promise<void> {
-    if (
-      run.messageId === null ||
-      (await currentSegmentDispatched(this.db, run))
-    ) {
-      return;
-    }
+  async moveUnsent(
+    chat: { readonly chatId: string; readonly userId: string },
+    from: string,
+    to: string,
+  ): Promise<void> {
+    const received = await new MessagesRepository(this.db).findById(
+      chat.chatId,
+      chat.userId,
+      from,
+    );
+
+    if (!received || holdsChatMessageItem(received.parts)) return;
 
     await this.db
       .update(chatDeliveries)
-      .set({ deliveredMessageId: messageId, updatedAt: new Date() })
+      .set({ deliveredMessageId: to, updatedAt: new Date() })
       .where(
         and(
-          eq(chatDeliveries.chatId, run.chatId),
-          eq(chatDeliveries.ownerUserId, run.userId),
+          eq(chatDeliveries.chatId, chat.chatId),
+          eq(chatDeliveries.ownerUserId, chat.userId),
           eq(chatDeliveries.producer, 'chat'),
           eq(chatDeliveries.state, 'delivered'),
-          eq(chatDeliveries.runId, run.id),
-          eq(chatDeliveries.deliveredMessageId, run.messageId),
+          eq(chatDeliveries.deliveredMessageId, from),
         ),
       );
   }

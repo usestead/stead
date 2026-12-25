@@ -13,6 +13,7 @@ import {
 import { type NextCandidate } from '../../models/model-selection';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { type ContinueNextDecision } from './follow-up-decisions';
+import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
 import { openContinueNextCandidate } from './continue-next-candidate';
 
 const now = new Date('2026-11-23T13:00:00.000Z');
@@ -159,6 +160,7 @@ function decision(
 let createRun: MockInstance<RunsRepository['create']>;
 let createMessage: MockInstance<MessagesRepository['create']>;
 let setSelection: MockInstance<ChatsRepository['setModelSelection']>;
+let moveUnsent: MockInstance<ChatMessageDeliveriesRepository['moveUnsent']>;
 
 /** The hold the switch stored on the Chat's selection, with its target. */
 function expectHold(modelId: string, revertAt: string): void {
@@ -189,6 +191,9 @@ beforeEach(() => {
   vi.spyOn(ChatsRepository.prototype, 'transactionNow').mockResolvedValue(now);
   setSelection = vi
     .spyOn(ChatsRepository.prototype, 'setModelSelection')
+    .mockResolvedValue(undefined);
+  moveUnsent = vi
+    .spyOn(ChatMessageDeliveriesRepository.prototype, 'moveUnsent')
     .mockResolvedValue(undefined);
   vi.spyOn(RunEventsRepository.prototype, 'append').mockImplementation(
     (eventRunId, eventType, payload) =>
@@ -232,6 +237,11 @@ describe('openContinueNextCandidate', () => {
       config: { ...BUILT_IN_DEFAULTS, models: [nextModel, oldModel] },
     });
 
+    expect(moveUnsent).toHaveBeenCalledExactlyOnceWith(
+      { chatId: chat.id, userId: chat.ownerUserId },
+      userMessage.id,
+      switchMessage.id,
+    );
     expect(updateReply).toHaveBeenCalledWith({
       id: reply.id,
       chatId: chat.id,

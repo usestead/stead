@@ -92,11 +92,7 @@ export function startedItsRun(db: Db, ownerUserId: string): SQL {
   )})`;
 }
 
-/** Whether a model request followed the latest delivery of `run`. */
-export async function currentSegmentDispatched(
-  db: Db,
-  run: Run,
-): Promise<boolean> {
+async function currentSegmentDispatched(db: Db, run: Run): Promise<boolean> {
   const delivery = await db
     .select({ sequence: runEvents.sequence })
     .from(runEvents)
