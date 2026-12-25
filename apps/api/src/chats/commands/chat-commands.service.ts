@@ -28,6 +28,7 @@ import {
 import { RunWaitService } from '../../runs/run-wait.service';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { createCompactionRun, runSelectionFields } from '../run-creation';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { storeSelectionUpdate } from '../selection-update';
 import { retryRunTransaction } from '../../runs/run-transaction';
 import { TitleService } from '../../titles/title.service';
@@ -264,11 +265,13 @@ export class ChatCommandsService {
 
     const resolved = await this.storeCompactSelection(tx, chat, input);
 
-    const blocked = await this.queueBlockedCompact(tx, input, resolved);
+    const admitted =
+      (await this.queueBlockedCompact(tx, input, resolved)) ??
+      (await createIdleCompactRun(tx, input, resolved, focus));
 
-    if (blocked !== undefined) return blocked;
+    await new QueuePauseRepository(tx).clear(input.chatId, input.userId);
 
-    return createIdleCompactRun(tx, input, resolved, focus);
+    return admitted;
   }
 
   /**

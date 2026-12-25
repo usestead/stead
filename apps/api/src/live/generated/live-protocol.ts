@@ -281,6 +281,7 @@ export const chatDeliveriesMessageSchema = z
   .object({
     type: z.literal('chat.deliveries'),
     chatId: z.string().uuid(),
+    paused: z.boolean(),
     items: z.array(chatDeliveryResponseSchema),
   })
   .strict();

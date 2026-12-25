@@ -21,6 +21,7 @@ import { noopSkillCatalog } from '../../testing/skill-catalog.stub';
 
 import { TenantDbService } from '../../db/tenant-db.service';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { MediaService } from '../../media/media.service';
 import {
   resolveEffortSelection,
@@ -164,6 +165,7 @@ function previousRun(overrides: Partial<Run> = {}): Run {
     ...overrides,
     followUpAction: null,
     sourceRunId: null,
+    writeChainId: '0c9f4c2e-5a3d-4f0b-9d59-3b1d6f1f7a10',
   };
 }
 
@@ -298,6 +300,7 @@ describe('ChatLoopService accept/worker context binding', () => {
       workspaceGeneration: 0,
       artifactSeq: 0,
       mcpLoginNotices: {},
+      queuePausedAt: null,
       workspaceTold: null,
       workspaceToldFrom: null,
       workspaceToldAvailable: null,
@@ -552,6 +555,7 @@ describe('ChatLoopService accept/worker context binding', () => {
         awaiting: null,
         followUpAction: null,
         sourceRunId: null,
+        writeChainId: '0c9f4c2e-5a3d-4f0b-9d59-3b1d6f1f7a10',
       });
 
     vi.spyOn(
@@ -562,6 +566,10 @@ describe('ChatLoopService accept/worker context binding', () => {
       ChatDeliveriesRepository.prototype,
       'deliverPendingJobNotices',
     ).mockResolvedValue(undefined);
+    // The Chat of this suite is a stub with no row to clear a pause on.
+    vi.spyOn(QueuePauseRepository.prototype, 'clear').mockResolvedValue(
+      undefined,
+    );
 
     vi.spyOn(RunsRepository.prototype, 'markStarted').mockImplementation(
       (runId) =>
@@ -658,6 +666,7 @@ describe('ChatLoopService accept/worker context binding', () => {
           awaiting: null,
           followUpAction: null,
           sourceRunId: null,
+          writeChainId: '0c9f4c2e-5a3d-4f0b-9d59-3b1d6f1f7a10',
         }),
       );
 

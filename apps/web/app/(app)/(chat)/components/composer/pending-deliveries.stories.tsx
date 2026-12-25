@@ -176,7 +176,7 @@ export const OrderedRows: Story = {
 };
 
 /**
- * With no live Run nothing delivers on its own, and the stack says so.
+ * No owner item of a paused queue starts a Run on its own, and the stack says so.
  *
  * @summary a paused queue is labelled
  */
@@ -188,7 +188,9 @@ export const Paused: Story = {
   },
   play: async ({ canvas }) => {
     await expect(
-      canvas.getByText(/Paused — nothing runs until you send or steer an item/),
+      canvas.getByText(
+        /Paused — your queued items wait until you send or steer one/,
+      ),
     ).toBeVisible();
   },
 };

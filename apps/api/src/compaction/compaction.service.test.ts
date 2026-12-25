@@ -109,6 +109,7 @@ const sourceRun: Run = {
   permissionMode: 'default' as const,
   followUpAction: null,
   sourceRunId: null,
+  writeChainId: '0c9f4c2e-5a3d-4f0b-9d59-3b1d6f1f7a10',
 };
 
 const sourceReceipt: SystemPromptReceipt = {

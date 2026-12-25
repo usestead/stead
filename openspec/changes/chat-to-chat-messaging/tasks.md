@@ -2,7 +2,7 @@
 
 Serves [#1903](https://github.com/usestead/stead/issues/1903). The feature has no cutover
 sub-issues: the layers below reference the issue, and the last implementation layer closes it.
-No implementation branch exists before Leo approves the proposal.
+Leo asked on 2026-12-25 to implement the proposal in stacked PRs, with a review between the layers, and to mark each PR ready once it settles. That request authorizes the implementation layers before the proposal merges. It does not authorize a merge.
 
 ```text
 master <- chat-to-chat-messaging/proposal
@@ -15,7 +15,7 @@ master <- chat-to-chat-messaging/proposal
 
 | Layer | Branch                                  | Parent                                  | Owns                                                                                            | Authored estimate | Closes              |
 | ----- | --------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------: | ------------------- |
-| 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                      |              ~900 | none (`Refs #1903`) |
+| 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                      |            ~2,200 | none (`Refs #1903`) |
 | 2     | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/foundations`    | `write` on a Chat locator, delivery to a live Run, the message-started Run, the item, the limit |            ~2,900 | none (`Refs #1903`) |
 | 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/send`           | The transcript notice and the pending list row                                                  |              ~800 | none (`Refs #1903`) |
 | 4     | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/owner-surfaces` | The fallback relay, the failure notice, dropped events, and their notices                       |            ~1,600 | `Closes #1903`      |
@@ -46,14 +46,14 @@ for each scenario of that requirement passes. Requirement names are from
 
 ## 1. `chat-to-chat-messaging/foundations`
 
-- [ ] 1.1 Add the `write_chains` table with forced RLS and an owner policy, `runs.write_chain_id` with its default, and `chat_deliveries.write_chain_id` (design D6). Verify that `pnpm db:generate` then reports no schema changes and that `pnpm --filter api db:check` passes.
-- [ ] 1.2 Add the chain store: the one-statement charge with a limit argument, and removal with the last Run or item that holds the chain id (D6). Verify with database tests of the store: two parallel first charges of one chain give the count 2, two charges at one below the limit give exactly one success, and a chain row stays while another Run holds its id.
-- [ ] 1.3 Verify isolation in the database.
+- [x] 1.1 Add the `write_chains` table with forced RLS and an owner policy, `runs.write_chain_id` with its default, and `chat_deliveries.write_chain_id` (design D6). Verify that `pnpm db:generate` then reports no schema changes and that `pnpm --filter api db:check` passes.
+- [x] 1.2 Add the chain store: the one-statement charge with a limit argument, and removal with the last Run or item that holds the chain id (D6). Verify with database tests of the store: two parallel first charges of one chain give the count 2, two charges at one below the limit give exactly one success, and a chain row stays while another Run holds its id.
+- [x] 1.3 Verify isolation in the database.
   - "A write chain belongs to one owner"
-- [ ] 1.4 Store the queue pause on the Chat: set it whenever a Run ends while owner items are pending and none of them starts a Run, clear it on each act of the owner, read it in promotion, and report it in the deliveries API (design D2). The migration sets it for each Chat that is paused today. Prove the completed-Run scenarios through a job-notice Run on a queue that a promotion paused, because no Chat-to-Chat message exists in this layer. Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation. Verify that `pnpm db:generate` reports no schema changes.
+- [x] 1.4 Store the queue pause on the Chat: set it whenever a Run ends while owner items are pending and none of them starts a Run, clear it on each act of the owner, read it in promotion, and report it in the deliveries API (design D2). The migration sets it for each Chat that is paused today. Prove the completed-Run scenarios through a job-notice Run on a queue that a promotion paused, because no Chat-to-Chat message exists in this layer. Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation. Verify that `pnpm db:generate` reports no schema changes.
   - `run-steering`: "The queue pauses after a Run that does not complete"
   - `run-steering`: "Queue items start one Run each after a completed Run"
-- [ ] 1.5 Label the queue as paused from the stored state in the web client. Verify with stories. Update the queue pause paragraph of `SPEC.md`, and add `.changeset/chat-to-chat-messaging.md`.
+- [x] 1.5 Label the queue as paused from the stored state in the web client. Verify with stories. Update the queue pause paragraph of `SPEC.md`, and add `.changeset/chat-to-chat-messaging.md`.
   - `run-steering`: "The transcript shows delivered messages and interrupts"
 
 ## 2. `chat-to-chat-messaging/send`

@@ -294,7 +294,7 @@ components:
     chatDeliveries:
       name: chat.deliveries
       title: Pending items of a Chat
-      summary: The Chat's complete pending items, in `GET /api/v1/chats/{chatId}/deliveries` order, after any change (a new item, a withdrawal, a delivery). An empty list means none is pending.
+      summary: The Chat's complete pending items, in `GET /api/v1/chats/{chatId}/deliveries` order, after any change (a new item, a withdrawal, a delivery), and whether its queue is paused, also when only the pause changes. An empty list means none is pending.
       payload:
         $ref: '#/components/schemas/ChatDeliveriesMessage'
       examples:
@@ -303,6 +303,7 @@ components:
           payload:
             type: chat.deliveries
             chatId: 0b7e6c1a-3f52-4d8e-9a41-6c2d5e8f1b37
+            paused: false
             items:
               - id: 7a1d4c2e-8b35-4f60-a9d7-3e5c1b0f8264
                 chatId: 0b7e6c1a-3f52-4d8e-9a41-6c2d5e8f1b37
@@ -321,6 +322,7 @@ components:
           payload:
             type: chat.deliveries
             chatId: 0b7e6c1a-3f52-4d8e-9a41-6c2d5e8f1b37
+            paused: false
             items:
               - id: 96483e29-85ef-4276-8f66-e8225498083e
                 chatId: 0b7e6c1a-3f52-4d8e-9a41-6c2d5e8f1b37
@@ -528,6 +530,7 @@ components:
           - type
           - chatId
           - items
+          - paused
         properties:
           type:
             type: string
@@ -536,6 +539,8 @@ components:
           chatId:
             type: string
             format: uuid
+          paused:
+            type: boolean
           items:
             type: array
             items:

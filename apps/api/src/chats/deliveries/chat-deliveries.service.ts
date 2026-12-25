@@ -39,6 +39,7 @@ import {
   type ChatDeliveryView,
 } from '../chat-deliveries.repository';
 import { ChatsRepository } from '../chats-repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { storeSelectionUpdate } from '../selection-update';
 import { type ChangeableDeliveryMode } from '../dto/chat-deliveries.dto';
 import { RunWaitService } from '../../runs/run-wait.service';
@@ -81,18 +82,20 @@ export class ChatDeliveriesService {
     private readonly monitors: Pick<MonitorRegistry, 'withdraw'>,
   ) {}
 
-  /** The pending items of the Chat, first to deliver first. */
+  /** The pending items of the Chat, first to deliver first, and its pause. */
   listPending(
     chatId: string,
     userId: string,
-  ): Promise<Array<ChatDeliveryView>> {
+  ): Promise<{ items: Array<ChatDeliveryView>; paused: boolean }> {
     return this.tenantDb.runAs(userId, async (tx) => {
-      await this.requireChat(new ChatsRepository(tx), chatId, userId);
+      const chat = await new ChatsRepository(tx).findById(chatId, userId);
 
-      return (
-        this.pendingViews?.list(tx, chatId, userId) ??
-        new ChatDeliveriesRepository(tx).listPendingViews(chatId, userId)
-      );
+      if (!chat) throw new NotFoundException(`Chat ${chatId} not found`);
+
+      const items = await (this.pendingViews?.list(tx, chatId, userId) ??
+        new ChatDeliveriesRepository(tx).listPendingViews(chatId, userId));
+
+      return { items, paused: chat.queuePausedAt !== null };
     });
   }
 
@@ -193,6 +196,8 @@ export class ChatDeliveriesService {
         if (!changed)
           throw await this.missOf(items, chatId, deliveryId, userId);
 
+        await new QueuePauseRepository(tx).clear(chatId, userId);
+
         if (slot.state !== 'blocked')
           return this.startChangedItem(tx, chat, changed);
 
@@ -282,15 +287,5 @@ export class ChatDeliveriesService {
     return existing?.chatId === chatId
       ? new ConflictException('The item is no longer pending')
       : new NotFoundException(`Delivery ${deliveryId} not found`);
-  }
-
-  private async requireChat(
-    chats: ChatsRepository,
-    chatId: string,
-    userId: string,
-  ): Promise<void> {
-    if (!(await chats.findById(chatId, userId))) {
-      throw new NotFoundException(`Chat ${chatId} not found`);
-    }
   }
 }

@@ -6,8 +6,7 @@
  * follow-up does not execute are doubled: the model catalog, the stream
  * bridge, the abort registry, and the queue dispatch.
  *
- * TEST_DATABASE_URL-gated; run by test:integration with the other
- * .integration suites.
+ * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
 
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -50,6 +49,7 @@ import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import type { FollowUpRequestInput } from './follow-up-admission.service';
 
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { createCompactionCheckpointPart } from '../context-item-producers';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { deliverPendingSteering } from '../../runs/control/segment-delivery';
@@ -57,7 +57,9 @@ import { newChatJob } from '../../testing/chat-job-rows';
 import type { PermissionMode } from '../../db/schema/permission-mode';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
-const describeIfDb = TEST_DB_URL ? describe : describe.skip;
+
+if (TEST_DB_URL === undefined)
+  throw new Error('Run this suite with pnpm --filter api test:integration.');
 
 const MODEL_ID = 'system:openai:gpt-5.4-mini';
 
@@ -133,12 +135,12 @@ function modelValidator(): ModelSelectionValidator {
   };
 }
 
-describeIfDb('follow-up admission', () => {
+describe('follow-up admission', () => {
   let api: Api;
 
   beforeAll(async () => {
-    const ssl = /sslmode=require/.test(TEST_DB_URL!) ? 'require' : false;
-    const sql = postgres(TEST_DB_URL!, { ssl, max: 5 });
+    const ssl = /sslmode=require/.test(TEST_DB_URL) ? 'require' : false;
+    const sql = postgres(TEST_DB_URL, { ssl, max: 5 });
     const db = drizzle({ client: sql });
     const tenantDb = new TenantDbService(db);
     const userId = crypto.randomUUID();
@@ -382,6 +384,31 @@ describeIfDb('follow-up admission', () => {
 
       return chat?.updatedAt.getTime();
     });
+  }
+
+  /** Pause the Chat's queue behind one owner item, as a failed Run does. */
+  function pauseQueue(chatId: string) {
+    return api.tenantDb.runAs(api.userId, async (tx) => {
+      const deliveries = new ChatDeliveriesRepository(tx);
+      await deliveries.insertPending({
+        id: crypto.randomUUID(),
+        chatId,
+        ownerUserId: api.userId,
+        mode: 'queue',
+        parts: [{ type: 'text', text: 'queued' }],
+        settings: { permissionMode: 'default' },
+      });
+      await new QueuePauseRepository(tx).pause(chatId, api.userId);
+    });
+  }
+
+  function queuePausedAt(chatId: string) {
+    return api.tenantDb.runAs(
+      api.userId,
+      async (tx) =>
+        (await new ChatsRepository(tx).findById(chatId, api.userId))
+          ?.queuePausedAt,
+    );
   }
 
   function runById(runId: string, ownerUserId = api.userId) {
@@ -679,6 +706,23 @@ describeIfDb('follow-up admission', () => {
       });
     });
 
+    it.each([
+      { action: 'continue' } as const,
+      { action: 'regenerate', selector: MODEL_ID } as const,
+    ])('an admitted $action clears the queue pause', async (request) => {
+      const fixture = await seedTurn({
+        status: 'failed',
+        replyParts: settledCall('call-1'),
+      });
+
+      await pauseQueue(fixture.chatId);
+      expect(await queuePausedAt(fixture.chatId)).toBeInstanceOf(Date);
+
+      await admit(fixture, request);
+
+      expect(await queuePausedAt(fixture.chatId)).toBeNull();
+    });
+
     it('refuses a follow-up on an older turn and changes nothing', async () => {
       const fixture = await seedTurn({
         status: 'failed',
@@ -846,6 +890,7 @@ describeIfDb('follow-up admission', () => {
       });
 
       api.jobState.mockResolvedValue('absent');
+      await pauseQueue(fixture.chatId);
       const recencyBefore = await chatUpdatedAt(fixture.chatId);
 
       await expect(
@@ -854,6 +899,8 @@ describeIfDb('follow-up admission', () => {
         constructor: ConflictException,
         message: 'The Run that can be continued left no reply',
       });
+
+      expect(await queuePausedAt(fixture.chatId)).toBeInstanceOf(Date);
 
       // The refusal created nothing, but the expiry it found is committed.
       expect((await runById(fixture.runId))?.status).toBe('expired');

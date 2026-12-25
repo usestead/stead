@@ -7,6 +7,7 @@ import { type Db } from '../db/tenant-db.service';
 import { chatDeliveryRow } from '../testing/chat-delivery-rows';
 import { asDouble } from '../testing/support';
 import { ChatDeliveriesRepository } from './chat-deliveries.repository';
+import { QueuePauseRepository } from './queue-pause-repository';
 import { ChatsRepository } from './chats-repository';
 
 const chatId = '3f9b2ab7-8ba1-4f34-9a4e-0f6e3f6a2b10';
@@ -74,7 +75,11 @@ function spyPauseReads(options: {
     .spyOn(ChatDeliveriesRepository.prototype, 'firstPendingQueueItem')
     .mockResolvedValue(options.head);
 
-  return { lock, lockPendingSteering, firstPendingQueueItem };
+  const pauseQueue = vi
+    .spyOn(QueuePauseRepository.prototype, 'pause')
+    .mockResolvedValue(undefined);
+
+  return { lock, lockPendingSteering, firstPendingQueueItem, pauseQueue };
 }
 
 afterEach(() => {
@@ -95,6 +100,7 @@ describe('ChatDeliveriesRepository.pauseBehind', () => {
 
     expect(reads.lock).not.toHaveBeenCalled();
     expect(reads.lockPendingSteering).not.toHaveBeenCalled();
+    expect(reads.pauseQueue).not.toHaveBeenCalled();
     expect(sets).toEqual([]);
   });
 
@@ -120,13 +126,14 @@ describe('ChatDeliveriesRepository.pauseBehind', () => {
     },
   );
 
-  it('writes nothing, and reads no queue head, when no steering item is pending', async () => {
+  it('moves nothing, but pauses the queue, when no steering item is pending', async () => {
     const { db, sets } = makeDb();
     const reads = spyPauseReads({ moving: [] });
 
     await new ChatDeliveriesRepository(db).pauseBehind(runOf({}));
 
     expect(reads.firstPendingQueueItem).not.toHaveBeenCalled();
+    expect(reads.pauseQueue).toHaveBeenCalledWith(chatId, userId);
     expect(sets).toEqual([]);
   });
 

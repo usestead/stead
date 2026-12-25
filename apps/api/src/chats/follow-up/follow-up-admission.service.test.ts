@@ -32,6 +32,7 @@ import {
   RunsRepository,
 } from '../../runs/runs-repository';
 import { asDouble } from '../../testing/support';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { type CheckpointMessage } from '../messages-repository';
 import { continueKeptParts } from './continue-kept-parts';
@@ -75,6 +76,7 @@ const chat: Chat = {
   workspaceGeneration: 0,
   artifactSeq: 0,
   mcpLoginNotices: {},
+  queuePausedAt: null,
   workspaceTold: null,
   workspaceToldFrom: null,
   workspaceToldAvailable: null,
@@ -125,6 +127,7 @@ const sourceRun: Run = {
   permissionMode: 'default',
   followUpAction: null,
   sourceRunId: null,
+  writeChainId: '0c9f4c2e-5a3d-4f0b-9d59-3b1d6f1f7a10',
 };
 
 /** The reply's parts: one settled step, then the unfinished one. */
@@ -365,6 +368,10 @@ function makeService() {
       }),
     );
 
+  const resumeQueue = vi
+    .spyOn(QueuePauseRepository.prototype, 'clear')
+    .mockResolvedValue(undefined);
+
   const append = vi
     .spyOn(RunEventsRepository.prototype, 'append')
     .mockResolvedValue({
@@ -408,6 +415,7 @@ function makeService() {
     resolveSelection,
     nextCandidate,
     setModelSelection,
+    resumeQueue,
   };
 }
 
@@ -429,9 +437,12 @@ afterEach(() => {
 
 describe('FollowUpAdmissionService', () => {
   it('admits a Continue and records the Run its event log continues', async () => {
-    const { service, runAs, createRun, append, touch } = makeService();
+    const { service, runAs, createRun, append, touch, resumeQueue } =
+      makeService();
 
     const admitted = await admit(service);
+
+    expect(resumeQueue).toHaveBeenCalledWith(chat.id, chat.ownerUserId);
 
     expect(runAs).toHaveBeenCalledWith(chat.ownerUserId, expect.anything());
     // The accepted turn is the Chat's latest activity again.
@@ -703,6 +714,7 @@ describe('FollowUpAdmissionService', () => {
       candidate: 'next',
     });
 
+    expect(api.resumeQueue).toHaveBeenCalledWith(chat.id, chat.ownerUserId);
     expect(api.nextCandidate).toHaveBeenCalledWith('@coding', model.id);
     expect(admitted).toMatchObject({
       modelId: nextModel.id,
@@ -1397,6 +1409,8 @@ describe('FollowUpAdmissionService', () => {
         message: 'The Run that can be continued left no reply',
       });
 
+      // A refused request is no act of the owner, so the expiry's pause stays.
+      expect(api.resumeQueue).not.toHaveBeenCalled();
       expect(api.markFinished).toHaveBeenCalledWith(
         stuckRun.id,
         chat.ownerUserId,

@@ -4,6 +4,7 @@ import type {
   QueryKey,
 } from "@tanstack/react-query";
 
+import type { ChatDeliveriesResponse } from "../../api/generated/models";
 import { activeRunsQueryKeys } from "../chat/active-runs";
 import {
   chatListFiltersFromKey,
@@ -39,7 +40,7 @@ import type {
  *   job state changed by the same transaction;
  * - pinned-item cards and search results take the new title or name;
  * - a deletion removes the record everywhere;
- * - `chat.deliveries` replaces the Chat's pending-item list;
+ * - `chat.deliveries` replaces the Chat's pending-item list and its queue pause;
  * - `pins.replaced` replaces the pin list;
  * - `machine.upserted` replaces the Machine with that name in the Machines
  *   list, or appends it when the list does not have it yet; `machine.deleted`
@@ -65,6 +66,7 @@ export function applyLiveMessage(
         chatQueryKeys.deliveries(message.chatId),
         {
           items: message.items,
+          paused: message.paused,
         },
       );
     case "machine.upserted":
@@ -270,6 +272,15 @@ function removeChat(queryClient: QueryClient, chatId: string): void {
     queryKey: chatQueryKeys.detail(chatId),
     exact: true,
   });
+
+  // No `chat.deliveries` message follows the deletion of its Chat.
+  const deliveriesKey = chatQueryKeys.deliveries(chatId);
+
+  if (queryClient.getQueryData(deliveriesKey) !== undefined)
+    writeLiveData<ChatDeliveriesResponse>(queryClient, deliveriesKey, {
+      items: [],
+      paused: false,
+    });
 
   for (const [queryKey, data] of queryClient.getQueriesData<
     InfiniteData<Array<ChatResponse>>

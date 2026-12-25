@@ -57,6 +57,7 @@ const chat: Chat = {
   workspaceGeneration: 0,
   artifactSeq: 0,
   mcpLoginNotices: {},
+  queuePausedAt: null,
   workspaceTold: null,
   workspaceToldFrom: null,
   workspaceToldAvailable: null,
@@ -117,6 +118,7 @@ const failedRun: Run = {
   permissionMode: 'default',
   followUpAction: null,
   sourceRunId: null,
+  writeChainId: '0c9f4c2e-5a3d-4f0b-9d59-3b1d6f1f7a10',
 };
 
 const switchMessageId = '77777777-7777-4777-8777-777777777777';

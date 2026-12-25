@@ -17,7 +17,7 @@ import {
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 
-import type { ChatDeliveryResponse } from '../../chats/dto/chat-deliveries.dto';
+import type { ChatDeliveriesResponse } from '../../chats/dto/chat-deliveries.dto';
 import type { ChatListItemResponse } from '../../chats/dto/chats.dto';
 import { runStatus, type RunStatus } from '../../db/schema/chats';
 import type { MachineResponse } from '../../machines/dto/machines.dto';
@@ -40,11 +40,7 @@ export type RunPhase = RunProgressMessage['phase'];
 export type ServerLiveMessage =
   | { type: 'chat.upserted'; chat: ChatListItemResponse }
   | { type: 'chat.deleted'; chatId: string }
-  | {
-      type: 'chat.deliveries';
-      chatId: string;
-      items: Array<ChatDeliveryResponse>;
-    }
+  | ({ type: 'chat.deliveries'; chatId: string } & ChatDeliveriesResponse)
   | { type: 'machine.upserted'; machine: MachineResponse }
   | { type: 'machine.deleted'; name: string }
   | { type: 'project.upserted'; project: ProjectResponse }
@@ -275,14 +271,7 @@ export function recordJobFor(n: ChangeNotification): RecordJob | undefined {
     case 'chat_jobs':
       return chatJob(n.owner, n.chat);
     case 'chat_deliveries':
-      return {
-        key: `chat_deliveries:${n.chat}`,
-        load: async (loader) => ({
-          type: 'chat.deliveries',
-          chatId: n.chat,
-          items: await loader.deliveries(n.owner, n.chat),
-        }),
-      };
+      return deliveriesJob(n.owner, n.chat);
     case 'machine':
       return n.deleted
         ? ready({ type: 'machine.deleted', name: n.machine })
@@ -313,6 +302,24 @@ function chatJob(owner: string, chatId: string): RecordJob {
       const chat = await loader.chat(owner, chatId);
 
       return chat && { type: 'chat.upserted', chat };
+    },
+  };
+}
+
+function deliveriesJob(owner: string, chatId: string): RecordJob {
+  return {
+    key: `chat_deliveries:${chatId}`,
+    load: async (loader) => {
+      const list = await loader.deliveries(owner, chatId);
+
+      return (
+        list && {
+          type: 'chat.deliveries',
+          chatId,
+          items: list.items,
+          paused: list.paused,
+        }
+      );
     },
   };
 }

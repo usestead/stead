@@ -18,6 +18,7 @@ export function chatDeliveryRow(
     state: 'pending',
     position: 1,
     deliveredMessageId: null,
+    writeChainId: null,
     runId: null,
     createdAt: at,
     updatedAt: at,
