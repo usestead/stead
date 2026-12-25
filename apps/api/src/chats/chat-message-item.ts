@@ -67,6 +67,10 @@ export function createChatMessageItem(input: {
   const head = chatMessageHead(message.body);
   const omitted = message.body.length - head.length;
 
+  // Without an artifact, the count is all that tells a reader of the cut.
+  const omittedCharacters =
+    artifactLocator === undefined && omitted > 0 ? omitted : undefined;
+
   return createRenderedContextItem({
     producer: 'chat-message',
     form: 'notice',
@@ -79,6 +83,7 @@ export function createChatMessageItem(input: {
       title,
       body: head,
       ...(artifactLocator !== undefined && { artifactLocator }),
+      ...(omittedCharacters !== undefined && { omittedCharacters }),
     },
     body: renderChatMessage({
       senderLocator: formatChatLocator(senderChatId),
@@ -86,8 +91,7 @@ export function createChatMessageItem(input: {
       title: escapeChatMessageTags(chatTitleLabel(title)),
       body: escapeChatMessageTags(neutralizeReservedDelimiters(head)),
       artifactLocator,
-      omittedCharacters:
-        artifactLocator === undefined && omitted > 0 ? omitted : undefined,
+      omittedCharacters,
       writeOffered: input.writeOffered,
     }),
   });

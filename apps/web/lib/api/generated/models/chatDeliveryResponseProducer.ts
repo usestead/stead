@@ -13,4 +13,5 @@ export const ChatDeliveryResponseProducer = {
   owner: "owner",
   job: "job",
   monitor: "monitor",
+  chat: "chat",
 } as const;

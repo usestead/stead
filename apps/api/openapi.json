@@ -7471,7 +7471,7 @@
           },
           "producer": {
             "type": "string",
-            "enum": ["owner", "job", "monitor"]
+            "enum": ["owner", "job", "monitor", "chat"]
           },
           "job": {
             "type": "string",
@@ -7497,9 +7497,23 @@
             "type": "string",
             "description": "The job locator of a monitor notice when its source is readable."
           },
+          "messageKind": {
+            "type": "string",
+            "enum": ["written"],
+            "description": "The kind of a Chat-to-Chat message."
+          },
+          "senderLocator": {
+            "type": "string",
+            "description": "The locator of the Chat that sent a Chat-to-Chat message."
+          },
+          "senderTitle": {
+            "type": "string",
+            "nullable": true,
+            "description": "The title of the sender Chat when it sent the message, or null for a Chat without a title. Present only for a Chat-to-Chat message."
+          },
           "mode": {
             "type": "string",
-            "enum": ["steer", "interrupt", "queue", "notice"]
+            "enum": ["steer", "interrupt", "queue", "notice", "chat"]
           },
           "state": {
             "type": "string",

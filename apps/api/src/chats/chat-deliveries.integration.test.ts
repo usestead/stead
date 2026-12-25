@@ -917,16 +917,32 @@ describe('chat deliveries — the queue mode', () => {
       expect(await itemsOf(chatId)).toEqual([]);
     });
 
-    it('refuses a mode change of a Chat-to-Chat message', async () => {
+    /** A message from a Chat of the owner that waits behind a live Run. */
+    async function pendingMessage() {
+      const senderChatId = await createChat();
       const { chatId, runId } = await chatWithLiveRun();
+      const [owned] = await messagesOf(chatId);
+
+      // The record of an owner send gives the Chat its owner-accepted mode, and
+      // the selection its model. Without either, a message starts no Run there.
+      await tenantDb.runAs(userAId, async (tx) => {
+        await new RunEventsRepository(tx).append(runId, 'run.created', {
+          messageId: owned?.id,
+        });
+        await new ChatsRepository(tx).setModelSelection(chatId, userAId, {
+          selector: MODEL,
+          effort: null,
+          revision: 1,
+        });
+      });
 
       const item = await tenantDb.runAs(userAId, (tx) =>
         new ChatMessageDeliveriesRepository(tx).insertPending({
           chatId,
           ownerUserId: userAId,
-          senderChatId: crypto.randomUUID(),
+          senderChatId,
           kind: 'written',
-          title: null,
+          title: 'Planner',
           body: 'Review round 3',
           sourceRun: {
             id: runId,
@@ -935,6 +951,80 @@ describe('chat deliveries — the queue mode', () => {
           },
         }),
       );
+
+      return { chatId, runId, senderChatId, item };
+    }
+
+    it('The owner withdraws a pending message', async () => {
+      const { chatId, runId, senderChatId, item } = await pendingMessage();
+      const url = `/api/v1/chats/${chatId}/deliveries`;
+
+      const row = {
+        id: item.id,
+        chatId,
+        producer: 'chat',
+        messageKind: 'written',
+        senderLocator: `chat://${senderChatId}`,
+        senderTitle: 'Planner',
+        mode: 'chat',
+        command: null,
+        parts: [],
+        createdAt: item.createdAt.toISOString(),
+      };
+
+      const listed = await request(http).get(url).set('Cookie', cookieA);
+
+      expect(listed.body).toEqual({
+        items: [{ ...row, state: 'pending' }],
+        paused: false,
+      });
+
+      const removed = await request(http)
+        .delete(`${url}/${item.id}`)
+        .set('Cookie', cookieA);
+
+      expect(removed.status).toBe(200);
+      expect(removed.body).toEqual({ ...row, state: 'withdrawn' });
+
+      const after = await request(http).get(url).set('Cookie', cookieA);
+
+      expect(after.body).toEqual({ items: [], paused: false });
+
+      await settle(runId, 'completed');
+
+      expect((await runsOf(chatId)).map(({ id }) => id)).toEqual([runId]);
+      expect(await itemsOf(senderChatId)).toEqual([]);
+    });
+
+    it('Another owner sees no pending message', async () => {
+      const { chatId, item } = await pendingMessage();
+
+      const asOther = async (id: string) => {
+        const url = `/api/v1/chats/${id}/deliveries`;
+
+        const responses = [
+          await request(http).get(url).set('Cookie', cookieB),
+          await request(http)
+            .delete(`${url}/${item.id}`)
+            .set('Cookie', cookieB),
+        ];
+
+        // The API names the id of the request, which differs between the Chats.
+        return responses.map(({ status, text }) => ({
+          status,
+          text: text.replaceAll(id, 'CHAT'),
+        }));
+      };
+
+      const foreign = await asOther(chatId);
+
+      expect(foreign.map(({ status }) => status)).toEqual([404, 404]);
+      expect(foreign).toEqual(await asOther(crypto.randomUUID()));
+      expect(await itemsOf(chatId)).toEqual([item]);
+    });
+
+    it('refuses a mode change of a Chat-to-Chat message', async () => {
+      const { chatId, item } = await pendingMessage();
 
       for (const mode of ['steer', 'interrupt']) {
         const response = await request(http)

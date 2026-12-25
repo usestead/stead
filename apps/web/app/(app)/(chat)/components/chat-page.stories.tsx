@@ -46,6 +46,7 @@ import type {
   ChatMessageResponse,
   Compaction,
 } from "@/lib/services/chat/history";
+import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
 import { rawChatMessage } from "@/lib/services/chat/message-fixtures";
 import { applyLiveMessage } from "@/lib/services/live/apply-live-message";
 import {
@@ -2655,6 +2656,63 @@ export const HidesContextParts: Story = {
 };
 
 /**
+ * A Chat-to-Chat message started the Run of this Chat. The transcript shows
+ * who sent it, above the reply that answers it.
+ *
+ * @summary a message from another Chat stands before the reply
+ */
+export const ChatMessageStartedTheRun: Story = {
+  parameters: {
+    history: [
+      ...turns(["user", 1, "Owner question"], ["assistant", 2, "First answer"]),
+      rawChatMessage({
+        id: "chat-message-3",
+        chatId: CHAT_ID,
+        role: "user",
+        seq: 3,
+        host: true,
+        parts: [chatMessageItem],
+      }),
+      rawChatMessage({
+        id: "assistant-4",
+        chatId: CHAT_ID,
+        role: "assistant",
+        seq: 4,
+        parts: [{ type: "text", text: "Two entries are weak" }],
+      }),
+    ],
+  } satisfies ChatPageParameters,
+  beforeEach: () => {
+    const { senderChatId } = chatMessageItem.data.payload;
+
+    queryClient.setQueryData(chatQueryKeys.detail(senderChatId), {
+      ...chatCard(STEAD_ROOT),
+      id: senderChatId,
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await settledChat(canvasElement, OPEN_CHAT_ROUTES, "Two entries are weak");
+
+    const notice = canvas.getByText(/^Message from/);
+    await expect(
+      within(notice).getByRole("link", { name: "Release planning" }),
+    ).toBeVisible();
+    await expect(
+      precedes(transcriptText(canvasElement, "First answer"), notice),
+    ).toBe(true);
+    await expect(
+      precedes(notice, transcriptText(canvasElement, "Two entries are weak")),
+    ).toBe(true);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Message text from/ }),
+    );
+    await expect(canvas.getByText(/two weakest entries/)).toBeVisible();
+  },
+};
+
+/**
  * A reply whose run stayed on one model offers its System prompt receipt and
  * shows no model switch.
  *
@@ -5101,6 +5159,127 @@ export const HeldNoticeAloneShowsNoPausedLabel: Story = {
     const stack = await canvas.findByRole("region", PENDING_REGION);
     await expect(within(stack).getByText("job://bash-7 failed")).toBeVisible();
     await expect(within(stack).queryByText(/^Paused/)).toBeNull();
+  },
+};
+
+/** A Chat-to-Chat message that waits, as `GET /deliveries` reports it. */
+const PENDING_CHAT_MESSAGE: ChatDeliveryResponse = {
+  id: "c1",
+  chatId: CHAT_ID,
+  producer: "chat",
+  mode: "chat",
+  messageKind: "written",
+  senderLocator: `chat://${chatMessageItem.data.payload.senderChatId}`,
+  senderTitle: "Release planning",
+  command: null,
+  state: "pending",
+  parts: [],
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+
+/**
+ * The owner withdraws a message from another Chat while a Run is live. The row
+ * leaves, and the page neither changes its mode nor attaches for a delivery
+ * that never comes.
+ *
+ * @summary the owner withdraws a pending message from another Chat
+ */
+export const WithdrawsAChatMessage: Story = {
+  parameters: {
+    latestRun: liveRun(),
+    pending: [PENDING_CHAT_MESSAGE],
+  } satisfies ChatPageParameters,
+  beforeEach: () => {
+    let withdrawn = false;
+
+    routeAlso({
+      [`DELETE ${DELIVERY_ROUTE("c1")}`]: () => {
+        withdrawn = true;
+
+        return Promise.resolve(
+          jsonResponse({ ...PENDING_CHAT_MESSAGE, state: "withdrawn" }),
+        );
+      },
+      [DELIVERIES_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            items: withdrawn ? [] : [PENDING_CHAT_MESSAGE],
+            paused: false,
+          }),
+        ),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openedLiveRun(canvasElement);
+    const stack = await canvas.findByRole("region", PENDING_REGION);
+    await expect(
+      within(stack).getByText("From Release planning"),
+    ).toBeVisible();
+    await waitFor(() => expect(sentRoutes()).toEqual(OPEN_CHAT_ROUTES));
+
+    await userEvent.click(
+      within(stack).getByRole("button", { name: /^Delete/ }),
+    );
+
+    await waitFor(() =>
+      expect(canvas.queryByRole("region", PENDING_REGION)).toBeNull(),
+    );
+    await expect(
+      everyRoute().filter((route) => route.includes(DELIVERY_ROUTE("c1"))),
+    ).toEqual([`DELETE ${DELIVERY_ROUTE("c1")}`]);
+    await expect(
+      sentRoutes().filter((route) => route === RESUME_ROUTE),
+    ).toHaveLength(1);
+  },
+};
+
+/**
+ * A Run took the waiting message: the row leaves the pending list, and the
+ * notice stands in the transcript.
+ *
+ * @summary a delivered message moves from the pending list to the transcript
+ */
+export const DeliveredChatMessageLeavesThePendingList: Story = {
+  parameters: {
+    pending: [PENDING_CHAT_MESSAGE],
+  } satisfies ChatPageParameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { senderChatId } = chatMessageItem.data.payload;
+    await settledChat(canvasElement, OPEN_CHAT_ROUTES, "Hello from history");
+    await canvas.findByRole("region", PENDING_REGION);
+
+    routeAlso({
+      [`GET /api/v1/chats/${senderChatId}`]: () =>
+        Promise.resolve(jsonResponse({ message: "Chat not found" }, 404)),
+      [HISTORY_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            messages: [
+              ...HISTORY,
+              rawChatMessage({
+                id: "m2",
+                chatId: CHAT_ID,
+                role: "user",
+                seq: 2,
+                host: true,
+                parts: [chatMessageItem],
+              }),
+            ],
+            latestRun: null,
+          }),
+        ),
+    });
+    applyLiveMessage(queryClient, {
+      type: "chat.deliveries",
+      chatId: CHAT_ID,
+      items: [],
+      paused: false,
+    });
+
+    await expect(await canvas.findByText(/^Message from/)).toBeVisible();
+    await expect(canvas.queryByRole("region", PENDING_REGION)).toBeNull();
   },
 };
 

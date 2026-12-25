@@ -292,7 +292,8 @@ rows in the preparation transaction, as job notices are (`runs/job-notices/job-n
 and stored only in the transaction that dispatches the model request. The relation line and the line about a write back depend
 on that Run, and an item that a Run took and never dispatched then leaves no copy in the history. Its payload
 holds `kind`, `senderChatId`, `sourceRunId`, `relation`, `title`, `body`, and the locator of the
-artifact or of the relayed reply. Those fields are the hook for
+artifact or of the relayed reply. When a body was cut and no artifact holds the rest, the payload
+also holds `omittedCharacters`, the count that the model text states. Those fields are the hook for
 [#2479](https://github.com/usestead/stead/issues/2479).
 
 The body rule is the shared reserved-name rule (`neutralizeReservedDelimiters`), then an escape of
@@ -376,7 +377,14 @@ more, so a message to it is `queued`. A `steered` message whose Run ends before 
 The web reader gains `chat-message` in `NoticeProducer`
 (`apps/web/lib/services/chat/context-item-envelope.ts`) and one transcript part beside
 `job-notice-part.tsx`. It reads the payload fields of D7, not the rendered text. The pending list
-gains one row kind. A dropped relay or notice is a Run event, `chat_message.dropped`, with the kind
+gains one row kind. Both show the stored title of the sender Chat as plain text, without the model
+escapes of D7. The current state of that Chat decides only whether the title is a link.
+Stead stores the item at dispatch, so an open Chat reads its history again when the Run reports
+progress and its host message has no parts yet. That read covers only a host message without parts.
+A message that shares a message of the owner, or a host message that already holds an item, shows its
+notice at the next read of the history, which can be the end of the Run. The pending list cannot
+start that read: an item leaves it before the dispatch stores the notice, and also when the owner
+withdraws it. A dropped relay or notice is a Run event, `chat_message.dropped`, with the kind
 and the reason, and the transcript renders it as a notice at the end of that Run.
 
 The answer to Leo named Session details for the dropped relay. That panel has sections for jobs,
@@ -474,8 +482,8 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
   the `chat://` reference page.
 - [The settlement path gains a queue job] → It is one enqueue in an existing transaction, and the
   worker is idempotent.
-- [Layer 2 and layer 3 are separate PRs] → They merge together, so no released state shows a Run
-  that the transcript does not explain.
+- [The delivery of a message and its owner surfaces are separate PRs] → `send`, which connects the
+  tool, is the last implementation layer. No message can exist before the transcript can show it.
 
 ## Migration Plan
 
@@ -490,7 +498,7 @@ code reads, and they cascade with their Chat.
 
 ### Revision boundary
 
-The release of layer 2 is one API and worker revision boundary (`REVIEW.md`, "Durable history and
+The release of layer 2f, above layers 3 and 4, is one API and worker revision boundary (`REVIEW.md`, "Durable history and
 Runs"). An older worker does not read a `chat` item, does not author the `chat-message` item, and
 does not read the stored pause in promotion. In a mixed set of workers, an old worker could
 complete a message-started Run and start an owner item that the pause must hold.
@@ -507,7 +515,7 @@ needs no boundary of its own: its stored pause only narrows what promotion start
 ## Open Questions
 
 - OQ1. What bounds the wake Run of a monitor that a message-started Run arms (T3)? This decision must
-  be settled before layer 2d makes `write` on a Chat locator reachable. The options are:
+  be settled before layer 2f makes `write` on a Chat locator reachable. The options are:
   - accept the gap and document it in the threat model;
   - do not offer monitor arming to a Run with origin `agent`;
   - store the mode of the Run that arms a monitor, as a ceiling for the wake Runs of that monitor.
