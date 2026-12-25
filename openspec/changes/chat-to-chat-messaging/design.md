@@ -71,20 +71,21 @@ The item has the sender Chat as `sender_ref`, no parts, and columns for the body
 permission mode of that Run, and the write chain. The title is a copy, so the pending list and the
 context item need no read of a sender Chat that the owner may have deleted. It is null for a Chat
 without a title. A check constraint binds the producer `chat` to the mode `chat`. It requires the
-sender, the kind, the source Run, the write chain, and no parts, and a body for a written message. It
+sender, the kind, the source Run, the write chain, and no parts, and a body for a written message or a relay. It
 refuses the message columns on an item of another producer. A fallback relay and a failure notice are the same row with another kind, so one delivery
 path serves all three.
 
 Those two kinds have three more columns:
 
 - `answers_delivery_id`: the written message that the relay or the notice answers;
-- `reply_seq`: the message sequence of the relayed reply, for a relay only;
+- `reply_seq`: the message sequence of the relayed reply, a positive number, for a relay only;
 - `ended_run_status`: `failed` or `expired`, for a failure notice only.
 
 The status is a copy, and the answered message has no foreign key, because the owner can delete the
 sender Chat and its Runs while the item is pending. The check constraint requires each field for its
-kind and refuses it for the others. A failure notice has no body. A unique index on the answered
-message and the kind is the key of D5. It counts an item in any state.
+kind and refuses it for the others. A failure notice has no body. A unique index on the owner,
+the answered message, and the kind is the key of D5. It counts an item in any state. The owner comes
+first, so an item of one owner cannot block an item of another.
 
 The body is not a part. `storeDeliveredMessage` (`runs/segment-delivery-close.ts:207`) copies the
 parts of a delivered item into the user message, with the owner as sender when a steer shares the
@@ -315,8 +316,8 @@ each `chat-message` tag token. The title uses the rule of the shared Chat row (`
 generates it from the first message, so it sits on its own labelled line and not inside a host
 sentence.
 
-One template serves the three kinds. A relay and a failure notice say that they are information and
-that no message back is necessary, and neither names the way to write back. A relay keeps the rank
+One template serves the three kinds. A relay and a failure notice say that they are information.
+Both say that no message back is necessary, and neither names the way to write back. A relay keeps the rank
 sentence of a written message. A failure notice has a rank sentence for the title only.
 
 **The write-back line depends only on the tool catalog.** The loop-bound ticket says that the host
