@@ -111,9 +111,11 @@ canonical Project locator. `edit` and `write` refuse the scheme with
 
 `chat://` locators need no Machine. `read` serves them through the trusted
 owner's database scope after the ordinary `tools.permissions.read` group
-admits the canonical locator. `edit` and `write` refuse the scheme with
-`unsupported_operation`. See [Chat locators](../reference/locators/chat.md)
-for owner privacy, archive handling, status annotations, and paging.
+admits the canonical locator. `write` on a whole-Chat locator sends a message,
+after the `tools.permissions.write` group admits it. `edit` refuses the scheme
+with `unsupported_operation`. See [Chat locators](../reference/locators/chat.md)
+for owner privacy, archive handling, status annotations, and paging, and
+[messages between Chats](chat-messaging.md) for the policy of writes.
 
 Optional trusted bash cwd (defaults to the cwd of the process that executes the
 Run, so a split web/worker deployment resolves it in the worker, and a bound

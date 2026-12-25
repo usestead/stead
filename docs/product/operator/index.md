@@ -54,6 +54,8 @@ you enable host tools, Machines, or Workspace MCP for several users.
   deadlines, permissions, and result-storage terms.
 - [Tool-call permissions](tool-call-permissions.md): `tools.permissions`
   groups, clause matching, and the recommended policy.
+- [Messages between Chats](chat-messaging.md): what a message can start, the
+  limit of a write chain, and the clause that refuses messages.
 - [Tool prompt templates](tool-prompts.md): replacing tool descriptions and
   reading prompt receipts.
 - [MCP tools](mcp-tools.md): remote and stdio servers, Workspace MCP, and

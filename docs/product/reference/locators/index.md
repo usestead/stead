@@ -34,20 +34,20 @@ and read-only. Each scheme page states its accepted spellings; see
 
 ## Accepted by
 
-| Scheme                       | `read` | `edit` | `write` | Machine     | Authority                                                         | Mutable    | Triggers instructions |
-| ---------------------------- | ------ | ------ | ------- | ----------- | ----------------------------------------------------------------- | ---------- | --------------------- |
-| absolute path                | yes    | yes    | yes     | the current | the current Machine's filesystem, its OS user                     | yes        | yes                   |
-| `file://`                    | yes    | yes    | yes     | the current | the current Machine's filesystem, its OS user                     | yes        | yes                   |
-| [`machine://`](machine.md)   | yes    | yes    | yes     | named       | a configured Machine's filesystem, its OS user through its daemon | yes        | yes, on the Machine   |
-| [`ssh://`](ssh.md)           | yes    | no     | no      | no          | an external host's filesystem, its login user over SSH            | as written | no                    |
-| `kb://`                      | yes    | yes    | yes     | no          | the owner's Knowledge Space directory                             | yes        | yes, inside the Space |
-| `skill://`                   | yes    | no     | no      | no          | an installed skill package, read-only                             | no         | no                    |
-| `http(s)://`                 | yes    | no     | no      | no          | the public web, through the API process                           | no         | no                    |
-| `media://`                   | yes    | no     | no      | no          | the owner's stored images, read-only                              | no         | no                    |
-| [`artifact://`](artifact.md) | yes    | no     | no      | no          | this Chat's stored tool results, read-only                        | no         | no                    |
-| [`job://`](job.md)           | yes    | no     | no      | no          | this Chat's background jobs, read-only                            | no         | no                    |
-| [`projects://`](projects.md) | yes    | no     | no      | no          | the owner's Projects and registered checkouts, read-only          | no         | no                    |
-| [`chat://`](chat.md)         | yes    | no     | no      | no          | the trusted owner's Chats, through the API database               | no         | no                    |
+| Scheme                       | `read` | `edit` | `write` | Machine     | Authority                                                         | Mutable        | Triggers instructions |
+| ---------------------------- | ------ | ------ | ------- | ----------- | ----------------------------------------------------------------- | -------------- | --------------------- |
+| absolute path                | yes    | yes    | yes     | the current | the current Machine's filesystem, its OS user                     | yes            | yes                   |
+| `file://`                    | yes    | yes    | yes     | the current | the current Machine's filesystem, its OS user                     | yes            | yes                   |
+| [`machine://`](machine.md)   | yes    | yes    | yes     | named       | a configured Machine's filesystem, its OS user through its daemon | yes            | yes, on the Machine   |
+| [`ssh://`](ssh.md)           | yes    | no     | no      | no          | an external host's filesystem, its login user over SSH            | as written     | no                    |
+| `kb://`                      | yes    | yes    | yes     | no          | the owner's Knowledge Space directory                             | yes            | yes, inside the Space |
+| `skill://`                   | yes    | no     | no      | no          | an installed skill package, read-only                             | no             | no                    |
+| `http(s)://`                 | yes    | no     | no      | no          | the public web, through the API process                           | no             | no                    |
+| `media://`                   | yes    | no     | no      | no          | the owner's stored images, read-only                              | no             | no                    |
+| [`artifact://`](artifact.md) | yes    | no     | no      | no          | this Chat's stored tool results, read-only                        | no             | no                    |
+| [`job://`](job.md)           | yes    | no     | no      | no          | this Chat's background jobs, read-only                            | no             | no                    |
+| [`projects://`](projects.md) | yes    | no     | no      | no          | the owner's Projects and registered checkouts, read-only          | no             | no                    |
+| [`chat://`](chat.md)         | yes    | no     | yes     | no          | the trusted owner's Chats, through the API database               | takes messages | no                    |
 
 `edit` and `write` reject `http://`, `https://`,
 [`artifact://`](artifact.md), and [`job://`](job.md) with `invalid_path`, and reject `skill://`,
@@ -56,7 +56,9 @@ and no filesystem effect. The
 same two tools refuse the two [`machine://`](machine.md) listing forms with
 `unsupported_operation`. `edit` and `write` also refuse every
 [`projects://`](projects.md) locator with `unsupported_operation`. They never
-turn it into a local path or a Project mutation. A [`machine://`](machine.md) and [`ssh://`](ssh.md)
+turn it into a local path or a Project mutation. `edit` refuses
+[`chat://`](chat.md) with `unsupported_operation`, and `write` sends a message to
+a whole-Chat locator. A [`machine://`](machine.md) and [`ssh://`](ssh.md)
 locator is also accepted as a `bash` `cwd`, where the command runs on that host
 and may change whatever its user may change. The operator declares the Machine the first two rows use; see
 [Machines](../../operator/machines.md#configure).

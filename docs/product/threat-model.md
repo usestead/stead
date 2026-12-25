@@ -162,8 +162,8 @@ runs only when each gate that applies admits it.
    group rejects, and a reject clause outranks every allow clause.
 5. The Workspace pin, when set, checks native mutation targets and the `bash`
    working directory.
-6. The native attempt record makes sure a file or shell change never runs
-   twice.
+6. The native attempt record makes sure a file change, a shell change, or a
+   write to a Chat never runs twice.
 
 MCP tools are classified `unverified`. An MCP allowlist entry is eligibility,
 not a statement about what the tool does.
@@ -171,6 +171,28 @@ not a statement about what the tool does.
 Owned by [tool-call permissions](operator/tool-call-permissions.md),
 [permission modes](reference/permission-modes.md), and the
 [`workspace-pin`](../../openspec/specs/workspace-pin/spec.md) capability.
+
+A `write` on a Chat locator sends a message to another Chat and can start a Run
+there. These controls bound it:
+
+- The owner comes from the Run, never from an argument. A Chat of another owner,
+  a deleted Chat, and an absent Chat give one `not_found`. RLS applies in every
+  permission mode.
+- The started Run takes the lower of two modes: the mode of the Run that wrote,
+  and the mode the owner last accepted in the recipient Chat. A Chat with no
+  such mode takes no message. A live Run with a higher mode than the writer never
+  takes the message.
+- A message is a context item with a sender that Stead names. It is not text of
+  the owner, and it grants no tool and no permission.
+- `write` refuses `replace` and empty content for a Chat, so a message changes
+  nothing that the Chat already holds. It does not start an owner message that
+  waits in a paused queue.
+- Each message, fallback relay, and failure notice adds one to the count of its
+  write chain, in the transaction that stores it. At the limit Stead refuses the
+  write.
+- The context item never names the permission mode or a policy decision.
+
+Owned by [messages between Chats](operator/chat-messaging.md).
 
 ### Hub to Machine
 
@@ -509,6 +531,20 @@ the detail.
   so MCP egress applies only in modes that admit MCP calls.
 - **The Workspace pin does not confine processes.** It checks paths before
   dispatch only. A path change after the check, or a symlink, is outside it.
+- **The Workspace pin does not follow a message to another Chat.** It restricts
+  the tools of its own Chat. A Chat with a pin can ask a Chat without one to
+  change files or run commands.
+- **Injected text in one Chat can direct another Chat of the same owner.** A Run
+  that reads hostile text can send a message. The recipient Chat acts on it with
+  its own Workspace. Its final reply goes back to the sender. The
+  permission mode of the started Run bounds writes and shell commands. It does
+  not bound reads.
+- **A monitor is outside the mode limit of a message.** A Run that a
+  Chat-to-Chat message started can arm a monitor. The Run that the monitor
+  starts takes the mode the owner last accepted in that Chat, with `bypass` as
+  `default`, and it has the message in its history. The final reply of a
+  `read-only` Run can thus lead to a `default` Run
+  ([#2496](https://github.com/usestead/stead/issues/2496)).
 - **Entering a writable Workspace equals code execution.** Any tool that can
   write a repository's `.mcp.json` can start a server on the next entry.
 - **The host daemon runs as the worker's OS user** unless the operator runs it
