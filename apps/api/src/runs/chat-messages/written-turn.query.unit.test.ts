@@ -1,0 +1,248 @@
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres, { type Sql } from 'postgres';
+
+import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import {
+  ChatMessageDeliveriesRepository,
+  type NewChatMessageContent,
+} from '../../chats/chat-message-deliveries.repository';
+import {
+  ChatsRepository,
+  MessagesRepository,
+} from '../../chats/chats-repository';
+import { users, type Run } from '../../db/schema';
+import { TenantDbService, type Db } from '../../db/tenant-db.service';
+import { startMigratedPostgres } from '../../testing/migrated-postgres';
+import { RunEventsRepository, RunsRepository } from '../runs-repository';
+import { writtenTurnOf } from './written-turn';
+
+let container: Awaited<ReturnType<typeof startMigratedPostgres>>;
+let client: Sql;
+let tenantDb: TenantDbService;
+
+beforeAll(async () => {
+  container = await startMigratedPostgres();
+  client = postgres(container.url, { max: 4 });
+  tenantDb = new TenantDbService(drizzle({ client }));
+}, 300_000);
+
+afterAll(async () => {
+  await client.end();
+  await container.stop();
+});
+
+/** What the tests store in one Chat B of a new owner. */
+async function chatB() {
+  const userId = crypto.randomUUID();
+  const as = <T>(work: (tx: Db) => Promise<T>) => tenantDb.runAs(userId, work);
+
+  const { id: chatId } = await as(async (tx) => {
+    await tx.insert(users).values({ id: userId });
+
+    return new ChatsRepository(tx).create({ ownerUserId: userId, title: 'B' });
+  });
+
+  /** A user message; the host messages have no sender. */
+  const message = async (sender: 'owner' | 'host') =>
+    (
+      await as((tx) =>
+        new MessagesRepository(tx).create({
+          chatId,
+          role: 'user',
+          senderUserId: sender === 'owner' ? userId : null,
+          parts: [],
+        }),
+      )
+    ).id;
+
+  /** A Run that started on `messageId` and that has already ended. */
+  const run = (
+    messageId: string,
+    input: { origin?: Run['origin']; source?: Run } = {},
+  ) =>
+    as(async (tx) => {
+      const runs = new RunsRepository(tx);
+
+      const { id } = await runs.create({
+        chatId,
+        messageId,
+        userId,
+        modelId: 'model',
+        origin: input.origin ?? 'owner',
+        ...(input.source && {
+          followUpAction: 'continue' as const,
+          sourceRunId: input.source.id,
+        }),
+      });
+
+      await new RunEventsRepository(tx).append(id, 'run.created', {
+        chatId,
+        messageId,
+      });
+
+      const ended = await runs.markFinished(id, userId, 'failed');
+
+      if (!ended) throw new Error('The Run did not end.');
+
+      return ended;
+    });
+
+  /** An item that `taker` took on `messageId`; a joined one is in a delivery. */
+  const item = (
+    taker: Run,
+    messageId: string,
+    content: NewChatMessageContent = { kind: 'written', body: 'round 3' },
+    joined = false,
+  ) =>
+    as(async (tx) => {
+      const { id } = await new ChatMessageDeliveriesRepository(
+        tx,
+      ).insertPending({
+        chatId,
+        ownerUserId: userId,
+        senderChatId: crypto.randomUUID(),
+        title: null,
+        sourceRun: {
+          id: crypto.randomUUID(),
+          permissionMode: 'default',
+          writeChainId: crypto.randomUUID(),
+        },
+        ...content,
+      });
+
+      await new ChatDeliveriesRepository(tx).markDelivered(id, userId, {
+        messageId,
+        runId: taker.id,
+      });
+
+      if (joined) {
+        await new RunEventsRepository(tx).append(taker.id, 'run.delivered', {
+          deliveryIds: [id],
+        });
+      }
+
+      return id;
+    });
+
+  /** A Run that a written message started. */
+  async function started() {
+    const host = await message('host');
+    const first = await run(host, { origin: 'agent' });
+
+    return { host, first, written: await item(first, host) };
+  }
+
+  /** The turn of `ended`, reduced to its written message and its Runs. */
+  const turnOf = async (ended: Run, reader = userId) => {
+    const turn = await tenantDb.runAs(reader, (tx) => writtenTurnOf(tx, ended));
+
+    return turn && { written: turn.message.id, runIds: turn.runIds };
+  };
+
+  return { message, run, item, started, turnOf };
+}
+
+const answersDeliveryId = crypto.randomUUID();
+
+describe('writtenTurnOf', () => {
+  it('finds the written message that started the Run', async () => {
+    const b = await chatB();
+    const { first, written } = await b.started();
+
+    expect(await b.turnOf(first)).toEqual({ written, runIds: [first.id] });
+  });
+
+  it.each<NewChatMessageContent>([
+    { kind: 'relay', body: 'Done', replySeq: 2, answersDeliveryId },
+    { kind: 'failure', endedRunStatus: 'failed', answersDeliveryId },
+  ])('finds none for a Run that a $kind started', async (content) => {
+    const b = await chatB();
+    const host = await b.message('host');
+    const run = await b.run(host, { origin: 'agent' });
+    await b.item(run, host, content);
+    // A written message that joins that Run did not start it.
+    await b.item(run, await b.message('host'), undefined, true);
+
+    expect(await b.turnOf(run)).toBeUndefined();
+  });
+
+  it('finds none for a job-notice Run that a written message joined', async () => {
+    const b = await chatB();
+    const run = await b.run(await b.message('host'), { origin: 'agent' });
+    await b.item(run, await b.message('host'), undefined, true);
+
+    expect(await b.turnOf(run)).toBeUndefined();
+  });
+
+  it('finds none for a Run that the owner started, also with a written message', async () => {
+    const b = await chatB();
+    const sent = await b.message('owner');
+    const run = await b.run(sent);
+    await b.item(run, sent);
+
+    expect(await b.turnOf(run)).toBeUndefined();
+    expect(await b.turnOf(await b.run(sent, { source: run }))).toBeUndefined();
+  });
+
+  it('follows each follow-up Run back to the first Run', async () => {
+    const b = await chatB();
+    const { host, first, written } = await b.started();
+    const second = await b.run(host, { source: first });
+    const third = await b.run(host, { source: second });
+
+    expect(await b.turnOf(third)).toEqual({
+      written,
+      runIds: [third.id, second.id, first.id],
+    });
+  });
+
+  it('keeps the turn when a host message moved it', async () => {
+    const b = await chatB();
+    const { first, written } = await b.started();
+
+    // A job notice at a boundary, or Continue on next candidate.
+    const next = await b.run(await b.message('host'), { source: first });
+
+    expect(await b.turnOf(next)).toEqual({
+      written,
+      runIds: [next.id, first.id],
+    });
+  });
+
+  it('An owner steer ends the turn for a later Run, and not for the Run that it reached', async () => {
+    const b = await chatB();
+    const { host, first, written } = await b.started();
+    const second = await b.run(host, { source: first });
+    // The steer reached the second Run after its start.
+    const steer = await b.message('owner');
+
+    expect(await b.turnOf(first)).toMatchObject({ written });
+    expect(await b.turnOf(second)).toMatchObject({ written });
+
+    const onSteer = await b.run(steer, { source: second });
+    expect(await b.turnOf(onSteer)).toBeUndefined();
+
+    const later = await b.run(await b.message('host'), { source: onSteer });
+    expect(await b.turnOf(later)).toBeUndefined();
+  });
+
+  it('An earlier message of the owner does not end the turn', async () => {
+    const b = await chatB();
+    await b.message('owner');
+    const { host, first, written } = await b.started();
+
+    expect(await b.turnOf(await b.run(host, { source: first }))).toMatchObject({
+      written,
+    });
+  });
+
+  it('Another owner finds no turn', async () => {
+    const b = await chatB();
+    const { host, first } = await b.started();
+    const second = await b.run(host, { source: first });
+    const other = crypto.randomUUID();
+
+    expect(await b.turnOf(first, other)).toBeUndefined();
+    expect(await b.turnOf(second, other)).toBeUndefined();
+  });
+});

@@ -8,7 +8,7 @@ import { and, asc, eq } from 'drizzle-orm';
 
 import { storableText } from '../common/storable-json';
 
-import { chatDeliveries, type ChatDelivery } from '../db/schema';
+import { chatDeliveries, type ChatDelivery, type Run } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
 import {
@@ -196,6 +196,26 @@ export class ChatMessageDeliveriesRepository {
           eq(chatDeliveries.deliveredMessageId, from),
         ),
       );
+  }
+
+  /** The written message that started `run`; undefined when none did. */
+  async findWrittenStart(
+    run: Pick<Run, 'id' | 'chatId' | 'userId'>,
+  ): Promise<ChatDelivery | undefined> {
+    const [item] = await this.db
+      .select()
+      .from(chatDeliveries)
+      .where(
+        and(
+          eq(chatDeliveries.chatId, run.chatId),
+          eq(chatDeliveries.ownerUserId, run.userId),
+          eq(chatDeliveries.messageKind, 'written'),
+          eq(chatDeliveries.runId, run.id),
+          startedItsRun(this.db, run.userId),
+        ),
+      );
+
+    return item;
   }
 
   /** The messages delivered to one received message, oldest first. */
