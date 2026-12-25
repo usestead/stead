@@ -26,6 +26,12 @@ import {
   activeRunsQueryKeys,
   syncRunHistory,
 } from "@/lib/services/chat/active-runs";
+import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
+import type {
+  ChatMessageResponse,
+  ChatMessagesResponse,
+} from "@/lib/services/chat/history";
+import { rawChatMessage } from "@/lib/services/chat/message-fixtures";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import { chatLinksQueryKeys } from "@/lib/services/chat-links/queries";
 import { useMonitorControls } from "@/app/(app)/(chat)/components/session-details/job-monitor-details";
@@ -546,6 +552,54 @@ describe("ActiveRunsProvider with live updates", () => {
     await waitFor(() =>
       expect(screen.getByTestId("processing").textContent).toBe("false"),
     );
+  });
+
+  it("shows the notice of a delivered message while its Run is live", async () => {
+    const { queryClient } = renderLive(
+      <ActiveRunsProvider>
+        <RunsProbe />
+      </ActiveRunsProvider>,
+    );
+
+    // A new connection reads every list again, so the Chat opens after it.
+    latestSocket().serverOpen();
+
+    const historyWith = (
+      parts: ChatMessageResponse["parts"],
+    ): ChatMessagesResponse => ({
+      messages: [
+        rawChatMessage({ id: "m2", seq: 2, role: "user", host: true, parts }),
+      ],
+      compaction: null,
+      latestRun: latestRunFixture({ messageId: "m2" }),
+    });
+
+    const queryKey = chatQueryKeys.messages(chatId);
+
+    queryClient.setQueryData(queryKey, {
+      pages: [historyWith([])],
+      pageParams: [null],
+    });
+
+    const history = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: async () => ({
+        pages: [historyWith([chatMessageItem])],
+        pageParams: [null],
+      }),
+      staleTime: Infinity,
+    });
+
+    const unsubscribe = history.subscribe(() => {});
+
+    latestSocket().serverSend(JSON.stringify(runProgress({ step: 1 })));
+
+    await waitFor(() =>
+      expect(history.getCurrentResult().data?.pages[0]?.messages).toMatchObject(
+        [{ id: "m2", parts: [chatMessageItem] }],
+      ),
+    );
+    unsubscribe();
   });
 
   it("reads no Run whose record the socket just delivered", async () => {

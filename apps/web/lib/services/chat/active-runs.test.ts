@@ -4,16 +4,29 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
   type Mock,
 } from "vitest";
 
 import {
+  InfiniteQueryObserver,
+  QueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
+
+import type { ChatLatestRunResponse } from "../../api/generated/models";
+import {
   activeRunsToTrackArgs,
   fetchActiveRuns,
   fetchRun,
+  refreshUnsentHostMessage,
   type ActiveRun,
 } from "./active-runs";
+import { chatMessageItem } from "./context-part-fixtures";
+import type { ChatMessageResponse, ChatMessagesResponse } from "./history";
+import { rawChatMessage } from "./message-fixtures";
+import { chatQueryKeys } from "./queries";
 import {
   jsonResponse,
   requestFromCall,
@@ -114,5 +127,130 @@ describe("activeRunsToTrackArgs", () => {
         { ...run("r1", "c1", "unused"), chatTitle: null },
       ]),
     ).toEqual([["r1", "c1", "New chat"]]);
+  });
+});
+
+describe("refreshUnsentHostMessage", () => {
+  const liveRun: ChatLatestRunResponse = {
+    id: "run-2",
+    kind: "turn",
+    messageId: "m2",
+    status: "running_model",
+    followUpAction: null,
+    selector: "m",
+    modelId: "m",
+    effort: null,
+    permissionMode: "default",
+    error: null,
+    errorCode: null,
+    errorResetsAt: null,
+    quotaWait: null,
+  };
+
+  const delivered = (
+    overrides: Partial<ChatMessageResponse> = {},
+  ): ChatMessagesResponse => ({
+    compaction: null,
+    latestRun: liveRun,
+    messages: [
+      // An earlier host message without parts is not the one the Run sends.
+      rawChatMessage({ id: "m0", seq: 1, role: "user", host: true }),
+      rawChatMessage({
+        id: "m2",
+        seq: 2,
+        role: "user",
+        host: true,
+        ...overrides,
+      }),
+    ],
+  });
+
+  const sent = delivered({ parts: [chatMessageItem] });
+
+  /** An open Chat whose cache holds `cached` and whose API answers `stored`. */
+  function openChat(cached: ChatMessagesResponse) {
+    const queryClient = new QueryClient();
+    const queryKey = chatQueryKeys.messages("chat-1");
+    let stored = cached;
+    const read = vi.fn(async () => stored);
+
+    queryClient.setQueryData<InfiniteData<ChatMessagesResponse, number | null>>(
+      queryKey,
+      { pages: [cached], pageParams: [null] },
+    );
+
+    const observer = new InfiniteQueryObserver(queryClient, {
+      queryKey,
+      queryFn: read,
+      initialPageParam: 0,
+      getNextPageParam: () => 1,
+      staleTime: Infinity,
+    });
+
+    onTestFinished(observer.subscribe(() => {}));
+
+    return {
+      queryClient,
+      observer,
+      read,
+      store: (next: ChatMessagesResponse) => (stored = next),
+      shown: () => observer.getCurrentResult().data?.pages[0],
+    };
+  }
+
+  it("reads the notices of a message once its Run sends it", async () => {
+    const chat = openChat(delivered());
+    chat.store(sent);
+
+    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    await vi.waitFor(() => expect(chat.shown()).toEqual(sent));
+
+    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    expect(chat.read).toHaveBeenCalledOnce();
+  });
+
+  it("reads again on the next progress when the message was not sent yet", async () => {
+    const chat = openChat(delivered());
+
+    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    await vi.waitFor(() =>
+      expect(chat.observer.getCurrentResult().isFetching).toBe(false),
+    );
+    expect(chat.shown()).toEqual(delivered());
+
+    chat.store(sent);
+    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    await vi.waitFor(() => expect(chat.shown()).toEqual(sent));
+  });
+
+  it.each([
+    ["an owner message", delivered({ host: false })],
+    ["a host message with its notices", sent],
+    ["a Chat with no Run", { ...delivered(), latestRun: null }],
+  ])("reads nothing for %s", (_case, cached) => {
+    const chat = openChat(cached);
+
+    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+
+    expect(chat.read).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing for the progress of another Chat", () => {
+    const chat = openChat(delivered());
+
+    refreshUnsentHostMessage(chat.queryClient, "chat-2");
+
+    expect(chat.read).not.toHaveBeenCalled();
+  });
+
+  it("keeps a read of an older page that is in flight", async () => {
+    const chat = openChat(delivered());
+    const older = chat.observer.fetchNextPage();
+
+    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    await older;
+
+    expect(chat.observer.getCurrentResult().data?.pages).toHaveLength(2);
+    expect(chat.read).toHaveBeenCalledOnce();
   });
 });

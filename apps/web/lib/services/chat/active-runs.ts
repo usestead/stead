@@ -191,3 +191,39 @@ export function syncRunHistory(
     void refreshRunHistory(queryClient, chatId, run.id);
   }
 }
+
+/** Whether a page holds the host message of its latest Run without any part. */
+function holdsUnsentHostMessage({
+  latestRun,
+  messages,
+}: ChatMessagesResponse): boolean {
+  return messages.some(
+    ({ id, host, parts }) =>
+      host && parts.length === 0 && id === latestRun?.messageId,
+  );
+}
+
+/**
+ * Reads the Chat's history again when it holds the message of the live Run
+ * without its notices. Stead stores the notices of a host message only when it
+ * sends the model request, which is after the read that a new Run or a
+ * delivery causes. The request also reports progress, so the notices show
+ * during the Run. The next progress reads nothing: the message then has parts.
+ */
+export function refreshUnsentHostMessage(
+  queryClient: QueryClient,
+  chatId: string,
+): void {
+  const queryKey = chatQueryKeys.messages(chatId);
+
+  const unsent = queryClient
+    .getQueriesData<InfiniteData<ChatMessagesResponse, number | null>>({
+      queryKey,
+    })
+    .some(([, history]) => history?.pages.some(holdsUnsentHostMessage));
+
+  if (unsent) {
+    // A read in flight can be one that loads an older page: it stays.
+    void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  }
+}

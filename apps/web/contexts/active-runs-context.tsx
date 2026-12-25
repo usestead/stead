@@ -24,6 +24,7 @@ import {
 import {
   activeRunsQueryKeys,
   activeRunsToTrackArgs,
+  refreshUnsentHostMessage,
   syncRunHistory,
   fetchActiveRuns,
   type Run,
@@ -524,7 +525,8 @@ export function nextRunPhases(
  * completion notifies), and the event updates both the matching latest-history
  * entry and the run query cache so waiting and terminal state need no poll.
  * A terminal cached status is never overwritten by a later non-terminal one.
- * `run.progress` keeps the per-chat phase.
+ * `run.progress` keeps the per-chat phase, and brings in the notices of a
+ * message that the Run has just sent to its model.
  */
 function useLiveRunProgress(
   trackRun: ActiveRunsContextValue["trackRun"],
@@ -544,7 +546,12 @@ function useLiveRunProgress(
     return subscribe((message) => {
       setPhases((prev) => nextRunPhases(prev, message));
 
-      if (message.type !== "run.updated") return;
+      if (message.type === "run.progress") {
+        refreshUnsentHostMessage(queryClient, message.chatId);
+
+        return;
+      }
+
       const { run } = message;
       // Terminal too: coalescing can deliver a Run's first message already
       // finished, and its completion must still notify this tab.
