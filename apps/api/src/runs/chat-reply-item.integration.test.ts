@@ -161,6 +161,34 @@ describe('an answer to the Chat that wrote first', () => {
     expect(JSON.stringify(completed)).toContain('line 1000 ');
   });
 
+  it('A failure notice starts a Run in an idle Chat', async () => {
+    const source = await endedRun([answer('partial')]);
+    const { chatId } = await endedRun([answer('the owner turn')]);
+    const before = t.fx.harness.models.prompts.length;
+
+    const { startedRunId } = await t.deliver(source, chatId, failure());
+
+    const run = await t.fx.terminal((await t.latestRun(chatId)).id);
+
+    expect(run).toMatchObject({
+      id: startedRunId,
+      status: 'completed',
+      origin: 'agent',
+    });
+
+    const [stored, ...others] = await itemsOf(run);
+
+    expect(others).toEqual([]);
+    expect(stored?.payload).toMatchObject({
+      kind: 'failure',
+      relation: 'started',
+      sourceRunId: source.id,
+      endedRunStatus: 'expired',
+    });
+    expect(promptsSince(before)[0]).toContain(stored?.text);
+    expect(stored?.text).toContain('This notice started this Run.');
+  });
+
   it('A failure notice joins a live Run at its step boundary', async () => {
     const source = await endedRun([answer('partial')]);
     const chat = await t.createChat();

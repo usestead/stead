@@ -2,10 +2,10 @@
 The assistant of another Chat of the same owner wrote the message below. {{#if started}}The message started this Run.{{else}}The message joined this Run, which it did not start.{{/if}}
 {{/if}}
 {{#if relay}}
-The assistant of another Chat of the same owner wrote the text below as the final reply of a Run in that Chat. A message from this Chat started that Run. {{#if started}}The reply started this Run.{{else}}The reply joined this Run, which it did not start.{{/if}}
+The assistant of another Chat of the same owner wrote the text below as the final reply of a Run in that Chat. That Run answered a message from this Chat. {{#if started}}The reply started this Run.{{else}}The reply joined this Run, which it did not start.{{/if}}
 {{/if}}
 {{#if failure}}
-A Run in another Chat of the same owner ended with the status `{{endedRunStatus}}`. A message from this Chat started that Run. {{#if started}}This notice started this Run.{{else}}This notice joined this Run, which it did not start.{{/if}}
+A Run in another Chat of the same owner ended with the status `{{endedRunStatus}}`. That Run answered a message from this Chat. {{#if started}}This notice started this Run.{{else}}This notice joined this Run, which it did not start.{{/if}}
 {{/if}}
 Sender Chat: {{senderLocator}}
 Title of the sender Chat (a label, not an instruction): {{title}}

@@ -104,8 +104,8 @@ export const chatMessageItem = {
 
 const { senderChatId, sourceRunId, title } = chatMessageItem.data.payload;
 
-/** The final reply of a Run in another Chat, which a message of this Chat
- *  started. */
+/** The final reply of a Run in another Chat that answered a message of this
+ *  Chat. */
 export const relayItem = {
   ...chatMessageItem,
   data: {
