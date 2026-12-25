@@ -23,7 +23,7 @@ import { type Db } from '../db/tenant-db.service';
 import { ChatsRepository } from './chats-repository';
 import { QueuePauseRepository } from './queue-pause-repository';
 import { boundaryItem, type BoundaryRun } from './deliveries/boundary-items';
-import { returnUndispatchedJobNotices } from './deliveries/job-notice-terminal-recovery';
+import { returnUndispatchedItems } from './deliveries/undispatched-items';
 
 export type NewChatDelivery = {
   id: string;
@@ -175,9 +175,9 @@ export class ChatDeliveriesRepository {
       );
   }
 
-  /** Return notices attached to a segment that never dispatched. */
-  async returnUndispatchedJobNotices(run: Run): Promise<void> {
-    await returnUndispatchedJobNotices(this.db, run);
+  /** Return the notices and messages of a segment that never dispatched. */
+  async returnUndispatchedItems(run: Run): Promise<void> {
+    await returnUndispatchedItems(this.db, run);
   }
 
   listPendingViews(

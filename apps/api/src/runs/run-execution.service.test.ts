@@ -18426,19 +18426,22 @@ describe('RunExecutionService runtime-context lifecycle', () => {
       ChatMessageDeliveriesRepository.prototype,
       'listDeliveredFor',
     ).mockResolvedValue([
-      chatDeliveryRow({
-        id: deliveryId,
-        chatId,
-        ownerUserId: userId,
-        producer: 'chat',
-        senderRef: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
-        mode: 'chat',
-        parts: [],
-        state: 'delivered',
-        messageKind: 'written',
-        messageBody: body,
-        sourceRunId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-      }),
+      {
+        started: true,
+        item: chatDeliveryRow({
+          id: deliveryId,
+          chatId,
+          ownerUserId: userId,
+          producer: 'chat',
+          senderRef: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          mode: 'chat',
+          parts: [],
+          state: 'delivered',
+          messageKind: 'written',
+          messageBody: body,
+          sourceRunId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+        }),
+      },
     ]);
     vi.spyOn(ArtifactsRepository.prototype, 'nextSeq').mockResolvedValue(7);
 

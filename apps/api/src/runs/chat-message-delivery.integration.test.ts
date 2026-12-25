@@ -14,6 +14,8 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { answer, call, flatten } from '../testing/run-segments.test-fixture';
 import { type ScriptedStep } from '../testing/scripted-model-step';
+import { deliverPendingSteering } from './control/segment-delivery';
+import { RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
   throw new Error(
@@ -123,8 +125,8 @@ describe('a Chat-to-Chat message for a live Run', () => {
 
     expect(host).toMatchObject({ role: 'user', senderUserId: null });
     expect(await itemsOf(chatId, run.messageId)).toMatchObject([
-      { body: 'round 3', senderChatId: source.chatId },
-      { body: 'round 4', senderChatId: source.chatId },
+      { body: 'round 3', senderChatId: source.chatId, relation: 'joined' },
+      { body: 'round 4', senderChatId: source.chatId, relation: 'joined' },
     ]);
 
     for (const item of items) {
@@ -168,6 +170,99 @@ describe('a Chat-to-Chat message for a live Run', () => {
     });
     expect(origin).toBe('owner');
     expect(await t.chainCount(writeChainId)).toBe(3);
+  });
+
+  it('gives each long body of one boundary an artifact of its own', async () => {
+    const source = await endedSource('default');
+
+    const { chatId, run } = await liveRun(toolStep(), async (recipient) => {
+      for (const body of ['a', 'b'])
+        await t.write(source, recipient, body.repeat(20_000));
+    });
+
+    expect(
+      (await itemsOf(chatId, run.messageId)).map(
+        ({ artifactLocator }) => artifactLocator,
+      ),
+    ).toEqual(['artifact://write-1', 'artifact://write-2']);
+  });
+
+  it('A message joins the Run of a job notice', async () => {
+    const source = await endedSource('default');
+    const chat = await t.createChat();
+    await t.fx.terminal((await t.send(chat.id)).id);
+    const { startedRunId = '' } = await t.write(source, chat.id, 'round 3');
+    const started = await t.fx.terminal(startedRunId);
+    const job = await t.startJob(started);
+    let first = true;
+
+    t.fx.harness.models.register(started.modelId, {
+      kind: 'step-script',
+      steps: [answer('done')],
+      beforeStep: async () => {
+        if (!first) return;
+        first = false;
+        await t.write(source, chat.id, 'round 4');
+      },
+    });
+    await t.settleJob(job);
+
+    const notice = await t.fx.terminal((await t.latestRun(chat.id)).id);
+
+    expect(notice).toMatchObject({ origin: 'agent', status: 'completed' });
+    expect(notice.id).not.toBe(started.id);
+    expect(await itemsOf(chat.id, started.messageId)).toMatchObject([
+      { body: 'round 3', relation: 'started' },
+    ]);
+    expect(await itemsOf(chat.id, notice.messageId)).toMatchObject([
+      { body: 'round 4', relation: 'joined' },
+    ]);
+  });
+
+  it('A Run fails before it sends a joined message', async () => {
+    const source = await endedSource('default');
+    const chat = await t.createChat();
+    // No worker takes this Run: the test drives its boundary and its end.
+    vi.spyOn(t.fx.harness.dispatch, 'dispatch').mockResolvedValueOnce();
+    const failing = await t.send(chat.id);
+
+    const claimed = await t.fx.db((tx) =>
+      new RunsRepository(tx).markStarted(failing.id, t.fx.userId),
+    );
+
+    const { item } = await t.write(source, chat.id, 'round 3');
+
+    const delivery = await t.fx.db((tx) =>
+      deliverPendingSteering(tx, {
+        run: { runId: failing.id, userId: t.fx.userId },
+        attemptId: claimed?.activeAttemptId ?? '',
+        deadWorkerAfterSeconds: 60,
+        models: [],
+      }),
+    );
+
+    expect(delivery.kind).toBe('delivered');
+    expect((await stateOf(item))?.state).toBe('delivered');
+    const later = await t.write(source, chat.id, 'round 4');
+
+    await t.settle(failing, 'failed');
+
+    expect(await t.pendingIds(chat.id)).toEqual([item.id, later.item.id]);
+    expect(await t.runsOf(chat.id)).toHaveLength(1);
+    expect(JSON.stringify(await t.fx.messages(chat.id))).not.toContain(
+      'round 3',
+    );
+
+    await t.fx.terminal((await t.send(chat.id)).id);
+
+    const stored = (await t.fx.messages(chat.id)).flatMap(({ parts }) =>
+      parts.filter(isContextItemPart).map(({ data }) => data.payload['body']),
+    );
+
+    expect(stored.filter((body) => body !== undefined)).toEqual([
+      'round 3',
+      'round 4',
+    ]);
   });
 
   it('A message and an owner steer share a boundary', async () => {

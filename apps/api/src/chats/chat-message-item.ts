@@ -21,6 +21,7 @@ import { createRenderedContextItem } from './context-item-shared';
 const renderChatMessage = loadPackagedTemplate<{
   readonly senderLocator: string;
   readonly title: string;
+  readonly started: boolean;
   readonly body: string;
   readonly artifactLocator: string | undefined;
   readonly omittedCharacters: number | undefined;
@@ -44,12 +45,14 @@ export function chatMessageHead(body: string): string {
 export function createChatMessageItem(input: {
   readonly runId: string;
   readonly message: ChatMessage;
+  /** Whether the message started the Run, or joined a Run it did not start. */
+  readonly started: boolean;
   /** The artifact that holds the full body, when one is stored. */
   readonly artifactLocator: string | undefined;
   /** Whether the tool catalog of the Run offers `write`. */
   readonly writeOffered: boolean;
 }): AuthoredContextItemPart {
-  const { message, artifactLocator } = input;
+  const { message, started, artifactLocator } = input;
   const { kind, senderChatId, sourceRunId, title } = message;
   const head = chatMessageHead(message.body);
   const omitted = message.body.length - head.length;
@@ -62,13 +65,14 @@ export function createChatMessageItem(input: {
       kind,
       senderChatId,
       sourceRunId,
-      relation: 'started',
+      relation: started ? 'started' : 'joined',
       title,
       body: head,
       ...(artifactLocator !== undefined && { artifactLocator }),
     },
     body: renderChatMessage({
       senderLocator: formatChatLocator(senderChatId),
+      started,
       title: escapeChatMessageTags(chatTitleLabel(title)),
       body: escapeChatMessageTags(neutralizeReservedDelimiters(head)),
       artifactLocator,

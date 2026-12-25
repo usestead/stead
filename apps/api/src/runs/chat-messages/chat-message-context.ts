@@ -88,7 +88,7 @@ export async function createChatMessageContext(
     input.tx,
   ).listDeliveredFor(run.chatId, run.userId, run.userMessage.id);
 
-  for (const delivery of deliveries) {
+  for (const { item: delivery, started } of deliveries) {
     const message = messageOf(delivery);
     const seq = await reserveBodyArtifact(input, message.body);
 
@@ -105,6 +105,7 @@ export async function createChatMessageContext(
       createChatMessageItem({
         runId: run.runId,
         message,
+        started,
         artifactLocator:
           seq === undefined
             ? undefined

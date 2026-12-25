@@ -1217,7 +1217,7 @@ describe('chat deliveries — the queue mode', () => {
       });
 
       await tenantDb.runAs(userAId, (tx) =>
-        new ChatDeliveriesRepository(tx).returnUndispatchedJobNotices(run),
+        new ChatDeliveriesRepository(tx).returnUndispatchedItems(run),
       );
 
       expect(await itemsOf(chatId)).toMatchObject([
@@ -1253,7 +1253,7 @@ describe('chat deliveries — the queue mode', () => {
       });
 
       await tenantDb.runAs(userAId, (tx) =>
-        new ChatDeliveriesRepository(tx).returnUndispatchedJobNotices(run),
+        new ChatDeliveriesRepository(tx).returnUndispatchedItems(run),
       );
 
       expect(await itemsOf(chatId)).toMatchObject([
@@ -1288,7 +1288,7 @@ describe('chat deliveries — the queue mode', () => {
       });
 
       await tenantDb.runAs(userBId, (tx) =>
-        new ChatDeliveriesRepository(tx).returnUndispatchedJobNotices(run),
+        new ChatDeliveriesRepository(tx).returnUndispatchedItems(run),
       );
 
       expect(await itemsOf(chatId)).toMatchObject([

@@ -2,15 +2,19 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { chatDeliveries, users } from '../../db/schema';
+import { chatDeliveries, users, type Run } from '../../db/schema';
 import { type PermissionMode } from '../../db/schema/permission-mode';
 import { TenantDbService } from '../../db/tenant-db.service';
 import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
 import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
-import { ChatsRepository } from '../chats-repository';
+import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { type BoundaryRun } from './boundary-items';
-import { RunsRepository } from '../../runs/runs-repository';
+import {
+  RunEventsRepository,
+  RunsRepository,
+  type RunEventType,
+} from '../../runs/runs-repository';
 
 let container: Awaited<ReturnType<typeof startMigratedPostgres>>;
 let client: Sql;
@@ -244,5 +248,158 @@ describe('the items that a live Run takes', () => {
       ...nothing,
       stepEnd: 'cancel',
     });
+  });
+});
+
+describe('the messages of a segment that never dispatched', () => {
+  /** A Run of a new owner on a received message, with one delivered message. */
+  async function runWithMessage(origin: Run['origin']) {
+    const userId = await createOwner();
+
+    const run = await tenantDb.runAs(userId, async (tx) => {
+      const chat = await new ChatsRepository(tx).create({
+        ownerUserId: userId,
+        title: 'Recipient',
+      });
+
+      const received = await new MessagesRepository(tx).create({
+        chatId: chat.id,
+        role: 'user',
+        senderUserId: null,
+        parts: [],
+      });
+
+      return new RunsRepository(tx).create({
+        chatId: chat.id,
+        messageId: received.id,
+        userId,
+        modelId: 'model',
+        origin,
+      });
+    });
+
+    return { run, id: await delivered(run) };
+  }
+
+  async function delivered(run: Run): Promise<string> {
+    const id = await message(run, 'default');
+
+    await tenantDb.runAs(run.userId, (tx) =>
+      new ChatDeliveriesRepository(tx).markDelivered(id, run.userId, {
+        messageId: run.messageId ?? '',
+        runId: run.id,
+      }),
+    );
+
+    return id;
+  }
+
+  const append = (
+    run: Run,
+    type: RunEventType,
+    deliveryIds: Array<string> = [],
+  ) =>
+    tenantDb.runAs(run.userId, (tx) =>
+      new RunEventsRepository(tx).append(run.id, type, { deliveryIds }),
+    );
+
+  /** The messages that started the Run, and those that a return releases. */
+  const outcomeOf = (run: Run, as = run.userId) =>
+    tenantDb.runAs(as, async (tx) => {
+      const messages = new ChatMessageDeliveriesRepository(tx);
+
+      const held = await messages.listDeliveredFor(
+        run.chatId,
+        run.userId,
+        run.messageId ?? '',
+      );
+
+      await new ChatDeliveriesRepository(tx).returnUndispatchedItems(run);
+
+      const pending = await new ChatDeliveriesRepository(tx).listPending(
+        run.chatId,
+        run.userId,
+      );
+
+      return {
+        started: held
+          .filter(({ started }) => started)
+          .map(({ item }) => item.id),
+        returned: pending.map(({ id }) => id),
+      };
+    });
+
+  it('The message that started a Run stays with it', async () => {
+    const { run, id } = await runWithMessage('agent');
+
+    expect(await outcomeOf(run)).toEqual({ started: [id], returned: [] });
+  });
+
+  it('a message in the user message of an owner Run joined that Run', async () => {
+    const { run, id } = await runWithMessage('owner');
+
+    expect(await outcomeOf(run)).toEqual({ started: [], returned: [id] });
+  });
+
+  it('only the message that a delivery names joined an agent Run', async () => {
+    const { run, id } = await runWithMessage('agent');
+    const joined = await delivered(run);
+    await append(run, 'run.delivered', [crypto.randomUUID(), joined]);
+    // Another event type names an item without a delivery of it.
+    await append(run, 'run.resumed', [id]);
+    const later = await message(run, 'default');
+
+    expect(await outcomeOf(run)).toEqual({
+      started: [id],
+      returned: [joined, later],
+    });
+  });
+
+  it('a delivery of another Run does not make a message join', async () => {
+    const { run, id } = await runWithMessage('agent');
+
+    const other = await tenantDb.runAs(run.userId, async (tx) => {
+      const chat = await new ChatsRepository(tx).create({
+        ownerUserId: run.userId,
+        title: 'Other',
+      });
+
+      return new RunsRepository(tx).create({
+        chatId: chat.id,
+        messageId: null,
+        kind: 'compaction',
+        userId: run.userId,
+        modelId: 'model',
+      });
+    });
+
+    await append(other, 'run.delivered', [id]);
+
+    expect(await outcomeOf(run)).toEqual({ started: [id], returned: [] });
+  });
+
+  it('a dispatched segment returns nothing', async () => {
+    const { run } = await runWithMessage('owner');
+    await append(run, 'model.requested');
+
+    expect(await outcomeOf(run)).toEqual({ started: [], returned: [] });
+  });
+
+  it('a segment after a dispatched one returns its message', async () => {
+    const { run, id } = await runWithMessage('owner');
+    await append(run, 'model.requested');
+    await append(run, 'run.delivered', [id]);
+
+    expect(await outcomeOf(run)).toEqual({ started: [], returned: [id] });
+  });
+
+  it('another owner returns no message', async () => {
+    const { run, id } = await runWithMessage('owner');
+
+    expect(await outcomeOf(run, await createOwner())).toEqual({
+      started: [],
+      returned: [],
+    });
+    expect(await outcomeOf(run)).toEqual({ started: [], returned: [id] });
   });
 });

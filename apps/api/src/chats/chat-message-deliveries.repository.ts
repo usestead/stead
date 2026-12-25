@@ -13,6 +13,7 @@ import {
 } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
+import { startedItsRun } from './deliveries/undispatched-items';
 
 export type NewChatMessage = {
   /** The recipient Chat. */
@@ -28,6 +29,12 @@ export type NewChatMessage = {
     permissionMode: PermissionMode;
     writeChainId: string;
   };
+};
+
+export type DeliveredChatMessage = {
+  readonly item: ChatDelivery;
+  /** Whether the message started the Run that took it, or joined that Run. */
+  readonly started: boolean;
 };
 
 export class ChatMessageDeliveriesRepository {
@@ -86,9 +93,12 @@ export class ChatMessageDeliveriesRepository {
     chatId: string,
     ownerUserId: string,
     messageId: string,
-  ): Promise<Array<ChatDelivery>> {
+  ): Promise<Array<DeliveredChatMessage>> {
     return this.db
-      .select()
+      .select({
+        item: chatDeliveries,
+        started: startedItsRun(this.db, ownerUserId).mapWith(Boolean),
+      })
       .from(chatDeliveries)
       .where(
         and(

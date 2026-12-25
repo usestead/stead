@@ -23,13 +23,15 @@ describe('ChatMessageDeliveriesRepository', () => {
   }
 
   /** The conditions and order of a read, without its column list. */
-  const readOf = (sql: string | undefined) => sql?.split(' where ')[1];
+  const readOf = (sql: string | undefined) =>
+    sql?.split(' from "chat_deliveries" where ')[1];
 
-  const messagesOfChat =
-    '(("chat_deliveries"."chat_id" = $1)' +
-    ' and ("chat_deliveries"."owner_user_id" = $2)' +
-    ' and ("chat_deliveries"."producer" = $3)' +
-    ' and ("chat_deliveries"."state" = $4)';
+  /** The conditions, whose first parameter has the number `first`. */
+  const messagesOfChat = (first: number) =>
+    `(("chat_deliveries"."chat_id" = $${first})` +
+    ` and ("chat_deliveries"."owner_user_id" = $${first + 1})` +
+    ` and ("chat_deliveries"."producer" = $${first + 2})` +
+    ` and ("chat_deliveries"."state" = $${first + 3})`;
 
   it('stores a message with its sender, its source Run, and no parts', async () => {
     const { repository, queries } = loggingRepository();
@@ -78,7 +80,7 @@ describe('ChatMessageDeliveriesRepository', () => {
 
     expect(queries).toHaveLength(1);
     expect(readOf(queries[0]?.sql)).toBe(
-      `${messagesOfChat}) order by "chat_deliveries"."position" asc limit $5 for update`,
+      `${messagesOfChat(1)}) order by "chat_deliveries"."position" asc limit $5 for update`,
     );
     expect(queries[0]?.params).toEqual([chatId, userId, 'chat', 'pending', 1]);
   });
@@ -92,10 +94,15 @@ describe('ChatMessageDeliveriesRepository', () => {
 
     expect(queries).toHaveLength(1);
     expect(readOf(queries[0]?.sql)).toBe(
-      `${messagesOfChat} and ("chat_deliveries"."delivered_message_id" = $5))` +
+      `${messagesOfChat(5)} and ("chat_deliveries"."delivered_message_id" = $9))` +
         ' order by "chat_deliveries"."position" asc',
     );
     expect(queries[0]?.params).toEqual([
+      // The Run and its deliveries, both of this owner.
+      userId,
+      'agent',
+      userId,
+      'run.delivered',
       chatId,
       userId,
       'chat',
