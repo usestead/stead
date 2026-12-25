@@ -38,20 +38,20 @@ argument: the selector in `path` carries all of that. See
 
 ## Locators
 
-| Scheme                                     | Machine | Mutable | Authority and listing                                          |
-| ------------------------------------------ | ------- | ------- | -------------------------------------------------------------- |
-| [absolute path](../locators/host-path.md)  | current | yes     | the current Machine's filesystem; depth-2 listing              |
-| [`file://`](../locators/host-path.md#form) | current | yes     | the same path on the current Machine, decoded once             |
-| [`machine://`](../locators/machine.md)     | named   | yes     | a configured Machine, through its daemon                       |
-| [`ssh://`](../locators/ssh.md)             | no      | no      | an external host, over SSH                                     |
-| [`kb://`](../locators/kb.md)               | no      | yes     | the owner's Knowledge Space tree                               |
-| [`skill://`](../locators/skill.md)         | no      | no      | an installed skill package, read-only                          |
-| [`http(s)://`](../locators/web.md)         | no      | no      | the public web, through the API process                        |
-| [`media://`](../locators/media.md)         | no      | no      | the owner's stored media, read-only                            |
-| [`artifact://`](../locators/artifact.md)   | no      | no      | this Chat's stored tool results                                |
-| [`job://`](../locators/job.md)             | no      | no      | this Chat's background jobs, read-only                         |
-| [`projects://`](../locators/projects.md)   | no      | no      | the owner's Projects and registered checkouts, read-only       |
-| [`chat://`](../locators/chat.md)           | no      | no      | the owner's Chats through collection, index, and message reads |
+| Scheme                                     | Machine | Mutable        | Authority and listing                                          |
+| ------------------------------------------ | ------- | -------------- | -------------------------------------------------------------- |
+| [absolute path](../locators/host-path.md)  | current | yes            | the current Machine's filesystem; depth-2 listing              |
+| [`file://`](../locators/host-path.md#form) | current | yes            | the same path on the current Machine, decoded once             |
+| [`machine://`](../locators/machine.md)     | named   | yes            | a configured Machine, through its daemon                       |
+| [`ssh://`](../locators/ssh.md)             | no      | no             | an external host, over SSH                                     |
+| [`kb://`](../locators/kb.md)               | no      | yes            | the owner's Knowledge Space tree                               |
+| [`skill://`](../locators/skill.md)         | no      | no             | an installed skill package, read-only                          |
+| [`http(s)://`](../locators/web.md)         | no      | no             | the public web, through the API process                        |
+| [`media://`](../locators/media.md)         | no      | no             | the owner's stored media, read-only                            |
+| [`artifact://`](../locators/artifact.md)   | no      | no             | this Chat's stored tool results                                |
+| [`job://`](../locators/job.md)             | no      | no             | this Chat's background jobs, read-only                         |
+| [`projects://`](../locators/projects.md)   | no      | no             | the owner's Projects and registered checkouts, read-only       |
+| [`chat://`](../locators/chat.md)           | no      | takes messages | the owner's Chats through collection, index, and message reads |
 
 ### Artifact locators
 

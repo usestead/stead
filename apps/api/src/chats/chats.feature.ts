@@ -5,12 +5,13 @@ import {
   LOCATOR_READER_POINT,
   SEARCH_ADAPTER_POINT,
 } from '../sdk';
-import { readChatResource } from '../tools/chat-read';
+import { readChatResource, writeChatResource } from '../tools/chat-read';
 
 import { CHAT_LOCATOR_IDENTITY } from './chat-locator';
 import { CHAT_SEARCH_ADAPTER } from './search-adapter/chat-search-adapter';
 
-/** `chat://`: the owner's own Chats, read through `read`. */
+/** `chat://`: the owner's own Chats, read through `read`, and messaged
+ * through `write`. */
 export const chatsFeature = defineFeature({
   id: 'chats',
   dependsOn: ['tools'],
@@ -20,7 +21,9 @@ export const chatsFeature = defineFeature({
     contribute(LOCATOR_READER_POINT, {
       identity: CHAT_LOCATOR_IDENTITY,
       read: (context, call) =>
-        readChatResource(context, call.operation, call.input.path),
+        call.operation === 'write'
+          ? writeChatResource(context, call.input)
+          : readChatResource(context, call.operation, call.input.path),
     }),
   ],
 });

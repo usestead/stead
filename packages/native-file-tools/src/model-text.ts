@@ -481,9 +481,17 @@ export function renderEditText(result: UnknownRecord): string {
 /**
  * The model-facing text of a `write` success — one status line and the
  * attribution lines. The written content never reaches a model, even when a
- * legacy part stored it.
+ * legacy part stored it. A write on a Chat locator sent a message, so its line
+ * names the delivery in place of a file change.
  */
 export function renderWriteText(result: UnknownRecord): string {
+  if (isNonEmptyString(result.delivery)) {
+    return [
+      `sent ${mutationLocator(result)} (${oneLine(result.delivery)})`,
+      ...renderAttributionLines(result),
+    ].join("\n");
+  }
+
   const action = result.replaced === true ? "replaced" : "created";
 
   const total = isNumber(result.lineCount)

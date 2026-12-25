@@ -5,12 +5,12 @@ import {
   type TenantRunner,
   bindOwnerRunner,
 } from '../../db/tenant-db.service';
-import { readChatResource } from '../chat-read';
+import { readChatResource, writeChatResource } from '../chat-read';
 import {
   ChatReadRepository,
   type ChatIndexRow,
 } from '../../chats/chat-read-repository';
-import { type ToolContext } from '../types';
+import { type ToolContext, type ToolResult } from '../types';
 import { measureToolResultForModel, renderToolResultText } from '../model-text';
 
 afterEach(() => vi.restoreAllMocks());
@@ -40,19 +40,17 @@ function context(userId = 'owner') {
 }
 
 describe('readChatResource', () => {
-  it.each(['edit', 'write'] as const)(
-    'refuses %s before parsing or datastore access',
-    async (operation) => {
-      const fixture = context();
-      await expect(
-        readChatResource(fixture.value, operation, 'not a locator'),
-      ).resolves.toMatchObject({
-        status: 'error',
-        type: 'unsupported_operation',
-      });
-      expect(fixture.runAs).not.toHaveBeenCalled();
-    },
-  );
+  it('A Chat edit is still unavailable, before parsing or datastore access', async () => {
+    const fixture = context();
+    await expect(
+      readChatResource(fixture.value, 'edit', 'not a locator'),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'unsupported_operation',
+      message: 'A Chat accepts read and write. edit does not apply.',
+    });
+    expect(fixture.runAs).not.toHaveBeenCalled();
+  });
 
   it.each([
     'chat://bad',
@@ -81,6 +79,40 @@ describe('readChatResource', () => {
 });
 
 const CHAT_ID = '00000000-0000-0000-0000-000000000001';
+
+describe('writeChatResource', () => {
+  const input = {
+    path: `chat://${CHAT_ID}`,
+    content: 'Review round 3',
+    replace: true,
+  };
+
+  it('hands the call to the worker service and opens no transaction itself', async () => {
+    const fixture = context();
+    const sent: ToolResult = { status: 'success', delivery: 'started' };
+
+    const writeChatMessage = vi
+      .fn<NonNullable<ToolContext['writeChatMessage']>>()
+      .mockResolvedValue(sent);
+
+    const value = { ...fixture.value, writeChatMessage };
+
+    expect(await writeChatResource(value, input)).toBe(sent);
+    expect(writeChatMessage).toHaveBeenCalledExactlyOnceWith(value, input);
+    expect(fixture.runAs).not.toHaveBeenCalled();
+  });
+
+  it('fails closed in a process without the worker service', async () => {
+    const fixture = context();
+
+    expect(await writeChatResource(fixture.value, input)).toEqual({
+      status: 'error',
+      type: 'executor_unavailable',
+      message: 'This process cannot send a message to a Chat.',
+    });
+    expect(fixture.runAs).not.toHaveBeenCalled();
+  });
+});
 
 function mockMessage(parts: Array<unknown>) {
   vi.spyOn(ChatReadRepository.prototype, 'readMessage').mockResolvedValue({

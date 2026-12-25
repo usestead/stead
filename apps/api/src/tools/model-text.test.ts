@@ -527,6 +527,17 @@ describe('renderToolResultForModel', () => {
       kind: 'text',
       text: 'replaced machine://devl/home/me/new.ts (12 lines)',
     });
+
+    const path = 'chat://3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b';
+
+    expect(
+      renderToolResultForModel('write', {
+        status: 'success',
+        operation: 'write',
+        path,
+        delivery: 'steered',
+      }),
+    ).toEqual({ kind: 'text', text: `sent ${path} (steered)` });
   });
 
   it('renders a Machine edit result in the text shape', () => {

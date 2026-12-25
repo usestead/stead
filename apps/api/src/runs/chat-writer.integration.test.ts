@@ -1,9 +1,10 @@
 /**
  * Which `write` calls of a Run reach another Chat (chat-messaging), through the
- * writer of the worker against Postgres and pg-boss. A refused call must leave
- * no trace: no item, no message, no Run, no queue job, no charge, and no native
- * attempt. No tool reaches the writer in this layer, so a test calls it with
- * the context that a claimed Run gives its tools.
+ * `write` tool and the writer of the worker, against Postgres and pg-boss. A
+ * refused call must leave no trace: no item, no message, no Run, no queue job,
+ * no charge, and no native attempt. A test calls the tool with the context of a
+ * claimed Run. `chat-write-tool.integration.test.ts` sends through the model
+ * loop.
  *
  * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
@@ -588,5 +589,57 @@ describe('a write of a Run to another Chat', () => {
         expect(await t.pendingIds(live.chatId)).toHaveLength(1);
       },
     );
+  });
+
+  describe('a Stop or a deletion around a message', () => {
+    it('The owner stops one of two Chats', async () => {
+      const a = await source();
+      const chatId = await recipient();
+      await t.callWrite(a.context, `chat://${chatId}`);
+      const b = await t.latestRun(chatId);
+      expect(
+        await t.callWrite(await t.claim(b), `chat://${a.run.chatId}`),
+      ).toMatchObject({ delivery: 'steered' });
+
+      // The Stop of the API, and the end that its worker gives the Run.
+      await t.fx.db((tx) =>
+        new RunsRepository(tx).requestCancel(b.id, t.fx.userId),
+      );
+      await t.settle(b, 'cancelled');
+
+      expect(await t.requireRun(a.run.id)).toMatchObject({
+        finishedAt: null,
+        cancelRequestedAt: null,
+      });
+      expect(
+        await t.callWrite(a.context, `chat://${chatId}`, {
+          content: 'Review round 4',
+        }),
+      ).toMatchObject({ delivery: 'started' });
+      expect(await t.latestRun(chatId)).toMatchObject({
+        origin: 'agent',
+        writeChainId: a.run.writeChainId,
+      });
+    });
+
+    it('A Chat with a pending message is deleted', async () => {
+      const a = await source();
+      const { chatId } = await t.sourceRun();
+      const path = `chat://${chatId}`;
+      expect(await t.callWrite(a.context, path)).toMatchObject({
+        delivery: 'steered',
+      });
+
+      expect(await t.pendingIds(chatId)).toHaveLength(1);
+      await t.chatsService().deleteChat(t.fx.userId, chatId);
+
+      // The policy of the item names its owner only, so a row that stayed shows.
+      expect(await t.pendingIds(chatId)).toEqual([]);
+      expect(await t.requireRun(a.run.id)).toMatchObject({
+        finishedAt: null,
+        cancelRequestedAt: null,
+      });
+      expect(await t.callWrite(a.context, path)).toEqual(NOT_FOUND);
+    });
   });
 });

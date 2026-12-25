@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type UnknownRecord } from '@workspace/runtime-safety';
 
+import { PORTABLE_TOOL_PERMISSIONS } from '../../testing/portable-tool-policy';
 import { evaluateCanonicalWithRejectTexts } from './admit';
 import { compileToolPermissionMap } from './compile-permissions';
 import { evaluatePermission } from './evaluator';
@@ -1111,6 +1112,45 @@ describe('Chat locator permission projection', () => {
     expect(
       decideNative(map, 'read', { path: `${CHAT.toUpperCase()}:1-2` }),
     ).toMatchObject({ decision: 'reject', reason: 'explicit_reject' });
+  });
+
+  describe('Chat writes match the canonical Chat locator', () => {
+    const write = (group: ToolPermissionMap[string], path: string = CHAT) =>
+      decideNative({ write: group }, 'write', { path, content: 'x' });
+
+    it('Case cannot evade a Chat reject', () => {
+      const group = {
+        allow: true,
+        reject: [{ field: 'path', regex: '^chat://' }],
+      } as const;
+
+      for (const path of [CHAT, CHAT.toUpperCase()])
+        expect(write(group, path)).toMatchObject({
+          decision: 'reject',
+          reason: 'explicit_reject',
+        });
+    });
+
+    it('A whole-tool write allow admits owned Chats', () => {
+      expect(write(PORTABLE_TOOL_PERMISSIONS['write'])).toMatchObject({
+        decision: 'allow',
+      });
+    });
+
+    it('A narrow allow grants no Chat write', () => {
+      expect(
+        write({ allow: [{ field: 'path', regex: '^kb://' }] }),
+      ).toMatchObject({ decision: 'reject', reason: 'no_allow' });
+    });
+
+    it('an allow for one Chat admits each spelling of its locator only', () => {
+      const group = { allow: [{ field: 'path', regex: `^${CHAT}$` }] };
+
+      expect(write(group, CHAT.toUpperCase())).toMatchObject({
+        decision: 'allow',
+      });
+      expect(write(group, `${CHAT}/7`)).toMatchObject({ reason: 'no_allow' });
+    });
   });
 });
 

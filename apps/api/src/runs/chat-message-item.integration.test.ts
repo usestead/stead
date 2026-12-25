@@ -1,9 +1,8 @@
 /**
  * A delivered Chat-to-Chat message on its way to the model (chat-messaging):
  * the real worker prepares and dispatches a Run whose host message received
- * the message. No tool or route creates such a message in this layer, so each
- * case stores the host message, the Run, and the delivered item through the
- * repositories.
+ * the message. Each case stores the host message, the Run, and the delivered
+ * item through the repositories.
  *
  * Needs TEST_DATABASE_URL; run by `test:integration`.
  */

@@ -18,43 +18,49 @@ master <- chat-to-chat-messaging/proposal
        <- chat-to-chat-messaging/reply-drops
        <- chat-to-chat-messaging/replies
        <- chat-to-chat-messaging/send
+       <- chat-to-chat-messaging/end-to-end
        <- chat-to-chat-messaging/finalize
 ```
 
-| Layer | Branch                                  | Parent                                  | Owns                                                                                                                                         |   Authored estimate | Closes              |
-| ----- | --------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------: | ------------------- |
-| 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                                                                   |              ~2,200 | none (`Refs #1903`) |
-| 2a    | `chat-to-chat-messaging/message-item`   | `chat-to-chat-messaging/foundations`    | The pending item of a Chat-to-Chat message, its context item, and the body artifact                                                          |              ~2,200 | none (`Refs #1903`) |
-| 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership                                                |              ~3,450 | none (`Refs #1903`) |
-| 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | A live Run takes an eligible message at a step boundary, and no taken message is lost                                                        |              ~2,400 | none (`Refs #1903`) |
-| 2d    | `chat-to-chat-messaging/live-signals`   | `chat-to-chat-messaging/live-delivery`  | An eligible message signals the worker and wakes a Run that waits                                                                            |              ~1,800 | none (`Refs #1903`) |
-| 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting                                                              |              ~2,260 | none (`Refs #1903`) |
-| 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/chat-writer`    | The deliveries API for a pending message, the pending list row, and the transcript notice                                                    |              ~1,800 | none (`Refs #1903`) |
-| 4a    | `chat-to-chat-messaging/reply-items`    | `chat-to-chat-messaging/owner-surfaces` | The stored kinds, the context items, and the transcript notices of a fallback relay and a failure notice                                     |              ~1,600 | none (`Refs #1903`) |
-| 4b    | `chat-to-chat-messaging/reply-worker`   | `chat-to-chat-messaging/reply-items`    | The worker that sends a relay or a notice one time, and the event of a dropped one                                                           |              ~2,570 | none (`Refs #1903`) |
-| 4c    | `chat-to-chat-messaging/reply-drops`    | `chat-to-chat-messaging/reply-worker`   | The history field and the transcript notice of a dropped relay or notice                                                                     |              ~1,490 | none (`Refs #1903`) |
-| 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                                             |              ~1,810 | none (`Refs #1903`) |
-| 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/replies`        | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, the documentation, and the checks in a running stack | set at its boundary | `Closes #1903`      |
-| F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/send`           | Spec sync, task records, and archive                                                                                                         |         ~0 authored | none                |
+| Layer | Branch                                  | Parent                                  | Owns                                                                                                                          | Authored estimate | Closes              |
+| ----- | --------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------: | ------------------- |
+| 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                                                    |            ~2,200 | none (`Refs #1903`) |
+| 2a    | `chat-to-chat-messaging/message-item`   | `chat-to-chat-messaging/foundations`    | The pending item of a Chat-to-Chat message, its context item, and the body artifact                                           |            ~2,200 | none (`Refs #1903`) |
+| 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership                                 |            ~3,450 | none (`Refs #1903`) |
+| 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | A live Run takes an eligible message at a step boundary, and no taken message is lost                                         |            ~2,400 | none (`Refs #1903`) |
+| 2d    | `chat-to-chat-messaging/live-signals`   | `chat-to-chat-messaging/live-delivery`  | An eligible message signals the worker and wakes a Run that waits                                                             |            ~1,800 | none (`Refs #1903`) |
+| 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting                                               |            ~2,260 | none (`Refs #1903`) |
+| 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/chat-writer`    | The deliveries API for a pending message, the pending list row, and the transcript notice                                     |            ~1,800 | none (`Refs #1903`) |
+| 4a    | `chat-to-chat-messaging/reply-items`    | `chat-to-chat-messaging/owner-surfaces` | The stored kinds, the context items, and the transcript notices of a fallback relay and a failure notice                      |            ~1,600 | none (`Refs #1903`) |
+| 4b    | `chat-to-chat-messaging/reply-worker`   | `chat-to-chat-messaging/reply-items`    | The worker that sends a relay or a notice one time, and the event of a dropped one                                            |            ~2,570 | none (`Refs #1903`) |
+| 4c    | `chat-to-chat-messaging/reply-drops`    | `chat-to-chat-messaging/reply-worker`   | The history field and the transcript notice of a dropped relay or notice                                                      |            ~1,490 | none (`Refs #1903`) |
+| 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                              |            ~1,810 | none (`Refs #1903`) |
+| 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/replies`        | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, and the pages that the switch changes |            ~1,900 | none (`Refs #1903`) |
+| 2g    | `chat-to-chat-messaging/end-to-end`     | `chat-to-chat-messaging/send`           | The checks in a running stack, the inherited scenarios of 2.6, and the pages that describe lower layers                       |            ~1,020 | `Closes #1903`      |
+| F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/end-to-end`     | Spec sync, task records, and archive                                                                                          |       ~0 authored | none                |
 
 The layers are one linear stack, because each reads what the layer below adds.
 
 - **Layer 1 merges alone.** No path charges a chain yet, and no setting exists. The stored queue
   pause changes one thing on its own: a Run that a host message started no longer starts a paused
   owner item when it completes. It ships with a changeset for that.
-- **Layer 2f `send` is the switch, and it is the last implementation layer.** No tool, route, or send
-  can create a Chat-to-Chat message until it merges. It sits above layers 3 and 4, so the owner
-  surfaces and the replies exist before a model can send a message. It also holds the
-  documentation, the checks in a running stack (tasks 3.3 and 4.7), and the revision boundary.
+- **Layer 2f `send` is the switch.** No tool, route, or send can create a Chat-to-Chat message until
+  it merges. It sits above layers 3 and 4, so the owner surfaces and the replies exist before a model
+  can send a message. It also holds each page that the switch makes false or incomplete, the threat
+  model, and the revision boundary, because those pages ship with the behavior.
+- **Layer 2g `end-to-end` closes the issue.** It adds no production behavior. It holds the checks in a
+  running stack (tasks 3.3 and 4.7), the three inherited scenarios of 2.6, and the pages `bash.md`,
+  `wait.md`, and `SPEC.md`, which describe lower layers. It merges together with layer 2f.
 - **No Chat-to-Chat message can exist before layer 2f.** Layers 2a to 4d can thus merge when each is
   approved, in the order of the stack. Two of them have an effect that an owner or an operator can
   see on its own: layer 2e ships the setting `runs.maxWritesPerChain`, and layer 3 shows the notice
   of a settled background job while its Run is live.
-- **Two decisions of the owner gate layer 2f** (OQ1 of `design.md`, and the Workspace pin): Q36 and
-  Q37 on the issue.
+- **Two decisions of the owner gated layer 2f**: Q36 and Q37 on the issue. Leo settled both on
+  2026-12-25. The monitor gap is accepted (OQ1 of `design.md`), and a Workspace pin does not stop a
+  message (T14).
 
 The first plan had one layer 2. Layer 1 measured about 2.5 times its estimate, so layer 2 is split
-into six review layers (2a to 2f), each near the review target, and layer 4 is split into four (4a to 4d). The split is for review only. The parts stay
+into seven review layers (2a to 2g), each near the review target, and layer 4 is split into four (4a to 4d). The split is for review only. The parts stay
 one safety unit: admission, the authority of the started Run, the eligibility of a message for a
 live Run, the count, and the isolation tests are complete before layer 2f, the switch, merges.
 
@@ -70,7 +76,8 @@ live Run, the count, and the isolation tests are complete before layer 2f, the s
 | 4b    | the worker of 4.1, 4.2, and 4.3, and the Run event of 4.4                                                                                                                  |
 | 4c    | the history field of the event of 4.4, and the web notice and the tests of the public view for the dropped notice of 4.6                                                   |
 | 4d    | the job of 4.1, which also finishes 4.2, 4.3, and 4.4, and the line of 4.5                                                                                                 |
-| 2f    | the tool path of 2.2, 2.3, the `write` result of 2.10, 2.11, 2.12, 2.13, 3.3, 4.7                                                                                          |
+| 2f    | the tool path of 2.2, 2.3, the `write` result and the `write` row of 2.10, 2.11, 2.12, and 2.13 without the pages of layer 2g                                              |
+| 2g    | the three inherited scenarios of 2.6, the three pages of 2.13, 3.3, 4.7                                                                                                    |
 
 A task box is ticked in the layer that completes its last requirement.
 
@@ -94,7 +101,7 @@ for each scenario of that requirement passes. Requirement names are from
 - [x] 1.5 Label the queue as paused from the stored state in the web client. Verify with stories. Update the queue pause paragraph of `SPEC.md`, and add `.changeset/chat-to-chat-messaging.md`.
   - `run-steering`: "The transcript shows delivered messages and interrupts"
 
-## 2. Layers 2a to 2f: `message-item`, `message-runs`, `live-delivery`, `live-signals`, `chat-writer`, `send`
+## 2. Layers 2a to 2g: `message-item`, `message-runs`, `live-delivery`, `live-signals`, `chat-writer`, `send`, `end-to-end`
 
 A box is ticked when each scenario of its requirements has a passing test at the writer or below. The
 writer calls the same admission (`MessageRunService.admit`) as the tests of the layers below it, so
@@ -105,8 +112,8 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
       Layer 2a proves these scenarios with rows stored through the repository that the admission of the writer calls. Layer 2f repeats the main path through `write`.
   - `run-steering`: "A pending item records a producer and a sender"
   - "Only a Chat write creates a chat item"
-- [ ] 2.2 Before the writer is reachable, settle OQ1 of the design. Add the Chat writer as a service in `runs/chat-messages/`, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
-      Layer 2e proves the nine `chat-messaging` requirements through the writer, which no tool reaches. Its proof of "A worker fails after the write commits" ends at the claim of the redelivered attempt. Layer 2f repeats the scenarios through `write`, settles that Run, and adds the two requirements of `conversation-reads` and `native-file-tools`.
+- [x] 2.2 Before the writer is reachable, settle OQ1 of the design. Add the Chat writer as a service in `runs/chat-messages/`, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
+      Layer 2e proves the nine `chat-messaging` requirements through the writer, which no tool reaches. Its proof of "A worker fails after the write commits" ends at the claim of the redelivered attempt. Layer 2f routes the suite of the writer through the `write` tool, which repeats those scenarios. It settles that Run in the model loop, and adds the two requirements of `conversation-reads` and `native-file-tools`.
   - "Write sends a Chat-to-Chat message"
   - "Only a whole-Chat locator names a recipient Chat"
   - "Write refuses arguments that have no meaning for a Chat"
@@ -118,7 +125,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "A Chat write is not repeated after a worker failure"
   - `conversation-reads`: "Chat locators do not admit edits or implicit imports"
   - `native-file-tools`: "Chat locators route to the owner datastore before Machine resolution"
-- [ ] 2.3 Authorize a Chat write on its canonical locator.
+- [x] 2.3 Authorize a Chat write on its canonical locator.
   - `tool-call-permissions`: "Chat writes match the canonical Chat locator"
 - [x] 2.4 Select the mode of a message-started Run (D3).
       Layer 2b proves these scenarios through the admission service that the writer calls. Layer 2e adds the refusal with `unavailable` that "A disabled mode falls to a lower enabled mode" requires, which completes this task. Layer 2f repeats the main path through `write`.
@@ -189,27 +196,29 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
       Layer 2a proves these scenarios with rows stored through the repository that the admission of the writer calls. Layer 2f repeats the main path through `write`.
   - "A long written message is bounded as a tool result is"
   - "A body artifact needs a way to read it"
-- [ ] 2.10 Return the delivery in the `write` result, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.
+- [x] 2.10 Return the delivery in the `write` result, render it in the `write` row of the web, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.
       Layer 2e proves "The write result names the delivery" through the writer. Layer 2f repeats it through `write`. Layer 3 adds the deliveries API and proves "The owner lists and withdraws a pending message".
   - "The write result names the delivery"
   - "The owner lists and withdraws a pending message"
   - `native-file-tools`: "A write result carries no content"
   - `tool-result-rendering`: "A write renders one status line"
-- [ ] 2.11 Verify Stop, deletion, the public view, and a follow-up Run on a message-started turn.
-      Layer 3 proves "A Chat-to-Chat message stays out of the public view".
+- [x] 2.11 Verify Stop, deletion, the public view, and a follow-up Run on a message-started turn.
+      Layer 3 proves "A Chat-to-Chat message stays out of the public view" with stored rows. Layer 2f proves the scenarios through `write`. One exception stays with the stored rows of layer 3: "A steered message rides an owner message". The public projection reads stored parts and cannot see what made them.
   - "A Stop ends one Run only"
   - "The deletion of a Chat changes only that Chat"
   - "A Chat-to-Chat message stays out of the public view"
   - `turn-actions`: "A turn that a host message started accepts follow-up Runs"
-- [ ] 2.12 Update the packaged `write` description and the packaged system prompt. Verify with the tool-description test and one integration test in which the recipient writes back.
+- [x] 2.12 Update the packaged `write` description and the packaged system prompt. Verify with the tool-description test and one integration test in which the recipient writes back.
   - "The write description names Chat locators"
   - "A Run writes back with an ordinary write"
   - `context-injection`: "The envelope states its own provenance and an operator cannot remove it"
 - [ ] 2.13 Update the documentation and amend the changeset. Verify `pnpm lint:markdown`.
-  - `docs/product/glossary.md`: Chat-to-Chat message, written message, write chain, sender Chat, recipient Chat, source Run, and owner-accepted mode. Revise "Delivery" and "Pending item", which name only the owner and job notices, and "Native attempt", which names only file and shell changes.
-  - `docs/product/reference/tools/write.md`, `docs/product/reference/tools/index.md`, `docs/product/reference/locators/chat.md`, and `docs/product/reference/locators/index.md`.
+      Layer 2f finishes each page below, except `bash.md`, `wait.md`, and `SPEC.md`. Layer 2g finishes those three.
+  - `docs/product/glossary.md`: Chat-to-Chat message, written message, fallback relay, failure notice, write chain, sender Chat, recipient Chat, source Run, and owner-accepted mode. Revise "Delivery" and "Pending item", which name only the owner and job notices, and "Native attempt", which names only file and shell changes.
+  - `docs/product/reference/tools/write.md`, `docs/product/reference/tools/index.md`, `docs/product/reference/tools/read.md`, `docs/product/reference/locators/chat.md`, and `docs/product/reference/locators/index.md`.
   - A new `docs/product/operator/chat-messaging.md` with an entry in the operator index: the limit, the reject clause for a `default` Run, and the fact that `bypass` skips it.
   - `docs/product/operator/native-files.md`, which says that `write` refuses the scheme.
+  - `docs/product/operator/tool-call-permissions.md`, which matches a Chat locator for reads only.
   - `docs/product/reference/mutation-recovery.md`, which describes an unknown outcome only for a file or a Machine.
   - `docs/product/reference/tools/bash.md` and `docs/product/reference/tools/wait.md`, which name only a steer, an interrupt, and a job notice as what ends a foreground command or a wait.
   - `SPEC.md`: the paragraph on what wakes a Run that waits.
@@ -253,7 +262,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
       Layer 4a finishes the notices of a delivered relay and a delivered failure notice, with their pending rows. Layer 4c finishes the notice of a relay or a notice that Stead dropped. Layer 4b stores its Run event.
   - "The transcript shows a fallback relay and a failure notice"
   - "The transcript shows a relay or a notice that Stead dropped"
-- [ ] 4.7 Verify two Chats in a running stack with a limit of 4: the exchange stops with a refused write, and the transcript shows the dropped relay. Add the glossary entries for fallback relay and failure notice. Update the reference pages, the operator page, and the Run event families in `SPEC.md`. Amend the changeset. Verify `pnpm lint:markdown`.
+- [ ] 4.7 Verify two Chats in a running stack with a limit of 4: the exchange stops with a refused write, and the transcript shows the dropped relay. Update the Run event families in `SPEC.md`. Amend the changeset. Verify `pnpm lint:markdown`.
 
 ## 5. `chat-to-chat-messaging/finalize`
 

@@ -70,10 +70,11 @@ export class ChatMessageWriter {
     private readonly instanceConfig: InstanceConfigReader,
   ) {}
 
-  async write(
+  /** The `writeChatMessage` port of a tool context, which calls it unbound. */
+  readonly write = async (
     context: ToolContext,
     input: ChatWriteInput,
-  ): Promise<ToolResult> {
+  ): Promise<ToolResult> => {
     const write = parseWrite(context, input);
 
     if ('status' in write) return write;
@@ -108,7 +109,7 @@ export class ChatMessageWriter {
 
       return chatWriteRefusal('not_sent');
     }
-  }
+  };
 
   /** The locks are taken in the order source Run, recipient Chat, write chain. */
   private async send(tx: Db, write: ChatWrite): Promise<ToolResult> {

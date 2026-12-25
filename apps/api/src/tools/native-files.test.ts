@@ -33,6 +33,7 @@ import { resolveBoundExecutableTools } from '../runs/snapshot-tool-execution';
 import { NativeFilesRepository } from '../runs/native-files-repository';
 import { RunEventsRepository } from '../runs/runs-repository';
 import { type Db, bindOwnerRunner } from '../db/tenant-db.service';
+import { type PermissionMode } from '../db/schema/permission-mode';
 import { runTool } from './runner';
 import {
   RESULT_TRUNCATE_CHARS,
@@ -63,6 +64,7 @@ import {
 } from './types';
 import { createWorkspaceRootCell } from '../machines/workspace-path';
 import { compileTestPermissionPolicy } from '../testing/tool-permission-policy';
+import { type PermissionGroup } from './permissions';
 import { compileToolPermissionMap } from './permissions/compile-permissions';
 
 /** The same shape with a two-column table whose rows are told apart, so a
@@ -134,6 +136,77 @@ function trustedContext(root?: string): ToolContext {
     }),
   };
 }
+
+describe('a write on a Chat locator', () => {
+  const chatId = '3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b';
+
+  it.each([`chat://${chatId}`, `CHAT://${chatId.toUpperCase()}`])(
+    'A Chat write needs no Machine: %s',
+    async (path) => {
+      const request = vi.spyOn(MachineConnector.prototype, 'request');
+      const sent: ToolResult = { status: 'success', delivery: 'queued' };
+
+      const writeChatMessage = vi
+        .fn<NonNullable<ToolContext['writeChatMessage']>>()
+        .mockResolvedValue(sent);
+
+      // A bound Workspace and a default Machine, so a path that is not routed
+      // by its scheme would reach the connector.
+      const context = {
+        ...trustedContext(`${LOCAL_PREFIX}/work`),
+        writeChatMessage,
+      };
+
+      const input = { path, content: 'Review round 3' };
+
+      expect(await nativeWriteTool.execute(context, input)).toBe(sent);
+      expect(writeChatMessage).toHaveBeenCalledExactlyOnceWith(context, input);
+      expect(request).not.toHaveBeenCalled();
+      request.mockRestore();
+    },
+  );
+
+  it.each<[string, PermissionGroup, string, PermissionMode?]>([
+    [
+      'Case cannot evade a Chat reject',
+      { allow: true, reject: [{ field: 'path', regex: '^chat://' }] },
+      'A reject rule matched.',
+    ],
+    [
+      'A narrow allow grants no Chat write',
+      { allow: [{ field: 'path', regex: '^kb://' }] },
+      'No allow rule permits this call.',
+    ],
+    [
+      'A read-only Run sends no message',
+      { allow: true },
+      'This Run permits only reads',
+      'read-only',
+    ],
+  ])(
+    '%s, before the worker service',
+    async (_scenario, group, reason, permissionMode) => {
+      const writeChatMessage =
+        vi.fn<NonNullable<ToolContext['writeChatMessage']>>();
+
+      const result = await runTool(
+        nativeWriteTool,
+        { path: `CHAT://${chatId.toUpperCase()}`, content: 'Review round 3' },
+        {
+          ...trustedContext(),
+          writeChatMessage,
+          permissionMode,
+          permissionPolicy: compileToolPermissionMap({ write: group }, 'chats'),
+        },
+        5,
+      );
+
+      expect(result).toMatchObject({ type: 'permission_denied' });
+      expect(JSON.stringify(result)).toContain(reason);
+      expect(writeChatMessage).not.toHaveBeenCalled();
+    },
+  );
+});
 
 describe('native tool admission', () => {
   const context: ToolContext = {

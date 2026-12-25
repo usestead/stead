@@ -80,7 +80,31 @@ _Avoid_: system message
 
 **Host trigger**:
 The host message that starts a Run with no owner message, such as one for a
-background job's result.
+background job's result or a Chat-to-Chat message.
+
+**Chat-to-Chat message**:
+Something that Stead delivers from one Chat to another Chat of the same owner:
+a written message, a fallback relay, or a failure notice. The model of the
+recipient Chat reads it as a context item, never as text of the owner.
+_Avoid_: agent message, peer message
+
+**Written message**:
+The Chat-to-Chat message that a Run sends with `write` on a Chat locator.
+
+**Fallback relay**:
+The Chat-to-Chat message that returns the final reply of a turn to the sender
+Chat of the written message that started it, when no Run of the turn wrote back.
+_Avoid_: auto-reply
+
+**Failure notice**:
+The Chat-to-Chat message that tells the sender Chat of a written message that
+the Run for that message ended `failed` or `expired`.
+
+**Sender Chat**:
+The Chat that a Chat-to-Chat message comes from.
+
+**Recipient Chat**:
+The Chat that a Chat-to-Chat message goes to.
 
 **Project**:
 An owner's named group of Chats, which may link Repositories. It is not a
@@ -147,9 +171,18 @@ A terminal status never changes.
 
 **Run origin**:
 What started a Run: the owner (`owner`, for a send, Continue, Regenerate, or
-queued item), another Run (`agent`), or, once automations ship, a schedule or
+queued item), a Chat-to-Chat message of another Run (`agent`), or, once automations ship, a schedule or
 an event. A job-notice Run takes the origin of the Run that started the job.
 _Avoid_: trigger, initiator
+
+**Source Run**:
+The Run that a Chat-to-Chat message comes from: the Run that called `write`, or
+the ended Run that a fallback relay or a failure notice reports.
+
+**Write chain**:
+The Runs and the Chat-to-Chat messages, in all Chats, that one action of the
+owner led to. Stead counts its messages against a limit of the operator.
+_Avoid_: thread, conversation
 
 **Quota wait**:
 A Run's durable pause until an authoritative model usage-limit reset, during
@@ -192,7 +225,9 @@ or reconnect to the Run.
 
 **Delivery**:
 An owner message sent to a Chat whose Run is live, in one of three modes:
-steer, interrupt, or queue.
+steer, interrupt, or queue. The delivery in the result of a `write` to a Chat
+has other values: `started`, `steered`, or `queued`. That `queued` is not the
+Queue mode.
 _Avoid_: injection, follow-up
 
 **Steer**:
@@ -208,8 +243,9 @@ The delivery mode that holds the message until the live Run completes, then
 starts a new Run for it. A Run that does not complete pauses the queue instead.
 
 **Pending item**:
-A delivery or job notice stored for a Chat that has not yet reached a Run. The
-owner can withdraw it, or change the mode of a delivery.
+A delivery, a job notice, a progress notice, or a Chat-to-Chat message stored
+for a Chat that has not yet reached a Run. The owner can withdraw it, or change
+the mode of a delivery.
 _Avoid_: queued message
 
 **Follow-up Run**:
@@ -257,8 +293,10 @@ automatically.
 _Avoid_: detaching
 
 **Native attempt**:
-The durable record of a file or shell change, written before the change and
-settled after it, so the change never runs twice.
+The durable record of a file change, a shell change, or a write to a Chat, so
+that the effect never runs twice. Stead stores the record of a file or shell
+change before the change and settles it after. It stores the record of a write
+to a Chat in the transaction that sends the message.
 _Avoid_: lock, transaction
 
 **Outcome unknown**:
@@ -436,6 +474,11 @@ A web search engine that queries several others and merges their results.
 The mode the owner picks per send for one Run: `default`, `read-only`, or
 `bypass`. It is never shown to the model.
 _Avoid_: access mode
+
+**Owner-accepted mode**:
+The permission mode of the latest Run that the owner started in a Chat, with a
+send, a follow-up Run, or `/compact`. It is the upper limit for a Run that a
+Chat-to-Chat message starts there.
 
 **Permission group**:
 The operator's allow and reject rules for one exact tool id, applied to each
