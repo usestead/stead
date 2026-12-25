@@ -111,7 +111,7 @@ therefore takes part in every place where a pending steer does:
   that the owner releases. A follow-up Run adds no user message, so it takes the items at its first
   step boundary.
 
-A withdrawal can make a later item eligible, so the withdrawal of a `chat` item runs the same signal and wake as an admission. It locks the Chat row before the item, as a boundary does, so no Run starts to wait beside a message that became eligible. Each read in the list applies the eligibility filter. An item that is not eligible is in none of
+A withdrawal can make a later item eligible, so the withdrawal of a `chat` item runs the same signal and wake as an admission. It locks the Chat row before the item, as a boundary does, so no Run starts to wait beside a message that became eligible. It starts no Run. Each read in the list applies the eligibility filter. An item that is not eligible is in none of
 them: it cannot hold a higher-mode Run open, and it starts a Run of its own after that Run
 completes. No message wakes a quota wait, and no owner steer does either (`quota-wait`, "Only the
 deadline job, a cancellation, and Continue on next candidate wake a quota wait").
@@ -441,8 +441,10 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
   live] → It follows from the order decision. All of them start when that Run completes.
 - [A message waits days behind a Run in a quota wait] → No owner steer wakes a quota wait either.
   Leo deferred a notice to the sender for this case.
-- [A pending item that can no longer start blocks the items behind it] → The owner sees it in the
-  pending list and withdraws it. An operator change of the enabled modes causes it.
+- [A pending item that can no longer start blocks the items behind it] → An operator change of
+  the enabled modes causes it. The owner sees the item in the pending list and can withdraw it. That
+  frees the later messages for a live Run, but it starts no Run. On a Chat with no live Run they wait
+  for the next write, completed Run, or Run that the owner starts.
 - [A message whose start failed at the end of a Run stays pending with no live Run] → The next Run
   that completes or the next Chat-to-Chat message starts it, and the owner sees it in the pending
   list. The completed reply outranks an immediate retry.

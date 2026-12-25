@@ -358,13 +358,20 @@ An eligible pending Chat-to-Chat message MUST act on a live Run as a pending `st
 
 ### Requirement: A message can become eligible after its write
 
-A pending Chat-to-Chat message can become eligible when the owner withdraws an older message that was not eligible. Stead MUST then apply the effects of an eligible message, as at a write.
+A pending Chat-to-Chat message can become eligible when the owner withdraws an older message that was not eligible. Stead MUST then apply the effects of an eligible message on the live Run. A withdrawal MUST NOT start a Run. On a Chat with no live Run, later messages MUST stay pending until the next write, completed Run, or Run that the owner starts.
 
 #### Scenario: The owner withdraws the message that held another
 
 - **WHEN** a message that is not eligible holds back one whose mode is high enough, and the live Run waits on a background job
 - **AND** the owner withdraws the first message
 - **THEN** one queue job continues the Run, and the Run takes the second message at that step boundary
+
+#### Scenario: The owner withdraws the oldest message on a Chat with no live Run
+
+- **WHEN** the oldest pending message has no available mode and holds a later one, and the Chat has no live Run
+- **AND** the owner withdraws the oldest message
+- **THEN** no Run starts, and the later message stays pending
+- **AND** a Run starts on the later message when the next Run of the Chat completes and did not take it
 
 ### Requirement: A compaction Run takes no Chat-to-Chat message
 
