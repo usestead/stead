@@ -71,6 +71,7 @@ export type ChatDeliverySettings = {
 };
 
 type ChatMessageColumns = Record<
+  | 'ownerUserId'
   | 'producer'
   | 'mode'
   | 'parts'
@@ -90,9 +91,10 @@ type ChatMessageColumns = Record<
 function chatMessageConstraints(t: ChatMessageColumns) {
   return [
     // One written message gets at most one fallback relay and one failure notice,
-    // in any state, also after the owner withdrew it.
+    // in any state, also after the owner withdrew it. The owner comes first, so a
+    // row of one owner never blocks a row of another.
     uniqueIndex('chat_deliveries_answer_unique')
-      .on(t.answersDeliveryId, t.messageKind)
+      .on(t.ownerUserId, t.answersDeliveryId, t.messageKind)
       .where(sql`${t.answersDeliveryId} is not null`),
     check(
       'chat_deliveries_chat_message',
@@ -105,6 +107,7 @@ function chatMessageConstraints(t: ChatMessageColumns) {
           and (${t.messageKind} = 'written') = (${t.answersDeliveryId} is null)
           and (${t.messageKind} = 'relay') = (${t.replySeq} is not null)
           and (${t.messageKind} = 'failure') = (${t.endedRunStatus} is not null)
+          and (${t.replySeq} is null or ${t.replySeq} > 0)
           and (${t.endedRunStatus} is null or ${t.endedRunStatus} in ('failed', 'expired'))
         else ${t.mode} <> 'chat' and ${t.messageKind} is null
           and ${t.messageTitle} is null and ${t.messageBody} is null and ${t.sourceRunId} is null

@@ -277,6 +277,39 @@ describe('chat schema metadata', () => {
   });
 });
 
+describe('pending item schema metadata', () => {
+  it('keys the answers to a written message by owner, message, and kind', () => {
+    expect(indexNames(chatDeliveries)).toEqual([
+      'chat_deliveries_chat_idx',
+      'chat_deliveries_chat_pending_idx',
+      'chat_deliveries_job_sender_unique',
+      'chat_deliveries_delivered_job_message_idx',
+      'chat_deliveries_write_chain_idx',
+      'chat_deliveries_answer_unique',
+    ]);
+
+    const answers = getTableConfig(chatDeliveries).indexes.find(
+      ({ config }) => config.name === 'chat_deliveries_answer_unique',
+    );
+
+    expect(answers?.config.unique).toBe(true);
+    expect(answers?.config.columns).toMatchObject([
+      { name: 'owner_user_id' },
+      { name: 'answers_delivery_id' },
+      { name: 'message_kind' },
+    ]);
+  });
+
+  it('checks the fields of each producer and of each message kind', () => {
+    expect(
+      getTableConfig(chatDeliveries).checks.map(({ name }) => name),
+    ).toEqual([
+      'chat_deliveries_monitor_settings',
+      'chat_deliveries_chat_message',
+    ]);
+  });
+});
+
 describe('search and pin schema metadata', () => {
   it('keeps search projection indexes and owner policies explicit', () => {
     expect(indexNames(searchChatDocuments)).toEqual([

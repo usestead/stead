@@ -53,11 +53,11 @@ describe('pending Chat-to-Chat messages', () => {
   });
 
   /** Chat B with a live Run, and one message to it from a Run of Chat A. */
-  async function messageOf(content: NewChatMessageContent) {
+  async function messageOf(content: NewChatMessageContent, owner = ownerA) {
     const seedOf = () =>
       seedRun({
         tenantDb,
-        userId: ownerA,
+        userId: owner,
         modelId: MODEL,
         permissionMode: 'default',
       });
@@ -66,10 +66,10 @@ describe('pending Chat-to-Chat messages', () => {
     const recipient = await seedOf();
     const writeChainId = crypto.randomUUID();
 
-    const item = await tenantDb.runAs(ownerA, (tx) =>
+    const item = await tenantDb.runAs(owner, (tx) =>
       new ChatMessageDeliveriesRepository(tx).insertPending({
         chatId: recipient.chatId,
-        ownerUserId: ownerA,
+        ownerUserId: owner,
         senderChatId: sender.chatId,
         title: 'Planner',
         ...content,
@@ -197,6 +197,11 @@ describe('pending Chat-to-Chat messages', () => {
     ],
     ['a fallback relay names no reply', relayOf, { replySeq: null }],
     [
+      'a fallback relay names a reply before the first',
+      relayOf,
+      { replySeq: 0 },
+    ],
+    [
       'a fallback relay names a status',
       relayOf,
       { endedRunStatus: 'failed' as const },
@@ -235,6 +240,16 @@ describe('pending Chat-to-Chat messages', () => {
     expect(
       await outcomeOf(messageOf(relayOf((await writtenMessage()).item.id))),
     ).toBe('stored');
+  });
+
+  it('An answer of one owner does not block the same answer of another', async () => {
+    const answers = crypto.randomUUID();
+
+    for (const content of [relayOf(answers), failureOf(answers)]) {
+      expect(await outcomeOf(messageOf(content))).toBe('stored');
+      expect(await outcomeOf(messageOf(content, ownerB))).toBe('stored');
+      expect(await outcomeOf(messageOf(content, ownerB))).toBe('23505');
+    }
   });
 
   it('lists the delivered messages in the order of their writes', async () => {
