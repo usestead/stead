@@ -241,9 +241,28 @@ another Chat, and that insert takes a key-share lock on the other Chat row, whic
 Settlement therefore enqueues one job inside its transaction (`job-queue`, "A producer may enqueue a
 job inside its own transaction"). The job names the ended Run. Its worker runs the delivery code of a
 written message, with one Chat lock. The job id is the Run id, so one ended Run has one job. Its
-payload holds the Run id and the owner id, and never the text of a reply. The worker locks the
-recipient Chat, then the rows that the admission locks there, then the write chain. It locks neither
-the ended Run nor its Chat. Only the insert of a drop event takes the foreign-key lock on that Run.
+payload holds the Run id and the owner id, and never the text of a reply. Both come from the row of
+the ended Run.
+
+One method, `RunDispatchService.enqueueMessageReply`, decides whether an ended Run gets a job. It
+gives none to a `cancelled` Run and none to a Run that answers no written message. An ordinary Run
+of the owner costs no query. Each path that ends a turn Run calls that method after the terminal
+event:
+
+- the settlement of a worker (`RunSettlement`), which also covers the dead letter of a Run;
+- the claim of a worker that finds the Run expired or stopped (`AttemptSettlement.settleAtClaim`);
+- the expiry of a stuck Run by an act of the owner (`claimActiveRunSlot`);
+- the failure of a Run that the queue refused (`RunDispatchService.dispatch`).
+
+In the first three paths a refused job rolls back the end of the Run. The last path uses a savepoint,
+because that Run must free its Chat although the queue is down (`durable-runs`). Stead then logs the
+refused job, and the sender Chat gets nothing. Only a follow-up Run of the turn can come there, since
+a message-started Run enters the queue in the transaction that creates it. A Run with a cancellation
+request can have a job when it does not end `cancelled`. The worker owns the rule on a Stop, and it
+sends nothing for that Run.
+
+The worker locks the recipient Chat, then the rows that the admission locks there, then the write
+chain. It locks neither the ended Run nor its Chat. Only the insert of a drop event takes the foreign-key lock on that Run.
 It skips the admission check of D4 and records no native attempt: its source Run is terminal by
 definition, and the unique key below prevents a repeat.
 
@@ -350,6 +369,9 @@ each `chat-message` tag token. The title uses the rule of the shared Chat row (`
 `chats/chat-row.ts`), then the same tag escape, so a title cannot open a second element. A title is partly model-written, since Stead
 generates it from the first message, so it sits on its own labelled line and not inside a host
 sentence.
+
+The write-back line of a written message also says what occurs without a write. The relation decides
+the sentence: the final reply goes to the sender Chat one time, or Stead sends nothing back.
 
 One template serves the three kinds. A relay and a failure notice say that they are information.
 Both say that no message back is necessary, and neither names the way to write back. A relay keeps the rank
