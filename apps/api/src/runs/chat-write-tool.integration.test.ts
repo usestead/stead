@@ -153,15 +153,8 @@ describe('write on a Chat locator in the model loop', () => {
     expect(await t.chainCount(source.writeChainId)).toBe(2);
   });
 
-  it('The Run continues after each refusal', async () => {
-    const b = await idleChat(t);
-    const archived = await idleChat(t);
-    await t.fx.db((tx) =>
-      new ChatsRepository(tx).update(archived.id, t.fx.userId, {
-        archived: true,
-      }),
-    );
-    const fork = await t.chatsService().forkChat(b.id, t.fx.userId, undefined);
+  /** A Chat of another owner that takes messages of that owner. */
+  async function foreignChat() {
     const other = await createUser(t.fx.harness.db, 'write-tool-other');
 
     const foreign = await t.fx.harness.tenantDb.runAs(other, async (tx) => {
@@ -172,12 +165,62 @@ describe('write on a Chat locator in the model loop', () => {
         messageId: null,
         userId: other,
         modelId: 'model',
+        permissionMode: 'bypass',
         followUpAction: 'continue',
       });
 
       return chat;
     });
 
+    return { other, foreign };
+  }
+
+  it('Bypass does not open another owner', async () => {
+    const { other, foreign } = await foreignChat();
+    const a = await t.createChat();
+
+    script(t, a, [
+      call('send', 'write', { path: `chat://${foreign.id}`, content: BODY }),
+      answer('No message went out'),
+    ]);
+
+    const source = await t.fx.terminal(
+      (await t.send(a.id, { permissionMode: 'bypass' })).id,
+    );
+
+    expect(source).toMatchObject({
+      status: 'completed',
+      permissionMode: 'bypass',
+    });
+    expect(await outputsOf(t, source.id)).toEqual([
+      {
+        status: 'error',
+        type: 'not_found',
+        message: 'The Chat resource was not found.',
+      },
+    ]);
+    // Read as the owner of the Chat, whom RLS admits.
+    expect(
+      await t.fx.harness.tenantDb.runAs(other, async (tx) => ({
+        items: await tx
+          .select()
+          .from(chatDeliveries)
+          .where(eq(chatDeliveries.chatId, foreign.id)),
+        runs: await new RunsRepository(tx).findByChatId(foreign.id, other),
+      })),
+    ).toMatchObject({ items: [], runs: [{ modelId: 'model' }] });
+  });
+
+  it('The Run continues after each refusal', async () => {
+    const b = await idleChat(t);
+    const archived = await idleChat(t);
+    await t.fx.db((tx) =>
+      new ChatsRepository(tx).update(archived.id, t.fx.userId, {
+        archived: true,
+      }),
+    );
+    const fork = await t.chatsService().forkChat(b.id, t.fx.userId, undefined);
+    const { foreign } = await foreignChat();
     const a = await t.createChat();
 
     const refused: Array<[string, string, UnknownRecord?]> = [

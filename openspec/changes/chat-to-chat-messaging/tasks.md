@@ -118,7 +118,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "A Chat write is not repeated after a worker failure"
   - `conversation-reads`: "Chat locators do not admit edits or implicit imports"
   - `native-file-tools`: "Chat locators route to the owner datastore before Machine resolution"
-- [ ] 2.3 Authorize a Chat write on its canonical locator.
+- [x] 2.3 Authorize a Chat write on its canonical locator.
   - `tool-call-permissions`: "Chat writes match the canonical Chat locator"
 - [x] 2.4 Select the mode of a message-started Run (D3).
       Layer 2b proves these scenarios through the admission service that the writer calls. Layer 2e adds the refusal with `unavailable` that "A disabled mode falls to a lower enabled mode" requires, which completes this task. Layer 2f repeats the main path through `write`.
