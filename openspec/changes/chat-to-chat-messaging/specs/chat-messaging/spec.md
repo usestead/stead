@@ -271,11 +271,16 @@ Stead MUST deliver the Chat-to-Chat messages of one recipient Chat in the order 
 
 ### Requirement: A message is eligible for a Run under three conditions
 
-A pending Chat-to-Chat message is eligible for a Run when three conditions hold. The Run is not a compaction Run. The mode of the source Run of the message is not lower than the mode of that Run. Each older pending Chat-to-Chat message of that Chat is eligible also. Stead MUST treat a message as eligible only when all three hold.
+A pending Chat-to-Chat message is eligible for a Run when three conditions hold. The Run is not a compaction Run. The mode of the source Run of the message is not lower than the mode of that Run. Each older pending Chat-to-Chat message of that Chat is eligible also. Stead MUST treat a message as eligible only when all three hold. The mode of that Run is its stored mode, also when its worker runs it in a lower mode.
 
 #### Scenario: A lower mode makes a message not eligible
 
 - **WHEN** a message from a `default` Run is pending for a live `bypass` Run
+- **THEN** the message is not eligible for that Run
+
+#### Scenario: A worker lowers the mode of the live Run
+
+- **WHEN** a message from a `default` Run is pending for a live Run with the stored mode `bypass`, and its worker runs it as `default`
 - **THEN** the message is not eligible for that Run
 
 #### Scenario: A compaction Run makes a message not eligible

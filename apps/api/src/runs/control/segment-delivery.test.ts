@@ -900,7 +900,7 @@ describe('deliverPendingSteering', () => {
 
     await expect(deliver()).resolves.toEqual({ kind: 'nothing-pending' });
 
-    expect(spies.lockPending).toHaveBeenCalledWith(chatId, userId);
+    expect(spies.lockPending).toHaveBeenCalledWith(run);
     expect(spies.updateReply).not.toHaveBeenCalled();
     expect(spies.createUser).not.toHaveBeenCalled();
     expect(spies.append).not.toHaveBeenCalled();

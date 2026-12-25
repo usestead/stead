@@ -145,11 +145,11 @@ type DeliveredSwitch = {
  */
 async function storeSwitchMessage(
   tx: Db,
-  input: Pick<SwitchInput, 'chat' | 'run' | 'target' | 'awaiting'> & {
+  input: Pick<SwitchInput, 'run' | 'target' | 'awaiting'> & {
     readonly catalog: ReadonlyArray<SystemModelCatalogEntry>;
   },
 ): Promise<{ items: ReadonlyArray<ChatDelivery>; message: Message }> {
-  const { chat, run, target, awaiting, catalog } = input;
+  const { run, target, awaiting, catalog } = input;
 
   const switchItem = createModelChangeItem({
     oldModel: catalog.find((model) => model.id === run.modelId) ?? {
@@ -161,8 +161,7 @@ async function storeSwitchMessage(
   });
 
   const pending = await new ChatDeliveriesRepository(tx).lockPendingBoundary(
-    chat.id,
-    run.userId,
+    run,
   );
 
   const items = pending.filter((item) => !isCompactCommand(item));

@@ -408,6 +408,8 @@ describe('chat deliveries — the steer mode', () => {
           runId,
           chatId,
           userId: userAId,
+          kind: 'turn',
+          permissionMode: 'default',
         }),
       );
 

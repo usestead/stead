@@ -24,6 +24,7 @@ function fixture() {
       state,
       tenantDb,
       input: { runId: 'run', userId: 'owner', chatId: 'chat' },
+      attempt: { attemptId: 'attempt', permissionMode: 'read-only' },
       execution: { prepared: { toolDeclarations: [] } },
       requestUsageReceipts: [],
       progress: { recordQuotaRecovery: () => Promise.resolve() },
@@ -42,11 +43,18 @@ afterEach(() => vi.restoreAllMocks());
 it.each([true, false])(
   'uses an ordinary idle step boundary only when progress is eligible: %s',
   async (eligible) => {
-    const { boundary, hasEligible, state, tx } = fixture();
+    const { boundary, ordinary, hasEligible, state, tx } = fixture();
 
     hasEligible.mockResolvedValue(eligible);
     await expect(boundary.stopWhenExtra()).resolves.toBe(eligible);
     expect(state.stopCause).toBe(eligible ? 'delivery' : undefined);
+    expect(ordinary).toHaveBeenCalledWith({
+      runId: 'run',
+      chatId: 'chat',
+      userId: 'owner',
+      kind: 'turn',
+      permissionMode: 'read-only',
+    });
     expect(hasEligible).toHaveBeenCalledWith(tx, {
       chatId: 'chat',
       ownerUserId: 'owner',

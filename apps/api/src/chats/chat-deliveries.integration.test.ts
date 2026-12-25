@@ -482,14 +482,18 @@ describe('chat deliveries — the queue mode', () => {
       );
 
       const signals = await tenantDb.runAs(userAId, async (tx) => ({
-        pending: await new ChatDeliveriesRepository(tx).hasPendingSteering(
+        pending: await new ChatDeliveriesRepository(tx).hasPendingSteering({
           chatId,
-          userAId,
-        ),
+          userId: userAId,
+          kind: 'turn',
+          permissionMode: 'default',
+        }),
         end: await new ChatDeliveriesRepository(tx).stepEndSignal({
           chatId,
           runId,
           userId: userAId,
+          kind: 'turn',
+          permissionMode: 'default',
         }),
       }));
 
@@ -499,7 +503,12 @@ describe('chat deliveries — the queue mode', () => {
       await send(chatId, { delivery: 'queue', id: queueId });
 
       const boundary = await tenantDb.runAs(userAId, (tx) =>
-        new ChatDeliveriesRepository(tx).lockPendingBoundary(chatId, userAId),
+        new ChatDeliveriesRepository(tx).lockPendingBoundary({
+          chatId,
+          userId: userAId,
+          kind: 'turn',
+          permissionMode: 'default',
+        }),
       );
 
       expect(duplicate).toBeUndefined();

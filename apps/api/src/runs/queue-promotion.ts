@@ -111,7 +111,7 @@ async function startNextQueueItem(
   const deliveries = new ChatDeliveriesRepository(tx);
 
   const commands = input.preferCompactSteer
-    ? (await deliveries.lockPendingBoundary(chatId, userId)).filter(
+    ? (await deliveries.lockPendingSteering(chatId, userId)).filter(
         isCompactCommand,
       )
     : [];

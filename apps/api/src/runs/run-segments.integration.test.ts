@@ -925,7 +925,7 @@ describe('run steering segments', () => {
     const withdrawBeforeDelivery = () =>
       vi
         .spyOn(ChatDeliveriesRepository.prototype, 'lockPendingBoundary')
-        .mockImplementationOnce(async (chatId) => {
+        .mockImplementationOnce(async ({ chatId }) => {
           for (const item of await items(chatId)) {
             await db((tx) =>
               new ChatDeliveriesRepository(tx).withdrawPending(
@@ -1459,16 +1459,20 @@ describe('run steering segments', () => {
           runId: seeded.runId,
           chatId: seeded.chatId,
           userId: owner,
+          kind: 'turn',
+          permissionMode: 'default',
         }),
         locked: await new RunRowFenceRepository(tx).lockForDelivery(
           seeded.runId,
           owner,
           attemptId,
         ),
-        pending: await new ChatDeliveriesRepository(tx).lockPendingBoundary(
-          seeded.chatId,
-          owner,
-        ),
+        pending: await new ChatDeliveriesRepository(tx).lockPendingBoundary({
+          chatId: seeded.chatId,
+          userId: owner,
+          kind: 'turn',
+          permissionMode: 'default',
+        }),
         delivery: await deliverPendingSteering(tx, {
           run: { runId: seeded.runId, userId: owner },
           attemptId,
