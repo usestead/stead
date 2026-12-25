@@ -292,7 +292,8 @@ rows in the preparation transaction, as job notices are (`runs/job-notices/job-n
 and stored only in the transaction that dispatches the model request. The relation line and the line about a write back depend
 on that Run, and an item that a Run took and never dispatched then leaves no copy in the history. Its payload
 holds `kind`, `senderChatId`, `sourceRunId`, `relation`, `title`, `body`, and the locator of the
-artifact or of the relayed reply. Those fields are the hook for
+artifact or of the relayed reply. When a body was cut and no artifact holds the rest, the payload
+also holds `omittedCharacters`, the count that the model text states. Those fields are the hook for
 [#2479](https://github.com/usestead/stead/issues/2479).
 
 The body rule is the shared reserved-name rule (`neutralizeReservedDelimiters`), then an escape of
@@ -376,7 +377,10 @@ more, so a message to it is `queued`. A `steered` message whose Run ends before 
 The web reader gains `chat-message` in `NoticeProducer`
 (`apps/web/lib/services/chat/context-item-envelope.ts`) and one transcript part beside
 `job-notice-part.tsx`. It reads the payload fields of D7, not the rendered text. The pending list
-gains one row kind. A dropped relay or notice is a Run event, `chat_message.dropped`, with the kind
+gains one row kind. Both show the stored title of the sender Chat as plain text, without the model
+escapes of D7. The current state of that Chat decides only whether the title is a link.
+Stead stores the item at dispatch, so an open Chat reads its history again when the Run reports
+progress and its host message has no parts yet. A dropped relay or notice is a Run event, `chat_message.dropped`, with the kind
 and the reason, and the transcript renders it as a notice at the end of that Run.
 
 The answer to Leo named Session details for the dropped relay. That panel has sections for jobs,

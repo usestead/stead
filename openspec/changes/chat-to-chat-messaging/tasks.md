@@ -28,7 +28,7 @@ master <- chat-to-chat-messaging/proposal
 | 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | A live Run takes an eligible message at a step boundary, and no taken message is lost                                                        |              ~2,400 | none (`Refs #1903`) |
 | 2d    | `chat-to-chat-messaging/live-signals`   | `chat-to-chat-messaging/live-delivery`  | An eligible message signals the worker and wakes a Run that waits                                                                            |              ~1,800 | none (`Refs #1903`) |
 | 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting                                                              |              ~2,260 | none (`Refs #1903`) |
-| 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/chat-writer`    | The deliveries API for a pending message, the pending list row, and the transcript notice                                                    |              ~1,900 | none (`Refs #1903`) |
+| 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/chat-writer`    | The deliveries API for a pending message, the pending list row, and the transcript notice                                                    |              ~1,620 | none (`Refs #1903`) |
 | 4a    | `chat-to-chat-messaging/reply-items`    | `chat-to-chat-messaging/owner-surfaces` | The stored kinds, the context items, and the transcript notices of a fallback relay and a failure notice                                     | set at its boundary | none (`Refs #1903`) |
 | 4b    | `chat-to-chat-messaging/reply-worker`   | `chat-to-chat-messaging/reply-items`    | The worker that sends a relay or a notice one time, and the event of a dropped one                                                           | set at its boundary | none (`Refs #1903`) |
 | 4c    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-worker`   | The job at the end of a message-started turn, and the line that says what occurs without a write                                             | set at its boundary | none (`Refs #1903`) |
@@ -186,7 +186,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "A long written message is bounded as a tool result is"
   - "A body artifact needs a way to read it"
 - [ ] 2.10 Return the delivery in the `write` result, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.
-      Layer 2e proves "The write result names the delivery" through the writer. Layer 2f repeats it through `write`. Layer 3 adds the deliveries API.
+      Layer 2e proves "The write result names the delivery" through the writer. Layer 2f repeats it through `write`. Layer 3 adds the deliveries API and proves "The owner lists and withdraws a pending message".
   - "The write result names the delivery"
   - "The owner lists and withdraws a pending message"
   - `native-file-tools`: "A write result carries no content"
@@ -213,10 +213,10 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
 
 ## 3. `chat-to-chat-messaging/owner-surfaces`
 
-- [ ] 3.1 Render a delivered written message as a transcript notice (D11). Verify with stories.
+- [x] 3.1 Render a delivered written message as a transcript notice (D11). Verify with stories.
   - "The transcript shows a Chat-to-Chat message as a notice"
   - "The web client renders the body and the title as plain text"
-- [ ] 3.2 Show a pending Chat-to-Chat message in the pending list. Verify with a story for the row and its withdrawal.
+- [x] 3.2 Show a pending Chat-to-Chat message in the pending list. Verify with a story for the row and its withdrawal.
   - "The pending list shows a Chat-to-Chat message"
 - [ ] 3.3 Verify the feature in a running stack: a Run of one Chat writes to another, the recipient acts on it and writes back, and both transcripts show the notices. Amend the changeset.
 
