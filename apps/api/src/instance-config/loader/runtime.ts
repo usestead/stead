@@ -56,6 +56,9 @@ export function resolveDefaults(
   return { selector, titleGenerationSelector };
 }
 
+/** The largest count that `write_chains.count`, an `integer`, can hold. */
+const MAX_CHAIN_COUNT = 2_147_483_647;
+
 export function resolveRunsConfig(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
@@ -72,7 +75,12 @@ export function resolveRunsConfig(
       }),
       'runs.quotaWaitMaxSeconds',
     ),
-    maxWritesPerChain: resolveNullableRunLimit(raw, env, 'maxWritesPerChain'),
+    maxWritesPerChain: resolveNullableRunLimit(
+      raw,
+      env,
+      'maxWritesPerChain',
+      MAX_CHAIN_COUNT,
+    ),
     // nullable:false guarantees a number, never null — see resolveNumeric.
     heartbeatSeconds: requireResolvedNumber(
       resolveNumeric({
@@ -186,12 +194,14 @@ function resolveNullableRunLimit(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
   key: 'maxOutputTokens' | 'maxWritesPerChain' | 'timeoutSeconds',
+  max?: number,
 ): number | null {
   return resolveNumeric({
     configPath: `runs.${key}`,
     ...readLeaf(raw, 'runs', key),
     builtInDefault: BUILT_IN_DEFAULTS.runs[key],
     nullable: true,
+    max,
     env,
   });
 }

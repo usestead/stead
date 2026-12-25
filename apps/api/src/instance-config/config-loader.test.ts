@@ -829,6 +829,23 @@ describe('loadInstanceConfig — the write chain limit (chat-messaging)', () => 
   );
 });
 
+describe('loadInstanceConfig — the largest write chain limit', () => {
+  it.each(['2147483648', '"{env:EMPTY_TOKEN:-9999999999}"'])(
+    '%s is above what the count can hold, so startup fails',
+    (value) => {
+      writeConfig(`{ "runs": { "maxWritesPerChain": ${value} } }`);
+      expect(() => loadInstanceConfig()).toThrow(
+        'runs.maxWritesPerChain: must be an integer <= 2147483647',
+      );
+    },
+  );
+
+  it('the largest count itself is accepted', () => {
+    writeConfig('{ "runs": { "maxWritesPerChain": 2147483647 } }');
+    expect(loadInstanceConfig().runs.maxWritesPerChain).toBe(2_147_483_647);
+  });
+});
+
 describe('loadInstanceConfig — opt-in Run limits (opt-in-run-limits D1)', () => {
   it('resolves both limits to null when the file omits them', () => {
     writeConfig('{ "tools": {} }');

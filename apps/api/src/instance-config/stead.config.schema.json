@@ -1231,7 +1231,7 @@
         },
         "maxWritesPerChain": {
           "$ref": "#/$defs/nullableNumberOrToken",
-          "description": "How many Chat-to-Chat messages one write chain may hold: the messages that one action of the owner led to, in all Chats. At the limit, a Run's write to another Chat is refused. Defaults to 100; null = no limit. Zero, a negative value, or a fraction fails startup."
+          "description": "How many Chat-to-Chat messages one write chain may hold: the messages that one action of the owner led to, in all Chats. At the limit, a Run's write to another Chat is refused. Defaults to 100; null = no limit. Zero, a negative value, a fraction, or a value above 2147483647 fails startup."
         },
         "timeoutSeconds": {
           "$ref": "#/$defs/nullableNumberOrToken",
