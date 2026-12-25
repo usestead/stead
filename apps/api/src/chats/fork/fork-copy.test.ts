@@ -24,6 +24,7 @@ const USER_ID = 'user-id';
 
 const chat = (overrides: Partial<Chat> = {}): Chat => ({
   mcpLoginNotices: {},
+  queuePausedAt: null,
   id: CHAT_ID,
   ownerUserId: USER_ID,
   title: 'Fork me',

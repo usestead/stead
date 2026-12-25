@@ -188,6 +188,10 @@ export const chats = pgTable(
       .notNull()
       .default({})
       .$type<McpLoginNotices>(),
+    // The stored queue pause (run-steering): set when a Run ends while `owner`
+    // items are pending and none of them starts a Run, NULL after the owner
+    // acts. While set, no pending `owner` item starts a Run.
+    queuePausedAt: timestamptz('queue_paused_at'),
   },
   (t) => [
     // Matches findByOwner's ORDER BY (recency); pin state now lives in the
@@ -477,6 +481,9 @@ export const runs = pgTable(
     // The earlier Run this follow-up Run acts on: the reply's Run for
     // Continue, the latest Run for Regenerate. Null for a chat send.
     sourceRunId: uuid('source_run_id'),
+    // The write chain this Run is on (chat-messaging). No foreign key: a
+    // `write_chains` row exists only from the first charge.
+    writeChainId: uuid('write_chain_id').notNull().defaultRandom(),
   },
   (t) => [
     index('runs_chat_created_idx').on(t.chatId, t.createdAt),
@@ -485,6 +492,8 @@ export const runs = pgTable(
     index('runs_source_run_id_user_id_idx').on(t.sourceRunId, t.userId),
     // Serves the message FKs' referential checks when a message is deleted.
     index('runs_message_id_idx').on(t.messageId),
+    // Serves the search for a chain's remaining Runs when a Chat is deleted.
+    index('runs_write_chain_id_idx').on(t.writeChainId),
     ...runDomainChecks(t),
     // Composite target for owner-matching system prompt receipts.
     uniqueIndex('runs_id_user_id_unique_idx').on(t.id, t.userId),

@@ -85,6 +85,8 @@ export const chatDeliveries = pgTable(
       .generatedByDefaultAsIdentity(),
     deliveredMessageId: uuid('delivered_message_id'),
     runId: uuid('run_id'),
+    // The write chain of a Chat-to-Chat message, copied from its source Run.
+    writeChainId: uuid('write_chain_id'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
@@ -112,6 +114,10 @@ export const chatDeliveries = pgTable(
       .where(
         sql`${t.producer} = 'job' and ${t.mode} = 'notice' and ${t.state} = 'delivered'`,
       ),
+    // Serves the search for a chain's remaining items when a Chat is deleted.
+    index('chat_deliveries_write_chain_idx')
+      .on(t.writeChainId)
+      .where(sql`${t.writeChainId} is not null`),
     check(
       'chat_deliveries_monitor_settings',
       sql`(${t.producer} = 'monitor' and ${t.settings} is null and ${t.mode} = 'notice' and ${t.senderRef} is not null)

@@ -1,0 +1,337 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "5e3e68eb-f13e-401a-97ce-61730f67a426",
+  "prevIds": ["41014a92-58d7-46ee-ab34-c90f06699a3e"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "write_chains"],
+      "writes": [
+        "s|tbl|public.write_chains",
+        "n|tbl|public.write_chains",
+        "e|tbl|public.write_chains",
+        "n|rel|public.write_chains",
+        "n|type|public.write_chains",
+        "n|rel|public.write_chains_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_deliveries",
+        "write_chain_id"
+      ],
+      "writes": [
+        "s|col|public.chat_deliveries.write_chain_id",
+        "n|col|public.chat_deliveries.write_chain_id",
+        "e|col|public.chat_deliveries.write_chain_id"
+      ],
+      "reads": ["n|tbl|public.chat_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "chats", "queue_paused_at"],
+      "writes": [
+        "s|col|public.chats.queue_paused_at",
+        "n|col|public.chats.queue_paused_at",
+        "e|col|public.chats.queue_paused_at"
+      ],
+      "reads": ["n|tbl|public.chats", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "runs", "write_chain_id"],
+      "writes": [
+        "s|col|public.runs.write_chain_id",
+        "n|col|public.runs.write_chain_id",
+        "e|col|public.runs.write_chain_id"
+      ],
+      "reads": ["n|tbl|public.runs", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_deliveries",
+        "chat_deliveries_write_chain_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_deliveries_write_chain_idx",
+        "n|idx|public.chat_deliveries_write_chain_idx",
+        "e|idx|public.chat_deliveries_write_chain_idx",
+        "n|rel|public.chat_deliveries_write_chain_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_deliveries",
+        "n|sch|public",
+        "n|col|public.chat_deliveries.write_chain_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "runs", "runs_write_chain_id_idx"],
+      "writes": [
+        "s|idx|public.runs_write_chain_id_idx",
+        "n|idx|public.runs_write_chain_id_idx",
+        "e|idx|public.runs_write_chain_id_idx",
+        "n|rel|public.runs_write_chain_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.runs",
+        "n|sch|public",
+        "n|col|public.runs.write_chain_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "write_chains"],
+      "writes": [
+        "s|fk|public.write_chains.write_chains_owner_user_id_users_id_fkey",
+        "n|fk|public.write_chains.write_chains_owner_user_id_users_id_fkey",
+        "e|fk|public.write_chains.write_chains_owner_user_id_users_id_fkey",
+        "n|con|public.write_chains.write_chains_owner_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.write_chains",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.write_chains.owner_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "write_chains"],
+      "writes": [
+        "s|pol|public.write_chains.write_chains_owner",
+        "n|pol|public.write_chains.write_chains_owner",
+        "e|pol|public.write_chains.write_chains_owner"
+      ],
+      "reads": [
+        "n|tbl|public.write_chains",
+        "n|sch|public",
+        "e|rls|public.write_chains"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "write_chains",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_deliveries",
+        "name": "write_chain_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chats",
+        "name": "queue_paused_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "runs",
+        "name": "write_chain_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "write_chains",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "write_chains",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "write_chains",
+        "name": "count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "write_chains",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_deliveries",
+        "name": "chat_deliveries_write_chain_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "write_chain_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"write_chain_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "runs",
+        "name": "runs_write_chain_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "write_chain_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "write_chains",
+        "name": "write_chains_owner_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "write_chains",
+        "name": "write_chains_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "write_chains",
+        "name": "write_chains_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "owner_user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    }
+  ]
+}

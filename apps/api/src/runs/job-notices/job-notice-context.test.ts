@@ -64,6 +64,7 @@ function notice(runId: string, senderRef: string | null): ChatDelivery {
     state: 'delivered',
     position: 1,
     deliveredMessageId: MESSAGE_ID,
+    writeChainId: null,
     runId,
     createdAt: new Date('2026-11-12T12:00:00.000Z'),
     updatedAt: new Date('2026-11-12T12:00:00.000Z'),
