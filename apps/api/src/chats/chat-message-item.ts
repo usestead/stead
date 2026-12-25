@@ -11,7 +11,7 @@ import {
   RESULT_TRUNCATE_CHARS,
 } from '@workspace/runtime-safety';
 
-import { type ChatMessageKind, type FailureNoticeStatus } from '../db/schema';
+import { type FailureNoticeStatus } from '../db/schema';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import { formatChatLocator } from './chat-locator';
 import { chatTitleLabel } from './chat-row';
@@ -21,15 +21,28 @@ import {
 } from './context-item';
 import { createRenderedContextItem } from './context-item-shared';
 
-const renderChatMessage = loadPackagedTemplate<{
-  readonly senderLocator: string;
-  readonly title: string;
-  readonly started: boolean;
-  readonly body: string;
-  readonly artifactLocator: string | undefined;
-  readonly omittedCharacters: number | undefined;
-  readonly writeOffered: boolean;
-}>(__dirname, 'chat-message');
+/** The payload fields that only some kinds have; an absent one is not stored. */
+type ContentPayload = {
+  readonly body?: string;
+  readonly replyLocator?: string;
+  readonly endedRunStatus?: FailureNoticeStatus;
+  readonly artifactLocator?: string;
+  readonly omittedCharacters?: number;
+};
+
+const renderChatMessage = loadPackagedTemplate<
+  ContentPayload & {
+    readonly senderLocator: string;
+    readonly title: string;
+    readonly started: boolean;
+    readonly written: boolean;
+    readonly relay: boolean;
+    readonly failure: boolean;
+    /** Whether the message is of a kind with a body. */
+    readonly hasBody: boolean;
+    readonly writeOffered: boolean;
+  }
+>(__dirname, 'chat-message');
 
 /** What a Chat-to-Chat message holds, by its kind. */
 export type ChatMessageContent =
@@ -46,13 +59,11 @@ export type ChatMessageContent =
       readonly endedRunStatus: FailureNoticeStatus;
     };
 
-export type ChatMessage = {
-  readonly kind: ChatMessageKind;
+export type ChatMessage = ChatMessageContent & {
   readonly senderChatId: string;
   readonly sourceRunId: string;
   /** The title of the sender Chat at the write; null for a Chat without one. */
   readonly title: string | null;
-  readonly body: string;
 };
 
 /** Whether a received message holds the items of its Chat-to-Chat messages. */
@@ -72,19 +83,14 @@ export function createChatMessageItem(input: {
   readonly message: ChatMessage;
   /** Whether the message started the Run, or joined a Run it did not start. */
   readonly started: boolean;
-  /** The artifact that holds the full body, when one is stored. */
+  /** The artifact that holds the full body of a written message, if any. */
   readonly artifactLocator: string | undefined;
   /** Whether the tool catalog of the Run offers `write`. */
   readonly writeOffered: boolean;
 }): AuthoredContextItemPart {
-  const { message, started, artifactLocator } = input;
+  const { message, started } = input;
   const { kind, senderChatId, sourceRunId, title } = message;
-  const head = chatMessageHead(message.body);
-  const omitted = message.body.length - head.length;
-
-  // Without an artifact, the count is all that tells a reader of the cut.
-  const omittedCharacters =
-    artifactLocator === undefined && omitted > 0 ? omitted : undefined;
+  const content = contentPayload(message, input.artifactLocator);
 
   return createRenderedContextItem({
     producer: 'chat-message',
@@ -96,20 +102,46 @@ export function createChatMessageItem(input: {
       sourceRunId,
       relation: started ? 'started' : 'joined',
       title,
-      body: head,
-      ...(artifactLocator !== undefined && { artifactLocator }),
-      ...(omittedCharacters !== undefined && { omittedCharacters }),
+      ...content,
     },
     body: renderChatMessage({
+      ...content,
       senderLocator: formatChatLocator(senderChatId),
       started,
       title: escapeChatMessageTags(chatTitleLabel(title)),
-      body: escapeChatMessageTags(neutralizeReservedDelimiters(head)),
-      artifactLocator,
-      omittedCharacters,
+      written: kind === 'written',
+      relay: kind === 'relay',
+      failure: kind === 'failure',
+      hasBody: kind !== 'failure',
+      body: escapeChatMessageTags(
+        neutralizeReservedDelimiters(content.body ?? ''),
+      ),
       writeOffered: input.writeOffered,
     }),
   });
+}
+
+function contentPayload(
+  message: ChatMessage,
+  artifactLocator: string | undefined,
+): ContentPayload {
+  if (message.kind === 'failure') {
+    return { endedRunStatus: message.endedRunStatus };
+  }
+
+  const body = chatMessageHead(message.body);
+  const omitted = message.body.length - body.length;
+
+  return {
+    body,
+    ...(message.kind === 'relay' && {
+      replyLocator: formatChatLocator(message.senderChatId, message.replySeq),
+    }),
+    ...(artifactLocator !== undefined && { artifactLocator }),
+    // Without an artifact, the count is all that the stored item says of the cut.
+    ...(artifactLocator === undefined &&
+      omitted > 0 && { omittedCharacters: omitted }),
+  };
 }
 
 /**
