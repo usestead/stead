@@ -261,6 +261,7 @@ describe('RunsRepository', () => {
         ...input,
         followUpAction: 'continue',
         sourceRunId: 'run-source',
+        writeChainId: 'chain-1',
       }),
     ).resolves.toBe(followUpRun);
     await expect(repository.create(input)).resolves.toBe(run);
@@ -275,6 +276,7 @@ describe('RunsRepository', () => {
       origin: 'owner',
       followUpAction: 'continue',
       sourceRunId: 'run-source',
+      writeChainId: 'chain-1',
     });
     expect(values[1]).toStrictEqual({
       ...input,

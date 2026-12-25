@@ -1,4 +1,3 @@
-import { and, desc, eq, isNotNull, or, sql } from 'drizzle-orm';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { ChatsRepository } from '../chats/chats-repository';
@@ -8,9 +7,6 @@ import {
   type ChatModelSelection,
   type ChatDelivery,
   type Run,
-  messages,
-  runEvents,
-  runs,
 } from '../db/schema';
 import {
   TenantDbService,
@@ -27,6 +23,7 @@ import {
   debitMonitorWake,
   nextMonitorWakeAt,
 } from './job-notices/monitor-wake-allowance';
+import { latestOwnerMode } from './chat-messages/message-run-mode';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { MonitorRegistry } from './monitor-registry';
 import {
@@ -75,7 +72,7 @@ export class MonitorRunService {
     private readonly hostRuns: Pick<
       JobNoticeRunService,
       | 'createHostRun'
-      | 'resolveMonitorRunSettings'
+      | 'resolveStoredRunSettings'
       | 'dispatchHostRun'
       | 'startAfterRunCompletion'
     >,
@@ -204,7 +201,9 @@ export class MonitorRunService {
       return;
     }
 
-    const run = await this.hostRuns.createHostRun(tx, scope, resolved, 'owner');
+    const run = await this.hostRuns.createHostRun(tx, scope, resolved, {
+      origin: 'owner',
+    });
 
     await assignBatch(tx, scope, {
       id: batch.delivery.id,
@@ -223,9 +222,14 @@ export class MonitorRunService {
   ) {
     const mode = await latestOwnerMode(tx, scope);
 
-    return mode === undefined
-      ? undefined
-      : this.hostRuns.resolveMonitorRunSettings(mode, stored, now);
+    if (mode === undefined) return undefined;
+
+    // `resource-monitoring`: a monitor-triggered Run never takes `bypass`.
+    return this.hostRuns.resolveStoredRunSettings(
+      mode === 'bypass' ? 'default' : mode,
+      stored,
+      now,
+    );
   }
 
   async hasEligible(tx: Db, scope: MonitorScope): Promise<boolean> {
@@ -388,39 +392,6 @@ function monitorDelay(
         ? 'run_unavailable'
         : 'run_active';
   }
-}
-
-async function latestOwnerMode(tx: Db, { chatId, ownerUserId }: MonitorScope) {
-  const [selected] = await tx
-    .select({ mode: runs.permissionMode })
-    .from(runs)
-    .leftJoin(
-      runEvents,
-      and(eq(runEvents.runId, runs.id), eq(runEvents.eventType, 'run.created')),
-    )
-    .leftJoin(
-      messages,
-      and(
-        eq(messages.chatId, chatId),
-        sql`${messages.id}::text = ${runEvents.payload}->>'messageId'`,
-      ),
-    )
-    .where(
-      and(
-        eq(runs.chatId, chatId),
-        eq(runs.userId, ownerUserId),
-        eq(runs.origin, 'owner'),
-        or(
-          eq(messages.senderUserId, ownerUserId),
-          isNotNull(runs.followUpAction),
-          eq(runs.kind, 'compaction'),
-        ),
-      ),
-    )
-    .orderBy(desc(runs.createdAt), desc(runs.id))
-    .limit(1);
-
-  return selected?.mode;
 }
 
 function ownerOf(trigger: Trigger): MonitorScope {

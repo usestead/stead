@@ -2,9 +2,8 @@ import {
   deliverPendingSteering,
   persistFirstEpochBaselines,
   type BoundaryDelivery,
-  type DeliveredBoundary,
-  type DeliveryInput,
 } from '../control/segment-delivery';
+import { MessageRunService } from '../chat-messages/message-run.service';
 import { MonitorRunService } from '../monitor-run.service';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
@@ -26,6 +25,7 @@ import {
 import { markCompactItemsDelivered } from '../compaction/mark-compact-items-delivered';
 import { InstanceConfigService } from '../../instance-config/instance-config.service';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
+import { WriteChainsRepository } from '../write-chains-repository';
 import { finalizeUsageCompleteness } from '../persistence/usage-completeness';
 import { ModelsService } from '../../models/models.service';
 import { isTerminalRunStatus, type TerminalRunStatus } from '../run-status';
@@ -40,62 +40,11 @@ import { workerDeadAfterSeconds } from '../../jobs/worker-liveness';
 import type {
   InstanceConfigWithIdentity,
   RunModelCapability,
-  SkillCatalogFreeze,
 } from '../run-execution.service';
-import { retryAbortedTransaction } from './retry-aborted-transaction';
+import { type FinishRunInput, type FinishRunResult } from './finish-run';
+import { retryRunTransaction } from '../run-transaction';
 import { PostTurnWork } from './post-turn-work.service';
 import { recordedCancellation } from './run-abort-classification';
-
-export type FinishRunInput = {
-  userId: string;
-  runId: string;
-  status: TerminalRunStatus;
-  /** Complete an empty monitor Run and recheck ordinary notices in this transaction. */
-  emptyMonitorTrigger?: true;
-  attemptId?: string;
-  /** Fence a queue-originated terminal write by its observed queue identity. */
-  expectedQueueIdentity?: {
-    currentJobId: string | null;
-    wakeGeneration: number;
-  };
-  modelCompleted?: {
-    usage?: unknown;
-    finishReason: unknown;
-    telemetry?: AssistantTurnTelemetry;
-  };
-  runPayload?: unknown;
-  error?: unknown;
-  assistantTurn?: AssistantTurnWrite;
-  synthesizedTurnTelemetry?: AssistantTurnTelemetry;
-  skillCatalogFreeze?: SkillCatalogFreeze;
-  boundaryCompaction?: NonNullable<DeliveryInput['boundaryCompaction']>;
-  quotaRequest?: QuotaRequestState;
-  stepBudgetUsed?: number;
-  /**
-   * The cut a failed send left, written in this terminal transaction
-   * (continue-after-broken-send D6): the reply already holds the kept parts
-   * and the notice, and this event names the dropped output.
-   */
-  superseded?: SupersededModelOutput;
-};
-
-export type FinishRunResult =
-  | {
-      outcome: 'won' | 'errored';
-      assistantMessage?: Message;
-      /** The Run a completed Run's transaction created for a queue item. */
-      promoted?: RunJob;
-    }
-  | { outcome: 'lost'; finalStatus?: string; assistantMessage?: Message }
-  | {
-      /**
-       * A pending item kept the Run live: the segment's reply is closed and
-       * the Run moved onto the delivered message under a new attempt.
-       */
-      outcome: 'delivered';
-      assistantMessage?: Message;
-      delivery: DeliveredBoundary;
-    };
 
 export function hasNoCommittedAssistantTurn(finish: FinishRunResult): boolean {
   return (
@@ -137,6 +86,12 @@ export class RunSettlement {
     private readonly monitorRuns?: Pick<
       MonitorRunService,
       'boundaryItems' | 'recheckOrdinarySettlement'
+    >,
+    @Optional()
+    @Inject(MessageRunService)
+    private readonly messageRuns?: Pick<
+      MessageRunService,
+      'startAfterCompletion'
     >,
   ) {}
 
@@ -357,6 +312,10 @@ export class RunSettlement {
       input.runId,
     );
 
+    if (compaction.commandItems.length > 0) {
+      await new WriteChainsRepository(tx).startNewChain(run.id, run.userId);
+    }
+
     return message;
   }
 
@@ -452,10 +411,11 @@ export class RunSettlement {
     await events.append(input.runId, `run.${input.status}`, input.runPayload);
 
     // A recorded cancellation means the owner asked to stop: nothing starts.
+    const startsNext =
+      input.status === 'completed' && finished.cancelRequestedAt === null;
+
     const promoted =
-      input.status === 'completed' &&
-      finished.cancelRequestedAt === null &&
-      this.runDispatch !== undefined
+      startsNext && this.runDispatch !== undefined
         ? await promoteNextQueueItem(tx, {
             completed: finished,
             preferCompactSteer: input.emptyMonitorTrigger,
@@ -470,6 +430,15 @@ export class RunSettlement {
       finished,
       !promoted && input.emptyMonitorTrigger,
     );
+
+    // A pending job notice goes first after a compaction Run, so
+    // `CompactionCompletion` starts the message there.
+    if (startsNext && !promoted && finished.kind === 'turn') {
+      await this.messageRuns?.startAfterCompletion(tx, {
+        chatId: finished.chatId,
+        ownerUserId: finished.userId,
+      });
+    }
 
     return {
       outcome: 'won',
@@ -549,7 +518,7 @@ export class RunSettlement {
     input: FinishRunInput,
   ): Promise<FinishRunResult> {
     try {
-      return await retryAbortedTransaction(() =>
+      return await retryRunTransaction(() =>
         this.tenantDb.runAs(input.userId, (tx) =>
           this.finishRunInTransaction(tx, input),
         ),

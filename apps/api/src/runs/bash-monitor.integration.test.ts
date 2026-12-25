@@ -1688,6 +1688,16 @@ describe('Bash monitor on a real Machine', () => {
     try {
       const triggered = await startIdleMonitor(row, result.runId);
       expect(triggered.permissionMode).toBe('read-only');
+
+      // A monitor-triggered Run is on a write chain of its own.
+      const chatRuns = await fx.db((tx) =>
+        new RunsRepository(tx).findByChatId(owner.chatId, fx.userId),
+      );
+
+      expect(
+        new Set(chatRuns.map(({ writeChainId }) => writeChainId)).size,
+      ).toBe(chatRuns.length);
+      expect(chatRuns).toHaveLength(3);
       await fx.terminal(triggered.id);
     } finally {
       excerpt.mockRestore();

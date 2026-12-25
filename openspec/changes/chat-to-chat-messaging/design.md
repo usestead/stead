@@ -118,6 +118,12 @@ A Run starts for the oldest pending `chat` item in three places:
 - in the settlement transaction of a `completed` Run that starts no owner queue item;
 - after a compaction Run completes, where job notices are rechecked today.
 
+The second and the third place start the Run in a savepoint of the settlement transaction. A failure
+there leaves the message pending and the completed Run with its reply, and Stead logs only the kind
+of the failure. A deadlock, a serialization failure, or a queue id collision runs the whole
+settlement again. A completed Run with a recorded cancellation starts no message, as it promotes no
+queue item.
+
 After a Run that does not complete, nothing starts. The first place releases the backlog when a
 later message arrives, which is the answer to the order question.
 
@@ -151,8 +157,11 @@ Continue of a turn with no reply.
 ### D3. The mode is the lower of two owner-accepted modes
 
 `latestOwnerMode` moves out of the monitor service and loses its `bypass` mapping for this caller.
-The Chat writer compares it with the mode of the source Run, in the order `read-only`, `default`,
-`bypass`, and then steps down to the highest enabled mode.
+The start of the Run compares it with the mode of the source Run, in the order `read-only`, `default`,
+`bypass`, and then steps down to the highest enabled mode. An owner `/compact` also sets the
+owner-accepted mode, as the shipped lookup does for a monitor. The mode of a pending message is
+computed when its Run starts, from the stored mode of the source Run and the owner-accepted mode at
+that time.
 
 `permission-modes` says that a mode comes only from the request of the authenticated sender. Job
 notices and monitors already derive a mode, each in its own capability. This change does the same.
@@ -227,9 +236,11 @@ Membership is a copy of the id at the start of a Run:
 
 - a message-started Run copies it from its item, which copied it from the source Run at the write;
 - a job-notice Run copies it from the Run that started the job of its first pending notice, where
-  it also takes its settings. Two jobs of one Run give two Runs on one chain, also when the first
-  Run sent nothing;
-- an owner steer or interrupt gives the Run a new id when it reaches the Run;
+  it also takes its settings. It reads the id when the notice starts its Run. Two jobs of one Run
+  give two Runs on one chain, also when the first Run sent nothing;
+- an owner steer or interrupt gives the Run a new id when it reaches the Run, and so does a
+  `/compact` that reaches a live Run. Continue on next candidate that moves a Run out of a quota
+  wait starts no Run, so it keeps the id;
 - every other start path takes the default, monitors included.
 
 The settled rules name writes, relays, and job notices as joins, and they do not name monitors. A
@@ -350,7 +361,7 @@ a chain that is already over it.
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | T1. A Run writes into a Chat of another owner             | Owner from the trusted Run identity. Forced RLS. One `not_found` for missing, foreign, and deleted Chats. |
 | T2. A low-mode Run steers a higher-mode Run               | The eligibility rule of D2. A message that is not eligible never reaches that Run.                        |
-| T3. A message starts a Run with more authority            | The lower-of-two rule of D3. No ceiling means a refusal.                                                  |
+| T3. A message starts a Run with more authority            | The lower-of-two rule of D3. No ceiling means a refusal. The rule does not reach a monitor (see below).   |
 | T4. A body forges host lines, the sender, or the envelope | Stead derives the sender and relation. The body has its own element, with two neutralization rules.       |
 | T5. A title forges an instruction                         | The title rule of D7, on a labelled line, with a statement that it is not an instruction.                 |
 | T6. Two Chats loop without end                            | The write chain count, charged atomically with each message. Relays and notices do not cause each other.  |
@@ -365,6 +376,12 @@ a chain that is already over it.
 T10 is the risk that the authority ticket accepted: an instruction injected into Chat A can make
 Chat B read from its own Workspace and send the result back. The lower-of-two rule limits writes and
 shell. It does not limit reads.
+
+T3 has a gap. A message-started Run can arm a monitor, and a `read-only` Run can too. The wake Run of
+that monitor has origin `owner` and the owner-accepted mode of the recipient Chat, with `bypass`
+mapped to `default`. The body of the message is in the history of that Run. The lower-of-two rule
+does not bound it, so a message of a `read-only` Run can lead to a `default` Run. The open question
+OQ1 holds the options.
 
 No operator setting turns the feature off for a `bypass` Run. A reject clause for `^chat://` in the
 `write` group refuses a Chat write in a `default` Run, and `bypass` skips permission groups for every
@@ -403,6 +420,11 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
   Leo deferred a notice to the sender for this case.
 - [A pending item that can no longer start blocks the items behind it] → The owner sees it in the
   pending list and withdraws it. An operator change of the enabled modes causes it.
+- [A message whose start failed at the end of a Run stays pending with no live Run] → The next Run
+  that completes or the next Chat-to-Chat message starts it, and the owner sees it in the pending
+  list. The completed reply outranks an immediate retry.
+- [A monitor that a message-started Run arms wakes a Run above the mode of the message] → Open. OQ1
+  must be settled before a layer makes `write` on a Chat locator reachable.
 - [A stuck Run in the recipient holds its messages] → The owner's next send expires it, as today.
 - [Messages are invisible to `read` and `search`] → [#2479](https://github.com/usestead/stead/issues/2479).
 - [A fallback relay names the reply's `chat://` locator, and a Regenerate of that reply makes it unreadable]
@@ -444,5 +466,10 @@ needs no boundary of its own: its stored pause only narrows what promotion start
 
 ## Open Questions
 
+- OQ1. What bounds the wake Run of a monitor that a message-started Run arms (T3)? This decision must
+  be settled before layer 2d makes `write` on a Chat locator reachable. The options are:
+  - accept the gap and document it in the threat model;
+  - do not offer monitor arming to a Run with origin `agent`;
+  - store the mode of the Run that arms a monitor, as a ceiling for the wake Runs of that monitor.
 - The exact sentences of the item variants. `context-injection` leaves wording to the producer, and
   `$prompt-review` checks it in the layer that adds the template.

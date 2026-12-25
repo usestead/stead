@@ -58,6 +58,29 @@ export class ChatMessageDeliveriesRepository {
     return created;
   }
 
+  /** The oldest pending message, locked so a withdrawal waits for its delivery. */
+  async lockFirstPending(
+    chatId: string,
+    ownerUserId: string,
+  ): Promise<ChatDelivery | undefined> {
+    const [item] = await this.db
+      .select()
+      .from(chatDeliveries)
+      .where(
+        and(
+          eq(chatDeliveries.chatId, chatId),
+          eq(chatDeliveries.ownerUserId, ownerUserId),
+          eq(chatDeliveries.producer, 'chat'),
+          eq(chatDeliveries.state, 'pending'),
+        ),
+      )
+      .orderBy(asc(chatDeliveries.position))
+      .limit(1)
+      .for('update');
+
+    return item;
+  }
+
   /** The messages delivered to one received message, oldest first. */
   listDeliveredFor(
     chatId: string,

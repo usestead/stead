@@ -94,6 +94,8 @@ export type CreateRunForMessageInput = RunSelection & {
   followUpAction?: 'continue' | 'regenerate';
   origin?: Run['origin'];
   sourceRunId?: string;
+  /** The write chain the Run joins; absent starts a new one. */
+  writeChainId?: string | undefined;
 };
 
 /**
@@ -242,6 +244,7 @@ async function createRunRow(
         origin: input.origin ?? 'owner',
         followUpAction: input.followUpAction ?? input.followUp?.action,
         sourceRunId: input.sourceRunId ?? input.followUp?.sourceRunId,
+        writeChainId: input.writeChainId,
       }),
     );
   } catch (error) {

@@ -17,11 +17,8 @@ import {
   classifyAbortedRun,
 } from './run-abort-classification';
 import { RunNotRunnableError } from './run-not-runnable.error';
-import {
-  RunSettlement,
-  type FinishRunInput,
-  type FinishRunResult,
-} from './run-settlement.service';
+import { type FinishRunInput, type FinishRunResult } from './finish-run';
+import { RunSettlement } from './run-settlement.service';
 import type { InstanceConfigWithIdentity } from '../run-execution.service';
 
 /**
