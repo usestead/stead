@@ -85,7 +85,7 @@ describe('a write of a Run to another Chat', () => {
       jobs: [
         ...(await harness.db.execute(
           sql`SELECT id FROM ${schema}.job
-              WHERE name = ${RUNS_QUEUE} AND data->>'chatId' = ${chatId}`,
+              WHERE name = ${RUNS_QUEUE.name} AND data->>'chatId' = ${chatId}`,
         )),
       ],
     };
@@ -134,7 +134,9 @@ describe('a write of a Run to another Chat', () => {
       path,
       delivery: 'started',
     });
-    const { items, runs } = await footprint(chatId);
+    const { items, runs, jobs } = await footprint(chatId);
+    // The started Run has its queue job, so `footprint` sees the jobs of a Chat.
+    expect(jobs).toContainEqual({ id: runs.at(-1)?.id });
     expect(items).toMatchObject([
       {
         producer: 'chat',
