@@ -391,6 +391,7 @@ d('POST /api/v1/chats/:id/messages — streaming loop', () => {
       // This Chat has messages but no Run: the follow-up actions have nothing
       // to act on.
       latestRun: null,
+      droppedMessages: [],
     });
     expect(Date.parse(firstMessage.createdAt)).not.toBeNaN();
     expect(Date.parse(secondMessage.createdAt)).not.toBeNaN();
@@ -410,6 +411,7 @@ d('POST /api/v1/chats/:id/messages — streaming loop', () => {
         }),
       ],
       latestRun: null,
+      droppedMessages: [],
     });
 
     const tooLarge = await request(http)
