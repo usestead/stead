@@ -1463,6 +1463,20 @@ describe('boundary compaction delivery cause', () => {
     );
   });
 
+  it('A delivery of one chat item names its cause, after every other cause', () => {
+    const chatItem = { ...first, producer: 'chat', mode: 'chat' } as const;
+    const monitorNotice = { ...jobNotice, producer: 'monitor' } as const;
+
+    expect(deliveryCause(input, [chatItem])).toBe('chat');
+    expect(deliveryCause(input, [chatItem, compact])).toBe('chat');
+    expect(deliveryCause(input, [chatItem, jobNotice])).toBe('notice');
+    expect(deliveryCause(input, [chatItem, monitorNotice])).toBe('notice');
+    expect(deliveryCause(input, [chatItem, first])).toBe('steer');
+    expect(deliveryCause({ ...input, stoppedCalls: [] }, [chatItem])).toBe(
+      'interrupt',
+    );
+  });
+
   it('does not treat another producer command as a compact command', () => {
     expect(
       deliveryCause(input, [{ ...compact, producer: 'job', mode: 'notice' }]),

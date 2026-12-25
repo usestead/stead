@@ -94,14 +94,15 @@ export type DeliveredBoundary = Extract<
 >;
 
 /**
- * What caused a delivery: an interrupt, owner steer, job notice, compaction,
- * or a model switch inside the Run. A switch supplies its cause explicitly;
+ * What caused a delivery: an interrupt, owner steer, job notice, Chat-to-Chat
+ * message, compaction, or a model switch inside the Run. A switch supplies its cause explicitly;
  * the item-driven derivation never yields it.
  */
 export type DeliveryCause =
   | 'steer'
   | 'interrupt'
   | 'notice'
+  | 'chat'
   | 'compaction'
   | 'failover';
 

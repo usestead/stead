@@ -104,13 +104,23 @@ therefore takes part in every place where a pending steer does:
   that a boundary can deliver;
 - `hasPendingSteering` (`:355`) and the wait check, which keep a Run from a wait, and the waker
   that moves a Run out of `awaiting_jobs` (`durable-runs`, "One waker resumes a Run that waits");
-- `lockPendingBoundary` (`:238`) at a step boundary, at the final answer, and when a user message of
-  the owner starts a Run: a send, a promoted queue item, or a paused item that the owner releases.
+- `lockPendingBoundary` (`:238`) at a step boundary, at the final answer, and at a model switch or a
+  Continue on next candidate, both with the cause `failover`;
+- the start of a Run by a user message of the owner: a send, a promoted queue item, or a paused item
+  that the owner releases. A follow-up Run adds no user message, so it takes the items at its first
+  step boundary.
 
 A withdrawal can make a later item eligible, so the withdrawal of a `chat` item runs the same signal and wake as an admission. Each of those reads applies the eligibility filter. An item that is not eligible is in none of
 them: it cannot hold a higher-mode Run open, and it starts a Run of its own after that Run
 completes. No message wakes a quota wait, and no owner steer does either (`quota-wait`, "Only the
 deadline job, a cancellation, and Continue on next candidate wake a quota wait").
+
+The mode of a live Run is the stored `runs.permission_mode`. A worker can run a `bypass` Run as
+`default`, but admission and withdrawal see only the row. The stored mode is never the lower of the
+two, so the rule can only refuse more.
+
+An eligible message also wakes a stuck Run in `awaiting_jobs`, whose deadline job is gone. Its status
+becomes `queued`, and it can execute again. The message ends no Run by that wake.
 
 A Run starts for the oldest pending `chat` item in three places:
 
@@ -196,6 +206,9 @@ in the second place. Two writes in opposite directions each hold their own `runs
 other's Chat row, which is not a cycle. A cycle needs four parties: two such writes and an owner send
 in each Chat, because a send takes the Chat row first. The transaction runs under the shipped
 `retryRunTransaction`, which runs a deadlock victim again.
+
+The wake of a recipient Run in `awaiting_jobs` also locks the `runs` row of that Run, after its Chat
+row. An owner steer and Continue on next candidate use the same order. No worker holds that Run.
 
 ### D5. Relays and failure notices leave through a queue job
 
@@ -408,6 +421,8 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
   owner steer does] → Leo chose one logic for owner and peer messages. A message that is not
   eligible has no such effect, and the write chain bounds how often it can occur.
 - [A message that joins a message-started Run at its final answer changes what the fallback relay carries: the last reply answers the later message] → An owner steer has the same effect today. The first sender can read the earlier reply through the `chat://` locator that the relay names.
+- [A message that joins a Run gives that Run a new step budget, as an owner steer does] → The write
+  chain and the execution ceiling of the Run are the bounds.
 - [Two Chats that steer each other keep both Runs live] → Each steer is one charge on the write
   chain, and the execution ceiling of each Run still applies.
 - [A coordinator with several workers shares one count of 100] → The operator raises or disables
