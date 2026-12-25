@@ -20,7 +20,7 @@ master <- chat-to-chat-messaging/proposal
 | ----- | --------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------: | ------------------- |
 | 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                     |              ~2,200 | none (`Refs #1903`) |
 | 2a    | `chat-to-chat-messaging/message-item`   | `chat-to-chat-messaging/foundations`    | The pending item of a Chat-to-Chat message, its context item, and the body artifact            |              ~2,200 | none (`Refs #1903`) |
-| 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership  |              ~3,150 | none (`Refs #1903`) |
+| 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership  |              ~3,450 | none (`Refs #1903`) |
 | 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | Delivery of a message to a live Run                                                            | set at its boundary | none (`Refs #1903`) |
 | 2d    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/live-delivery`  | `write` on a Chat locator, the charge and the limit, the deliveries API, and the documentation | set at its boundary | none (`Refs #1903`) |
 | 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/send`           | The transcript notice and the pending list row                                                 |                ~800 | none (`Refs #1903`) |
@@ -79,7 +79,7 @@ for each scenario of that requirement passes. Requirement names are from
       Layer 2a proves these scenarios with rows stored through the repository that the writer calls, because no `write` path exists until layer 2d. Layer 2d repeats them through `write`.
   - `run-steering`: "A pending item records a producer and a sender"
   - "Only a Chat write creates a chat item"
-- [ ] 2.2 Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
+- [ ] 2.2 Before the writer is reachable, settle OQ1 of the design. Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
   - "Write sends a Chat-to-Chat message"
   - "Only a whole-Chat locator names a recipient Chat"
   - "Write refuses arguments that have no meaning for a Chat"
@@ -108,6 +108,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A message-started Run uses the bindings of the recipient Chat"
   - `model-failover`: "Every Run records its origin"
 - [ ] 2.6 Deliver by the oldest eligible prefix wherever a pending steer of the owner is delivered, with the worker signal and the wake of D2. Start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
+      Layer 2b finishes the four requirements for a Chat with no live Run, except one scenario. Layer 2c finishes "The owner starts a Run later", because it needs the eligibility of a message at a send.
   - "Chat-to-Chat messages reach a Chat in the order of their writes" - "A message is eligible for a Run under three conditions"
   - "A message joins a Run only if it cannot raise authority"
   - "The messages of one step boundary share one message"
@@ -131,6 +132,7 @@ for each scenario of that requirement passes. Requirement names are from
   - `background-jobs`: "A wait ends early without a settlement"
   - `tool-calling`: "A tool can yield to a steer"
 - [ ] 2.7 Set chain membership on each Run start path, reset it when an owner steer or interrupt reaches a Run, charge each accepted write, and refuse at `runs.maxWritesPerChain` (D6, D12). Add the setting to the configuration schema, the defaults, and the example configuration.
+      Layer 2b finishes the membership of each Run. Layer 2d adds the charge, and with it the count halves of "The owner steers a Run at a count of 40", "Two jobs of a Run that sent nothing share its write chain", and "Two Chats share one write chain".
   - "Each Run is on one write chain"
   - "An action of the owner starts a new write chain"
   - "A Run that a message or a job starts joins a write chain"

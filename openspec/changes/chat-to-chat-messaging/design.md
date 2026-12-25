@@ -361,7 +361,7 @@ a chain that is already over it.
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | T1. A Run writes into a Chat of another owner             | Owner from the trusted Run identity. Forced RLS. One `not_found` for missing, foreign, and deleted Chats. |
 | T2. A low-mode Run steers a higher-mode Run               | The eligibility rule of D2. A message that is not eligible never reaches that Run.                        |
-| T3. A message starts a Run with more authority            | The lower-of-two rule of D3. No ceiling means a refusal.                                                  |
+| T3. A message starts a Run with more authority            | The lower-of-two rule of D3. No ceiling means a refusal. The rule does not reach a monitor (see below).   |
 | T4. A body forges host lines, the sender, or the envelope | Stead derives the sender and relation. The body has its own element, with two neutralization rules.       |
 | T5. A title forges an instruction                         | The title rule of D7, on a labelled line, with a statement that it is not an instruction.                 |
 | T6. Two Chats loop without end                            | The write chain count, charged atomically with each message. Relays and notices do not cause each other.  |
@@ -376,6 +376,12 @@ a chain that is already over it.
 T10 is the risk that the authority ticket accepted: an instruction injected into Chat A can make
 Chat B read from its own Workspace and send the result back. The lower-of-two rule limits writes and
 shell. It does not limit reads.
+
+T3 has a gap. A message-started Run can arm a monitor, and a `read-only` Run can too. The wake Run of
+that monitor has origin `owner` and the owner-accepted mode of the recipient Chat, with `bypass`
+mapped to `default`. The body of the message is in the history of that Run. The lower-of-two rule
+does not bound it, so a message of a `read-only` Run can lead to a `default` Run. The open question
+OQ1 holds the options.
 
 No operator setting turns the feature off for a `bypass` Run. A reject clause for `^chat://` in the
 `write` group refuses a Chat write in a `default` Run, and `bypass` skips permission groups for every
@@ -417,6 +423,8 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 - [A message whose start failed at the end of a Run stays pending with no live Run] → The next Run
   that completes or the next Chat-to-Chat message starts it, and the owner sees it in the pending
   list. The completed reply outranks an immediate retry.
+- [A monitor that a message-started Run arms wakes a Run above the mode of the message] → Open. OQ1
+  must be settled before a layer makes `write` on a Chat locator reachable.
 - [A stuck Run in the recipient holds its messages] → The owner's next send expires it, as today.
 - [Messages are invisible to `read` and `search`] → [#2479](https://github.com/usestead/stead/issues/2479).
 - [A fallback relay names the reply's `chat://` locator, and a Regenerate of that reply makes it unreadable]
@@ -458,5 +466,10 @@ needs no boundary of its own: its stored pause only narrows what promotion start
 
 ## Open Questions
 
+- OQ1. What bounds the wake Run of a monitor that a message-started Run arms (T3)? This decision must
+  be settled before layer 2d makes `write` on a Chat locator reachable. The options are:
+  - accept the gap and document it in the threat model;
+  - do not offer monitor arming to a Run with origin `agent`;
+  - store the mode of the Run that arms a monitor, as a ceiling for the wake Runs of that monitor.
 - The exact sentences of the item variants. `context-injection` leaves wording to the producer, and
   `$prompt-review` checks it in the layer that adds the template.
