@@ -464,7 +464,16 @@ describeIfDb('Continue on the next candidate', () => {
     });
 
     const admitted = await admit(turn, nextCandidateRequest);
-    await execute(admitted);
+    const requests: Array<Parameters<ModelClient['streamText']>[0]> = [];
+
+    await execute(admitted, requests);
+
+    // The first model request of the new Run holds the item, and the item
+    // says that the message started the Run.
+    const sent = JSON.stringify(requests[0]?.messages ?? []);
+
+    expect(sent).toContain('Review round 3');
+    expect(sent).toContain('The message started this Run.');
 
     const itemsOf = async (messageId: string) =>
       ((await messageOf(turn.chatId, messageId))?.parts ?? [])
