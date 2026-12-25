@@ -193,6 +193,72 @@ export const Message: Story = {
 };
 
 /**
+ * A message that joins the live Run of the other Chat.
+ *
+ * @summary for a message to a Chat with a live Run
+ */
+export const MessageSteered: Story = {
+  tags: ["ai-generated"],
+  args: {
+    input: message,
+    output: {
+      status: "success" as const,
+      operation: "write" as const,
+      path: message.path,
+      delivery: "steered" as const,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(canvas.getByText("Sent to the Run in progress")).toBeVisible();
+  },
+};
+
+/**
+ * A message that the live Run of the other Chat cannot take.
+ *
+ * @summary for a message that stays pending
+ */
+export const MessageQueued: Story = {
+  tags: ["ai-generated"],
+  args: {
+    input: message,
+    output: {
+      status: "success" as const,
+      operation: "write" as const,
+      path: message.path,
+      delivery: "queued" as const,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(
+      canvas.getByText("Sent, and it waits for a later Run"),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * While the message goes out, its text already shows.
+ *
+ * @summary for a message whose write has not settled
+ */
+export const MessageRunning: Story = {
+  tags: ["ai-generated"],
+  args: {
+    input: message,
+    output: undefined,
+    state: "input-available" as const,
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(canvas.getByText(/Review round 3/u)).toBeVisible();
+    await expect(canvas.getByText("Running…")).toBeVisible();
+    await expect(canvas.queryByText("New file")).toBeNull();
+  },
+};
+
+/**
  * A refused message keeps its text above the error.
  *
  * @summary for a message that the other Chat did not take

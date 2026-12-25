@@ -33,6 +33,7 @@ import { resolveBoundExecutableTools } from '../runs/snapshot-tool-execution';
 import { NativeFilesRepository } from '../runs/native-files-repository';
 import { RunEventsRepository } from '../runs/runs-repository';
 import { type Db, bindOwnerRunner } from '../db/tenant-db.service';
+import { type PermissionMode } from '../db/schema/permission-mode';
 import { runTool } from './runner';
 import {
   RESULT_TRUNCATE_CHARS,
@@ -165,7 +166,7 @@ describe('a write on a Chat locator', () => {
     },
   );
 
-  it.each<[string, PermissionGroup, string]>([
+  it.each<[string, PermissionGroup, string, PermissionMode?]>([
     [
       'Case cannot evade a Chat reject',
       { allow: true, reject: [{ field: 'path', regex: '^chat://' }] },
@@ -176,25 +177,35 @@ describe('a write on a Chat locator', () => {
       { allow: [{ field: 'path', regex: '^kb://' }] },
       'No allow rule permits this call.',
     ],
-  ])('%s, before the worker service', async (_scenario, group, reason) => {
-    const writeChatMessage =
-      vi.fn<NonNullable<ToolContext['writeChatMessage']>>();
+    [
+      'A read-only Run sends no message',
+      { allow: true },
+      'This Run permits only reads',
+      'read-only',
+    ],
+  ])(
+    '%s, before the worker service',
+    async (_scenario, group, reason, permissionMode) => {
+      const writeChatMessage =
+        vi.fn<NonNullable<ToolContext['writeChatMessage']>>();
 
-    const result = await runTool(
-      nativeWriteTool,
-      { path: `CHAT://${chatId.toUpperCase()}`, content: 'Review round 3' },
-      {
-        ...trustedContext(),
-        writeChatMessage,
-        permissionPolicy: compileToolPermissionMap({ write: group }, 'chats'),
-      },
-      5,
-    );
+      const result = await runTool(
+        nativeWriteTool,
+        { path: `CHAT://${chatId.toUpperCase()}`, content: 'Review round 3' },
+        {
+          ...trustedContext(),
+          writeChatMessage,
+          permissionMode,
+          permissionPolicy: compileToolPermissionMap({ write: group }, 'chats'),
+        },
+        5,
+      );
 
-    expect(result).toMatchObject({ type: 'permission_denied' });
-    expect(JSON.stringify(result)).toContain(reason);
-    expect(writeChatMessage).not.toHaveBeenCalled();
-  });
+      expect(result).toMatchObject({ type: 'permission_denied' });
+      expect(JSON.stringify(result)).toContain(reason);
+      expect(writeChatMessage).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('native tool admission', () => {

@@ -24,6 +24,7 @@ import {
   type Run,
   type WorkspacePin,
 } from '../db/schema';
+import { type PermissionMode } from '../db/schema/permission-mode';
 import { ProviderFailure } from '../models/provider-failure';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { answer, call, flatten } from '../testing/run-segments.test-fixture';
@@ -76,10 +77,26 @@ function script(
   });
 }
 
+/** The Run of a new owner message, after it ended. The message names it: a
+ *  message that came back can already have started a later Run. */
+async function ownerRun(
+  t: Fixture,
+  chatId: string,
+  permissionMode: PermissionMode = 'default',
+): Promise<Run> {
+  const messageId = randomUUID();
+  await t.send(chatId, { messageId, permissionMode });
+  const run = (await t.runsOf(chatId)).find((r) => r.messageId === messageId);
+
+  if (!run) throw new Error(`Chat ${chatId} has no Run for the message.`);
+
+  return t.fx.terminal(run.id);
+}
+
 /** An idle Chat in which the owner started a `default` Run. */
 async function idleChat(t: Fixture): Promise<Chat> {
   const chat = await t.createChat();
-  await t.fx.terminal((await t.send(chat.id)).id);
+  await ownerRun(t, chat.id);
 
   return chat;
 }
@@ -121,7 +138,7 @@ describe('write on a Chat locator in the model loop', () => {
     const chat = await t.createChat();
     script(t, chat, steps);
 
-    return t.fx.terminal((await t.send(chat.id)).id);
+    return ownerRun(t, chat.id);
   }
 
   it('A Run writes to another Chat, and a Chat write needs no Machine', async () => {
@@ -192,9 +209,7 @@ describe('write on a Chat locator in the model loop', () => {
       answer('No message went out'),
     ]);
 
-    const source = await t.fx.terminal(
-      (await t.send(a.id, { permissionMode: 'bypass' })).id,
-    );
+    const source = await ownerRun(t, a.id, 'bypass');
 
     expect(source).toMatchObject({
       status: 'completed',
@@ -256,7 +271,7 @@ describe('write on a Chat locator in the model loop', () => {
       answer('No message went out'),
     ]);
 
-    const source = await t.fx.terminal((await t.send(a.id)).id);
+    const source = await ownerRun(t, a.id);
     const outputs = await outputsOf(t, source.id);
 
     expect(outputs).toMatchObject(
@@ -454,7 +469,7 @@ describe('write on a Chat locator in the model loop', () => {
       call('back', 'write', { path: `chat://${source.chatId}`, content: BODY }),
       answer('That Chat is gone'),
     ]);
-    const next = await t.fx.terminal((await t.send(b.id)).id);
+    const next = await ownerRun(t, b.id);
 
     expect(await outputsOf(t, next.id)).toMatchObject([{ type: 'not_found' }]);
   });
@@ -562,7 +577,7 @@ describe('write on a Chat locator from a Chat with a Workspace pin', () => {
         answer('done'),
       ]);
 
-      const source = await t.fx.terminal((await t.send(a.id)).id);
+      const source = await ownerRun(t, a.id);
 
       expect(await outputsOf(t, source.id)).toMatchObject([
         rooted ? { created: true } : { type: 'workspace_pin_denied' },
