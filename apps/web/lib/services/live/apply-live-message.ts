@@ -4,6 +4,7 @@ import type {
   QueryKey,
 } from "@tanstack/react-query";
 
+import type { ChatDeliveriesResponse } from "../../api/generated/models";
 import { activeRunsQueryKeys } from "../chat/active-runs";
 import {
   chatListFiltersFromKey,
@@ -271,6 +272,15 @@ function removeChat(queryClient: QueryClient, chatId: string): void {
     queryKey: chatQueryKeys.detail(chatId),
     exact: true,
   });
+
+  // No `chat.deliveries` message follows the deletion of its Chat.
+  const deliveriesKey = chatQueryKeys.deliveries(chatId);
+
+  if (queryClient.getQueryData(deliveriesKey) !== undefined)
+    writeLiveData<ChatDeliveriesResponse>(queryClient, deliveriesKey, {
+      items: [],
+      paused: false,
+    });
 
   for (const [queryKey, data] of queryClient.getQueriesData<
     InfiniteData<Array<ChatResponse>>

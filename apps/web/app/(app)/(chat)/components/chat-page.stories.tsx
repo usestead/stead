@@ -3893,6 +3893,10 @@ export const RenameCommandShowsInline: Story = {
  */
 export const CompactCommandShowsTheCompactionRow: Story = {
   tags: ["ai-generated"],
+  parameters: {
+    pending: [pendingItem("q1", "queue", "first queued thought")],
+    paused: true,
+  } satisfies ChatPageParameters,
   beforeEach: () => {
     let sent = false;
     routeAlso({
@@ -3914,12 +3918,21 @@ export const CompactCommandShowsTheCompactionRow: Story = {
             latestRun: sent ? compactionRun({ status: "running_model" }) : null,
           }),
         ),
+      [DELIVERIES_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            items: [pendingItem("q1", "queue", "first queued thought")],
+            paused: !sent,
+          }),
+        ),
       [RESUME_ROUTE]: () => Promise.resolve(emptyResponse()),
     });
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const input = await readyComposer(canvasElement);
+    const stack = within(await canvas.findByRole("region", PENDING_REGION));
+    await expect(stack.getByText(/^Paused/)).toBeVisible();
     await userEvent.type(input, "/compact{Enter}");
 
     await expect(await canvas.findByText("Compacting context…")).toBeVisible();
@@ -3928,6 +3941,9 @@ export const CompactCommandShowsTheCompactionRow: Story = {
       within(canvas.getByRole("log")).queryByText("/compact"),
     ).toBeNull();
     await expect(canvas.queryByText("Command completed.")).toBeNull();
+    // The command ended the pause, with no live update in this story.
+    await waitFor(() => expect(stack.queryByText(/^Paused/)).toBeNull());
+    await expect(stack.getByText("first queued thought")).toBeVisible();
   },
 };
 
@@ -4322,7 +4338,7 @@ export const PausedCompactItemStartsTheCompaction: Story = {
   parameters: {
     history: [TURN_USER_ROW, TURN_REPLY_ROW],
     latestRun: latestTurnRun({ status: "completed" }),
-    pending: [COMPACT_ITEM],
+    pending: [COMPACT_ITEM, pendingItem("q1", "queue", "first queued thought")],
     paused: true,
   } satisfies ChatPageParameters,
   beforeEach: () => {
@@ -4344,6 +4360,16 @@ export const PausedCompactItemStartsTheCompaction: Story = {
               : latestTurnRun({ status: "completed" }),
           }),
         ),
+      [DELIVERIES_ROUTE]: () => {
+        const waiting = pendingItem("q1", "queue", "first queued thought");
+
+        return Promise.resolve(
+          jsonResponse({
+            items: started ? [waiting] : [COMPACT_ITEM, waiting],
+            paused: !started,
+          }),
+        );
+      },
       [RESUME_ROUTE]: () => Promise.resolve(emptyResponse()),
     });
   },
@@ -4356,11 +4382,16 @@ export const PausedCompactItemStartsTheCompaction: Story = {
 
     const stack = await canvas.findByRole("region", PENDING_REGION);
     await userEvent.click(
-      within(stack).getByRole("button", { name: /^Steer now/ }),
+      within(stack).getByRole("button", { name: /^Steer now: \/compact/ }),
     );
 
     await expect(await canvas.findByText("Compacting context…")).toBeVisible();
-    await expect(canvas.queryByRole("region", PENDING_REGION)).toBeNull();
+    await expect(within(stack).queryByText("Compact")).toBeNull();
+    // The change ended the pause, with no live update in this story.
+    await waitFor(() =>
+      expect(within(stack).queryByText(/^Paused/)).toBeNull(),
+    );
+    await expect(within(stack).getByText("first queued thought")).toBeVisible();
   },
 };
 
@@ -4907,7 +4938,8 @@ export const ReloadShowsTheSegments: Story = {
 
 /**
  * A Run that failed with items pending leaves the queue paused: the stack says
- * nothing runs until the owner acts, and Continue stays available on the turn.
+ * the queued items wait until the owner acts, and Continue stays available on
+ * the turn.
  *
  * @summary a failed Run shows a paused queue
  */

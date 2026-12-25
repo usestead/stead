@@ -78,6 +78,13 @@ type DraftState = {
   attachments: ComposerAttachments;
 };
 
+/** Reads the pending list and its pause again: both are the server's to say. */
+function rereadDeliveries(ctx: DeliveryContext) {
+  void ctx.queryClient.invalidateQueries({
+    queryKey: deliveriesQueryOptions(ctx.chatId).queryKey,
+  });
+}
+
 function dropItem(ctx: DeliveryContext, deliveryId: string) {
   updateDeliveries(ctx.queryClient, ctx.chatId, (current) =>
     current.filter((item) => item.id !== deliveryId),
@@ -114,9 +121,7 @@ function settleFailure(
     dropItem(ctx, item.id);
   } else {
     toast.error("Couldn't update that message. Try again.");
-    void ctx.queryClient.invalidateQueries({
-      queryKey: deliveriesQueryOptions(ctx.chatId).queryKey,
-    });
+    rereadDeliveries(ctx);
   }
 }
 
@@ -137,9 +142,10 @@ async function changeItem(
     }
 
     // The Chat had no live Run: the change stored the message and started
-    // one for it.
+    // one for it, which also ended the queue pause.
     dropItem(ctx, next.id);
     handOffDelivered(ctx, next);
+    rereadDeliveries(ctx);
   } catch (error) {
     settleFailure(ctx, item, error);
   }
@@ -312,15 +318,15 @@ function handleSendResult(
     void ctx.queryClient.invalidateQueries({
       queryKey: chatQueryKeys.messages(ctx.chatId),
     });
+    // An accepted `/compact` ended the queue pause.
+    rereadDeliveries(ctx);
 
     return;
   }
 
   // Whether the item still waits is the server's to say: a delivery can
   // have taken it before this response arrived.
-  void ctx.queryClient.invalidateQueries({
-    queryKey: deliveriesQueryOptions(ctx.chatId).queryKey,
-  });
+  rereadDeliveries(ctx);
 }
 
 function restoreFailedSend(input: {

@@ -418,6 +418,23 @@ describe("applyLiveMessage", () => {
     );
   });
 
+  it("empties the cached pending list of a deleted Chat only", () => {
+    const client = new QueryClient();
+    const paused = { items: [item], paused: true };
+    client.setQueryData(chatQueryKeys.deliveries(ID.a), paused);
+    client.setQueryData(chatQueryKeys.deliveries(ID.b), paused);
+
+    applyLiveMessage(client, { type: "chat.deleted", chatId: ID.a });
+    applyLiveMessage(client, { type: "chat.deleted", chatId: ID.c });
+
+    expect(client.getQueryData(chatQueryKeys.deliveries(ID.a))).toEqual({
+      items: [],
+      paused: false,
+    });
+    expect(client.getQueryData(chatQueryKeys.deliveries(ID.b))).toEqual(paused);
+    expect(client.getQueryData(chatQueryKeys.deliveries(ID.c))).toBeUndefined();
+  });
+
   it("updates, archives, and deletes projects in their lists", () => {
     const client = new QueryClient();
     client.setQueryData(projectQueryKeys.filtered(), [project()]);
