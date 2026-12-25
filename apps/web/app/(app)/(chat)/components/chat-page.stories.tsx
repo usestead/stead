@@ -46,6 +46,7 @@ import type {
   ChatMessageResponse,
   Compaction,
 } from "@/lib/services/chat/history";
+import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
 import { rawChatMessage } from "@/lib/services/chat/message-fixtures";
 import { applyLiveMessage } from "@/lib/services/live/apply-live-message";
 import {
@@ -2651,6 +2652,63 @@ export const HidesContextParts: Story = {
       canvas.queryByText(/tools changed|another chat exists|future context/i),
     ).toBeNull();
     await expect(canvas.queryByText(/<system-reminder/)).toBeNull();
+  },
+};
+
+/**
+ * A Chat-to-Chat message started the Run of this Chat. The transcript shows
+ * who sent it, above the reply that answers it.
+ *
+ * @summary a message from another Chat stands before the reply
+ */
+export const ChatMessageStartedTheRun: Story = {
+  parameters: {
+    history: [
+      ...turns(["user", 1, "Owner question"], ["assistant", 2, "First answer"]),
+      rawChatMessage({
+        id: "chat-message-3",
+        chatId: CHAT_ID,
+        role: "user",
+        seq: 3,
+        host: true,
+        parts: [chatMessageItem],
+      }),
+      rawChatMessage({
+        id: "assistant-4",
+        chatId: CHAT_ID,
+        role: "assistant",
+        seq: 4,
+        parts: [{ type: "text", text: "Two entries are weak" }],
+      }),
+    ],
+  } satisfies ChatPageParameters,
+  beforeEach: () => {
+    const { senderChatId } = chatMessageItem.data.payload;
+
+    queryClient.setQueryData(chatQueryKeys.detail(senderChatId), {
+      ...chatCard(STEAD_ROOT),
+      id: senderChatId,
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await settledChat(canvasElement, OPEN_CHAT_ROUTES, "Two entries are weak");
+
+    const notice = canvas.getByText(/^Message from/);
+    await expect(
+      within(notice).getByRole("link", { name: "Release planning" }),
+    ).toBeVisible();
+    await expect(
+      precedes(transcriptText(canvasElement, "First answer"), notice),
+    ).toBe(true);
+    await expect(
+      precedes(notice, transcriptText(canvasElement, "Two entries are weak")),
+    ).toBe(true);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Message text from/ }),
+    );
+    await expect(canvas.getByText(/two weakest entries/)).toBeVisible();
   },
 };
 
