@@ -75,7 +75,7 @@ for each scenario of that requirement passes. Requirement names are from
 
 ## 2. Layers 2a to 2d: `message-item`, `message-runs`, `live-delivery`, `send`
 
-- [ ] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the body, the kind, the title, and the source Run (D1). Verify that `pnpm db:generate` reports no schema changes.
+- [x] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the body, the kind, the title, and the source Run (D1). Verify that `pnpm db:generate` reports no schema changes.
   - `run-steering`: "A pending item records a producer and a sender"
   - "Only a Chat write creates a chat item"
 - [ ] 2.2 Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
