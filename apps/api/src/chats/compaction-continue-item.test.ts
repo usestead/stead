@@ -21,7 +21,7 @@ describe('createCompactionContinueItem', () => {
       "The owner's current request was:\n\nFinish the report.",
     );
     expect(CONTEXT_ITEM_PRODUCERS.indexOf('compaction')).toBe(
-      CONTEXT_ITEM_PRODUCERS.indexOf('monitor') + 1,
+      CONTEXT_ITEM_PRODUCERS.indexOf('chat-message') + 1,
     );
   });
 
