@@ -9,7 +9,7 @@ import {
   type ChatIndexRow,
 } from '../../chats/chat-read-repository';
 import { type ChatDateWindow } from '../../chats/date-window';
-import { formatChatLocator } from '../../chats/chat-locator';
+import { CHAT_NOT_FOUND, formatChatLocator } from '../../chats/chat-locator';
 import { formatChatExcerpt } from '../../chats/chat-row';
 import { measureToolResultForModel } from '../model-text';
 import {
@@ -70,7 +70,7 @@ export async function readChatIndex(input: IndexInput): Promise<ToolResult> {
 
   const page = await loadIndexPage(input, request);
 
-  if (!page) return error('not_found', 'The Chat resource was not found.');
+  if (!page) return error('not_found', CHAT_NOT_FOUND);
 
   return fitIndexPage(page);
 }

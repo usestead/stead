@@ -54,6 +54,18 @@ export async function latestOwnerMode(
   return selected?.mode;
 }
 
+/** The mode with less authority. */
+export function lowerMode(
+  a: PermissionMode,
+  b: PermissionMode,
+): PermissionMode {
+  return authorityOf(a) < authorityOf(b) ? a : b;
+}
+
+function authorityOf(mode: PermissionMode): number {
+  return PERMISSION_MODES_BY_AUTHORITY.indexOf(mode);
+}
+
 /**
  * The mode of a message-started Run: the lower of the mode of the source Run
  * and the owner-accepted mode of the recipient Chat, then the highest enabled
@@ -64,10 +76,7 @@ export function messageRunMode(
   accepted: PermissionMode,
   enabled: ReadonlyArray<PermissionMode>,
 ): PermissionMode | undefined {
-  const ceiling = Math.min(
-    PERMISSION_MODES_BY_AUTHORITY.indexOf(source),
-    PERMISSION_MODES_BY_AUTHORITY.indexOf(accepted),
-  );
+  const ceiling = authorityOf(lowerMode(source, accepted));
 
   return PERMISSION_MODES_BY_AUTHORITY.slice(0, ceiling + 1).findLast((mode) =>
     enabled.includes(mode),

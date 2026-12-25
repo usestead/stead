@@ -36,11 +36,22 @@ type WrittenMessage = {
   readonly body: string;
 };
 
+/**
+ * What becomes of a stored message (chat-messaging): it started a Run, the live
+ * Run takes it at a step boundary, or it waits for a later Run.
+ */
+export type MessageDelivery = 'started' | 'steered' | 'queued';
+
 export type AdmittedMessage = {
   /** The stored item: `delivered` when it started the Run, else `pending`. */
   readonly item: ChatDelivery;
   /** The Run that started, on this message or on an older one. */
   readonly startedRunId: string | undefined;
+  /**
+   * The state after the start. Undefined when the message had to start a Run
+   * and the Chat has no mode or no settings for one.
+   */
+  readonly delivery: MessageDelivery | undefined;
 };
 
 @Injectable()
@@ -60,8 +71,9 @@ export class MessageRunService {
   ) {}
 
   /**
-   * Store a written message. Then start a Run if the Chat can take one, or
-   * signal the live Run if that Run can take the message.
+   * Store a written message. Then start a Run if the Chat can take one. A
+   * message that did not start it is for the Run that is live now, also when an
+   * older message just started that Run: signal it if it can take the message.
    */
   async admit(tx: Db, message: WrittenMessage): Promise<AdmittedMessage> {
     const { chat, sender } = message;
@@ -78,19 +90,37 @@ export class MessageRunService {
 
     const started = await this.startOldest(tx, chat);
 
-    if (!started) {
-      await signalEligibleMessage(
-        tx,
-        { chatId: chat.id, userId: chat.ownerUserId },
-        this.runWait,
-        item.id,
-      );
-    }
+    const startedRunId = started?.runId ?? undefined;
+
+    if (started?.id === item.id)
+      return { item: started, startedRunId, delivery: 'started' };
 
     return {
-      item: started?.id === item.id ? started : item,
-      startedRunId: started?.runId ?? undefined,
+      item,
+      startedRunId,
+      delivery: await this.pendingDelivery(tx, item),
     };
+  }
+
+  /** Signal the live Run for a message that stays pending, and name its state. */
+  private async pendingDelivery(
+    tx: Db,
+    { id, chatId, ownerUserId }: ChatDelivery,
+  ): Promise<MessageDelivery | undefined> {
+    const taken = await signalEligibleMessage(
+      tx,
+      { chatId, userId: ownerUserId },
+      this.runWait,
+      id,
+    );
+
+    if (taken !== undefined) return taken ? 'steered' : 'queued';
+
+    const oldest = await new ChatMessageDeliveriesRepository(
+      tx,
+    ).lockFirstPending(chatId, ownerUserId);
+
+    return oldest?.id === id ? undefined : 'queued';
   }
 
   /**
@@ -214,7 +244,7 @@ export class MessageRunService {
 }
 
 /** The SQLSTATE or the class of an error: its text can hold the body. */
-function failureKind(error: unknown): string {
+export function failureKind(error: unknown): string {
   return (
     pgErrorCode(error) ?? (error instanceof Error ? error.name : 'unknown')
   );

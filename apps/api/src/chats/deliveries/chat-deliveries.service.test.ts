@@ -266,7 +266,7 @@ describe('ChatDeliveriesService.withdraw of a Chat-to-Chat message', () => {
 
     const signal = vi
       .spyOn(liveRunSignal, 'signalEligibleMessage')
-      .mockResolvedValue();
+      .mockResolvedValue(true);
 
     return { ...made, signal };
   }

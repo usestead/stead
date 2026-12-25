@@ -1,3 +1,4 @@
+import { CHAT_NOT_FOUND } from '../../chats/chat-locator';
 import {
   applySelectorSuffix,
   MAX_READ_LINES,
@@ -66,8 +67,7 @@ export async function readChatMessage(
     input.seq,
   );
 
-  if (source === undefined)
-    return error('not_found', 'The Chat resource was not found.');
+  if (source === undefined) return error('not_found', CHAT_NOT_FOUND);
 
   const status = await input.repository.currentRunStatus(
     input.chatId,

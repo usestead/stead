@@ -1229,6 +1229,10 @@
           "$ref": "#/$defs/positiveSafeIntegerOrToken",
           "description": "Maximum time in seconds that a Run may wait for a provider quota reset. Defaults to 691200 (8 days); must be a positive integer."
         },
+        "maxWritesPerChain": {
+          "$ref": "#/$defs/nullableNumberOrToken",
+          "description": "How many Chat-to-Chat messages one write chain may hold: the messages that one action of the owner led to, in all Chats. At the limit, a Run's write to another Chat is refused. Defaults to 100; null = no limit. Zero, a negative value, a fraction, or a value above 2147483647 fails startup."
+        },
         "timeoutSeconds": {
           "$ref": "#/$defs/nullableNumberOrToken",
           "description": "Optional in-process wall-clock budget, in seconds: while its worker is alive, a run exceeding this is aborted in-process and recorded as a terminal run.expired (distinct from a user run.cancelled). Omitted or null = NO budget: a progressing run runs until the model answers or the owner cancels it. Must be a positive integer below the 23 h 55 m execution ceiling."

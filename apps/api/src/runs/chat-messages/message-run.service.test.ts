@@ -56,6 +56,8 @@ function setup(
     accepted?: PermissionMode;
     enabled?: ReadonlyArray<PermissionMode>;
     settings?: ResolvedSendSettings | null;
+    /** Whether the live Run takes the new message; absent without a live Run. */
+    taken?: boolean;
   } = {},
 ) {
   const oldest = input.oldest === undefined ? pendingMessage() : input.oldest;
@@ -124,7 +126,7 @@ function setup(
 
   const signal = vi
     .spyOn(liveRunSignal, 'signalEligibleMessage')
-    .mockResolvedValue();
+    .mockResolvedValue(input.taken);
 
   const runWait = { wakeForChatInTransaction: vi.fn() };
 
@@ -201,6 +203,7 @@ describe('MessageRunService.admit', () => {
         runId: 'started-run',
       },
       startedRunId: 'started-run',
+      delivery: 'started',
     });
     expect(lockOldest).toHaveBeenCalledWith('chat-b', 'owner-1');
     expect(findLive).toHaveBeenCalledWith('chat-b', 'owner-1');
@@ -222,49 +225,70 @@ describe('MessageRunService.admit', () => {
       { messageId: 'host-message', runId: 'started-run' },
     );
     expect(hostRuns.dispatchHostRun).toHaveBeenCalledExactlyOnceWith(tx, run);
-    // The new Run looks for its messages: no worker executes it yet.
+    // The message is in the new Run, so nothing waits for a signal.
     expect(signal).not.toHaveBeenCalled();
   });
 
-  it('starts the Run of an older message, and the new one stays pending', async () => {
-    const { admit, hostRuns, accepted } = setup({
-      oldest: pendingMessage({
-        id: 'older-item',
-        settings: { permissionMode: 'read-only' },
-        writeChainId: 'older-chain',
-      }),
-      enabled: ['read-only', 'default'],
-    });
+  it.each([
+    [true, 'steered'],
+    [false, 'queued'],
+  ])(
+    'starts the Run of an older message (that Run takes the new one: %s)',
+    async (taken, delivery) => {
+      const { admit, hostRuns, accepted, signal } = setup({
+        taken,
+        oldest: pendingMessage({
+          id: 'older-item',
+          settings: { permissionMode: 'read-only' },
+          writeChainId: 'older-chain',
+        }),
+        enabled: ['read-only', 'default'],
+      });
 
-    await expect(admit()).resolves.toMatchObject({
-      item: { id: 'new-item', state: 'pending' },
-      startedRunId: 'started-run',
-    });
-    expect(accepted).toHaveBeenCalledWith(expect.anything(), OWNER);
-    expect(hostRuns.resolveStoredRunSettings).toHaveBeenCalledWith(
-      'read-only',
-      chat.modelSelection,
-      NOW,
-    );
-    expect(hostRuns.createHostRun).toHaveBeenCalledWith(
-      expect.anything(),
-      OWNER,
-      resolved,
-      { origin: 'agent', writeChainId: 'older-chain' },
-    );
-  });
+      await expect(admit()).resolves.toMatchObject({
+        item: { id: 'new-item', state: 'pending' },
+        startedRunId: 'started-run',
+        delivery,
+      });
+      // The Run that is live after the start decides the state of the message.
+      expect(signal.mock.invocationCallOrder[0]).toBeGreaterThan(
+        hostRuns.createHostRun.mock.invocationCallOrder[0],
+      );
+      expect(accepted).toHaveBeenCalledWith(expect.anything(), OWNER);
+      expect(hostRuns.resolveStoredRunSettings).toHaveBeenCalledWith(
+        'read-only',
+        chat.modelSelection,
+        NOW,
+      );
+      expect(hostRuns.createHostRun).toHaveBeenCalledWith(
+        expect.anything(),
+        OWNER,
+        resolved,
+        { origin: 'agent', writeChainId: 'older-chain' },
+      );
+    },
+  );
 
-  it.each<[string, Parameters<typeof setup>[0]]>([
-    ['a Run of the Chat is live', { live: true }],
-    ['the Chat has no owner-accepted mode', { accepted: undefined }],
-    ['the operator enables no mode for it', { enabled: ['bypass'] }],
-    ['the settings of the Chat are not valid', { settings: null }],
-  ])('the message stays pending when %s', async (_case, input) => {
+  it.each<
+    [string, Parameters<typeof setup>[0], 'steered' | 'queued' | undefined]
+  >([
+    ['a live Run takes it', { live: true, taken: true }, 'steered'],
+    ['a live Run cannot take it', { live: true, taken: false }, 'queued'],
+    ['the Chat has no owner-accepted mode', { accepted: undefined }, undefined],
+    ['the operator enables no mode for it', { enabled: ['bypass'] }, undefined],
+    ['the settings of the Chat are not valid', { settings: null }, undefined],
+    [
+      'an older message cannot start',
+      { settings: null, oldest: pendingMessage({ id: 'older-item' }) },
+      'queued',
+    ],
+  ])('the message stays pending when %s', async (_case, input, delivery) => {
     const { admit, hostRuns, signal, tx, runWait } = setup(input);
 
     await expect(admit()).resolves.toEqual({
       item: pendingMessage(),
       startedRunId: undefined,
+      delivery,
     });
     expect(signal).toHaveBeenCalledExactlyOnceWith(
       tx,

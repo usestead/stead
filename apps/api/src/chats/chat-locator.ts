@@ -11,6 +11,13 @@ import {
 } from '../locators/locator-spelling';
 
 export const CHAT_SCHEME = 'chat';
+
+/**
+ * What a read and a write answer alike for a Chat that does not exist, a Chat
+ * of another owner, and a deleted Chat.
+ */
+export const CHAT_NOT_FOUND = 'The Chat resource was not found.';
+
 const ROOT = 'chat://';
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu;
 const POSITIVE_SAFE_INTEGER = /^[1-9]\d*$/u;

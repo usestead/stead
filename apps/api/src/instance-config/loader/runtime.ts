@@ -56,18 +56,15 @@ export function resolveDefaults(
   return { selector, titleGenerationSelector };
 }
 
+/** The largest count that `write_chains.count`, an `integer`, can hold. */
+const MAX_CHAIN_COUNT = 2_147_483_647;
+
 export function resolveRunsConfig(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
 ): SteadConfig['runs'] {
   return {
-    maxOutputTokens: resolveNumeric({
-      configPath: 'runs.maxOutputTokens',
-      ...readLeaf(raw, 'runs', 'maxOutputTokens'),
-      builtInDefault: BUILT_IN_DEFAULTS.runs.maxOutputTokens,
-      nullable: true,
-      env,
-    }),
+    maxOutputTokens: resolveNullableRunLimit(raw, env, 'maxOutputTokens'),
     quotaWaitMaxSeconds: requireResolvedNumber(
       resolveNumeric({
         configPath: 'runs.quotaWaitMaxSeconds',
@@ -77,6 +74,12 @@ export function resolveRunsConfig(
         env,
       }),
       'runs.quotaWaitMaxSeconds',
+    ),
+    maxWritesPerChain: resolveNullableRunLimit(
+      raw,
+      env,
+      'maxWritesPerChain',
+      MAX_CHAIN_COUNT,
     ),
     // nullable:false guarantees a number, never null — see resolveNumeric.
     heartbeatSeconds: requireResolvedNumber(
@@ -186,6 +189,23 @@ function credentialKeyConfigError(
   );
 }
 
+/** A `runs` limit that `null` disables. */
+function resolveNullableRunLimit(
+  raw: RawInstanceConfig | undefined,
+  env: NodeJS.ProcessEnv,
+  key: 'maxOutputTokens' | 'maxWritesPerChain' | 'timeoutSeconds',
+  max?: number,
+): number | null {
+  return resolveNumeric({
+    configPath: `runs.${key}`,
+    ...readLeaf(raw, 'runs', key),
+    builtInDefault: BUILT_IN_DEFAULTS.runs[key],
+    nullable: true,
+    max,
+    env,
+  });
+}
+
 /**
  * The one bound on a Run limit that is not plain positivity: a wall-clock
  * budget at or above the runs domain's execution ceiling is a budget the
@@ -196,13 +216,7 @@ function resolveRunBudget(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
 ): number | null {
-  const value = resolveNumeric({
-    configPath: 'runs.timeoutSeconds',
-    ...readLeaf(raw, 'runs', 'timeoutSeconds'),
-    builtInDefault: BUILT_IN_DEFAULTS.runs.timeoutSeconds,
-    nullable: true,
-    env,
-  });
+  const value = resolveNullableRunLimit(raw, env, 'timeoutSeconds');
 
   if (value !== null && value >= RUN_EXECUTION_CEILING_SECONDS) {
     throw new InstanceConfigError(

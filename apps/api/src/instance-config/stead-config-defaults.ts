@@ -45,6 +45,7 @@ export const BUILT_IN_DEFAULTS: SteadConfig = {
   runs: {
     maxOutputTokens: null,
     quotaWaitMaxSeconds: 691_200,
+    maxWritesPerChain: 100,
     heartbeatSeconds: 15,
     timeoutSeconds: null,
   },

@@ -2,8 +2,8 @@
  * The owner acts, job settlements, and Run ends that the suites of
  * message-started Runs share (chat-messaging), on the production services of a
  * worker harness. By default the harness consumes no Run, so each Run stays in
- * the state the test gives it. No tool writes to a Chat in this layer, so a
- * message enters through `MessageRunService.admit`, which that tool will call.
+ * the state the test gives it. A message enters through `MessageRunService.admit`
+ * (`write`), or through the writer of a claimed Run (`claim`, `callWrite`).
  * Imported by `*.integration.test.ts` files only.
  */
 
@@ -16,6 +16,7 @@ import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { ChatCommandsService } from '../chats/commands/chat-commands.service';
 import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
+import { ChatsService } from '../chats/management/chats.service';
 import { FollowUpAdmissionService } from '../chats/follow-up/follow-up-admission.service';
 import {
   writeChains,
@@ -25,6 +26,7 @@ import {
   type Run,
 } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
+import { bindOwnerRunner } from '../db/tenant-db.service';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
 import {
@@ -33,6 +35,7 @@ import {
 } from '../jobs/chat-jobs.repository';
 import { MediaService } from '../media/media.service';
 import { ModelsService } from '../models/models.service';
+import { ChatMessageWriter } from '../runs/chat-messages/chat-message-writer.service';
 import { MessageRunService } from '../runs/chat-messages/message-run.service';
 import { JobNoticeRunService } from '../runs/job-notice-run.service';
 import { RunExecutionService } from '../runs/run-execution.service';
@@ -40,6 +43,10 @@ import { type TerminalRunStatus } from '../runs/run-status';
 import { RunWaitService } from '../runs/run-wait.service';
 import { RunsRepository } from '../runs/runs-repository';
 import { ArtifactsRepository } from '../tools/artifacts';
+import { type ToolContext } from '../tools/types';
+import { noopQueryEmbedder } from './chat-search-query-embedder.stub';
+import { noopEmbedDispatch } from './search-embed-dispatch.stub';
+import { noopReindexDispatch } from './search-reindex-dispatch.stub';
 import { newChatJob } from './chat-job-rows';
 import { waitFor } from './support';
 import {
@@ -104,10 +111,20 @@ export function useChatMessageRunsFixture(
   const runsOf = (chatId: string) =>
     fx.db((tx) => new RunsRepository(tx).findByChatId(chatId, fx.userId));
 
+  /**
+   * The live Run of the Chat, which is always its newest, or the last one that
+   * ended. `created_at` is the wall clock of the database, which can step back
+   * between two Runs, so it alone does not find the Run that just started.
+   */
   async function latestRun(chatId: string): Promise<Run> {
-    const latest = await fx.db((tx) =>
-      new RunsRepository(tx).findLatestByChatId(chatId, fx.userId),
-    );
+    const latest = await fx.db(async (tx) => {
+      const runs = new RunsRepository(tx);
+
+      return (
+        (await runs.findActiveByChatId(chatId, fx.userId)) ??
+        (await runs.findLatestByChatId(chatId, fx.userId))
+      );
+    });
 
     if (!latest) throw new Error(`Chat ${chatId} has no Run.`);
 
@@ -182,6 +199,55 @@ export function useChatMessageRunsFixture(
         body,
       });
     });
+
+  /** A worker takes the Run: the context that its tools then get. */
+  async function claim(run: Run): Promise<ToolContext> {
+    const { chatId } = run;
+
+    const claimed = await service(RunExecutionService).claimRun({
+      runId: run.id,
+      chatId,
+      userId: fx.userId,
+    });
+
+    if (!('nativeDeliverySequence' in claimed))
+      throw new Error(`Run ${run.id} was not claimed.`);
+
+    return {
+      userId: fx.userId,
+      chatId,
+      runId: run.id,
+      attemptId: claimed.attemptId,
+      nativeDeliverySequence: claimed.nativeDeliverySequence,
+      permissionMode: claimed.permissionMode,
+      configuredCredentials: [],
+      ownerDb: bindOwnerRunner(fx.harness.tenantDb, fx.userId),
+    };
+  }
+
+  /** One `write` call of a claimed Run, through the writer of the worker. */
+  const callWrite = (
+    context: ToolContext,
+    path: string,
+    input: { content?: string; replace?: boolean; toolCallId?: string } = {},
+  ) => {
+    const { toolCallId = randomUUID(), content = 'Review round 3' } = input;
+
+    return service(ChatMessageWriter).write(
+      { ...context, toolCallId },
+      { path, content, replace: input.replace },
+    );
+  };
+
+  /** The deletion and the fork of a Chat, through the service of the API. */
+  const chatsService = () =>
+    new ChatsService(
+      fx.harness.tenantDb,
+      noopReindexDispatch(),
+      noopEmbedDispatch(),
+      noopQueryEmbedder(),
+      { archive: vi.fn() },
+    );
 
   /** The withdrawal of a pending item, through the service of the API. */
   const withdraw = (chatId: string, itemId: string, userId = fx.userId) =>
@@ -376,6 +442,9 @@ export function useChatMessageRunsFixture(
     send,
     sourceRun,
     write,
+    claim,
+    callWrite,
+    chatsService,
     withdraw,
     chatLockWaiter,
     followUp,
