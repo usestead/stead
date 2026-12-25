@@ -765,7 +765,7 @@ The context item of a fallback relay MUST say that the body is a final reply. It
 
 ### Requirement: A failure notice tells the sender Chat that the Run ended
 
-When a Run that a written message started ends `failed` or `expired`, Stead MUST send one failure notice to the sender Chat of that message. Stead MUST send it also when that Run already wrote to that Chat. Stead MUST send none for a `cancelled` Run, and none for a Run that has a cancellation request. It MUST send none for a Run that a fallback relay or a failure notice started.
+When a Run that a written message started ends `failed` or `expired`, Stead MUST send one failure notice to the sender Chat of that message. Stead MUST send it also when that Run already wrote to that Chat. Stead MUST send none for a `cancelled` Run, and none for a Run that has a cancellation request. It MUST send none for a Run that a fallback relay or a failure notice started. The one exception is a refused job at the end of a Run that frees its Chat.
 
 #### Scenario: A Run fails after a partial write back
 
@@ -846,7 +846,7 @@ The Run that ended is the source Run of a fallback relay and of a failure notice
 
 ### Requirement: A relay or a notice that Stead cannot send is recorded
 
-When Stead cannot send a fallback relay or a failure notice, it MUST drop it and append a Run event to the Run that ended. The event MUST record the kind and one reason. The reasons are a recipient Chat that does not exist, an archived recipient Chat, no available mode or settings, and the write chain limit. Stead MUST tell no model. A deleted recipient Chat leaves no record of an earlier relay or notice. A later Run of the turn can then record a drop.
+When Stead cannot send a fallback relay or a failure notice, it MUST drop it and append a Run event to the Run that ended. The event MUST record the kind and one reason. The reasons are a recipient Chat that does not exist, an archived recipient Chat, no available mode or settings, and the write chain limit. Stead MUST tell no model. When the recipient Chat is deleted, a later Run of the turn can still record a drop. The one exception is a refused job at the end of a Run that frees its Chat.
 
 #### Scenario: The limit drops a relay
 
@@ -872,6 +872,11 @@ Stead ends a Run that the queue refused, and it expires a stuck Run. The queue c
 
 - **WHEN** the queue refuses a Continue of a message-started turn, and it also refuses the job of the failure notice
 - **THEN** that Run stays `failed`, and it has no job that sends a failure notice
+
+#### Scenario: A stuck Run expires when the queue refuses the job of its notice
+
+- **WHEN** the owner sends a message to a Chat with a stuck message-started Run, and the queue refuses the job of the failure notice
+- **THEN** the stuck Run ends `expired`, and the message of the owner starts a Run
 
 ### Requirement: Each Run is on one write chain
 
