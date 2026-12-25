@@ -74,6 +74,7 @@ import { WorkerShutdownService } from '../jobs/worker-shutdown.service';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
 import { BashMonitorService } from '../jobs/bash-monitor.service';
+import { MessageRunService } from './chat-messages/message-run.service';
 import { MonitorRunService } from './monitor-run.service';
 import { MonitorRegistry, createMonitorSources } from './monitor-registry';
 import { MonitorService } from './monitor.service';
@@ -197,6 +198,7 @@ export const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
     RunsWorkerService,
     WorkerHeartbeatService,
     JobNoticeRunService,
+    MessageRunService,
     MonitorRunService,
     BashMonitorService,
     {

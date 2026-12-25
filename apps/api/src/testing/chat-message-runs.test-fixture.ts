@@ -1,8 +1,10 @@
 /**
  * The owner acts, job settlements, and Run ends that the suites of
  * message-started Runs share (chat-messaging), on the production services of a
- * worker harness. The harness consumes no Run, so each Run stays in the state
- * the test gives it. Imported by `*.integration.test.ts` files only.
+ * worker harness. By default the harness consumes no Run, so each Run stays in
+ * the state the test gives it. No tool writes to a Chat in this layer, so a
+ * message enters through `MessageRunService.admit`, which that tool will call.
+ * Imported by `*.integration.test.ts` files only.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -28,6 +30,7 @@ import {
   type JobSettlement,
 } from '../jobs/chat-jobs.repository';
 import { MediaService } from '../media/media.service';
+import { MessageRunService } from '../runs/chat-messages/message-run.service';
 import { JobNoticeRunService } from '../runs/job-notice-run.service';
 import { RunExecutionService } from '../runs/run-execution.service';
 import { type TerminalRunStatus } from '../runs/run-status';
@@ -35,12 +38,19 @@ import { RunWaitService } from '../runs/run-wait.service';
 import { RunsRepository } from '../runs/runs-repository';
 import { ArtifactsRepository } from '../tools/artifacts';
 import { newChatJob } from './chat-job-rows';
-import { useSegmentsFixture } from './run-segments.test-fixture';
+import {
+  useSegmentsFixture,
+  type SegmentFixtureOptions,
+} from './run-segments.test-fixture';
 
-export function useChatMessageRunsFixture(label: string) {
+export function useChatMessageRunsFixture(
+  label: string,
+  options: SegmentFixtureOptions = {},
+) {
   const fx = useSegmentsFixture(label, {
     runsConcurrency: null,
     permissionModes: ['default', 'read-only', 'bypass'],
+    ...options,
   });
 
   const service = <T>(type: new (...args: Array<never>) => T): T =>
@@ -137,6 +147,27 @@ export function useChatMessageRunsFixture(label: string) {
 
     return latestRun(chatId);
   }
+
+  /** A Run of another Chat, which the owner started in this mode. */
+  const sourceRun = async (permissionMode: PermissionMode = 'default') =>
+    send((await createChat()).id, { permissionMode });
+
+  /** What a `write` of `source` to `chat://<chatId>` commits. */
+  const write = (source: Run, chatId: string, body = 'Review round 3') =>
+    fx.db(async (tx) => {
+      const chats = new ChatsRepository(tx);
+      const chat = await chats.lock(chatId, fx.userId);
+      const sender = await chats.findById(source.chatId, fx.userId);
+
+      if (!chat || !sender) throw new Error('A Chat was not found.');
+
+      return service(MessageRunService).admit(tx, {
+        chat,
+        sender,
+        source,
+        body,
+      });
+    });
 
   async function followUp(source: Run, action: FollowUpAction): Promise<Run> {
     if (source.messageId === null) throw new Error('The Run has no message.');
@@ -271,6 +302,8 @@ export function useChatMessageRunsFixture(label: string) {
     runsOf,
     latestRun,
     send,
+    sourceRun,
+    write,
     followUp,
     requireRun,
     settle,
