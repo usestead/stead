@@ -3771,6 +3771,96 @@ export const DeliveryAfterTheRunEndedAttaches: Story = {
   },
 };
 
+/** One owner item on a paused queue, in a story that sends no live update. */
+const PAUSED_QUEUE = {
+  pending: [pendingItem("q1", "queue", "first queued thought")],
+  paused: true,
+} satisfies ChatPageParameters;
+
+/** The pending list of `PAUSED_QUEUE`, whose pause ends once the owner acted. */
+function pausedUntil(
+  acted: boolean,
+  items: Array<ChatDeliveryResponse> = PAUSED_QUEUE.pending,
+) {
+  return Promise.resolve(jsonResponse({ items, paused: !acted }));
+}
+
+async function pausedLabelShows(canvasElement: HTMLElement) {
+  await expect(await within(canvasElement).findByText(/^Paused/)).toBeVisible();
+}
+
+/** The label is gone while the owner's item still waits. */
+async function pausedLabelLeaves(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await waitFor(() => expect(canvas.queryByText(/^Paused/)).toBeNull());
+  await expect(canvas.getByText("first queued thought")).toBeVisible();
+}
+
+/**
+ * A message sent on a paused queue ends the pause, and the label leaves
+ * without a live update.
+ *
+ * @summary a send removes the paused label
+ */
+export const SendRemovesThePausedLabel: Story = {
+  tags: ["ai-generated"],
+  parameters: PAUSED_QUEUE,
+  beforeEach: () => {
+    let sent = false;
+    routeAlso({
+      [SEND_ROUTE]: () => {
+        sent = true;
+
+        return Promise.resolve(streamedReply());
+      },
+      [DELIVERIES_ROUTE]: () => pausedUntil(sent),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const input = await readyComposer(canvasElement);
+    await pausedLabelShows(canvasElement);
+    await userEvent.type(input, "carry on{Enter}");
+
+    await pausedLabelLeaves(canvasElement);
+  },
+};
+
+/**
+ * Steer now while a Run that the owner did not start is live keeps the item
+ * pending and ends the pause: the label leaves without a live update.
+ *
+ * @summary a mode change on a live Run removes the paused label
+ */
+export const SteerOnALiveRunRemovesThePausedLabel: Story = {
+  tags: ["ai-generated"],
+  parameters: {
+    ...PAUSED_QUEUE,
+    latestRun: liveRun(),
+  } satisfies ChatPageParameters,
+  beforeEach: () => {
+    const steered = pendingItem("q1", "steer", "first queued thought");
+    let changed = false;
+    routeAlso({
+      [`PATCH ${DELIVERY_ROUTE("q1")}`]: () => {
+        changed = true;
+
+        return Promise.resolve(jsonResponse(steered));
+      },
+      [DELIVERIES_ROUTE]: () =>
+        pausedUntil(changed, changed ? [steered] : undefined),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    await openedLiveRun(canvasElement);
+    await pausedLabelShows(canvasElement);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: /^Steer now/ }),
+    );
+
+    await pausedLabelLeaves(canvasElement);
+  },
+};
+
 /**
  * An idle existing Chat sends an unknown slash-prefixed path through the
  * direct send path, then attaches to the Run started by its stream response.
@@ -3779,6 +3869,7 @@ export const DeliveryAfterTheRunEndedAttaches: Story = {
  */
 export const IdleSlashPathAttachesToNewRun: Story = {
   tags: ["ai-generated"],
+  parameters: PAUSED_QUEUE,
   beforeEach: () => {
     let sentId: string | null = null;
     let resumes = 0;
@@ -3809,6 +3900,7 @@ export const IdleSlashPathAttachesToNewRun: Story = {
               ],
               sentId,
             ),
+      [DELIVERIES_ROUTE]: () => pausedUntil(sentId !== null),
       [RESUME_ROUTE]: () => {
         resumes += 1;
 
@@ -3820,10 +3912,12 @@ export const IdleSlashPathAttachesToNewRun: Story = {
   },
   play: async ({ canvasElement }) => {
     const input = await readyComposer(canvasElement);
+    await pausedLabelShows(canvasElement);
     await userEvent.type(input, "/etc/hosts is broken{Enter}");
 
     await transcriptShows(canvasElement, "/etc/hosts is broken");
     await transcriptShows(canvasElement, "new run reply");
+    await pausedLabelLeaves(canvasElement);
     await expect(await sentBody(SEND_ROUTE)).not.toHaveProperty("delivery");
     await expect(
       sentRoutes().filter((route) => route === RESUME_ROUTE),

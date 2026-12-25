@@ -31,6 +31,7 @@ import {
   type PreparedChatRequest,
   prepareSendMessagesRequest,
 } from "@/lib/services/chat/transport";
+import { rereadPausedDeliveries } from "@/lib/services/chat/deliveries";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import { pinQueryKeys } from "@/lib/services/pins/queries";
 import type {
@@ -208,6 +209,24 @@ function acceptedSendCallback(
   };
 }
 
+/** What follows a request the api accepted: the send's selection is stored, and
+ *  a queue pause it ended is read again. */
+function useAcceptedRequest(
+  acceptSend: Parameters<typeof acceptedSendCallback>[0],
+) {
+  const queryClient = useQueryClient();
+
+  return useMemo(() => {
+    const acceptSelection = acceptedSendCallback(acceptSend);
+
+    return (request: ChatRequest, snapshot: AcceptedSendSnapshot) => {
+      acceptSelection(request, snapshot);
+      // A follow-up Run ends the queue pause like a send does.
+      rereadPausedDeliveries(queryClient, request.chatId);
+    };
+  }, [acceptSend, queryClient]);
+}
+
 /** The Chat's AG-UI transport, id-stable per `chatId`. */
 export function useChatSendTransport(
   chatId: string,
@@ -223,10 +242,7 @@ export function useChatSendTransport(
   const picksRef = useLatestRef(picks);
   const selectedPermissionModeRef = useLatestRef(getPermissionMode(chatId));
 
-  const onAccepted = useMemo(
-    () => acceptedSendCallback(acceptSend),
-    [acceptSend],
-  );
+  const onAccepted = useAcceptedRequest(acceptSend);
 
   return useMemo(
     () =>

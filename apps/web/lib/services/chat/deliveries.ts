@@ -87,6 +87,19 @@ export function updateDeliveries(
   );
 }
 
+/** Reads the pending list again after an accepted act of the owner, which ends
+ *  a queue pause, so the label does not wait for the live message. A list that
+ *  is not paused has nothing to end. */
+export function rereadPausedDeliveries(
+  queryClient: QueryClient,
+  chatId: string,
+): void {
+  const { queryKey } = deliveriesQueryOptions(chatId);
+
+  if (queryClient.getQueryData(queryKey)?.paused)
+    void queryClient.invalidateQueries({ queryKey });
+}
+
 export type DeliverySendRequest = {
   chatId: string;
   ownerId?: string;

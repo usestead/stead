@@ -29,6 +29,7 @@ import {
   isCommandText,
   isCompactionLive,
   isRunActive,
+  rereadPausedDeliveries,
   sendableText,
   sendDelivery,
   updateDeliveries,
@@ -137,6 +138,7 @@ async function changeItem(
       updateDeliveries(ctx.queryClient, ctx.chatId, (current) =>
         current.map((entry) => (entry.id === next.id ? next : entry)),
       );
+      rereadPausedDeliveries(ctx.queryClient, ctx.chatId);
 
       return;
     }
@@ -145,7 +147,7 @@ async function changeItem(
     // one for it, which also ended the queue pause.
     dropItem(ctx, next.id);
     handOffDelivered(ctx, next);
-    rereadDeliveries(ctx);
+    rereadPausedDeliveries(ctx.queryClient, ctx.chatId);
   } catch (error) {
     settleFailure(ctx, item, error);
   }
@@ -297,6 +299,7 @@ function handleSendResult(
 ) {
   if (result.kind === "started") {
     ctx.begin(messageId);
+    rereadPausedDeliveries(ctx.queryClient, ctx.chatId);
 
     return;
   }
@@ -319,7 +322,7 @@ function handleSendResult(
       queryKey: chatQueryKeys.messages(ctx.chatId),
     });
     // An accepted `/compact` ended the queue pause.
-    rereadDeliveries(ctx);
+    rereadPausedDeliveries(ctx.queryClient, ctx.chatId);
 
     return;
   }

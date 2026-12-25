@@ -28,6 +28,7 @@ import {
   isCommandText,
   sendableText,
   isRunActive,
+  rereadPausedDeliveries,
   sendDelivery,
   updateDeliveries,
   withdrawDelivery,
@@ -336,6 +337,22 @@ describe("what an item carries", () => {
       },
     ]);
   });
+});
+
+describe("rereadPausedDeliveries", () => {
+  const key = chatQueryKeys.deliveries(CHAT_ID);
+
+  it.each([true, false])(
+    "marks a list whose pause is %s for a reread only when paused",
+    (paused) => {
+      const client = new QueryClient();
+      client.setQueryData(key, { items: [item("q1", "queue")], paused });
+
+      rereadPausedDeliveries(client, CHAT_ID);
+
+      expect(client.getQueryState(key)?.isInvalidated).toBe(paused);
+    },
+  );
 });
 
 describe("updateDeliveries", () => {
