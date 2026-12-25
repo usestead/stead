@@ -3,6 +3,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { RunAbortRegistry } from './control/run-abort-registry';
+import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
+import { observeBashJob } from '../jobs/bash-registry/bash-monitor-capture';
+import { MachineConnector } from '../machines/machine-connector.service';
 import { nativeReadTool } from '../tools/native-files';
 import { searchTool } from '../tools/search-tool';
 import { type Tool } from '../tools/types';
@@ -82,6 +85,80 @@ describe('Run segment yield', () => {
       expect(started.prompts()[1]?.at(-1)).toBe('user:new direction');
     },
   );
+
+  it('Output from before the move is kept', async () => {
+    const seeded = await fx.seed();
+    const pidFile = join(fx.directory, `pid-${randomUUID()}`);
+
+    await fx.launch(
+      seeded,
+      [
+        call('command', 'bash', {
+          command: `seq -f 'line %g' 10; echo $$ > ${pidFile}; exec sleep 30`,
+          cwd: fx.directory,
+        }),
+        call('look', 'read', { path: 'job://bash-1/stdout' }),
+        answer('after the read'),
+      ],
+      async (index) => {
+        if (index !== 1) return;
+
+        // The Machine takes the output through a pipe, so its file can lag.
+        await waitFor(
+          async () => {
+            const [job] = await fx.db((tx) =>
+              new ChatJobsRepository(tx).listByChat(seeded.chatId, fx.userId),
+            );
+
+            const sample =
+              job &&
+              (await observeBashJob(
+                fx.harness.moduleRef.get(MachineConnector),
+                job,
+              ));
+
+            return (
+              (sample?.state === 'running' && sample.position.stdout === 71) ||
+              undefined
+            );
+          },
+          10_000,
+          'the Machine to capture the ten lines',
+        );
+      },
+    );
+
+    await waitFor(
+      () => readFile(pidFile, 'utf8').catch(() => undefined),
+      10_000,
+      'the command to print its lines',
+    );
+    await fx.storeItems(
+      seeded.chatId,
+      ['new direction'],
+      'steer',
+      seeded.runId,
+    );
+
+    expect((await fx.terminal(seeded.runId)).status).toBe('completed');
+
+    const [moved, read] = (await fx.events(seeded.runId)).filter(
+      ({ eventType }) => eventType === 'tool.completed',
+    );
+
+    expect(moved?.payload).toMatchObject({
+      output: { backgrounded: true, cause: 'message' },
+    });
+    expect(read?.payload).toMatchObject({
+      toolCallId: 'look',
+      output: {
+        content: Array.from(
+          { length: 10 },
+          (_, index) => `${index + 1}: line ${index + 1}\n`,
+        ).join(''),
+      },
+    });
+  });
 
   it('Two commands yield at one signal', async () => {
     const seeded = await fx.seed();
