@@ -10,3 +10,6 @@
   no longer starts a paused owner item when it completes. The deliveries list
   and the live `chat.deliveries` message report the pause as `paused`, and the
   paused label no longer depends on whether a Run is live.
+- `runs.maxWritesPerChain` sets how many Chat-to-Chat messages one action of the
+  owner can lead to, in all Chats. It takes a whole number from 1, or `null` for
+  no limit, and its default is 100. No tool sends such a message yet.

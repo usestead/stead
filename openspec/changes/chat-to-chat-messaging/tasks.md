@@ -25,7 +25,7 @@ master <- chat-to-chat-messaging/proposal
 | 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership                 |              ~3,450 | none (`Refs #1903`) |
 | 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | A live Run takes an eligible message at a step boundary, and no taken message is lost                         |              ~2,400 | none (`Refs #1903`) |
 | 2d    | `chat-to-chat-messaging/live-signals`   | `chat-to-chat-messaging/live-delivery`  | An eligible message signals the worker and wakes a Run that waits                                             |              ~1,800 | none (`Refs #1903`) |
-| 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting, and the deliveries API       |              ~2,050 | none (`Refs #1903`) |
+| 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting                               |              ~2,260 | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/chat-writer`    | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, and the documentation | set at its boundary | none (`Refs #1903`) |
 | 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/send`           | The transcript notice and the pending list row                                                                |                ~800 | none (`Refs #1903`) |
 | 4     | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/owner-surfaces` | The fallback relay, the failure notice, dropped events, and their notices                                     |              ~1,600 | `Closes #1903`      |
@@ -54,7 +54,7 @@ live Run, the count, and the isolation tests merge together.
 | 2b    | 2.4, 2.5, the three membership requirements of 2.7, and the four requirements of 2.6 for a Chat with no live Run                                                           |
 | 2c    | the requirements of 2.6 on what a live Run takes at a step boundary and on a taken message that returns                                                                    |
 | 2d    | the requirements of 2.6 on the worker signal and the wake, with their `run-steering`, `durable-runs`, `bash-execution`, `background-jobs`, and `tool-calling` requirements |
-| 2e    | 2.2 without the tool path, the other requirements of 2.7, and the deliveries API of 2.10                                                                                   |
+| 2e    | 2.2 without the tool path, and the other requirements of 2.7. The deliveries API of 2.10 moves to layer 3                                                                  |
 | 2f    | the tool path of 2.2, 2.3, the `write` result of 2.10, 2.11, 2.12, 2.13                                                                                                    |
 
 A task box is ticked in the layer that completes its last requirement.
@@ -81,11 +81,16 @@ for each scenario of that requirement passes. Requirement names are from
 
 ## 2. Layers 2a to 2f: `message-item`, `message-runs`, `live-delivery`, `live-signals`, `chat-writer`, `send`
 
+A box is ticked when each scenario of its requirements has a passing test at the writer or below. The
+writer calls the same admission (`MessageRunService.admit`) as the tests of the layers below it, so
+layer 2e does not repeat their scenarios. The repeats through the `write` tool belong to layer 2f. They
+keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
+
 - [x] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the body, the kind, the title, and the source Run (D1). Verify that `pnpm db:generate` reports no schema changes.
-      Layer 2a proves these scenarios with rows stored through the repository that the writer calls, because no `write` path exists until layers 2e and 2f. Those layers repeat them through the writer and through `write`.
+      Layer 2a proves these scenarios with rows stored through the repository that the admission of the writer calls. Layer 2f repeats the main path through `write`.
   - `run-steering`: "A pending item records a producer and a sender"
   - "Only a Chat write creates a chat item"
-- [ ] 2.2 Before the writer is reachable, settle OQ1 of the design. Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
+- [ ] 2.2 Before the writer is reachable, settle OQ1 of the design. Add the Chat writer as a service in `runs/chat-messages/`, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
       Layer 2e proves the nine `chat-messaging` requirements through the writer, which no tool reaches. Its proof of "A worker fails after the write commits" ends at the claim of the redelivered attempt. Layer 2f repeats the scenarios through `write`, settles that Run, and adds the two requirements of `conversation-reads` and `native-file-tools`.
   - "Write sends a Chat-to-Chat message"
   - "Only a whole-Chat locator names a recipient Chat"
@@ -100,15 +105,14 @@ for each scenario of that requirement passes. Requirement names are from
   - `native-file-tools`: "Chat locators route to the owner datastore before Machine resolution"
 - [ ] 2.3 Authorize a Chat write on its canonical locator.
   - `tool-call-permissions`: "Chat writes match the canonical Chat locator"
-- [ ] 2.4 Select the mode of a message-started Run (D3).
-      Layer 2b proves these scenarios through the admission service that the writer calls, because no `write` path exists until layers 2e and 2f. Those layers repeat them through the writer and through `write`. It also adds the refusal with `unavailable` that "A disabled mode falls to a lower enabled mode" requires, which completes this task.
-      Layer 2e adds that refusal in the writer. Layer 2f repeats it through `write`.
+- [x] 2.4 Select the mode of a message-started Run (D3).
+      Layer 2b proves these scenarios through the admission service that the writer calls. Layer 2e adds the refusal with `unavailable` that "A disabled mode falls to a lower enabled mode" requires, which completes this task. Layer 2f repeats the main path through `write`.
   - "The owner-accepted mode comes from Runs that the owner started"
   - "A message-started Run takes the lower of two modes"
   - "A disabled mode falls to a lower enabled mode"
   - "A pending message that cannot start a Run stays pending"
-- [ ] 2.5 Start the Run through the host-Run path with origin `agent` and the bindings of the recipient Chat (D4). Verify with integration tests.
-      Layer 2b proves these scenarios through the admission service that the writer calls. Layer 2c finishes "A job notice starts its Run before a message does" with the message that joins the job-notice Run. One half stays open, so the box does too. Layer 2e adds the write chain charge, and layer 2f adds the error of `write` ("The start of a message-started Run is atomic"), and they repeat the scenarios through the writer and through `write`.
+- [x] 2.5 Start the Run through the host-Run path with origin `agent` and the bindings of the recipient Chat (D4). Verify with integration tests.
+      Layer 2b proves these scenarios through the admission service that the writer calls. Layer 2c finishes "A job notice starts its Run before a message does" with the message that joins the job-notice Run. Layer 2e adds the write chain charge and the error of a failed start ("The start of a message-started Run is atomic"), which completes this task. Layer 2f repeats the main path through `write`.
   - "A message to a Chat with no live Run starts a Run"
   - "A message-started Run takes the pending notices of its Chat"
   - "A job notice starts its Run before a message does"
@@ -119,7 +123,8 @@ for each scenario of that requirement passes. Requirement names are from
       Layer 2b finishes the four requirements for a Chat with no live Run, except one scenario. Layer 2c finishes "The owner starts a Run later", because it needs the eligibility of a message at a send.
       Layer 2c also finishes the order, the three conditions, the shared message of a boundary, the return of a message, `run.delivered`, and the final answer. It proves "A message arrives during a quota wait" for a message that sends no signal.
       Layer 2d finishes the worker signal, the wake, and the withdrawal, with "A message arrives during a foreground command", "A message wakes a Run that waits on a job", and "The owner withdraws the message that held another". It also proves that a compaction Run and a quota wait get no signal, and that a stuck Run keeps its status.
-      One half stays open, so the box does too. Layer 2f adds the delivery `queued` in the result of `write` ("A compaction Run leaves a message pending"). Layer 2e proves that delivery through the writer. Layers 2e and 2f repeat the scenarios of this task through the writer and through `write`.
+      Layer 2e adds the delivery `queued` in the result of the writer ("A compaction Run leaves a message pending"). Layer 2f repeats the main path through `write`.
+      The box stays open for three scenarios that this change copies from the shipped specs and that have no test: "A steer reaches a dedicated worker" (only an interrupt has a test with two processes), "Monitor progress does not promote a foreground tool call", and "Output from before the move is kept".
   - "Chat-to-Chat messages reach a Chat in the order of their writes"
   - "A message is eligible for a Run under three conditions"
   - "A message joins a Run only if it cannot raise authority"
@@ -166,11 +171,11 @@ for each scenario of that requirement passes. Requirement names are from
   - "The context item tells the model how to write back"
   - `context-injection`: "Co-occurring items have a total author-time order"
 - [x] 2.9 Store a long body as an artifact of the recipient Chat (D8).
-      Layer 2a proves these scenarios with rows stored through the repository that the writer calls, because no `write` path exists until layers 2e and 2f. Those layers repeat them through the writer and through `write`.
+      Layer 2a proves these scenarios with rows stored through the repository that the admission of the writer calls. Layer 2f repeats the main path through `write`.
   - "A long written message is bounded as a tool result is"
   - "A body artifact needs a way to read it"
 - [ ] 2.10 Return the delivery in the `write` result, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.
-      Layer 2e proves "The write result names the delivery" through the writer. Layer 2f repeats it through `write`.
+      Layer 2e proves "The write result names the delivery" through the writer. Layer 2f repeats it through `write`. Layer 3 adds the deliveries API.
   - "The write result names the delivery"
   - "The owner lists and withdraws a pending message"
   - `native-file-tools`: "A write result carries no content"

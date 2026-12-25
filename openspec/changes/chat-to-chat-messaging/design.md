@@ -343,9 +343,11 @@ tool parts. The fork keeps the inline head. A copy rule would modify `owner-chat
 | A failure that rolled the write back            | `execution_failed`      |
 
 `not_found` reuses the text of the Chat reader, "The Chat resource was not found.", and the same
-owner query, so the three cases cannot diverge. The order of checks is locator, the admission check
-of D4, owner, own Chat, archive, mode, limit. The admission check returns the shipped
-`executor_unavailable`.
+owner query, so the three cases cannot diverge. The order of checks is the locator, `replace`, empty
+content, the admission check of D4, the own Chat, the owner, the archive state, the owner-accepted
+mode, the settings to start, and the limit. The Chat of a Run always belongs to the owner of the Run,
+so the check of the own Chat before the owner lookup reveals nothing. The admission check returns the
+shipped `executor_unavailable`.
 
 A Chat without settings to start gets the refusal only when the message must start a Run. A message
 behind an older one that cannot start is accepted, and its delivery is `queued`.
@@ -366,7 +368,8 @@ the Run that sent it fails. A message-started Run that fails this way sends a fa
 
 The structured result is `{ status, operation: 'write', path, delivery }`, and the model text is
 `sent <locator> (<delivery>)`. The word reflects the state at the write, after the start of a Run. A
-message behind an older one that started a Run is therefore `steered` when that Run can take it. A `steered` message whose Run ends before it takes the message stays pending and follows D2.
+message behind an older one that started a Run is therefore `steered` when that Run can take it. A live Run with a cancellation request takes nothing
+more, so a message to it is `queued`. A `steered` message whose Run ends before it takes the message stays pending and follows D2.
 
 ### D11. Owner surfaces reuse the notice row
 
