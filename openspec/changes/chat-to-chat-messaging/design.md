@@ -111,7 +111,7 @@ therefore takes part in every place where a pending steer does:
   that the owner releases. A follow-up Run adds no user message, so it takes the items at its first
   step boundary.
 
-A withdrawal can make a later item eligible, so the withdrawal of a `chat` item runs the same signal and wake as an admission. Each of those reads applies the eligibility filter. An item that is not eligible is in none of
+A withdrawal can make a later item eligible, so the withdrawal of a `chat` item runs the same signal and wake as an admission. It locks the Chat row before the item, as a boundary does, so no Run starts to wait beside a message that became eligible. Each read in the list applies the eligibility filter. An item that is not eligible is in none of
 them: it cannot hold a higher-mode Run open, and it starts a Run of its own after that Run
 completes. No message wakes a quota wait, and no owner steer does either (`quota-wait`, "Only the
 deadline job, a cancellation, and Continue on next candidate wake a quota wait").
