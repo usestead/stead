@@ -134,6 +134,8 @@ type HarnessOverrides = {
   ownerMcpEgress?: Required<Pick<WorkspaceConnectorDeps, 'fetch' | 'resolve'>>;
   /** Maximum time a Run may wait for a provider quota reset. */
   quotaWaitMaxSeconds?: number;
+  /** Chat-to-Chat messages per write chain; `null` disables the limit. */
+  maxWritesPerChain?: number | null;
   timeoutSeconds?: number;
   heartbeatSeconds?: number;
   /** Explicit tool rules used to configure the worker boot. */
@@ -226,6 +228,9 @@ function resolveHarnessConfig(overrides: HarnessOverrides = {}): SteadConfig {
       quotaWaitMaxSeconds:
         overrides.quotaWaitMaxSeconds ??
         BUILT_IN_DEFAULTS.runs.quotaWaitMaxSeconds,
+      ...(overrides.maxWritesPerChain !== undefined && {
+        maxWritesPerChain: overrides.maxWritesPerChain,
+      }),
       timeoutSeconds:
         overrides.timeoutSeconds ?? BUILT_IN_DEFAULTS.runs.timeoutSeconds,
       heartbeatSeconds:

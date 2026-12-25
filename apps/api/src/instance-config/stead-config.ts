@@ -708,6 +708,8 @@ export type SteadConfig = {
      * Quota waits do not consume the Run's execution budget.
      */
     quotaWaitMaxSeconds: number;
+    /** Chat-to-Chat messages one write chain may hold; `null` is no limit. */
+    maxWritesPerChain: number | null;
     /**
      * The job-queue's native worker-liveness window, in seconds
      * (durable-run-workers D7): applied as the `runs` queue's
