@@ -38,8 +38,6 @@ const renderChatMessage = loadPackagedTemplate<
     readonly written: boolean;
     readonly relay: boolean;
     readonly failure: boolean;
-    /** Whether the message is of a kind with a body. */
-    readonly hasBody: boolean;
     readonly writeOffered: boolean;
   }
 >(__dirname, 'chat-message');
@@ -112,7 +110,6 @@ export function createChatMessageItem(input: {
       written: kind === 'written',
       relay: kind === 'relay',
       failure: kind === 'failure',
-      hasBody: kind !== 'failure',
       body: escapeChatMessageTags(
         neutralizeReservedDelimiters(content.body ?? ''),
       ),
