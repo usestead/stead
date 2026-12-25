@@ -111,10 +111,20 @@ export function useChatMessageRunsFixture(
   const runsOf = (chatId: string) =>
     fx.db((tx) => new RunsRepository(tx).findByChatId(chatId, fx.userId));
 
+  /**
+   * The live Run of the Chat, which is always its newest, or the last one that
+   * ended. `created_at` is the wall clock of the database, which can step back
+   * between two Runs, so it alone does not find the Run that just started.
+   */
   async function latestRun(chatId: string): Promise<Run> {
-    const latest = await fx.db((tx) =>
-      new RunsRepository(tx).findLatestByChatId(chatId, fx.userId),
-    );
+    const latest = await fx.db(async (tx) => {
+      const runs = new RunsRepository(tx);
+
+      return (
+        (await runs.findActiveByChatId(chatId, fx.userId)) ??
+        (await runs.findLatestByChatId(chatId, fx.userId))
+      );
+    });
 
     if (!latest) throw new Error(`Chat ${chatId} has no Run.`);
 
