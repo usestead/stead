@@ -209,21 +209,18 @@ function holdsUnsentHostMessage({
  * sends the model request, which is after the read that a new Run or a
  * delivery causes. The request also reports progress, so the notices show
  * during the Run. The next progress reads nothing: the message then has parts.
+ * An update of the Run can arrive during the read, so it applies again after.
  */
 export function refreshUnsentHostMessage(
   queryClient: QueryClient,
   chatId: string,
+  runId: string,
 ): void {
-  const queryKey = chatQueryKeys.messages(chatId);
-
   const unsent = queryClient
     .getQueriesData<InfiniteData<ChatMessagesResponse, number | null>>({
-      queryKey,
+      queryKey: chatQueryKeys.messages(chatId),
     })
     .some(([, history]) => history?.pages.some(holdsUnsentHostMessage));
 
-  if (unsent) {
-    // A read in flight can be one that loads an older page: it stays.
-    void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
-  }
+  if (unsent) void refreshRunHistory(queryClient, chatId, runId);
 }

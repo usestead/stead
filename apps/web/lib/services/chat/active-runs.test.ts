@@ -202,24 +202,24 @@ describe("refreshUnsentHostMessage", () => {
     const chat = openChat(delivered());
     chat.store(sent);
 
-    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    refreshUnsentHostMessage(chat.queryClient, "chat-1", "run-2");
     await vi.waitFor(() => expect(chat.shown()).toEqual(sent));
 
-    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    refreshUnsentHostMessage(chat.queryClient, "chat-1", "run-2");
     expect(chat.read).toHaveBeenCalledOnce();
   });
 
   it("reads again on the next progress when the message was not sent yet", async () => {
     const chat = openChat(delivered());
 
-    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    refreshUnsentHostMessage(chat.queryClient, "chat-1", "run-2");
     await vi.waitFor(() =>
       expect(chat.observer.getCurrentResult().isFetching).toBe(false),
     );
     expect(chat.shown()).toEqual(delivered());
 
     chat.store(sent);
-    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    refreshUnsentHostMessage(chat.queryClient, "chat-1", "run-2");
     await vi.waitFor(() => expect(chat.shown()).toEqual(sent));
   });
 
@@ -230,7 +230,7 @@ describe("refreshUnsentHostMessage", () => {
   ])("reads nothing for %s", (_case, cached) => {
     const chat = openChat(cached);
 
-    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    refreshUnsentHostMessage(chat.queryClient, "chat-1", "run-2");
 
     expect(chat.read).not.toHaveBeenCalled();
   });
@@ -238,7 +238,7 @@ describe("refreshUnsentHostMessage", () => {
   it("reads nothing for the progress of another Chat", () => {
     const chat = openChat(delivered());
 
-    refreshUnsentHostMessage(chat.queryClient, "chat-2");
+    refreshUnsentHostMessage(chat.queryClient, "chat-2", "run-2");
 
     expect(chat.read).not.toHaveBeenCalled();
   });
@@ -247,7 +247,7 @@ describe("refreshUnsentHostMessage", () => {
     const chat = openChat(delivered());
     const older = chat.observer.fetchNextPage();
 
-    refreshUnsentHostMessage(chat.queryClient, "chat-1");
+    refreshUnsentHostMessage(chat.queryClient, "chat-1", "run-2");
     await older;
 
     expect(chat.observer.getCurrentResult().data?.pages).toHaveLength(2);

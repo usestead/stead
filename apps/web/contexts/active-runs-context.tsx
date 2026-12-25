@@ -547,7 +547,7 @@ function useLiveRunProgress(
       setPhases((prev) => nextRunPhases(prev, message));
 
       if (message.type === "run.progress") {
-        refreshUnsentHostMessage(queryClient, message.chatId);
+        refreshUnsentHostMessage(queryClient, message.chatId, message.runId);
 
         return;
       }
