@@ -353,8 +353,8 @@ WHERE queue_paused_at IS NULL
 2. Do steps 1 to 3 of the rollout with the newer processes. A message, a
    fallback relay, or a failure notice can start one more Run after admission
    stops, so repeat the inventory until it stays at zero.
-3. Remove `runs.maxWritesPerChain` from the instance configuration. The older
-   revision fails startup on a key that it does not know.
+3. If the older revision does not support `runs.maxWritesPerChain`, remove the
+   key from the instance configuration. Startup fails on an unknown key.
 4. Start the API and every worker on the older revision. Keep the new tables and
    columns.
 
