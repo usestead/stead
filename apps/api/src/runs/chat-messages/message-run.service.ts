@@ -244,7 +244,7 @@ export class MessageRunService {
 }
 
 /** The SQLSTATE or the class of an error: its text can hold the body. */
-function failureKind(error: unknown): string {
+export function failureKind(error: unknown): string {
   return (
     pgErrorCode(error) ?? (error instanceof Error ? error.name : 'unknown')
   );
