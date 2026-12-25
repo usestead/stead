@@ -5,6 +5,7 @@ import { expect, waitFor, within } from "storybook/test";
 import type { ChatMessagePayload } from "@/lib/services/chat/chat-message-notice";
 import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
+import { applyLiveMessage } from "@/lib/services/live/apply-live-message";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import { HostNoticePart } from "./job-notice-part";
 
@@ -163,6 +164,31 @@ export const SenderDeletedAfterARead: Story = {
     ).toBeVisible();
 
     deleteSenderChat();
+
+    await waitFor(() => expect(canvas.queryByRole("link")).toBeNull());
+    await expect(canvas.getByText(/^Message from/)).toHaveTextContent(
+      "Message from Release planning",
+    );
+  },
+};
+
+/**
+ * The owner deletes the sender Chat in another tab while this transcript is
+ * open. The link becomes plain text at once.
+ *
+ * @summary the link leaves when another tab deletes the sender Chat
+ */
+export const SenderDeletedInAnotherTab: Story = {
+  ...SenderDeletedAfterARead,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("link", { name: "Release planning" }),
+    ).toBeVisible();
+
+    applyLiveMessage(clientWithSender, {
+      type: "chat.deleted",
+      chatId: payload.senderChatId,
+    });
 
     await waitFor(() => expect(canvas.queryByRole("link")).toBeNull());
     await expect(canvas.getByText(/^Message from/)).toHaveTextContent(

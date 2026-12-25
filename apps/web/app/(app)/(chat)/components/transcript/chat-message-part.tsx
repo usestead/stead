@@ -1,5 +1,8 @@
 "use client";
 
+import { useCallback, useSyncExternalStore } from "react";
+
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon, MessagesSquareIcon } from "lucide-react";
 import Link from "next/link";
 
@@ -21,7 +24,24 @@ import {
   senderChatTitle,
   type ChatMessagePayload,
 } from "@/lib/services/chat/chat-message-notice";
-import { useChatQuery } from "@/lib/services/chat/queries";
+import { chatQueryKeys, useChatQuery } from "@/lib/services/chat/queries";
+
+/** Whether the cache holds the Chat. A deletion removes the cached Chat and
+ *  tells no mounted reader of it, so this listens to the cache itself. */
+function useChatIsCached(chatId: string): boolean {
+  const queryClient = useQueryClient();
+
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+
+  return useSyncExternalStore(
+    subscribe,
+    () => queryClient.getQueryData(chatQueryKeys.detail(chatId)) !== undefined,
+    () => false,
+  );
+}
 
 /** The stored title of the sender Chat, as a link once a read finds that Chat.
  *  A failed read keeps the data of an earlier one, so a 404 counts too. */
@@ -29,10 +49,11 @@ function SenderChat({
   senderChatId,
   title,
 }: Pick<ChatMessagePayload, "senderChatId" | "title">) {
-  const { data, error } = useChatQuery(senderChatId);
+  const { error } = useChatQuery(senderChatId);
+  const cached = useChatIsCached(senderChatId);
   const label = senderChatTitle(title);
 
-  if (data === undefined || getApiErrorStatus(error) === 404) return label;
+  if (!cached || getApiErrorStatus(error) === 404) return label;
 
   return (
     <Link href={`/chat/${senderChatId}`} prefetch={false}>
