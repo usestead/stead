@@ -22,6 +22,7 @@ import {
 import { getApiErrorStatus } from "@/lib/api/errors";
 import {
   senderChatTitle,
+  type ChatMessageBodyPayload,
   type ChatMessagePayload,
 } from "@/lib/services/chat/chat-message-notice";
 import { chatQueryKeys, useChatQuery } from "@/lib/services/chat/queries";
@@ -62,9 +63,17 @@ function SenderChat({
   );
 }
 
+const BODY_LABELS = {
+  written: { from: "Message from", text: "Message text" },
+  relay: { from: "Final reply from", text: "Reply text" },
+} as const;
+
 /** Opens and closes the body. It names the sender, so the notices of one
  *  transcript stay apart. */
-function BodyTrigger({ title }: Pick<ChatMessagePayload, "title">) {
+function BodyTrigger({
+  kind,
+  title,
+}: Pick<ChatMessageBodyPayload, "kind" | "title">) {
   return (
     <CollapsibleTrigger
       render={<Button variant="ghost" size="icon-xs" />}
@@ -75,22 +84,25 @@ function BodyTrigger({ title }: Pick<ChatMessagePayload, "title">) {
         className="transition-transform group-data-[panel-open]/chat-message:rotate-180"
       />
       <span className="sr-only">
-        Message text from {senderChatTitle(title)}
+        {BODY_LABELS[kind].text} from {senderChatTitle(title)}
       </span>
     </CollapsibleTrigger>
   );
 }
 
 /** What the owner reads under a body that Stead cut, if it cut one. */
-function cutLine({
-  artifactLocator,
-  omittedCharacters,
-}: ChatMessagePayload): string | null {
-  if (artifactLocator !== undefined) {
-    return `Only the start is shown. The full message was stored as ${artifactLocator}.`;
+function cutLine(payload: ChatMessageBodyPayload): string | null {
+  const { omittedCharacters } = payload;
+
+  if (payload.kind === "written" && payload.artifactLocator !== undefined) {
+    return `Only the start is shown. The full message was stored as ${payload.artifactLocator}.`;
   }
 
   if (omittedCharacters === undefined) return null;
+
+  if (payload.kind === "relay") {
+    return `Only the start is shown. The full reply was stored as ${payload.replyLocator}.`;
+  }
 
   // A fixed locale: the server and the browser must render the same text.
   const count = omittedCharacters.toLocaleString("en-US");
@@ -98,14 +110,39 @@ function cutLine({
   return `Only the start is shown. Characters left out: ${count}.`;
 }
 
+/** A Run in another Chat that a message of this Chat started, and how it ended.
+ *  It has no body, so it has nothing to open. */
+function FailureNotice({
+  payload: { senderChatId, title, endedRunStatus },
+}: {
+  payload: Extract<ChatMessagePayload, { kind: "failure" }>;
+}) {
+  return (
+    <Marker variant="border" className="my-1">
+      <MarkerIcon>
+        <MessagesSquareIcon aria-hidden="true" />
+      </MarkerIcon>
+      <MarkerContent>
+        The Run in <SenderChat senderChatId={senderChatId} title={title} />{" "}
+        {endedRunStatus}
+      </MarkerContent>
+    </Marker>
+  );
+}
+
 /**
- * A Chat-to-Chat message that reached this Chat: who sent it, and its body on
- * demand. The model of another Chat wrote the title and the body, so both
- * render as plain text: no Markdown, no HTML, and no link made from them.
+ * A Chat-to-Chat message that reached this Chat. A written message and a
+ * fallback relay show who sent them, and their body on demand. A failure notice
+ * shows which Run ended and how. The model of another Chat wrote the title and
+ * the body, so both render as plain text: no Markdown, no HTML, and no link
+ * made from them.
  *
  * @summary a notice for a message that another Chat sent
  */
 export function ChatMessagePart({ payload }: { payload: ChatMessagePayload }) {
+  if (payload.kind === "failure") return <FailureNotice payload={payload} />;
+
+  const labels = BODY_LABELS[payload.kind];
   const cut = cutLine(payload);
 
   return (
@@ -115,17 +152,17 @@ export function ChatMessagePart({ payload }: { payload: ChatMessagePayload }) {
           <MessagesSquareIcon aria-hidden="true" />
         </MarkerIcon>
         <MarkerContent>
-          Message from{" "}
+          {labels.from}{" "}
           <SenderChat
             senderChatId={payload.senderChatId}
             title={payload.title}
           />
         </MarkerContent>
-        <BodyTrigger title={payload.title} />
+        <BodyTrigger kind={payload.kind} title={payload.title} />
       </Marker>
       <CollapsibleContent>
         <div className="flex flex-col gap-2 pt-2">
-          <ScrollRegion label="Message text">
+          <ScrollRegion label={labels.text}>
             <p className="text-sm wrap-anywhere whitespace-pre-wrap">
               {payload.body}
             </p>

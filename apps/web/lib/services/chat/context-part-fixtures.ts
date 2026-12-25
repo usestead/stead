@@ -102,6 +102,42 @@ export const chatMessageItem = {
   },
 };
 
+const { senderChatId, sourceRunId, title } = chatMessageItem.data.payload;
+
+/** The final reply of a Run in another Chat, which a message of this Chat
+ *  started. */
+export const relayItem = {
+  ...chatMessageItem,
+  data: {
+    ...chatMessageItem.data,
+    payload: {
+      kind: "relay" as const,
+      senderChatId,
+      sourceRunId,
+      relation: "started" as const,
+      title,
+      body: "Done: 3 files changed",
+      replyLocator: `chat://${senderChatId}/7`,
+    },
+  },
+};
+
+/** The notice that such a Run did not complete. */
+export const failureItem = {
+  ...chatMessageItem,
+  data: {
+    ...chatMessageItem.data,
+    payload: {
+      kind: "failure" as const,
+      senderChatId,
+      sourceRunId,
+      relation: "started" as const,
+      title,
+      endedRunStatus: "expired" as const,
+    },
+  },
+};
+
 /** The same item with one nested value replaced, so each rejection differs
  *  from a valid part in exactly one way. */
 export const withPayload = <Item extends { data: object }>(
