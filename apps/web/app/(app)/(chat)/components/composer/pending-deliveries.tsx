@@ -9,6 +9,7 @@ import {
 
 import { IconButtonTooltip } from "@/components/icon-button-tooltip";
 import type { ChatDeliveryResponse } from "@/lib/api/generated/models";
+import { senderChatTitle } from "@/lib/services/chat/chat-message-notice";
 import { deliveryFiles, deliveryText } from "@/lib/services/chat/deliveries";
 
 const MODE_LABEL = {
@@ -33,8 +34,8 @@ export type PendingDeliveriesProps = {
   onEdit: (item: ChatDeliveryResponse) => void;
 };
 
-/** What a row shows of the item: its text, or its attachment count for a
- *  message with no text. */
+/** What a row shows of the item: its text, its attachment count for a message
+ *  with no text, or where a host item comes from. */
 function previewText(item: ChatDeliveryResponse): string {
   if (item.producer === "job") return `${item.job} ${item.jobState}`;
 
@@ -42,6 +43,9 @@ function previewText(item: ChatDeliveryResponse): string {
     return item.monitorSource
       ? `${item.monitorSource} progress`
       : "Bash progress notice";
+
+  if (item.producer === "chat")
+    return `From ${senderChatTitle(item.senderTitle ?? null)}`;
   const text = deliveryText(item);
 
   if (text !== "") return text;
@@ -148,9 +152,10 @@ function PendingRow(props: RowActionsProps) {
 }
 
 /**
- * Pending owner messages and job notices above the composer, in delivery
- * order. Owner items can be hurried, edited, or
- * deleted. A job notice shows its locator and state, and offers delete only.
+ * Pending owner messages, job notices, and Chat-to-Chat messages above the
+ * composer, in delivery order. Owner items can be hurried, edited, or deleted.
+ * A job notice shows its locator and state, and a Chat-to-Chat message shows
+ * the title of its sender Chat. Both offer delete only.
  * A paused queue that holds an owner item is labelled paused.
  *
  * @summary producer-aware pending items above the composer

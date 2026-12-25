@@ -239,6 +239,67 @@ export const JobNotice: Story = {
   },
 };
 
+function chatMessage(
+  id: string,
+  senderTitle: string | null,
+): ChatDeliveryResponse {
+  return {
+    id,
+    chatId: "chat-1",
+    producer: "chat",
+    mode: "chat",
+    messageKind: "written",
+    senderLocator: "chat://3f9b2ab7-8ba1-4f34-9a4e-0f6e3f6a2b10",
+    senderTitle,
+    command: null,
+    state: "pending",
+    parts: [],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
+/**
+ * A message from another Chat waits for a Run that can take it. The owner can
+ * delete it, and has no way to hurry or edit it. It is not part of the owner's
+ * queue, so a paused queue gets no label for it.
+ *
+ * @summary a message from another Chat names its sender, with delete only
+ */
+export const ChatMessage: Story = {
+  args: { paused: true, items: [chatMessage("c1", "Release planning")] },
+  play: async ({ args, canvas, userEvent }) => {
+    const row = within(canvas.getByRole("listitem"));
+    await expect(row.getByText("Message")).toBeVisible();
+    await expect(row.getByText("From Release planning")).toBeVisible();
+    await expect(canvas.queryByText(/^Paused/)).toBeNull();
+
+    const remove = row.getByRole("button", {
+      name: "Delete: From Release planning",
+    });
+
+    await expect(row.getAllByRole("button")).toEqual([remove]);
+    await userEvent.click(remove);
+    await expect(args.onDelete).toHaveBeenCalledWith(args.items[0]);
+  },
+};
+
+/**
+ * The title is the one the sender Chat had when it sent the message: a
+ * placeholder for a Chat without one, and plain text for any markup in it.
+ *
+ * @summary an untitled sender Chat, and a title that holds markup
+ */
+export const ChatMessageTitles: Story = {
+  args: {
+    items: [chatMessage("c1", null), chatMessage("c2", "<b>Plan</b> **now**")],
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText("From Untitled Chat")).toBeVisible();
+    await expect(canvas.getByText("From <b>Plan</b> **now**")).toBeVisible();
+    await expect(canvasElement.querySelector("b, strong")).toBeNull();
+  },
+};
+
 /**
  * A `/compact` item is labelled Compact and offers every owner action: Steer
  * now and Interrupt now compact at the next step boundary of the live Run.

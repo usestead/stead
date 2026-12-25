@@ -5162,6 +5162,127 @@ export const HeldNoticeAloneShowsNoPausedLabel: Story = {
   },
 };
 
+/** A Chat-to-Chat message that waits, as `GET /deliveries` reports it. */
+const PENDING_CHAT_MESSAGE: ChatDeliveryResponse = {
+  id: "c1",
+  chatId: CHAT_ID,
+  producer: "chat",
+  mode: "chat",
+  messageKind: "written",
+  senderLocator: `chat://${chatMessageItem.data.payload.senderChatId}`,
+  senderTitle: "Release planning",
+  command: null,
+  state: "pending",
+  parts: [],
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+
+/**
+ * The owner withdraws a message from another Chat while a Run is live. The row
+ * leaves, and the page neither changes its mode nor attaches for a delivery
+ * that never comes.
+ *
+ * @summary the owner withdraws a pending message from another Chat
+ */
+export const WithdrawsAChatMessage: Story = {
+  parameters: {
+    latestRun: liveRun(),
+    pending: [PENDING_CHAT_MESSAGE],
+  } satisfies ChatPageParameters,
+  beforeEach: () => {
+    let withdrawn = false;
+
+    routeAlso({
+      [`DELETE ${DELIVERY_ROUTE("c1")}`]: () => {
+        withdrawn = true;
+
+        return Promise.resolve(
+          jsonResponse({ ...PENDING_CHAT_MESSAGE, state: "withdrawn" }),
+        );
+      },
+      [DELIVERIES_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            items: withdrawn ? [] : [PENDING_CHAT_MESSAGE],
+            paused: false,
+          }),
+        ),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openedLiveRun(canvasElement);
+    const stack = await canvas.findByRole("region", PENDING_REGION);
+    await expect(
+      within(stack).getByText("From Release planning"),
+    ).toBeVisible();
+    await waitFor(() => expect(sentRoutes()).toEqual(OPEN_CHAT_ROUTES));
+
+    await userEvent.click(
+      within(stack).getByRole("button", { name: /^Delete/ }),
+    );
+
+    await waitFor(() =>
+      expect(canvas.queryByRole("region", PENDING_REGION)).toBeNull(),
+    );
+    await expect(
+      everyRoute().filter((route) => route.includes(DELIVERY_ROUTE("c1"))),
+    ).toEqual([`DELETE ${DELIVERY_ROUTE("c1")}`]);
+    await expect(
+      sentRoutes().filter((route) => route === RESUME_ROUTE),
+    ).toHaveLength(1);
+  },
+};
+
+/**
+ * A Run took the waiting message: the row leaves the pending list, and the
+ * notice stands in the transcript.
+ *
+ * @summary a delivered message moves from the pending list to the transcript
+ */
+export const DeliveredChatMessageLeavesThePendingList: Story = {
+  parameters: {
+    pending: [PENDING_CHAT_MESSAGE],
+  } satisfies ChatPageParameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { senderChatId } = chatMessageItem.data.payload;
+    await settledChat(canvasElement, OPEN_CHAT_ROUTES, "Hello from history");
+    await canvas.findByRole("region", PENDING_REGION);
+
+    routeAlso({
+      [`GET /api/v1/chats/${senderChatId}`]: () =>
+        Promise.resolve(jsonResponse({ message: "Chat not found" }, 404)),
+      [HISTORY_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            messages: [
+              ...HISTORY,
+              rawChatMessage({
+                id: "m2",
+                chatId: CHAT_ID,
+                role: "user",
+                seq: 2,
+                host: true,
+                parts: [chatMessageItem],
+              }),
+            ],
+            latestRun: null,
+          }),
+        ),
+    });
+    applyLiveMessage(queryClient, {
+      type: "chat.deliveries",
+      chatId: CHAT_ID,
+      items: [],
+      paused: false,
+    });
+
+    await expect(await canvas.findByText(/^Message from/)).toBeVisible();
+    await expect(canvas.queryByRole("region", PENDING_REGION)).toBeNull();
+  },
+};
+
 /**
  * A Run that a host message started is live while the owner's item stays
  * paused: the label stays until a live update reports the end of the pause,
