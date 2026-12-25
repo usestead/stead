@@ -14,6 +14,7 @@ import { users, type Run } from '../../db/schema';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
+import { finalReplyOf } from './final-reply';
 import { writtenTurnOf } from './written-turn';
 
 let container: Awaited<ReturnType<typeof startMigratedPostgres>>;
@@ -31,7 +32,7 @@ afterAll(async () => {
   await container.stop();
 });
 
-/** What the tests store in one Chat B of a new owner. */
+/** What the tests store in one Chat of a new owner. */
 async function chatB() {
   const userId = crypto.randomUUID();
   const as = <T>(work: (tx: Db) => Promise<T>) => tenantDb.runAs(userId, work);
@@ -139,7 +140,36 @@ async function chatB() {
     return turn && { written: turn.message.id, runIds: turn.runIds };
   };
 
-  return { message, run, item, started, turnOf };
+  /** A reply that `writer` wrote to `inReplyTo`, with these parts. */
+  const reply = (
+    writer: Run | null,
+    inReplyTo: string | null,
+    parts: Array<unknown>,
+  ) =>
+    as((tx) =>
+      new MessagesRepository(tx).create({
+        chatId,
+        role: 'assistant',
+        inReplyTo,
+        parts,
+        usage: writer && { runId: writer.id },
+      }),
+    );
+
+  const finalReply = (ended: Run) => as((tx) => finalReplyOf(tx, ended));
+
+  return {
+    userId,
+    chatId,
+    as,
+    message,
+    run,
+    item,
+    started,
+    turnOf,
+    reply,
+    finalReply,
+  };
 }
 
 const answersDeliveryId = crypto.randomUUID();
@@ -244,5 +274,167 @@ describe('writtenTurnOf', () => {
 
     expect(await b.turnOf(first, other)).toBeUndefined();
     expect(await b.turnOf(second, other)).toBeUndefined();
+  });
+});
+
+const text = (value: string) => ({ type: 'text', text: value });
+
+describe('finalReplyOf', () => {
+  it('The final reply used tools', async () => {
+    const b = await chatB();
+    const { host, first } = await b.started();
+
+    const { seq } = await b.reply(first, host, [
+      { type: 'reasoning', text: 'I think' },
+      { type: 'tool-bash', toolCallId: 'c', state: 'output-available' },
+      { type: 'data-context', data: { text: 'a context item' } },
+      text('Done: 3 files changed'),
+    ]);
+
+    expect(await b.finalReply(first)).toEqual({
+      body: 'Done: 3 files changed',
+      replySeq: seq,
+    });
+  });
+
+  it.each([[[]], [[text(' \n ')]], [[{ type: 'reasoning', text: 'I think' }]]])(
+    'a reply without visible text is none, also after an earlier reply: %j',
+    async (parts) => {
+      const b = await chatB();
+      const { host, first } = await b.started();
+      await b.reply(first, await b.message('host'), [text('an earlier reply')]);
+      await b.reply(first, host, parts);
+
+      expect(await b.finalReply(first)).toBeUndefined();
+    },
+  );
+
+  it('a last segment without a reply gives the newest reply of the Run', async () => {
+    const b = await chatB();
+    // The last message that reached this Run got no reply.
+    const first = await b.run(await b.message('host'));
+    await b.reply(first, await b.message('host'), [text('older')]);
+
+    const { seq } = await b.reply(first, await b.message('host'), [
+      text('new'),
+    ]);
+
+    // Another Run wrote later.
+    const other = await b.run(await b.message('host'));
+    await b.reply(other, await b.message('host'), [text('of another Run')]);
+
+    const expected = { body: 'new', replySeq: seq };
+    expect(await b.finalReply(first)).toEqual(expected);
+    expect(await b.finalReply({ ...first, messageId: null })).toEqual(expected);
+  });
+
+  it.each(['another Run', 'no Run yet'])(
+    'a reply that %s took over is none',
+    async (writer) => {
+      const b = await chatB();
+      const { host, first } = await b.started();
+      const second = await b.run(host, { source: first });
+      await b.reply(writer === 'another Run' ? second : null, host, [
+        text('x'),
+      ]);
+
+      expect(await b.finalReply(first)).toBeUndefined();
+    },
+  );
+
+  it('a Run that wrote nothing has none', async () => {
+    const b = await chatB();
+
+    expect(await b.finalReply((await b.started()).first)).toBeUndefined();
+  });
+});
+
+describe('ChatMessageDeliveriesRepository.hasAnswer', () => {
+  const relay = {
+    kind: 'relay',
+    body: 'Done',
+    replySeq: 2,
+    answersDeliveryId,
+  } as const;
+
+  const failure = {
+    kind: 'failure',
+    endedRunStatus: 'failed',
+    answersDeliveryId,
+  } as const;
+
+  /** What each kind finds after `stored` arrived in Chat A and was withdrawn. */
+  async function answersAfter(
+    stored: NewChatMessageContent,
+    input: { chatId?: string; reader?: string } = {},
+  ) {
+    const a = await chatB();
+    const sourceRunId = crypto.randomUUID();
+
+    await a.as(async (tx) => {
+      const { id } = await new ChatMessageDeliveriesRepository(
+        tx,
+      ).insertPending({
+        chatId: a.chatId,
+        ownerUserId: a.userId,
+        senderChatId: crypto.randomUUID(),
+        title: null,
+        sourceRun: {
+          id: sourceRunId,
+          permissionMode: 'default',
+          writeChainId: crypto.randomUUID(),
+        },
+        ...stored,
+      });
+
+      await new ChatDeliveriesRepository(tx).withdrawPending(
+        a.chatId,
+        id,
+        a.userId,
+      );
+    });
+
+    const chat = {
+      chatId: input.chatId ?? a.chatId,
+      ownerUserId: input.reader ?? a.userId,
+    };
+
+    return tenantDb.runAs(chat.ownerUserId, async (tx) => {
+      const items = new ChatMessageDeliveriesRepository(tx);
+      const runIds = [crypto.randomUUID(), sourceRunId];
+
+      return {
+        relay: await items.hasAnswer(chat, relay, runIds),
+        failure: await items.hasAnswer(chat, failure, runIds),
+        otherTurn: await items.hasAnswer(
+          chat,
+          { ...relay, answersDeliveryId: crypto.randomUUID() },
+          [crypto.randomUUID()],
+        ),
+      };
+    });
+  }
+
+  it.each<[NewChatMessageContent, boolean, boolean]>([
+    [relay, true, false],
+    [failure, false, true],
+    [{ kind: 'written', body: 'I wrote back' }, true, false],
+  ])('$0.kind answers a relay: $1, a notice: $2', async (stored, ...found) => {
+    expect(await answersAfter(stored)).toEqual({
+      relay: found[0],
+      failure: found[1],
+      otherTurn: false,
+    });
+  });
+
+  it.each([
+    ['another Chat', { chatId: crypto.randomUUID() }],
+    ['another owner', { reader: crypto.randomUUID() }],
+  ])('%s has no answer', async (_case, input) => {
+    expect(await answersAfter(relay, input)).toEqual({
+      relay: false,
+      failure: false,
+      otherTurn: false,
+    });
   });
 });

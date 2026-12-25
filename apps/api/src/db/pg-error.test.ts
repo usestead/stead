@@ -1,4 +1,4 @@
-import { pgErrorCode } from './pg-error';
+import { pgErrorCode, violatesUnique } from './pg-error';
 
 describe('pgErrorCode', () => {
   it('reads a direct .code', () => {
@@ -26,5 +26,20 @@ describe('pgErrorCode', () => {
     expect(pgErrorCode({ code: 500 })).toBeUndefined();
     expect(pgErrorCode({ cause: { code: 500 } })).toBeUndefined();
     expect(pgErrorCode({ cause: 'not a record' })).toBeUndefined();
+  });
+});
+
+describe('violatesUnique', () => {
+  const violation = { code: '23505', constraint_name: 'one_answer' };
+
+  it.each([
+    ['the driver error', violation, true],
+    ['a wrapped driver error', { message: 'failed', cause: violation }, true],
+    ['another index', { ...violation, constraint_name: 'other' }, false],
+    ['another failure', { ...violation, code: '23514' }, false],
+    ['an error without a code', new Error('one_answer'), false],
+    ['no record', 'one_answer', false],
+  ])('%s: %o', (_case, error, expected) => {
+    expect(violatesUnique(error, 'one_answer')).toBe(expected);
   });
 });
