@@ -3,6 +3,7 @@ import {
   persistFirstEpochBaselines,
   type BoundaryDelivery,
 } from '../control/segment-delivery';
+import { MessageRunService } from '../chat-messages/message-run.service';
 import { MonitorRunService } from '../monitor-run.service';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
@@ -41,7 +42,7 @@ import type {
   RunModelCapability,
 } from '../run-execution.service';
 import { type FinishRunInput, type FinishRunResult } from './finish-run';
-import { retryAbortedTransaction } from './retry-aborted-transaction';
+import { retryRunTransaction } from '../run-transaction';
 import { PostTurnWork } from './post-turn-work.service';
 import { recordedCancellation } from './run-abort-classification';
 
@@ -85,6 +86,12 @@ export class RunSettlement {
     private readonly monitorRuns?: Pick<
       MonitorRunService,
       'boundaryItems' | 'recheckOrdinarySettlement'
+    >,
+    @Optional()
+    @Inject(MessageRunService)
+    private readonly messageRuns?: Pick<
+      MessageRunService,
+      'startAfterCompletion'
     >,
   ) {}
 
@@ -404,10 +411,11 @@ export class RunSettlement {
     await events.append(input.runId, `run.${input.status}`, input.runPayload);
 
     // A recorded cancellation means the owner asked to stop: nothing starts.
+    const startsNext =
+      input.status === 'completed' && finished.cancelRequestedAt === null;
+
     const promoted =
-      input.status === 'completed' &&
-      finished.cancelRequestedAt === null &&
-      this.runDispatch !== undefined
+      startsNext && this.runDispatch !== undefined
         ? await promoteNextQueueItem(tx, {
             completed: finished,
             preferCompactSteer: input.emptyMonitorTrigger,
@@ -422,6 +430,15 @@ export class RunSettlement {
       finished,
       !promoted && input.emptyMonitorTrigger,
     );
+
+    // A pending job notice goes first after a compaction Run, so
+    // `CompactionCompletion` starts the message there.
+    if (startsNext && !promoted && finished.kind === 'turn') {
+      await this.messageRuns?.startAfterCompletion(tx, {
+        chatId: finished.chatId,
+        ownerUserId: finished.userId,
+      });
+    }
 
     return {
       outcome: 'won',
@@ -501,7 +518,7 @@ export class RunSettlement {
     input: FinishRunInput,
   ): Promise<FinishRunResult> {
     try {
-      return await retryAbortedTransaction(() =>
+      return await retryRunTransaction(() =>
         this.tenantDb.runAs(input.userId, (tx) =>
           this.finishRunInTransaction(tx, input),
         ),

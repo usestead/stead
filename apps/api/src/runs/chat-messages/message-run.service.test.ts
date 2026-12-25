@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
@@ -8,7 +9,9 @@ import { type PermissionMode } from '../../db/schema/permission-mode';
 import { type InstanceConfigReader } from '../../instance-config/instance-config.service';
 import { type ResolvedSendSettings } from '../../models/models.service';
 import { chatDeliveryRow } from '../../testing/chat-delivery-rows';
+import { type Db } from '../../db/tenant-db.service';
 import { asDouble } from '../../testing/support';
+import { RunEnqueueCollisionError } from '../errors/run-enqueue-collision-error';
 import { type JobNoticeRunService } from '../job-notice-run.service';
 import { RunsRepository } from '../runs-repository';
 import * as runMode from './message-run-mode';
@@ -268,5 +271,95 @@ describe('MessageRunService.startOldest', () => {
 
     await expect(service.startOldest(tx, chat)).resolves.toBeUndefined();
     expect(hostRuns.createHostRun).not.toHaveBeenCalled();
+  });
+});
+
+describe('MessageRunService.startAfterCompletion', () => {
+  /** A settlement transaction whose savepoint hands out `savepoint`. */
+  function settlement(locked: Chat | undefined = chat) {
+    const savepoint: Db = drizzle.mock();
+    const base = setup();
+
+    const lock = vi
+      .spyOn(ChatsRepository.prototype, 'lock')
+      .mockResolvedValue(locked);
+
+    const tx = asDouble<Db>({
+      transaction: <T>(work: (inner: Db) => Promise<T>) => work(savepoint),
+    });
+
+    const error = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    return {
+      ...base,
+      savepoint,
+      lock,
+      error,
+      start: () => base.service.startAfterCompletion(tx, OWNER),
+    };
+  }
+
+  it('locks the Chat and starts the Run inside the savepoint', async () => {
+    const { start, lock, savepoint, hostRuns, run } = settlement();
+
+    await start();
+
+    expect(lock).toHaveBeenCalledExactlyOnceWith('chat-b', 'owner-1');
+    expect(hostRuns.dispatchHostRun).toHaveBeenCalledExactlyOnceWith(
+      savepoint,
+      run,
+    );
+  });
+
+  it('starts nothing when the Chat is gone', async () => {
+    const { start, lock, lockOldest, error } = settlement();
+    lock.mockResolvedValue(undefined);
+
+    await start();
+
+    expect(lockOldest).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a queue error',
+      new TypeError('Review round 3 could not be queued'),
+      'TypeError',
+    ],
+    [
+      'a datastore error',
+      Object.assign(new Error('Review round 3'), { code: '23505' }),
+      '23505',
+    ],
+  ])(
+    'keeps the completed Run after %s, and logs only its kind',
+    async (_case, failure, kind) => {
+      const { start, hostRuns, error } = settlement();
+      hostRuns.dispatchHostRun.mockRejectedValue(failure);
+
+      await expect(start()).resolves.toBeUndefined();
+
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        `Could not start a Run for a pending Chat-to-Chat message: ${kind}`,
+      );
+    },
+  );
+
+  it.each([
+    ['a deadlock', Object.assign(new Error('deadlock'), { code: '40P01' })],
+    [
+      'a serialization failure',
+      Object.assign(new Error('serialization'), { code: '40001' }),
+    ],
+    ['a queue id collision', new RunEnqueueCollisionError('run', 'run')],
+  ])('hands %s to the retry of the settlement', async (_case, failure) => {
+    const { start, hostRuns, error } = settlement();
+    hostRuns.dispatchHostRun.mockRejectedValue(failure);
+
+    await expect(start()).rejects.toBe(failure);
+    expect(error).not.toHaveBeenCalled();
   });
 });

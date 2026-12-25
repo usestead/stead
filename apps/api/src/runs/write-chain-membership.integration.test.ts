@@ -9,13 +9,9 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { ChatCommandsService } from '../chats/commands/chat-commands.service';
 import { type Run } from '../db/schema';
-import { InstanceConfigService } from '../instance-config/instance-config.service';
-import { ModelsService } from '../models/models.service';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { deliverPendingSteering } from './control/segment-delivery';
-import { RunWaitService } from './run-wait.service';
 import { RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -61,26 +57,7 @@ describe('write chain membership', () => {
     const promoted = await t.latestRun(first.chatId);
     await t.settle(promoted, 'completed');
 
-    const { harness, userId } = t.fx;
-
-    await new ChatCommandsService(
-      harness.tenantDb,
-      { regenerate: vi.fn() },
-      t.service(ModelsService),
-      t.service(InstanceConfigService),
-      harness.dispatch,
-      t.service(RunWaitService),
-    ).execute({
-      chatId: first.chatId,
-      userId,
-      command: { name: 'compact', argument: '' },
-      rawText: '/compact',
-      parts: [{ type: 'text' }],
-      messageId: randomUUID(),
-      permissionMode: 'default',
-    });
-
-    const compaction = await t.latestRun(first.chatId);
+    const compaction = await t.compact(first.chatId);
     const started = [first, second, regenerated, promoted, compaction];
 
     expect(started.map(({ kind }) => kind)).toEqual([

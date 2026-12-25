@@ -85,6 +85,7 @@ type RunExecutionDependencies = {
   runWait?: ConstructorArguments[36];
   jobNoticeRuns?: ConstructorParameters<typeof CompactionCompletion>[4];
   monitorRuns?: ConstructorParameters<typeof RunSettlement>[5];
+  messageRuns?: ConstructorParameters<typeof RunSettlement>[6];
   decideModelSwitch?: ConstructorArguments[37];
 };
 
@@ -138,6 +139,7 @@ export function buildRunExecutionService(
     postTurnWork,
     dependencies.runDispatch,
     dependencies.monitorRuns,
+    dependencies.messageRuns,
   );
 
   const compactionCheckpoints = new CompactionCheckpoints(
@@ -240,6 +242,7 @@ export function buildRunExecutionService(
       compactionCheckpoints,
       dependencies.runDispatch,
       dependencies.jobNoticeRuns,
+      dependencies.messageRuns,
     ),
     new AttemptSettlement(
       dependencies.instanceConfig,

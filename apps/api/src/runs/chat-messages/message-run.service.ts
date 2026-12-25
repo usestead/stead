@@ -6,12 +6,13 @@
  * Run, and its queue job commit together.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
 import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { type Chat, type ChatDelivery, type Run } from '../../db/schema';
+import { pgErrorCode } from '../../db/pg-error';
 import { type PermissionMode } from '../../db/schema/permission-mode';
 import { type Db } from '../../db/tenant-db.service';
 import {
@@ -20,6 +21,7 @@ import {
 } from '../../instance-config/instance-config.service';
 import { type ResolvedSendSettings } from '../../models/models.service';
 import { JobNoticeRunService } from '../job-notice-run.service';
+import { isRetryableRunTransactionError } from '../run-transaction';
 import { RunsRepository } from '../runs-repository';
 import { latestOwnerMode, messageRunMode } from './message-run-mode';
 
@@ -41,6 +43,8 @@ export type AdmittedMessage = {
 
 @Injectable()
 export class MessageRunService {
+  private readonly logger = new Logger(MessageRunService.name);
+
   constructor(
     @Inject(JobNoticeRunService)
     private readonly hostRuns: Pick<
@@ -71,6 +75,34 @@ export class MessageRunService {
       item: started?.id === item.id ? started : item,
       startedRunId: started?.runId ?? undefined,
     };
+  }
+
+  /**
+   * Start a Run on the oldest pending message in the transaction that completed
+   * a Run of the Chat. The start has its own savepoint: a failure leaves the
+   * message pending and the completed Run with its reply. An error that a new
+   * transaction can resolve goes to the caller, which runs the whole again.
+   */
+  async startAfterCompletion(
+    tx: Db,
+    owner: { chatId: string; ownerUserId: string },
+  ): Promise<void> {
+    try {
+      await tx.transaction(async (savepoint) => {
+        const chat = await new ChatsRepository(savepoint).lock(
+          owner.chatId,
+          owner.ownerUserId,
+        );
+
+        if (chat) await this.startOldest(savepoint, chat);
+      });
+    } catch (error) {
+      if (isRetryableRunTransactionError(error)) throw error;
+
+      this.logger.error(
+        `Could not start a Run for a pending Chat-to-Chat message: ${failureKind(error)}`,
+      );
+    }
   }
 
   /**
@@ -162,4 +194,11 @@ export class MessageRunService {
           await new ChatsRepository(tx).transactionNow(),
         );
   }
+}
+
+/** The SQLSTATE or the class of an error: its text can hold the body. */
+function failureKind(error: unknown): string {
+  return (
+    pgErrorCode(error) ?? (error instanceof Error ? error.name : 'unknown')
+  );
 }

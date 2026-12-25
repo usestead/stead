@@ -14,6 +14,7 @@ import { eq } from 'drizzle-orm';
 import { ChatLoopService } from '../chats/admission/chat-loop.service';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
+import { ChatCommandsService } from '../chats/commands/chat-commands.service';
 import { FollowUpAdmissionService } from '../chats/follow-up/follow-up-admission.service';
 import {
   writeChains,
@@ -30,6 +31,7 @@ import {
   type JobSettlement,
 } from '../jobs/chat-jobs.repository';
 import { MediaService } from '../media/media.service';
+import { ModelsService } from '../models/models.service';
 import { MessageRunService } from '../runs/chat-messages/message-run.service';
 import { JobNoticeRunService } from '../runs/job-notice-run.service';
 import { RunExecutionService } from '../runs/run-execution.service';
@@ -189,6 +191,30 @@ export function useChatMessageRunsFixture(
     return requireRun(admitted.runId);
   }
 
+  /** The `/compact` of the owner on an idle Chat, which starts a compaction Run. */
+  async function compact(chatId: string): Promise<Run> {
+    const { harness } = fx;
+
+    await new ChatCommandsService(
+      harness.tenantDb,
+      { regenerate: () => Promise.reject(new Error('unused')) },
+      service(ModelsService),
+      service(InstanceConfigService),
+      harness.dispatch,
+      service(RunWaitService),
+    ).execute({
+      chatId,
+      userId: fx.userId,
+      command: { name: 'compact', argument: '' },
+      rawText: '/compact',
+      parts: [{ type: 'text' }],
+      messageId: randomUUID(),
+      permissionMode: 'default',
+    });
+
+    return latestRun(chatId);
+  }
+
   async function requireRun(runId: string): Promise<Run> {
     const run = await fx.run(runId);
 
@@ -305,6 +331,7 @@ export function useChatMessageRunsFixture(
     sourceRun,
     write,
     followUp,
+    compact,
     requireRun,
     settle,
     storePartialReply,
