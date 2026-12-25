@@ -371,7 +371,7 @@ A pending Chat-to-Chat message can become eligible when the owner withdraws an o
 - **WHEN** the oldest pending message has no available mode and holds a later one, and the Chat has no live Run
 - **AND** the owner withdraws the oldest message
 - **THEN** no Run starts, and the later message stays pending
-- **AND** a Run starts on the later message when the next Run of the Chat completes and did not take it
+- **AND** a Run starts on the later message when the next Run of the Chat completes, did not take it, and has no cancellation request
 
 ### Requirement: A compaction Run takes no Chat-to-Chat message
 
