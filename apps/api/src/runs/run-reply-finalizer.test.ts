@@ -6,15 +6,14 @@ import {
   isContextItemPart,
 } from '../chats/context-item';
 import { type Message, type Run, type RunEvent } from '../db/schema';
-import { type Db, type TenantRunner } from '../db/tenant-db.service';
+import { type Db } from '../db/tenant-db.service';
 import {
-  failRunTransactionally,
   finalizeRunReply,
   placeStoredContextItems,
   runningReplyUsage,
   type AssistantTurnTelemetry,
 } from './run-reply-finalizer';
-import { RunEventsRepository, RunsRepository } from './runs-repository';
+import { RunEventsRepository } from './runs-repository';
 import { attemptWindow } from './suspension/wake-projection';
 
 const runId = '11111111-1111-4111-8111-111111111111';
@@ -1510,65 +1509,5 @@ describe('finalizeRunReply', () => {
     });
 
     expect(update).not.toHaveBeenCalled();
-  });
-});
-
-describe('failRunTransactionally', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('finalizes the reply and appends run.failed only when the terminal update wins', async () => {
-    const db: Db = drizzle.mock();
-    const runAsCalls: Array<string> = [];
-
-    const tenantDb = {
-      runAs<T>(runAsUserId: string, callback: (tx: Db) => Promise<T>) {
-        runAsCalls.push(runAsUserId);
-
-        return callback(db);
-      },
-    } satisfies TenantRunner;
-
-    vi.spyOn(RunsRepository.prototype, 'markFinished')
-      .mockResolvedValueOnce(run)
-      .mockResolvedValueOnce(undefined);
-
-    const listByRunId = vi
-      .spyOn(RunEventsRepository.prototype, 'listByRunId')
-      .mockResolvedValue([]);
-
-    vi.spyOn(MessagesRepository.prototype, 'findTurnState').mockResolvedValue({
-      userMessage,
-      assistantMessage: undefined,
-    });
-
-    const append = vi
-      .spyOn(RunEventsRepository.prototype, 'append')
-      .mockResolvedValue(event(1, 'run.failed', null));
-
-    await failRunTransactionally(
-      tenantDb,
-      { runId, userId },
-      'failed once',
-      models,
-    );
-    await failRunTransactionally(
-      tenantDb,
-      { runId, userId },
-      'late failure',
-      models,
-    );
-
-    expect(runAsCalls).toEqual([userId, userId]);
-    expect(listByRunId).toHaveBeenCalledOnce();
-    expect(append).toHaveBeenCalledOnce();
-    expect(append).toHaveBeenCalledWith(runId, 'run.failed', {
-      status: 'failed',
-      message: 'failed once',
-    });
-    expect(listByRunId.mock.invocationCallOrder[0]).toBeLessThan(
-      append.mock.invocationCallOrder[0] ?? 0,
-    );
   });
 });

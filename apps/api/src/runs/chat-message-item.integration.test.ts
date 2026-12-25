@@ -234,7 +234,7 @@ describe('a Chat-to-Chat message at dispatch', () => {
       await fx.terminal(seeded.runId);
 
       expect((launched.prompts()[0] ?? []).join('\n')).toContain(
-        `To write back, call \`write\` with the path \`${path}\`. No acknowledgment is necessary.`,
+        `To write back, call \`write\` with the path \`${path}\`. No acknowledgment is necessary. If you do not write back, the final reply of this Run goes to the sender Chat one time.`,
       );
 
       // The mode and the reject clause of the case were in force.

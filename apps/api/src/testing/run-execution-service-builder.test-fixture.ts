@@ -79,7 +79,7 @@ type RunExecutionDependencies = {
   decisions?: ConstructorArguments[31];
   gitProducer?: ConstructorArguments[32];
   gitSnapshots?: ConstructorParameters<typeof AttemptGitObservation>[4];
-  runDispatch?: ConstructorArguments[33];
+  runDispatch?: ConstructorParameters<typeof RunSettlement>[4];
   segmentAborts?: ConstructorArguments[34];
   bashJobs?: ConstructorArguments[35];
   runWait?: ConstructorArguments[36];

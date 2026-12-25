@@ -584,7 +584,7 @@ type ExecutionServiceOptions = {
   /** The git observation the producer tells. */
   gitSnapshots?: Pick<GitSnapshotService, 'observe'>;
   /** Enqueues the Run a completed Run promotes; absent where no queue exists. */
-  runDispatch?: Pick<RunDispatcher, 'dispatch'>;
+  runDispatch?: Pick<RunDispatchService, 'dispatch' | 'enqueueMessageReply'>;
   /** The registry an owner interrupt aborts a segment through. */
   segmentAborts?: RunSegmentRegistrar;
   /** Durable wait suspension dependency for the host-controlled wait tool. */
@@ -30925,7 +30925,10 @@ describe('RunExecutionService compaction completion', () => {
     const execution = makeExecutionService(undefined, undefined, undefined, {
       jobNoticeRuns: { startAfterRunCompletion },
       messageRuns: { startAfterCompletion },
-      runDispatch: { dispatch },
+      runDispatch: {
+        dispatch,
+        enqueueMessageReply: () => Promise.resolve(),
+      },
     });
 
     mockCompactionCompletionFence(execution, fenced);

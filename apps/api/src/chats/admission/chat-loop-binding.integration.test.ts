@@ -715,6 +715,7 @@ describe('ChatLoopService accept/worker context binding', () => {
     const dispatcher: RunDispatcher = {
       dispatch,
       jobState: () => Promise.resolve('absent'),
+      enqueueMessageReplyInSavepoint: () => Promise.resolve(),
     };
 
     const systemPrompts = systemPromptsOverride ?? new SystemPromptsService();

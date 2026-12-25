@@ -21,7 +21,10 @@ import {
 import { type SendableDeliveryMode } from '../dto/chat-deliveries.dto';
 import { planOwnerCompaction } from '../../compaction/owner-compaction-plan';
 import { notifyLiveRunSteering } from '../../runs/live-run-signal';
-import { RunDispatchService } from '../../runs/run-dispatch.service';
+import {
+  RunDispatchService,
+  type RunDispatcher,
+} from '../../runs/run-dispatch.service';
 import { claimActiveRunSlot } from '../admission/chat-admission';
 import { RunWaitService } from '../../runs/run-wait.service';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
@@ -183,10 +186,7 @@ export class ChatCommandsService {
     @Inject(InstanceConfigService)
     private readonly instanceConfig: InstanceConfigService,
     @Inject(RunDispatchService)
-    private readonly dispatch: Pick<
-      RunDispatchService,
-      'dispatch' | 'jobState'
-    >,
+    private readonly dispatch: RunDispatcher,
     @Inject(RunWaitService)
     private readonly runWait: Pick<RunWaitService, 'wakeForChatInTransaction'>,
   ) {}

@@ -350,6 +350,7 @@ describe('held job notices', () => {
       {
         dispatch: () => Promise.reject(new Error('queue unavailable')),
         jobState: () => Promise.resolve('absent'),
+        enqueueMessageReplyInSavepoint: () => Promise.resolve(),
       },
       new MediaService(fx.harness.tenantDb),
       fx.harness.moduleRef.get(RunWaitService),
