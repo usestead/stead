@@ -242,13 +242,14 @@ export const JobNotice: Story = {
 function chatMessage(
   id: string,
   senderTitle: string | null,
+  messageKind: ChatDeliveryResponse["messageKind"] = "written",
 ): ChatDeliveryResponse {
   return {
     id,
     chatId: "chat-1",
     producer: "chat",
     mode: "chat",
-    messageKind: "written",
+    messageKind,
     senderLocator: "chat://3f9b2ab7-8ba1-4f34-9a4e-0f6e3f6a2b10",
     senderTitle,
     command: null,
@@ -297,6 +298,42 @@ export const ChatMessageTitles: Story = {
     await expect(canvas.getByText("From Untitled Chat")).toBeVisible();
     await expect(canvas.getByText("From <b>Plan</b> **now**")).toBeVisible();
     await expect(canvasElement.querySelector("b, strong")).toBeNull();
+  },
+};
+
+/**
+ * A final reply and a failure notice wait as a written message does. Each row
+ * says what it is and names the Chat that it comes from, with delete only.
+ *
+ * @summary a fallback relay and a failure notice name their Chat
+ */
+export const ChatAnswers: Story = {
+  args: {
+    items: [
+      chatMessage("c1", "Release planning", "relay"),
+      chatMessage("c2", "<b>Plan</b>", "failure"),
+    ],
+  },
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    await expect(
+      canvas.getByText("Final reply from Release planning"),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("The Run in <b>Plan</b> did not complete"),
+    ).toBeVisible();
+    await expect(canvasElement.querySelector("b")).toBeNull();
+
+    const relay = canvas.getByRole("button", {
+      name: "Delete: Final reply from Release planning",
+    });
+
+    const failure = canvas.getByRole("button", {
+      name: "Delete: The Run in <b>Plan</b> did not complete",
+    });
+
+    await expect(canvas.getAllByRole("button")).toEqual([relay, failure]);
+    await userEvent.click(failure);
+    await expect(args.onDelete).toHaveBeenCalledWith(args.items[1]);
   },
 };
 

@@ -71,9 +71,21 @@ The item has the sender Chat as `sender_ref`, no parts, and columns for the body
 permission mode of that Run, and the write chain. The title is a copy, so the pending list and the
 context item need no read of a sender Chat that the owner may have deleted. It is null for a Chat
 without a title. A check constraint binds the producer `chat` to the mode `chat`. It requires the
-sender, the kind, the source Run, the write chain, and no parts, and a body for a written message. It
+sender, the kind, the source Run, the write chain, and no parts, and a body for a written message or a relay. It
 refuses the message columns on an item of another producer. A fallback relay and a failure notice are the same row with another kind, so one delivery
 path serves all three.
+
+Those two kinds have three more columns:
+
+- `answers_delivery_id`: the written message that the relay or the notice answers;
+- `reply_seq`: the message sequence of the relayed reply, a positive number, for a relay only;
+- `ended_run_status`: `failed` or `expired`, for a failure notice only.
+
+The status is a copy, and the answered message has no foreign key, because the owner can delete the
+sender Chat and its Runs while the item is pending. The check constraint requires each field for its
+kind and refuses it for the others. A failure notice has no body. A unique index on the owner,
+the answered message, and the kind is the key of D5. It counts an item in any state. The owner comes
+first, so an item of one owner cannot block an item of another.
 
 The body is not a part. `storeDeliveredMessage` (`runs/segment-delivery-close.ts:207`) copies the
 parts of a delivered item into the user message, with the owner as sender when a steer shares the
@@ -292,8 +304,10 @@ rows in the preparation transaction, as job notices are (`runs/job-notices/job-n
 and stored only in the transaction that dispatches the model request. The relation line and the line about a write back depend
 on that Run, and an item that a Run took and never dispatched then leaves no copy in the history. Its payload
 holds `kind`, `senderChatId`, `sourceRunId`, `relation`, `title`, `body`, and the locator of the
-artifact or of the relayed reply. When a body was cut and no artifact holds the rest, the payload
-also holds `omittedCharacters`, the count that the model text states. Those fields are the hook for
+artifact (`artifactLocator`) or of the relayed reply (`replyLocator`). When a body was cut and no artifact holds the rest, the payload
+also holds `omittedCharacters`. The model text of a written message states that count. The model text
+of a relay names the reply in its place, and the count tells the web client of the cut. The payload
+of a failure notice holds `endedRunStatus` and no body. Those fields are the hook for
 [#2479](https://github.com/usestead/stead/issues/2479).
 
 The body rule is the shared reserved-name rule (`neutralizeReservedDelimiters`), then an escape of
@@ -301,6 +315,10 @@ each `chat-message` tag token. The title uses the rule of the shared Chat row (`
 `chats/chat-row.ts`), then the same tag escape, so a title cannot open a second element. A title is partly model-written, since Stead
 generates it from the first message, so it sits on its own labelled line and not inside a host
 sentence.
+
+One template serves the three kinds. A relay and a failure notice say that they are information.
+Both say that no message back is necessary, and neither names the way to write back. A relay keeps the rank
+sentence of a written message. A failure notice has a rank sentence for the title only.
 
 **The write-back line depends only on the tool catalog.** The loop-bound ticket says that the host
 omits the line "when the recipient may not write to the sender". An item that changes with the mode
@@ -377,7 +395,8 @@ more, so a message to it is `queued`. A `steered` message whose Run ends before 
 The web reader gains `chat-message` in `NoticeProducer`
 (`apps/web/lib/services/chat/context-item-envelope.ts`) and one transcript part beside
 `job-notice-part.tsx`. It reads the payload fields of D7, not the rendered text. The pending list
-gains one row kind. Both show the stored title of the sender Chat as plain text, without the model
+gains one row kind. Its row of a failure notice says that the Run did not complete, because the
+deliveries API reports the kind and not the status. The transcript notice names the status. Both show the stored title of the sender Chat as plain text, without the model
 escapes of D7. The current state of that Chat decides only whether the title is a link.
 Stead stores the item at dispatch, so an open Chat reads its history again when the Run reports
 progress and its host message has no parts yet. That read covers only a host message without parts.
@@ -478,6 +497,10 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 - [A fallback relay names the reply's `chat://` locator, and a Regenerate of that reply makes it unreadable]
   → The relay keeps its inline part, up to the tool-result cap. An artifact for a relay would need a
   name that is not a tool, which `tool-artifacts` does not allow today.
+- [A final reply with one line over the result bound cannot be read through its locator] → `conversation-reads`
+  returns `representation_too_large` for a first source line that does not fit. The relay then holds
+  only the start of that reply. A relay stores no artifact, so the rest stays in the transcript of the
+  recipient Chat for the owner.
 - [A fork of the recipient loses the artifact of a long body] → The inline head stays. Documented on
   the `chat://` reference page.
 - [The settlement path gains a queue job] → It is one enqueue in an existing transaction, and the
@@ -488,8 +511,8 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 ## Migration Plan
 
 The schema change is additive: one table, one column on `runs` with a default, nullable columns on
-`chat_deliveries` for the body, the kind, the title, the source Run, and the write chain, a check
-constraint on those columns, and one more value for two text columns that have no database enum. The column default gives each existing Run a chain of its own. One statement in the migration sets the queue pause for each Chat that has a pending owner item and no live Run, because such a queue is paused today without a stored state.
+`chat_deliveries` for the body, the kind, the title, the source Run, the write chain, the answered
+message, the relayed reply, and the status of the ended Run, a check constraint and a unique index on those columns, and one more value for two text columns that have no database enum. The column default gives each existing Run a chain of its own. One statement in the migration sets the queue pause for each Chat that has a pending owner item and no live Run, because such a queue is paused today without a stored state.
 
 An installation that allows the whole `write` tool admits Chat writes from the first deploy. The
 operator page says how a reject clause refuses them in a `default` Run, and that `bypass` skips it.

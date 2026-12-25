@@ -3,7 +3,11 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { vi, type Mock } from "vitest";
 
-import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
+import {
+  chatMessageItem,
+  failureItem,
+  relayItem,
+} from "@/lib/services/chat/context-part-fixtures";
 import type { PublicUserResponse } from "@/lib/services/auth/queries";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 import SharedChatPage from "./page";
@@ -257,14 +261,16 @@ export const HidesChatMessages: Story = {
         ...body,
         messages: body.messages.map((message) => ({
           ...message,
-          parts: [chatMessageItem, ...message.parts],
+          parts: [chatMessageItem, relayItem, failureItem, ...message.parts],
         })),
       });
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("General Kenobi")).toBeVisible();
     await expect(
-      canvas.queryByText(/Message from|Release planning|weakest entries/),
+      canvas.queryByText(
+        /Message from|Final reply|The Run in|Release planning|weakest entries/,
+      ),
     ).toBeNull();
   },
 };

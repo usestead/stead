@@ -11,6 +11,7 @@ import {
   createChatMessageItem,
   holdsChatMessageItem,
   type ChatMessage,
+  type ChatMessageContent,
 } from '../../chats/chat-message-item';
 import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
 import { type AuthoredContextItemPart } from '../../chats/context-item';
@@ -84,16 +85,9 @@ export async function createChatMessageContext(
 
   for (const { item: delivery, started } of deliveries) {
     const message = messageOf(delivery);
-    const seq = await reserveBodyArtifact(input, message.body);
+    const artifact = await stageBodyArtifact(input, delivery.id, message);
 
-    if (seq !== undefined) {
-      context.artifacts.push({
-        seq,
-        deliveryId: delivery.id,
-        body: message.body,
-        maxBytes: input.maxBytes,
-      });
-    }
+    if (artifact) context.artifacts.push(artifact);
 
     context.items.push(
       createChatMessageItem({
@@ -101,9 +95,7 @@ export async function createChatMessageContext(
         message,
         started,
         artifactLocator:
-          seq === undefined
-            ? undefined
-            : formatArtifactLocator(WRITE_TOOL, seq),
+          artifact && formatArtifactLocator(WRITE_TOOL, artifact.seq),
         writeOffered: input.offeredToolIds.includes(WRITE_TOOL),
       }),
     );
@@ -138,15 +130,21 @@ export async function storeMessageArtifacts(
 }
 
 /**
- * The reserved number for a body that does not fit inline, or undefined when
+ * The artifact of a written body that does not fit inline, or undefined when
  * the item holds the whole body, the store cannot hold it, or this Run cannot
  * `read` it. The `read` group is judged on the allocated locator, because a
- * rule can name one number.
+ * rule can name one number. A fallback relay gets none: its item names the
+ * reply in the sender Chat.
  */
-async function reserveBodyArtifact(
+async function stageBodyArtifact(
   input: ChatMessageContextInput,
-  body: string,
-): Promise<number | undefined> {
+  deliveryId: string,
+  message: ChatMessage,
+): Promise<StagedMessageArtifact | undefined> {
+  if (message.kind !== 'written') return undefined;
+
+  const { body } = message;
+
   if (
     chatMessageHead(body) === body ||
     !input.offeredToolIds.includes('read') ||
@@ -169,29 +167,43 @@ async function reserveBodyArtifact(
     }),
   );
 
-  return decision?.decision === 'allow' ? seq : undefined;
+  return decision?.decision === 'allow'
+    ? { seq, deliveryId, body, maxBytes: input.maxBytes }
+    : undefined;
 }
 
 /** The message fields of a `chat` row, which its check constraint requires. */
 function messageOf(delivery: ChatDelivery): ChatMessage {
-  const { messageKind, senderRef, sourceRunId, messageBody } = delivery;
+  const { senderRef, sourceRunId } = delivery;
+  const content = contentOf(delivery);
 
-  if (
-    messageKind === null ||
-    senderRef === null ||
-    sourceRunId === null ||
-    messageBody === null
-  ) {
+  if (content === undefined || senderRef === null || sourceRunId === null) {
     throw new TypeError(
       `Delivery ${delivery.id} is not a Chat-to-Chat message.`,
     );
   }
 
   return {
-    kind: messageKind,
+    ...content,
     senderChatId: senderRef,
     sourceRunId,
     title: delivery.messageTitle,
-    body: messageBody,
   };
+}
+
+function contentOf({
+  messageKind: kind,
+  messageBody: body,
+  replySeq,
+  endedRunStatus,
+}: ChatDelivery): ChatMessageContent | undefined {
+  if (kind === 'failure') {
+    return endedRunStatus === null ? undefined : { kind, endedRunStatus };
+  }
+
+  if (kind === null || body === null) return undefined;
+
+  if (kind === 'written') return { kind, body };
+
+  return replySeq === null ? undefined : { kind, body, replySeq };
 }

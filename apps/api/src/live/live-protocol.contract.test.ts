@@ -125,6 +125,16 @@ describe('live protocol contract', () => {
               parts: [],
             }),
           ),
+          ...(['relay', 'failure'] as const).map((messageKind) =>
+            liveDeliveryRecord({
+              producer: 'chat',
+              mode: 'chat',
+              messageKind,
+              senderLocator: `chat://${LIVE_CHAT_ID}`,
+              senderTitle: 'Planner',
+              parts: [],
+            }),
+          ),
         ],
         paused: true,
       },

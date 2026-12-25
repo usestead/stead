@@ -13,6 +13,7 @@ import { eq, sql } from 'drizzle-orm';
 
 import { ChatLoopService } from '../chats/admission/chat-loop.service';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { type NewChatMessageContent } from '../chats/chat-message-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { ChatCommandsService } from '../chats/commands/chat-commands.service';
 import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
@@ -174,13 +175,13 @@ export function useChatMessageRunsFixture(
     send((await createChat()).id, { permissionMode });
 
   /**
-   * What a `write` of `source` to `chat://<chatId>` commits. `afterLock` runs
-   * while the transaction holds the Chat and has stored nothing.
+   * What the sender of a message of `source` to `chat://<chatId>` commits.
+   * `afterLock` runs while the transaction holds the Chat and has stored nothing.
    */
-  const write = (
+  const deliver = (
     source: Run,
     chatId: string,
-    body = 'Review round 3',
+    content: NewChatMessageContent,
     afterLock?: () => Promise<void>,
   ) =>
     fx.db(async (tx) => {
@@ -196,9 +197,17 @@ export function useChatMessageRunsFixture(
         chat,
         sender,
         source,
-        body,
+        ...content,
       });
     });
+
+  /** What a `write` of `source` to `chat://<chatId>` commits. */
+  const write = (
+    source: Run,
+    chatId: string,
+    body = 'Review round 3',
+    afterLock?: () => Promise<void>,
+  ) => deliver(source, chatId, { kind: 'written', body }, afterLock);
 
   /** A worker takes the Run: the context that its tools then get. */
   async function claim(run: Run): Promise<ToolContext> {
@@ -441,6 +450,7 @@ export function useChatMessageRunsFixture(
     latestRun,
     send,
     sourceRun,
+    deliver,
     write,
     claim,
     callWrite,

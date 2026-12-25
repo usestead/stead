@@ -14,4 +14,6 @@ export type ChatDeliveryResponseMessageKind =
 
 export const ChatDeliveryResponseMessageKind = {
   written: "written",
+  relay: "relay",
+  failure: "failure",
 } as const;

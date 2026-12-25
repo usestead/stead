@@ -3,7 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, waitFor, within } from "storybook/test";
 
 import type { ChatMessagePayload } from "@/lib/services/chat/chat-message-notice";
-import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
+import {
+  chatMessageItem,
+  failureItem,
+  relayItem,
+  withPayload,
+} from "@/lib/services/chat/context-part-fixtures";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import { applyLiveMessage } from "@/lib/services/live/apply-live-message";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
@@ -12,7 +17,9 @@ import { HostNoticePart } from "./job-notice-part";
 const { payload } = chatMessageItem.data;
 
 /** The stored item with some payload fields replaced or added. */
-function itemWith(change: Partial<ChatMessagePayload>) {
+function itemWith(
+  change: Partial<Extract<ChatMessagePayload, { kind: "written" }>>,
+) {
   return {
     ...chatMessageItem,
     data: { ...chatMessageItem.data, payload: { ...payload, ...change } },
@@ -272,5 +279,110 @@ export const LongBodyCut: Story = {
     await expect(
       canvas.getByText("Only the start is shown. Characters left out: 34,000."),
     ).toBeVisible();
+  },
+};
+
+const REPLY_TRIGGER = { name: "Reply text from Release planning" };
+
+/**
+ * A Run in another Chat answered a message of this Chat, and the notice marks
+ * the body as the final reply of that Run. The reply is text of another model,
+ * so its markup stays text.
+ *
+ * @summary a fallback relay is marked as a relay
+ */
+export const FallbackRelay: Story = {
+  args: {
+    part: withPayload(relayItem, {
+      ...relayItem.data.payload,
+      body: MARKUP_BODY,
+    }),
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const link = await canvas.findByRole("link", { name: "Release planning" });
+    await expect(link).toHaveAttribute("href", SENDER_PATH);
+    await expect(canvas.getByText(/^Final reply from/)).toHaveTextContent(
+      "Final reply from Release planning",
+    );
+    await expect(canvas.queryByText(/Message from/)).toBeNull();
+
+    await userEvent.click(canvas.getByRole("button", REPLY_TRIGGER));
+
+    const body = canvas.getByRole("group", { name: "Reply text" });
+    await expect(body).toBeVisible();
+    await expect(body.textContent).toBe(MARKUP_BODY);
+    await expect(
+      canvasElement.querySelectorAll("img, b, strong, h1, script"),
+    ).toHaveLength(0);
+    await expect(canvas.getAllByRole("link")).toEqual([link]);
+    await expect(canvas.queryByText(/Only the start is shown/)).toBeNull();
+  },
+};
+
+/**
+ * Only the start of a long final reply is in this transcript. The notice names
+ * the message that holds all of it.
+ *
+ * @summary a cut reply names its message
+ */
+export const LongFallbackRelay: Story = {
+  args: {
+    part: withPayload(relayItem, {
+      ...relayItem.data.payload,
+      body: LONG_BODY,
+      omittedCharacters: 34_000,
+    }),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", REPLY_TRIGGER));
+    await expect(
+      canvas.getByText(
+        `Only the start is shown. The full reply was stored as ${relayItem.data.payload.replyLocator}.`,
+      ),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * A Run in another Chat that was for a message of this Chat has expired. The
+ * notice names that Chat and the status, and it has no control, because no text
+ * came with it.
+ *
+ * @summary a failure notice has no body to expand
+ */
+export const FailureNotice: Story = {
+  args: { part: failureItem },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole("link", { name: "Release planning" }),
+    ).toHaveAttribute("href", SENDER_PATH);
+    await expect(canvas.getByText(/^The Run in/)).toHaveTextContent(
+      "The Run in Release planning expired",
+    );
+    await expect(canvas.queryByRole("button")).toBeNull();
+  },
+};
+
+/**
+ * The Run failed, and the owner has deleted its Chat, which had a title with
+ * markup. The title stays as plain text.
+ *
+ * @summary a failure notice of a deleted Chat
+ */
+export const FailureNoticeOfADeletedChat: Story = {
+  args: {
+    part: withPayload(failureItem, {
+      ...failureItem.data.payload,
+      title: "<b>Plan</b>",
+      endedRunStatus: "failed",
+    }),
+  },
+  beforeEach: () => answerSenderChat(null),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText(/^The Run in/)).toHaveTextContent(
+      "The Run in <b>Plan</b> failed",
+    );
+    await expect(canvasElement.querySelector("b")).toBeNull();
+    await expect(canvas.queryByRole("link")).toBeNull();
   },
 };

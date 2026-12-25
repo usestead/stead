@@ -9,7 +9,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
-import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
+import {
+  ChatMessageDeliveriesRepository,
+  type NewChatMessageContent,
+} from '../../chats/chat-message-deliveries.repository';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { type Chat, type ChatDelivery, type Run } from '../../db/schema';
 import { pgErrorCode } from '../../db/pg-error';
@@ -27,13 +30,12 @@ import { RunWaitService } from '../run-wait.service';
 import { RunsRepository } from '../runs-repository';
 import { latestOwnerMode, messageRunMode } from './message-run-mode';
 
-type WrittenMessage = {
+type SentMessage = NewChatMessageContent & {
   /** The recipient Chat, as its lock returned it. */
   readonly chat: Chat;
   readonly sender: Pick<Chat, 'id' | 'title'>;
-  /** The Run that wrote the message. */
+  /** The Run that wrote the message, or whose end it reports. */
   readonly source: Pick<Run, 'id' | 'permissionMode' | 'writeChainId'>;
-  readonly body: string;
 };
 
 /**
@@ -71,21 +73,20 @@ export class MessageRunService {
   ) {}
 
   /**
-   * Store a written message. Then start a Run if the Chat can take one. A
+   * Store a message of any kind. Then start a Run if the Chat can take one. A
    * message that did not start it is for the Run that is live now, also when an
    * older message just started that Run: signal it if it can take the message.
    */
-  async admit(tx: Db, message: WrittenMessage): Promise<AdmittedMessage> {
-    const { chat, sender } = message;
+  async admit(tx: Db, message: SentMessage): Promise<AdmittedMessage> {
+    const { chat, sender, source, ...content } = message;
 
     const item = await new ChatMessageDeliveriesRepository(tx).insertPending({
       chatId: chat.id,
       ownerUserId: chat.ownerUserId,
       senderChatId: sender.id,
-      kind: 'written',
       title: sender.title,
-      body: message.body,
-      sourceRun: message.source,
+      sourceRun: source,
+      ...content,
     });
 
     const started = await this.startOldest(tx, chat);

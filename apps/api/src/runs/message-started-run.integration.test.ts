@@ -471,12 +471,20 @@ describe('a message to a Chat with no live Run', () => {
         // The row of the Chat, under another identity and under a forged owner.
         (tx: Db) => service.startOldest(tx, chat),
         (tx: Db) => service.startOldest(tx, { ...chat, ownerUserId: other }),
-        (tx: Db) => service.admit(tx, { chat, sender, source, body: 'x' }),
+        (tx: Db) =>
+          service.admit(tx, {
+            chat,
+            sender,
+            source,
+            kind: 'written',
+            body: 'x',
+          }),
         (tx: Db) =>
           service.admit(tx, {
             chat: { ...chat, ownerUserId: other },
             sender,
             source,
+            kind: 'written',
             body: 'x',
           }),
       ];
