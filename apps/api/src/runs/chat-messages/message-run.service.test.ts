@@ -334,6 +334,7 @@ describe('MessageRunService.startAfterCompletion', () => {
       Object.assign(new Error('Review round 3'), { code: '23505' }),
       '23505',
     ],
+    ['a failure that is no error', 'Review round 3', 'unknown'],
   ])(
     'keeps the completed Run after %s, and logs only its kind',
     async (_case, failure, kind) => {

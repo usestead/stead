@@ -290,6 +290,47 @@ describe('a message to a Chat with no live Run', () => {
     });
   });
 
+  it('A job notice starts its Run before a message does, at the settlement of the job', async () => {
+    const source = await t.sourceRun('default');
+
+    const owner = await t.send((await t.createChat()).id, {
+      permissionMode: 'bypass',
+    });
+
+    const job = await t.startJob(owner);
+    await t.settle(owner, 'completed');
+
+    // The message could not start when it arrived, and it could start now.
+    const { item } = await withEnabledModes(['bypass'], () =>
+      t.write(source, owner.chatId),
+    );
+
+    expect(await t.pendingIds(owner.chatId)).toEqual([item.id]);
+
+    await t.settleJob(job);
+
+    const notice = await t.latestRun(owner.chatId);
+    expect(notice.id).not.toBe(owner.id);
+    expect(notice).toMatchObject({
+      origin: 'owner',
+      permissionMode: 'bypass',
+      writeChainId: owner.writeChainId,
+    });
+    expect(await t.pendingIds(owner.chatId)).toEqual([item.id]);
+
+    await t.settle(notice, 'completed');
+
+    const started = await t.latestRun(owner.chatId);
+    expect(await t.fx.itemState(item.id)).toMatchObject({
+      state: 'delivered',
+      runId: started.id,
+    });
+    expect(started).toMatchObject({
+      origin: 'agent',
+      permissionMode: 'default',
+    });
+  });
+
   it('A failed enqueue leaves no trace', async () => {
     const source = await t.sourceRun();
     const last = await recipient();
