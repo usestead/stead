@@ -27,14 +27,14 @@ describe("groupDroppedMessages", () => {
 
   it("keeps one of each Run and kind", () => {
     const notice = { ...relay, kind: "failure" as const };
-    const regenerated = { ...relay, runId: "run-2" };
+    const later = { ...notice, runId: "run-2" };
 
     expect(
       groupDroppedMessages(
-        [relay, notice, { ...relay }, regenerated, { ...notice }],
+        [relay, notice, { ...relay }, later, { ...notice }],
         rows,
       ),
-    ).toEqual([{ rowId: "host", items: [relay, notice, regenerated] }]);
+    ).toEqual([{ rowId: "host", items: [relay, notice, later] }]);
   });
 });
 

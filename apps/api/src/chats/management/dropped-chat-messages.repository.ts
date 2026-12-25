@@ -1,6 +1,17 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
-import { runEvents, runs, type Message } from '../../db/schema';
+import { messages, runEvents, runs, type Message } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 import {
   parseDroppedChatMessage,
@@ -20,7 +31,8 @@ export class DroppedChatMessagesRepository {
   /**
    * What the Runs of a history window dropped, oldest first. A Run belongs to
    * the window when it holds the message of the Run or the reply to it, so two
-   * pages that split a turn both report it.
+   * pages that split a turn both report it. A dropped relay is left out when a
+   * later Run took over the reply that it was for, as in `finalReplyOf`.
    */
   async findForWindow(
     chat: { chatId: string; ownerUserId: string },
@@ -32,6 +44,8 @@ export class DroppedChatMessagesRepository {
 
     if (messageIds.length === 0) return [];
 
+    const reply = alias(messages, 'reply');
+
     const rows = await this.db
       .select({
         runId: runs.id,
@@ -40,12 +54,20 @@ export class DroppedChatMessagesRepository {
       })
       .from(runs)
       .innerJoin(runEvents, eq(runEvents.runId, runs.id))
+      .leftJoin(reply, eq(reply.inReplyTo, runs.messageId))
       .where(
         and(
           eq(runs.chatId, chat.chatId),
           eq(runs.userId, chat.ownerUserId),
           inArray(runs.messageId, messageIds),
+          // An ordinary Run of the owner answers no Chat, so it dropped nothing.
+          or(ne(runs.origin, 'owner'), isNotNull(runs.sourceRunId)),
           eq(runEvents.eventType, 'chat_message.dropped'),
+          or(
+            sql`${runEvents.payload}->>'kind' <> 'relay'`,
+            isNull(reply.id),
+            sql`${reply.usage}->>'runId' = ${runs.id}::text`,
+          ),
         ),
       )
       .orderBy(asc(runEvents.sequence));

@@ -533,8 +533,51 @@ describe('the end of a Run of a message-started turn', () => {
     config().runs.maxWritesPerChain = 5;
     await t.setChainCount(run.writeChainId, 5);
 
-    return { a, run: await complete(run) };
+    const ended = await complete(run);
+    expect(await drops(ended)).toHaveLength(1);
+
+    return { a, run: ended };
   }
+
+  /** The Runs whose dropped messages the owner sees in the Chat of `run`. */
+  const shownDrops = async (run: Run) =>
+    (
+      await t
+        .chatsService()
+        .getChatMessages(run.chatId, t.fx.userId, { limit: 100 })
+    )?.droppedMessages.map(({ runId, kind }) => ({ runId, kind }));
+
+  it('A Regenerate that sends its relay takes the notice of the dropped one away', async () => {
+    const { a, run } = await droppedRelay();
+    const again = await t.followUp(run, 'regenerate');
+
+    // The old reply stays until the new Run replaces it.
+    expect(await shownDrops(run)).toEqual([{ runId: run.id, kind: 'relay' }]);
+
+    await complete(again, [text('Another reply')]);
+
+    expect(await kindsIn(a)).toEqual(['relay']);
+    expect(await shownDrops(run)).toEqual([]);
+  });
+
+  it('A Regenerate that ends before its dispatch keeps the notice', async () => {
+    const { run } = await droppedRelay();
+    const again = await t.followUp(run, 'regenerate');
+    await t.settle(again, 'failed');
+
+    expect(await shownDrops(run)).toEqual([{ runId: run.id, kind: 'relay' }]);
+  });
+
+  it('Two dropped relays of one turn show one notice, of the Run with the reply', async () => {
+    const { a, run } = await droppedRelay();
+    const again = await t.followUp(run, 'regenerate');
+    await t.setChainCount(again.writeChainId, 5);
+    await complete(again, [text('Another reply')]);
+
+    expect(await kindsIn(a)).toEqual([]);
+    expect(await drops(again)).toHaveLength(1);
+    expect(await shownDrops(run)).toEqual([{ runId: again.id, kind: 'relay' }]);
+  });
 
   it('The history of the Chat of the ended Run holds the dropped relay, on each page of the turn', async () => {
     const { a, run } = await droppedRelay();
