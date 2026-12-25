@@ -25,7 +25,7 @@ master <- chat-to-chat-messaging/proposal
 | 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership                 |              ~3,450 | none (`Refs #1903`) |
 | 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | A live Run takes an eligible message at a step boundary, and no taken message is lost                         |              ~2,400 | none (`Refs #1903`) |
 | 2d    | `chat-to-chat-messaging/live-signals`   | `chat-to-chat-messaging/live-delivery`  | An eligible message signals the worker and wakes a Run that waits                                             |              ~1,800 | none (`Refs #1903`) |
-| 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting, and the deliveries API       | set at its boundary | none (`Refs #1903`) |
+| 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting, and the deliveries API       |              ~2,050 | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/chat-writer`    | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, and the documentation | set at its boundary | none (`Refs #1903`) |
 | 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/send`           | The transcript notice and the pending list row                                                                |                ~800 | none (`Refs #1903`) |
 | 4     | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/owner-surfaces` | The fallback relay, the failure notice, dropped events, and their notices                                     |              ~1,600 | `Closes #1903`      |
@@ -86,6 +86,7 @@ for each scenario of that requirement passes. Requirement names are from
   - `run-steering`: "A pending item records a producer and a sender"
   - "Only a Chat write creates a chat item"
 - [ ] 2.2 Before the writer is reachable, settle OQ1 of the design. Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
+      Layer 2e proves the nine `chat-messaging` requirements through the writer, which no tool reaches. Its proof of "A worker fails after the write commits" ends at the claim of the redelivered attempt. Layer 2f repeats the scenarios through `write`, settles that Run, and adds the two requirements of `conversation-reads` and `native-file-tools`.
   - "Write sends a Chat-to-Chat message"
   - "Only a whole-Chat locator names a recipient Chat"
   - "Write refuses arguments that have no meaning for a Chat"
@@ -101,6 +102,7 @@ for each scenario of that requirement passes. Requirement names are from
   - `tool-call-permissions`: "Chat writes match the canonical Chat locator"
 - [ ] 2.4 Select the mode of a message-started Run (D3).
       Layer 2b proves these scenarios through the admission service that the writer calls, because no `write` path exists until layers 2e and 2f. Those layers repeat them through the writer and through `write`. It also adds the refusal with `unavailable` that "A disabled mode falls to a lower enabled mode" requires, which completes this task.
+      Layer 2e adds that refusal in the writer. Layer 2f repeats it through `write`.
   - "The owner-accepted mode comes from Runs that the owner started"
   - "A message-started Run takes the lower of two modes"
   - "A disabled mode falls to a lower enabled mode"
@@ -141,7 +143,7 @@ for each scenario of that requirement passes. Requirement names are from
   - `bash-execution`: "A foreground host command moves to the background"
   - `background-jobs`: "A wait ends early without a settlement"
   - `tool-calling`: "A tool can yield to a steer"
-- [ ] 2.7 Set chain membership on each Run start path, reset it when an owner steer or interrupt reaches a Run, charge each accepted write, and refuse at `runs.maxWritesPerChain` (D6, D12). Add the setting to the configuration schema, the defaults, and the example configuration.
+- [x] 2.7 Set chain membership on each Run start path, reset it when an owner steer or interrupt reaches a Run, charge each accepted write, and refuse at `runs.maxWritesPerChain` (D6, D12). Add the setting to the configuration schema, the defaults, and the example configuration.
       Layer 2b finishes the membership of each Run. Layer 2e adds the charge, and with it the count halves of "The owner steers a Run at a count of 40", "Two jobs of a Run that sent nothing share its write chain", and "Two Chats share one write chain".
   - "Each Run is on one write chain"
   - "An action of the owner starts a new write chain"

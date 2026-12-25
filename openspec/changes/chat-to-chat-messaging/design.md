@@ -205,8 +205,10 @@ A Chat write is a native effect, so it starts with the shipped admission check (
 "Native effect admission"). `NativeFilesRepository` locks the source `runs` row, checks the owner,
 the expected attempt, the status, and the cancellation request, and only then records
 `native.attempt` (`runs/native-files-repository.ts:175`). A superseded worker and a stopped Run
-therefore send nothing. The Chat writer records the attempt only when it accepts the write, after
-the other checks of D9, so a refused write leaves no attempt for recovery to find.
+therefore send nothing. That check records the attempt first, because it does both under one lock. A
+later refusal of D9 rolls back the transaction, so a refused write leaves no attempt for recovery to
+find. The transaction also records the `native.result` of an accepted write. A recovery then gives
+the open call its real result.
 
 The lock order is the source `runs` row, then the recipient Chat row, then the write chain row. That
 is the Run-then-Chat order of a shipped delivery (`SPEC.md`, "In-Run steering"), with another Chat
@@ -338,11 +340,20 @@ tool parts. The fork keeps the inline head. A copy rule would modify `owner-chat
 | Archived recipient                              | `conflict`              |
 | No owner-accepted mode, or no settings to start | `unavailable`           |
 | Write chain at its limit                        | `rate_limited`          |
+| A failure that rolled the write back            | `execution_failed`      |
 
 `not_found` reuses the text of the Chat reader, "The Chat resource was not found.", and the same
 owner query, so the three cases cannot diverge. The order of checks is locator, the admission check
 of D4, owner, own Chat, archive, mode, limit. The admission check returns the shipped
 `executor_unavailable`.
+
+A Chat without settings to start gets the refusal only when the message must start a Run. A message
+behind an older one that cannot start is accepted, and its delivery is `queued`.
+
+A failure before the commit sent nothing, so `write` returns `execution_failed` and says so, and the
+source Run continues. The log holds only the kind of the failure, because its text can hold the body.
+Only a failed commit can have sent the message. It stays an unknown outcome, which stops the source
+Run as for each native mutation.
 
 The transaction of a Chat write records a `native.attempt` event for the source Run. A retry of a
 segment starts the model again, and the new call has a new tool call id, so a key on the call cannot
@@ -354,7 +365,8 @@ the Run that sent it fails. A message-started Run that fails this way sends a fa
 ### D10. The result is the delivery word
 
 The structured result is `{ status, operation: 'write', path, delivery }`, and the model text is
-`sent <locator> (<delivery>)`. The word reflects the state at the write. A `steered` message whose Run ends before it takes the message stays pending and follows D2.
+`sent <locator> (<delivery>)`. The word reflects the state at the write, after the start of a Run. A
+message behind an older one that started a Run is therefore `steered` when that Run can take it. A `steered` message whose Run ends before it takes the message stays pending and follows D2.
 
 ### D11. Owner surfaces reuse the notice row
 

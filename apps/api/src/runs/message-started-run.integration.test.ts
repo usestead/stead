@@ -1,8 +1,8 @@
 /**
  * The Run that a Chat-to-Chat message starts on a Chat with no live Run
  * (chat-messaging), on the production services against Postgres and pg-boss.
- * No `write` path exists in this layer, so a message enters through
- * `MessageRunService.admit`, which that path will call.
+ * A message enters through `MessageRunService.admit`, which the writer calls;
+ * the writer has suites of its own.
  *
  * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
