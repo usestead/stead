@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { NotFoundException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 
 import { ChatMessageDeliveriesRepository } from '../chats/chat-message-deliveries.repository';
@@ -19,6 +20,7 @@ import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fix
 import { answer, call, flatten } from '../testing/run-segments.test-fixture';
 import { type ScriptedStep } from '../testing/scripted-model-step';
 import { waitFor } from '../testing/support';
+import { createUser } from '../testing/worker-harness';
 import { nativeReadTool } from '../tools/native-files';
 import { RunAbortRegistry } from './control/run-abort-registry';
 import * as runControl from './run-control';
@@ -269,6 +271,27 @@ describe('a Chat-to-Chat message for a Run that a worker executes', () => {
 
     await expectWokenBy(run, item.id);
   });
+
+  it('The owner withdraws the message that held another', async () => {
+    const low = await endedSource('default');
+    const high = await endedSource('bypass');
+    const { run } = await waitingRun('bypass');
+    const held = await t.write(low, run.chatId, 'low body');
+    const { item } = await t.write(high, run.chatId, 'high body');
+    const waiting = await t.requireRun(run.id);
+
+    const other = await createUser(t.fx.harness.db, 'message-signal-other');
+    await expect(
+      t.withdraw(run.chatId, held.item.id, other),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(await t.pendingIds(run.chatId)).toEqual([held.item.id, item.id]);
+    expect(await t.requireRun(run.id)).toEqual(waiting);
+    expect(waiting.status).toBe('awaiting_jobs');
+
+    await t.withdraw(run.chatId, held.item.id);
+
+    await expectWokenBy(run, item.id);
+  });
 });
 
 describe('a Chat-to-Chat message for a live Run in a stored state', () => {
@@ -422,9 +445,12 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
     expect((await t.requireRun(id)).status).toBe('expired');
   });
 
-  it.each(['message', 'settlement'] as const)(
+  it.each([
+    ['message', 'interrupted'],
+    ['settlement', 'settled'],
+  ] as const)(
     'a message and a job settlement together wake the Run one time: %s first',
-    async (first) => {
+    async (first, cause) => {
       const source = await t.sourceRun('default');
       const { run, job } = await waitingRun();
       let second: Promise<unknown> | undefined;
@@ -447,7 +473,11 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
 
       const woken = await t.requireRun(run.id);
       expect(woken.status).toBe('queued');
-      expect(await resumes(run)).toBe(1);
+      expect(
+        (await t.fx.events(run.id))
+          .filter(({ eventType }) => eventType === 'run.resumed')
+          .map(({ payload }) => payload),
+      ).toMatchObject([{ cause }]);
       expect(
         await t.fx.harness.queue.jobState(RUNS_QUEUE, woken.currentJobId ?? ''),
       ).toBe('queued');
@@ -495,5 +525,100 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
     expect(outcome).toEqual({ kind: 'suspended' });
     expect((await t.requireRun(seeded.run.id)).status).toBe('queued');
     expect(await resumes(seeded.run)).toBe(1);
+  });
+
+  /** A message that is not eligible for a `bypass` Run, then one that is. */
+  async function heldPair(chatId: string) {
+    const [low, high] = [
+      await t.sourceRun('default'),
+      await t.sourceRun('bypass'),
+    ];
+
+    return {
+      low: (await t.write(low, chatId)).item.id,
+      high: (await t.write(high, chatId)).item.id,
+    };
+  }
+
+  it('a withdrawal signals the worker of a Run only for a message that it frees', async () => {
+    const run = await runningRun('bypass');
+    const { low, high } = await heldPair(run.chatId);
+    const notify = vi.spyOn(runControl, 'notifyRunControl');
+
+    await t.withdraw(run.chatId, low);
+
+    expect(notify).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      runId: run.id,
+      kind: 'steer',
+    });
+
+    await t.withdraw(run.chatId, high);
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(await t.requireRun(run.id)).toEqual(run);
+    expect(await t.pendingIds(run.chatId)).toEqual([]);
+  });
+
+  it('a withdrawal that frees no message wakes no Run', async () => {
+    const { run } = await waitingRun('bypass');
+    const { low, high } = await heldPair(run.chatId);
+    const waiting = await t.requireRun(run.id);
+
+    await t.withdraw(run.chatId, high);
+
+    expect(await t.requireRun(run.id)).toEqual(waiting);
+    expect(await resumes(run)).toBe(0);
+    expect(await t.pendingIds(run.chatId)).toEqual([low]);
+  });
+
+  it('a withdrawal in a Chat with no live Run starts none', async () => {
+    const run = await runningRun('bypass');
+    const { low, high } = await heldPair(run.chatId);
+    await t.settle(run, 'cancelled');
+
+    await t.withdraw(run.chatId, low);
+
+    expect(await t.runsOf(run.chatId)).toHaveLength(1);
+    expect(await t.pendingIds(run.chatId)).toEqual([high]);
+  });
+
+  it('a withdrawal that meets a Run on its way to a wait wakes it', async () => {
+    const seeded = await runWithJob('bypass');
+    const { low, high } = await heldPair(seeded.run.chatId);
+    let withdrawn: Promise<unknown> | undefined;
+
+    const outcome = await holdNextEnqueue(
+      () => suspend(seeded),
+      () => {
+        withdrawn = t.withdraw(seeded.run.chatId, low);
+      },
+    );
+
+    await withdrawn;
+
+    expect(outcome).toEqual({ kind: 'suspended' });
+    expect((await t.requireRun(seeded.run.id)).status).toBe('queued');
+    expect(await resumes(seeded.run)).toBe(1);
+    expect(await t.pendingIds(seeded.run.chatId)).toEqual([high]);
+  });
+
+  it('a Run that meets a withdrawal on its way to a wait does not wait', async () => {
+    const seeded = await runWithJob('bypass');
+    const { low } = await heldPair(seeded.run.chatId);
+    const { notifyRunControl } = runControl;
+    let suspended: ReturnType<typeof suspend> | undefined;
+
+    // The withdrawal holds the Chat and has not committed when the Run comes.
+    vi.spyOn(runControl, 'notifyRunControl').mockImplementationOnce(
+      async (...args) => {
+        suspended = suspend(seeded);
+        await t.chatLockWaiter();
+        await notifyRunControl(...args);
+      },
+    );
+    await t.withdraw(seeded.run.chatId, low);
+
+    expect(await suspended).toEqual({ kind: 'ready', cause: 'interrupted' });
+    expect((await t.requireRun(seeded.run.id)).status).toBe('running_model');
   });
 });
