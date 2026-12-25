@@ -21,6 +21,7 @@ import { noopSkillCatalog } from '../../testing/skill-catalog.stub';
 
 import { TenantDbService } from '../../db/tenant-db.service';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { MediaService } from '../../media/media.service';
 import {
   resolveEffortSelection,
@@ -565,6 +566,10 @@ describe('ChatLoopService accept/worker context binding', () => {
       ChatDeliveriesRepository.prototype,
       'deliverPendingJobNotices',
     ).mockResolvedValue(undefined);
+    // The Chat of this suite is a stub with no row to clear a pause on.
+    vi.spyOn(QueuePauseRepository.prototype, 'clear').mockResolvedValue(
+      undefined,
+    );
 
     vi.spyOn(RunsRepository.prototype, 'markStarted').mockImplementation(
       (runId) =>
