@@ -916,7 +916,7 @@ describe('chat deliveries — the steer mode', () => {
         async () => (await runsOf(chatId)).length === 2,
       );
       const order = await modesOf(chatId);
-      // The expiry pauses the queue, and the send that found it clears it.
+      // The send is an act of the owner, so the queue is not paused after it.
       const paused = await isPaused(chatId);
       const res = await fresh;
 

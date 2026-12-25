@@ -6,8 +6,7 @@
  * follow-up does not execute are doubled: the model catalog, the stream
  * bridge, the abort registry, and the queue dispatch.
  *
- * TEST_DATABASE_URL-gated; run by test:integration with the other
- * .integration suites.
+ * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
 
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -58,7 +57,9 @@ import { newChatJob } from '../../testing/chat-job-rows';
 import type { PermissionMode } from '../../db/schema/permission-mode';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
-const describeIfDb = TEST_DB_URL ? describe : describe.skip;
+
+if (TEST_DB_URL === undefined)
+  throw new Error('Run this suite with pnpm --filter api test:integration.');
 
 const MODEL_ID = 'system:openai:gpt-5.4-mini';
 
@@ -134,12 +135,12 @@ function modelValidator(): ModelSelectionValidator {
   };
 }
 
-describeIfDb('follow-up admission', () => {
+describe('follow-up admission', () => {
   let api: Api;
 
   beforeAll(async () => {
-    const ssl = /sslmode=require/.test(TEST_DB_URL!) ? 'require' : false;
-    const sql = postgres(TEST_DB_URL!, { ssl, max: 5 });
+    const ssl = /sslmode=require/.test(TEST_DB_URL) ? 'require' : false;
+    const sql = postgres(TEST_DB_URL, { ssl, max: 5 });
     const db = drizzle({ client: sql });
     const tenantDb = new TenantDbService(db);
     const userId = crypto.randomUUID();

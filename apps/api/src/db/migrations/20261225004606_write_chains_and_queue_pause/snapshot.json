@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "5e3e68eb-f13e-401a-97ce-61730f67a426",
+  "id": "36077aa9-228a-4241-b2a7-3ab752962e3b",
   "prevIds": ["41014a92-58d7-46ee-ab34-c90f06699a3e"],
   "footprints": [
     {
@@ -86,6 +86,26 @@
         "n|tbl|public.runs",
         "n|sch|public",
         "n|col|public.runs.write_chain_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "write_chains",
+        "write_chains_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.write_chains_owner_idx",
+        "n|idx|public.write_chains_owner_idx",
+        "e|idx|public.write_chains_owner_idx",
+        "n|rel|public.write_chains_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.write_chains",
+        "n|sch|public",
+        "n|col|public.write_chains.owner_user_id"
       ]
     },
     {
@@ -278,6 +298,30 @@
         "columns": [
           {
             "value": "write_chain_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "write_chains",
+        "name": "write_chains_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "owner_user_id",
             "isExpression": false,
             "asc": true,
             "nullsFirst": false,

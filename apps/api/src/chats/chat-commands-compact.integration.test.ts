@@ -1,6 +1,7 @@
 /**
  * Idle `/compact` admission over real HTTP and Postgres, with the fake model client.
- * The database suite runs in CI; it is skipped locally when POSTGRES_URL is absent.
+ *
+ * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { INestApplication } from '@nestjs/common';
@@ -28,13 +29,14 @@ import {
 } from '../testing/support';
 import { TEST_PASSWORD } from '../testing/test-password';
 
-const hasDb = !!process.env.POSTGRES_URL;
-const d = hasDb ? describe : describe.skip;
+if (process.env['TEST_DATABASE_URL'] === undefined)
+  throw new Error('Run this suite with pnpm --filter api test:integration.');
+
 const MODEL_ID = 'system:openai:gpt-5.4-mini';
 
 vi.setConfig({ testTimeout: 30_000 });
 
-d('POST /api/v1/chats/:id/messages — idle compaction admission', () => {
+describe('POST /api/v1/chats/:id/messages — idle compaction admission', () => {
   let app: INestApplication;
   let http: Server;
   let models: FakeModelsService;

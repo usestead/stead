@@ -2008,6 +2008,23 @@ describe('chat deliveries — the queue mode', () => {
       expect(await isPaused(chatId)).toBe(false);
     });
 
+    it('A compact queued on the live notice Run clears the pause', async () => {
+      const { chatId, id } = await pausedByPromotion();
+      vi.spyOn(
+        app.get(RunDispatchService),
+        'enqueueInTransaction',
+      ).mockResolvedValue();
+      await produceNotice(chatId, 35);
+      expect(await isPaused(chatId)).toBe(true);
+
+      const queued = await queue(chatId, { text: '/compact' });
+
+      expect(queued.status).toBe(202);
+      expect(queued.body).toMatchObject({ command: 'compact', mode: 'queue' });
+      expect(await isPaused(chatId)).toBe(false);
+      expect(await itemState(id)).toBe('pending');
+    });
+
     it('A refused send and a retried send keep the pause', async () => {
       const { chatId, id } = await pausedByPromotion();
       vi.spyOn(

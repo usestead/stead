@@ -32,6 +32,7 @@ ALTER TABLE "chats" ADD COLUMN "queue_paused_at" timestamp with time zone;--> st
 ALTER TABLE "runs" ADD COLUMN "write_chain_id" uuid DEFAULT gen_random_uuid() NOT NULL;--> statement-breakpoint
 CREATE INDEX "chat_deliveries_write_chain_idx" ON "chat_deliveries" ("write_chain_id") WHERE "write_chain_id" is not null;--> statement-breakpoint
 CREATE INDEX "runs_write_chain_id_idx" ON "runs" ("write_chain_id");--> statement-breakpoint
+CREATE INDEX "write_chains_owner_idx" ON "write_chains" ("owner_user_id");--> statement-breakpoint
 ALTER TABLE "write_chains" ADD CONSTRAINT "write_chains_owner_user_id_users_id_fkey" FOREIGN KEY ("owner_user_id") REFERENCES "users"("id") ON DELETE CASCADE;--> statement-breakpoint
 CREATE POLICY "write_chains_owner" ON "write_chains" AS PERMISSIVE FOR ALL TO public USING (owner_user_id = current_setting('app.current_user_id', true));--> statement-breakpoint
 ALTER TABLE "write_chains" FORCE ROW LEVEL SECURITY;--> statement-breakpoint

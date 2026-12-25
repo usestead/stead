@@ -714,6 +714,7 @@ describe('FollowUpAdmissionService', () => {
       candidate: 'next',
     });
 
+    expect(api.resumeQueue).toHaveBeenCalledWith(chat.id, chat.ownerUserId);
     expect(api.nextCandidate).toHaveBeenCalledWith('@coding', model.id);
     expect(admitted).toMatchObject({
       modelId: nextModel.id,

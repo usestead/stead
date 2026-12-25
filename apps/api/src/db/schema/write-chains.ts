@@ -1,5 +1,12 @@
-import { type InferSelectModel, sql } from 'drizzle-orm';
-import { integer, pgPolicy, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  index,
+  integer,
+  pgPolicy,
+  pgTable,
+  text,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { users } from './auth';
 import { timestamptz } from './columns';
@@ -24,11 +31,11 @@ export const writeChains = pgTable(
     count: integer('count').notNull(),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
-  () => [
+  (t) => [
+    // The delete of a Chat looks up its owner's chains.
+    index('write_chains_owner_idx').on(t.ownerUserId),
     pgPolicy('write_chains_owner', {
       using: sql`owner_user_id = current_setting('app.current_user_id', true)`,
     }),
   ],
 ).enableRLS();
-
-export type WriteChain = InferSelectModel<typeof writeChains>;
