@@ -256,22 +256,31 @@ The guards read recorded facts about the written message that started the turn:
   relay.
 
 The worker reads both guards after it locks the recipient Chat, so of two Runs of one turn only the
-first one sends. It sends in a savepoint. A refusal rolls back the item, the Run that it started,
+first one sends. Every answer to one written message goes to one Chat, so that lock covers the read
+and the insert of each answer. The unique key stays as the invariant of the datastore. The delete of
+the recipient Chat removes the items that show a write back. The worker then looks for the
+`native.result` event of an accepted write to that Chat on the Runs of the turn. With such an event
+no relay was owed, and it records no drop. It sends in a savepoint. A refusal rolls back the item, the Run that it started,
 and the charge. The outer transaction then records the drop on the ended Run. An archived Chat, a
 Chat that does not exist, and the write chain limit have a reason each. A Chat without an available
 mode and a Chat whose stored settings are not valid share the reason `unavailable`. A Run that has a
-drop event sends nothing more, so a redelivered job records one event.
+drop event sends nothing more, so a redelivered job records one event. A relay can go out before the
+owner deletes the recipient Chat, and a Regenerate can then complete. That Run records a drop, which
+is true: its new reply went nowhere.
 
 The final reply is the reply to the last message that reached the Run. A last segment can store no
 reply, for example after a batch of a monitor that needs no answer. The relay then holds the newest
 reply that this Run wrote. A stored reply without text gives no relay. A reply that a follow-up Run
-took over gives none either, because the end of that Run sends its own.
+took over gives none either. The end of that Run sends its own relay or failure notice, unless the
+owner stops it. The recipient Chat then gets nothing.
 
-A `completed` Run with a recorded Stop sends no relay. The final answer can win the race against the
-Stop, and a relay starts work in another Chat. Such a Run also starts no queue item and no pending
+A Run with a cancellation request sends neither a relay nor a failure notice, whatever its terminal
+status. The final answer, a failure, or an expiry can win the race against the Stop, and each kind
+starts work in another Chat. A `completed` Run of this kind also starts no queue item and no pending
 message (D2).
 
-The turn of a written message lasts until the next user message of the owner in the recipient Chat.
+For a follow-up Run, the turn of a written message lasts until the next user message of the owner in
+the recipient Chat.
 The worker follows `runs.source_run_id` from the ended Run back to the first Run, and finds the
 written message that started it. It then looks for a message of the owner between the messages on
 which the two Runs started, as `run.created` records them. The host message alone cannot tell the

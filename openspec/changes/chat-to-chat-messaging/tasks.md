@@ -15,6 +15,7 @@ master <- chat-to-chat-messaging/proposal
        <- chat-to-chat-messaging/owner-surfaces
        <- chat-to-chat-messaging/reply-items
        <- chat-to-chat-messaging/reply-worker
+       <- chat-to-chat-messaging/reply-drops
        <- chat-to-chat-messaging/replies
        <- chat-to-chat-messaging/send
        <- chat-to-chat-messaging/finalize
@@ -30,8 +31,9 @@ master <- chat-to-chat-messaging/proposal
 | 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting                                                              |              ~2,260 | none (`Refs #1903`) |
 | 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/chat-writer`    | The deliveries API for a pending message, the pending list row, and the transcript notice                                                    |              ~1,800 | none (`Refs #1903`) |
 | 4a    | `chat-to-chat-messaging/reply-items`    | `chat-to-chat-messaging/owner-surfaces` | The stored kinds, the context items, and the transcript notices of a fallback relay and a failure notice                                     |              ~1,600 | none (`Refs #1903`) |
-| 4b    | `chat-to-chat-messaging/reply-worker`   | `chat-to-chat-messaging/reply-items`    | The worker that sends a relay or a notice one time, and the event of a dropped one                                                           |              ~2,350 | none (`Refs #1903`) |
-| 4c    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-worker`   | The job at the end of a message-started turn, and the line that says what occurs without a write                                             | set at its boundary | none (`Refs #1903`) |
+| 4b    | `chat-to-chat-messaging/reply-worker`   | `chat-to-chat-messaging/reply-items`    | The worker that sends a relay or a notice one time, and the event of a dropped one                                                           |              ~2,520 | none (`Refs #1903`) |
+| 4c    | `chat-to-chat-messaging/reply-drops`    | `chat-to-chat-messaging/reply-worker`   | The history field and the transcript notice of a dropped relay or notice                                                                     | set at its boundary | none (`Refs #1903`) |
+| 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                                             | set at its boundary | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/replies`        | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, the documentation, and the checks in a running stack | set at its boundary | `Closes #1903`      |
 | F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/send`           | Spec sync, task records, and archive                                                                                                         |         ~0 authored | none                |
 
@@ -44,7 +46,7 @@ The layers are one linear stack, because each reads what the layer below adds.
   can create a Chat-to-Chat message until it merges. It sits above layers 3 and 4, so the owner
   surfaces and the replies exist before a model can send a message. It also holds the
   documentation, the checks in a running stack (tasks 3.3 and 4.7), and the revision boundary.
-- **No Chat-to-Chat message can exist before layer 2f.** Layers 2a to 4c can thus merge when each is
+- **No Chat-to-Chat message can exist before layer 2f.** Layers 2a to 4d can thus merge when each is
   approved, in the order of the stack. Two of them have an effect that an owner or an operator can
   see on its own: layer 2e ships the setting `runs.maxWritesPerChain`, and layer 3 shows the notice
   of a settled background job while its Run is live.
@@ -52,7 +54,7 @@ The layers are one linear stack, because each reads what the layer below adds.
   Q37 on the issue.
 
 The first plan had one layer 2. Layer 1 measured about 2.5 times its estimate, so layer 2 is split
-into six review layers (2a to 2f), each near the review target, and layer 4 is split into three (4a to 4c). The split is for review only. The parts stay
+into six review layers (2a to 2f), each near the review target, and layer 4 is split into four (4a to 4d). The split is for review only. The parts stay
 one safety unit: admission, the authority of the started Run, the eligibility of a message for a
 live Run, the count, and the isolation tests are complete before layer 2f, the switch, merges.
 
@@ -66,17 +68,15 @@ live Run, the count, and the isolation tests are complete before layer 2f, the s
 | 3     | the deliveries API of 2.10, 3.1, 3.2                                                                                                                                       |
 | 4a    | 4.5 without the line on what occurs without a write, and 4.6 without the notice of a dropped relay                                                                         |
 | 4b    | the worker of 4.1, 4.2, and 4.3, and the Run event of 4.4                                                                                                                  |
-| 4c    | the job of 4.1, and the line of 4.5                                                                                                                                        |
+| 4c    | the history field, the web notice, and the tests of the public view for the dropped notice of 4.6                                                                          |
+| 4d    | the job of 4.1, and the line of 4.5                                                                                                                                        |
 | 2f    | the tool path of 2.2, 2.3, the `write` result of 2.10, 2.11, 2.12, 2.13, 3.3, 4.7                                                                                          |
-
-The history field and the transcript notice of a dropped relay (4.6) do not fit into layer 4b. They
-go into a layer of their own above it, before layer 2f. That layer gets its row when it starts.
 
 A task box is ticked in the layer that completes its last requirement.
 
 Create, publish, and rebase each layer with `$gh-stack`. Implement each layer with
 `$openspec-apply-change`. Layer 1 creates `.changeset/chat-to-chat-messaging.md`, and layers 2e, 3,
-4c, and 2f amend it.
+4d, and 2f amend it.
 
 Each task below names the requirements that it verifies. A task verifies a requirement when a test
 for each scenario of that requirement passes. Requirement names are from
@@ -228,28 +228,28 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
 ## 4. `chat-to-chat-messaging/replies`
 
 - [ ] 4.1 Enqueue one job in the settlement transaction for a Run of a message-started turn, and deliver from its worker with the unique key on the written message and the kind (D5). Verify with a test that a second run of the worker sends nothing more.
-      Layer 4b finishes the queue and the worker with the unique key. Layer 4c finishes the job in the settlement transaction.
+      Layer 4b finishes the queue and the worker with the unique key. Layer 4d finishes the job in the settlement transaction.
 - [ ] 4.2 Send the fallback relay with its guards.
-      Layer 4b proves each scenario through the service that the worker calls. Layer 4c finishes the task with the job that the end of the Run enqueues.
+      Layer 4b proves the scenarios through the service that the worker calls. Layer 4a proves the `read` of the reply in "A long final reply names its message". Layer 4d finishes the task with the job that the end of the Run enqueues.
   - "The fallback relay sends the final reply one time"
   - "Some Runs send no fallback relay"
   - "A fallback relay holds only the visible text of the final reply"
   - "A fallback relay and a failure notice follow the rules of a written message"
 - [ ] 4.3 Send the failure notice, and apply both kinds to a follow-up Run.
-      Layer 4b proves the scenarios through the service that the worker calls, with a Run that has not ended in place of a quota wait. Layer 4c finishes the task with the job, and with no job at a quota wait.
+      Layer 4b proves the scenarios through the service that the worker calls, with a Run that has not ended in place of a quota wait. Layer 4d finishes the task with the job, and with no job at a quota wait.
   - "A failure notice tells the sender Chat that the Run ended"
   - "A Run that waits sends nothing"
   - "A follow-up Run continues the turn of its written message"
 - [ ] 4.4 Record a dropped relay or notice as a Run event.
-      Layer 4b records the event with each reason through the service that the worker calls. Layer 4c finishes the task with the job that the end of the Run enqueues.
+      Layer 4b records the event with each reason through the service that the worker calls. Layer 4d finishes the task with the job that the end of the Run enqueues.
   - "A relay or a notice that Stead cannot send is recorded"
 - [ ] 4.5 Add the templates for a fallback relay and a failure notice, and the line that says what occurs without a write. Check the wording with `$prompt-review`.
-      Layer 4a finishes the two templates. Layer 4c finishes the line on what occurs without a write.
+      Layer 4a finishes the two templates. Layer 4d finishes the line on what occurs without a write.
   - "The context item of a fallback relay is information"
   - "The context item of a failure notice has no body"
   - "The context item says what occurs without a write"
 - [ ] 4.6 Render the three notices in the transcript. Verify with stories.
-      Layer 4a finishes the notices of a delivered relay and a delivered failure notice, with their pending rows. The layer above 4b that has the history field finishes the notice of a relay or a notice that Stead dropped. Layer 4b stores its Run event.
+      Layer 4a finishes the notices of a delivered relay and a delivered failure notice, with their pending rows. Layer 4c finishes the notice of a relay or a notice that Stead dropped. Layer 4b stores its Run event.
   - "The transcript shows a fallback relay and a failure notice"
   - "The transcript shows a relay or a notice that Stead dropped"
 - [ ] 4.7 Verify two Chats in a running stack with a limit of 4: the exchange stops with a refused write, and the transcript shows the dropped relay. Add the glossary entries for fallback relay and failure notice. Update the reference pages, the operator page, and the Run event families in `SPEC.md`. Amend the changeset. Verify `pnpm lint:markdown`.
