@@ -21,7 +21,7 @@ import {
 
 import { getApiErrorStatus } from "@/lib/api/errors";
 import {
-  senderChatTitle,
+  otherChatTitle,
   type ChatMessageBodyPayload,
   type ChatMessagePayload,
 } from "@/lib/services/chat/chat-message-notice";
@@ -44,20 +44,23 @@ function useChatIsCached(chatId: string): boolean {
   );
 }
 
-/** The stored title of the sender Chat, as a link once a read finds that Chat.
+/** The stored title of another Chat, as a link once a read finds that Chat.
  *  A failed read keeps the data of an earlier one, so a 404 counts too. */
-function SenderChat({
-  senderChatId,
+export function LinkedChatTitle({
+  chatId,
   title,
-}: Pick<ChatMessagePayload, "senderChatId" | "title">) {
-  const { error } = useChatQuery(senderChatId);
-  const cached = useChatIsCached(senderChatId);
-  const label = senderChatTitle(title);
+}: {
+  chatId: string;
+  title: string | null;
+}) {
+  const { error } = useChatQuery(chatId);
+  const cached = useChatIsCached(chatId);
+  const label = otherChatTitle(title);
 
   if (!cached || getApiErrorStatus(error) === 404) return label;
 
   return (
-    <Link href={`/chat/${senderChatId}`} prefetch={false}>
+    <Link href={`/chat/${chatId}`} prefetch={false}>
       {label}
     </Link>
   );
@@ -84,7 +87,7 @@ function BodyTrigger({
         className="transition-transform group-data-[panel-open]/chat-message:rotate-180"
       />
       <span className="sr-only">
-        {BODY_LABELS[kind].text} from {senderChatTitle(title)}
+        {BODY_LABELS[kind].text} from {otherChatTitle(title)}
       </span>
     </CollapsibleTrigger>
   );
@@ -123,7 +126,7 @@ function FailureNotice({
         <MessagesSquareIcon aria-hidden="true" />
       </MarkerIcon>
       <MarkerContent>
-        The Run in <SenderChat senderChatId={senderChatId} title={title} />{" "}
+        The Run in <LinkedChatTitle chatId={senderChatId} title={title} />{" "}
         {endedRunStatus}
       </MarkerContent>
     </Marker>
@@ -153,8 +156,8 @@ export function ChatMessagePart({ payload }: { payload: ChatMessagePayload }) {
         </MarkerIcon>
         <MarkerContent>
           {labels.from}{" "}
-          <SenderChat
-            senderChatId={payload.senderChatId}
+          <LinkedChatTitle
+            chatId={payload.senderChatId}
             title={payload.title}
           />
         </MarkerContent>

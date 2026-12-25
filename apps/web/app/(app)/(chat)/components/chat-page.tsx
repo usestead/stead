@@ -15,8 +15,7 @@ import { Button } from "@workspace/ui/components/button";
 import { useActiveRuns } from "@/contexts/active-runs-context";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { useMessageTarget } from "@/lib/services/chat/message-target";
-import type { ChatLatestRunResponse } from "@/lib/api/generated/models";
-import type { Compaction } from "@/lib/services/chat/history";
+import type { ChatHistory } from "@/lib/services/chat/history";
 import {
   shouldRenderChatOwner,
   shouldResumeChat,
@@ -50,7 +49,12 @@ import { NewChatGreeting } from "./new-chat-greeting";
 // Module-level so a draft's empty history keeps a stable identity across
 // renders — it is a dependency of the history-adoption effect inside
 // `useChatHistorySync` (see use-chat-conversation.ts).
-const EMPTY_MESSAGES: Array<UIMessage> = [];
+const EMPTY_HISTORY: ChatHistory = {
+  messages: [],
+  compaction: null,
+  latestRun: null,
+  droppedMessages: [],
+};
 
 export type ChatPageProps = {
   chatId: string;
@@ -160,13 +164,15 @@ function deriveChatSessionRender(
 
   if (waiting !== null) return waiting;
 
+  const { messages: chatMessages, ...history } =
+    historyQuery.data ?? EMPTY_HISTORY;
+
   return {
     kind: "ready",
     contentProps: {
       chatId,
-      chatMessages: historyQuery.data?.messages ?? EMPTY_MESSAGES,
-      compaction: historyQuery.data?.compaction ?? null,
-      latestRun: historyQuery.data?.latestRun ?? null,
+      ...history,
+      chatMessages,
       hasOlderMessages: historyQuery.hasNextPage,
       isLoadingOlderMessages: historyQuery.isFetchingNextPage,
       initialChatExists,
@@ -260,12 +266,10 @@ function TargetUnavailable() {
   );
 }
 
-type ChatSessionContentProps = {
+type ChatSessionContentProps = Omit<ChatHistory, "messages"> & {
   persistedChat: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
-  compaction: Compaction | null;
-  latestRun: ChatLatestRunResponse | null;
   hasOlderMessages: boolean;
   isLoadingOlderMessages: boolean;
   initialChatExists: boolean;
@@ -330,10 +334,12 @@ function ChatMarkdownUnavailable({ retry }: { retry: () => void }) {
   );
 }
 
-type ChatSessionMainProps = {
+type ChatSessionMainProps = Pick<
+  ChatHistory,
+  "compaction" | "droppedMessages"
+> & {
   markdown: ReturnType<typeof useChatMarkdownReady>;
   chatId: string;
-  compaction: Compaction | null;
   hasOlderMessages: boolean;
   isLoadingOlderMessages: boolean;
   onLoadOlderMessages: () => void;
@@ -347,6 +353,7 @@ function ChatSessionMain({
   markdown,
   chatId,
   compaction,
+  droppedMessages,
   hasOlderMessages,
   isLoadingOlderMessages,
   onLoadOlderMessages,
@@ -375,6 +382,7 @@ function ChatSessionMain({
         roles={transcript.roles}
         status={status}
         latestRun={transcript.latestRun}
+        droppedMessages={droppedMessages}
         onFollowUp={transcript.onFollowUp}
         displayedError={transcript.displayedError}
         onInspectContext={onInspectContext}

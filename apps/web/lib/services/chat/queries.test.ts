@@ -12,6 +12,7 @@ import {
   type Mock,
 } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
+import { droppedRelay } from "./context-part-fixtures";
 import { messageSeqFromMetadata, type ChatMessagesResponse } from "./history";
 import { rawChatMessage } from "./message-fixtures";
 
@@ -366,6 +367,7 @@ function messagesPage(
     ),
     compaction: null,
     latestRun: null,
+    droppedMessages: [],
   };
 }
 
@@ -450,6 +452,28 @@ describe("toChatHistory", () => {
     });
 
     expect(history.messages.map((message) => message.id)).toEqual(["m3", "m4"]);
+  });
+
+  it("shows a dropped message one time when two pages split its turn", () => {
+    const dropped = { ...droppedRelay, messageId: "m1" };
+
+    const newest = {
+      ...messagesPage([{ id: "m2", seq: 2, text: "reply" }]),
+      droppedMessages: [dropped],
+    };
+
+    newest.messages[0].inReplyTo = "m1";
+
+    const older = {
+      ...messagesPage([{ id: "m1", seq: 1, text: "message" }]),
+      droppedMessages: [dropped],
+    };
+
+    const read = (...pages: Array<ChatMessagesResponse>) =>
+      toChatHistory({ pages, pageParams: [null, 2] }).droppedMessages;
+
+    expect(read(newest)).toEqual([{ rowId: "m2", items: [dropped] }]);
+    expect(read(newest, older)).toEqual([{ rowId: "m1", items: [dropped] }]);
   });
 
   it("keeps a target-ended page chronological and uses its checkpoint snapshot", () => {

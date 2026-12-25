@@ -9,7 +9,14 @@
 import { asc, eq } from 'drizzle-orm';
 
 import { ChatsRepository } from '../chats/chats-repository';
-import { chatDeliveries, messages, runs, type Run } from '../db/schema';
+import { toSharedChatResponse } from '../chats/dto/chats.dto';
+import {
+  chatDeliveries,
+  messages,
+  runEvents,
+  runs,
+  type Run,
+} from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
@@ -515,6 +522,152 @@ describe('the end of a Run of a message-started turn', () => {
     expect(await receivedIn(t, a)).toEqual([]);
     expect(await t.runsOf(a)).toEqual(before);
     expect(await t.chainCount(run.writeChainId)).toBe(count);
+  });
+
+  /** Stead dropped the relay of a completed Run, because its chain is full. */
+  async function droppedRelay() {
+    const { a, run } = await startedTurn();
+    await t.fx.db((tx) =>
+      new ChatsRepository(tx).update(a, t.fx.userId, { title: 'Sender plan' }),
+    );
+    config().runs.maxWritesPerChain = 5;
+    await t.setChainCount(run.writeChainId, 5);
+
+    const ended = await complete(run);
+    expect(await drops(ended)).toHaveLength(1);
+
+    return { a, run: ended };
+  }
+
+  /** The Runs whose dropped messages the owner sees in the Chat of `run`. */
+  const shownDrops = async (run: Run) =>
+    (
+      await t
+        .chatsService()
+        .getChatMessages(run.chatId, t.fx.userId, { limit: 100 })
+    )?.droppedMessages.map(({ runId, kind }) => ({ runId, kind }));
+
+  it('A Regenerate that sends its relay takes the notice of the dropped one away', async () => {
+    const { a, run } = await droppedRelay();
+    const again = await t.followUp(run, 'regenerate');
+
+    // The old reply stays until the new Run replaces it.
+    expect(await shownDrops(run)).toEqual([{ runId: run.id, kind: 'relay' }]);
+
+    await complete(again, [text('Another reply')]);
+
+    expect(await kindsIn(a)).toEqual(['relay']);
+    expect(await shownDrops(run)).toEqual([]);
+  });
+
+  it('A Regenerate that ends before its dispatch keeps the notice', async () => {
+    const { run } = await droppedRelay();
+    const again = await t.followUp(run, 'regenerate');
+    await t.settle(again, 'failed');
+
+    expect(await shownDrops(run)).toEqual([{ runId: run.id, kind: 'relay' }]);
+  });
+
+  it('Two dropped relays of one turn show one notice, of the Run with the reply', async () => {
+    const { a, run } = await droppedRelay();
+    const again = await t.followUp(run, 'regenerate');
+    await t.setChainCount(again.writeChainId, 5);
+    await complete(again, [text('Another reply')]);
+
+    expect(await kindsIn(a)).toEqual([]);
+    expect(await drops(again)).toHaveLength(1);
+    expect(await shownDrops(run)).toEqual([{ runId: again.id, kind: 'relay' }]);
+  });
+
+  it('The history of the Chat of the ended Run holds the dropped relay, on each page of the turn', async () => {
+    const { a, run } = await droppedRelay();
+
+    const read = (
+      chatId: string,
+      options: { limit: number; beforeSeq?: number } = { limit: 100 },
+      userId = t.fx.userId,
+    ) => t.chatsService().getChatMessages(chatId, userId, options);
+
+    const expected = [
+      {
+        runId: run.id,
+        messageId: run.messageId,
+        kind: 'relay',
+        reason: 'write_chain_limit',
+        recipientChatId: a,
+        recipientTitle: 'Sender plan',
+      },
+    ];
+
+    expect((await read(run.chatId))?.droppedMessages).toEqual(expected);
+
+    // The page border is between the host message and the reply to it.
+    const newest = await read(run.chatId, { limit: 1 });
+    const [reply] = newest?.messages ?? [];
+    expect(reply).toMatchObject({ role: 'assistant' });
+    expect(newest?.droppedMessages).toEqual(expected);
+
+    const older = await read(run.chatId, { limit: 1, beforeSeq: reply?.seq });
+    expect(older?.messages).toMatchObject([{ id: run.messageId }]);
+    expect(older?.droppedMessages).toEqual(expected);
+
+    // The older turns of that Chat, and Chat A, have none.
+    const before = await read(run.chatId, {
+      limit: 100,
+      beforeSeq: older?.messages[0]?.seq,
+    });
+
+    expect(before?.messages).not.toEqual([]);
+    expect(before?.droppedMessages).toEqual([]);
+    expect((await read(a))?.droppedMessages).toEqual([]);
+
+    const other = await createUser(t.fx.harness.db, 'drop-reader');
+    expect(await read(run.chatId, { limit: 100 }, other)).toBeUndefined();
+  });
+
+  it('The public view and the forks of that Chat hold nothing of the dropped relay', async () => {
+    const { a, run } = await droppedRelay();
+    const other = await createUser(t.fx.harness.db, 'drop-visitor');
+    const service = t.chatsService();
+    await t.fx.db((tx) =>
+      new ChatsRepository(tx).update(run.chatId, t.fx.userId, {
+        visibility: 'public',
+      }),
+    );
+
+    // The public view has no identity, and row security hides each Run event.
+    expect(
+      await t.fx.harness.tenantDb.runAsPublic((tx) =>
+        tx.select().from(runEvents),
+      ),
+    ).toEqual([]);
+
+    const shared = await service.getSharedChat(run.chatId);
+    const sharedFork = await service.forkSharedChat(run.chatId, other);
+    const ownerFork = await service.forkChat(run.chatId, t.fx.userId);
+
+    if (!shared || !sharedFork || !ownerFork)
+      throw new Error('The Chat was not shared and forked.');
+
+    const views = [
+      toSharedChatResponse(shared.chat, shared.messages),
+      await service.getChatMessages(sharedFork.id, other, { limit: 100 }),
+      await service.getChatMessages(ownerFork.id, t.fx.userId, { limit: 100 }),
+    ];
+
+    for (const view of views) {
+      const json = JSON.stringify(view);
+      expect(json).toContain('Done');
+      expect(json).not.toContain('write_chain_limit');
+      expect(json).not.toContain('Sender plan');
+      expect(json).not.toContain(a);
+    }
+
+    expect(views[0]).not.toHaveProperty('droppedMessages');
+    expect(views.slice(1)).toMatchObject([
+      { droppedMessages: [] },
+      { droppedMessages: [] },
+    ]);
   });
 
   it('A job with another owner changes nothing in the Chats of either owner', async () => {
