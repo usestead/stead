@@ -68,7 +68,10 @@ What ships today:
 The item has the sender Chat as `sender_ref`, no parts, and columns for the body, the kind
 (`written`, `relay`, or `failure`), the title of the sender Chat at the write, the source Run, the
 permission mode of that Run, and the write chain. The title is a copy, so the pending list and the
-context item need no read of a sender Chat that the owner may have deleted. A fallback relay and a failure notice are the same row with another kind, so one delivery
+context item need no read of a sender Chat that the owner may have deleted. It is null for a Chat
+without a title. A check constraint binds the producer `chat` to the mode `chat`. It requires the
+sender, the kind, the source Run, the write chain, and no parts, and a body for a written message. It
+refuses the message columns on an item of another producer. A fallback relay and a failure notice are the same row with another kind, so one delivery
 path serves all three.
 
 The body is not a part. `storeDeliveredMessage` (`runs/segment-delivery-close.ts:207`) copies the
@@ -250,17 +253,17 @@ decision: Leo's Chats hold long discussions, and a per-chain count of writes is 
 
 ### D7. One context producer, authored at dispatch
 
-`chat-message` joins `CONTEXT_ITEM_RAIL` after `monitor`. The item is authored in the transaction that
-dispatches the model request, from the delivered rows, as job notices are
-(`runs/job-notices/job-notice-context.ts`). The relation line and the line about a write back depend
+`chat-message` joins `CONTEXT_ITEM_RAIL` after `monitor`. The item is rendered from the delivered
+rows in the preparation transaction, as job notices are (`runs/job-notices/job-notice-context.ts`),
+and stored only in the transaction that dispatches the model request. The relation line and the line about a write back depend
 on that Run, and an item that a Run took and never dispatched then leaves no copy in the history. Its payload
 holds `kind`, `senderChatId`, `sourceRunId`, `relation`, `title`, `body`, and the locator of the
 artifact or of the relayed reply. Those fields are the hook for
 [#2479](https://github.com/usestead/stead/issues/2479).
 
-The body rule copies the `<file>` precedent (`chats/instructions-item.ts:190`): the shared
-reserved-name rule, then an escape of each tag-shaped `chat-message` token. The title uses the rule
-of the shared Chat row (`chats/chat-row.ts:21`). A title is partly model-written, since Stead
+The body rule is the shared reserved-name rule (`neutralizeReservedDelimiters`), then an escape of
+each `chat-message` tag token. The title uses the rule of the shared Chat row (`chatTitleLabel` in
+`chats/chat-row.ts`), then the same tag escape, so a title cannot open a second element. A title is partly model-written, since Stead
 generates it from the first message, so it sits on its own labelled line and not inside a host
 sentence.
 
@@ -273,14 +276,19 @@ fallback relay still carries its final reply.
 
 ### D8. A long written message spills into an artifact of the recipient Chat
 
-The author uses the shipped artifact store in the dispatch transaction of D7, as settled jobs do
-(`jobs/bash-registry/bash-job-store.ts:145`). The tool name is `write`, the tool that made the
+The author uses the shipped artifact store, as settled jobs do
+(`jobs/bash-registry/bash-job-store.ts:145`). The preparation transaction of D7 reserves the artifact
+number, because the rendered item names it. The dispatch transaction inserts the artifact. A reserved
+number can stay unused: a compaction can cause a second preparation, or an attempt can end before its
+dispatch. The tool name is `write`, the tool that made the
 content, so the locator is `artifact://write-<n>` and `tool-artifacts` needs no change. The row names
 the receiving Run and the delivery id in place of a tool call id.
 
-The shipped condition applies: Stead stores the artifact only when the receiving Run can read it.
-The inline part is the head of the body up to the shipped cap of 16,000 UTF-16 units
-(`packages/runtime-safety`, `RESULT_TRUNCATE_CHARS`).
+Stead stores the artifact only when the receiving Run can `read` its locator. This condition is
+narrower than the shipped one, which also counts the host files of `bash`: the item names only an
+`artifact://` locator, and host `bash` cannot open it. The inline part is the head of the body up to the shipped cap of 16,000 UTF-16 units
+(`packages/runtime-safety`, `RESULT_TRUNCATE_CHARS`). The stored `body` field of the item holds that
+head, and the artifact holds the full body.
 
 An owner fork of the recipient does not copy this artifact, because `fork-artifacts.ts` reads only
 tool parts. The fork keeps the inline head. A copy rule would modify `owner-chat-forks`, which
@@ -410,8 +418,8 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 ## Migration Plan
 
 The schema change is additive: one table, one column on `runs` with a default, nullable columns on
-`chat_deliveries` for the body, the kind, the source Run, and the write chain, and one more value
-for two text columns that have no database enum. The column default gives each existing Run a chain of its own. One statement in the migration sets the queue pause for each Chat that has a pending owner item and no live Run, because such a queue is paused today without a stored state.
+`chat_deliveries` for the body, the kind, the title, the source Run, and the write chain, a check
+constraint on those columns, and one more value for two text columns that have no database enum. The column default gives each existing Run a chain of its own. One statement in the migration sets the queue pause for each Chat that has a pending owner item and no live Run, because such a queue is paused today without a stored state.
 
 An installation that allows the whole `write` tool admits Chat writes from the first deploy. The
 operator page says how a reject clause refuses them in a `default` Run, and that `bypass` skips it.

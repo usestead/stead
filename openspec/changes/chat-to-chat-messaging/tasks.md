@@ -19,7 +19,7 @@ master <- chat-to-chat-messaging/proposal
 | Layer | Branch                                  | Parent                                  | Owns                                                                                           |   Authored estimate | Closes              |
 | ----- | --------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------: | ------------------- |
 | 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                     |              ~2,200 | none (`Refs #1903`) |
-| 2a    | `chat-to-chat-messaging/message-item`   | `chat-to-chat-messaging/foundations`    | The pending item of a Chat-to-Chat message, its context item, and the body artifact            |              ~1,400 | none (`Refs #1903`) |
+| 2a    | `chat-to-chat-messaging/message-item`   | `chat-to-chat-messaging/foundations`    | The pending item of a Chat-to-Chat message, its context item, and the body artifact            |              ~2,200 | none (`Refs #1903`) |
 | 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership  |              ~1,800 | none (`Refs #1903`) |
 | 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | Delivery of a message to a live Run                                                            | set at its boundary | none (`Refs #1903`) |
 | 2d    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/live-delivery`  | `write` on a Chat locator, the charge and the limit, the deliveries API, and the documentation | set at its boundary | none (`Refs #1903`) |
@@ -76,6 +76,7 @@ for each scenario of that requirement passes. Requirement names are from
 ## 2. Layers 2a to 2d: `message-item`, `message-runs`, `live-delivery`, `send`
 
 - [x] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the body, the kind, the title, and the source Run (D1). Verify that `pnpm db:generate` reports no schema changes.
+      Layer 2a proves these scenarios with rows stored through the repository that the writer calls, because no `write` path exists until layer 2d. Layer 2d repeats them through `write`.
   - `run-steering`: "A pending item records a producer and a sender"
   - "Only a Chat write creates a chat item"
 - [ ] 2.2 Add the Chat writer beside the Chat reader, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
@@ -149,6 +150,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "The context item tells the model how to write back"
   - `context-injection`: "Co-occurring items have a total author-time order"
 - [x] 2.9 Store a long body as an artifact of the recipient Chat (D8).
+      Layer 2a proves these scenarios with rows stored through the repository that the writer calls, because no `write` path exists until layer 2d. Layer 2d repeats them through `write`.
   - "A long written message is bounded as a tool result is"
   - "A body artifact needs a way to read it"
 - [ ] 2.10 Return the delivery in the `write` result, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.
