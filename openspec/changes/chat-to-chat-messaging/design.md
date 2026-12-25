@@ -245,19 +245,21 @@ payload holds the Run id and the owner id, and never the text of a reply. Both c
 the ended Run.
 
 One method, `RunDispatchService.enqueueMessageReply`, decides whether an ended Run gets a job. It
-gives none to a `cancelled` Run and none to a Run that answers no written message. An ordinary Run
-of the owner costs no query. Each path that ends a turn Run calls that method after the terminal
-event:
+gives none to a `cancelled` Run and none to a Run that answers no written message. A Run that an owner
+send starts costs no query. A follow-up Run reads its source Runs, and a job-notice Run with the
+origin `agent` costs one lookup, in the transaction of the end. Each path that can end a turn Run with
+a status other than `cancelled` calls that method after the terminal event:
 
 - the settlement of a worker (`RunSettlement`), which also covers the dead letter of a Run;
 - the claim of a worker that finds the Run expired or stopped (`AttemptSettlement.settleAtClaim`);
 - the expiry of a stuck Run by an act of the owner (`claimActiveRunSlot`);
 - the failure of a Run that the queue refused (`RunDispatchService.dispatch`).
 
-In the first three paths a refused job rolls back the end of the Run. The last path uses a savepoint,
-because that Run must free its Chat although the queue is down (`durable-runs`). Stead then logs the
-refused job, and the sender Chat gets nothing. Only a follow-up Run of the turn can come there, since
-a message-started Run enters the queue in the transaction that creates it. A Run with a cancellation
+In the first two paths a refused job rolls back the end of the Run. The last two paths use a
+savepoint, because the end of that Run must free its Chat although the queue refuses jobs
+(`durable-runs`). Stead then logs the kind of the failure, and the sender Chat gets nothing. No Run
+event records it. Only a follow-up Run of the turn can come to the last path, since a message-started
+Run enters the queue in the transaction that creates it. A Run with a cancellation
 request can have a job when it does not end `cancelled`. The worker owns the rule on a Stop, and it
 sends nothing for that Run.
 

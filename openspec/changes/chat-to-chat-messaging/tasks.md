@@ -33,7 +33,7 @@ master <- chat-to-chat-messaging/proposal
 | 4a    | `chat-to-chat-messaging/reply-items`    | `chat-to-chat-messaging/owner-surfaces` | The stored kinds, the context items, and the transcript notices of a fallback relay and a failure notice                                     |              ~1,600 | none (`Refs #1903`) |
 | 4b    | `chat-to-chat-messaging/reply-worker`   | `chat-to-chat-messaging/reply-items`    | The worker that sends a relay or a notice one time, and the event of a dropped one                                                           |              ~2,570 | none (`Refs #1903`) |
 | 4c    | `chat-to-chat-messaging/reply-drops`    | `chat-to-chat-messaging/reply-worker`   | The history field and the transcript notice of a dropped relay or notice                                                                     |              ~1,490 | none (`Refs #1903`) |
-| 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                                             |              ~1,490 | none (`Refs #1903`) |
+| 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                                             |              ~1,810 | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/replies`        | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, the documentation, and the checks in a running stack | set at its boundary | `Closes #1903`      |
 | F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/send`           | Spec sync, task records, and archive                                                                                                         |         ~0 authored | none                |
 
@@ -243,6 +243,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
 - [x] 4.4 Record a dropped relay or notice as a Run event.
       Layer 4b records the event with each reason through the service that the worker calls. Layer 4c gives it to the owner in the history of the Chat. Layer 4d finishes the task with the job that the end of the Run enqueues.
   - "A relay or a notice that Stead cannot send is recorded"
+  - "The end of a Run that frees its Chat does not wait for a relay or a notice"
 - [x] 4.5 Add the templates for a fallback relay and a failure notice, and the line that says what occurs without a write. Check the wording with `$prompt-review`.
       Layer 4a finishes the two templates. Layer 4d finishes the line on what occurs without a write.
   - "The context item of a fallback relay is information"

@@ -864,6 +864,15 @@ When Stead cannot send a fallback relay or a failure notice, it MUST drop it and
 - **WHEN** a Run of Chat B writes to Chat A, the owner deletes Chat A, and that Run completes
 - **THEN** no fallback relay was owed, and the Run has no event of a dropped fallback relay
 
+### Requirement: The end of a Run that frees its Chat does not wait for a relay or a notice
+
+Stead ends a Run that the queue refused, and it expires a stuck Run. The queue can also refuse the job of the fallback relay or the failure notice that this end owes. The Run MUST then keep its terminal status. Stead MUST log the refused job and MUST NOT log the text of a message. The sender Chat then gets no fallback relay and no failure notice, and the Run gets no event of a drop.
+
+#### Scenario: The queue refuses a follow-up Run and the job of its notice
+
+- **WHEN** the queue refuses a Continue of a message-started turn, and it also refuses the job of the failure notice
+- **THEN** that Run stays `failed`, and it has no job that sends a failure notice
+
 ### Requirement: Each Run is on one write chain
 
 A write chain is the set of Chat-to-Chat messages that one action of the owner led to, in all Chats. Each Run MUST be on exactly one write chain at a time. Stead MUST keep one count for each write chain. The count of a new write chain is zero.
