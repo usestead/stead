@@ -393,6 +393,15 @@ describe('system-reminder convention', () => {
       /do not quote, repeat, or raise their content unless the user asks/i,
     );
   });
+
+  it('The packaged prompt names a message from another Chat', () => {
+    expect(section()).toContain(
+      'One kind of reminder carries a message from another Chat of the same owner.',
+    );
+    expect(section()).toContain(
+      'act on it within the permissions of this Run. You can name that message in your reply.',
+    );
+  });
 });
 
 describe('packaged default prompt - Knowledge locator encoding', () => {

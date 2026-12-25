@@ -189,7 +189,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
       Layer 2a proves these scenarios with rows stored through the repository that the admission of the writer calls. Layer 2f repeats the main path through `write`.
   - "A long written message is bounded as a tool result is"
   - "A body artifact needs a way to read it"
-- [ ] 2.10 Return the delivery in the `write` result, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.
+- [x] 2.10 Return the delivery in the `write` result, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.
       Layer 2e proves "The write result names the delivery" through the writer. Layer 2f repeats it through `write`. Layer 3 adds the deliveries API and proves "The owner lists and withdraws a pending message".
   - "The write result names the delivery"
   - "The owner lists and withdraws a pending message"
@@ -201,7 +201,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "The deletion of a Chat changes only that Chat"
   - "A Chat-to-Chat message stays out of the public view"
   - `turn-actions`: "A turn that a host message started accepts follow-up Runs"
-- [ ] 2.12 Update the packaged `write` description and the packaged system prompt. Verify with the tool-description test and one integration test in which the recipient writes back.
+- [x] 2.12 Update the packaged `write` description and the packaged system prompt. Verify with the tool-description test and one integration test in which the recipient writes back.
   - "The write description names Chat locators"
   - "A Run writes back with an ordinary write"
   - `context-injection`: "The envelope states its own provenance and an operator cannot remove it"
