@@ -3,7 +3,7 @@
  * message-started Runs share (chat-messaging), on the production services of a
  * worker harness. By default the harness consumes no Run, so each Run stays in
  * the state the test gives it. A message enters through `MessageRunService.admit`
- * (`write`), or through the writer of a claimed Run (`claim`, `callWrite`).
+ * (`write`), or through the `write` tool of a claimed Run (`claim`, `callWrite`).
  * Imported by `*.integration.test.ts` files only.
  */
 
@@ -46,6 +46,7 @@ import { CHAT_MESSAGE_REPLIES_QUEUE } from '../runs/run-queues';
 import { RunWaitService } from '../runs/run-wait.service';
 import { RunsRepository } from '../runs/runs-repository';
 import { ArtifactsRepository } from '../tools/artifacts';
+import { nativeWriteTool } from '../tools/native-files';
 import { type ToolContext } from '../tools/types';
 import { noopQueryEmbedder } from './chat-search-query-embedder.stub';
 import { noopEmbedDispatch } from './search-embed-dispatch.stub';
@@ -284,17 +285,25 @@ export function useChatMessageRunsFixture(
     return boundary(run);
   }
 
-  /** One `write` call of a claimed Run, through the writer of the worker. */
-  const callWrite = (
+  /** One `write` call of a claimed Run, through the tool and the worker's writer. */
+  const callWrite = async (
     context: ToolContext,
     path: string,
     input: { content?: string; replace?: boolean; toolCallId?: string } = {},
   ) => {
-    const { toolCallId = randomUUID(), content = 'Review round 3' } = input;
+    const {
+      toolCallId = randomUUID(),
+      content = 'Review round 3',
+      replace,
+    } = input;
 
-    return service(ChatMessageWriter).write(
-      { ...context, toolCallId },
-      { path, content, replace: input.replace },
+    return nativeWriteTool.execute(
+      {
+        ...context,
+        toolCallId,
+        writeChatMessage: service(ChatMessageWriter).write,
+      },
+      { path, content, ...(replace !== undefined && { replace }) },
     );
   };
 

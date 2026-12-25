@@ -135,6 +135,36 @@ function trustedContext(root?: string): ToolContext {
   };
 }
 
+describe('a write on a Chat locator', () => {
+  const chatId = '3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b';
+
+  it.each([`chat://${chatId}`, `CHAT://${chatId.toUpperCase()}`])(
+    'A Chat write needs no Machine: %s',
+    async (path) => {
+      const request = vi.spyOn(MachineConnector.prototype, 'request');
+      const sent: ToolResult = { status: 'success', delivery: 'queued' };
+
+      const writeChatMessage = vi
+        .fn<NonNullable<ToolContext['writeChatMessage']>>()
+        .mockResolvedValue(sent);
+
+      // A bound Workspace and a default Machine, so a path that is not routed
+      // by its scheme would reach the connector.
+      const context = {
+        ...trustedContext(`${LOCAL_PREFIX}/work`),
+        writeChatMessage,
+      };
+
+      const input = { path, content: 'Review round 3' };
+
+      expect(await nativeWriteTool.execute(context, input)).toBe(sent);
+      expect(writeChatMessage).toHaveBeenCalledExactlyOnceWith(context, input);
+      expect(request).not.toHaveBeenCalled();
+      request.mockRestore();
+    },
+  );
+});
+
 describe('native tool admission', () => {
   const context: ToolContext = {
     configuredCredentials: [],

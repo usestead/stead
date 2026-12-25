@@ -25,6 +25,7 @@ export type ToolContextServices = Pick<
   | 'permissionPolicy'
   | 'bashJobs'
   | 'attachMonitor'
+  | 'writeChatMessage'
   | 'decisions'
   | 'machines'
   | 'machineStatus'
@@ -111,6 +112,7 @@ function jobFields(services: ToolContextServices, scope: ToolContextScope) {
   return {
     bashJobs: services.bashJobs,
     attachMonitor: services.attachMonitor,
+    writeChatMessage: services.writeChatMessage,
     jobSettings: {
       selector,
       effort: selectedEffort,

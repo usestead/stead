@@ -1,9 +1,10 @@
 /**
  * Which `write` calls of a Run reach another Chat (chat-messaging), through the
- * writer of the worker against Postgres and pg-boss. A refused call must leave
- * no trace: no item, no message, no Run, no queue job, no charge, and no native
- * attempt. No tool reaches the writer in this layer, so a test calls it with
- * the context that a claimed Run gives its tools.
+ * `write` tool and the writer of the worker, against Postgres and pg-boss. A
+ * refused call must leave no trace: no item, no message, no Run, no queue job,
+ * no charge, and no native attempt. A test calls the tool with the context of a
+ * claimed Run. `chat-write-tool.integration.test.ts` sends through the model
+ * loop.
  *
  * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
