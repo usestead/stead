@@ -716,7 +716,7 @@ A turn that a written message started can end with a `completed` Run. If no Run 
 
 ### Requirement: Some Runs send no fallback relay
 
-Stead MUST send no fallback relay for a written message that joined a Run. It MUST send none for a Run that a fallback relay or a failure notice started. It MUST send none for a `cancelled` Run, and none when the final reply has no text.
+Stead MUST send no fallback relay for a written message that joined a Run. It MUST send none for a Run that a fallback relay or a failure notice started. It MUST send none for a `cancelled` Run, and none for a `completed` Run that has a recorded Stop. It MUST send none when the final reply has no text.
 
 #### Scenario: A steered message gets no relay
 
@@ -732,6 +732,11 @@ Stead MUST send no fallback relay for a written message that joined a Run. It MU
 
 - **WHEN** a failure notice starts a Run in Chat A, and that Run completes with no write
 - **THEN** Chat B gets no fallback relay
+
+#### Scenario: A stopped Run completes
+
+- **WHEN** the owner stops a Run that a message from Chat A started, and that Run ends `completed`
+- **THEN** Chat A gets no fallback relay
 
 ### Requirement: A fallback relay holds only the visible text of the final reply
 
@@ -793,7 +798,7 @@ The context item of a failure notice MUST name the Chat of the Run that ended an
 
 ### Requirement: A follow-up Run continues the turn of its written message
 
-A written message can start a turn that the owner then continues with a Continue or a Regenerate. That follow-up Run MUST follow the fallback relay rules and the failure notice rules of the turn. Stead MUST send a maximum of one fallback relay and one failure notice for one written message. A follow-up Run of a later turn that no written message started MUST send neither.
+A written message can start a turn that the owner then continues with a Continue or a Regenerate. That follow-up Run MUST follow the fallback relay rules and the failure notice rules of the turn. Stead MUST send a maximum of one fallback relay and one failure notice for one written message. That turn lasts until the next user message of the owner in the recipient Chat. A follow-up Run that starts on that message or after it MUST send neither.
 
 #### Scenario: A Continue sends the relay that the failed Run did not send
 
@@ -841,7 +846,7 @@ The Run that ended is the source Run of a fallback relay and of a failure notice
 
 ### Requirement: A relay or a notice that Stead cannot send is recorded
 
-When Stead cannot send a fallback relay or a failure notice, it MUST drop it and append a Run event to the Run that ended. The event MUST record the kind and one reason. The reasons are a recipient Chat that does not exist, an archived recipient Chat, no available mode, and the write chain limit. Stead MUST tell no model.
+When Stead cannot send a fallback relay or a failure notice, it MUST drop it and append a Run event to the Run that ended. The event MUST record the kind and one reason. The reasons are a recipient Chat that does not exist, an archived recipient Chat, no available mode or settings, and the write chain limit. Stead MUST tell no model.
 
 #### Scenario: The limit drops a relay
 
