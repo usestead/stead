@@ -26,7 +26,6 @@ import { observeBashJob } from '../jobs/bash-registry/bash-monitor-capture';
 import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
 import { ChatCommandsService } from '../chats/commands/chat-commands.service';
 import { ModelsService } from '../models/models.service';
-import { CHAT_MESSAGE_REPLIES_QUEUE } from './run-queues';
 import { ProviderFailure } from '../models/provider-failure';
 import { estimateModelRequestTokens } from '../compaction/compaction';
 import { CompactionService } from '../compaction/compaction.service';
@@ -1206,14 +1205,6 @@ describe('Bash monitor on a real Machine', () => {
         state: 'delivered',
         runId: successor.id,
       });
-
-      // The end of a monitor Run owes nothing to another Chat.
-      expect(
-        await fx.harness.queue.jobState(
-          CHAT_MESSAGE_REPLIES_QUEUE,
-          successor.id,
-        ),
-      ).toBe('absent');
 
       const trigger = (await fx.messages(owner.chatId)).find(
         ({ id }) => id === successor.messageId,

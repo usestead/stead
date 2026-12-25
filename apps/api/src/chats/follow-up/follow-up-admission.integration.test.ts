@@ -153,7 +153,7 @@ describe('follow-up admission', () => {
     const dispatch: RunDispatcher = {
       dispatch: vi.fn(async () => {}),
       jobState,
-      enqueueMessageReply: () => Promise.resolve(),
+      enqueueMessageReplyInSavepoint: () => Promise.resolve(),
     };
 
     const bridge: RunStreamResponder = {
@@ -1045,7 +1045,7 @@ describe('follow-up admission', () => {
         {
           dispatch: vi.fn(async () => {}),
           jobState: api.jobState,
-          enqueueMessageReply: () => Promise.resolve(),
+          enqueueMessageReplyInSavepoint: () => Promise.resolve(),
         },
       );
 
@@ -1219,7 +1219,7 @@ describe('follow-up admission', () => {
         {
           dispatch: vi.fn(async () => {}),
           jobState: api.jobState,
-          enqueueMessageReply: () => Promise.resolve(),
+          enqueueMessageReplyInSavepoint: () => Promise.resolve(),
         },
       );
 

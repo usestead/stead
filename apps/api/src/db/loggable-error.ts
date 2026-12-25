@@ -11,6 +11,8 @@
  */
 import { DrizzleQueryError } from 'drizzle-orm';
 
+import { pgErrorCode } from './pg-error';
+
 /**
  * `error`'s own message for a reader outside the server — a Run's stored error,
  * which the owner reads — with the same rule: a failed query reports its
@@ -35,4 +37,11 @@ export function loggableError(error: unknown): string {
   return error instanceof Error
     ? (error.stack ?? error.message)
     : String(error);
+}
+
+/** The SQLSTATE or the class of an error whose text can hold owner content. */
+export function failureKind(error: unknown): string {
+  return (
+    pgErrorCode(error) ?? (error instanceof Error ? error.name : 'unknown')
+  );
 }

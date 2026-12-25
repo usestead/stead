@@ -79,8 +79,8 @@ function makeApi(state: JobState) {
   const markFinished = vi.spyOn(RunsRepository.prototype, 'markFinished');
   const append = vi.spyOn(RunEventsRepository.prototype, 'append');
   const instanceConfig: InstanceConfigReader = { config: BUILT_IN_DEFAULTS };
-  const enqueueMessageReply = vi.fn(() => Promise.resolve());
-  const dispatch = { jobState, enqueueMessageReply };
+  const enqueueMessageReplyInSavepoint = vi.fn(() => Promise.resolve());
+  const dispatch = { jobState, enqueueMessageReplyInSavepoint };
 
   const slot = {
     tx,
@@ -94,7 +94,7 @@ function makeApi(state: JobState) {
   return {
     slot,
     jobState,
-    enqueueMessageReply,
+    enqueueMessageReplyInSavepoint,
     findActiveByChatId,
     markFinished,
     append,
@@ -165,7 +165,7 @@ describe('clearActiveRunSlot', () => {
     );
   });
   it('enqueues what the expired Run owes to another Chat, after its event', async () => {
-    const { slot, enqueueMessageReply, markFinished, append } =
+    const { slot, enqueueMessageReplyInSavepoint, markFinished, append } =
       makeApi('absent');
 
     const expired: Run = { ...blockingRun, status: 'expired' };
@@ -180,19 +180,21 @@ describe('clearActiveRunSlot', () => {
       'run.expired',
       expect.anything(),
     );
-    expect(enqueueMessageReply).toHaveBeenCalledExactlyOnceWith(
+    expect(enqueueMessageReplyInSavepoint).toHaveBeenCalledExactlyOnceWith(
       slot.tx,
       expired,
     );
-    expect(append).toHaveBeenCalledBefore(enqueueMessageReply);
+    expect(append).toHaveBeenCalledBefore(enqueueMessageReplyInSavepoint);
   });
   it('enqueues nothing when another writer ended the Run first', async () => {
-    const { slot, enqueueMessageReply, markFinished } = makeApi('absent');
+    const { slot, enqueueMessageReplyInSavepoint, markFinished } =
+      makeApi('absent');
+
     markFinished.mockResolvedValue(undefined);
 
     await clearActiveRunSlot(slot);
 
-    expect(enqueueMessageReply).not.toHaveBeenCalled();
+    expect(enqueueMessageReplyInSavepoint).not.toHaveBeenCalled();
   });
   it('keeps the initial run job grace when its queue state is absent', async () => {
     const { slot, jobState, markFinished, findActiveByChatId } =

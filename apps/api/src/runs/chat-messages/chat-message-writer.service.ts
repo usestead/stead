@@ -7,6 +7,7 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
+import { failureKind } from '../../db/loggable-error';
 import { type ChatLocator, parseChatLocator } from '../../chats/chat-locator';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { type Db } from '../../db/tenant-db.service';
@@ -28,11 +29,7 @@ import {
   writeChainLimitReached,
 } from './chat-write-refusal';
 import { lowerMode } from './message-run-mode';
-import {
-  failureKind,
-  MessageRunService,
-  type MessageDelivery,
-} from './message-run.service';
+import { MessageRunService, type MessageDelivery } from './message-run.service';
 import {
   ChatMessageRefusedError,
   sendChatMessage,

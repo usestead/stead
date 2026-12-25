@@ -458,7 +458,7 @@ describeIfDb(
           return Promise.resolve();
         }),
         jobState,
-        enqueueMessageReply: () => Promise.resolve(),
+        enqueueMessageReplyInSavepoint: () => Promise.resolve(),
       };
 
       const instanceConfig: InstanceConfigReader = {
@@ -1381,7 +1381,7 @@ describeIfDb(
       const dispatch: RunDispatcher = {
         dispatch: dispatchRun,
         jobState: () => Promise.resolve('completed'),
-        enqueueMessageReply: () => Promise.resolve(),
+        enqueueMessageReplyInSavepoint: () => Promise.resolve(),
       };
 
       const instanceConfig: InstanceConfigReader = {

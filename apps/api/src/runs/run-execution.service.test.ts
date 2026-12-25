@@ -584,7 +584,7 @@ type ExecutionServiceOptions = {
   /** The git observation the producer tells. */
   gitSnapshots?: Pick<GitSnapshotService, 'observe'>;
   /** Enqueues the Run a completed Run promotes; absent where no queue exists. */
-  runDispatch?: Pick<RunDispatcher, 'dispatch' | 'enqueueMessageReply'>;
+  runDispatch?: Pick<RunDispatchService, 'dispatch' | 'enqueueMessageReply'>;
   /** The registry an owner interrupt aborts a segment through. */
   segmentAborts?: RunSegmentRegistrar;
   /** Durable wait suspension dependency for the host-controlled wait tool. */

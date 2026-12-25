@@ -196,9 +196,9 @@ describe('RunDispatchService', () => {
 
     expect(append).toHaveBeenCalledOnce();
     expect(enqueue).toHaveBeenCalledTimes(2);
+    // The log names the kind of the failure, and not its text.
     expect(log).toHaveBeenLastCalledWith(
-      'Failed to enqueue the reply that run run-1 owes to another Chat',
-      expect.stringContaining('still down'),
+      'Could not enqueue the reply that Run run-1 owes to another Chat: Error',
     );
   });
 });

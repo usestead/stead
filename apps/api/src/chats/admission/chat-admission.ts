@@ -79,7 +79,7 @@ type ActiveRunSlotInput = {
   tx: Db;
   chatId: string;
   userId: string;
-  dispatch: Pick<RunDispatcher, 'jobState' | 'enqueueMessageReply'>;
+  dispatch: Pick<RunDispatcher, 'jobState' | 'enqueueMessageReplyInSavepoint'>;
   instanceConfig: InstanceConfigReader;
 };
 
@@ -137,7 +137,7 @@ export async function claimActiveRunSlot(
     status: 'expired',
     message,
   });
-  await input.dispatch.enqueueMessageReply(input.tx, expired);
+  await input.dispatch.enqueueMessageReplyInSavepoint(input.tx, expired);
 
   return { state: 'free' };
 }

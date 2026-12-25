@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { type Run } from '../db/schema';
-import { loggableError } from '../db/loggable-error';
+import { failureKind } from '../db/loggable-error';
 import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import {
@@ -22,10 +22,10 @@ import { RunEventsRepository, RunsRepository } from './runs-repository';
 import { RunEnqueueCollisionError } from './errors/run-enqueue-collision-error';
 
 /** The chat send path's view of the publish side: enqueue a committed run,
- *  read that run's job state (#268), and enqueue what an ended Run owes. */
+ *  read that run's job state (#268), and enqueue what a stuck Run owes. */
 export type RunDispatcher = Pick<
   RunDispatchService,
-  'dispatch' | 'jobState' | 'enqueueMessageReply'
+  'dispatch' | 'jobState' | 'enqueueMessageReplyInSavepoint'
 >;
 
 /**
@@ -82,8 +82,7 @@ export class RunDispatchService {
   /**
    * Fail a Run that never reached the queue, with its reply and its event in
    * one transaction. It dispatched no attempt, so no reply changes and no Chat
-   * touch or reindex follows. The Run must free the Chat even when the queue
-   * also refuses the job of the reply it owes, so that enqueue has a savepoint.
+   * touch or reindex follows.
    */
   private async failUnqueuedRun(job: RunJob): Promise<void> {
     const message = 'Could not queue the run for execution.';
@@ -108,16 +107,7 @@ export class RunDispatchService {
         message,
       });
 
-      try {
-        await tx.transaction((savepoint) =>
-          this.enqueueMessageReply(savepoint, failed),
-        );
-      } catch (error) {
-        this.logger.error(
-          `Failed to enqueue the reply that run ${job.runId} owes to another Chat`,
-          loggableError(error),
-        );
-      }
+      await this.enqueueMessageReplyInSavepoint(tx, failed);
     });
   }
 
@@ -125,8 +115,8 @@ export class RunDispatchService {
    * Enqueue the job that sends what the end of `run` owes to the Chat that
    * wrote first (chat-messaging D5), in the transaction that ended the Run. Its
    * id is the Run id, so one ended Run has one job. A Run that answers no
-   * written message has none, and an ordinary Run of the owner costs no query.
-   * The worker decides what goes out, a Stop included.
+   * written message has none, and a Run that an owner send starts costs no
+   * query. The worker decides what goes out, a Stop included.
    */
   async enqueueMessageReply(tx: Db, run: Run): Promise<void> {
     if (run.status === 'cancelled' || !(await writtenTurnOf(tx, run))) return;
@@ -136,6 +126,23 @@ export class RunDispatchService {
       { runId: run.id, userId: run.userId },
       { tx, id: run.id },
     );
+  }
+
+  /**
+   * `enqueueMessageReply` for an end that must stand, because it frees a Chat
+   * whose Run the queue cannot execute. Stead logs a job that the queue refuses,
+   * and the other Chat then gets nothing.
+   */
+  async enqueueMessageReplyInSavepoint(tx: Db, run: Run): Promise<void> {
+    try {
+      await tx.transaction((savepoint) =>
+        this.enqueueMessageReply(savepoint, run),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Could not enqueue the reply that Run ${run.id} owes to another Chat: ${failureKind(error)}`,
+      );
+    }
   }
 
   /**

@@ -38,6 +38,7 @@ import { MediaService } from '../media/media.service';
 import { ModelsService } from '../models/models.service';
 import { ChatMessageWriter } from '../runs/chat-messages/chat-message-writer.service';
 import { MessageRunService } from '../runs/chat-messages/message-run.service';
+import { deliverPendingSteering } from '../runs/control/segment-delivery';
 import { JobNoticeRunService } from '../runs/job-notice-run.service';
 import { RunExecutionService } from '../runs/run-execution.service';
 import { type TerminalRunStatus } from '../runs/run-status';
@@ -260,6 +261,28 @@ export function useChatMessageRunsFixture(
     configuredCredentials: [],
     ownerDb: bindOwnerRunner(fx.harness.tenantDb, fx.userId),
   });
+
+  /** The pending items of the Chat of `run` reach it at a step boundary. */
+  async function boundary(run: Run): Promise<Run> {
+    const { attemptId = '' } = await claim(run);
+    await fx.db((tx) =>
+      deliverPendingSteering(tx, {
+        run: { runId: run.id, userId: run.userId },
+        attemptId,
+        models: [],
+        deadWorkerAfterSeconds: 60,
+      }),
+    );
+
+    return requireRun(run.id);
+  }
+
+  /** A steer of the owner that reaches the live Run. */
+  async function ownerSteer(run: Run): Promise<Run> {
+    await fx.storeItems(run.chatId, ['do this'], 'steer');
+
+    return boundary(run);
+  }
 
   /** One `write` call of a claimed Run, through the writer of the worker. */
   const callWrite = (
@@ -529,6 +552,8 @@ export function useChatMessageRunsFixture(
     write,
     claim,
     liveContext,
+    boundary,
+    ownerSteer,
     callWrite,
     chatsService,
     withdraw,

@@ -216,7 +216,7 @@ describeIfDb('Continue on the next candidate', () => {
       jobState: vi.fn<RunDispatcher['jobState']>(() =>
         Promise.resolve('absent'),
       ),
-      enqueueMessageReply: () => Promise.resolve(),
+      enqueueMessageReplyInSavepoint: () => Promise.resolve(),
     };
 
     admission = new FollowUpAdmissionService(

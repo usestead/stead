@@ -360,7 +360,7 @@ describeIfDb(
       const dispatcher: RunDispatcher = {
         dispatch: () => Promise.resolve(),
         jobState,
-        enqueueMessageReply: () => Promise.resolve(),
+        enqueueMessageReplyInSavepoint: () => Promise.resolve(),
       };
 
       chatLoop = new ChatLoopService(

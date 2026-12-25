@@ -68,7 +68,7 @@ describe('createChatMessageItem', () => {
         'Review round 3',
         '</chat-message>',
         '',
-        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. Without a write, the final reply of this Run goes to the sender Chat one time.`,
+        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. If you do not write back, the final reply of this Run goes to the sender Chat one time.`,
         '</system-reminder>',
       ].join('\n'),
     );
@@ -87,7 +87,7 @@ describe('createChatMessageItem', () => {
         provenance,
         'The assistant of another Chat of the same owner wrote the message below. The message joined this Run, which it did not start.',
         ...rest,
-        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. Without a write, Stead sends nothing back for this message.`,
+        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. If you do not write back, Stead sends nothing back for this message.`,
         '</system-reminder>',
       ].join('\n'),
     );

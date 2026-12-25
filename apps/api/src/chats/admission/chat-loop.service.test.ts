@@ -261,7 +261,7 @@ function makeService(options?: {
   const dispatch: RunDispatcher = {
     dispatch: dispatchRun,
     jobState,
-    enqueueMessageReply: () => Promise.resolve(),
+    enqueueMessageReplyInSavepoint: () => Promise.resolve(),
   };
 
   const findById = vi

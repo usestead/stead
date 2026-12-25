@@ -82,7 +82,7 @@ export class RunSettlement {
     @Optional()
     @Inject(RunDispatchService)
     private readonly runDispatch?: Pick<
-      RunDispatcher,
+      RunDispatchService,
       'dispatch' | 'enqueueMessageReply'
     >,
     @Optional()

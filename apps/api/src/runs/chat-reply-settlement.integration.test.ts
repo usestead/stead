@@ -11,7 +11,15 @@ import { randomUUID } from 'node:crypto';
 import { PgBossService } from '@wavezync/nestjs-pgboss';
 import { asc, eq, sql } from 'drizzle-orm';
 
-import { chatDeliveries, runs, type Chat, type Run } from '../db/schema';
+import {
+  chatDeliveries,
+  messages,
+  runs,
+  type Chat,
+  type Run,
+} from '../db/schema';
+import { InstanceConfigService } from '../instance-config/instance-config.service';
+import { insertBashMonitors } from '../testing/bash-monitor-rows';
 import { type Db } from '../db/tenant-db.service';
 import { ProviderFailure } from '../models/provider-failure';
 import { PgBossQueueService } from '../queue/pgboss/pgboss-queue.service';
@@ -25,6 +33,7 @@ import { MessageRunService } from './chat-messages/message-run.service';
 import { RUN_TIMEOUT_ABORT_REASON } from './execution/run-abort-classification';
 import { MonitorRunService } from './monitor-run.service';
 import { RunExecutionService } from './run-execution.service';
+import { RunWaitService } from './run-wait.service';
 import { RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -56,7 +65,9 @@ const send = (t: Fixture, run: Run) =>
     .send({ runId: run.id, userId: t.fx.userId });
 
 describe('the job of an ended Run', () => {
-  const t = useChatMessageRunsFixture('chat-reply-end');
+  const t = useChatMessageRunsFixture('chat-reply-end', {
+    allowedTools: ['bash', 'monitor', 'read'],
+  });
 
   afterEach(() => vi.restoreAllMocks());
 
@@ -98,6 +109,19 @@ describe('the job of an ended Run', () => {
     return enqueued;
   }
 
+  /** The queue lost the job of the Run, which makes the Run stuck. */
+  const loseJob = (run: Run) =>
+    t.fx.db((tx) =>
+      tx
+        .update(runs)
+        .set({ currentJobId: randomUUID() })
+        .where(eq(runs.id, run.id)),
+    );
+
+  /** An error that ends a transaction without a savepoint. */
+  const databaseError = async (tx: Db | undefined) =>
+    void (await tx?.execute(sql`SELECT 1 / 0`));
+
   const queueDown = () => Promise.reject(new Error('injected queue failure'));
 
   it.each(['completed', 'failed', 'expired'] as const)(
@@ -119,7 +143,7 @@ describe('the job of an ended Run', () => {
   it('A cancelled Run has no job', async () => {
     const { run } = await startedTurn();
 
-    await t.settle(run, 'cancelled');
+    expect((await t.settle(run, 'cancelled')).status).toBe('cancelled');
 
     expect(await t.replyJobs(run)).toEqual([]);
   });
@@ -171,13 +195,7 @@ describe('the job of an ended Run', () => {
 
   it('A stuck Run that an owner send expires has one job, which sends the notice', async () => {
     const { a, run } = await startedTurn();
-    // The queue lost the job of the Run.
-    await t.fx.db((tx) =>
-      tx
-        .update(runs)
-        .set({ currentJobId: randomUUID() })
-        .where(eq(runs.id, run.id)),
-    );
+    await loseJob(run);
 
     const next = await t.send(run.chatId);
 
@@ -192,6 +210,21 @@ describe('the job of an ended Run', () => {
     // The Run of the owner that took the place owes nothing.
     await t.settle(next, 'completed');
     expect(await t.replyJobs(next)).toEqual([]);
+  });
+
+  it('A stuck Run expires, and the send stands, when the queue refuses the job of its reply', async () => {
+    const { run } = await startedTurn();
+    await loseJob(run);
+    const enqueued = refuseJobsOf(run, [databaseError]);
+
+    const next = await t.send(run.chatId);
+
+    expect(enqueued).toEqual(['chat-message-replies']);
+    expect((await t.requireRun(run.id)).status).toBe('expired');
+    expect(await t.fx.types(run.id)).toContain('run.expired');
+    expect(next).toMatchObject({ origin: 'owner', status: 'queued' });
+    expect(await t.fx.lines(run.chatId)).toContain('user:owner text');
+    expect(await t.replyJobs(run)).toEqual([]);
   });
 
   it('An owner Run, a job-notice Run, and a compaction Run have no job', async () => {
@@ -211,6 +244,9 @@ describe('the job of an ended Run', () => {
 
     const owner = await t.settle(await t.send(run.chatId), 'completed');
 
+    // The same query finds the job of the Run that the message started.
+    expect(await t.replyJobs(run)).toEqual(theJobOf(run));
+
     for (const ended of [notice, compaction, owner])
       expect(await t.replyJobs(ended)).toEqual([]);
   });
@@ -223,6 +259,7 @@ describe('the job of an ended Run', () => {
     await t.storePartialReply(run);
     await send(t, await t.settle(run, status));
     expect(await kindsIn(t, a)).toEqual([kind]);
+    expect(await t.replyJobs(run)).toEqual(theJobOf(run));
 
     const answered = await t.settle(await t.latestRun(a), 'failed');
 
@@ -274,13 +311,7 @@ describe('the job of an ended Run', () => {
 
       const enqueued = refuseJobsOf(continued, [
         queueDown,
-        // An error of the database ends a transaction without a savepoint.
-        ...(refusedAgain
-          ? [
-              async (tx: Db | undefined) =>
-                void (await tx?.execute(sql`SELECT 1 / 0`)),
-            ]
-          : []),
+        ...(refusedAgain ? [databaseError] : []),
       ]);
 
       // The API dispatches a follow-up Run after its admission commits.
@@ -305,6 +336,125 @@ describe('the job of an ended Run', () => {
       );
     },
   );
+
+  it('A monitor Run in the Chat of a message-started Run has no job', async () => {
+    const { run } = await startedTurn();
+    const source = await t.startJob(run);
+    await t.settle(run, 'completed');
+    const scope = { chatId: run.chatId, ownerUserId: t.fx.userId };
+    const batchId = randomUUID();
+    const eligibleAt = new Date(Date.now() - 60_000);
+
+    const monitor = await t.fx.db(async (tx) => {
+      const [row] = await insertBashMonitors(tx, {
+        ...scope,
+        jobId: source.id,
+        state: 'active',
+        expiresAt: new Date(Date.now() + 3_600_000),
+        stdoutObserved: 7,
+        batchId,
+        eligibleAt,
+      });
+
+      await tx.insert(chatDeliveries).values({
+        ...scope,
+        id: batchId,
+        producer: 'monitor',
+        senderRef: row?.id,
+        mode: 'notice',
+        settings: null,
+        parts: [],
+      });
+
+      return row;
+    });
+
+    await t.service(MonitorRunService).tryIdle(scope, {
+      monitorId: monitor?.id ?? '',
+      due: eligibleAt.getTime(),
+    });
+
+    const [woken] = (await t.runsOf(run.chatId)).filter(
+      ({ status }) => status === 'queued',
+    );
+
+    if (!woken) throw new Error('The monitor started no Run.');
+
+    expect((await t.fx.itemState(batchId))?.runId).toBe(woken.id);
+    await t.settle(woken, 'completed');
+
+    expect(await t.replyJobs(woken)).toEqual([]);
+    expect(await t.replyJobs(run)).toEqual(theJobOf(run));
+  });
+
+  it('A Run waits on background jobs: no job until it ends', async () => {
+    const { run } = await startedTurn();
+    const { attemptId = '' } = await t.claim(run);
+    const job = await t.startJob(run);
+
+    await t.service(RunWaitService).suspend({
+      runId: run.id,
+      chatId: run.chatId,
+      userId: t.fx.userId,
+      attemptId,
+      toolCallId: job.toolCallId,
+      toolInput: { jobs: [job.id], timeout: 3600 },
+      jobIds: [job.id],
+      deadline: new Date(Date.now() + 3_600_000).toISOString(),
+      parts: [{ type: 'tool-call', id: job.toolCallId }],
+      steps: { [job.toolCallId]: 0 },
+    });
+
+    const waiting = await t.requireRun(run.id);
+    expect(waiting.status).toBe('awaiting_jobs');
+    expect(await t.replyJobs(run)).toEqual([]);
+
+    await t.settle(waiting, 'failed');
+    expect(await t.replyJobs(run)).toEqual(theJobOf(run));
+  });
+
+  /** A Continue of the ended Run that completes with a reply of its own. */
+  async function completedContinue(ended: Run): Promise<Run> {
+    const continued = await t.followUp(ended, 'continue');
+    await t.fx.db((tx) =>
+      tx
+        .delete(messages)
+        .where(eq(messages.inReplyTo, continued.messageId ?? '')),
+    );
+    await t.storePartialReply(continued, [{ type: 'text', text: 'Done' }]);
+
+    return t.settle(continued, 'completed');
+  }
+
+  it('A completed Continue of the turn has one job, which sends the relay', async () => {
+    const { a, run } = await startedTurn();
+    await t.storePartialReply(run);
+
+    const continued = await completedContinue(await t.settle(run, 'failed'));
+
+    expect(await t.replyJobs(continued)).toEqual(theJobOf(continued));
+    await send(t, continued);
+    expect(await receivedIn(t, a)).toMatchObject([
+      { messageKind: 'relay', messageBody: 'Done', sourceRunId: continued.id },
+    ]);
+  });
+
+  it('A Continue after a message of the owner has no job', async () => {
+    const { run } = await startedTurn();
+    const steered = await t.ownerSteer(run);
+    await t.storePartialReply(steered);
+    const failed = await t.settle(steered, 'failed');
+    // The message ends the turn after the Run that it reached.
+    expect(await t.replyJobs(failed)).toEqual(theJobOf(failed));
+
+    const continued = await completedContinue(failed);
+
+    expect(continued).toMatchObject({
+      sourceRunId: run.id,
+      status: 'completed',
+    });
+    expect(await t.replyJobs(continued)).toEqual([]);
+  });
 
   it('A second enqueue for one ended Run adds no job', async () => {
     const { run } = await startedTurn();
@@ -498,7 +648,7 @@ describe('an exchange of two Chats on workers', () => {
     });
     // The model of Chat B read the promise that the relay kept.
     expect(requestFrom(turn.a.id)).toContain(
-      'Without a write, the final reply of this Run goes to the sender Chat one time.',
+      'If you do not write back, the final reply of this Run goes to the sender Chat one time.',
     );
     expect(requestFrom(turn.b.id)).toMatch(
       new RegExp(
@@ -531,6 +681,41 @@ describe('an exchange of two Chats on workers', () => {
       endedRunStatus: 'failed',
     });
     expect(requestFrom(turn.b.id)).toContain('ended with the status `failed`');
+  });
+
+  it('The limit drops a relay: the Run records it, and nothing goes back', async () => {
+    const { runs: limits } = t.service(InstanceConfigService).config;
+    const before = limits.maxWritesPerChain;
+
+    const { a, b } = await exchange(() => {
+      // The message of Chat A already took the one place.
+      limits.maxWritesPerChain = 1;
+
+      return Promise.resolve();
+    });
+
+    try {
+      await t.quiescent();
+    } finally {
+      limits.maxWritesPerChain = before;
+    }
+
+    const ended = await t.latestRun(b.id);
+    expect(ended).toMatchObject({ origin: 'agent', status: 'completed' });
+    expect(
+      (await t.fx.events(ended.id))
+        .filter(({ eventType }) => eventType === 'chat_message.dropped')
+        .map(({ payload }) => payload),
+    ).toEqual([
+      expect.objectContaining({
+        kind: 'relay',
+        reason: 'write_chain_limit',
+        recipientChatId: a.id,
+      }),
+    ]);
+    expect(await receivedIn(t, a.id)).toEqual([]);
+    expect(await t.runsOf(a.id)).toHaveLength(1);
+    expect(await t.chainCount(ended.writeChainId)).toBe(1);
   });
 
   it('Two Chats that end at the same time relay to each other', async () => {
@@ -579,7 +764,7 @@ describe('an exchange of two Chats on workers', () => {
     ]);
     const request = requestFrom(sender.id);
     expect(request).toContain(
-      'Without a write, Stead sends nothing back for this message.',
+      'If you do not write back, Stead sends nothing back for this message.',
     );
     expect(request).not.toContain('the final reply of this Run goes');
     expect(await t.replyJobs(run)).toEqual([]);

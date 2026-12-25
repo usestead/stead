@@ -23,7 +23,6 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { createUser } from '../testing/worker-harness';
 import { ChatMessageReplyService } from './chat-messages/chat-message-reply.service';
-import { deliverPendingSteering } from './control/segment-delivery';
 import { RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -110,27 +109,6 @@ describe('the end of a Run of a message-started turn', () => {
     await send(ended);
 
     return ended;
-  }
-
-  /** The pending items of the Chat of `run` reach it at a step boundary. */
-  async function boundary(run: Run): Promise<Run> {
-    const { attemptId = '' } = await t.claim(run);
-    await t.fx.db((tx) =>
-      deliverPendingSteering(tx, {
-        run: { runId: run.id, userId: run.userId },
-        attemptId,
-        models: [],
-        deadWorkerAfterSeconds: 60,
-      }),
-    );
-
-    return t.requireRun(run.id);
-  }
-
-  async function ownerSteer(run: Run): Promise<Run> {
-    await t.fx.storeItems(run.chatId, ['do this'], 'steer');
-
-    return boundary(run);
   }
 
   it('A Run ends without a write: one relay of the visible text starts a Run in the idle Chat', async () => {
@@ -322,7 +300,7 @@ describe('the end of a Run of a message-started turn', () => {
     const source = await t.settle(await t.sourceRun(), 'completed');
     const live = await t.sourceRun();
     await t.write(source, live.chatId);
-    const joined = await boundary(live);
+    const joined = await t.boundary(live);
     expect(joined.messageId).not.toBe(live.messageId);
 
     await complete(joined);
@@ -348,7 +326,7 @@ describe('the end of a Run of a message-started turn', () => {
 
   it('A relay after an owner steer is charged to the new write chain', async () => {
     const { a, run } = await startedTurn();
-    const steered = await ownerSteer(run);
+    const steered = await t.ownerSteer(run);
     expect(steered.writeChainId).not.toBe(run.writeChainId);
 
     await complete(steered);
@@ -455,7 +433,7 @@ describe('the end of a Run of a message-started turn', () => {
     'A Continue after an owner steer continues the turn of the owner, and %s',
     async (_case, end) => {
       const { a, run } = await startedTurn();
-      const steered = await ownerSteer(run);
+      const steered = await t.ownerSteer(run);
       await reply(steered, [text('partial')]);
       // Its own notice would hide a second one, so its job does not run.
       const failed = await t.settle(steered, 'failed');
