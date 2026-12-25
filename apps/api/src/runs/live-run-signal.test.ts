@@ -1,7 +1,11 @@
+import { ChatMessageDeliveriesRepository } from '../chats/chat-message-deliveries.repository';
 import { type Run } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
 import { asDouble } from '../testing/support';
-import { notifyLiveRunSteering } from './live-run-signal';
+import {
+  notifyLiveRunSteering,
+  signalEligibleMessage,
+} from './live-run-signal';
 import { type RunWaitService } from './run-wait.service';
 import { RunsRepository } from './runs-repository';
 
@@ -210,5 +214,93 @@ describe('notifyLiveRunSteering', () => {
     );
 
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('signalEligibleMessage', () => {
+  const chat = { chatId: 'chat-id', userId: 'user-id' };
+
+  const awaitingRun: Run = {
+    ...liveRun,
+    status: 'awaiting_jobs',
+    activeAttemptId: null,
+    awaiting: {
+      kind: 'jobs',
+      toolCallId: 'tool-call-id',
+      toolInput: { jobs: ['job-id'] },
+      jobIds: ['job-id'],
+      deadline: '2026-10-27T01:00:00.000Z',
+    },
+  };
+
+  function setup(live: Run | undefined, eligible: boolean) {
+    const execute = vi.fn(() => Promise.resolve([]));
+    const wakeForChatInTransaction = vi.fn(() => Promise.resolve(true));
+    const tx = asDouble<Db>({ execute });
+
+    vi.spyOn(RunsRepository.prototype, 'findActiveByChatId').mockResolvedValue(
+      live,
+    );
+
+    const hasEligible = vi
+      .spyOn(ChatMessageDeliveriesRepository.prototype, 'hasEligible')
+      .mockResolvedValue(eligible);
+
+    return {
+      tx,
+      execute,
+      wakeForChatInTransaction,
+      hasEligible,
+      signal: (itemId?: string) =>
+        signalEligibleMessage(tx, chat, { wakeForChatInTransaction }, itemId),
+    };
+  }
+
+  it('sends the steer pointer to the worker of a live Run', async () => {
+    const { signal, execute, wakeForChatInTransaction, hasEligible } = setup(
+      liveRun,
+      true,
+    );
+
+    await signal('item-id');
+
+    expect(hasEligible).toHaveBeenCalledExactlyOnceWith(liveRun, 'item-id');
+    expect(JSON.stringify(execute.mock.calls)).toContain(
+      JSON.stringify(JSON.stringify({ runId: liveRun.id, kind: 'steer' })),
+    );
+    expect(wakeForChatInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('wakes a Run that waits on a job', async () => {
+    const { tx, signal, execute, wakeForChatInTransaction } = setup(
+      awaitingRun,
+      true,
+    );
+
+    await signal();
+
+    expect(wakeForChatInTransaction).toHaveBeenCalledExactlyOnceWith(tx, {
+      ...chat,
+      kind: 'steer',
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Run | undefined, boolean]>([
+    ['a running Run that cannot take the message', liveRun, false],
+    ['a waiting Run that cannot take the message', awaitingRun, false],
+    [
+      'a Run that waits on a usage limit',
+      { ...liveRun, status: 'awaiting_quota' },
+      true,
+    ],
+    ['a Chat with no live Run', undefined, true],
+  ])('sends nothing to %s', async (_case, live, eligible) => {
+    const { signal, execute, wakeForChatInTransaction } = setup(live, eligible);
+
+    await signal('item-id');
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(wakeForChatInTransaction).not.toHaveBeenCalled();
   });
 });

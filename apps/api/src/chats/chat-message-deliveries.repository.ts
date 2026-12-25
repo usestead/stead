@@ -94,6 +94,25 @@ export class ChatMessageDeliveriesRepository {
     return item;
   }
 
+  /** Whether `run` can take the pending message `itemId`, or any without an id. */
+  async hasEligible(run: BoundaryRun, itemId?: string): Promise<boolean> {
+    const found = await this.db
+      .select({ id: chatDeliveries.id })
+      .from(chatDeliveries)
+      .where(
+        and(
+          eq(chatDeliveries.chatId, run.chatId),
+          eq(chatDeliveries.ownerUserId, run.userId),
+          eq(chatDeliveries.state, 'pending'),
+          itemId === undefined ? undefined : eq(chatDeliveries.id, itemId),
+          eligibleChatItem(this.db, run),
+        ),
+      )
+      .limit(1);
+
+    return found.length > 0;
+  }
+
   /** Attach the eligible messages to the user message that starts `run`. */
   async deliverEligible(
     run: BoundaryRun & { id: string },

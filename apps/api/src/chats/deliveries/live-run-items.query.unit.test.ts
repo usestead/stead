@@ -117,6 +117,12 @@ const readsOf = (run: ChatRun, as = run.userId) =>
     };
   });
 
+/** Whether `run` can take the message `id`, or any pending one without an id. */
+const hasEligible = (run: ChatRun, id?: string, as = run.userId) =>
+  tenantDb.runAs(as, (tx) =>
+    new ChatMessageDeliveriesRepository(tx).hasEligible(run, id),
+  );
+
 /** The messages that a user message of the owner takes when it starts `run`. */
 const takenAtStart = (run: ChatRun, as = run.userId) =>
   tenantDb.runAs(as, async (tx) => {
@@ -169,9 +175,35 @@ describe('the items that a live Run takes', () => {
 
   it('A compaction Run makes a message not eligible', async () => {
     const run = await chatWithRun('default', 'compaction');
-    await message(run, 'bypass');
+    const id = await message(run, 'bypass');
 
     expect(await readsOf(run)).toEqual(nothing);
+    expect(await hasEligible(run, id)).toBe(false);
+  });
+
+  it('names one message: an eligible older one does not make it eligible', async () => {
+    const run = await chatWithRun('bypass');
+    const older = await message(run, 'bypass');
+    const later = await message(run, 'default');
+
+    expect(await hasEligible(run, older)).toBe(true);
+    expect(await hasEligible(run, later)).toBe(false);
+    expect(await hasEligible(run)).toBe(true);
+  });
+
+  it('a withdrawal of the message that held another makes that one eligible', async () => {
+    const run = await chatWithRun('bypass');
+    const older = await message(run, 'default');
+    const later = await message(run, 'bypass');
+
+    expect(await hasEligible(run, later)).toBe(false);
+    expect(await hasEligible(run)).toBe(false);
+
+    await update(run, older, { state: 'withdrawn' });
+
+    expect(await hasEligible(run)).toBe(true);
+    expect(await hasEligible(run, older)).toBe(false);
+    expect(await hasEligible(run, later, await createOwner())).toBe(false);
   });
 
   it('A message that is not eligible holds back a later one', async () => {
