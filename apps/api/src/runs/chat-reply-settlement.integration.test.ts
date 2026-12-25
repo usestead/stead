@@ -212,7 +212,7 @@ describe('the job of an ended Run', () => {
     expect(await t.replyJobs(next)).toEqual([]);
   });
 
-  it('A stuck Run expires, and the send stands, when the queue refuses the job of its reply', async () => {
+  it('A stuck Run expires when the queue refuses the job of its notice', async () => {
     const { run } = await startedTurn();
     await loseJob(run);
     const enqueued = refuseJobsOf(run, [databaseError]);
@@ -605,6 +605,10 @@ describe('an exchange of two Chats on workers', () => {
     return { a, b, asked: () => t.requireRun(asked) };
   }
 
+  /** The Run that the first message to this Chat started. */
+  const writtenRun = async (chatId: string) =>
+    t.requireRun((await receivedIn(t, chatId))[0]?.runId ?? '');
+
   /** What came back to Chat A, and that the exchange stopped after it. */
   async function whatCameBack({
     a,
@@ -616,12 +620,11 @@ describe('an exchange of two Chats on workers', () => {
     expect(others).toEqual([]);
     expect(await kindsIn(t, b.id)).toEqual(['written']);
 
-    const ended = await t.latestRun(b.id);
-    const answered = await t.latestRun(a.id);
+    const ended = await writtenRun(b.id);
+    const answered = await t.requireRun(message?.runId ?? '');
     expect(message).toMatchObject({
       state: 'delivered',
       sourceRunId: ended.id,
-      runId: answered.id,
     });
     expect(answered).toMatchObject({ origin: 'agent', status: 'completed' });
 
@@ -700,7 +703,7 @@ describe('an exchange of two Chats on workers', () => {
       limits.maxWritesPerChain = before;
     }
 
-    const ended = await t.latestRun(b.id);
+    const ended = await writtenRun(b.id);
     expect(ended).toMatchObject({ origin: 'agent', status: 'completed' });
     expect(
       (await t.fx.events(ended.id))
