@@ -32,6 +32,7 @@ import {
   toCheckpointStatsResponse,
 } from './checkpoint-stats.dto';
 import { isTextPart } from '../context-builder';
+import { DroppedChatMessageResponse } from './dropped-chat-message.dto';
 import { ChatLatestRunResponse } from './latest-run.dto';
 import { CreateMessageBodyDto } from './message-parts.dto';
 import {
@@ -483,6 +484,15 @@ export class ChatMessagesResponse {
     description: "The Chat's newest Run; null when the Chat has no Run.",
   })
   latestRun!: ChatLatestRunResponse | null;
+
+  @ApiProperty({
+    type: () => [DroppedChatMessageResponse],
+    description:
+      'The fallback relays and failure notices that Stead dropped when a Run ' +
+      'of this window ended, oldest first. A Run belongs to the window that ' +
+      'holds its message or the reply, so two pages can report the same one.',
+  })
+  droppedMessages!: Array<DroppedChatMessageResponse>;
 }
 
 export function toChatMessageResponse(
