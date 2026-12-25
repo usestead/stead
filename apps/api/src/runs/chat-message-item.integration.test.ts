@@ -42,10 +42,14 @@ type Fixture = ReturnType<typeof useSegmentsFixture>;
 /** A Run of Chat B that a message from Chat A started, before its pickup. */
 async function messageStartedRun(
   fx: Fixture,
-  options: { body?: string; permissionMode?: PermissionMode } = {},
+  options: {
+    body?: string;
+    permissionMode?: PermissionMode;
+    recipientChatId?: string;
+  } = {},
 ) {
   const sender = await fx.seed('the sender Chat');
-  const recipientChatId = randomUUID();
+  const recipientChatId = options.recipientChatId ?? randomUUID();
   const modelId = `chat-message-${randomUUID()}`;
 
   const { seeded, deliveryId } = await fx.db(async (tx) => {
@@ -345,6 +349,65 @@ describe('a Chat-to-Chat message at dispatch', () => {
     const readBack = await completedCall(seeded.runId, 'read-tail');
     expect(readBack).toMatchObject({ status: 'success' });
     expect(JSON.stringify(readBack)).toContain('line 1000 ');
+  });
+
+  /** The numbers the Chat reserved, and its stored artifacts. */
+  const artifactStateOf = ({ chatId }: SeededRun) =>
+    fx.db(async (tx) => ({
+      reserved: (await new ChatsRepository(tx).findById(chatId, fx.userId))
+        ?.artifactSeq,
+      stored: (await new ArtifactsRepository(tx).listChat(chatId)).map(
+        ({ seq }) => seq,
+      ),
+    }));
+
+  it('stores one artifact when a compaction prepares the first request again', async () => {
+    const earlier = await fx.seed('an earlier turn');
+    await firstRequest(fx, earlier);
+
+    const { seeded } = await messageStartedRun(fx, {
+      body: LONG_BODY,
+      recipientChatId: earlier.chatId,
+    });
+
+    const launched = await fx.launch(
+      seeded,
+      [answer('the summary'), answer('done')],
+      undefined,
+      { compactionThresholdTokens: 1 },
+    );
+
+    expect((await fx.terminal(seeded.runId)).status).toBe('completed');
+
+    // The first preparation reserved number 1, which no artifact uses.
+    expect(await artifactStateOf(seeded)).toEqual({ reserved: 2, stored: [2] });
+
+    const items = await chatMessageItemsOf(fx, seeded);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.data.payload['artifactLocator']).toBe(
+      'artifact://write-2',
+    );
+    expect(launched.prompts()).toHaveLength(2);
+    expect((launched.prompts()[1] ?? []).join('\n')).toContain(
+      items[0]?.data.text,
+    );
+  });
+
+  it('stores one item and one artifact after an attempt that was lost before dispatch', async () => {
+    const { seeded } = await messageStartedRun(fx, { body: LONG_BODY });
+
+    // What a worker that died between preparation and dispatch leaves.
+    await fx.db(async (tx) => {
+      await new RunsRepository(tx).markStarted(seeded.runId, fx.userId);
+      await new ArtifactsRepository(tx).nextSeq(seeded.chatId, fx.userId);
+    });
+
+    await firstRequest(fx, seeded);
+
+    expect(await artifactStateOf(seeded)).toEqual({ reserved: 2, stored: [2] });
+    expect(await chatMessageItemsOf(fx, seeded)).toMatchObject([
+      { data: { payload: { artifactLocator: 'artifact://write-2' } } },
+    ]);
   });
 
   it('The sender Chat cannot read the artifact', async () => {

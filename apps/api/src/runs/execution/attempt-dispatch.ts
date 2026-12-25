@@ -219,7 +219,7 @@ async function storeDispatchedTurn(
   // would send a request on behalf of a run nobody can see.
   if (!stored.applied) throw new RunNotRunnableError(run.runId);
 
-  await storeMessageArtifacts(tx, run, context.messageArtifacts ?? []);
+  await storeMessageArtifacts(tx, run, context.messageArtifacts);
 
   // The reset drops an earlier attempt's output and in-Run items together.
   await resetRunningReply(tx, {
