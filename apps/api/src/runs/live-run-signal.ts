@@ -58,6 +58,9 @@ export async function signalEligibleMessage(
 
   if (!live) return undefined;
 
+  // A Run that the owner stopped takes nothing at its next boundary.
+  if (live.cancelRequestedAt !== null) return false;
+
   const eligible = await new ChatMessageDeliveriesRepository(tx).hasEligible(
     live,
     itemId,

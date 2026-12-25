@@ -296,6 +296,12 @@ describe('signalEligibleMessage', () => {
       // The Run takes the message after its wake.
       true,
     ],
+    [
+      'a Run that the owner stopped',
+      { ...liveRun, cancelRequestedAt: now },
+      true,
+      false,
+    ],
     ['a Chat with no live Run', undefined, true, undefined],
   ])('sends nothing to %s', async (_case, live, eligible, taken) => {
     const { signal, execute, wakeForChatInTransaction } = setup(live, eligible);
