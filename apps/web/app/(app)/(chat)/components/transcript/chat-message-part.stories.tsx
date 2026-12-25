@@ -344,7 +344,7 @@ export const LongFallbackRelay: Story = {
 };
 
 /**
- * A Run in another Chat that answered a message of this Chat has expired. The
+ * A Run in another Chat that was for a message of this Chat has expired. The
  * notice names that Chat and the status, and it has no control, because no text
  * came with it.
  *

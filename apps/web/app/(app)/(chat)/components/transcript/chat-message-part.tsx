@@ -110,7 +110,7 @@ function cutLine(payload: ChatMessageBodyPayload): string | null {
   return `Only the start is shown. Characters left out: ${count}.`;
 }
 
-/** A Run in another Chat that answered a message of this Chat, and how it ended.
+/** A Run in another Chat that was for a message of this Chat, and how it ended.
  *  It has no body, so it has nothing to open. */
 function FailureNotice({
   payload: { senderChatId, title, endedRunStatus },

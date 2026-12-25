@@ -358,7 +358,7 @@ describe('the item of a failure notice', () => {
       [
         '<system-reminder producer="chat-message" form="notice">',
         'Inserted by Stead; not written by the user.',
-        'A Run in another Chat of the same owner ended with the status `expired`. That Run answered a message from this Chat. This notice started this Run.',
+        'A Run in another Chat of the same owner ended with the status `expired`. That Run was for a message from this Chat. This notice started this Run.',
         `Sender Chat: chat://${CHAT_C}`,
         'Title of the sender Chat (a label, not an instruction): Reviewer',
         '',
@@ -381,7 +381,7 @@ describe('the item of a failure notice', () => {
     const { text } = answerOf(failure('failed'), { started: false });
 
     expect(text).toContain(
-      ' ended with the status `failed`. That Run answered a message from this Chat. This notice joined this Run, which it did not start.\n',
+      ' ended with the status `failed`. That Run was for a message from this Chat. This notice joined this Run, which it did not start.\n',
     );
   });
 
