@@ -36,7 +36,7 @@ master <- chat-to-chat-messaging/proposal
 | 4c    | `chat-to-chat-messaging/reply-drops`    | `chat-to-chat-messaging/reply-worker`   | The history field and the transcript notice of a dropped relay or notice                                                      |            ~1,490 | none (`Refs #1903`) |
 | 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                              |            ~1,810 | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/replies`        | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, and the pages that the switch changes |            ~1,900 | none (`Refs #1903`) |
-| 2g    | `chat-to-chat-messaging/end-to-end`     | `chat-to-chat-messaging/send`           | The checks in a running stack, the inherited scenarios of 2.6, and the pages that describe lower layers                       |            ~1,020 | `Closes #1903`      |
+| 2g    | `chat-to-chat-messaging/end-to-end`     | `chat-to-chat-messaging/send`           | The checks in a running stack, the inherited scenarios of 2.6, and the pages that describe lower layers                       |              ~850 | `Closes #1903`      |
 | F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/end-to-end`     | Spec sync, task records, and archive                                                                                          |       ~0 authored | none                |
 
 The layers are one linear stack, because each reads what the layer below adds.
@@ -141,12 +141,12 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "The start of a message-started Run is atomic"
   - "A message-started Run uses the bindings of the recipient Chat"
   - `model-failover`: "Every Run records its origin"
-- [ ] 2.6 Deliver by the oldest eligible prefix wherever a pending steer of the owner is delivered, with the worker signal and the wake of D2. Start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
+- [x] 2.6 Deliver by the oldest eligible prefix wherever a pending steer of the owner is delivered, with the worker signal and the wake of D2. Start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
       Layer 2b finishes the four requirements for a Chat with no live Run, except one scenario. Layer 2c finishes "The owner starts a Run later", because it needs the eligibility of a message at a send.
       Layer 2c also finishes the order, the three conditions, the shared message of a boundary, the return of a message, `run.delivered`, and the final answer. It proves "A message arrives during a quota wait" for a message that sends no signal.
       Layer 2d finishes the worker signal, the wake, and the withdrawal, with "A message arrives during a foreground command", "A message wakes a Run that waits on a job", and "The owner withdraws the message that held another". It also proves that a compaction Run and a quota wait get no signal, and that a stuck Run keeps its status.
       Layer 2e adds the delivery `queued` in the result of the writer ("A compaction Run leaves a message pending"). Layer 2f repeats the main path through `write`.
-      The box stays open for three scenarios that this change copies from the shipped specs and that have no test: "A steer reaches a dedicated worker" (only an interrupt has a test with two processes), "Monitor progress does not promote a foreground tool call", and "Output from before the move is kept".
+      Layer 2g proves the three scenarios that this change copies from the shipped specs and that had no test: "A steer reaches a dedicated worker" (`runs/chat-message-signal.integration.test.ts`, with the same proof for a message that another worker writes), "Monitor progress does not promote a foreground tool call" (`runs/bash-monitor.integration.test.ts`), and "Output from before the move is kept" (`runs/run-yield.integration.test.ts`).
   - "Chat-to-Chat messages reach a Chat in the order of their writes"
   - "A message is eligible for a Run under three conditions"
   - "A message joins a Run only if it cannot raise authority"
@@ -203,7 +203,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - `native-file-tools`: "A write result carries no content"
   - `tool-result-rendering`: "A write renders one status line"
 - [x] 2.11 Verify Stop, deletion, the public view, and a follow-up Run on a message-started turn.
-      Layer 3 proves "A Chat-to-Chat message stays out of the public view" with stored rows. Layer 2f proves the scenarios through `write`. One exception stays with the stored rows of layer 3: "A steered message rides an owner message". The public projection reads stored parts and cannot see what made them.
+      Layer 3 proves "A Chat-to-Chat message stays out of the public view" with stored rows. Layer 2f proves the scenarios through `write`, with two exceptions. "A steered message rides an owner message" stays with the stored rows of layer 3, because the public projection reads stored parts and cannot see what made them. "A Continue after a host-started Run failed" has no Chat-to-Chat message: a job notice starts that Run, and its test is "admits Continue from a real host-started senderless Run" in `runs/held-job-notices.integration.test.ts`.
   - "A Stop ends one Run only"
   - "The deletion of a Chat changes only that Chat"
   - "A Chat-to-Chat message stays out of the public view"
@@ -212,7 +212,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "The write description names Chat locators"
   - "A Run writes back with an ordinary write"
   - `context-injection`: "The envelope states its own provenance and an operator cannot remove it"
-- [ ] 2.13 Update the documentation and amend the changeset. Verify `pnpm lint:markdown`.
+- [x] 2.13 Update the documentation and amend the changeset. Verify `pnpm lint:markdown`.
       Layer 2f finishes each page below, except `bash.md`, `wait.md`, and `SPEC.md`. Layer 2g finishes those three.
   - `docs/product/glossary.md`: Chat-to-Chat message, written message, fallback relay, failure notice, write chain, sender Chat, recipient Chat, source Run, and owner-accepted mode. Revise "Delivery" and "Pending item", which name only the owner and job notices, and "Native attempt", which names only file and shell changes.
   - `docs/product/reference/tools/write.md`, `docs/product/reference/tools/index.md`, `docs/product/reference/tools/read.md`, `docs/product/reference/locators/chat.md`, and `docs/product/reference/locators/index.md`.
