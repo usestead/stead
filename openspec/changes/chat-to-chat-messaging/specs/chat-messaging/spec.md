@@ -98,6 +98,11 @@ An owner send, an owner follow-up, and an owner `/compact` each set the owner-ac
 - **WHEN** the owner sends with `bypass` in Chat B, and a Chat-to-Chat message then starts a `default` Run there
 - **THEN** the owner-accepted mode of Chat B stays `bypass`
 
+#### Scenario: A compact sets the owner-accepted mode
+
+- **WHEN** the owner sends with `default` in Chat B, and then sends `/compact` with `bypass` to the idle Chat
+- **THEN** the owner-accepted mode of Chat B is `bypass`
+
 ### Requirement: A Chat without an owner-accepted mode gets no Chat-to-Chat message
 
 `write` MUST refuse with `unavailable` when the recipient Chat has no owner-accepted mode. The refusal MUST tell the model that the owner must first send a message in that Chat. The refused call MUST have no effect.
@@ -201,7 +206,7 @@ A Run that a Chat-to-Chat message starts MUST take the pending job notices of it
 
 ### Requirement: A job notice starts its Run before a message does
 
-Stead starts a Run for a job notice at three times. They are a job settlement, the completion of a compaction Run, and the recheck of `resource-monitoring` after a monitor Run with nothing to deliver. At those times, the job notice MUST start the Run with its own settings, also when a Chat-to-Chat message is pending. The message MUST then follow the rules for a live Run. At another time, a pending job notice MUST NOT start a Run in place of a message.
+Stead starts a Run for a job notice at three times. They are a job settlement, the completion of a compaction Run, and the recheck of `resource-monitoring` after a monitor Run that sent no model request. At those times, the job notice MUST start the Run with its own settings, also when a Chat-to-Chat message is pending. The message MUST then follow the rules for a live Run. At another time, a pending job notice MUST NOT start a Run in place of a message.
 
 #### Scenario: Both are pending after a compaction Run
 
@@ -853,6 +858,11 @@ A Run that an owner send, a Continue, a Regenerate, an owner queue item, or `/co
 
 - **WHEN** a message-started Run fails on a write chain with the count 100, and the owner starts a Continue
 - **THEN** the Continue Run is on a new write chain with the count zero
+
+#### Scenario: A compact reaches a live Run
+
+- **WHEN** the owner sends `/compact` as a steer to a live Run
+- **THEN** that Run is on a new write chain
 
 ### Requirement: A Run that a message or a job starts joins a write chain
 
