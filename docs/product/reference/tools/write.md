@@ -146,8 +146,10 @@ pin. A write to a Chat is not subject to it either. See [Workspace pin](enter-wo
 A message reaches the recipient Chat as a context item, not as a message of the
 owner. The item names the sender Chat. It asks the model to act on the message
 within the permissions of its own Run. The item shows the first 16,000
-characters of the message. The rest is an [artifact](../locators/artifact.md)
-of the recipient Chat when that Run can read one.
+characters of a longer message. Stead stores the full text as an
+[artifact](../locators/artifact.md) of the recipient Chat if that Run can read
+one and the text is not larger than the artifact size limit. Otherwise the item
+states how many characters it leaves out, and the recipient cannot read them.
 
 Messages reach a Chat in the order of their writes:
 
@@ -158,20 +160,27 @@ Messages reach a Chat in the order of their writes:
   writer, a Run that only compacts the Chat, and a Run that the owner asked to
   stop. The message then stays pending, and so does each later one.
 - When a Run completes and no queued owner item starts one, the oldest pending
-  message starts a Run. After a Run that does not complete, a pending message
-  waits for the next message or the next Run.
+  message starts a Run. A completed Run that the owner asked to stop starts none.
+  After a Run that does not complete, a pending message waits for the next
+  message or the next Run.
+- If the start after a completed Run fails, the message stays pending. The next
+  message or the end of the next completed Run tries again. The owner can delete
+  a pending message.
 
 A Run that a message starts works in the Workspace of the recipient Chat, with
 the model and effort settings of that Chat. Its permission mode is the lower of
 two modes: the mode of the Run that wrote, and the owner-accepted mode of the
-recipient Chat.
+recipient Chat. If that mode is not enabled, the Run has the highest enabled mode
+below it.
 
 The recipient writes back with an ordinary `write` to the sender Chat. If a
 message starts a Run, that turn sends the sender Chat something in two other
 cases:
 
 - The Run completes, and no Run of the turn wrote back. Stead sends the final
-  reply one time, as a fallback relay. A reply without text sends nothing.
+  reply one time, as a fallback relay. A reply without text sends nothing. If a
+  follow-up Run took the reply over, the end of that Run can send its own, under
+  the same conditions.
 - The Run ends `failed` or `expired`. Stead sends a failure notice, also after
   the turn wrote back.
 

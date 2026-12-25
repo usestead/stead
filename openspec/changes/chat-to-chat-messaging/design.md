@@ -400,7 +400,8 @@ Stead stores the artifact only when the receiving Run can `read` its locator. Th
 narrower than the shipped one, which also counts the host files of `bash`: the item names only an
 `artifact://` locator, and host `bash` cannot open it. The inline part is the head of the body up to the shipped cap of 16,000 UTF-16 units
 (`packages/runtime-safety`, `RESULT_TRUNCATE_CHARS`). The stored `body` field of the item holds that
-head, and the artifact holds the full body.
+head, and the artifact holds the full body. A body over `tools.artifacts.maxBytes` gets no artifact.
+The item then states the count of the characters it leaves out, and the recipient cannot read them.
 
 An owner fork of the recipient does not copy this artifact, because `fork-artifacts.ts` reads only
 tool parts. The fork keeps the inline head. A copy rule would modify `owner-chat-forks`, which
@@ -621,5 +622,6 @@ needs no boundary of its own: its stored pause only narrows what promotion start
   (T3)? Nothing in this change. Leo accepted the gap, and the threat model and the operator page name
   it. The other option was to offer no monitor to a Run with origin `agent`. A stored mode ceiling for
   the wake Runs of a monitor is [#2496](https://github.com/usestead/stead/issues/2496).
-- The exact sentences of the item variants. `context-injection` leaves wording to the producer, and
-  `$prompt-review` checks it in the layer that adds the template.
+- The exact sentences of the item variants. Settled. `context-injection` leaves the wording to the
+  producer, and the sentences are in `apps/api/src/chats/prompts/chat-message.md`, which layers 2a,
+  4a, and 4d wrote and pinned with exact-output tests.

@@ -166,8 +166,8 @@ deliverable item is pending, the Run completes without a continue notice. If a
 message or notice item is also pending, the Run delivers it and stays live,
 without a continue notice.
 
-A live Run delivers the Chat's pending `steer` and `interrupt` items at two
-points: the end of a model step, after its tool results, and the transaction
+A live Run delivers the Chat's pending `steer` and `interrupt` items, its
+notices, and each eligible Chat-to-Chat message at two points: the end of a model step, after its tool results, and the transaction
 that would complete the Run, which finds them first and keeps the Run live
 instead. The final-answer rule has one exception: when only `/compact` commands
 are pending, the Run publishes its checkpoint and completes without a delivery
@@ -218,7 +218,9 @@ Run progress is an append-only event stream. Clients subscribe, reconnect, and r
 
 The stream bridge writes a Run's events to the client as AG-UI events over SSE: the Chat is the thread and the Run is the run. It emits `RUN_STARTED` with the Run id when the stream subscribes, before any event poll, so Stop can cancel from acceptance; the stream ends at `RUN_FINISHED`, or at `RUN_ERROR` for a failed or expired Run. Stead's notices, reply metadata, and a delivery travel as `stead.*` `CUSTOM` events. See [`run-cancellation`](openspec/specs/run-cancellation/spec.md), which still names the stream this replaces.
 
-Persisted event families currently cover Run lifecycle (`run.created`, `run.started`, terminal `run.*`), model activity (`model.requested`, `model.delta`, `model.completed`), `reasoning.delta`, tool activity (`tool.requested`, `tool.started`, `tool.completed`), `run.step_cap_reached`, and `run.delivered`, which records that a delivery moved the Run to a new user message (`messageId`, `deliveryIds`, `cause`, `stoppedCalls`, and the `attemptId` of the new segment).
+Persisted event families currently cover Run lifecycle (`run.created`, `run.started`, terminal `run.*`), model activity (`model.requested`, `model.delta`, `model.completed`), `reasoning.delta`, tool activity (`tool.requested`, `tool.started`, `tool.completed`), `run.step_cap_reached`, `chat_message.dropped`, and `run.delivered`, which records that a delivery moved the Run to a new user message (`messageId`, `deliveryIds`, `cause`, `stoppedCalls`, and the `attemptId` of the new segment). Its cause is `steer`, `interrupt`, `notice`, `chat` for a Chat-to-Chat message, `compaction`, or `failover` for a model switch.
+
+`chat_message.dropped` records that Stead could not send the fallback relay or the failure notice of an ended Run (`kind`, `reason`, `recipientChatId`, `recipientTitle`). The reply worker appends it to that Run after the terminal event, so the terminal event is not always the last event of a Run. The Run stream has then closed, and the owner reads the dropped message from the Chat history.
 
 `run_events` is installation-local execution and reconnect state. It is not a cross-node protocol, Personal Realm replication journal, portable synchronization cursor, or grant of authority to resume execution elsewhere.
 
@@ -230,7 +232,7 @@ Every Chat message executes through pg-boss and `RunExecutionService`; there is 
 
 All current workers coordinate through the same installation's queue and database authority. The experimental remote Machine path is a tool-execution transport: a worker attaches to the box's `stead-machine` daemon over SSH and keeps execution authority for the Run; commands run as daemon jobs that outlive the connection. No Node Protocol, Node enrollment, tunneled or dial-out executor API, Workspace mount handoff, or cross-node execution-authority transfer ships.
 
-`executeRun` returns one result whose `consumeStream()` drains every segment and resolves only when the Run is terminal. Each model client ORs the executor's `stopWhenExtra` condition into its own `stopWhen`; after a step's tool calls settle, the condition runs one owner-scoped query for a pending `steer` or `interrupt` item and for `cancel_requested_at`, so a cancellation that no signal delivered is found at the step end. A stop that this condition caused ends the model call, not the Run: the delivery transaction runs, and the delivered message starts a new attempt of the same Run in the same worker with no new claim. When the items are gone by then (the owner withdrew them), the executor sends another model request over the same reply. The step cap counts the steps of one segment, and the worker's wall-clock budget and execution ceiling count from the claim, so a delivery restarts neither. Every attempt, a crash retry included, reads the Run's current `message_id` from the Run row, not the message in the job. Recovery reads the current segment only: `hasMutation` and the reply finalizer's rebuild consider the events after the latest `run.delivered`, and the finalizer reaches the reply through the moved `message_id`, so an earlier segment's reply never changes. A cancellation recorded after a delivery and before the next segment's first request settles the Run `cancelled` and leaves the delivered message without a reply.
+`executeRun` returns one result whose `consumeStream()` drains every segment and resolves only when the Run is terminal. Each model client ORs the executor's `stopWhenExtra` condition into its own `stopWhen`; after a step's tool calls settle, the condition runs one owner-scoped query for a pending `steer` or `interrupt` item, job notice, or eligible Chat-to-Chat message, and for `cancel_requested_at`, so a cancellation that no signal delivered is found at the step end. A stop that this condition caused ends the model call, not the Run: the delivery transaction runs, and the delivered message starts a new attempt of the same Run in the same worker with no new claim. When the items are gone by then (the owner withdrew them), the executor sends another model request over the same reply. The step cap counts the steps of one segment, and the worker's wall-clock budget and execution ceiling count from the claim, so a delivery restarts neither. Every attempt, a crash retry included, reads the Run's current `message_id` from the Run row, not the message in the job. Recovery reads the current segment only: `hasMutation` and the reply finalizer's rebuild consider the events after the latest `run.delivered`, and the finalizer reaches the reply through the moved `message_id`, so an earlier segment's reply never changes. A cancellation recorded after a delivery and before the next segment's first request settles the Run `cancelled` and leaves the delivered message without a reply.
 
 ### 9.6 Queue delivery and recovery
 
@@ -530,8 +532,8 @@ Owner send, promotion, mode change, and follow-up admission adopt held notices;
 an ending Run returns notices it never dispatched. The read-only `wait` tool
 returns immediately for settled jobs or commits `awaiting_jobs` with its
 checkpoint and deadline job before releasing the worker slot. Settlement,
-steering, interruption, cancellation, or the durable deadline wakes that same
-Run. The first claimed wake records its real wait result and consumes exactly
+steering, interruption, an eligible Chat-to-Chat message, cancellation, or the
+durable deadline wakes that same Run. The first claimed wake records its real wait result and consumes exactly
 the listed settled-job notices in one fenced transaction. It preserves prior
 steps in the collector, provider history, and stored reply; an ordinary retry
 instead restarts a read-only segment or refuses native mutation replay as

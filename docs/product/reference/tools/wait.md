@@ -17,6 +17,8 @@ A wait never stops a job.
 
 An already-settled listed job returns immediately. A settlement of another job
 also ends the wait as `interrupted`; its notice is delivered at that boundary.
+A steer or an interrupt ends the wait in the same way. So does a
+[message from another Chat](write.md#messages-to-a-chat) that the waiting Run can take.
 Only one wait is accepted in a model step, and sibling tools finish before a
 running wait releases the worker slot.
 

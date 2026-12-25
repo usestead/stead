@@ -1,5 +1,5 @@
 import { InstanceConfigService } from '../instance-config/instance-config.service';
-import { writeFile } from 'node:fs/promises';
+import { access, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { MachineConnector } from '../machines/machine-connector.service';
@@ -10,6 +10,7 @@ import { MonitorService } from './monitor.service';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { MonitorRunService } from './monitor-run.service';
+import { notifyRunControl } from './run-control';
 import { RunSettlement } from './execution/run-settlement.service';
 import { RunsRepository } from './runs-repository';
 import { chatDeliveries, monitorWakes, runs } from '../db/schema';
@@ -23,6 +24,7 @@ import { debitMonitorWake } from './job-notices/monitor-wake-allowance';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { observeBashJob } from '../jobs/bash-registry/bash-monitor-capture';
+import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
 import { ChatCommandsService } from '../chats/commands/chat-commands.service';
 import { ModelsService } from '../models/models.service';
@@ -89,7 +91,12 @@ describe('Bash monitor on a real Machine', () => {
   async function seedProgress(
     chatId: string,
     runId: string,
-    options: { future?: boolean; debit?: boolean; selector?: string } = {},
+    options: {
+      future?: boolean;
+      debit?: boolean;
+      selector?: string;
+      seq?: number;
+    } = {},
   ) {
     const ownerUserId = fx.userId;
 
@@ -98,7 +105,7 @@ describe('Bash monitor on a real Machine', () => {
         newChatJob({
           chatId,
           ownerUserId,
-          seq: 1,
+          seq: options.seq ?? 1,
           runId,
           ...(options.selector !== undefined && {
             settings: { selector: options.selector, permissionMode: 'default' },
@@ -814,6 +821,62 @@ describe('Bash monitor on a real Machine', () => {
       }
     },
   );
+
+  it('Monitor progress does not promote a foreground tool call', async () => {
+    const owner = await seedSelected();
+    const { chatId, runId } = owner;
+    const started = join(fx.directory, 'foreground-started');
+    const end = join(fx.directory, 'foreground-end');
+    const excerpt = mockExcerpt();
+
+    try {
+      const launched = await fx.launch(owner, [
+        call('foreground', 'bash', {
+          cwd: fx.directory,
+          command: `touch ${started}; until test -f ${end}; do sleep 0.1; done; echo finished`,
+        }),
+        answer('Answered after the command.'),
+      ]);
+
+      await waitFor(
+        () =>
+          access(started).then(
+            () => true,
+            () => undefined,
+          ),
+        20_000,
+        'the foreground command to start',
+      );
+      await seedProgress(chatId, runId, { seq: 2 });
+
+      // A progress notice sends no signal, so the test sends one: the check of
+      // the worker finds nothing for which a call returns early.
+      const check = vi.spyOn(
+        ChatDeliveriesRepository.prototype,
+        'hasPendingSteering',
+      );
+
+      await fx.db((tx) => notifyRunControl(tx, { runId, kind: 'steer' }));
+      await vi.waitFor(() => expect(check).toHaveResolved(), 10_000);
+      check.mockRestore();
+      await writeFile(end, '');
+
+      expect((await fx.terminal(runId)).status).toBe('completed');
+
+      const completed = (await fx.events(runId)).find(
+        ({ eventType }) => eventType === 'tool.completed',
+      )?.payload;
+
+      expect(completed).toMatchObject({ output: { stdout: 'finished\n' } });
+      expect(completed).not.toHaveProperty('output.backgrounded');
+      expect(launched.prompts()[1]?.join('\n')).toContain(
+        'job://bash-2/stdout captured bytes [0, 7):',
+      );
+    } finally {
+      await writeFile(end, '');
+      excerpt.mockRestore();
+    }
+  });
 
   it('still answers an Owner steer when its assigned monitor is stopped before dispatch', async () => {
     const owner = await seedSelected();
