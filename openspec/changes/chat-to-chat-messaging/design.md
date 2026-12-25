@@ -443,6 +443,11 @@ reason, and the id and the title of the recipient Chat. It is the one event that
 terminal event of its Run, so the live stream has already ended. The history response of the Chat
 carries it in a field of its own, and the transcript renders it as a notice at the end of that Run.
 Nothing pushes it: an owner who watches the Chat sees the notice at the next read of the history.
+The field is `droppedMessages`. It holds what the Runs of the requested window dropped, and it is
+read under the owner in the snapshot of that window. A Run belongs to the window that holds its
+message or the reply to it. Two pages that split a turn thus report the same one, and the client
+shows one notice for each Run and kind. The notice names the recorded title of the recipient Chat,
+with no link when the reason is a Chat that does not exist.
 
 The answer to Leo named Session details for the dropped relay. That panel has sections for jobs,
 changes, and repository state, and none for Run events. The transcript is where an interrupt and a

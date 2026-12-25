@@ -31,8 +31,8 @@ master <- chat-to-chat-messaging/proposal
 | 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting                                                              |              ~2,260 | none (`Refs #1903`) |
 | 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/chat-writer`    | The deliveries API for a pending message, the pending list row, and the transcript notice                                                    |              ~1,800 | none (`Refs #1903`) |
 | 4a    | `chat-to-chat-messaging/reply-items`    | `chat-to-chat-messaging/owner-surfaces` | The stored kinds, the context items, and the transcript notices of a fallback relay and a failure notice                                     |              ~1,600 | none (`Refs #1903`) |
-| 4b    | `chat-to-chat-messaging/reply-worker`   | `chat-to-chat-messaging/reply-items`    | The worker that sends a relay or a notice one time, and the event of a dropped one                                                           |              ~2,520 | none (`Refs #1903`) |
-| 4c    | `chat-to-chat-messaging/reply-drops`    | `chat-to-chat-messaging/reply-worker`   | The history field and the transcript notice of a dropped relay or notice                                                                     | set at its boundary | none (`Refs #1903`) |
+| 4b    | `chat-to-chat-messaging/reply-worker`   | `chat-to-chat-messaging/reply-items`    | The worker that sends a relay or a notice one time, and the event of a dropped one                                                           |              ~2,570 | none (`Refs #1903`) |
+| 4c    | `chat-to-chat-messaging/reply-drops`    | `chat-to-chat-messaging/reply-worker`   | The history field and the transcript notice of a dropped relay or notice                                                                     |              ~1,340 | none (`Refs #1903`) |
 | 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                                             | set at its boundary | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/replies`        | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, the documentation, and the checks in a running stack | set at its boundary | `Closes #1903`      |
 | F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/send`           | Spec sync, task records, and archive                                                                                                         |         ~0 authored | none                |
@@ -241,14 +241,14 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "A Run that waits sends nothing"
   - "A follow-up Run continues the turn of its written message"
 - [ ] 4.4 Record a dropped relay or notice as a Run event.
-      Layer 4b records the event with each reason through the service that the worker calls. Layer 4d finishes the task with the job that the end of the Run enqueues.
+      Layer 4b records the event with each reason through the service that the worker calls. Layer 4c gives it to the owner in the history of the Chat. Layer 4d finishes the task with the job that the end of the Run enqueues.
   - "A relay or a notice that Stead cannot send is recorded"
 - [ ] 4.5 Add the templates for a fallback relay and a failure notice, and the line that says what occurs without a write. Check the wording with `$prompt-review`.
       Layer 4a finishes the two templates. Layer 4d finishes the line on what occurs without a write.
   - "The context item of a fallback relay is information"
   - "The context item of a failure notice has no body"
   - "The context item says what occurs without a write"
-- [ ] 4.6 Render the three notices in the transcript. Verify with stories.
+- [x] 4.6 Render the three notices in the transcript. Verify with stories.
       Layer 4a finishes the notices of a delivered relay and a delivered failure notice, with their pending rows. Layer 4c finishes the notice of a relay or a notice that Stead dropped. Layer 4b stores its Run event.
   - "The transcript shows a fallback relay and a failure notice"
   - "The transcript shows a relay or a notice that Stead dropped"
