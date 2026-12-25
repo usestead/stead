@@ -28,6 +28,7 @@ import {
   KnowledgeToolCandidateResolver,
   type KnowledgeToolCandidateResolverPort,
 } from '../../knowledge/knowledge-tool-candidate-resolver';
+import { type RunPermissions } from '../chat-messages/chat-message-context';
 import { type MachineWorkspaceState } from '../context/machine-workspace';
 import { McpRuntimeService } from '../../mcp/mcp-runtime.service';
 import {
@@ -171,6 +172,7 @@ export class AttemptContextPreparation {
     machine: MachineWorkspaceState | undefined,
     continued: ContinueState | undefined,
     projectSelection: ProjectBoundPayload,
+    permissions: RunPermissions,
   ): Promise<PreparedAttemptContext> {
     return this.tenantDb.runAs(input.userId, (tx) =>
       this.prepareAttemptContextInTransaction(
@@ -184,6 +186,7 @@ export class AttemptContextPreparation {
         machine,
         continued,
         projectSelection,
+        permissions,
       ),
     );
   }
@@ -200,6 +203,7 @@ export class AttemptContextPreparation {
     machine: MachineWorkspaceState | undefined,
     continued: ContinueState | undefined,
     projectSelection: ProjectBoundPayload,
+    permissions: RunPermissions,
   ): Promise<PreparedAttemptContext> {
     // Resolve owner/model inputs before admission so descriptions and
     // the system prompt share one attempt context. Admission still completes
@@ -265,6 +269,10 @@ export class AttemptContextPreparation {
       continued,
     );
 
+    const triggerParts = built.historyRows.find(
+      (row) => row.id === input.userMessage.id,
+    )?.parts;
+
     const staged = await this.attemptStagedContext.deriveAttemptStagedContext({
       tx,
       input,
@@ -277,6 +285,8 @@ export class AttemptContextPreparation {
       // retry rule and compares against the earlier Run of its own turn
       // (turn-actions D8).
       followUp: input.followUpAction != null,
+      triggerParts,
+      permissions,
     });
 
     // Project told state is reconstructed, never stored: the active epoch's
@@ -310,22 +320,17 @@ export class AttemptContextPreparation {
 
     return {
       ...built.context,
+      ...staged,
       seenInstructionPaths: built.seenInstructionPaths,
       toldGit: built.toldGit,
       historyRows: built.historyRows,
       toolCallIds: built.toolCallIds,
-      triggerParts: built.historyRows.find(
-        (row) => row.id === input.userMessage.id,
-      )?.parts,
+      triggerParts,
       latestCheckpoint: prompt.checkpoint,
       effectiveContext,
       projectSelection,
       model: prompt.model,
       toolCatalog: catalog,
-      stagedParts: staged.stagedParts,
-      placement: staged.placement,
-      removesModelSwitch: staged.removesModelSwitch,
-      serverAvailability: staged.serverAvailability,
 
       // A started epoch always carries the told state its baseline sets.
       ...(freeze !== undefined &&
@@ -334,12 +339,6 @@ export class AttemptContextPreparation {
           // mutable array, so the value is copied rather than shared.
           skillCatalogFreeze: { ...freeze, told: [...told] },
         }),
-      ...(staged.skillCatalogNoticeTold !== undefined && {
-        skillCatalogNoticeTold: staged.skillCatalogNoticeTold,
-      }),
-      ...(staged.workspaceWrites !== undefined && {
-        workspaceWrites: staged.workspaceWrites,
-      }),
       untitled: prompt.chat.title === null,
     };
   }

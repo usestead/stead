@@ -148,7 +148,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "The body has a boundary of its own"
   - "The context item tells the model how to write back"
   - `context-injection`: "Co-occurring items have a total author-time order"
-- [ ] 2.9 Store a long body as an artifact of the recipient Chat (D8).
+- [x] 2.9 Store a long body as an artifact of the recipient Chat (D8).
   - "A long written message is bounded as a tool result is"
   - "A body artifact needs a way to read it"
 - [ ] 2.10 Return the delivery in the `write` result, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.

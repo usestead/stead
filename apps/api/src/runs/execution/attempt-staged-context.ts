@@ -13,6 +13,7 @@ import type {
   TurnToolAvailabilityEntry,
 } from '../../db/schema';
 import type { WorkspaceMcpServerState } from '../../mcp/owner-server-clients';
+import type { StagedMessageArtifact } from '../chat-messages/chat-message-context';
 import type { AttemptToolCatalog } from '../context/effective-context-resolver';
 import type { WorkspaceWrites } from '../run-execution.service';
 import type { CompletedRunWithTrigger } from '../runs-repository';
@@ -34,6 +35,8 @@ export type AttemptStagedContext = {
   removesModelSwitch: boolean;
   /** The server entries the dispatch adds to the availability record (F5). */
   serverAvailability: Array<TurnServerAvailabilityEntry>;
+  /** The full bodies the dispatch stores for its `chat-message` items. */
+  messageArtifacts: Array<StagedMessageArtifact>;
 
   skillCatalogNoticeTold?: NonNullable<Chat['skillCatalogTold']>;
   workspaceWrites?: WorkspaceWrites;

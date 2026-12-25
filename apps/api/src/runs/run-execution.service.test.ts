@@ -70,6 +70,7 @@ import { NativeFilesRepository } from './native-files-repository';
 import { createRunMediaResolver } from '../media/media-descriptors';
 import { createWorkspaceRootCell } from '../machines/workspace-path';
 import { noopQueryEmbedder } from '../testing/chat-search-query-embedder.stub';
+import { ChatMessageDeliveriesRepository } from '../chats/chat-message-deliveries.repository';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { chatDeliveryRow } from '../testing/chat-delivery-rows';
 import { toMessageParts } from '../chats/chat-message-parts';
@@ -963,6 +964,10 @@ function mockNormalExecutionRepositories() {
   vi.spyOn(
     ChatDeliveriesRepository.prototype,
     'listDeliveredJobNotices',
+  ).mockResolvedValue([]);
+  vi.spyOn(
+    ChatMessageDeliveriesRepository.prototype,
+    'listDeliveredFor',
   ).mockResolvedValue([]);
   vi.spyOn(
     ChatDeliveriesRepository.prototype,
@@ -18400,6 +18405,77 @@ describe('RunExecutionService runtime-context lifecycle', () => {
     expect(JSON.stringify(capturing.streamOptions().messages)).toContain(
       'completed job output',
     );
+  });
+
+  it('stages a delivered Chat-to-Chat message on the trigger and stores its long body at dispatch', async () => {
+    const repositories = mockNormalExecutionRepositories();
+    const deliveryId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const body = `${'x'.repeat(16_000)}TAIL`;
+
+    vi.spyOn(
+      ChatMessageDeliveriesRepository.prototype,
+      'listDeliveredFor',
+    ).mockResolvedValue([
+      chatDeliveryRow({
+        id: deliveryId,
+        chatId,
+        ownerUserId: userId,
+        producer: 'chat',
+        senderRef: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        mode: 'chat',
+        parts: [],
+        state: 'delivered',
+        messageKind: 'written',
+        messageBody: body,
+        sourceRunId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+      }),
+    ]);
+    vi.spyOn(ArtifactsRepository.prototype, 'nextSeq').mockResolvedValue(7);
+
+    const insertArtifact = vi
+      .spyOn(ArtifactsRepository.prototype, 'insertArtifact')
+      .mockResolvedValue({ id: 'artifact-id', createdAt: now });
+
+    const insertParts = vi
+      .spyOn(ArtifactsRepository.prototype, 'insertParts')
+      .mockResolvedValue(undefined);
+
+    const execution = makeExecutionService(
+      createFakeModelClient(['answer']),
+      undefined,
+      undefined,
+      {
+        allowed: ['read'],
+        permissionPolicy: compileToolPermissionMap(
+          {
+            read: { allow: [{ field: 'path', literal: 'artifact://write-7' }] },
+          },
+          'test-policy',
+        ),
+      },
+    );
+
+    await execution.service.executeRun(executionInput(execution.client));
+
+    const staged = repositories.storeAtDispatch.mock.calls.at(-1)?.[0].items;
+
+    expect(
+      staged?.find(
+        (item) =>
+          isContextItemPart(item) && item.data.producer === 'chat-message',
+      ),
+    ).toMatchObject({
+      data: { payload: { artifactLocator: 'artifact://write-7' } },
+    });
+    expect(insertArtifact).toHaveBeenCalledExactlyOnceWith({
+      chatId,
+      seq: 7,
+      toolName: 'write',
+      toolCallId: deliveryId,
+      runId,
+      complete: true,
+    });
+    expect(insertParts.mock.calls[0]?.[1][0]?.content.toString()).toBe(body);
   });
 
   it('restores withdrawn notices before retry dispatch and the next model request', async () => {

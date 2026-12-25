@@ -5,6 +5,7 @@ import {
 } from './control/run-abort-registry';
 
 import { MonitorRunService } from './monitor-run.service';
+import { type StagedMessageArtifact } from './chat-messages/chat-message-context';
 import { requestMessages } from './execution/request-messages';
 import { type DeliveredBoundary } from './control/segment-delivery';
 
@@ -426,6 +427,8 @@ export type PreparedAttemptContext = ModelRequestContext & {
   removesModelSwitch: boolean;
   /** The server entries of the availability record (add-owner-mcp-oauth F5). */
   serverAvailability?: ReadonlyArray<TurnServerAvailabilityEntry>;
+  /** The full message bodies the dispatch transaction stores as artifacts. */
+  messageArtifacts?: ReadonlyArray<StagedMessageArtifact>;
   /**
    * The triggering user row's stored parts as this pass read them; undefined
    * when the history it read lacks the row, so the request has no message of
@@ -1675,6 +1678,7 @@ export class RunExecutionService {
     return {
       tenantDb: this.tenantDb,
       instanceConfig: this.instanceConfig,
+      permissionPolicy: this.permissionPolicy,
       compaction: this.compaction,
       attemptContextPreparation: this.attemptContextPreparation,
       instructionFiles: this.instructionFiles,

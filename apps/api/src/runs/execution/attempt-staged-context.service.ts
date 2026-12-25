@@ -42,6 +42,11 @@ import {
   type MemorySettingsBindingResolver,
 } from '../../memory/memory.service';
 import { currentMachine } from '../../machines/workspace-path';
+import {
+  createChatMessageContext,
+  type RunPermissions,
+  type StagedMessageArtifact,
+} from '../chat-messages/chat-message-context';
 import type { AttemptToolCatalog } from '../context/effective-context-resolver';
 import { createJobNoticeContext } from '../job-notices/job-notice-context';
 import {
@@ -94,6 +99,9 @@ export class AttemptStagedContextService {
     machine: MachineWorkspaceState | undefined;
     /** Whether this Run follows up an earlier Run of the same turn. */
     followUp: boolean;
+    /** The stored parts of the triggering message, as this attempt read them. */
+    triggerParts: ReadonlyArray<unknown> | undefined;
+    permissions: RunPermissions;
   }): Promise<AttemptStagedContext> {
     const baseline = await this.resolveDisclosureBaseline(
       input.tx,
@@ -116,6 +124,7 @@ export class AttemptStagedContextService {
       baseline.ownAvailability === null;
 
     const stagedParts: Array<MessagePart> = [];
+    const messageArtifacts: Array<StagedMessageArtifact> = [];
 
     // A delivered interrupt leads its message with the notice, authored by the
     // segment's first dispatch (run-steering D7).
@@ -137,6 +146,18 @@ export class AttemptStagedContextService {
           runId: input.input.runId,
         })),
       );
+
+      const chatMessages = await createChatMessageContext({
+        tx: input.tx,
+        run: input.input,
+        triggerParts: input.triggerParts ?? input.input.userMessage.parts,
+        offeredToolIds: input.effectiveContext.admittedIds,
+        permissions: input.permissions,
+        maxBytes: this.instanceConfig.config.tools.artifacts.maxBytes,
+      });
+
+      stagedParts.push(...chatMessages.items);
+      messageArtifacts.push(...chatMessages.artifacts);
     }
 
     // A stored switch item on the trigger already names the transition this
@@ -228,6 +249,7 @@ export class AttemptStagedContextService {
       placement: priorDispatch ? 'append' : 'rank',
       removesModelSwitch: regenerateFirstDispatch,
       serverAvailability: availability.entries,
+      messageArtifacts,
 
       ...(workspaceWrites !== undefined && { workspaceWrites }),
       ...(skillNotice !== undefined && {
