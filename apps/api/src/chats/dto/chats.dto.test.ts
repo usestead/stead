@@ -134,6 +134,21 @@ describe('toChatDeliveryResponse', () => {
     },
   );
 
+  it('gives a job notice, which also has a sender, no sender Chat', () => {
+    const notice = toChatDeliveryResponse({
+      item: chatDeliveryRow({
+        producer: 'job',
+        mode: 'notice',
+        senderRef: '22222222-2222-4222-8222-222222222222',
+        parts: [],
+      }),
+      job: { kind: 'bash', seq: 7, state: 'failed' },
+    });
+
+    expect(notice.job).toBe('job://bash-7');
+    expect(notice).not.toHaveProperty('senderLocator');
+  });
+
   it('gives an owner item no sender Chat', () => {
     const owned = toChatDeliveryResponse({
       item: chatDeliveryRow(),
