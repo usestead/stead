@@ -157,3 +157,59 @@ export const Failed: Story = {
     ).toBeVisible();
   },
 };
+
+const message = {
+  path: "chat://3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b",
+  content: "Review round 3 of the parser.\n<b>Reply</b> with *findings* only.",
+};
+
+/**
+ * A write on a Chat locator sends a message. The row shows the message as plain
+ * text and names what the message did in the other Chat.
+ *
+ * @summary for a message to another Chat
+ */
+export const Message: Story = {
+  args: {
+    input: message,
+    output: {
+      status: "success" as const,
+      operation: "write" as const,
+      path: message.path,
+      delivery: "started" as const,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(
+      canvas.getByText(/<b>Reply<\/b> with \*findings\* only\./u),
+    ).toBeVisible();
+    await expect(canvas.getByText("Message")).toBeVisible();
+    await expect(canvas.getByText("Sent, and it started a Run")).toBeVisible();
+    await expect(canvas.queryByText("New file")).toBeNull();
+    await expect(canvas.queryByText("Created the file")).toBeNull();
+  },
+};
+
+/**
+ * A refused message keeps its text above the error.
+ *
+ * @summary for a message that the other Chat did not take
+ */
+export const MessageRefused: Story = {
+  // #232: the destructive error panel's token pairing fails color-contrast.
+  parameters: contrastKnownIssue232,
+  args: {
+    input: message,
+    output: undefined,
+    errorText:
+      "That Chat is archived and takes no messages. The owner must first unarchive it.",
+    state: "output-error" as const,
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(canvas.getByText(/That Chat is archived/u)).toBeVisible();
+    await expect(canvas.getByText(/Review round 3/u)).toBeVisible();
+    await expect(canvas.queryByText("New file")).toBeNull();
+  },
+};

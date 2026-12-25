@@ -133,6 +133,10 @@ describe('write on a Chat locator in the model loop', () => {
 
     // A stored Chat write holds its delivery, and no content and no marker.
     expect(await outputsOf(t, source.id)).toEqual([sent(b.id)]);
+    // The next request of the Run holds the model text of that result.
+    expect(JSON.stringify(t.fx.harness.models.prompts)).toContain(
+      `"sent chat://${b.id} (started)"`,
+    );
     expect(source.status).toBe('completed');
     await t.quiescent();
 
