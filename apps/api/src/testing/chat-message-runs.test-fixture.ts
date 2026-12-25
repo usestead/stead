@@ -269,8 +269,8 @@ export function useChatMessageRunsFixture(
       { withdraw: () => Promise.reject(new Error('unused')) },
     ).withdraw(chatId, itemId, userId);
 
-  /** Wait until another transaction waits for the lock of a Chat. */
-  const chatLockWaiter = () =>
+  /** Wait until `count` other transactions wait for the lock of a Chat. */
+  const chatLockWaiter = (count = 1) =>
     waitFor(
       async () => {
         const waiting = await fx.harness.db.execute(sql`
@@ -278,7 +278,7 @@ export function useChatMessageRunsFixture(
           WHERE wait_event_type = 'Lock' AND datname = current_database()
             AND query LIKE 'select %from "chats"%for update%'`);
 
-        return waiting.length > 0 ? true : undefined;
+        return waiting.length >= count ? true : undefined;
       },
       10_000,
       'a transaction to wait for the lock of the Chat',
@@ -356,7 +356,10 @@ export function useChatMessageRunsFixture(
   }
 
   /** The reply an attempt left before its Run ended, which a Continue resumes. */
-  async function storePartialReply(run: Run): Promise<void> {
+  async function storePartialReply(
+    run: Run,
+    parts: Array<unknown> = [{ type: 'text', text: 'partial' }],
+  ): Promise<void> {
     if (run.messageId === null) throw new Error('The Run has no message.');
 
     const inReplyTo = run.messageId;
@@ -367,7 +370,7 @@ export function useChatMessageRunsFixture(
         role: 'assistant',
         senderUserId: null,
         inReplyTo,
-        parts: [{ type: 'text', text: 'partial' }],
+        parts,
         usage: { runId: run.id, status: 'error', complete: false },
       }),
     );
