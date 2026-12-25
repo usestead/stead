@@ -165,7 +165,7 @@ export function PendingDeliveries({
     <section aria-label="Pending messages" className="mb-2">
       {paused && items.some((item) => item.producer === "owner") && (
         <p className="mb-1 px-1 text-xs text-muted-foreground">
-          Paused — nothing runs until you send or steer an item
+          Paused — your queued items wait until you send or steer one
         </p>
       )}
       <ol className="flex flex-col gap-1">

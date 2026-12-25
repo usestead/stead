@@ -188,7 +188,9 @@ export const Paused: Story = {
   },
   play: async ({ canvas }) => {
     await expect(
-      canvas.getByText(/Paused — nothing runs until you send or steer an item/),
+      canvas.getByText(
+        /Paused — your queued items wait until you send or steer one/,
+      ),
     ).toBeVisible();
   },
 };

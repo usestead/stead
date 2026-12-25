@@ -4931,7 +4931,9 @@ export const FailedRunShowsAPausedQueue: Story = {
 
     const stack = await canvas.findByRole("region", PENDING_REGION);
     await expect(
-      within(stack).getByText(/Paused — nothing runs until you send or steer/),
+      within(stack).getByText(
+        /Paused — your queued items wait until you send or steer/,
+      ),
     ).toBeVisible();
     await expect(within(stack).getAllByRole("listitem")).toHaveLength(2);
     // The turn's actions reveal on hover, as for any settled turn.
