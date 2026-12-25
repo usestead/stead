@@ -43,7 +43,8 @@ be admitted by that Machine's registered paths. See
 
 `chat://<chat-id>` names a recipient Chat. The scheme and the id accept either
 case. The collection, a message locator, and a locator with a selector are
-refused. A write to a Chat needs no Machine and contacts none.
+refused. A write to a Chat contacts no Machine. `write` is still offered only
+where the operator configures a default Machine.
 
 The selector grammar is not part of `write`. A `kb://` locator that carries one
 is refused with `invalid_selector`; on an absolute `path` or `file://` alias a
@@ -152,9 +153,10 @@ Messages reach a Chat in the order of their writes:
 
 - A Chat with no live Run starts one for the oldest pending message. This also
   holds after a Stop or a failed Run.
-- A live Run takes a message as it takes a steer, unless the Run of the writer
-  has a lower [permission mode](../permission-modes.md). Such a message stays
-  pending, and so does each later one.
+- A live Run takes a message as it takes a steer. Three live Runs do not: a Run
+  with a higher [permission mode](../permission-modes.md) than the Run of the
+  writer, a Run that only compacts the Chat, and a Run that the owner asked to
+  stop. The message then stays pending, and so does each later one.
 - When a Run completes and no queued owner item starts one, the oldest pending
   message starts a Run. After a Run that does not complete, a pending message
   waits for the next message or the next Run.
@@ -213,8 +215,8 @@ A write to a Chat that returns an error sent nothing:
 | `executor_unavailable`  | the Run was stopped or ended, or another worker took it over                              |
 | `execution_failed`      | the write failed before its commit, so a repeat is safe                                   |
 
-The one exception is `outcome_unknown`, which reports a commit that Stead cannot
-confirm.
+The one exception is `outcome_unknown`. The call timed out, was interrupted, or
+lost its commit, and Stead cannot tell whether the message was sent.
 
 ## Configured by
 

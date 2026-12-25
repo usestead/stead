@@ -5,7 +5,7 @@
 
 - A Run can send a message to another Chat of its owner with `write` on
   `chat://<uuid>`. The message starts a Run there, goes to the live Run as a
-  steer does, or waits. A started Run uses the Workspace and the model of its own
+  steer does, or waits when that Run cannot take it. A started Run uses the Workspace and the model of its own
   Chat, and it takes the lower of two permission modes: the mode of the Run that
   wrote, and the mode the owner last accepted in that Chat. The other Chat writes
   back with the same call. If it does not, its final reply returns one time. A
