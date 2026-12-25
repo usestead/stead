@@ -13,6 +13,7 @@ import { type Db } from '../../db/tenant-db.service';
 import { asDouble } from '../../testing/support';
 import { RunEnqueueCollisionError } from '../errors/run-enqueue-collision-error';
 import { type JobNoticeRunService } from '../job-notice-run.service';
+import * as liveRunSignal from '../live-run-signal';
 import { RunsRepository } from '../runs-repository';
 import * as runMode from './message-run-mode';
 import { MessageRunService } from './message-run.service';
@@ -121,6 +122,12 @@ function setup(
 
   const tx = drizzle.mock();
 
+  const signal = vi
+    .spyOn(liveRunSignal, 'signalEligibleMessage')
+    .mockResolvedValue();
+
+  const runWait = { wakeForChatInTransaction: vi.fn() };
+
   const service = new MessageRunService(
     hostRuns,
     asDouble<InstanceConfigReader>({
@@ -128,11 +135,14 @@ function setup(
         tools: { permissionModes: input.enabled ?? ['default', 'bypass'] },
       },
     }),
+    runWait,
   );
 
   return {
     tx,
     run,
+    signal,
+    runWait,
     service,
     hostRuns,
     insert,
@@ -169,8 +179,16 @@ describe('MessageRunService.admit', () => {
   });
 
   it('starts the Run of the new message on an idle Chat', async () => {
-    const { admit, tx, run, hostRuns, deliverNotices, lockOldest, findLive } =
-      setup();
+    const {
+      admit,
+      tx,
+      run,
+      signal,
+      hostRuns,
+      deliverNotices,
+      lockOldest,
+      findLive,
+    } = setup();
 
     const result = await admit();
 
@@ -204,6 +222,8 @@ describe('MessageRunService.admit', () => {
       { messageId: 'host-message', runId: 'started-run' },
     );
     expect(hostRuns.dispatchHostRun).toHaveBeenCalledExactlyOnceWith(tx, run);
+    // The new Run looks for its messages: no worker executes it yet.
+    expect(signal).not.toHaveBeenCalled();
   });
 
   it('starts the Run of an older message, and the new one stays pending', async () => {
@@ -240,12 +260,18 @@ describe('MessageRunService.admit', () => {
     ['the operator enables no mode for it', { enabled: ['bypass'] }],
     ['the settings of the Chat are not valid', { settings: null }],
   ])('the message stays pending when %s', async (_case, input) => {
-    const { admit, hostRuns } = setup(input);
+    const { admit, hostRuns, signal, tx, runWait } = setup(input);
 
     await expect(admit()).resolves.toEqual({
       item: pendingMessage(),
       startedRunId: undefined,
     });
+    expect(signal).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      { chatId: 'chat-b', userId: 'owner-1' },
+      runWait,
+      'new-item',
+    );
     expect(hostRuns.createHostRun).not.toHaveBeenCalled();
     expect(hostRuns.dispatchHostRun).not.toHaveBeenCalled();
   });
