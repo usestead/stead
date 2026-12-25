@@ -429,7 +429,7 @@ export class RunsRepository {
 
     for (const run of cancelled) {
       const deliveries = new ChatDeliveriesRepository(this.db);
-      await deliveries.returnUndispatchedJobNotices(run);
+      await deliveries.returnUndispatchedItems(run);
       await deliveries.pauseBehind(run);
     }
 
@@ -488,11 +488,11 @@ export class RunsRepository {
       )
       .returning();
 
-    // Return notices for this undispatched segment only after winning terminal
+    // Return the items of this undispatched segment only after winning terminal
     // arbitration, in the same transaction as the terminal state change.
     if (updated) {
       const deliveries = new ChatDeliveriesRepository(this.db);
-      await deliveries.returnUndispatchedJobNotices(updated);
+      await deliveries.returnUndispatchedItems(updated);
       await deliveries.pauseBehind(updated);
     }
 

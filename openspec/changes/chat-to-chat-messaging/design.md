@@ -3,7 +3,7 @@
 See `proposal.md` for the motivation. This file holds the current state that shapes the approach,
 the decisions, and the threats. Paths are relative to `apps/api/src` unless they name another root.
 
-What ships today:
+What ships before this change:
 
 - **The Chat reader refuses every mutation.** `tools/chat-read.ts:18` returns
   `unsupported_operation` before it parses the locator. One reader per scheme serves `read`, `edit`,
@@ -26,7 +26,8 @@ What ships today:
   (`runs/monitor-run.service.ts:393`) and maps `bypass` to `default`.
 - **Run end has one common point.** `RunsRepository.markFinished` (`runs/runs-repository.ts:497`)
   returns undispatched job notices and pauses the queue in the settlement transaction. It returns
-  only `job` rows (`chats/deliveries/job-notice-terminal-recovery.ts`). Only the main path then
+  only `job` rows. This change extends that return to `chat` rows
+  (`chats/deliveries/undispatched-items.ts`). Only the main path then
   promotes the next owner queue item (`runs/queue-promotion.ts:74`), and that promotion has no
   notion of a paused queue: a queue is paused because nothing completes.
 - **The rail is a closed registry.** `CONTEXT_ITEM_RAIL` (`chats/context-item.ts:65`) lists each
@@ -100,17 +101,27 @@ therefore takes part in every place where a pending steer does:
 
 - the worker signal at admission, which makes an open call of a tool that yields return early
   (`run-steering`, "A steer and a notice signal the worker");
-- `stepEndSignal` (`chats/chat-deliveries.repository.ts:326`), which ends the model's step loop so
+- `stepEndSignal` (`chats/chat-deliveries.repository.ts`), which ends the model's step loop so
   that a boundary can deliver;
-- `hasPendingSteering` (`:355`) and the wait check, which keep a Run from a wait, and the waker
+- `hasPendingSteering` and the wait check, which keep a Run from a wait, and the waker
   that moves a Run out of `awaiting_jobs` (`durable-runs`, "One waker resumes a Run that waits");
-- `lockPendingBoundary` (`:238`) at a step boundary, at the final answer, and when a user message of
-  the owner starts a Run: a send, a promoted queue item, or a paused item that the owner releases.
+- `lockPendingBoundary` at a step boundary, at the final answer, and at a model switch or a
+  Continue on next candidate, both with the cause `failover`;
+- the start of a Run by a user message of the owner: a send, a promoted queue item, or a paused item
+  that the owner releases. A follow-up Run adds no user message, so it takes the items at its first
+  step boundary.
 
 A withdrawal can make a later item eligible, so the withdrawal of a `chat` item runs the same signal and wake as an admission. Each of those reads applies the eligibility filter. An item that is not eligible is in none of
 them: it cannot hold a higher-mode Run open, and it starts a Run of its own after that Run
 completes. No message wakes a quota wait, and no owner steer does either (`quota-wait`, "Only the
 deadline job, a cancellation, and Continue on next candidate wake a quota wait").
+
+The mode of a live Run is the stored `runs.permission_mode`. A worker can run a `bypass` Run as
+`default`, but admission and withdrawal see only the row. The stored mode is never the lower of the
+two, so the rule can only refuse more.
+
+An eligible message also wakes a stuck Run in `awaiting_jobs`, whose deadline job is gone. Its status
+becomes `queued`, and it can execute again. The message ends no Run by that wake.
 
 A Run starts for the oldest pending `chat` item in three places:
 
@@ -145,14 +156,21 @@ items still reach that Run at its first step boundary when they are eligible.
 
 `markFinished` returns to `pending` each `chat` item that a Run took and did not dispatch, except
 the item that started the Run. A failed message-started Run earns a failure notice in place of a
-return. The context item is authored at dispatch (D7), so a returned item leaves no stored copy.
+return. The context item is authored at dispatch (D7), so a returned item leaves no stored copy. No
+column records which item started a Run. The item started its Run when that Run has the origin `agent`
+and no `run.delivered` event of that Run names the item. The same rule gives the relation of D7.
+
+Continue on next candidate moves a turn to a new host message, for a Run in a quota wait and for a
+failed Run. It can do so before the first dispatch. Items of the old message then move to the new one,
+because D7 reads the items by their message. They move only while the old message holds no stored
+`chat-message` item. Each item keeps the Run that took it, which gives its relation.
 
 A message-started Run can end before its first dispatch, at pickup or by a Stop while it is queued.
 Its host message then has no item. A Regenerate of that turn authors the item at its own first
 dispatch, from the delivered row that names the host message. The job-notice path skips a row whose
 Run is not the current one (`runs/job-notices/job-notice-context.ts:32`), so this lookup is by the
-message and not by the Run. A Continue cannot reach this case, because `turn-actions` refuses a
-Continue of a turn with no reply.
+message and not by the Run. A plain Continue cannot reach this case, because `turn-actions` refuses a
+Continue of a turn with no reply. Continue on next candidate can, and it moves the item.
 
 ### D3. The mode is the lower of two owner-accepted modes
 
@@ -196,6 +214,9 @@ in the second place. Two writes in opposite directions each hold their own `runs
 other's Chat row, which is not a cycle. A cycle needs four parties: two such writes and an owner send
 in each Chat, because a send takes the Chat row first. The transaction runs under the shipped
 `retryRunTransaction`, which runs a deadlock victim again.
+
+The wake of a recipient Run in `awaiting_jobs` also locks the `runs` row of that Run, after its Chat
+row. An owner steer and Continue on next candidate use the same order. No worker holds that Run.
 
 ### D5. Relays and failure notices leave through a queue job
 
@@ -408,6 +429,8 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
   owner steer does] → Leo chose one logic for owner and peer messages. A message that is not
   eligible has no such effect, and the write chain bounds how often it can occur.
 - [A message that joins a message-started Run at its final answer changes what the fallback relay carries: the last reply answers the later message] → An owner steer has the same effect today. The first sender can read the earlier reply through the `chat://` locator that the relay names.
+- [A message that joins a Run gives that Run a new step budget, as an owner steer does] → The write
+  chain and the execution ceiling of the Run are the bounds.
 - [Two Chats that steer each other keep both Runs live] → Each steer is one charge on the write
   chain, and the execution ceiling of each Run still applies.
 - [A coordinator with several workers shares one count of 100] → The operator raises or disables

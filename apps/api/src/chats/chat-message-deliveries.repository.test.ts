@@ -1,7 +1,12 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { type Sql } from 'postgres';
 
+import { type Chat, type Message, type Run } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
+import { asDouble } from '../testing/support';
+import { ChatDeliveriesRepository } from './chat-deliveries.repository';
 import { ChatMessageDeliveriesRepository } from './chat-message-deliveries.repository';
+import { ChatsRepository, MessagesRepository } from './chats-repository';
 
 const chatId = '3f9b2ab7-8ba1-4f34-9a4e-0f6e3f6a2b10';
 const senderChatId = '5a1b2ab7-8ba1-4f34-9a4e-0f6e3f6a2b11';
@@ -23,13 +28,15 @@ describe('ChatMessageDeliveriesRepository', () => {
   }
 
   /** The conditions and order of a read, without its column list. */
-  const readOf = (sql: string | undefined) => sql?.split(' where ')[1];
+  const readOf = (sql: string | undefined) =>
+    sql?.split(' from "chat_deliveries" where ')[1];
 
-  const messagesOfChat =
-    '(("chat_deliveries"."chat_id" = $1)' +
-    ' and ("chat_deliveries"."owner_user_id" = $2)' +
-    ' and ("chat_deliveries"."producer" = $3)' +
-    ' and ("chat_deliveries"."state" = $4)';
+  /** The conditions, whose first parameter has the number `first`. */
+  const messagesOfChat = (first: number) =>
+    `(("chat_deliveries"."chat_id" = $${first})` +
+    ` and ("chat_deliveries"."owner_user_id" = $${first + 1})` +
+    ` and ("chat_deliveries"."producer" = $${first + 2})` +
+    ` and ("chat_deliveries"."state" = $${first + 3})`;
 
   it('stores a message with its sender, its source Run, and no parts', async () => {
     const { repository, queries } = loggingRepository();
@@ -71,6 +78,99 @@ describe('ChatMessageDeliveriesRepository', () => {
     ]);
   });
 
+  describe('the explicit owner predicate', () => {
+    const run = asDouble<Run>({
+      id: sourceRunId,
+      chatId,
+      userId,
+      kind: 'turn',
+      permissionMode: 'default',
+      messageId,
+    });
+
+    beforeEach(() => {
+      vi.spyOn(ChatsRepository.prototype, 'lock').mockResolvedValue(
+        asDouble<Chat>({ id: chatId }),
+      );
+      vi.spyOn(MessagesRepository.prototype, 'findById').mockResolvedValue(
+        asDouble<Message>({ parts: [] }),
+      );
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    /** The parameters that the last query of `work` binds to an owner column. */
+    async function ownersOf(
+      work: (db: Db) => Promise<void>,
+    ): Promise<Record<string, string>> {
+      const queries: Array<{ sql: string; params: Array<unknown> }> = [];
+
+      const rows = Object.assign(Promise.resolve([]), {
+        values: () => Promise.resolve([]),
+      });
+
+      // Every read finds nothing, so a method goes on to its write.
+      const db: Db = drizzle({
+        client: asDouble<Sql>({
+          options: asDouble<Sql['options']>({ parsers: {}, serializers: {} }),
+          unsafe: asDouble<Sql['unsafe']>(() => rows),
+        }),
+        logger: { logQuery: (sql, params) => queries.push({ sql, params }) },
+      });
+
+      await work(db);
+      const { sql = '', params = [] } = queries.at(-1) ?? {};
+
+      return Object.fromEntries(
+        [
+          ...sql.matchAll(/"(\w+)"\."(?:owner_user_id|user_id)" = \$(\d+)/gu),
+        ].map(([, table, position]) => [
+          table,
+          String(params[Number(position) - 1]),
+        ]),
+      );
+    }
+
+    it('names the owner of the items and of the older items that a boundary reads', async () => {
+      expect(
+        await ownersOf(async (db) => {
+          await new ChatDeliveriesRepository(db).lockPendingBoundary(run);
+        }),
+      ).toEqual({ chat_deliveries: userId, up_to: userId });
+    });
+
+    it('names the owner of the items that an owner start takes', async () => {
+      expect(
+        await ownersOf((db) =>
+          new ChatMessageDeliveriesRepository(db).deliverEligible(
+            run,
+            messageId,
+          ),
+        ),
+      ).toEqual({ chat_deliveries: userId, up_to: userId });
+    });
+
+    it('names the owner of the items that move with a turn', async () => {
+      expect(
+        await ownersOf((db) =>
+          new ChatMessageDeliveriesRepository(db).moveUnsent(
+            run,
+            messageId,
+            senderChatId,
+          ),
+        ),
+      ).toEqual({ chat_deliveries: userId });
+    });
+
+    it('names the owner of the items that return and of their Run', async () => {
+      expect(
+        await ownersOf((db) =>
+          new ChatDeliveriesRepository(db).returnUndispatchedItems(run),
+        ),
+      ).toEqual({ chat_deliveries: userId, runs: userId });
+    });
+  });
+
   it('locks the oldest pending message of the Chat', async () => {
     const { repository, queries } = loggingRepository();
 
@@ -78,7 +178,7 @@ describe('ChatMessageDeliveriesRepository', () => {
 
     expect(queries).toHaveLength(1);
     expect(readOf(queries[0]?.sql)).toBe(
-      `${messagesOfChat}) order by "chat_deliveries"."position" asc limit $5 for update`,
+      `${messagesOfChat(1)}) order by "chat_deliveries"."position" asc limit $5 for update`,
     );
     expect(queries[0]?.params).toEqual([chatId, userId, 'chat', 'pending', 1]);
   });
@@ -92,10 +192,15 @@ describe('ChatMessageDeliveriesRepository', () => {
 
     expect(queries).toHaveLength(1);
     expect(readOf(queries[0]?.sql)).toBe(
-      `${messagesOfChat} and ("chat_deliveries"."delivered_message_id" = $5))` +
+      `${messagesOfChat(5)} and ("chat_deliveries"."delivered_message_id" = $9))` +
         ' order by "chat_deliveries"."position" asc',
     );
     expect(queries[0]?.params).toEqual([
+      // The Run and its deliveries, both of this owner.
+      userId,
+      'agent',
+      userId,
+      'run.delivered',
       chatId,
       userId,
       'chat',

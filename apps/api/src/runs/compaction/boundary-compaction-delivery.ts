@@ -22,7 +22,11 @@ export function deliveryCause(
 
   if (hasOwnerSteer) return 'steer';
 
-  if (items.some((item) => !isCompactCommand(item))) return 'notice';
+  const messages = items.filter((item) => !isCompactCommand(item));
+
+  if (messages.some(({ producer }) => producer !== 'chat')) return 'notice';
+
+  if (messages.length > 0) return 'chat';
 
   return 'compaction';
 }

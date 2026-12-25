@@ -13,6 +13,13 @@ import {
 } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
+import { holdsChatMessageItem } from './chat-message-item';
+import { MessagesRepository } from './chats-repository';
+import {
+  eligibleChatItem,
+  type BoundaryRun,
+} from './deliveries/boundary-items';
+import { startedItsRun } from './deliveries/undispatched-items';
 
 export type NewChatMessage = {
   /** The recipient Chat. */
@@ -28,6 +35,12 @@ export type NewChatMessage = {
     permissionMode: PermissionMode;
     writeChainId: string;
   };
+};
+
+export type DeliveredChatMessage = {
+  readonly item: ChatDelivery;
+  /** Whether the message started the Run that took it, or joined that Run. */
+  readonly started: boolean;
 };
 
 export class ChatMessageDeliveriesRepository {
@@ -81,14 +94,73 @@ export class ChatMessageDeliveriesRepository {
     return item;
   }
 
+  /** Attach the eligible messages to the user message that starts `run`. */
+  async deliverEligible(
+    run: BoundaryRun & { id: string },
+    messageId: string,
+  ): Promise<void> {
+    await this.db
+      .update(chatDeliveries)
+      .set({
+        state: 'delivered',
+        deliveredMessageId: messageId,
+        runId: run.id,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(chatDeliveries.chatId, run.chatId),
+          eq(chatDeliveries.ownerUserId, run.userId),
+          eq(chatDeliveries.state, 'pending'),
+          eligibleChatItem(this.db, run),
+        ),
+      );
+  }
+
+  /**
+   * Carry the messages of a received message that no request sent to `to`, when
+   * the turn moves there. The lookup is by the message and not by the Run, as
+   * for the author of the items, because a follow-up Run can hold the message
+   * of an earlier Run. Each item keeps its Run, which tells if it started one.
+   */
+  async moveUnsent(
+    chat: { readonly chatId: string; readonly userId: string },
+    from: string,
+    to: string,
+  ): Promise<void> {
+    const received = await new MessagesRepository(this.db).findById(
+      chat.chatId,
+      chat.userId,
+      from,
+    );
+
+    if (!received || holdsChatMessageItem(received.parts)) return;
+
+    await this.db
+      .update(chatDeliveries)
+      .set({ deliveredMessageId: to, updatedAt: new Date() })
+      .where(
+        and(
+          eq(chatDeliveries.chatId, chat.chatId),
+          eq(chatDeliveries.ownerUserId, chat.userId),
+          eq(chatDeliveries.producer, 'chat'),
+          eq(chatDeliveries.state, 'delivered'),
+          eq(chatDeliveries.deliveredMessageId, from),
+        ),
+      );
+  }
+
   /** The messages delivered to one received message, oldest first. */
   listDeliveredFor(
     chatId: string,
     ownerUserId: string,
     messageId: string,
-  ): Promise<Array<ChatDelivery>> {
+  ): Promise<Array<DeliveredChatMessage>> {
     return this.db
-      .select()
+      .select({
+        item: chatDeliveries,
+        started: startedItsRun(this.db, ownerUserId).mapWith(Boolean),
+      })
       .from(chatDeliveries)
       .where(
         and(

@@ -17,6 +17,7 @@ import { and, eq } from 'drizzle-orm';
 import { isNumber, isRecord } from '@workspace/runtime-safety';
 
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
 import { isCompactCommand } from '../../chats/commands';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { createModelChangeItem } from '../../chats/context-item-producers';
@@ -145,11 +146,11 @@ type DeliveredSwitch = {
  */
 async function storeSwitchMessage(
   tx: Db,
-  input: Pick<SwitchInput, 'chat' | 'run' | 'target' | 'awaiting'> & {
+  input: Pick<SwitchInput, 'run' | 'target' | 'awaiting'> & {
     readonly catalog: ReadonlyArray<SystemModelCatalogEntry>;
   },
 ): Promise<{ items: ReadonlyArray<ChatDelivery>; message: Message }> {
-  const { chat, run, target, awaiting, catalog } = input;
+  const { run, target, awaiting, catalog } = input;
 
   const switchItem = createModelChangeItem({
     oldModel: catalog.find((model) => model.id === run.modelId) ?? {
@@ -161,8 +162,7 @@ async function storeSwitchMessage(
   });
 
   const pending = await new ChatDeliveriesRepository(tx).lockPendingBoundary(
-    chat.id,
-    run.userId,
+    run,
   );
 
   const items = pending.filter((item) => !isCompactCommand(item));
@@ -185,6 +185,13 @@ async function deliverSwitch(
   await finalizeRunReply(tx, { run, status: 'failed', models: catalog });
 
   const { items, message } = await storeSwitchMessage(tx, input);
+
+  if (run.messageId !== null)
+    await new ChatMessageDeliveriesRepository(tx).moveUnsent(
+      run,
+      run.messageId,
+      message.id,
+    );
 
   const effort = effortFor(
     run.selectedEffort,

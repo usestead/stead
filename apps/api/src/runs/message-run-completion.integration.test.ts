@@ -64,7 +64,8 @@ describe('a pending message at the end of a Run', () => {
 
   it('An owner queue item goes first', async () => {
     const { live, item, chatId } = await heldMessage();
-    await t.send(chatId, { delivery: 'queue' });
+    // Its mode makes the message not eligible, so its Run does not take it.
+    await t.send(chatId, { delivery: 'queue', permissionMode: 'bypass' });
 
     await t.settle(live, 'completed');
 
@@ -428,8 +429,9 @@ describe('a pending message at the end of a Run on its worker', () => {
     });
   });
 
-  it('Both are pending after a compaction Run', async () => {
-    const source = await t.sourceRun('default');
+  /** A compaction Run that ends while a message and then a notice are pending. */
+  async function bothPendingAfterCompaction(sourceMode: PermissionMode) {
+    const source = await t.sourceRun(sourceMode);
 
     const owner = await t.send((await t.createChat()).id, {
       permissionMode: 'bypass',
@@ -448,6 +450,13 @@ describe('a pending message at the end of a Run on its worker', () => {
 
     expect(pending).toHaveLength(2);
     const [messageItem = '', noticeItem = ''] = pending;
+
+    return { owner, compacted, messageItem, noticeItem };
+  }
+
+  it('Both are pending after a compaction Run', async () => {
+    const { owner, compacted, messageItem, noticeItem } =
+      await bothPendingAfterCompaction('default');
 
     const messageRunId = await waitFor(
       async () => (await t.fx.itemState(messageItem))?.runId ?? undefined,
@@ -471,5 +480,20 @@ describe('a pending message at the end of a Run on its worker', () => {
       { id: noticeRunId, origin: 'owner', permissionMode: 'bypass' },
       { id: messageRunId, origin: 'agent', permissionMode: 'default' },
     ]);
+  });
+
+  it('Both are pending after a compaction Run, and the message joins the Run of the notice', async () => {
+    const { owner, messageItem, noticeItem } =
+      await bothPendingAfterCompaction('bypass');
+
+    const runId = (await t.fx.itemState(noticeItem))?.runId ?? '';
+    await t.fx.terminal(runId);
+
+    expect(await t.fx.itemState(messageItem)).toMatchObject({
+      state: 'delivered',
+      runId,
+    });
+    // The owner Run, the compaction Run, and the Run of the notice.
+    expect(await t.runsOf(owner.chatId)).toHaveLength(3);
   });
 });

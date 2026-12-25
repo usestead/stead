@@ -10,6 +10,7 @@ import {
   MessagesRepository,
 } from '../../chats/chats-repository';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
 import type { RunDispatchService } from '../run-dispatch.service';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
 import { NextCandidateService } from './next-candidate.service';
@@ -249,6 +250,11 @@ function makeService(
     ChatDeliveriesRepository.prototype,
     'lockPendingBoundary',
   ).mockResolvedValue(input.pending ?? []);
+
+  const moveUnsent = vi
+    .spyOn(ChatMessageDeliveriesRepository.prototype, 'moveUnsent')
+    .mockResolvedValue(undefined);
+
   vi.spyOn(RunEventsRepository.prototype, 'listByRunId').mockResolvedValue([]);
   vi.spyOn(RunEventsRepository.prototype, 'append').mockImplementation(
     (eventRunId, eventType, payload) =>
@@ -288,6 +294,7 @@ function makeService(
     createMessage,
     createUserMessage,
     markDelivered,
+    moveUnsent,
   };
 }
 
@@ -317,6 +324,11 @@ describe('moving a quota-waiting Run to its next candidate', () => {
     });
 
     expect(outcome.kind).toBe('moved');
+    expect(api.moveUnsent).toHaveBeenCalledExactlyOnceWith(
+      parkedRun,
+      parkedRun.messageId,
+      deliveredMessage.id,
+    );
     expect(api.setModelSelection).toHaveBeenCalledWith(
       chat.id,
       userId,

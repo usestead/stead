@@ -20,11 +20,12 @@
  */
 
 import type { ModelMessage, ToolCallPart, ToolResultPart } from 'ai';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 import { isRecord } from '@workspace/runtime-safety';
 
-import { type Message, type ChatModelSelection } from '../../db/schema';
+import { runs, type Message, type ChatModelSelection } from '../../db/schema';
 import { type ContextItemPart, isContextItemPart } from '../context-item';
 import { TenantDbService } from '../../db/tenant-db.service';
 import { type SteadConfig } from '../../instance-config/stead-config';
@@ -47,6 +48,8 @@ import {
   scriptedModel,
 } from '../../testing/run-execution-integration-fixture';
 import { type AcceptedRun } from '../admission/chat-loop.service';
+import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import {
   FollowUpAdmissionService,
@@ -431,6 +434,58 @@ describeIfDb('Continue on the next candidate', () => {
 
     await (result.consumeStream?.() ?? result.text);
   }
+
+  it('Continue on next candidate after a failure at pickup', async () => {
+    const turn = await seedFailedTurn({ noReply: true });
+    // The message started that Run on its host message.
+    await tenantDb.runAs(userId, async (tx) => {
+      const item = await new ChatMessageDeliveriesRepository(tx).insertPending({
+        chatId: turn.chatId,
+        ownerUserId: userId,
+        senderChatId: crypto.randomUUID(),
+        kind: 'written',
+        title: 'Planner',
+        body: 'Review round 3',
+        sourceRun: {
+          id: crypto.randomUUID(),
+          permissionMode: 'default',
+          writeChainId: crypto.randomUUID(),
+        },
+      });
+
+      await tx
+        .update(runs)
+        .set({ origin: 'agent' })
+        .where(eq(runs.id, turn.runId));
+      await new ChatDeliveriesRepository(tx).markDelivered(item.id, userId, {
+        messageId: turn.messageId,
+        runId: turn.runId,
+      });
+    });
+
+    const admitted = await admit(turn, nextCandidateRequest);
+    const requests: Array<Parameters<ModelClient['streamText']>[0]> = [];
+
+    await execute(admitted, requests);
+
+    // The first model request of the new Run holds the item, and the item
+    // says that the message started the Run.
+    const sent = JSON.stringify(requests[0]?.messages ?? []);
+
+    expect(sent).toContain('Review round 3');
+    expect(sent).toContain('The message started this Run.');
+
+    const itemsOf = async (messageId: string) =>
+      ((await messageOf(turn.chatId, messageId))?.parts ?? [])
+        .filter(isContextItemPart)
+        .filter(({ data }) => data.producer === 'chat-message')
+        .map(({ data }) => data.payload);
+
+    expect(await itemsOf(turn.messageId)).toEqual([]);
+    expect(await itemsOf(admitted.userMessage.id)).toMatchObject([
+      { body: 'Review round 3', relation: 'started' },
+    ]);
+  });
 
   it('The owner reaches a paid candidate with the automatic gate on', async () => {
     const turn = await seedFailedTurn();

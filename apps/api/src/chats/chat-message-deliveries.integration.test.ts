@@ -187,7 +187,7 @@ describe('pending Chat-to-Chat messages', () => {
       expect(
         (
           await messages.listDeliveredFor(recipient.chatId, ownerA, messageId)
-        ).map(({ id }) => id),
+        ).map((delivered) => delivered.item.id),
       ).toEqual([item.id, later.id]);
       expect(
         await messages.listDeliveredFor(
