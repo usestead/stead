@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, within } from "storybook/test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { expect, waitFor, within } from "storybook/test";
 
 import type { ChatMessagePayload } from "@/lib/services/chat/chat-message-notice";
 import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
+import { chatQueryKeys } from "@/lib/services/chat/queries";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
 import { HostNoticePart } from "./job-notice-part";
 
@@ -118,6 +120,57 @@ export const SenderDeleted: Story = {
   },
 };
 
+let deleteSenderChat!: () => void;
+let clientWithSender: QueryClient;
+
+/**
+ * The owner opened the sender Chat before, and it is deleted now. The next
+ * read finds that out, and the link becomes plain text.
+ *
+ * @summary the link leaves when the sender Chat is gone
+ */
+export const SenderDeletedAfterARead: Story = {
+  beforeEach: () => {
+    // The cached card is stale at once, so the notice reads the Chat again.
+    clientWithSender = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clientWithSender.setQueryData(chatQueryKeys.detail(payload.senderChatId), {
+      id: payload.senderChatId,
+      title: payload.title,
+    });
+
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = () =>
+      new Promise((resolve) => {
+        deleteSenderChat = () =>
+          resolve(jsonResponse({ message: "Chat not found" }, 404));
+      });
+
+    return () => {
+      globalThis.fetch = originalFetch;
+    };
+  },
+  render: (args) => (
+    <QueryClientProvider client={clientWithSender}>
+      <HostNoticePart {...args} />
+    </QueryClientProvider>
+  ),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("link", { name: "Release planning" }),
+    ).toBeVisible();
+
+    deleteSenderChat();
+
+    await waitFor(() => expect(canvas.queryByRole("link")).toBeNull());
+    await expect(canvas.getByText(/^Message from/)).toHaveTextContent(
+      "Message from Release planning",
+    );
+  },
+};
+
 /**
  * The notice keeps the title that the sender Chat had when it sent the
  * message, and the link still opens that Chat.
@@ -170,7 +223,7 @@ export const LongBodyInArtifact: Story = {
     await userEvent.click(canvas.getByRole("button"));
     await expect(
       canvas.getByText(
-        "Only the start is shown. The full message is stored as artifact://write-3, which the assistant can read.",
+        "Only the start is shown. The full message was stored as artifact://write-3.",
       ),
     ).toBeVisible();
 

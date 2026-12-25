@@ -66,7 +66,7 @@ function cutLine({
   omittedCharacters,
 }: ChatMessagePayload): string | null {
   if (artifactLocator !== undefined) {
-    return `Only the start is shown. The full message is stored as ${artifactLocator}, which the assistant can read.`;
+    return `Only the start is shown. The full message was stored as ${artifactLocator}.`;
   }
 
   if (omittedCharacters === undefined) return null;
