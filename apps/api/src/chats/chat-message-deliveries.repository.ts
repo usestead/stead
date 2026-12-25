@@ -4,7 +4,7 @@
  * as defense-in-depth beside the forced RLS policy of `chat_deliveries`.
  */
 
-import { and, asc, eq, type SQL } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 
 import {
   chatDeliveries,
@@ -58,28 +58,6 @@ export class ChatMessageDeliveriesRepository {
     return created;
   }
 
-  /** The oldest pending message, locked so a withdrawal waits for its delivery. */
-  async lockFirstPending(
-    chatId: string,
-    ownerUserId: string,
-  ): Promise<ChatDelivery | undefined> {
-    const [item] = await this.db
-      .select()
-      .from(chatDeliveries)
-      .where(
-        this.messagesOf(
-          chatId,
-          ownerUserId,
-          eq(chatDeliveries.state, 'pending'),
-        ),
-      )
-      .orderBy(asc(chatDeliveries.position))
-      .limit(1)
-      .for('update');
-
-    return item;
-  }
-
   /** The messages delivered to one received message, oldest first. */
   listDeliveredFor(
     chatId: string,
@@ -90,26 +68,14 @@ export class ChatMessageDeliveriesRepository {
       .select()
       .from(chatDeliveries)
       .where(
-        this.messagesOf(
-          chatId,
-          ownerUserId,
+        and(
+          eq(chatDeliveries.chatId, chatId),
+          eq(chatDeliveries.ownerUserId, ownerUserId),
+          eq(chatDeliveries.producer, 'chat'),
           eq(chatDeliveries.state, 'delivered'),
           eq(chatDeliveries.deliveredMessageId, messageId),
         ),
       )
       .orderBy(asc(chatDeliveries.position));
-  }
-
-  private messagesOf(
-    chatId: string,
-    ownerUserId: string,
-    ...conditions: Array<SQL>
-  ) {
-    return and(
-      eq(chatDeliveries.chatId, chatId),
-      eq(chatDeliveries.ownerUserId, ownerUserId),
-      eq(chatDeliveries.producer, 'chat'),
-      ...conditions,
-    );
   }
 }

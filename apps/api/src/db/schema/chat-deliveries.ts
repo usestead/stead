@@ -137,11 +137,13 @@ export const chatDeliveries = pgTable(
     ),
     check(
       'chat_deliveries_chat_message',
-      sql`(${t.producer} = 'chat') = (${t.mode} = 'chat')
-        and (${t.producer} <> 'chat' or (${t.senderRef} is not null
+      sql`case when ${t.producer} = 'chat' then ${t.mode} = 'chat'
+          and ${t.parts}::jsonb = '[]'::jsonb and ${t.senderRef} is not null
           and ${t.messageKind} is not null and ${t.sourceRunId} is not null
-          and ${t.writeChainId} is not null))
-        and (${t.messageKind} is distinct from 'written' or ${t.messageBody} is not null)`,
+          and ${t.writeChainId} is not null
+          and (${t.messageKind} <> 'written' or ${t.messageBody} is not null)
+        else ${t.mode} <> 'chat' and ${t.messageKind} is null
+          and ${t.messageTitle} is null and ${t.messageBody} is null and ${t.sourceRunId} is null end`,
     ),
     pgPolicy('chat_deliveries_owner', {
       using: sql`owner_user_id = current_setting('app.current_user_id', true)`,

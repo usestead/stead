@@ -130,6 +130,7 @@ describe('pending Chat-to-Chat messages', () => {
 
   it.each([
     ['another producer has mode `chat`', { producer: 'owner' as const }],
+    ['a `chat` item has a part', { parts: [{ type: 'text', text: 'x' }] }],
     ['a `chat` item has another mode', { mode: 'notice' as const }],
     ['a `chat` item has no sender Chat', { senderRef: null }],
     ['a `chat` item has no kind', { messageKind: null }],
@@ -156,7 +157,7 @@ describe('pending Chat-to-Chat messages', () => {
     ).resolves.toBe('23514');
   });
 
-  it('locks the oldest pending message, and lists the delivered ones in order', async () => {
+  it('lists the delivered messages in the order of their writes', async () => {
     const { sender, recipient, writeChainId, item } = await writtenMessage();
     const messageId = recipient.userMessage.id;
 
@@ -178,17 +179,11 @@ describe('pending Chat-to-Chat messages', () => {
         },
       });
 
-      const firstPending = () =>
-        messages.lockFirstPending(recipient.chatId, ownerA);
-
-      expect((await firstPending())?.id).toBe(item.id);
-
       const delivered = { messageId, runId: recipient.runId };
       // Delivered out of order: the list still follows the order of the writes.
       await deliveries.markDelivered(later.id, ownerA, delivered);
       await deliveries.markDelivered(item.id, ownerA, delivered);
 
-      expect(await firstPending()).toBeUndefined();
       expect(
         (
           await messages.listDeliveredFor(recipient.chatId, ownerA, messageId)
@@ -204,21 +199,71 @@ describe('pending Chat-to-Chat messages', () => {
     });
   });
 
-  it('Another owner reads and locks no message', async () => {
+  it.each([
+    ['a kind', { messageKind: 'written' as const, messageBody: 'x' }],
+    ['a title', { messageTitle: 'Planner' }],
+    ['a body', { messageBody: 'x' }],
+    ['a source Run', { sourceRunId: crypto.randomUUID() }],
+  ])(
+    'the datastore refuses an item of another producer with %s',
+    async (_case, change) => {
+      const { chatId } = await seedRun({
+        tenantDb,
+        userId: ownerA,
+        modelId: MODEL,
+      });
+
+      const id = crypto.randomUUID();
+
+      const refusal = tenantDb.runAs(ownerA, async (tx) => {
+        await new ChatDeliveriesRepository(tx).insertPending({
+          id,
+          chatId,
+          ownerUserId: ownerA,
+          mode: 'queue',
+          parts: [],
+          settings: { permissionMode: 'default' },
+        });
+        await tx
+          .update(chatDeliveries)
+          .set(change)
+          .where(eq(chatDeliveries.id, id));
+      });
+
+      await expect(
+        refusal.then(
+          () => 'stored',
+          (error: unknown) => pgErrorCode(error),
+        ),
+      ).resolves.toBe('23514');
+    },
+  );
+
+  it('Another owner reads no message', async () => {
     const { recipient, item } = await writtenMessage();
+    const messageId = recipient.userMessage.id;
 
-    await tenantDb.runAs(ownerB, async (tx) => {
-      const messages = new ChatMessageDeliveriesRepository(tx);
+    await tenantDb.runAs(ownerA, (tx) =>
+      new ChatDeliveriesRepository(tx).markDelivered(item.id, ownerA, {
+        messageId,
+        runId: recipient.runId,
+      }),
+    );
 
-      expect(
-        await messages.lockFirstPending(recipient.chatId, ownerB),
-      ).toBeUndefined();
-      // The identity of the transaction decides, also when a caller names
-      // the owner of the row.
-      expect(
-        await messages.lockFirstPending(recipient.chatId, ownerA),
-      ).toBeUndefined();
-    });
+    const readAs = (identity: string, owner: string) =>
+      tenantDb.runAs(identity, (tx) =>
+        new ChatMessageDeliveriesRepository(tx).listDeliveredFor(
+          recipient.chatId,
+          owner,
+          messageId,
+        ),
+      );
+
+    expect(await readAs(ownerA, ownerA)).toHaveLength(1);
+    // The owner predicate and the identity of the transaction each refuse.
+    expect(await readAs(ownerA, ownerB)).toEqual([]);
+    expect(await readAs(ownerB, ownerA)).toEqual([]);
+    expect(await readAs(ownerB, ownerB)).toEqual([]);
 
     const withoutIdentity = await drizzle({ client }).execute(
       sql`SELECT id FROM chat_deliveries WHERE id = ${item.id}`,
