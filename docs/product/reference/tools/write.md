@@ -164,8 +164,8 @@ Messages reach a Chat in the order of their writes:
   After a Run that does not complete, a pending message waits for the next
   message or the next Run.
 - If the start after a completed Run fails, the message stays pending. The next
-  message or the end of the next Run tries again. The owner can delete a pending
-  message.
+  message or the end of the next completed Run tries again. The owner can delete
+  a pending message.
 
 A Run that a message starts works in the Workspace of the recipient Chat, with
 the model and effort settings of that Chat. Its permission mode is the lower of
@@ -179,7 +179,8 @@ cases:
 
 - The Run completes, and no Run of the turn wrote back. Stead sends the final
   reply one time, as a fallback relay. A reply without text sends nothing. If a
-  follow-up Run took the reply over, the end of that Run sends its own.
+  follow-up Run took the reply over, the end of that Run can send its own, under
+  the same conditions.
 - The Run ends `failed` or `expired`. Stead sends a failure notice, also after
   the turn wrote back.
 

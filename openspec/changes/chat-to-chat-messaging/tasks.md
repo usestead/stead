@@ -232,7 +232,8 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "The web client renders the body and the title as plain text"
 - [x] 3.2 Show a pending Chat-to-Chat message in the pending list. Verify with a story for the row and its withdrawal.
   - "The pending list shows a Chat-to-Chat message"
-- [ ] 3.3 Verify the feature in a running stack: a Run of one Chat writes to another, the recipient acts on it and writes back, and both transcripts show the notices. Amend the changeset.
+- [x] 3.3 Verify the feature in a running stack: a Run of one Chat writes to another, the recipient acts on it and writes back, and both transcripts show the notices. Amend the changeset.
+      Layer 2g proves it in the browser: `e2e/web/chat/chat-messaging.spec.ts`, "a Run writes to another Chat, which writes back", green in CI.
 
 ## 4. `chat-to-chat-messaging/replies`
 
@@ -262,7 +263,8 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
       Layer 4a finishes the notices of a delivered relay and a delivered failure notice, with their pending rows. Layer 4c finishes the notice of a relay or a notice that Stead dropped. Layer 4b stores its Run event.
   - "The transcript shows a fallback relay and a failure notice"
   - "The transcript shows a relay or a notice that Stead dropped"
-- [ ] 4.7 Verify two Chats in a running stack with a limit of 4: the exchange stops with a refused write, and the transcript shows the dropped relay. Update the Run event families in `SPEC.md`. Amend the changeset. Verify `pnpm lint:markdown`.
+- [x] 4.7 Verify two Chats in a running stack with a limit of 4: the exchange stops with a refused write, and the transcript shows the dropped relay. Update the Run event families in `SPEC.md`. Amend the changeset. Verify `pnpm lint:markdown`.
+      Layer 2g proves it in the browser: `e2e/web/chat/chat-messaging.spec.ts`, "the write chain limit stops an exchange", green in CI.
 
 ## 5. `chat-to-chat-messaging/finalize`
 
