@@ -216,11 +216,71 @@ describe('the end of a Run of a message-started turn', () => {
     });
     await sent;
 
-    expect(await kindsIn(a)).toEqual(['relay']);
+    // The first job sees that the second Run took its reply over.
+    expect(await receivedIn(t, a)).toMatchObject([
+      {
+        messageKind: 'relay',
+        messageBody: 'Done again',
+        sourceRunId: second?.id,
+      },
+    ]);
     expect(await t.runsOf(a)).toHaveLength(2);
     expect(
       (await t.chainCount(first.writeChainId)) +
         (await t.chainCount(second?.writeChainId ?? '')),
+    ).toBe(1);
+  });
+
+  it('A Regenerate takes the reply over while the job waits: only the new reply goes out', async () => {
+    const { a, run } = await startedTurn();
+    await reply(run, [text('the replaced reply')]);
+    const first = await t.settle(run, 'completed');
+    let sent: Promise<void> | undefined;
+    let regenerated = first;
+
+    await t.fx.db(async (tx) => {
+      await new ChatsRepository(tx).lock(a, t.fx.userId);
+      sent = send(first);
+      await t.chatLockWaiter();
+      regenerated = await t.followUp(first, 'regenerate');
+      await reply(regenerated, [text('the new reply')]);
+    });
+    await sent;
+
+    expect(await kindsIn(a)).toEqual([]);
+    expect(await drops(first)).toEqual([]);
+
+    await send(await t.settle(regenerated, 'completed'));
+
+    expect(await receivedIn(t, a)).toMatchObject([
+      {
+        messageKind: 'relay',
+        messageBody: 'the new reply',
+        sourceRunId: regenerated.id,
+      },
+    ]);
+  });
+
+  it('Two failed Runs of one turn that report at once send one notice', async () => {
+    const { a, run } = await startedTurn();
+    await reply(run, [text('partial')]);
+    const first = await t.settle(run, 'failed');
+    const continued = await t.followUp(first, 'continue');
+    await reply(continued, [text('partial')]);
+    const second = await t.settle(continued, 'failed');
+    let sent: Promise<Array<void>> | undefined;
+
+    await t.fx.db(async (tx) => {
+      await new ChatsRepository(tx).lock(a, t.fx.userId);
+      sent = Promise.all([send(first), send(second)]);
+      await t.chatLockWaiter(2);
+    });
+    await sent;
+
+    expect(await kindsIn(a)).toEqual(['failure']);
+    expect(
+      (await t.chainCount(first.writeChainId)) +
+        (await t.chainCount(second.writeChainId)),
     ).toBe(1);
   });
 

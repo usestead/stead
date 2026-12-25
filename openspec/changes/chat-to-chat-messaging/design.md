@@ -273,7 +273,8 @@ The final reply is the reply to the last message that reached the Run. A last se
 reply, for example after a batch of a monitor that needs no answer. The relay then holds the newest
 reply that this Run wrote. A stored reply without text gives no relay. A reply that a follow-up Run
 took over gives none either. The end of that Run sends its own relay or failure notice, unless the
-owner stops it. The recipient Chat then gets nothing.
+owner stops it. The recipient Chat then gets nothing. The worker reads the reply after it locks the
+recipient Chat, because a follow-up Run can take the reply over while the job waits for that lock.
 
 A Run with a cancellation request sends neither a relay nor a failure notice, whatever its terminal
 status. The final answer, a failure, or an expiry can win the race against the Stop, and each kind

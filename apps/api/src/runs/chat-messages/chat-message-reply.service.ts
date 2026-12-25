@@ -78,9 +78,6 @@ export class ChatMessageReplyService {
     if (!turn || turn.message.senderRef === null) return;
 
     const { message } = turn;
-    const content = await owedAnswer(tx, run, message.id);
-
-    if (!content) return;
 
     const recipient = {
       chatId: turn.message.senderRef,
@@ -91,6 +88,13 @@ export class ChatMessageReplyService {
       recipient.chatId,
       recipient.ownerUserId,
     );
+
+    // Read after the wait for the lock, in which a follow-up Run can take the
+    // reply over. A takeover after this read is as one after the relay went
+    // out, which the one relay per written message allows. Chat B needs no lock.
+    const content = await owedAnswer(tx, run, message.id);
+
+    if (!content) return;
 
     // Read under the lock, so of two Runs of one turn only the first sends.
     if (await isSettled(tx, run, { turn, content, recipient })) return;

@@ -199,6 +199,8 @@ describe('ChatMessageReplyService.send', () => {
     expect(t.findRun).toHaveBeenCalledExactlyOnceWith(job.runId, 'owner-1');
     expect(t.findTurn).toHaveBeenCalledExactlyOnceWith(t.tx, t.run);
     expect(t.lock).toHaveBeenCalledExactlyOnceWith('chat-a', 'owner-1');
+    // A follow-up Run can take the reply over during the wait for the lock.
+    expect(t.findReply).toHaveBeenCalledAfter(t.lock);
     expect(t.hasAnswer).toHaveBeenCalledExactlyOnceWith(
       { chatId: 'chat-a', ownerUserId: 'owner-1' },
       relay,
@@ -269,11 +271,10 @@ describe('ChatMessageReplyService.send', () => {
       ],
     ),
     ['the final reply has no text', { reply: null }],
-  ])('sends nothing and locks no Chat when %s', async (_case, state) => {
+  ])('sends nothing when %s', async (_case, state) => {
     const t = setup(state);
     await t.send();
 
-    expect(t.lock).not.toHaveBeenCalled();
     expect(t.admit).not.toHaveBeenCalled();
     expect(t.append).not.toHaveBeenCalled();
   });
