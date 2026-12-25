@@ -597,7 +597,7 @@ The context item of a written message MUST hold the body from its start up to th
 
 ### Requirement: A body artifact needs a way to read it
 
-Stead MUST store the artifact of a long body only when the Run that takes the message can read it, as `tool-artifacts` specifies. If that Run cannot read it, or Stead cannot store it, the item MUST hold only the inline part. The item MUST then say how many characters it left out.
+Stead MUST store the artifact of a long body only when the Run that takes the message can read its locator with `read`. If that Run cannot read it, or Stead cannot store it, the item MUST hold only the inline part. The item MUST then say how many characters it left out.
 
 #### Scenario: The Run has no read tool
 

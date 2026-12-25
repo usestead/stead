@@ -18,9 +18,9 @@ import { type PermissionMode } from './permission-mode';
 import { type RunOrigin, chats } from './chats';
 
 /** Who produced a pending item. */
-export type ChatDeliveryProducer = 'owner' | 'job' | 'monitor';
+export type ChatDeliveryProducer = 'owner' | 'job' | 'monitor' | 'chat';
 
-/** How a pending item reaches the Chat; sends accept only owner modes. */
+/** The modes the deliveries API lists; sends accept only owner modes. */
 export const chatDeliveryModes = [
   'steer',
   'interrupt',
@@ -28,7 +28,11 @@ export const chatDeliveryModes = [
   'notice',
 ] as const;
 
-export type ChatDeliveryMode = (typeof chatDeliveryModes)[number];
+/** How a pending item reaches the Chat; `chat` is the mode of a Chat-to-Chat message. */
+export type ChatDeliveryMode = (typeof chatDeliveryModes)[number] | 'chat';
+
+/** The kind of a Chat-to-Chat message. */
+export type ChatMessageKind = 'written';
 
 export const chatDeliveryStates = [
   'pending',
@@ -42,7 +46,8 @@ export type ChatDeliveryState = (typeof chatDeliveryStates)[number];
  * The send settings an item keeps until it becomes a Run (accept-time values).
  * An owner item stores only what the send named; promotion defaults its origin
  * to `owner`. A job item stores the selector, effort, permission mode, and
- * origin of the Run that started it.
+ * origin of the Run that started it. A Chat-to-Chat message stores only the
+ * permission mode of its source Run.
  */
 export type ChatDeliverySettings = {
   /** A role (`@fast`) or an exact model id. */
@@ -87,6 +92,13 @@ export const chatDeliveries = pgTable(
     runId: uuid('run_id'),
     // The write chain of a Chat-to-Chat message, copied from its source Run.
     writeChainId: uuid('write_chain_id'),
+    // The fields of a Chat-to-Chat message. The title is the sender Chat's at
+    // the write, or null. No foreign key on the source Run or the sender Chat:
+    // the owner can delete that Chat while the message is pending.
+    messageKind: text('message_kind').$type<ChatMessageKind>(),
+    messageTitle: text('message_title'),
+    messageBody: text('message_body'),
+    sourceRunId: uuid('source_run_id'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
@@ -122,6 +134,16 @@ export const chatDeliveries = pgTable(
       'chat_deliveries_monitor_settings',
       sql`(${t.producer} = 'monitor' and ${t.settings} is null and ${t.mode} = 'notice' and ${t.senderRef} is not null)
         or (${t.producer} <> 'monitor' and ${t.settings} is not null)`,
+    ),
+    check(
+      'chat_deliveries_chat_message',
+      sql`case when ${t.producer} = 'chat' then ${t.mode} = 'chat'
+          and ${t.parts}::jsonb = '[]'::jsonb and ${t.senderRef} is not null
+          and ${t.messageKind} is not null and ${t.sourceRunId} is not null
+          and ${t.writeChainId} is not null
+          and (${t.messageKind} <> 'written' or ${t.messageBody} is not null)
+        else ${t.mode} <> 'chat' and ${t.messageKind} is null
+          and ${t.messageTitle} is null and ${t.messageBody} is null and ${t.sourceRunId} is null end`,
     ),
     pgPolicy('chat_deliveries_owner', {
       using: sql`owner_user_id = current_setting('app.current_user_id', true)`,

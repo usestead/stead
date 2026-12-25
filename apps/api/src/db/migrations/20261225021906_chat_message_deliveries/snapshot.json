@@ -1,0 +1,168 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "025055b2-3b4e-4a35-9226-d574cd80f190",
+  "prevIds": ["36077aa9-228a-4241-b2a7-3ab752962e3b"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_deliveries",
+        "message_kind"
+      ],
+      "writes": [
+        "s|col|public.chat_deliveries.message_kind",
+        "n|col|public.chat_deliveries.message_kind",
+        "e|col|public.chat_deliveries.message_kind"
+      ],
+      "reads": ["n|tbl|public.chat_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_deliveries",
+        "message_title"
+      ],
+      "writes": [
+        "s|col|public.chat_deliveries.message_title",
+        "n|col|public.chat_deliveries.message_title",
+        "e|col|public.chat_deliveries.message_title"
+      ],
+      "reads": ["n|tbl|public.chat_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_deliveries",
+        "message_body"
+      ],
+      "writes": [
+        "s|col|public.chat_deliveries.message_body",
+        "n|col|public.chat_deliveries.message_body",
+        "e|col|public.chat_deliveries.message_body"
+      ],
+      "reads": ["n|tbl|public.chat_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_deliveries",
+        "source_run_id"
+      ],
+      "writes": [
+        "s|col|public.chat_deliveries.source_run_id",
+        "n|col|public.chat_deliveries.source_run_id",
+        "e|col|public.chat_deliveries.source_run_id"
+      ],
+      "reads": ["n|tbl|public.chat_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "chat_deliveries"],
+      "writes": [
+        "s|ck|public.chat_deliveries.chat_deliveries_chat_message",
+        "n|ck|public.chat_deliveries.chat_deliveries_chat_message",
+        "e|ck|public.chat_deliveries.chat_deliveries_chat_message",
+        "n|con|public.chat_deliveries.chat_deliveries_chat_message"
+      ],
+      "reads": [
+        "n|tbl|public.chat_deliveries",
+        "n|sch|public",
+        "n|col|public.chat_deliveries.producer",
+        "n|col|public.chat_deliveries.mode",
+        "n|col|public.chat_deliveries.parts",
+        "n|col|public.chat_deliveries.sender_ref",
+        "n|col|public.chat_deliveries.message_kind",
+        "n|col|public.chat_deliveries.source_run_id",
+        "n|col|public.chat_deliveries.write_chain_id",
+        "n|col|public.chat_deliveries.message_body",
+        "n|col|public.chat_deliveries.message_title"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_deliveries",
+        "name": "message_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_deliveries",
+        "name": "message_title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_deliveries",
+        "name": "message_body",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_deliveries",
+        "name": "source_run_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_deliveries",
+        "name": "chat_deliveries_chat_message",
+        "value": "case when \"producer\" = 'chat' then \"mode\" = 'chat'\n          and \"parts\"::jsonb = '[]'::jsonb and \"sender_ref\" is not null\n          and \"message_kind\" is not null and \"source_run_id\" is not null\n          and \"write_chain_id\" is not null\n          and (\"message_kind\" <> 'written' or \"message_body\" is not null)\n        else \"mode\" <> 'chat' and \"message_kind\" is null\n          and \"message_title\" is null and \"message_body\" is null and \"source_run_id\" is null end",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

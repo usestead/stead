@@ -67,6 +67,10 @@ import {
 
 import type { ProjectBoundPayload } from '../project-selection';
 
+import type { CompiledPolicy } from '../../tools/permissions';
+
+import type { RunPermissions } from '../chat-messages/chat-message-context';
+
 import type { QuotaRequestState } from '../quota-wake-projection';
 
 import {
@@ -91,6 +95,7 @@ import { checkpointSummaryRequest } from './checkpoint-summary-request';
 export type FirstStepServices = {
   readonly tenantDb: TenantDbService;
   readonly instanceConfig: InstanceConfigWithIdentity;
+  readonly permissionPolicy: CompiledPolicy;
   readonly compaction: CompactionCapability;
   readonly attemptContextPreparation: AttemptContextPreparation;
   readonly instructionFiles: AttemptInstructionFiles;
@@ -251,6 +256,16 @@ export async function prepareAttemptForFirstStep(
   };
 }
 
+function runPermissions(
+  s: FirstStepServices,
+  input: FirstStepInput,
+): RunPermissions {
+  return {
+    permissionPolicy: s.permissionPolicy,
+    permissionMode: input.effectivePermissionMode,
+  };
+}
+
 async function startTurnGit(
   input: FirstStepInput,
   estimatePass: PreparedAttemptContext,
@@ -285,6 +300,7 @@ async function estimateFirstStep(
     input.workspacePreparation.machine,
     input.continued,
     input.projectSelection,
+    runPermissions(s, input),
   );
 
   // The kept steps resolve through the same map as the history they follow
@@ -321,11 +337,16 @@ async function estimateFirstStep(
   return { estimatePass, kept, turnInstructions, turnGit, estimated };
 }
 
+const NOTICE_PRODUCERS: ReadonlySet<string> = new Set([
+  'job',
+  'monitor',
+  'chat-message',
+]);
+
 export function hasAuthoredNotice(context: PreparedAttemptContext): boolean {
   return [...(context.triggerParts ?? []), ...context.stagedParts].some(
     (part) =>
-      isContextItemPart(part) &&
-      (part.data.producer === 'job' || part.data.producer === 'monitor'),
+      isContextItemPart(part) && NOTICE_PRODUCERS.has(part.data.producer),
   );
 }
 
@@ -395,6 +416,7 @@ async function rebakeContext(
     input.workspacePreparation.machine,
     input.continued,
     input.projectSelection,
+    runPermissions(s, input),
   );
 
   // The published history decides the accepted-turn bundle: the item the

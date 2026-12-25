@@ -83,9 +83,11 @@ export class ArtifactsRepository {
   constructor(private readonly db: Db) {}
 
   /**
-   * The Chat's next artifact number. It runs in its own short transaction, so
-   * the Chat row lock is not held across the part insert; a failed write
-   * therefore leaves a gap in the numbers, which D1 accepts.
+   * The Chat's next artifact number. It locks the Chat row until the caller's
+   * transaction ends: a short one of its own for a tool result, the binding of
+   * a background job, or the preparation of a Run that receives a long
+   * Chat-to-Chat message. No caller holds the lock across the part insert, so
+   * a failed write leaves a gap in the numbers, which D1 accepts.
    */
   async nextSeq(
     chatId: string,

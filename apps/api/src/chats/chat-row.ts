@@ -21,9 +21,7 @@ const renderTemplate = loadPackagedTemplate<ChatRow>(__dirname, 'chat-row');
 export function renderChatRow(row: ChatRow): string {
   return renderTemplate({
     ...row,
-    title: sanitizeAuthoredText(
-      (row.title ?? '(untitled)').replaceAll(SINGLE_LINE_BREAKERS, ' '),
-    ),
+    title: chatTitleLabel(row.title),
     workspace: sanitizeAuthoredText(
       row.workspace.replaceAll(SINGLE_LINE_BREAKERS, ' '),
     ),
@@ -40,6 +38,13 @@ export function renderChatRow(row: ChatRow): string {
             row.latestExcerpt.replaceAll(SINGLE_LINE_BREAKERS, ' '),
           ),
   });
+}
+
+/** A Chat's title as one line that cannot close or open a reserved delimiter. */
+export function chatTitleLabel(title: string | null): string {
+  return sanitizeAuthoredText(
+    (title ?? '(untitled)').replaceAll(SINGLE_LINE_BREAKERS, ' '),
+  );
 }
 
 export function canonicalWorkspaceLocator(

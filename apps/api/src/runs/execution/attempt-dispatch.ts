@@ -17,6 +17,7 @@ import {
   planLoginNotices,
   type LoginSurvey,
 } from '../../mcp/mcp-login-notices';
+import { storeMessageArtifacts } from '../chat-messages/chat-message-context';
 import { type AttemptToolCatalog } from '../context/effective-context-resolver';
 import {
   discardedJobNoticeIds,
@@ -217,6 +218,8 @@ async function storeDispatchedTurn(
   // The chat was deleted out from under a claimed run; executing past that
   // would send a request on behalf of a run nobody can see.
   if (!stored.applied) throw new RunNotRunnableError(run.runId);
+
+  await storeMessageArtifacts(tx, run, context.messageArtifacts);
 
   // The reset drops an earlier attempt's output and in-Run items together.
   await resetRunningReply(tx, {

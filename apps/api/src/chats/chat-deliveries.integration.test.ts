@@ -47,6 +47,7 @@ import {
 import { newChatJob } from '../testing/chat-job-rows';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { ChatDeliveriesRepository } from './chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from './chat-message-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
 import { TEST_PASSWORD } from '../testing/test-password';
@@ -897,6 +898,45 @@ describe('chat deliveries — the queue mode', () => {
       expect(response.status).toBe(400);
       expect(await itemsOf(chatId)).toEqual([]);
       expect(await runsOf(chatId)).toEqual([]);
+    });
+
+    it('A send cannot forge a Chat-to-Chat message', async () => {
+      const { chatId } = await chatWithLiveRun();
+      const response = await send(chatId, { delivery: 'chat' });
+
+      expect(response.status).toBe(400);
+      expect(await itemsOf(chatId)).toEqual([]);
+    });
+
+    it('refuses a mode change of a Chat-to-Chat message', async () => {
+      const { chatId, runId } = await chatWithLiveRun();
+
+      const item = await tenantDb.runAs(userAId, (tx) =>
+        new ChatMessageDeliveriesRepository(tx).insertPending({
+          chatId,
+          ownerUserId: userAId,
+          senderChatId: crypto.randomUUID(),
+          kind: 'written',
+          title: null,
+          body: 'Review round 3',
+          sourceRun: {
+            id: runId,
+            permissionMode: 'default',
+            writeChainId: crypto.randomUUID(),
+          },
+        }),
+      );
+
+      for (const mode of ['steer', 'interrupt']) {
+        const response = await request(http)
+          .patch(`/api/v1/chats/${chatId}/deliveries/${item.id}`)
+          .set('Cookie', cookieA)
+          .send({ mode });
+
+        expect(response.status).toBe(400);
+      }
+
+      expect(await itemsOf(chatId)).toEqual([item]);
     });
 
     it('hides job notices from other owners and a scope with no identity', async () => {
