@@ -119,7 +119,7 @@ for each scenario of that requirement passes. Requirement names are from
       Layer 2b finishes the four requirements for a Chat with no live Run, except one scenario. Layer 2c finishes "The owner starts a Run later", because it needs the eligibility of a message at a send.
       Layer 2c also finishes the order, the three conditions, the shared message of a boundary, the return of a message, `run.delivered`, and the final answer. It proves "A message arrives during a quota wait" for a message that sends no signal.
       Layer 2d finishes the worker signal, the wake, and the withdrawal, with "A message arrives during a foreground command", "A message wakes a Run that waits on a job", and "The owner withdraws the message that held another". It also proves that a compaction Run and a quota wait get no signal, and that a stuck Run keeps its status.
-      One half stays open, so the box does too. Layer 2f adds the delivery `queued` in the result of `write` ("A compaction Run leaves a message pending"). Layers 2e and 2f repeat the scenarios of this task through the writer and through `write`.
+      One half stays open, so the box does too. Layer 2f adds the delivery `queued` in the result of `write` ("A compaction Run leaves a message pending"). Layer 2e proves that delivery through the writer. Layers 2e and 2f repeat the scenarios of this task through the writer and through `write`.
   - "Chat-to-Chat messages reach a Chat in the order of their writes"
   - "A message is eligible for a Run under three conditions"
   - "A message joins a Run only if it cannot raise authority"
@@ -170,6 +170,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A long written message is bounded as a tool result is"
   - "A body artifact needs a way to read it"
 - [ ] 2.10 Return the delivery in the `write` result, and list and withdraw a pending message through the deliveries API (D10). Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation.
+      Layer 2e proves "The write result names the delivery" through the writer. Layer 2f repeats it through `write`.
   - "The write result names the delivery"
   - "The owner lists and withdraws a pending message"
   - `native-file-tools`: "A write result carries no content"
