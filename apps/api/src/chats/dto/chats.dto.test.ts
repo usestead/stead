@@ -101,6 +101,52 @@ describe('toChatDeliveryResponse', () => {
     expect(compact.command).toBe('compact');
     expect(message.command).toBeNull();
   });
+
+  it.each(['Planner', null])(
+    'names the sender of a Chat-to-Chat message with the title %s, and neither its body nor the mode of its source Run',
+    (title) => {
+      const item = chatDeliveryRow({
+        producer: 'chat',
+        mode: 'chat',
+        senderRef: '22222222-2222-4222-8222-222222222222',
+        parts: [],
+        settings: { permissionMode: 'bypass' },
+        messageKind: 'written',
+        messageTitle: title,
+        messageBody: 'Review round 3',
+        sourceRunId: '55555555-5555-4555-8555-555555555555',
+        writeChainId: '66666666-6666-4666-8666-666666666666',
+      });
+
+      expect(toChatDeliveryResponse({ item, job: null })).toEqual({
+        id: item.id,
+        chatId: item.chatId,
+        producer: 'chat',
+        messageKind: 'written',
+        senderLocator: 'chat://22222222-2222-4222-8222-222222222222',
+        senderTitle: title,
+        mode: 'chat',
+        state: 'pending',
+        command: null,
+        parts: [],
+        createdAt: item.createdAt,
+      });
+    },
+  );
+
+  it('gives an owner item no sender Chat', () => {
+    const owned = toChatDeliveryResponse({
+      item: chatDeliveryRow(),
+      job: null,
+    });
+
+    expect(owned).toMatchObject({
+      producer: 'owner',
+      permissionMode: 'default',
+    });
+    expect(owned).not.toHaveProperty('messageKind');
+    expect(owned).not.toHaveProperty('senderTitle');
+  });
 });
 
 describe('toChatResponse', () => {

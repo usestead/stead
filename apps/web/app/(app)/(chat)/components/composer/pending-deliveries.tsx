@@ -16,6 +16,7 @@ const MODE_LABEL = {
   interrupt: "Interrupt",
   queue: "Queued",
   notice: "Notice",
+  chat: "Message",
 } as const;
 
 export type PendingDeliveriesProps = {

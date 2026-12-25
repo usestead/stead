@@ -20,19 +20,24 @@ import { type RunOrigin, chats } from './chats';
 /** Who produced a pending item. */
 export type ChatDeliveryProducer = 'owner' | 'job' | 'monitor' | 'chat';
 
-/** The modes the deliveries API lists; sends accept only owner modes. */
+/**
+ * How a pending item reaches the Chat. Sends accept only owner modes; `chat` is
+ * the mode of a Chat-to-Chat message.
+ */
 export const chatDeliveryModes = [
   'steer',
   'interrupt',
   'queue',
   'notice',
+  'chat',
 ] as const;
 
-/** How a pending item reaches the Chat; `chat` is the mode of a Chat-to-Chat message. */
-export type ChatDeliveryMode = (typeof chatDeliveryModes)[number] | 'chat';
+export type ChatDeliveryMode = (typeof chatDeliveryModes)[number];
 
-/** The kind of a Chat-to-Chat message. */
-export type ChatMessageKind = 'written';
+/** The kinds of a Chat-to-Chat message. */
+export const chatMessageKinds = ['written'] as const;
+
+export type ChatMessageKind = (typeof chatMessageKinds)[number];
 
 export const chatDeliveryStates = [
   'pending',
