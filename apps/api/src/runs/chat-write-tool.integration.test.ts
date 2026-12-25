@@ -8,6 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 
 import { isRecord, type UnknownRecord } from '@workspace/runtime-safety';
 import { asc, eq } from 'drizzle-orm';
@@ -521,7 +522,7 @@ describe('write on a Chat locator from a Chat with a Workspace pin', () => {
 
   const t = useChatMessageRunsFixture('chat-write-pin', {
     runsConcurrency: 4,
-    allowedTools: ['write'],
+    allowedTools: ['write', 'enter_workspace'],
     localMachine: MACHINE,
   });
 
@@ -534,6 +535,7 @@ describe('write on a Chat locator from a Chat with a Workspace pin', () => {
       const workspacePin: WorkspacePin = 'workspace-write';
       const b = await idleChat(t);
       const a = await t.createChat();
+      await mkdir(`${t.fx.directory}/root`, { recursive: true });
       await t.fx.db((tx) =>
         tx
           .update(chats)
@@ -547,7 +549,11 @@ describe('write on a Chat locator from a Chat with a Workspace pin', () => {
           })
           .where(eq(chats.id, a.id)),
       );
+      // Only a pin with a verified root admits a file inside that root.
+      const inside = `${t.fx.directory}/root/inside.txt`;
+
       script(t, a, [
+        call('inside', 'write', { path: inside, content: 'x' }),
         call('file', 'write', {
           path: `${t.fx.directory}/outside.txt`,
           content: 'x',
@@ -558,8 +564,9 @@ describe('write on a Chat locator from a Chat with a Workspace pin', () => {
 
       const source = await t.fx.terminal((await t.send(a.id)).id);
 
-      expect(await outputsOf(t, source.id)).toEqual([
-        expect.objectContaining({ type: 'workspace_pin_denied' }),
+      expect(await outputsOf(t, source.id)).toMatchObject([
+        rooted ? { created: true } : { type: 'workspace_pin_denied' },
+        { type: 'workspace_pin_denied' },
         sent(b.id),
       ]);
       await t.quiescent();

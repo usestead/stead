@@ -170,6 +170,7 @@ const message = {
  * @summary for a message to another Chat
  */
 export const Message: Story = {
+  tags: ["ai-generated"],
   args: {
     input: message,
     output: {
@@ -197,6 +198,7 @@ export const Message: Story = {
  * @summary for a message that the other Chat did not take
  */
 export const MessageRefused: Story = {
+  tags: ["ai-generated"],
   // #232: the destructive error panel's token pairing fails color-contrast.
   parameters: contrastKnownIssue232,
   args: {
