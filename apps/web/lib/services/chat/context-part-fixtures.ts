@@ -1,5 +1,7 @@
 /* Stored context-item fixtures shared by the context-part validator tests, the history loader tests, and the transcript stories. Not imported by production code. */
 
+import type { DroppedChatMessageResponse } from "../../api/generated/models";
+
 export const instructionsItem = {
   type: "data-context" as const,
   data: {
@@ -136,6 +138,16 @@ export const failureItem = {
       endedRunStatus: "expired" as const,
     },
   },
+};
+
+/** The relay that Stead dropped when a Run of this Chat ended. */
+export const droppedRelay: DroppedChatMessageResponse = {
+  runId: "11111111-1111-4111-8111-111111111111",
+  messageId: "user-turn",
+  kind: "relay",
+  reason: "write_chain_limit",
+  recipientChatId: senderChatId,
+  recipientTitle: title,
 };
 
 /** The same item with one nested value replaced, so each rejection differs

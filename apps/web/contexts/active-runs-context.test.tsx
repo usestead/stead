@@ -411,7 +411,14 @@ describe("ActiveRunsProvider — poll-to-completion (useQueries)", () => {
       workspaceRoot: null,
     });
     queryClient.setQueryData(chatQueryKeys.messages("chat-viewed"), {
-      pages: [{ messages: [], compaction: null, latestRun: null }],
+      pages: [
+        {
+          messages: [],
+          compaction: null,
+          latestRun: null,
+          droppedMessages: [],
+        },
+      ],
       pageParams: [null],
     });
     screen.getByText("track").click();

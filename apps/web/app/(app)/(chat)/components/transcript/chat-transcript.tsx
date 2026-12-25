@@ -32,6 +32,7 @@ import { ChatLoadOlder } from "./chat-load-older";
 import { CompactionBoundary } from "./compaction-boundary";
 import { ChatMessageRow } from "./chat-message-row";
 import { messageBoundaries } from "./message-boundaries";
+import { DroppedMessageNotice } from "./dropped-message-notice";
 import { ProgressLine } from "./progress-line";
 import { carriesTurnActions, needsFailedTurnRow } from "./turn-action-rules";
 import { TurnActions } from "./turn-actions";
@@ -43,8 +44,13 @@ import {
 } from "@/lib/services/chat/history";
 import type {
   ChatLatestRunResponse,
+  DroppedChatMessageResponse,
   ModelRoleResponse,
 } from "@/lib/api/generated/models";
+import {
+  droppedMessagesAtTurnEnds,
+  type DroppedMessagesOfTurn,
+} from "@/lib/services/chat/dropped-messages";
 import type { FollowUpRunRequest } from "@/lib/services/chat/transport";
 import type { AvailableModel } from "@/lib/services/models/queries";
 
@@ -59,6 +65,8 @@ type ChatTranscriptMessageProps = {
   roles: ReadonlyArray<ModelRoleResponse>;
   status: ChatStatus;
   latestRun: ChatLatestRunResponse | null;
+  /** What Stead dropped at the end of this row's turn. */
+  droppedMessages: ReadonlyArray<DroppedChatMessageResponse> | null;
   onFollowUp: (request: FollowUpRunRequest) => void;
   onInspectContext: (runId: string) => void;
   onForked: (forkedChatId: string) => void;
@@ -87,6 +95,7 @@ const ChatTranscriptMessage = memo(function ChatTranscriptMessage({
   compaction,
   compactionIndex,
   availableModels,
+  droppedMessages,
   ...rowProps
 }: ChatTranscriptMessageProps) {
   const renderKey = messageRenderKey(message);
@@ -102,14 +111,22 @@ const ChatTranscriptMessage = memo(function ChatTranscriptMessage({
   });
 
   return (
-    <ChatMessageRow
-      {...rowProps}
-      renderKey={renderKey}
-      message={message}
-      availableModels={availableModels}
-      boundary={boundary}
-      modelBoundary={modelBoundary}
-    />
+    <>
+      <ChatMessageRow
+        {...rowProps}
+        renderKey={renderKey}
+        message={message}
+        availableModels={availableModels}
+        boundary={boundary}
+        modelBoundary={modelBoundary}
+      />
+      {droppedMessages?.map((dropped) => (
+        <DroppedMessageNotice
+          key={`${dropped.runId}:${dropped.kind}`}
+          dropped={dropped}
+        />
+      ))}
+    </>
   );
 });
 
@@ -141,6 +158,7 @@ type ChatTranscriptMessagesProps = {
   roles: ReadonlyArray<ModelRoleResponse>;
   status: ChatStatus;
   latestRun: ChatLatestRunResponse | null;
+  droppedMessages: ReadonlyArray<DroppedMessagesOfTurn>;
   onFollowUp: (request: FollowUpRunRequest) => void;
   onInspectContext: (runId: string) => void;
 };
@@ -158,32 +176,52 @@ function idleRowStatus(status: ChatStatus): ChatStatus {
     : "ready";
 }
 
-/** The mapped message rows only — kept separate so the parent stays under
- *  the per-function line budget after the stable `onForked` callback.
- *  Exported for the memo regression harness (stream-tick idle-row commits). */
-export function ChatTranscriptMessageList({
-  chatId,
+/** The Run that the last row may read: only the latest turn's reply row carries
+ *  turn actions (turn-actions D13). The other rows get a stable null, so a
+ *  refetched Run cannot break their memo. */
+function turnActionRun({
   displayMessages,
-  compaction,
-  compactionIndex,
-  availableModels,
-  roles,
-  status,
   latestRun,
-  onFollowUp,
-  onInspectContext,
-  onForked,
-}: ChatTranscriptMessageListProps) {
-  // Only the latest turn's reply row may read the Run (turn-actions D13): the
-  // other rows get a stable null, so a refetched Run cannot break their memo.
-  const actions = carriesTurnActions({
+  status,
+  compaction,
+}: Pick<
+  ChatTranscriptMessagesProps,
+  "displayMessages" | "latestRun" | "status" | "compaction"
+>): ChatLatestRunResponse | null {
+  const carriesActions = carriesTurnActions({
     messages: displayMessages,
     latestRun,
     status,
     absorbedThroughSeq: compaction?.absorbedThroughSeq ?? null,
   });
 
+  return carriesActions ? latestRun : null;
+}
+
+/** The mapped message rows only — kept separate so the parent stays under
+ *  the per-function line budget after the stable `onForked` callback.
+ *  Exported for the memo regression harness (stream-tick idle-row commits). */
+export function ChatTranscriptMessageList(
+  props: ChatTranscriptMessageListProps,
+) {
+  const {
+    chatId,
+    displayMessages,
+    compaction,
+    compactionIndex,
+    availableModels,
+    roles,
+    status,
+    droppedMessages,
+    onFollowUp,
+    onInspectContext,
+    onForked,
+  } = props;
+
+  const actionRun = turnActionRun(props);
+
   const lastIndex = displayMessages.length - 1;
+  const dropped = droppedMessagesAtTurnEnds(displayMessages, droppedMessages);
 
   return displayMessages.map((message, index) => (
     <ChatTranscriptMessage
@@ -197,7 +235,8 @@ export function ChatTranscriptMessageList({
       availableModels={availableModels}
       roles={roles}
       status={index === lastIndex ? status : idleRowStatus(status)}
-      latestRun={actions && index === lastIndex ? latestRun : null}
+      latestRun={index === lastIndex ? actionRun : null}
+      droppedMessages={dropped.get(index) ?? null}
       onFollowUp={onFollowUp}
       onInspectContext={onInspectContext}
       onForked={onForked}
@@ -414,6 +453,7 @@ type ChatTranscriptProps = {
   roles: ReadonlyArray<ModelRoleResponse>;
   status: ChatStatus;
   latestRun: ChatLatestRunResponse | null;
+  droppedMessages: ReadonlyArray<DroppedMessagesOfTurn>;
   onFollowUp: (request: FollowUpRunRequest) => void;
   displayedError: Error | undefined;
   onInspectContext: (runId: string) => void;

@@ -46,7 +46,10 @@ import type {
   ChatMessageResponse,
   Compaction,
 } from "@/lib/services/chat/history";
-import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
+import {
+  chatMessageItem,
+  droppedRelay,
+} from "@/lib/services/chat/context-part-fixtures";
 import { rawChatMessage } from "@/lib/services/chat/message-fixtures";
 import { applyLiveMessage } from "@/lib/services/live/apply-live-message";
 import {
@@ -274,7 +277,9 @@ function routeOpenChat(
     const key = routeOf(input);
 
     if (key === HISTORY_ROUTE) {
-      return Promise.resolve(jsonResponse({ messages: history, latestRun }));
+      return Promise.resolve(
+        jsonResponse({ droppedMessages: [], messages: history, latestRun }),
+      );
     }
 
     if (key === RESUME_ROUTE) return Promise.resolve(emptyResponse());
@@ -389,6 +394,7 @@ function seedHistory(
       messages: history,
       compaction: null,
       latestRun,
+      droppedMessages: [],
     });
     // The Chat read: the composer shows its stored selection from here.
     queryClient.setQueryData(chatQueryKeys.detail(CHAT_ID), {
@@ -1509,13 +1515,14 @@ export const BypassStaysWithItsChat: Story = {
       messages: [],
       compaction: null,
       latestRun: null,
+      droppedMessages: [],
     });
     routeAlso({
       [`GET /api/v1/chats/${OTHER_CHAT_ID}/deliveries`]: () =>
         Promise.resolve(jsonResponse({ items: [], paused: false })),
       [OTHER_RESUME_ROUTE]: () => Promise.resolve(emptyResponse()),
       [OTHER_HISTORY_ROUTE]: () =>
-        Promise.resolve(jsonResponse({ messages: [] })),
+        Promise.resolve(jsonResponse({ droppedMessages: [], messages: [] })),
     });
   },
   play: async ({ canvasElement }) => {
@@ -1703,7 +1710,7 @@ const UNAVAILABLE_TARGET_CHAT = {
 
 /** Answers with `messages` as one history page. */
 function historyPage(messages: Array<ChatMessageResponse>) {
-  return () => Promise.resolve(jsonResponse({ messages }));
+  return () => Promise.resolve(jsonResponse({ droppedMessages: [], messages }));
 }
 
 /** Answers history reads that carry `targetSeq` with `target`, and the
@@ -1821,7 +1828,9 @@ export const OpensTargetMessage: Story = {
       canvas.queryByPlaceholderText("Describe a task or ask a question"),
     ).toBeNull();
 
-    answerTarget(jsonResponse({ messages: TARGET_WINDOW }));
+    answerTarget(
+      jsonResponse({ droppedMessages: [], messages: TARGET_WINDOW }),
+    );
 
     await openedTarget(canvasElement);
     await transcriptShows(canvasElement, "older target context");
@@ -2072,6 +2081,7 @@ export const TargetSendKeepsPermissionMode: Story = {
     routeHistory(historyPage(TARGET_WINDOW), () =>
       latest.then(() =>
         jsonResponse({
+          droppedMessages: [],
           messages: [
             ...replies(["target", 900, "target answer"]),
             rawChatMessage({
@@ -2430,6 +2440,7 @@ export const CompactionLandsMidConversation: Story = {
       [SEND_ROUTE]: () => Promise.resolve(streamedReply()),
       [HISTORY_ROUTE]: async () =>
         jsonResponse({
+          droppedMessages: [],
           messages: sentRoutes().includes(SEND_ROUTE)
             ? await compactedAfterSend()
             : CHAT_START,
@@ -3584,7 +3595,11 @@ const EDITABLE_ITEM: ChatDeliveryResponse = {
 /** The history read of a Chat whose Run is live, with `rows`. */
 function liveHistory(rows: Array<ChatMessageResponse>, messageId = "m1") {
   return Promise.resolve(
-    jsonResponse({ messages: rows, latestRun: liveRun(messageId) }),
+    jsonResponse({
+      droppedMessages: [],
+      messages: rows,
+      latestRun: liveRun(messageId),
+    }),
   );
 }
 
@@ -3943,7 +3958,11 @@ export const IdleSlashPathAttachesToNewRun: Story = {
       [HISTORY_ROUTE]: () =>
         sentId === null
           ? Promise.resolve(
-              jsonResponse({ messages: HISTORY, latestRun: null }),
+              jsonResponse({
+                droppedMessages: [],
+                messages: HISTORY,
+                latestRun: null,
+              }),
             )
           : liveHistory(
               [
@@ -4066,6 +4085,7 @@ export const CompactCommandShowsTheCompactionRow: Story = {
       [HISTORY_ROUTE]: () =>
         Promise.resolve(
           jsonResponse({
+            droppedMessages: [],
             messages: HISTORY,
             latestRun: sent ? compactionRun({ status: "running_model" }) : null,
           }),
@@ -4506,6 +4526,7 @@ export const PausedCompactItemStartsTheCompaction: Story = {
       [HISTORY_ROUTE]: () =>
         Promise.resolve(
           jsonResponse({
+            droppedMessages: [],
             messages: [TURN_USER_ROW, TURN_REPLY_ROW],
             latestRun: started
               ? compactionRun({ status: "running_model" })
@@ -5256,6 +5277,7 @@ export const DeliveredChatMessageLeavesThePendingList: Story = {
       [HISTORY_ROUTE]: () =>
         Promise.resolve(
           jsonResponse({
+            droppedMessages: [],
             messages: [
               ...HISTORY,
               rawChatMessage({
@@ -5913,5 +5935,98 @@ export const FailedPartialReplyWithQuotaReset: Story = {
     await expect(
       canvas.getByText(new Date(FAILED_QUOTA_RESET_AT).toLocaleString()),
     ).toBeVisible();
+  },
+};
+
+const DROPPED_TURNS = [
+  TURN_USER_ROW,
+  TURN_REPLY_ROW,
+  rawChatMessage({
+    id: "next-turn",
+    chatId: CHAT_ID,
+    role: "user",
+    seq: 3,
+    parts: [{ type: "text", text: "And the invoices." }],
+  }),
+];
+
+const FAILED_NEXT_TURN = latestTurnRun({
+  id: NEXT_TURN_RUN_ID,
+  messageId: "next-turn",
+  error: "The provider failed.",
+});
+
+/**
+ * The write chain was at its limit when a Run of this Chat ended, so its final
+ * reply did not go to the other Chat. The notice is at the end of that turn. A
+ * later Run failed before it wrote a reply, and its own notice is above the row
+ * of the failed turn.
+ *
+ * @summary the limit dropped a relay
+ */
+export const LimitDroppedARelay: Story = {
+  parameters: {
+    history: DROPPED_TURNS,
+    latestRun: FAILED_NEXT_TURN,
+  } satisfies ChatPageParameters,
+  beforeEach: () => {
+    // The other Chat is in the cache, so its notice needs no read.
+    const { recipientChatId } = droppedRelay;
+    queryClient.setQueryData(chatQueryKeys.detail(recipientChatId), {
+      ...chatCard(STEAD_ROOT),
+      id: recipientChatId,
+    });
+    routeAlso({
+      [HISTORY_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            messages: DROPPED_TURNS,
+            latestRun: FAILED_NEXT_TURN,
+            droppedMessages: [
+              droppedRelay,
+              {
+                ...droppedRelay,
+                runId: NEXT_TURN_RUN_ID,
+                messageId: "next-turn",
+                kind: "failure",
+                reason: "chat_archived",
+              },
+            ],
+          }),
+        ),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = await settledTurnChat(
+      canvasElement,
+      OPEN_CHAT_ROUTES.length,
+      "And the invoices.",
+    );
+
+    await expect(
+      await canvas.findAllByRole("link", { name: "Release planning" }),
+    ).toHaveLength(2);
+
+    const notices = await canvas.findAllByText(/did not go to/);
+    await expect(notices.map(({ textContent }) => textContent)).toEqual([
+      "The final reply did not go to Release planning: the write chain reached its limit.",
+      "The failure notice did not go to Release planning: the Chat was archived.",
+    ]);
+
+    const [relay, failure] = notices;
+
+    const order = [
+      canvas.getByText("I found the budget notes."),
+      relay,
+      canvas.getByText("And the invoices."),
+      failure,
+      canvas.getByText("The provider failed."),
+    ];
+
+    for (const [index, element] of order.slice(1).entries()) {
+      await expect(order[index]?.compareDocumentPosition(element)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    }
   },
 };
