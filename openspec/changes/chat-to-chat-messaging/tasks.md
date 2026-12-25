@@ -23,7 +23,7 @@ master <- chat-to-chat-messaging/proposal
 | 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                                    |              ~2,200 | none (`Refs #1903`) |
 | 2a    | `chat-to-chat-messaging/message-item`   | `chat-to-chat-messaging/foundations`    | The pending item of a Chat-to-Chat message, its context item, and the body artifact                           |              ~2,200 | none (`Refs #1903`) |
 | 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership                 |              ~3,450 | none (`Refs #1903`) |
-| 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | A live Run takes an eligible message at a step boundary, and no taken message is lost                         |              ~2,050 | none (`Refs #1903`) |
+| 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | A live Run takes an eligible message at a step boundary, and no taken message is lost                         |              ~2,400 | none (`Refs #1903`) |
 | 2d    | `chat-to-chat-messaging/live-signals`   | `chat-to-chat-messaging/live-delivery`  | An eligible message signals the worker and wakes a Run that waits                                             | set at its boundary | none (`Refs #1903`) |
 | 2e    | `chat-to-chat-messaging/chat-writer`    | `chat-to-chat-messaging/live-signals`   | The writer service with its refusals, the charge and the limit with its setting, and the deliveries API       | set at its boundary | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/chat-writer`    | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, and the documentation | set at its boundary | none (`Refs #1903`) |
@@ -106,7 +106,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "A disabled mode falls to a lower enabled mode"
   - "A pending message that cannot start a Run stays pending"
 - [ ] 2.5 Start the Run through the host-Run path with origin `agent` and the bindings of the recipient Chat (D4). Verify with integration tests.
-      Layer 2b proves these scenarios through the admission service that the writer calls. Two halves stay open, so the box does too. Layer 2c adds the message that joins the job-notice Run ("A job notice starts its Run before a message does"). Layer 2e adds the write chain charge, and layer 2f adds the error of `write` ("The start of a message-started Run is atomic"), and they repeat the scenarios through the writer and through `write`.
+      Layer 2b proves these scenarios through the admission service that the writer calls. Layer 2c finishes "A job notice starts its Run before a message does" with the message that joins the job-notice Run. One half stays open, so the box does too. Layer 2e adds the write chain charge, and layer 2f adds the error of `write` ("The start of a message-started Run is atomic"), and they repeat the scenarios through the writer and through `write`.
   - "A message to a Chat with no live Run starts a Run"
   - "A message-started Run takes the pending notices of its Chat"
   - "A job notice starts its Run before a message does"
@@ -115,6 +115,8 @@ for each scenario of that requirement passes. Requirement names are from
   - `model-failover`: "Every Run records its origin"
 - [ ] 2.6 Deliver by the oldest eligible prefix wherever a pending steer of the owner is delivered, with the worker signal and the wake of D2. Start a Run for a pending message in the three places of D2, and return a taken item that a Run did not dispatch.
       Layer 2b finishes the four requirements for a Chat with no live Run, except one scenario. Layer 2c finishes "The owner starts a Run later", because it needs the eligibility of a message at a send.
+      Layer 2c also finishes the order, the three conditions, the shared message of a boundary, the return of a message, `run.delivered`, and the final answer. It proves "A message arrives during a quota wait" for a message that sends no signal.
+      These halves stay open: - Layer 2d adds the worker signal and the wake, with "A message arrives during a foreground command", "A message wakes a Run that waits on a job", and "The owner withdraws the message that held another". It adds "the compaction Run gets no signal", and it repeats "A message arrives during a quota wait" with the signal. - Layer 2f adds the delivery `queued` in the result of `write` ("A compaction Run leaves a message pending"). - Layers 2e and 2f repeat the scenarios of this task through the writer and through `write`.
   - "Chat-to-Chat messages reach a Chat in the order of their writes"
   - "A message is eligible for a Run under three conditions"
   - "A message joins a Run only if it cannot raise authority"

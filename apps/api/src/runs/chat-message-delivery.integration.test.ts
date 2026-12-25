@@ -397,8 +397,11 @@ describe('a Chat-to-Chat message for a live Run', () => {
     expect(await deliveriesOf(run)).toMatchObject([{ cause: 'steer' }]);
     expect(await itemsOf(chatId, run.messageId)).toEqual([]);
 
-    const [older, later] = await Promise.all(items.map(stateOf));
-    const started = await t.fx.terminal(older?.runId ?? '');
+    const [older, later] = items;
+
+    if (!older || !later) throw new Error('The Run got no message.');
+
+    const started = await t.fx.terminal((await stateOf(older))?.runId ?? '');
 
     expect(started).toMatchObject({
       origin: 'agent',
@@ -406,7 +409,10 @@ describe('a Chat-to-Chat message for a live Run', () => {
     });
     expect(started.id).not.toBe(run.id);
     // The later message is eligible for that Run and joins it.
-    expect(later?.runId ?? started.id).toBe(started.id);
+    expect(await stateOf(later)).toMatchObject({
+      state: 'delivered',
+      runId: started.id,
+    });
     expect(prompts().slice(0, 2).join('\n')).not.toMatch(/low body|high body/u);
     expect(prompts()[2]).toContain('low body');
   });

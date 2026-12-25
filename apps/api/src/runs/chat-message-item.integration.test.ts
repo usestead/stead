@@ -443,6 +443,37 @@ describe('a Chat-to-Chat message at dispatch', () => {
 describe('a Chat-to-Chat message on a Run without tools', () => {
   const fx = useSegmentsFixture('chat-message-no-read', { allowedTools: [] });
 
+  it('A Run without tools takes a message at its final answer', async () => {
+    let first = true;
+
+    const started = await fx.startRun(
+      [answer('the last reply'), answer('after the message')],
+      async (_index, { chatId, runId }) => {
+        if (!first) return;
+        first = false;
+        await fx.db((tx) =>
+          new ChatMessageDeliveriesRepository(tx).insertPending({
+            chatId,
+            ownerUserId: fx.userId,
+            senderChatId: randomUUID(),
+            kind: 'written',
+            title: null,
+            body: 'round 3',
+            sourceRun: {
+              id: runId,
+              permissionMode: 'default',
+              writeChainId: randomUUID(),
+            },
+          }),
+        );
+      },
+    );
+
+    expect((await fx.terminal(started.runId)).status).toBe('completed');
+    expect(started.prompts()).toHaveLength(2);
+    expect(started.prompts()[1]?.join('\n')).toContain('round 3');
+  });
+
   it('The Run has no read tool', async () => {
     const { seeded } = await messageStartedRun(fx, { body: LONG_BODY });
     const request = await firstRequest(fx, seeded);

@@ -9,6 +9,7 @@
  */
 
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../chats/chat-message-deliveries.repository';
 import { isContextItemPart, type ContextItemPart } from '../chats/context-item';
 import { isModelChangePayload } from '../chats/context-item-producers';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
@@ -256,6 +257,48 @@ describe('the model switch inside a live Run', () => {
       text: 'wait for me',
     });
   });
+  it('A model switch takes the eligible Chat-to-Chat messages', async () => {
+    const live = await seedLiveSwitch();
+
+    const write = (permissionMode: 'default' | 'read-only') =>
+      fx.db((tx) =>
+        new ChatMessageDeliveriesRepository(tx).insertPending({
+          chatId: live.chatId,
+          ownerUserId: fx.userId,
+          senderChatId: crypto.randomUUID(),
+          kind: 'written',
+          title: null,
+          body: permissionMode,
+          sourceRun: {
+            id: crypto.randomUUID(),
+            permissionMode,
+            writeChainId: crypto.randomUUID(),
+          },
+        }),
+      );
+
+    const eligible = await write('default');
+    const lower = await write('read-only');
+
+    const switched = await fx.db((tx) => switchFrom(tx, live));
+
+    const delivered = (await events(live.runId)).find(
+      (event) => event.eventType === 'run.delivered',
+    );
+
+    expect(delivered?.payload).toMatchObject({
+      cause: 'failover',
+      deliveryIds: [live.steerId, eligible.id],
+    });
+    expect(await fx.itemState(eligible.id)).toMatchObject({
+      state: 'delivered',
+      deliveredMessageId: switched.message.id,
+    });
+    expect((await fx.items(live.chatId)).map(({ id }) => id)).toEqual([
+      lower.id,
+    ]);
+  });
+
   it('recovered switch delivery compacts before its first target step', async () => {
     const live = await seedLiveSwitch();
     const switched = await fx.db((tx) => switchFrom(tx, live));
