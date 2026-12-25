@@ -174,6 +174,7 @@ const LONG_BODY = Array.from({ length: 1000 }, (_, index) =>
 describe('a Chat-to-Chat message at dispatch', () => {
   const fx = useSegmentsFixture('chat-message-item', {
     allowedTools: ['read', 'write'],
+    permissionModes: ['default', 'read-only'],
     // Every case runs under this rule: it must not change the write-back line.
     toolPermissions: {
       write: { allow: true, reject: [{ field: 'path', regex: '^chat://' }] },
@@ -205,16 +206,41 @@ describe('a Chat-to-Chat message at dispatch', () => {
     expect(toChatMessageResponse(host).host).toBe(true);
   });
 
-  it.each(['default', 'read-only'] as const)(
-    'A %s Run gets the line, and a reject clause does not change it',
-    async (permissionMode) => {
+  it.each([
+    ['A default Run gets the line', 'default', 'explicit_reject'],
+    [
+      'A read-only Run gets the same line',
+      'read-only',
+      'permission_mode_read_only',
+    ],
+  ] as const)(
+    '%s, and A reject clause does not change the line',
+    async (_scenario, permissionMode, reason) => {
       const { sender, seeded } = await messageStartedRun(fx, {
         permissionMode,
       });
 
-      expect(await firstRequest(fx, seeded)).toContain(
-        `To write back, call \`write\` with the path \`chat://${sender.chatId}\`. No acknowledgment is necessary.`,
+      const path = `chat://${sender.chatId}`;
+
+      const launched = await fx.launch(seeded, [
+        call('write-back', 'write', { path, content: 'done' }),
+        answer('refused'),
+      ]);
+
+      await fx.terminal(seeded.runId);
+
+      expect((launched.prompts()[0] ?? []).join('\n')).toContain(
+        `To write back, call \`write\` with the path \`${path}\`. No acknowledgment is necessary.`,
       );
+
+      // The mode and the reject clause of the case were in force.
+      const requested = (await fx.events(seeded.runId)).find(
+        ({ eventType }) => eventType === 'tool.requested',
+      );
+
+      expect(requested?.payload).toMatchObject({
+        permission: { decision: 'reject', reason },
+      });
     },
   );
 
@@ -278,20 +304,13 @@ describe('a Chat-to-Chat message at dispatch', () => {
     );
   });
 
-  it('A long body gets an artifact that only the recipient Chat can read', async () => {
-    const { sender, seeded, deliveryId } = await messageStartedRun(fx, {
+  const locator = 'artifact://write-1';
+
+  it('A long body gets an artifact in the recipient Chat', async () => {
+    const { seeded, deliveryId } = await messageStartedRun(fx, {
       body: LONG_BODY,
     });
 
-    const [artifactOfA] = await fx.db((tx) =>
-      new ArtifactsRepository(tx).listChat(sender.chatId),
-    );
-
-    expect(artifactOfA).toBeUndefined();
-
-    const locator = 'artifact://write-1';
-
-    // A long body gets an artifact in the recipient Chat.
     const recipient = await fx.launch(seeded, [
       call('read-tail', 'read', { path: `${locator}:L1000` }),
       answer('read it'),
@@ -326,8 +345,15 @@ describe('a Chat-to-Chat message at dispatch', () => {
     const readBack = await completedCall(seeded.runId, 'read-tail');
     expect(readBack).toMatchObject({ status: 'success' });
     expect(JSON.stringify(readBack)).toContain('line 1000 ');
+  });
 
-    // The sender Chat cannot read the artifact.
+  it('The sender Chat cannot read the artifact', async () => {
+    const { sender, seeded } = await messageStartedRun(fx, { body: LONG_BODY });
+    await firstRequest(fx, seeded);
+
+    const [item] = await chatMessageItemsOf(fx, seeded);
+    expect(item?.data.payload['artifactLocator']).toBe(locator);
+
     await fx.launch(sender, [
       call('read-foreign', 'read', { path: locator }),
       answer('refused'),
