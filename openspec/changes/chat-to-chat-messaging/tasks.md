@@ -2,7 +2,7 @@
 
 Serves [#1903](https://github.com/usestead/stead/issues/1903). The feature has no cutover
 sub-issues: the layers below reference the issue, and the last implementation layer closes it.
-No implementation branch exists before Leo approves the proposal.
+Leo asked on 2026-12-25 to implement the proposal in stacked PRs, with a review between the layers, and to mark each PR ready once it settles. That request authorizes the implementation layers before the proposal merges. It does not authorize a merge.
 
 ```text
 master <- chat-to-chat-messaging/proposal
