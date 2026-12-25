@@ -20,6 +20,8 @@ import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { settleBashJob } from '../jobs/bash-registry/bash-job-store';
 import { JobNoticeRunService } from '../runs/job-notice-run.service';
 import { ChatDeliveriesRepository } from './chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from './chat-message-deliveries.repository';
+import { createChatMessageItem } from './chat-message-item';
 import {
   bootWorkerHarness,
   type WorkerHarness,
@@ -455,6 +457,113 @@ describe('seeded host history boundaries', () => {
         new MessagesRepository(tx).findByChatId(fork.id, owner),
       ),
     ).toEqual([]);
+  });
+
+  it('A Chat-to-Chat message stays out of the public view', async () => {
+    const senderChatId = randomUUID();
+
+    const item = createChatMessageItem({
+      runId: randomUUID(),
+      message: {
+        kind: 'written',
+        senderChatId,
+        sourceRunId: randomUUID(),
+        title: 'PRIVATE_SENDER_TITLE',
+        body: 'PRIVATE_MESSAGE_BODY',
+      },
+      started: true,
+      artifactLocator: 'artifact://write-3',
+      writeOffered: true,
+    });
+
+    const chatId = await tenantDb.runAs(owner, async (tx) => {
+      const { id } = await new ChatsRepository(tx).create({
+        ownerUserId: owner,
+        title: 'Recipient',
+        visibility: 'public',
+      });
+
+      const messages = new MessagesRepository(tx);
+
+      // A message that joined an owner send, then one that started a Run.
+      const steered = await messages.create({
+        chatId: id,
+        role: 'user',
+        senderUserId: owner,
+        parts: [item, { type: 'text', text: 'Owner text' }],
+      });
+
+      await messages.create({
+        chatId: id,
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'First reply' }],
+        inReplyTo: steered.id,
+      });
+
+      const started = await messages.create({
+        chatId: id,
+        role: 'user',
+        parts: [item],
+      });
+
+      await messages.create({
+        chatId: id,
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'Second reply' }],
+        inReplyTo: started.id,
+      });
+      await new ChatMessageDeliveriesRepository(tx).insertPending({
+        chatId: id,
+        ownerUserId: owner,
+        senderChatId,
+        kind: 'written',
+        title: 'PRIVATE_SENDER_TITLE',
+        body: 'PRIVATE_MESSAGE_BODY',
+        sourceRun: {
+          id: randomUUID(),
+          permissionMode: 'default',
+          writeChainId: randomUUID(),
+        },
+      });
+
+      return id;
+    });
+
+    const visible = [
+      { role: 'user', parts: [{ type: 'text', text: 'Owner text' }] },
+      { role: 'assistant', parts: [{ type: 'text', text: 'First reply' }] },
+      { role: 'assistant', parts: [{ type: 'text', text: 'Second reply' }] },
+    ];
+
+    const secrets = new RegExp(
+      `PRIVATE_|artifact://|chat-message|${senderChatId}`,
+      'u',
+    );
+
+    expect(JSON.stringify(await rows(chatId))).toMatch(secrets);
+
+    const shared = await request(http).get(`/api/v1/shared/chats/${chatId}`);
+
+    expect(shared.body).toMatchObject({ messages: visible });
+    expect(shared.text).not.toMatch(secrets);
+
+    const sharedFork = await chats.forkSharedChat(chatId, visitor);
+
+    if (!sharedFork) throw new Error('Public fork was not created');
+    const forked = await rows(sharedFork.id, visitor);
+
+    expect(forked).toMatchObject(visible);
+    expect(JSON.stringify(forked)).not.toMatch(secrets);
+
+    const pendingOf = (id: string) =>
+      tenantDb.runAs(owner, (tx) =>
+        new ChatDeliveriesRepository(tx).listPending(id, owner),
+      );
+
+    const ownerFork = await chats.forkChat(chatId, owner);
+
+    expect(await pendingOf(chatId)).toHaveLength(1);
+    expect(await pendingOf(ownerFork.id)).toEqual([]);
   });
 
   it('A host message is not search evidence', async () => {
