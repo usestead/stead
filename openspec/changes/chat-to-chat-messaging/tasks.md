@@ -15,7 +15,7 @@ master <- chat-to-chat-messaging/proposal
 
 | Layer | Branch                                  | Parent                                  | Owns                                                                                            | Authored estimate | Closes              |
 | ----- | --------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------: | ------------------- |
-| 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                      |              ~900 | none (`Refs #1903`) |
+| 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                      |            ~2,000 | none (`Refs #1903`) |
 | 2     | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/foundations`    | `write` on a Chat locator, delivery to a live Run, the message-started Run, the item, the limit |            ~2,900 | none (`Refs #1903`) |
 | 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/send`           | The transcript notice and the pending list row                                                  |              ~800 | none (`Refs #1903`) |
 | 4     | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/owner-surfaces` | The fallback relay, the failure notice, dropped events, and their notices                       |            ~1,600 | `Closes #1903`      |
