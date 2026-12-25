@@ -44,16 +44,17 @@ The layers are one linear stack, because each reads what the layer below adds.
   can create a Chat-to-Chat message until it merges. It sits above layers 3 and 4, so the owner
   surfaces and the replies exist before a model can send a message. It also holds the
   documentation, the checks in a running stack (tasks 3.3 and 4.7), and the revision boundary.
-- **Layers 2a to 4c have no effect that an owner can meet before layer 2f.** Each can merge when it
-  is approved, in the order of the stack. Layer 2e ships the charge, the limit, and its setting
-  below the layer that connects the tool.
+- **No Chat-to-Chat message can exist before layer 2f.** Layers 2a to 4c can thus merge when each is
+  approved, in the order of the stack. Two of them have an effect that an owner or an operator can
+  see on its own: layer 2e ships the setting `runs.maxWritesPerChain`, and layer 3 shows the notice
+  of a settled background job while its Run is live.
 - **Two decisions of the owner gate layer 2f** (OQ1 of `design.md`, and the Workspace pin): Q36 and
   Q37 on the issue.
 
 The first plan had one layer 2. Layer 1 measured about 2.5 times its estimate, so layer 2 is split
 into six review layers (2a to 2f), each near the review target, and layer 4 is split into three (4a to 4c). The split is for review only. The parts stay
 one safety unit: admission, the authority of the started Run, the eligibility of a message for a
-live Run, the count, and the isolation tests merge together.
+live Run, the count, and the isolation tests are complete before layer 2f, the switch, merges.
 
 | Layer | Tasks                                                                                                                                                                      |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -192,6 +193,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - `native-file-tools`: "A write result carries no content"
   - `tool-result-rendering`: "A write renders one status line"
 - [ ] 2.11 Verify Stop, deletion, the public view, and a follow-up Run on a message-started turn.
+      Layer 3 proves "A Chat-to-Chat message stays out of the public view".
   - "A Stop ends one Run only"
   - "The deletion of a Chat changes only that Chat"
   - "A Chat-to-Chat message stays out of the public view"
