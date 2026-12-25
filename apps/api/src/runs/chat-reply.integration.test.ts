@@ -1,0 +1,477 @@
+/**
+ * What Stead sends back to the Chat that wrote first when a Run of that turn
+ * ends (chat-messaging), on the production services against Postgres. No path
+ * enqueues the job yet, so each case gives it to the service or to the queue.
+ *
+ * Needs TEST_DATABASE_URL; run by `test:integration`.
+ */
+
+import { asc, eq } from 'drizzle-orm';
+
+import { ChatsRepository } from '../chats/chats-repository';
+import { chatDeliveries, messages, runs, type Run } from '../db/schema';
+import { type PermissionMode } from '../db/schema/permission-mode';
+import { InstanceConfigService } from '../instance-config/instance-config.service';
+import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
+import { waitFor } from '../testing/support';
+import { createUser } from '../testing/worker-harness';
+import { ChatMessageReplyService } from './chat-messages/chat-message-reply.service';
+import { deliverPendingSteering } from './control/segment-delivery';
+import { CHAT_MESSAGE_REPLIES_QUEUE } from './run-queues';
+import { RunsRepository } from './runs-repository';
+
+if (!process.env['TEST_DATABASE_URL']) {
+  throw new Error(
+    'chat-reply.integration.test.ts requires TEST_DATABASE_URL; run it with `pnpm --filter api test:integration`.',
+  );
+}
+
+vi.setConfig({ testTimeout: 90_000 });
+
+type Fixture = ReturnType<typeof useChatMessageRunsFixture>;
+
+const text = (value: string) => ({ type: 'text', text: value });
+
+/** The Chat-to-Chat messages that a Chat got, oldest first. */
+const receivedIn = (t: Fixture, chatId: string) =>
+  t.fx.db((tx) =>
+    tx
+      .select()
+      .from(chatDeliveries)
+      .where(eq(chatDeliveries.chatId, chatId))
+      .orderBy(asc(chatDeliveries.position)),
+  );
+
+describe('the end of a Run of a message-started turn', () => {
+  const t = useChatMessageRunsFixture('chat-reply');
+
+  const config = () => t.service(InstanceConfigService).config;
+
+  const setModes = (modes: Array<PermissionMode>) => {
+    config().tools.permissionModes = modes;
+  };
+
+  afterEach(() => {
+    config().runs.maxWritesPerChain = 100;
+    setModes(['default', 'read-only', 'bypass']);
+  });
+
+  const send = (run: Run, userId = t.fx.userId) =>
+    t.service(ChatMessageReplyService).send({ runId: run.id, userId });
+
+  const kindsIn = async (chatId: string) =>
+    (await receivedIn(t, chatId)).map(({ messageKind }) => messageKind);
+
+  const drops = async (run: Run) =>
+    (await t.fx.events(run.id))
+      .filter(({ eventType }) => eventType === 'chat_message.dropped')
+      .map(({ payload }) => payload);
+
+  /** Chat A wrote to an idle Chat B, which started `run`. Chat A is idle. */
+  async function startedTurn(mode: PermissionMode = 'default') {
+    const b = await t.settle(await t.sourceRun('bypass'), 'completed');
+    const source = await t.sourceRun(mode);
+    const { item, startedRunId = '' } = await t.write(source, b.chatId);
+    await t.settle(source, 'completed');
+
+    return { a: source.chatId, item, run: await t.requireRun(startedRunId) };
+  }
+
+  /** End `run` as `completed` with this final reply, and do its job. */
+  async function complete(run: Run, parts = [text('Done')]): Promise<Run> {
+    await reply(run, parts);
+    const ended = await t.settle(run, 'completed');
+    await send(ended);
+
+    return ended;
+  }
+
+  /** The final reply of `run`, in place of one that an earlier Run left. */
+  async function reply(run: Run, parts = [text('Done')]): Promise<void> {
+    if (run.messageId === null) throw new Error('The Run has no message.');
+
+    const { messageId } = run;
+    await t.fx.db((tx) =>
+      tx.delete(messages).where(eq(messages.inReplyTo, messageId)),
+    );
+    await t.storePartialReply(run, parts);
+  }
+
+  /** End `run` as `failed` with a partial reply, and do its job. */
+  async function fail(run: Run): Promise<Run> {
+    await reply(run, [text('partial')]);
+    const ended = await t.settle(run, 'failed');
+    await send(ended);
+
+    return ended;
+  }
+
+  /** The pending items of the Chat of `run` reach it at a step boundary. */
+  async function boundary(run: Run): Promise<Run> {
+    const { attemptId = '' } = await t.claim(run);
+    await t.fx.db((tx) =>
+      deliverPendingSteering(tx, {
+        run: { runId: run.id, userId: run.userId },
+        attemptId,
+        models: [],
+        deadWorkerAfterSeconds: 60,
+      }),
+    );
+
+    return t.requireRun(run.id);
+  }
+
+  async function ownerSteer(run: Run): Promise<Run> {
+    await t.fx.storeItems(run.chatId, ['do this'], 'steer');
+
+    return boundary(run);
+  }
+
+  it('A Run ends without a write: one relay of the visible text starts a Run in the idle Chat', async () => {
+    const { a, item, run } = await startedTurn('read-only');
+    const long = 'Done: 3 files changed\n'.padEnd(50_000, '.');
+
+    const ended = await complete(run, [
+      { type: 'reasoning', text: 'I think' },
+      text(long),
+    ]);
+
+    const [relay, ...others] = await receivedIn(t, a);
+    const answer = await t.latestRun(a);
+
+    const final = (await t.fx.messages(run.chatId)).find(
+      ({ inReplyTo }) => inReplyTo === run.messageId,
+    );
+
+    expect(others).toEqual([]);
+    expect(relay).toMatchObject({
+      messageKind: 'relay',
+      messageBody: long,
+      replySeq: final?.seq,
+      answersDeliveryId: item.id,
+      senderRef: run.chatId,
+      sourceRunId: run.id,
+      state: 'delivered',
+      runId: answer.id,
+    });
+    // The lower of `read-only` of the ended Run and `read-only` of Chat A.
+    expect(answer).toMatchObject({
+      origin: 'agent',
+      permissionMode: 'read-only',
+      writeChainId: run.writeChainId,
+    });
+    expect(await t.chainCount(run.writeChainId)).toBe(1);
+
+    // A redelivered job, while the relay is there and after its Run ended.
+    await send(ended);
+    await t.settle(answer, 'completed');
+    await send(ended);
+
+    expect(await receivedIn(t, a)).toHaveLength(1);
+    expect(await t.runsOf(a)).toHaveLength(2);
+    expect(await t.chainCount(run.writeChainId)).toBe(1);
+    expect(await drops(run)).toEqual([]);
+  });
+
+  it('Two Runs of one turn that answer at once send one relay', async () => {
+    const { a, run } = await startedTurn();
+    await reply(run);
+    const first = await t.settle(run, 'completed');
+    let sent: Promise<Array<void>> | undefined;
+    let second: Run | undefined;
+
+    await t.fx.db(async (tx) => {
+      await new ChatsRepository(tx).lock(a, t.fx.userId);
+      const one = send(first);
+      await t.chatLockWaiter();
+      // The first job has read its reply. Now a Regenerate replaces it.
+      const regenerated = await t.followUp(first, 'regenerate');
+      await reply(regenerated, [text('Done again')]);
+      second = await t.settle(regenerated, 'completed');
+      sent = Promise.all([one, send(second)]);
+      await t.chatLockWaiter(2);
+    });
+    await sent;
+
+    expect(await kindsIn(a)).toEqual(['relay']);
+    expect(await t.runsOf(a)).toHaveLength(2);
+    expect(
+      (await t.chainCount(first.writeChainId)) +
+        (await t.chainCount(second?.writeChainId ?? '')),
+    ).toBe(1);
+  });
+
+  it.each([
+    ['A Run that wrote back sends no relay', false],
+    ['The owner withdraws the message that the Run wrote back', true],
+  ])('%s', async (_scenario, withdrawn) => {
+    const { a, run } = await startedTurn();
+    // A live Run of Chat A leaves the message pending.
+    await t.send(a);
+    await t.callWrite(await t.claim(run), `chat://${a}`);
+    const [back] = await receivedIn(t, a);
+
+    if (withdrawn) await t.withdraw(a, back?.id ?? '');
+
+    await complete(run);
+
+    expect(await kindsIn(a)).toEqual(['written']);
+    expect(await drops(run)).toEqual([]);
+  });
+
+  it('A steered message gets no relay', async () => {
+    const source = await t.settle(await t.sourceRun(), 'completed');
+    const live = await t.sourceRun();
+    await t.write(source, live.chatId);
+    const joined = await boundary(live);
+    expect(joined.messageId).not.toBe(live.messageId);
+
+    await complete(joined);
+
+    expect(await kindsIn(source.chatId)).toEqual([]);
+  });
+
+  it.each(['relay', 'failure'] as const)(
+    'A %s causes neither a relay nor a notice',
+    async (kind) => {
+      for (const end of [complete, fail]) {
+        const { a, run } = await startedTurn();
+        await (kind === 'relay' ? complete(run) : fail(run));
+        expect(await kindsIn(a)).toEqual([kind]);
+
+        await end(await t.latestRun(a));
+
+        // Chat B holds the message that started the turn, and nothing else.
+        expect(await kindsIn(run.chatId)).toEqual(['written']);
+      }
+    },
+  );
+
+  it('A relay after an owner steer is charged to the new write chain', async () => {
+    const { a, run } = await startedTurn();
+    const steered = await ownerSteer(run);
+    expect(steered.writeChainId).not.toBe(run.writeChainId);
+
+    await complete(steered);
+
+    expect(await kindsIn(a)).toEqual(['relay']);
+    expect(await t.chainCount(steered.writeChainId)).toBe(1);
+    expect(await t.chainCount(run.writeChainId)).toBe(0);
+  });
+
+  it('A relay waits for a live Run of a higher mode, behind an older message', async () => {
+    const { a, run } = await startedTurn();
+    const live = await t.send(a, { permissionMode: 'bypass' });
+    const older = await t.write(await t.sourceRun(), a, 'older');
+    await complete(run);
+    const [, relay] = await receivedIn(t, a);
+    expect(await t.pendingIds(a)).toEqual([older.item.id, relay?.id]);
+
+    await t.settle(live, 'completed');
+    expect(await t.pendingIds(a)).toEqual([relay?.id]);
+
+    await t.settle(await t.latestRun(a), 'completed');
+    expect((await receivedIn(t, a)).at(-1)).toMatchObject({
+      messageKind: 'relay',
+      state: 'delivered',
+      runId: (await t.latestRun(a)).id,
+    });
+  });
+
+  it('A Run fails after a partial write back', async () => {
+    const { a, item, run } = await startedTurn();
+    await t.callWrite(await t.claim(run), `chat://${a}`);
+    const ended = await fail(run);
+    await send(ended);
+
+    const [, notice, ...others] = await receivedIn(t, a);
+    expect(others).toEqual([]);
+    expect(notice).toMatchObject({
+      messageKind: 'failure',
+      messageBody: null,
+      endedRunStatus: 'failed',
+      answersDeliveryId: item.id,
+    });
+    // The message that the Run wrote, and the notice.
+    expect(await t.chainCount(run.writeChainId)).toBe(2);
+  });
+
+  it.each(['cancelled', 'completed'] as const)(
+    'A Stop sends nothing for a Run that ends %s',
+    async (status) => {
+      const { a, run } = await startedTurn();
+      await reply(run);
+      await t.fx.db((tx) =>
+        new RunsRepository(tx).requestCancel(run.id, t.fx.userId),
+      );
+      const ended = await t.settle(run, status);
+      expect(ended.status).toBe(status);
+
+      await send(ended);
+
+      expect(await kindsIn(a)).toEqual([]);
+      expect(await drops(run)).toEqual([]);
+    },
+  );
+
+  it('A Run that has not ended sends nothing', async () => {
+    const { a, run } = await startedTurn();
+    await reply(run);
+    await send(run);
+    expect(await kindsIn(a)).toEqual([]);
+
+    await send(await t.settle(run, 'completed'));
+    expect(await kindsIn(a)).toEqual(['relay']);
+  });
+
+  it('A Continue sends the relay that the failed Run did not send', async () => {
+    const { a, run } = await startedTurn();
+    const continued = await t.followUp(await fail(run), 'continue');
+    await complete(continued);
+
+    expect(await kindsIn(a)).toEqual(['failure', 'relay']);
+    expect(await t.chainCount(continued.writeChainId)).toBe(1);
+  });
+
+  it('A Regenerate sends no second relay', async () => {
+    const { a, run } = await startedTurn();
+    const again = await t.followUp(await complete(run), 'regenerate');
+    await complete(again, [text('Another reply')]);
+
+    expect(await kindsIn(a)).toEqual(['relay']);
+    expect(await drops(again)).toEqual([]);
+  });
+
+  it('A second failure sends no second notice', async () => {
+    const { a, run } = await startedTurn();
+    await fail(await t.followUp(await fail(run), 'continue'));
+
+    expect(await kindsIn(a)).toEqual(['failure']);
+  });
+
+  it.each([
+    ['completes', () => complete],
+    ['fails', () => fail],
+  ])(
+    'A Continue after an owner steer continues the turn of the owner, and %s',
+    async (_case, end) => {
+      const { a, run } = await startedTurn();
+      const steered = await ownerSteer(run);
+      await reply(steered, [text('partial')]);
+      // Its own notice would hide a second one, so its job does not run.
+      const failed = await t.settle(steered, 'failed');
+
+      await end()(await t.followUp(failed, 'continue'));
+
+      expect(await kindsIn(a)).toEqual([]);
+    },
+  );
+
+  it.each<[string, (a: string, run: Run) => Promise<void>]>([
+    [
+      'write_chain_limit',
+      async (_a, run) => {
+        config().runs.maxWritesPerChain = 5;
+        await t.setChainCount(run.writeChainId, 5);
+      },
+    ],
+    [
+      'chat_not_found',
+      async (a) => void (await t.chatsService().deleteChat(t.fx.userId, a)),
+    ],
+    [
+      'chat_archived',
+      async (a) =>
+        void (await t.fx.db((tx) =>
+          new ChatsRepository(tx).update(a, t.fx.userId, { archived: true }),
+        )),
+    ],
+    // The owner never started a Run in Chat A.
+    [
+      'unavailable',
+      async (a) =>
+        void (await t.fx.db((tx) => tx.delete(runs).where(eq(runs.chatId, a)))),
+    ],
+    // `read-only` has no lower mode.
+    [
+      'unavailable',
+      () => {
+        setModes(['default', 'bypass']);
+
+        return Promise.resolve();
+      },
+    ],
+  ])('Stead drops a relay and records %s', async (reason, arrange) => {
+    const { a, run } = await startedTurn('read-only');
+    await arrange(a, run);
+    const before = await t.runsOf(a);
+    const count = await t.chainCount(run.writeChainId);
+
+    // A redelivered job records nothing more.
+    await send(await complete(run));
+
+    expect(await drops(run)).toEqual([
+      {
+        kind: 'relay',
+        reason,
+        recipientChatId: a,
+        recipientTitle: 'Chat chat-reply',
+      },
+    ]);
+    expect(await receivedIn(t, a)).toEqual([]);
+    expect(await t.runsOf(a)).toEqual(before);
+    expect(await t.chainCount(run.writeChainId)).toBe(count);
+  });
+
+  it('A job with another owner changes nothing in the Chats of either owner', async () => {
+    const other = await createUser(t.fx.harness.db, 'reply-other');
+    const { a, run } = await startedTurn();
+    await reply(run);
+    const ended = await t.settle(run, 'completed');
+    const events = await t.fx.types(run.id);
+
+    await send(ended, other);
+
+    expect(await receivedIn(t, a)).toEqual([]);
+    expect(await t.fx.types(run.id)).toEqual(events);
+    expect(
+      await t.fx.harness.tenantDb.runAs(other, async (tx) => [
+        ...(await tx.select().from(runs)),
+        ...(await tx.select().from(chatDeliveries)),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('the job of an ended Run on a worker', () => {
+  const t = useChatMessageRunsFixture('chat-reply-job', { runsConcurrency: 1 });
+
+  it('relays the reply that a worker stored, and the exchange stops', async () => {
+    const b = await t.fx.terminal((await t.sourceRun()).id);
+    const source = await t.fx.terminal((await t.sourceRun()).id);
+    const { startedRunId = '' } = await t.write(source, b.chatId);
+    const run = await t.fx.terminal(startedRunId);
+
+    const enqueue = (runId: string) =>
+      t.fx.harness.queue.enqueue(
+        CHAT_MESSAGE_REPLIES_QUEUE,
+        { runId, userId: t.fx.userId },
+        { id: runId },
+      );
+
+    await enqueue(run.id);
+
+    const relay = await waitFor(
+      async () => (await receivedIn(t, source.chatId))[0],
+      20_000,
+      'the relay',
+    );
+
+    expect(relay).toMatchObject({ messageKind: 'relay', messageBody: 'done' });
+
+    const answer = await t.fx.terminal(relay.runId ?? '');
+    expect(answer).toMatchObject({ status: 'completed', origin: 'agent' });
+    // The id of the job is the id of the Run, so a second enqueue is no job.
+    expect(await enqueue(run.id)).toBeNull();
+  });
+});
