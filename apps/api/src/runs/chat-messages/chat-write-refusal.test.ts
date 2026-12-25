@@ -17,17 +17,17 @@ describe('the refusals of a write on a Chat locator', () => {
       '`replace` does not apply to a Chat. Omit it to send a message.',
     ],
     ['empty_content', 'invalid_input', 'A message to a Chat needs `content`.'],
-    [
-      'no_run',
-      'executor_unavailable',
-      'A message to a Chat needs a trusted Run context.',
-    ],
+    ['no_run', 'executor_unavailable', 'This Run cannot send a message.'],
     [
       'own_chat',
       'unsupported_operation',
       'This Run is in that Chat. Write in your reply, or name another Chat.',
     ],
-    ['archived', 'conflict', 'That Chat is archived and takes no messages.'],
+    [
+      'archived',
+      'conflict',
+      'That Chat is archived and takes no messages. The owner must first unarchive it.',
+    ],
     [
       'no_owner_message',
       'unavailable',
@@ -36,12 +36,12 @@ describe('the refusals of a write on a Chat locator', () => {
     [
       'cannot_start',
       'unavailable',
-      'That Chat cannot start a Run with its current settings. The owner must change them.',
+      'That Chat cannot start a Run with the current settings, so it takes no message now. Tell the owner.',
     ],
     [
       'not_sent',
       'execution_failed',
-      'The message was not sent. Nothing changed in that Chat.',
+      'The message was not sent, and nothing changed in that Chat. It is safe to try this write again.',
     ],
   ] as const)('%s', (reason, type, message) => {
     expect(chatWriteRefusal(reason)).toEqual({

@@ -22,6 +22,7 @@ import { type ToolContext, type ToolResult } from '../tools/types';
 import { NativeFilesRepository } from './native-files-repository';
 import { RunExecutionService } from './run-execution.service';
 import { RUNS_QUEUE } from './run-queues';
+import { RunWaitService } from './run-wait.service';
 import { RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -402,6 +403,53 @@ describe('a write of a Run to another Chat', () => {
       ).toEqual(EXECUTOR_UNAVAILABLE);
     });
 
+    it.each(['awaiting_jobs', 'awaiting_quota'] as const)(
+      'a Run in %s calls write',
+      async (status) => {
+        const from = await source();
+        const recipientId = await recipient();
+        const { run, context } = from;
+
+        const wait = {
+          runId: run.id,
+          chatId: run.chatId,
+          userId: t.fx.userId,
+          attemptId: context.attemptId ?? '',
+          parts: [],
+          steps: {},
+        };
+
+        if (status === 'awaiting_jobs') {
+          const job = await t.startJob(run);
+          await t.service(RunWaitService).suspend({
+            ...wait,
+            toolCallId: job.toolCallId,
+            toolInput: { jobs: [job.id], timeout: 3600 },
+            jobIds: [job.id],
+            deadline: new Date(Date.now() + 3_600_000).toISOString(),
+          });
+        } else {
+          const wakeAt = new Date(Date.now() + 86_400_000).toISOString();
+          await t.service(RunWaitService).suspendForQuota({
+            ...wait,
+            awaiting: {
+              kind: 'quota',
+              failureClass: 'quota_exhausted',
+              resetsAt: wakeAt,
+              wakeAt,
+              resumeAt: 'request',
+              waitCount: 1,
+            },
+          });
+        }
+
+        expect((await t.requireRun(run.id)).status).toBe(status);
+        expect(
+          await refused(from, `chat://${recipientId}`, { recipientId }),
+        ).toEqual(EXECUTOR_UNAVAILABLE);
+      },
+    );
+
     it.each(['completed', 'failed', 'cancelled', 'expired'] as const)(
       'a %s Run calls write',
       async (status) => {
@@ -475,6 +523,25 @@ describe('a write of a Run to another Chat', () => {
       });
       expect(await t.runsOf(chatId)).toHaveLength(1);
       expect(await t.pendingIds(chatId)).toHaveLength(1);
+    });
+
+    it('a live Run that the owner stopped leaves a message pending', async () => {
+      const { context } = await source();
+      const live = await t.sourceRun();
+      await t.claim(live);
+      await t.fx.db((tx) =>
+        new RunsRepository(tx).requestCancel(live.id, t.fx.userId),
+      );
+
+      expect(await t.callWrite(context, `chat://${live.chatId}`)).toMatchObject(
+        {
+          delivery: 'queued',
+        },
+      );
+
+      await t.settle(live, 'cancelled');
+      expect(await t.pendingIds(live.chatId)).toHaveLength(1);
+      expect(await t.runsOf(live.chatId)).toHaveLength(1);
     });
 
     it('A compaction Run leaves a message pending', async () => {

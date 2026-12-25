@@ -240,27 +240,33 @@ describe('ChatMessageWriter.write', () => {
     },
   );
 
-  it.each(['read-only', 'default', 'bypass'] as const)(
-    'stores the effective mode %s of the source Run',
-    async (permissionMode) => {
-      const t = setup({ context: { permissionMode } });
+  it.each<[PermissionMode, PermissionMode | undefined, PermissionMode]>([
+    ['bypass', 'bypass', 'bypass'],
+    ['bypass', 'default', 'default'],
+    ['read-only', 'default', 'read-only'],
+    ['read-only', undefined, 'read-only'],
+    ['bypass', undefined, 'bypass'],
+  ])(
+    'a %s Run that its worker runs as %s sends as %s',
+    async (permissionMode, effective, expected) => {
+      const t = setup({
+        source: asDouble<Run>({ id: 'run-a', chatId: A, permissionMode }),
+        context: { permissionMode: effective },
+      });
+
       await t.write();
-      expect(t.admit.mock.calls[0]?.[1].source.permissionMode).toBe(
-        permissionMode,
-      );
+
+      expect(t.admit.mock.calls[0]?.[1].source.permissionMode).toBe(expected);
     },
   );
 
-  it('takes an absent mode as default, and a missing title as none', async () => {
-    const t = setup({ context: { permissionMode: undefined } });
+  it('sends no title for a sender Chat without one', async () => {
+    const t = setup();
     t.findSender.mockResolvedValue(undefined);
 
     await t.write();
 
-    expect(t.admit.mock.calls[0]?.[1]).toMatchObject({
-      sender: { id: A, title: null },
-      source: { permissionMode: 'default' },
-    });
+    expect(t.admit.mock.calls[0]?.[1].sender).toEqual({ id: A, title: null });
   });
 
   it('charges without a limit when the operator disables it', async () => {
@@ -420,7 +426,8 @@ describe('a failure of the transaction', () => {
       await expect(t.write()).resolves.toEqual({
         status: 'error',
         type: 'execution_failed',
-        message: 'The message was not sent. Nothing changed in that Chat.',
+        message:
+          'The message was not sent, and nothing changed in that Chat. It is safe to try this write again.',
       });
       expect(t.transactions).toHaveBeenCalledTimes(attempts);
       expect(t.log).toHaveBeenCalledExactlyOnceWith(

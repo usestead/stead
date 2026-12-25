@@ -6,14 +6,14 @@
  * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
 
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { ChatsRepository } from '../chats/chats-repository';
-import { chats, writeChains, type Run } from '../db/schema';
+import { chatDeliveries, chats, writeChains, type Run } from '../db/schema';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { waitFor } from '../testing/support';
-import { type ToolResult } from '../tools/types';
+import { type ToolContext, type ToolResult } from '../tools/types';
 import { deliverPendingSteering } from './control/segment-delivery';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -49,6 +49,25 @@ describe('the write chain of a write to another Chat', () => {
     expect(await writeTo(run, chatId)).toMatchObject({ delivery: 'started' });
 
     return t.latestRun(chatId);
+  }
+
+  /**
+   * Two claimed Runs of one write chain with this count. They start through the
+   * admission, which charges nothing.
+   */
+  async function sharedChain(count: number) {
+    const source = await t.sourceRun();
+    await t.setChainCount(source.writeChainId, count);
+    const contexts: Array<ToolContext> = [];
+
+    for (const chatId of [await idleChat(), await idleChat()]) {
+      const { startedRunId = '' } = await t.write(source, chatId);
+      const run = await t.requireRun(startedRunId);
+      expect(run.writeChainId).toBe(source.writeChainId);
+      contexts.push(await t.claim(run));
+    }
+
+    return { chainId: source.writeChainId, contexts };
   }
 
   const nativeEvents = async (run: Run) =>
@@ -140,7 +159,8 @@ describe('the write chain of a write to another Chat', () => {
     expect(await writeTo(run, chatId)).toEqual({
       status: 'error',
       type: 'execution_failed',
-      message: 'The message was not sent. Nothing changed in that Chat.',
+      message:
+        'The message was not sent, and nothing changed in that Chat. It is safe to try this write again.',
     });
 
     expect(await t.pendingIds(chatId)).toEqual([]);
@@ -152,22 +172,7 @@ describe('the write chain of a write to another Chat', () => {
   });
 
   it('Two writes race for the last place', async () => {
-    const first = await t.sourceRun();
-    await t.setChainCount(first.writeChainId, 98);
-    // The Run that a message starts is on the same write chain.
-    const second = await startedBy(first);
-    expect(second.writeChainId).toBe(first.writeChainId);
-    expect(await t.chainCount(first.writeChainId)).toBe(99);
-
-    // The recorded write keeps a worker from claiming the first Run again, so a
-    // second Run joins the chain through the admission, which charges nothing.
-    const { startedRunId: thirdId = '' } = await t.write(
-      first,
-      await idleChat(),
-    );
-
-    const third = await t.requireRun(thirdId);
-    const calls = [await t.claim(second), await t.claim(third)];
+    const { chainId, contexts } = await sharedChain(99);
     // Two recipients: the lock of one Chat would put the writes in order.
     const recipients = [await idleChat(), await idleChat()];
     let results: Promise<Array<ToolResult>> | undefined;
@@ -175,7 +180,7 @@ describe('the write chain of a write to another Chat', () => {
     await t.fx.db(async (tx) => {
       await tx.select().from(writeChains).for('update');
       results = Promise.all(
-        calls.map((context, index) =>
+        contexts.map((context, index) =>
           t.callWrite(context, `chat://${recipients[index]}`),
         ),
       );
@@ -185,11 +190,46 @@ describe('the write chain of a write to another Chat', () => {
 
     const statuses = (await results)?.map(({ status }) => status);
     expect(new Set(statuses)).toEqual(new Set(['success', 'error']));
-    expect(await t.chainCount(first.writeChainId)).toBe(100);
+    expect(await t.chainCount(chainId)).toBe(100);
 
     // One owner Run in each recipient, and one Run that the sent message started.
     const runs = await Promise.all(recipients.map((id) => t.runsOf(id)));
     expect(runs.flat()).toHaveLength(3);
+  });
+
+  it('Two writes at once to one idle Chat start one Run', async () => {
+    const { chainId, contexts } = await sharedChain(0);
+    const chatId = await idleChat();
+    let results: Promise<Array<ToolResult>> | undefined;
+
+    await t.fx.db(async (tx) => {
+      await tx.select().from(chats).where(eq(chats.id, chatId)).for('update');
+      results = Promise.all(
+        contexts.map((context) => t.callWrite(context, `chat://${chatId}`)),
+      );
+      await lockWaiters('select %from "chats"%for update%', 2);
+    });
+
+    // The second message joins the Run that the first one started.
+    const deliveries = (await results)?.map((result) =>
+      result.status === 'success' ? result.delivery : result.type,
+    );
+
+    expect(new Set(deliveries)).toEqual(new Set(['started', 'steered']));
+
+    const runs = await t.runsOf(chatId);
+    expect(runs).toHaveLength(2);
+    expect((await t.latestRun(chatId)).origin).toBe('agent');
+
+    const items = await t.fx.db((tx) =>
+      tx.select().from(chatDeliveries).where(eq(chatDeliveries.chatId, chatId)),
+    );
+
+    expect(new Set(items.map(({ state }) => state))).toEqual(
+      new Set(['delivered', 'pending']),
+    );
+    expect(items).toHaveLength(2);
+    expect(await t.chainCount(chainId)).toBe(2);
   });
 
   it('Two opposite writes at the same time both succeed', async () => {

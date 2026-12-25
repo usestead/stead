@@ -2,7 +2,7 @@
  * A `write` of a Run to another Chat of the same owner (chat-messaging). One
  * transaction holds the admission of the effect, the native attempt, the
  * message with the Run that it starts, the charge to the write chain, and the
- * result. No tool reaches this service in this layer.
+ * result.
  */
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -28,7 +28,7 @@ import {
   chatWriteRefusal,
   writeChainLimitReached,
 } from './chat-write-refusal';
-import { latestOwnerMode } from './message-run-mode';
+import { latestOwnerMode, lowerMode } from './message-run-mode';
 import {
   failureKind,
   MessageRunService,
@@ -178,8 +178,11 @@ export class ChatMessageWriter {
       sender: { id: source.chatId, title: sender?.title ?? null },
       source: {
         id: runId,
-        // The mode the worker runs the Run with, which can be a lower one.
-        permissionMode: context.permissionMode ?? 'default',
+        // A worker can run the Run with a lower mode than the stored one.
+        permissionMode: lowerMode(
+          source.permissionMode,
+          context.permissionMode ?? source.permissionMode,
+        ),
         writeChainId: source.writeChainId,
       },
       body,
