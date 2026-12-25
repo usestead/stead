@@ -118,6 +118,12 @@ A Run starts for the oldest pending `chat` item in three places:
 - in the settlement transaction of a `completed` Run that starts no owner queue item;
 - after a compaction Run completes, where job notices are rechecked today.
 
+The second and the third place start the Run in a savepoint of the settlement transaction. A failure
+there leaves the message pending and the completed Run with its reply, and Stead logs only the kind
+of the failure. A deadlock, a serialization failure, or a queue id collision runs the whole
+settlement again. A completed Run with a recorded cancellation starts no message, as it promotes no
+queue item.
+
 After a Run that does not complete, nothing starts. The first place releases the backlog when a
 later message arrives, which is the answer to the order question.
 
@@ -151,8 +157,11 @@ Continue of a turn with no reply.
 ### D3. The mode is the lower of two owner-accepted modes
 
 `latestOwnerMode` moves out of the monitor service and loses its `bypass` mapping for this caller.
-The Chat writer compares it with the mode of the source Run, in the order `read-only`, `default`,
-`bypass`, and then steps down to the highest enabled mode.
+The start of the Run compares it with the mode of the source Run, in the order `read-only`, `default`,
+`bypass`, and then steps down to the highest enabled mode. An owner `/compact` also sets the
+owner-accepted mode, as the shipped lookup does for a monitor. The mode of a pending message is
+computed when its Run starts, from the stored mode of the source Run and the owner-accepted mode at
+that time.
 
 `permission-modes` says that a mode comes only from the request of the authenticated sender. Job
 notices and monitors already derive a mode, each in its own capability. This change does the same.
@@ -227,9 +236,11 @@ Membership is a copy of the id at the start of a Run:
 
 - a message-started Run copies it from its item, which copied it from the source Run at the write;
 - a job-notice Run copies it from the Run that started the job of its first pending notice, where
-  it also takes its settings. Two jobs of one Run give two Runs on one chain, also when the first
-  Run sent nothing;
-- an owner steer or interrupt gives the Run a new id when it reaches the Run;
+  it also takes its settings. It reads the id when the notice starts its Run. Two jobs of one Run
+  give two Runs on one chain, also when the first Run sent nothing;
+- an owner steer or interrupt gives the Run a new id when it reaches the Run, and so does a
+  `/compact` that reaches a live Run. Continue on next candidate that moves a Run out of a quota
+  wait starts no Run, so it keeps the id;
 - every other start path takes the default, monitors included.
 
 The settled rules name writes, relays, and job notices as joins, and they do not name monitors. A
@@ -403,6 +414,9 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
   Leo deferred a notice to the sender for this case.
 - [A pending item that can no longer start blocks the items behind it] → The owner sees it in the
   pending list and withdraws it. An operator change of the enabled modes causes it.
+- [A message whose start failed at the end of a Run stays pending with no live Run] → The next Run
+  that completes or the next Chat-to-Chat message starts it, and the owner sees it in the pending
+  list. The completed reply outranks an immediate retry.
 - [A stuck Run in the recipient holds its messages] → The owner's next send expires it, as today.
 - [Messages are invisible to `read` and `search`] → [#2479](https://github.com/usestead/stead/issues/2479).
 - [A fallback relay names the reply's `chat://` locator, and a Regenerate of that reply makes it unreadable]

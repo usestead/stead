@@ -20,7 +20,7 @@ master <- chat-to-chat-messaging/proposal
 | ----- | --------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------: | ------------------- |
 | 1     | `chat-to-chat-messaging/foundations`    | `chat-to-chat-messaging/proposal`       | The write chain table and store, and the stored queue pause with its label                     |              ~2,200 | none (`Refs #1903`) |
 | 2a    | `chat-to-chat-messaging/message-item`   | `chat-to-chat-messaging/foundations`    | The pending item of a Chat-to-Chat message, its context item, and the body artifact            |              ~2,200 | none (`Refs #1903`) |
-| 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership  |              ~1,800 | none (`Refs #1903`) |
+| 2b    | `chat-to-chat-messaging/message-runs`   | `chat-to-chat-messaging/message-item`   | The message-started Run on a Chat with no live Run: its mode, its start, and chain membership  |              ~3,150 | none (`Refs #1903`) |
 | 2c    | `chat-to-chat-messaging/live-delivery`  | `chat-to-chat-messaging/message-runs`   | Delivery of a message to a live Run                                                            | set at its boundary | none (`Refs #1903`) |
 | 2d    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/live-delivery`  | `write` on a Chat locator, the charge and the limit, the deliveries API, and the documentation | set at its boundary | none (`Refs #1903`) |
 | 3     | `chat-to-chat-messaging/owner-surfaces` | `chat-to-chat-messaging/send`           | The transcript notice and the pending list row                                                 |                ~800 | none (`Refs #1903`) |
@@ -94,11 +94,13 @@ for each scenario of that requirement passes. Requirement names are from
 - [ ] 2.3 Authorize a Chat write on its canonical locator.
   - `tool-call-permissions`: "Chat writes match the canonical Chat locator"
 - [ ] 2.4 Select the mode of a message-started Run (D3).
+      Layer 2b proves these scenarios through the admission service that the writer calls, because no `write` path exists until layer 2d. Layer 2d repeats them through `write`. It also adds the refusal with `unavailable` that "A disabled mode falls to a lower enabled mode" requires, which completes this task.
   - "The owner-accepted mode comes from Runs that the owner started"
   - "A message-started Run takes the lower of two modes"
   - "A disabled mode falls to a lower enabled mode"
   - "A pending message that cannot start a Run stays pending"
 - [ ] 2.5 Start the Run through the host-Run path with origin `agent` and the bindings of the recipient Chat (D4). Verify with integration tests.
+      Layer 2b proves these scenarios through the admission service that the writer calls. Two halves stay open, so the box does too. Layer 2c adds the message that joins the job-notice Run ("A job notice starts its Run before a message does"). Layer 2d adds the write chain charge and the error of `write` ("The start of a message-started Run is atomic"), and repeats the scenarios through `write`.
   - "A message to a Chat with no live Run starts a Run"
   - "A message-started Run takes the pending notices of its Chat"
   - "A job notice starts its Run before a message does"

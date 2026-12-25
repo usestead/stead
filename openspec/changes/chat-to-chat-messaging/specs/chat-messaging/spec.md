@@ -91,7 +91,7 @@ Stead MUST take the owner from the trusted identity of the source Run only. A to
 
 ### Requirement: The owner-accepted mode comes from Runs that the owner started
 
-The owner-accepted mode of a Chat is the permission mode of its latest Run that an owner send or an owner follow-up Run started. A Run that a host message started MUST NOT change the owner-accepted mode. A Chat with no such Run has no owner-accepted mode.
+An owner send, an owner follow-up, and an owner `/compact` each set the owner-accepted mode of a Chat. It is the permission mode of the latest Run that one of them started. A Run that a host message started MUST NOT change the owner-accepted mode. A Chat with no such Run has no owner-accepted mode.
 
 #### Scenario: A message-started Run does not change the owner-accepted mode
 
