@@ -448,6 +448,8 @@ describe('a Chat-to-Chat message for a live Run', () => {
         permissionMode: 'bypass',
       });
       expect(reply?.role).toBe('assistant');
+      // A reply records only `bypass`: this worker did not use it.
+      expect(reply?.usage).not.toHaveProperty('permissionMode');
       expect(await deliveriesOf(run)).toEqual([]);
       expect(prompts().slice(0, 2).flat().join('\n')).not.toContain('low body');
     } finally {
