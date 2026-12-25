@@ -447,7 +447,8 @@ The field is `droppedMessages`. It holds what the Runs of the requested window d
 read under the owner in the snapshot of that window. A Run belongs to the window that holds its
 message or the reply to it. Two pages that split a turn thus report the same one, and the client
 shows one notice for each Run and kind. The notice names the recorded title of the recipient Chat,
-with no link when the reason is a Chat that does not exist.
+with no link when the reason is a Chat that does not exist. The field leaves out a dropped relay when
+the reply row belongs to a later Run, and it keeps a dropped failure notice.
 
 The answer to Leo named Session details for the dropped relay. That panel has sections for jobs,
 changes, and repository state, and none for Run events. The transcript is where an interrupt and a

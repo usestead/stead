@@ -68,8 +68,8 @@ live Run, the count, and the isolation tests are complete before layer 2f, the s
 | 3     | the deliveries API of 2.10, 3.1, 3.2                                                                                                                                       |
 | 4a    | 4.5 without the line on what occurs without a write, and 4.6 without the notice of a dropped relay                                                                         |
 | 4b    | the worker of 4.1, 4.2, and 4.3, and the Run event of 4.4                                                                                                                  |
-| 4c    | the history field, the web notice, and the tests of the public view for the dropped notice of 4.6                                                                          |
-| 4d    | the job of 4.1, and the line of 4.5                                                                                                                                        |
+| 4c    | the history field of the event of 4.4, and the web notice and the tests of the public view for the dropped notice of 4.6                                                   |
+| 4d    | the job of 4.1, which also finishes 4.2, 4.3, and 4.4, and the line of 4.5                                                                                                 |
 | 2f    | the tool path of 2.2, 2.3, the `write` result of 2.10, 2.11, 2.12, 2.13, 3.3, 4.7                                                                                          |
 
 A task box is ticked in the layer that completes its last requirement.
