@@ -111,6 +111,26 @@ const readsOf = (run: ChatRun, as = run.userId) =>
     };
   });
 
+/** The messages that a user message of the owner takes when it starts `run`. */
+const takenAtStart = (run: ChatRun, as = run.userId) =>
+  tenantDb.runAs(as, async (tx) => {
+    const messages = new ChatMessageDeliveriesRepository(tx);
+    const messageId = crypto.randomUUID();
+    await messages.deliverEligible({ ...run, id: run.runId }, messageId);
+
+    const taken = await messages.listDeliveredFor(
+      run.chatId,
+      run.userId,
+      messageId,
+    );
+
+    return taken.map(({ item }) => {
+      expect(item.runId).toBe(run.runId);
+
+      return item.id;
+    });
+  });
+
 const taken = (...boundary: Array<string>) => ({
   boundary,
   pending: true,
@@ -137,6 +157,7 @@ describe('the items that a live Run takes', () => {
       const id = await message(run, source);
 
       expect(await readsOf(run)).toEqual(eligible ? taken(id) : nothing);
+      expect(await takenAtStart(run)).toEqual(eligible ? [id] : []);
     },
   );
 
@@ -163,6 +184,7 @@ describe('the items that a live Run takes', () => {
     await message(run, 'bypass');
 
     expect(await readsOf(run)).toEqual(taken(first, second));
+    expect(await takenAtStart(run)).toEqual([first, second]);
   });
 
   it.each(['delivered', 'withdrawn'] as const)(
@@ -238,16 +260,21 @@ describe('the items that a live Run takes', () => {
     const interrupt = await insert('owner', 'interrupt');
 
     expect(await readsOf(run)).toEqual(taken(notice, steer, interrupt));
+    expect(await takenAtStart(run)).toEqual([]);
   });
 
   it('another owner reads no message and no Run', async () => {
     const run = await chatWithRun('default');
     await message(run, 'default');
 
-    expect(await readsOf(run, await createOwner())).toEqual({
+    const other = await createOwner();
+
+    expect(await readsOf(run, other)).toEqual({
       ...nothing,
       stepEnd: 'cancel',
     });
+    expect(await takenAtStart(run, other)).toEqual([]);
+    expect((await readsOf(run)).pending).toBe(true);
   });
 });
 

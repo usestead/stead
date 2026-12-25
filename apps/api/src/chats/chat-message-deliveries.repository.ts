@@ -13,6 +13,10 @@ import {
 } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
+import {
+  eligibleChatItem,
+  type BoundaryRun,
+} from './deliveries/boundary-items';
 import { startedItsRun } from './deliveries/undispatched-items';
 
 export type NewChatMessage = {
@@ -86,6 +90,29 @@ export class ChatMessageDeliveriesRepository {
       .for('update');
 
     return item;
+  }
+
+  /** Attach the eligible messages to the user message that starts `run`. */
+  async deliverEligible(
+    run: BoundaryRun & { id: string },
+    messageId: string,
+  ): Promise<void> {
+    await this.db
+      .update(chatDeliveries)
+      .set({
+        state: 'delivered',
+        deliveredMessageId: messageId,
+        runId: run.id,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(chatDeliveries.chatId, run.chatId),
+          eq(chatDeliveries.ownerUserId, run.userId),
+          eq(chatDeliveries.state, 'pending'),
+          eligibleChatItem(this.db, run),
+        ),
+      );
   }
 
   /** The messages delivered to one received message, oldest first. */

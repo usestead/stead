@@ -32,6 +32,7 @@ import {
 } from '../../runs/runs-repository';
 import { SystemPromptsService } from '../../system-prompts/system-prompts.service';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
 import { QueuePauseRepository } from '../queue-pause-repository';
 import { ChatLoopService } from './chat-loop.service';
 import { isInflightUniqueViolation } from './inflight-unique-violation';
@@ -293,6 +294,10 @@ function makeService(options?: {
     'deliverPendingJobNotices',
   ).mockResolvedValue(undefined);
 
+  const deliverEligible = vi
+    .spyOn(ChatMessageDeliveriesRepository.prototype, 'deliverEligible')
+    .mockResolvedValue(undefined);
+
   const resumeQueue = vi
     .spyOn(QueuePauseRepository.prototype, 'clear')
     .mockResolvedValue(undefined);
@@ -400,6 +405,7 @@ function makeService(options?: {
     lock,
     setModelSelection,
     findStoredItem,
+    deliverEligible,
     messageIdTaken,
     insertPending,
     resumeQueue,
@@ -639,6 +645,17 @@ describe('ChatLoopService.createMessageStream', () => {
       }),
     );
     expect(response).toBeInstanceOf(Response);
+  });
+
+  it('gives the eligible Chat-to-Chat messages to the accepted Run', async () => {
+    const { service, createRun, deliverEligible } = makeService();
+
+    await service.createMessageStream(input);
+
+    expect(deliverEligible).toHaveBeenCalledExactlyOnceWith(
+      await createRun.mock.results[0]?.value,
+      userMessage.id,
+    );
   });
 
   it('persists the default permission mode on an accepted Run', async () => {

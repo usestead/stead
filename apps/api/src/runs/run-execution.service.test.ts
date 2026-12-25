@@ -974,6 +974,10 @@ function mockNormalExecutionRepositories() {
     'listDeliveredFor',
   ).mockResolvedValue([]);
   vi.spyOn(
+    ChatMessageDeliveriesRepository.prototype,
+    'deliverEligible',
+  ).mockResolvedValue(undefined);
+  vi.spyOn(
     ChatDeliveriesRepository.prototype,
     'lockPendingBoundary',
   ).mockResolvedValue([]);

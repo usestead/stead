@@ -571,6 +571,10 @@ describe('ChatLoopService accept/worker context binding', () => {
       ChatDeliveriesRepository.prototype,
       'deliverPendingJobNotices',
     ).mockResolvedValue(undefined);
+    vi.spyOn(
+      ChatMessageDeliveriesRepository.prototype,
+      'deliverEligible',
+    ).mockResolvedValue(undefined);
     // The Chat of this suite is a stub with no row to clear a pause on.
     vi.spyOn(QueuePauseRepository.prototype, 'clear').mockResolvedValue(
       undefined,

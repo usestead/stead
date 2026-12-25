@@ -155,7 +155,9 @@ items still reach that Run at its first step boundary when they are eligible.
 
 `markFinished` returns to `pending` each `chat` item that a Run took and did not dispatch, except
 the item that started the Run. A failed message-started Run earns a failure notice in place of a
-return. The context item is authored at dispatch (D7), so a returned item leaves no stored copy.
+return. The context item is authored at dispatch (D7), so a returned item leaves no stored copy. No
+column records which item started a Run. The item started its Run when that Run has the origin `agent`
+and no `run.delivered` event of that Run names the item. The same rule gives the relation of D7.
 
 A message-started Run can end before its first dispatch, at pickup or by a Stop while it is queued.
 Its host message then has no item. A Regenerate of that turn authors the item at its own first

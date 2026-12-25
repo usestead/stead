@@ -64,7 +64,8 @@ describe('a pending message at the end of a Run', () => {
 
   it('An owner queue item goes first', async () => {
     const { live, item, chatId } = await heldMessage();
-    await t.send(chatId, { delivery: 'queue' });
+    // Its mode makes the message not eligible, so its Run does not take it.
+    await t.send(chatId, { delivery: 'queue', permissionMode: 'bypass' });
 
     await t.settle(live, 'completed');
 

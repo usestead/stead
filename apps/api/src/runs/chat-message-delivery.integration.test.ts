@@ -14,6 +14,7 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { answer, call, flatten } from '../testing/run-segments.test-fixture';
 import { type ScriptedStep } from '../testing/scripted-model-step';
+import { dispatchRun } from '../testing/worker-harness';
 import { deliverPendingSteering } from './control/segment-delivery';
 import { RunsRepository } from './runs-repository';
 
@@ -262,6 +263,62 @@ describe('a Chat-to-Chat message for a live Run', () => {
     expect(stored.filter((body) => body !== undefined)).toEqual([
       'round 3',
       'round 4',
+    ]);
+  });
+
+  /** Chat B whose stopped Run left a message pending. */
+  async function stoppedWithMessage() {
+    const source = await endedSource('default');
+    const chat = await t.createChat();
+    vi.spyOn(t.fx.harness.dispatch, 'dispatch').mockResolvedValueOnce();
+    const stopped = await t.send(chat.id);
+    const { item } = await t.write(source, chat.id, 'round 3');
+    await t.settle(stopped, 'cancelled');
+
+    return { chatId: chat.id, stopped, item };
+  }
+
+  it('An owner send takes a pending message', async () => {
+    const { chatId } = await stoppedWithMessage();
+
+    const run = await t.fx.terminal((await t.send(chatId)).id);
+
+    expect(await itemsOf(chatId, run.messageId)).toMatchObject([
+      { body: 'round 3', relation: 'joined' },
+    ]);
+    expect(
+      flatten(t.fx.harness.models.prompts.at(-1) ?? []).join('\n'),
+    ).toMatch(/round 3[\s\S]*owner text$/u);
+    // It took the message at its start and not at a boundary.
+    expect(await deliveriesOf(run)).toEqual([]);
+  });
+
+  it('A Regenerate takes a pending message at its first boundary', async () => {
+    const { chatId, stopped, item } = await stoppedWithMessage();
+
+    const admitted = await t.followUp(stopped, 'regenerate');
+    expect(await t.pendingIds(chatId)).toEqual([item.id]);
+    const [message] = await t.fx.messages(chatId);
+
+    if (!message) throw new Error('The stopped turn has no message.');
+
+    await dispatchRun({
+      queue: t.fx.harness.queue,
+      runId: admitted.id,
+      chatId,
+      modelId: admitted.modelId,
+      userId: t.fx.userId,
+      userMessage: toRunUserMessage(message),
+    });
+    const run = await t.fx.terminal(admitted.id);
+
+    expect(run.status).toBe('completed');
+    expect(await deliveriesOf(run)).toMatchObject([
+      { cause: 'chat', deliveryIds: [item.id] },
+    ]);
+    expect(await itemsOf(chatId, stopped.messageId)).toEqual([]);
+    expect(await itemsOf(chatId, run.messageId)).toMatchObject([
+      { body: 'round 3', relation: 'joined' },
     ]);
   });
 

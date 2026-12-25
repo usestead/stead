@@ -10,6 +10,7 @@ import { BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../chats/chat-message-deliveries.repository';
 import { QueuePauseRepository } from '../chats/queue-pause-repository';
 import {
   isCompactCommand,
@@ -289,6 +290,10 @@ async function startMessageItemRun(
 
   const { message, run } = created;
   await deliverPendingJobNotices(tx, item, message.id, run.id);
+  await new ChatMessageDeliveriesRepository(tx).deliverEligible(
+    run,
+    message.id,
+  );
 
   const delivered = await deliverPromotedItem(tx, item, {
     messageId: message.id,

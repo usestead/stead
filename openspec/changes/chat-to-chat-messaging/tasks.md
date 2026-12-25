@@ -148,7 +148,7 @@ for each scenario of that requirement passes. Requirement names are from
   - "The limit refusal tells the model to stop"
   - "The count of a write chain outlives a Chat"
   - `instance-config`: "The write chain limit is an operator setting"
-- [ ] 2.8 Add the `chat-message` producer, its packaged template for a written message, the body rule, and the title rule (D7). Check the wording with `$prompt-review`.
+- [x] 2.8 Add the `chat-message` producer, its packaged template for a written message, the body rule, and the title rule (D7). Check the wording with `$prompt-review`.
   - "A Chat-to-Chat message reaches the model as one context item"
   - "A follow-up Run authors the item that the first Run did not send"
   - "The context item records its message as separate fields"
