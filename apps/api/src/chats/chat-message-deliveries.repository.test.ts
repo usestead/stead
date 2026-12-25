@@ -59,7 +59,7 @@ describe('ChatMessageDeliveriesRepository', () => {
 
     expect(queries).toHaveLength(1);
     expect(queries[0]?.sql).toMatch(
-      /^insert into "chat_deliveries" \("id", "chat_id", "owner_user_id", "producer", "sender_ref", "mode", "parts", "settings", "state", "position", "delivered_message_id", "run_id", "write_chain_id", "message_kind", "message_title", "message_body", "source_run_id", "created_at", "updated_at"\)/u,
+      /^insert into "chat_deliveries" \("id", "chat_id", "owner_user_id", "producer", "sender_ref", "mode", "parts", "settings", "state", "position", "delivered_message_id", "run_id", "write_chain_id", "message_kind", "message_title", "message_body", "source_run_id", "answers_delivery_id", "reply_seq", "ended_run_status", "created_at", "updated_at"\)/u,
     );
     expect(queries[0]?.params).toEqual([
       expect.stringMatching(/^[\da-f-]{36}$/u),
@@ -76,6 +76,45 @@ describe('ChatMessageDeliveriesRepository', () => {
       'Review round 3',
       sourceRunId,
     ]);
+  });
+
+  it.each([
+    [
+      'the reply and its sequence of a fallback relay',
+      {
+        kind: 'relay' as const,
+        // Postgres rejects U+0000.
+        body: 'Done\0.',
+        answersDeliveryId: messageId,
+        replySeq: 7,
+      },
+      ['relay', 'Planner', 'Done\uFFFD.', sourceRunId, messageId, 7],
+    ],
+    [
+      'the status and no body of a failure notice',
+      {
+        kind: 'failure' as const,
+        answersDeliveryId: messageId,
+        endedRunStatus: 'expired' as const,
+      },
+      ['failure', 'Planner', sourceRunId, messageId, 'expired'],
+    ],
+  ])('stores %s', async (_case, content, columns) => {
+    const { repository, queries } = loggingRepository();
+
+    await repository
+      .insertPending({
+        ...content,
+        chatId,
+        ownerUserId: userId,
+        senderChatId,
+        title: 'Planner',
+        sourceRun: { id: sourceRunId, permissionMode: 'default', writeChainId },
+      })
+      .catch(() => null);
+
+    // The columns that no kind sets differ only as `default` in the statement.
+    expect(queries[0]?.params.slice(9)).toEqual(columns);
   });
 
   describe('the explicit owner predicate', () => {

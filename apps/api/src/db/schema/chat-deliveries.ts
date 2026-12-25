@@ -1,5 +1,6 @@
 import { InferSelectModel, sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   check,
   foreignKey,
@@ -15,7 +16,7 @@ import {
 
 import { timestamptz } from './columns';
 import { type PermissionMode } from './permission-mode';
-import { type RunOrigin, chats } from './chats';
+import { type RunOrigin, type RunStatus, chats } from './chats';
 
 /** Who produced a pending item. */
 export type ChatDeliveryProducer = 'owner' | 'job' | 'monitor' | 'chat';
@@ -34,10 +35,16 @@ export const chatDeliveryModes = [
 
 export type ChatDeliveryMode = (typeof chatDeliveryModes)[number];
 
-/** The kinds of a Chat-to-Chat message. */
-export const chatMessageKinds = ['written'] as const;
+/**
+ * The kinds of a Chat-to-Chat message: the text of a Chat write, a fallback
+ * relay of a final reply, and a failure notice.
+ */
+export const chatMessageKinds = ['written', 'relay', 'failure'] as const;
 
 export type ChatMessageKind = (typeof chatMessageKinds)[number];
+
+/** The statuses of an ended Run that a failure notice reports. */
+export type FailureNoticeStatus = Extract<RunStatus, 'failed' | 'expired'>;
 
 export const chatDeliveryStates = [
   'pending',
@@ -62,6 +69,50 @@ export type ChatDeliverySettings = {
   /** Origin of the Run whose job/notice this item represents. */
   origin?: RunOrigin;
 };
+
+type ChatMessageColumns = Record<
+  | 'producer'
+  | 'mode'
+  | 'parts'
+  | 'senderRef'
+  | 'writeChainId'
+  | 'messageKind'
+  | 'messageTitle'
+  | 'messageBody'
+  | 'sourceRunId'
+  | 'answersDeliveryId'
+  | 'replySeq'
+  | 'endedRunStatus',
+  AnyPgColumn
+>;
+
+/** Which fields each kind of a Chat-to-Chat message has, and one answer of each kind. */
+function chatMessageConstraints(t: ChatMessageColumns) {
+  return [
+    // One written message gets at most one fallback relay and one failure notice,
+    // in any state, also after the owner withdrew it.
+    uniqueIndex('chat_deliveries_answer_unique')
+      .on(t.answersDeliveryId, t.messageKind)
+      .where(sql`${t.answersDeliveryId} is not null`),
+    check(
+      'chat_deliveries_chat_message',
+      sql`case when ${t.producer} = 'chat' then ${t.mode} = 'chat'
+          and ${t.parts}::jsonb = '[]'::jsonb and ${t.senderRef} is not null
+          and ${t.messageKind} is not null and ${t.sourceRunId} is not null
+          and ${t.writeChainId} is not null
+          and ${t.messageKind} in ('written', 'relay', 'failure')
+          and (${t.messageKind} = 'failure') = (${t.messageBody} is null)
+          and (${t.messageKind} = 'written') = (${t.answersDeliveryId} is null)
+          and (${t.messageKind} = 'relay') = (${t.replySeq} is not null)
+          and (${t.messageKind} = 'failure') = (${t.endedRunStatus} is not null)
+          and (${t.endedRunStatus} is null or ${t.endedRunStatus} in ('failed', 'expired'))
+        else ${t.mode} <> 'chat' and ${t.messageKind} is null
+          and ${t.messageTitle} is null and ${t.messageBody} is null and ${t.sourceRunId} is null
+          and ${t.answersDeliveryId} is null and ${t.replySeq} is null
+          and ${t.endedRunStatus} is null end`,
+    ),
+  ];
+}
 
 /**
  * One message that arrived while its Chat had a live Run (run-steering D1).
@@ -104,6 +155,14 @@ export const chatDeliveries = pgTable(
     messageTitle: text('message_title'),
     messageBody: text('message_body'),
     sourceRunId: uuid('source_run_id'),
+    // The written message that a fallback relay or a failure notice answers. No
+    // foreign key: the owner can delete the Chat that holds that message.
+    answersDeliveryId: uuid('answers_delivery_id'),
+    // The message sequence of the reply that a fallback relay holds.
+    replySeq: bigint('reply_seq', { mode: 'number' }),
+    // The status of the Run that a failure notice reports. A copy, because that
+    // Run can be gone when the notice reaches a Run.
+    endedRunStatus: text('ended_run_status').$type<FailureNoticeStatus>(),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
@@ -140,16 +199,7 @@ export const chatDeliveries = pgTable(
       sql`(${t.producer} = 'monitor' and ${t.settings} is null and ${t.mode} = 'notice' and ${t.senderRef} is not null)
         or (${t.producer} <> 'monitor' and ${t.settings} is not null)`,
     ),
-    check(
-      'chat_deliveries_chat_message',
-      sql`case when ${t.producer} = 'chat' then ${t.mode} = 'chat'
-          and ${t.parts}::jsonb = '[]'::jsonb and ${t.senderRef} is not null
-          and ${t.messageKind} is not null and ${t.sourceRunId} is not null
-          and ${t.writeChainId} is not null
-          and (${t.messageKind} <> 'written' or ${t.messageBody} is not null)
-        else ${t.mode} <> 'chat' and ${t.messageKind} is null
-          and ${t.messageTitle} is null and ${t.messageBody} is null and ${t.sourceRunId} is null end`,
-    ),
+    ...chatMessageConstraints(t),
     pgPolicy('chat_deliveries_owner', {
       using: sql`owner_user_id = current_setting('app.current_user_id', true)`,
     }),

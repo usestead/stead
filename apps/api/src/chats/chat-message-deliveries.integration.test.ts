@@ -6,6 +6,7 @@
  */
 
 import { eq, sql } from 'drizzle-orm';
+import { type PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
@@ -14,7 +15,10 @@ import { pgErrorCode } from '../db/pg-error';
 import { TenantDbService } from '../db/tenant-db.service';
 import { createUser, seedRun } from '../testing/worker-harness';
 import { ChatDeliveriesRepository } from './chat-deliveries.repository';
-import { ChatMessageDeliveriesRepository } from './chat-message-deliveries.repository';
+import {
+  ChatMessageDeliveriesRepository,
+  type NewChatMessageContent,
+} from './chat-message-deliveries.repository';
 import { ChatsRepository } from './chats-repository';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
@@ -48,8 +52,8 @@ describe('pending Chat-to-Chat messages', () => {
     }
   });
 
-  /** Chat B with a live Run, and one message that a Run of Chat A wrote to it. */
-  async function writtenMessage(body = 'Review round 3') {
+  /** Chat B with a live Run, and one message to it from a Run of Chat A. */
+  async function messageOf(content: NewChatMessageContent) {
     const seedOf = () =>
       seedRun({
         tenantDb,
@@ -67,9 +71,8 @@ describe('pending Chat-to-Chat messages', () => {
         chatId: recipient.chatId,
         ownerUserId: ownerA,
         senderChatId: sender.chatId,
-        kind: 'written',
         title: 'Planner',
-        body,
+        ...content,
         sourceRun: {
           id: sender.runId,
           permissionMode: 'default',
@@ -80,6 +83,36 @@ describe('pending Chat-to-Chat messages', () => {
 
     return { sender, recipient, writeChainId, item };
   }
+
+  const writtenMessage = (body = 'Review round 3') =>
+    messageOf({ kind: 'written', body });
+
+  const relayOf = (answersDeliveryId: string) => ({
+    kind: 'relay' as const,
+    body: 'Done: 3 files changed',
+    answersDeliveryId,
+    replySeq: 7,
+  });
+
+  const failureOf = (answersDeliveryId: string) => ({
+    kind: 'failure' as const,
+    answersDeliveryId,
+    endedRunStatus: 'expired' as const,
+  });
+
+  /** What a statement that the datastore can refuse leads to. */
+  const outcomeOf = (work: Promise<unknown>) =>
+    work.then(
+      () => 'stored',
+      (error: unknown) => pgErrorCode(error),
+    );
+
+  const change = (id: string, set: PgUpdateSetSource<typeof chatDeliveries>) =>
+    outcomeOf(
+      tenantDb.runAs(ownerA, (tx) =>
+        tx.update(chatDeliveries).set(set).where(eq(chatDeliveries.id, id)),
+      ),
+    );
 
   const stored = (id: string, owner = ownerA) =>
     tenantDb.runAs(owner, (tx) =>
@@ -108,6 +141,9 @@ describe('pending Chat-to-Chat messages', () => {
       messageTitle: 'Planner',
       messageBody: 'Review round 3',
       sourceRunId: sender.runId,
+      answersDeliveryId: null,
+      replySeq: null,
+      endedRunStatus: null,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
     });
@@ -136,25 +172,69 @@ describe('pending Chat-to-Chat messages', () => {
     ['a `chat` item has no kind', { messageKind: null }],
     ['a `chat` item has no source Run', { sourceRunId: null }],
     ['a `chat` item has no write chain', { writeChainId: null }],
+    ['a `chat` item has an unknown kind', { messageKind: sql`'other'` }],
     ['a written message has no body', { messageBody: null }],
+    [
+      'a written message answers another',
+      { answersDeliveryId: crypto.randomUUID() },
+    ],
+    ['a written message names a reply', { replySeq: 7 }],
+    ['a written message names a status', { endedRunStatus: 'failed' as const }],
     ['a `chat` item has no permission mode', { settings: null }],
-  ])('the datastore refuses an item when %s', async (_case, change) => {
+  ])('the datastore refuses an item when %s', async (_case, set) => {
     const { item } = await writtenMessage();
 
-    const refusal = tenantDb.runAs(ownerA, (tx) =>
-      tx
-        .update(chatDeliveries)
-        .set(change)
-        .where(eq(chatDeliveries.id, item.id)),
-    );
-
     // 23514 is `check_violation`.
-    await expect(
-      refusal.then(
-        () => 'stored',
-        (error: unknown) => pgErrorCode(error),
-      ),
-    ).resolves.toBe('23514');
+    expect(await change(item.id, set)).toBe('23514');
+  });
+
+  it.each([
+    ['a fallback relay has no body', relayOf, { messageBody: null }],
+    [
+      'a fallback relay answers no message',
+      relayOf,
+      { answersDeliveryId: null },
+    ],
+    ['a fallback relay names no reply', relayOf, { replySeq: null }],
+    [
+      'a fallback relay names a status',
+      relayOf,
+      { endedRunStatus: 'failed' as const },
+    ],
+    ['a failure notice has a body', failureOf, { messageBody: 'x' }],
+    [
+      'a failure notice answers no message',
+      failureOf,
+      { answersDeliveryId: null },
+    ],
+    ['a failure notice names a reply', failureOf, { replySeq: 7 }],
+    ['a failure notice names no status', failureOf, { endedRunStatus: null }],
+    [
+      'a failure notice names a status that sends none',
+      failureOf,
+      { endedRunStatus: sql`'cancelled'` },
+    ],
+  ])('the datastore refuses an item when %s', async (_case, content, set) => {
+    const { item } = await messageOf(content(crypto.randomUUID()));
+
+    expect(await change(item.id, { updatedAt: new Date() })).toBe('stored');
+    expect(await change(item.id, set)).toBe('23514');
+  });
+
+  it('One written message gets one fallback relay and one failure notice', async () => {
+    const { item: written } = await writtenMessage();
+    const { item: relay } = await messageOf(relayOf(written.id));
+
+    // A withdrawn relay still counts.
+    expect(await change(relay.id, { state: 'withdrawn' })).toBe('stored');
+
+    // 23505 is `unique_violation`.
+    expect(await outcomeOf(messageOf(relayOf(written.id)))).toBe('23505');
+    expect(await outcomeOf(messageOf(failureOf(written.id)))).toBe('stored');
+    expect(await outcomeOf(messageOf(failureOf(written.id)))).toBe('23505');
+    expect(
+      await outcomeOf(messageOf(relayOf((await writtenMessage()).item.id))),
+    ).toBe('stored');
   });
 
   it('lists the delivered messages in the order of their writes', async () => {
@@ -204,6 +284,9 @@ describe('pending Chat-to-Chat messages', () => {
     ['a title', { messageTitle: 'Planner' }],
     ['a body', { messageBody: 'x' }],
     ['a source Run', { sourceRunId: crypto.randomUUID() }],
+    ['an answered message', { answersDeliveryId: crypto.randomUUID() }],
+    ['a relayed reply', { replySeq: 7 }],
+    ['the status of a Run', { endedRunStatus: 'failed' as const }],
   ])(
     'the datastore refuses an item of another producer with %s',
     async (_case, change) => {
@@ -239,8 +322,14 @@ describe('pending Chat-to-Chat messages', () => {
     },
   );
 
-  it('Another owner reads no message', async () => {
-    const { recipient, item } = await writtenMessage();
+  const kinds: Array<[string, (answers: string) => NewChatMessageContent]> = [
+    ['written message', () => ({ kind: 'written', body: 'Review round 3' })],
+    ['fallback relay', relayOf],
+    ['failure notice', failureOf],
+  ];
+
+  it.each(kinds)('Another owner reads no %s', async (_kind, content) => {
+    const { recipient, item } = await messageOf(content(crypto.randomUUID()));
     const messageId = recipient.userMessage.id;
 
     await tenantDb.runAs(ownerA, (tx) =>
@@ -272,7 +361,7 @@ describe('pending Chat-to-Chat messages', () => {
     expect([...withoutIdentity]).toEqual([]);
   });
 
-  it('Another owner cannot store a message in the Chat', async () => {
+  it.each(kinds)('Another owner cannot store a %s', async (_kind, content) => {
     const { sender, recipient, writeChainId } = await writtenMessage();
 
     const refusal = tenantDb.runAs(ownerB, (tx) =>
@@ -280,9 +369,8 @@ describe('pending Chat-to-Chat messages', () => {
         chatId: recipient.chatId,
         ownerUserId: ownerB,
         senderChatId: sender.chatId,
-        kind: 'written',
         title: null,
-        body: 'forged',
+        ...content(crypto.randomUUID()),
         sourceRun: {
           id: sender.runId,
           permissionMode: 'bypass',

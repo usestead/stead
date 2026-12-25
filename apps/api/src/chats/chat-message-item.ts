@@ -11,7 +11,7 @@ import {
   RESULT_TRUNCATE_CHARS,
 } from '@workspace/runtime-safety';
 
-import { type ChatMessageKind } from '../db/schema';
+import { type ChatMessageKind, type FailureNoticeStatus } from '../db/schema';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import { formatChatLocator } from './chat-locator';
 import { chatTitleLabel } from './chat-row';
@@ -30,6 +30,21 @@ const renderChatMessage = loadPackagedTemplate<{
   readonly omittedCharacters: number | undefined;
   readonly writeOffered: boolean;
 }>(__dirname, 'chat-message');
+
+/** What a Chat-to-Chat message holds, by its kind. */
+export type ChatMessageContent =
+  | { readonly kind: 'written'; readonly body: string }
+  | {
+      readonly kind: 'relay';
+      /** The visible text of the final reply. */
+      readonly body: string;
+      /** The message sequence of that reply in the sender Chat. */
+      readonly replySeq: number;
+    }
+  | {
+      readonly kind: 'failure';
+      readonly endedRunStatus: FailureNoticeStatus;
+    };
 
 export type ChatMessage = {
   readonly kind: ChatMessageKind;
