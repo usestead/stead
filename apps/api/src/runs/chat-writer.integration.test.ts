@@ -209,16 +209,19 @@ describe('a write of a Run to another Chat', () => {
       });
     });
 
-    it('sends nothing for a body that Postgres cannot store', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    it('sends a body with a character that Postgres cannot store', async () => {
       const recipientId = await recipient();
+      const { context } = await source();
 
       expect(
-        await refused(await source(), `chat://${recipientId}`, {
-          recipientId,
+        await t.callWrite(context, `chat://${recipientId}`, {
           content: 'a\u0000b',
         }),
-      ).toMatchObject({ type: 'execution_failed' });
+      ).toMatchObject({ status: 'success' });
+      // The replacement stays visible, as in each stored model text.
+      expect((await footprint(recipientId)).items).toMatchObject([
+        { messageBody: 'a\uFFFDb' },
+      ]);
     });
   });
 
