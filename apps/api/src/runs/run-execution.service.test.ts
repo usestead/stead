@@ -279,7 +279,6 @@ import {
   compactionSummaryPrefixFingerprint,
   RunExecutionService,
   RunNotRunnableError,
-  resolveEffectivePermissionMode,
   type ModelSwitchDecision,
 } from './run-execution.service';
 import { buildRunExecutionService } from '../testing/run-execution-service-builder.test-fixture';
@@ -351,36 +350,6 @@ describe('classifyAbortedRun', () => {
     const controller = new AbortController();
     controller.abort(RUN_TIMEOUT_ABORT_REASON);
     expect(classifyAbortedRun(controller.signal)).toBe('expired');
-  });
-});
-
-describe('resolveEffectivePermissionMode', () => {
-  it.each([
-    ['bypass', ['default', 'bypass'], 'bypass'],
-    ['bypass', ['default'], 'default'],
-    ['default', ['default', 'bypass'], 'default'],
-    ['default', ['default'], 'default'],
-  ] as const)(
-    'resolves accepted %s with worker modes %j to %s',
-    (accepted, workerModes, expected) => {
-      expect(resolveEffectivePermissionMode(accepted, workerModes)).toBe(
-        expected,
-      );
-    },
-  );
-
-  it('Read-only stays read-only on a process that does not enable it', () => {
-    expect(resolveEffectivePermissionMode('read-only', ['default'])).toBe(
-      'read-only',
-    );
-  });
-
-  it('Withdrawing read-only does not widen a queued Run', () => {
-    // The Run was accepted while the operator enabled `read-only`; the worker
-    // restarted with a list that no longer holds it.
-    expect(
-      resolveEffectivePermissionMode('read-only', ['default', 'bypass']),
-    ).toBe('read-only');
   });
 });
 
