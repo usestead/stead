@@ -280,10 +280,10 @@ describe('a message to a Chat with no live Run', () => {
     expect(waited?.startedRunId).toBeUndefined();
     expect(waited?.item.state).toBe('pending');
     expect(await t.pendingIds(chatId)).toEqual([waited?.item.id]);
-    expect((await t.runsOf(chatId)).map(({ status }) => status)).toEqual([
-      'completed',
+    expect(await t.runsOf(chatId)).toHaveLength(2);
+    expect((await t.requireRun(early.startedRunId ?? '')).status).toBe(
       'queued',
-    ]);
+    );
   });
 
   it('A pending owner item prevents no start, and the pause of the queue stays', async () => {

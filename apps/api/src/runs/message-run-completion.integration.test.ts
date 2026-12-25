@@ -37,6 +37,15 @@ describe('a pending message at the end of a Run', () => {
     return { source, live, item, chatId: live.chatId };
   }
 
+  /**
+   * The status of each Run of the Chat by its id. `created_at` does not order
+   * them: the wall clock of the database can step back between two Runs.
+   */
+  const statusesIn = async (chatId: string) =>
+    Object.fromEntries(
+      (await t.runsOf(chatId)).map(({ id, status }) => [id, status]),
+    );
+
   const startedOn = async (itemId: string) => {
     const item = await t.fx.itemState(itemId);
 
@@ -198,12 +207,10 @@ describe('a pending message at the end of a Run', () => {
 
     expect(written?.item.state).toBe('delivered');
     expect(await t.pendingIds(live.chatId)).toEqual([]);
-    expect(
-      (await t.runsOf(live.chatId)).map(({ id, status }) => ({ id, status })),
-    ).toEqual([
-      { id: live.id, status: 'completed' },
-      { id: written?.startedRunId, status: 'queued' },
-    ]);
+    expect(await statusesIn(live.chatId)).toEqual({
+      [live.id]: 'completed',
+      [written?.startedRunId ?? '']: 'queued',
+    });
   });
 
   it('A settlement that waits for a message starts the Run of that message', async () => {
@@ -226,12 +233,10 @@ describe('a pending message at the end of a Run', () => {
     expect((await settling)?.status).toBe('completed');
     const started = await startedOn(item.id);
     expect(await t.pendingIds(live.chatId)).toEqual([]);
-    expect(
-      (await t.runsOf(live.chatId)).map(({ id, status }) => ({ id, status })),
-    ).toEqual([
-      { id: live.id, status: 'completed' },
-      { id: started?.id, status: 'queued' },
-    ]);
+    expect(await statusesIn(live.chatId)).toEqual({
+      [live.id]: 'completed',
+      [started?.id ?? '']: 'queued',
+    });
   });
 
   it('A job notice goes first after a monitor Run that had nothing to deliver', async () => {
