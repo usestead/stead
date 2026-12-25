@@ -16,6 +16,7 @@ import { eq } from 'drizzle-orm';
 import { ChatMessageDeliveriesRepository } from '../chats/chat-message-deliveries.repository';
 import { runs, type ChatJob, type Run } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
+import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { answer, call, flatten } from '../testing/run-segments.test-fixture';
 import { type ScriptedStep } from '../testing/scripted-model-step';
@@ -354,23 +355,30 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
   });
 
   it.each([
-    ['default', { kind: 'ready', cause: 'interrupted' }, 'running_model'],
-    ['bypass', { kind: 'suspended' }, 'awaiting_jobs'],
-  ] as const)(
-    'An eligible chat item is pending before the wait of a %s Run',
-    async (permissionMode, outcome, status) => {
-      const source = await t.sourceRun('default');
-      const seeded = await runWithJob(permissionMode);
-      await t.write(source, seeded.run.chatId);
-
-      expect(await suspend(seeded)).toEqual(outcome);
-      expect((await t.requireRun(seeded.run.id)).status).toBe(status);
-    },
-  );
-
-  it('A message arrives during a quota wait', async () => {
+    [
+      'An eligible chat item is pending before the wait',
+      'default',
+      { kind: 'ready', cause: 'interrupted' },
+      'running_model',
+    ],
+    [
+      'a pending message that is not eligible does not prevent the wait',
+      'bypass',
+      { kind: 'suspended' },
+      'awaiting_jobs',
+    ],
+  ] as const)('%s', async (_title, permissionMode, outcome, status) => {
     const source = await t.sourceRun('default');
-    const run = await runningRun();
+    const seeded = await runWithJob(permissionMode);
+    await t.write(source, seeded.run.chatId);
+
+    expect(await suspend(seeded)).toEqual(outcome);
+    expect((await t.requireRun(seeded.run.id)).status).toBe(status);
+  });
+
+  /** A Run that waits on a usage limit. */
+  async function quotaWaitingRun(permissionMode?: PermissionMode) {
+    const run = await runningRun(permissionMode);
     const wakeAt = new Date(Date.now() + 86_400_000).toISOString();
 
     await t.service(RunWaitService).suspendForQuota({
@@ -390,33 +398,82 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
       steps: {},
     });
     const waiting = await t.requireRun(run.id);
-    const notify = vi.spyOn(runControl, 'notifyRunControl');
-
-    const { item } = await t.write(source, run.chatId);
-
     expect(waiting.status).toBe('awaiting_quota');
-    expect(await t.requireRun(run.id)).toEqual(waiting);
-    expect(await resumes(run)).toBe(0);
-    expect(notify).not.toHaveBeenCalled();
-    expect(await t.pendingIds(run.chatId)).toEqual([item.id]);
-  });
 
-  it('A compaction Run gets no signal', async () => {
-    const source = await t.sourceRun('bypass');
+    return waiting;
+  }
+
+  async function compactionRun() {
     const turn = await t.send((await t.createChat()).id);
     await t.settle(turn, 'completed');
     const compaction = await t.compact(turn.chatId);
-    const notify = vi.spyOn(runControl, 'notifyRunControl');
-
-    const { item } = await t.write(source, turn.chatId);
-
     expect(compaction).toMatchObject({
       kind: 'compaction',
       permissionMode: 'default',
     });
+
+    return compaction;
+  }
+
+  it('A message arrives during a quota wait', async () => {
+    const source = await t.sourceRun('default');
+    const waiting = await quotaWaitingRun();
+    const notify = vi.spyOn(runControl, 'notifyRunControl');
+
+    const { item } = await t.write(source, waiting.chatId);
+
+    expect(await t.requireRun(waiting.id)).toEqual(waiting);
+    expect(await resumes(waiting)).toBe(0);
+    expect(notify).not.toHaveBeenCalled();
+    expect(await t.pendingIds(waiting.chatId)).toEqual([item.id]);
+  });
+
+  it('A compaction Run gets no signal', async () => {
+    const source = await t.sourceRun('bypass');
+    const compaction = await compactionRun();
+    const notify = vi.spyOn(runControl, 'notifyRunControl');
+
+    const { item } = await t.write(source, compaction.chatId);
+
     expect(notify).not.toHaveBeenCalled();
     expect(await t.requireRun(compaction.id)).toEqual(compaction);
-    expect(await t.pendingIds(turn.chatId)).toEqual([item.id]);
+    expect(await t.pendingIds(compaction.chatId)).toEqual([item.id]);
+  });
+
+  it.each([
+    ['a quota wait', () => quotaWaitingRun('bypass')],
+    ['a compaction Run', compactionRun],
+  ])('a withdrawal during %s signals nothing', async (_case, start) => {
+    const run = await start();
+    const { low, high } = await heldPair(run.chatId);
+    const notify = vi.spyOn(runControl, 'notifyRunControl');
+
+    await t.withdraw(run.chatId, low);
+
+    expect(notify).not.toHaveBeenCalled();
+    expect(await t.requireRun(run.id)).toEqual(run);
+    expect(await resumes(run)).toBe(0);
+    expect(await t.pendingIds(run.chatId)).toEqual([high]);
+  });
+
+  it('a message wakes a Run whose deadline job is gone', async () => {
+    const source = await t.sourceRun('default');
+    const { run } = await waitingRun();
+    const lost = randomUUID();
+    await t.fx.db((tx) =>
+      tx.update(runs).set({ currentJobId: lost }).where(eq(runs.id, run.id)),
+    );
+    const { queue } = t.fx.harness;
+    expect(await queue.jobState(RUNS_QUEUE, lost)).toBe('absent');
+
+    await t.write(source, run.chatId);
+
+    const woken = await t.requireRun(run.id);
+    expect(woken.status).toBe('queued');
+    expect(await resumes(run)).toBe(1);
+    expect(await queue.jobState(RUNS_QUEUE, woken.currentJobId ?? '')).toBe(
+      'queued',
+    );
   });
 
   it('The recipient Chat has a stuck Run', async () => {
@@ -508,24 +565,50 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
     return work();
   }
 
-  it('a message that meets a Run on its way to a wait wakes it', async () => {
-    const source = await t.sourceRun('default');
-    const seeded = await runWithJob();
-    let written: Promise<unknown> | undefined;
+  it.each([
+    ['wakes it', 'default', 'queued', 1],
+    ['and is not eligible leaves it', 'bypass', 'awaiting_jobs', 0],
+  ] as const)(
+    'a message that meets a Run on its way to a wait %s',
+    async (_effect, permissionMode, status, wakes) => {
+      const source = await t.sourceRun('default');
+      const seeded = await runWithJob(permissionMode);
+      let written: Promise<unknown> | undefined;
 
-    const outcome = await holdNextEnqueue(
-      () => suspend(seeded),
-      () => {
-        written = t.write(source, seeded.run.chatId);
-      },
-    );
+      const outcome = await holdNextEnqueue(
+        () => suspend(seeded),
+        () => {
+          written = t.write(source, seeded.run.chatId);
+        },
+      );
 
-    await written;
+      await written;
 
-    expect(outcome).toEqual({ kind: 'suspended' });
-    expect((await t.requireRun(seeded.run.id)).status).toBe('queued');
-    expect(await resumes(seeded.run)).toBe(1);
-  });
+      expect(outcome).toEqual({ kind: 'suspended' });
+      expect((await t.requireRun(seeded.run.id)).status).toBe(status);
+      expect(await resumes(seeded.run)).toBe(wakes);
+    },
+  );
+
+  it.each([
+    ['does not wait', 'default', { kind: 'ready', cause: 'interrupted' }],
+    ['waits if it is not eligible', 'bypass', { kind: 'suspended' }],
+  ] as const)(
+    'a Run that meets a message on its way to a wait %s',
+    async (_effect, permissionMode, outcome) => {
+      const source = await t.sourceRun('default');
+      const seeded = await runWithJob(permissionMode);
+      let suspended: ReturnType<typeof suspend> | undefined;
+
+      await t.write(source, seeded.run.chatId, 'round 3', async () => {
+        suspended = suspend(seeded);
+        await t.chatLockWaiter();
+      });
+
+      expect(await suspended).toEqual(outcome);
+      expect(await resumes(seeded.run)).toBe(0);
+    },
+  );
 
   /** A message that is not eligible for a `bypass` Run, then one that is. */
   async function heldPair(chatId: string) {
@@ -540,7 +623,7 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
     };
   }
 
-  it('a withdrawal signals the worker of a Run only for a message that it frees', async () => {
+  it('a withdrawal signals the worker of a Run while an eligible message is pending', async () => {
     const run = await runningRun('bypass');
     const { low, high } = await heldPair(run.chatId);
     const notify = vi.spyOn(runControl, 'notifyRunControl');
@@ -559,6 +642,18 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
     expect(await t.pendingIds(run.chatId)).toEqual([]);
   });
 
+  it('a withdrawal that leaves only a message that is not eligible signals no worker', async () => {
+    const run = await runningRun('bypass');
+    const { low, high } = await heldPair(run.chatId);
+    const notify = vi.spyOn(runControl, 'notifyRunControl');
+
+    await t.withdraw(run.chatId, high);
+
+    expect(run.status).toBe('running_model');
+    expect(notify).not.toHaveBeenCalled();
+    expect(await t.pendingIds(run.chatId)).toEqual([low]);
+  });
+
   it('a withdrawal that frees no message wakes no Run', async () => {
     const { run } = await waitingRun('bypass');
     const { low, high } = await heldPair(run.chatId);
@@ -571,36 +666,66 @@ describe('a Chat-to-Chat message for a live Run in a stored state', () => {
     expect(await t.pendingIds(run.chatId)).toEqual([low]);
   });
 
-  it('a withdrawal in a Chat with no live Run starts none', async () => {
+  it('The owner withdraws the oldest message on a Chat with no live Run', async () => {
+    const blocked = await t.sourceRun('read-only');
+    const source = await t.sourceRun('default');
     const run = await runningRun('bypass');
-    const { low, high } = await heldPair(run.chatId);
-    await t.settle(run, 'cancelled');
+    const first = await t.write(blocked, run.chatId);
+    const { item } = await t.write(source, run.chatId);
+    const { tools } = t.service(InstanceConfigService).config;
+    const enabled = tools.permissionModes;
+    // The first message has no mode to start with, so it holds the second.
+    tools.permissionModes = ['default', 'bypass'];
 
-    await t.withdraw(run.chatId, low);
+    try {
+      await t.settle(run, 'completed');
+      expect(await t.pendingIds(run.chatId)).toEqual([first.item.id, item.id]);
 
-    expect(await t.runsOf(run.chatId)).toHaveLength(1);
-    expect(await t.pendingIds(run.chatId)).toEqual([high]);
+      await t.withdraw(run.chatId, first.item.id);
+
+      expect(await t.runsOf(run.chatId)).toHaveLength(1);
+      expect(await t.pendingIds(run.chatId)).toEqual([item.id]);
+
+      // The message is not eligible for this Run, so its completion starts one.
+      const next = await t.send(run.chatId, { permissionMode: 'bypass' });
+      expect(await t.pendingIds(run.chatId)).toEqual([item.id]);
+      await t.settle(next, 'completed');
+
+      const started = await t.latestRun(run.chatId);
+      expect(started).toMatchObject({ origin: 'agent', status: 'queued' });
+      expect(await t.fx.itemState(item.id)).toMatchObject({
+        state: 'delivered',
+        runId: started.id,
+      });
+    } finally {
+      tools.permissionModes = enabled;
+    }
   });
 
-  it('a withdrawal that meets a Run on its way to a wait wakes it', async () => {
-    const seeded = await runWithJob('bypass');
-    const { low, high } = await heldPair(seeded.run.chatId);
-    let withdrawn: Promise<unknown> | undefined;
+  it.each([
+    ['frees a message wakes it', 'low', 'queued', 1],
+    ['frees none leaves it', 'high', 'awaiting_jobs', 0],
+  ] as const)(
+    'a withdrawal that meets a Run on its way to a wait and %s',
+    async (_effect, target, status, wakes) => {
+      const seeded = await runWithJob('bypass');
+      const pair = await heldPair(seeded.run.chatId);
+      let withdrawn: Promise<unknown> | undefined;
 
-    const outcome = await holdNextEnqueue(
-      () => suspend(seeded),
-      () => {
-        withdrawn = t.withdraw(seeded.run.chatId, low);
-      },
-    );
+      const outcome = await holdNextEnqueue(
+        () => suspend(seeded),
+        () => {
+          withdrawn = t.withdraw(seeded.run.chatId, pair[target]);
+        },
+      );
 
-    await withdrawn;
+      await withdrawn;
 
-    expect(outcome).toEqual({ kind: 'suspended' });
-    expect((await t.requireRun(seeded.run.id)).status).toBe('queued');
-    expect(await resumes(seeded.run)).toBe(1);
-    expect(await t.pendingIds(seeded.run.chatId)).toEqual([high]);
-  });
+      expect(outcome).toEqual({ kind: 'suspended' });
+      expect((await t.requireRun(seeded.run.id)).status).toBe(status);
+      expect(await resumes(seeded.run)).toBe(wakes);
+    },
+  );
 
   it('a Run that meets a withdrawal on its way to a wait does not wait', async () => {
     const seeded = await runWithJob('bypass');

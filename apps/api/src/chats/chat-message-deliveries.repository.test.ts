@@ -150,6 +150,29 @@ describe('ChatMessageDeliveriesRepository', () => {
       ).toEqual({ chat_deliveries: userId, up_to: userId });
     });
 
+    it('names the owner of the items that a signal looks for', async () => {
+      expect(
+        await ownersOf(async (db) => {
+          await new ChatMessageDeliveriesRepository(db).hasEligible(
+            run,
+            messageId,
+          );
+        }),
+      ).toEqual({ chat_deliveries: userId, up_to: userId });
+    });
+
+    it('names the owner of the item that a withdrawal changes', async () => {
+      expect(
+        await ownersOf(async (db) => {
+          await new ChatDeliveriesRepository(db).withdrawPending(
+            chatId,
+            messageId,
+            userId,
+          );
+        }),
+      ).toEqual({ chat_deliveries: userId });
+    });
+
     it('names the owner of the items that move with a turn', async () => {
       expect(
         await ownersOf((db) =>
