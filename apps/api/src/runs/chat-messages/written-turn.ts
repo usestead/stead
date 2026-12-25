@@ -11,6 +11,7 @@ import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-delive
 import {
   messages,
   runEvents,
+  runs,
   type ChatDelivery,
   type Run,
 } from '../../db/schema';
@@ -32,12 +33,12 @@ export async function writtenTurnOf(
   // An ordinary Run of the owner costs no query.
   if (run.origin === 'owner' && run.sourceRunId === null) return undefined;
 
-  const runs = new RunsRepository(tx);
+  const repository = new RunsRepository(tx);
   const runIds = [run.id];
   let first = run;
 
   while (first.sourceRunId !== null) {
-    const source = await runs.findById(first.sourceRunId, run.userId);
+    const source = await repository.findById(first.sourceRunId, run.userId);
 
     if (!source) return undefined;
 
@@ -84,7 +85,7 @@ async function ownerSentBetween(
  * The sequence of the message that a Run started on. It is read from
  * `run.created`, because `runs.message_id` moves at each delivery.
  */
-function startSeq(tx: Db, { id, chatId }: Run): SQL {
+function startSeq(tx: Db, { id, chatId, userId }: Run): SQL {
   const start = alias(messages, 'start');
 
   const query = tx
@@ -94,9 +95,11 @@ function startSeq(tx: Db, { id, chatId }: Run): SQL {
       runEvents,
       sql`${start.id}::text = ${runEvents.payload}->>'messageId'`,
     )
+    .innerJoin(runs, eq(runs.id, runEvents.runId))
     .where(
       and(
         eq(start.chatId, chatId),
+        eq(runs.userId, userId),
         eq(runEvents.runId, id),
         eq(runEvents.eventType, 'run.created'),
       ),
