@@ -8,10 +8,14 @@
 
 import { randomUUID } from 'node:crypto';
 
+import { PgBossService } from '@wavezync/nestjs-pgboss';
 import { asc, eq, sql } from 'drizzle-orm';
 
 import { chatDeliveries, runs, type Chat, type Run } from '../db/schema';
+import { type Db } from '../db/tenant-db.service';
 import { ProviderFailure } from '../models/provider-failure';
+import { PgBossQueueService } from '../queue/pgboss/pgboss-queue.service';
+import { type Queue } from '../queue/queue';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { answer, flatten } from '../testing/run-segments.test-fixture';
 import { createUser } from '../testing/worker-harness';
@@ -68,6 +72,33 @@ describe('the job of an ended Run', () => {
   const theJobOf = (run: Run) => [
     { id: run.id, runId: run.id, userId: run.userId },
   ];
+
+  /**
+   * The queue refuses the first jobs that name `run`, one for each refusal, and
+   * takes the later ones. Other services of the worker use the same queue.
+   */
+  function refuseJobsOf(
+    run: Run,
+    refusals: Array<(tx: Db | undefined) => Promise<void>>,
+  ) {
+    const queue: Queue = new PgBossQueueService(t.service(PgBossService));
+    const enqueued: Array<string> = [];
+
+    vi.spyOn(t.fx.harness.queue, 'enqueue').mockImplementation(
+      async (definition, data, options) => {
+        if ('runId' in data && data.runId === run.id) {
+          enqueued.push(definition.name);
+          await refusals.shift()?.(options?.tx);
+        }
+
+        return queue.enqueue(definition, data, options);
+      },
+    );
+
+    return enqueued;
+  }
+
+  const queueDown = () => Promise.reject(new Error('injected queue failure'));
 
   it.each(['completed', 'failed', 'expired'] as const)(
     'A Run that ends %s has one job, named by the Run',
@@ -219,9 +250,7 @@ describe('the job of an ended Run', () => {
 
   it('A refused job rolls the end of the Run back', async () => {
     const { run } = await startedTurn();
-    vi.spyOn(t.fx.harness.queue, 'enqueue').mockRejectedValueOnce(
-      new Error('injected queue failure'),
-    );
+    const enqueued = refuseJobsOf(run, [queueDown]);
 
     await expect(t.settle(run, 'completed')).rejects.toThrow(
       'Could not durably settle',
@@ -229,6 +258,7 @@ describe('the job of an ended Run', () => {
 
     expect((await t.requireRun(run.id)).finishedAt).toBeNull();
     expect(await t.fx.types(run.id)).not.toContain('run.completed');
+    expect(enqueued).toEqual(['chat-message-replies']);
   });
 
   it.each([
@@ -242,18 +272,16 @@ describe('the job of an ended Run', () => {
       const failed = await t.settle(run, 'failed');
       const continued = await t.followUp(failed, 'continue');
 
-      const enqueue = vi
-        .spyOn(t.fx.harness.queue, 'enqueue')
-        .mockRejectedValueOnce(new Error('injected queue failure'));
-
-      if (refusedAgain) {
-        // An error of the database, which ends a transaction without a savepoint.
-        enqueue.mockImplementationOnce(async (_queue, _job, options) => {
-          await options?.tx?.execute(sql`SELECT 1 / 0`);
-
-          return null;
-        });
-      }
+      const enqueued = refuseJobsOf(continued, [
+        queueDown,
+        // An error of the database ends a transaction without a savepoint.
+        ...(refusedAgain
+          ? [
+              async (tx: Db | undefined) =>
+                void (await tx?.execute(sql`SELECT 1 / 0`)),
+            ]
+          : []),
+      ]);
 
       // The API dispatches a follow-up Run after its admission commits.
       await expect(
@@ -270,13 +298,22 @@ describe('the job of an ended Run', () => {
         sourceRunId: run.id,
         status: 'failed',
       });
-      expect(enqueue).toHaveBeenCalledTimes(2);
+      expect(enqueued).toEqual(['runs', 'chat-message-replies']);
       expect(await t.fx.types(continued.id)).toContain('run.failed');
       expect(await t.replyJobs(continued)).toEqual(
         refusedAgain ? [] : theJobOf(continued),
       );
     },
   );
+
+  it('A second enqueue for one ended Run adds no job', async () => {
+    const { run } = await startedTurn();
+    const ended = await t.settle(run, 'completed');
+
+    await t.fx.db((tx) => t.fx.harness.dispatch.enqueueMessageReply(tx, ended));
+
+    expect(await t.replyJobs(run)).toEqual(theJobOf(run));
+  });
 
   it('Another owner enqueues nothing for the Run', async () => {
     const { run } = await startedTurn();
@@ -316,12 +353,13 @@ describe('the job of an ended Run', () => {
 
       // The settlement of A enqueued its job and holds its locks here. A lock
       // that the two share would keep B from its end.
-      vi.spyOn(
-        t.service(MessageRunService),
-        'startAfterCompletion',
-      ).mockImplementationOnce(async () => {
-        endedB = await t.settle(inB, 'completed');
-      });
+      const messageRuns = t.service(MessageRunService);
+      vi.spyOn(messageRuns, 'startAfterCompletion').mockImplementationOnce(
+        async (tx, owner) => {
+          await messageRuns.startAfterCompletion(tx, owner);
+          endedB = await t.settle(inB, 'completed');
+        },
+      );
 
       const endedA = await t.settle(inA, 'completed');
 

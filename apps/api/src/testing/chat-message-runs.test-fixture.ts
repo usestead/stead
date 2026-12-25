@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 
 import { ChatLoopService } from '../chats/admission/chat-loop.service';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
@@ -480,22 +480,21 @@ export function useChatMessageRunsFixture(
         AND data->>'runId' = ${run.id}`);
 
   /**
-   * Wait until the workers have nothing left to do for the owner: no Run is
-   * live, and no job of an ended Run is open. One statement reads both, because
-   * the end of a Run and its job, and a job and the Run it starts, commit
-   * together.
+   * Wait until no job of an ended Run is open and none of the `live` Runs of
+   * the owner remains. One statement reads both, because the end of a Run and
+   * its job, and a job and the Run it starts, commit together.
    */
-  const quiescent = () =>
+  const noneOpen = (live: SQL) =>
     waitFor(
       async () => {
         const open = await fx.db((tx) =>
           tx.execute(sql`
-          SELECT id::text FROM runs
-          WHERE user_id = ${fx.userId} AND finished_at IS NULL
-          UNION ALL
-          SELECT id::text FROM ${sql.identifier(fx.harness.queueSchema)}.job
-          WHERE name = ${CHAT_MESSAGE_REPLIES_QUEUE.name}
-            AND state IN ('created', 'retry', 'active')`),
+            SELECT id::text FROM runs
+            WHERE user_id = ${fx.userId} AND finished_at IS NULL AND ${live}
+            UNION ALL
+            SELECT id::text FROM ${sql.identifier(fx.harness.queueSchema)}.job
+            WHERE name = ${CHAT_MESSAGE_REPLIES_QUEUE.name}
+              AND state IN ('created', 'retry', 'active')`),
         );
 
         return open.length === 0 ? true : undefined;
@@ -503,6 +502,19 @@ export function useChatMessageRunsFixture(
       40_000,
       'each Run and each reply job to end',
     );
+
+  /** Wait until the workers have nothing left to do for the owner. */
+  const quiescent = () => noneOpen(sql`true`);
+
+  // What a Run of one case owes must not start a Run during the next case.
+  // Other Runs can stay live, because a case can leave one undispatched.
+  afterEach(async () => {
+    if ((options.runsConcurrency ?? null) === null) return;
+
+    await noneOpen(sql`id IN (
+      SELECT run_id FROM chat_deliveries
+      WHERE message_kind IN ('relay', 'failure'))`);
+  });
 
   return {
     fx,
