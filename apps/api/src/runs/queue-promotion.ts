@@ -10,6 +10,7 @@ import { BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { QueuePauseRepository } from '../chats/queue-pause-repository';
 import {
   isCompactCommand,
   parseChatCommand,
@@ -25,6 +26,7 @@ import {
 import { toRunUserMessage } from '../chats/chat-message-parts';
 import { storeSelectionUpdate } from '../chats/selection-update';
 import {
+  type Chat,
   type ChatDelivery,
   type ChatDeliverySettings,
   type Message,
@@ -60,8 +62,10 @@ export type ItemRunResolution = RunSelection;
  * The Run row is already settled in `tx`; the Chat row lock taken here comes
  * after it, the codebase lock order. The lock also serializes with admission,
  * so an item admitted during the Run is either seen here or admitted after the
- * commit into an idle Chat. An item whose settings no longer validate stays
- * pending: the queue is paused and starts nothing until the owner acts.
+ * commit into an idle Chat. While the queue is paused nothing starts, also
+ * after a Run that a host message started. When the completion starts no Run
+ * and an owner item stays pending, because its settings no longer validate or
+ * the Chat is archived, the queue is paused until the owner acts.
  *
  * The lock is unconditional: skipping it on an empty queue would strand an
  * item admitted concurrently into an idle Chat. Run then Chat stays the lock
@@ -81,12 +85,29 @@ export async function promoteNextQueueItem(
   },
 ): Promise<RunJob | undefined> {
   const { chatId, userId } = input.completed;
-  // The locked Chat row decides: a missing or archived Chat promotes nothing.
-  const chats = new ChatsRepository(tx);
-  const chat = await chats.lock(chatId, userId);
+  // The locked Chat row decides: a missing or archived Chat and a paused queue
+  // promote nothing.
+  const chat = await new ChatsRepository(tx).lock(chatId, userId);
 
-  if (!chat || chat.archivedAt !== null) return undefined;
+  if (!chat || chat.queuePausedAt !== null) return undefined;
 
+  const job =
+    chat.archivedAt === null
+      ? await startNextQueueItem(tx, chat, input)
+      : undefined;
+
+  if (job === undefined)
+    await new QueuePauseRepository(tx).pause(chatId, userId);
+
+  return job;
+}
+
+async function startNextQueueItem(
+  tx: Db,
+  chat: Chat,
+  input: Omit<Parameters<typeof promoteNextQueueItem>[1], 'completed'>,
+): Promise<RunJob | undefined> {
+  const { id: chatId, ownerUserId: userId } = chat;
   const deliveries = new ChatDeliveriesRepository(tx);
 
   const commands = input.preferCompactSteer
@@ -105,7 +126,7 @@ export async function promoteNextQueueItem(
     enabledPermissionModes: input.enabledPermissionModes,
     settings: item.settings,
     stored: chat.modelSelection,
-    now: await chats.transactionNow(),
+    now: await new ChatsRepository(tx).transactionNow(),
   });
 
   if (resolved === undefined) return undefined;

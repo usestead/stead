@@ -241,51 +241,63 @@ describe('chat deliveries — the queue mode', () => {
       new MessagesRepository(tx).findByChatId(chatId, userAId),
     );
 
+  /** Whether the owner's list reports the queue as paused. */
+  async function isPaused(chatId: string): Promise<boolean> {
+    const res = await request(http)
+      .get(`/api/v1/chats/${chatId}/deliveries`)
+      .set('Cookie', cookieA);
+
+    expect(res.status).toBe(200);
+
+    return z.object({ paused: z.boolean() }).parse(res.body).paused;
+  }
+
   const settle = (runId: string, status: TerminalRunStatus) =>
     executor.settleTerminalRun({ userId: userAId, runId, status });
 
+  async function produceNotice(chatId: string, seq: number) {
+    const job = await tenantDb.runAs(userAId, (tx) =>
+      new ChatJobsRepository(tx).insert(
+        newChatJob({
+          chatId,
+          ownerUserId: userAId,
+          seq,
+          artifactReadable: false,
+          settings: { selector: MODEL, permissionMode: 'default' },
+        }),
+      ),
+    );
+
+    await settleBashJob(
+      tenantDb,
+      job,
+      {
+        output: {
+          stdout: 'settled output',
+          stderr: '',
+          truncated: false,
+          truncatedStreams: { stdout: false, stderr: false },
+        },
+        settlement: { state: 'succeeded', result: { exitCode: 0 } },
+      },
+      {
+        maxBytes: 65_536,
+        hostFiles: false,
+        noticeRuns,
+        wake: { wakeForChatInTransaction: vi.fn().mockResolvedValue(false) },
+      },
+    );
+
+    const notice = (await itemsOf(chatId)).find(
+      ({ senderRef }) => senderRef === job.id,
+    );
+
+    if (!notice) throw new Error('Settlement producer created no notice');
+
+    return { job, notice };
+  }
+
   describe('settled job notices over HTTP', () => {
-    async function produceNotice(chatId: string, seq: number) {
-      const job = await tenantDb.runAs(userAId, (tx) =>
-        new ChatJobsRepository(tx).insert(
-          newChatJob({
-            chatId,
-            ownerUserId: userAId,
-            seq,
-            artifactReadable: false,
-          }),
-        ),
-      );
-
-      await settleBashJob(
-        tenantDb,
-        job,
-        {
-          output: {
-            stdout: 'settled output',
-            stderr: '',
-            truncated: false,
-            truncatedStreams: { stdout: false, stderr: false },
-          },
-          settlement: { state: 'succeeded', result: { exitCode: 0 } },
-        },
-        {
-          maxBytes: 65_536,
-          hostFiles: false,
-          noticeRuns,
-          wake: { wakeForChatInTransaction: vi.fn().mockResolvedValue(false) },
-        },
-      );
-
-      const notice = (await itemsOf(chatId)).find(
-        ({ senderRef }) => senderRef === job.id,
-      );
-
-      if (!notice) throw new Error('Settlement producer created no notice');
-
-      return { job, notice };
-    }
-
     it('lists the pending notice and its producer job through the owner API', async () => {
       const chatId = await createChat();
       const { job, notice } = await produceNotice(chatId, 21);
@@ -839,7 +851,7 @@ describe('chat deliveries — the queue mode', () => {
       });
       expect(await itemsOf(chatId)).toMatchObject([{ state: 'withdrawn' }]);
       const after = await request(http).get(url).set('Cookie', cookieA);
-      expect(after.body).toEqual({ items: [] });
+      expect(after.body).toEqual({ items: [], paused: false });
     });
 
     it('refuses a notice mode change without expiring a stale Run', async () => {
@@ -1085,7 +1097,7 @@ describe('chat deliveries — the queue mode', () => {
         .set('Cookie', cookieA);
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ items: [] });
+      expect(response.body).toEqual({ items: [], paused: false });
     });
 
     it('omits a malformed job reference without aborting the pending read', async () => {
@@ -1103,7 +1115,7 @@ describe('chat deliveries — the queue mode', () => {
         .set('Cookie', cookieA);
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ items: [] });
+      expect(response.body).toEqual({ items: [], paused: false });
     });
 
     it('keeps one notice per job after withdrawal', async () => {
@@ -1617,6 +1629,8 @@ describe('chat deliveries — the queue mode', () => {
       await queue(chatId, { id: ids[2], selector: MODEL });
 
       await settle(runId, 'completed');
+      // One of the items started, so the other two are not paused.
+      expect(await isPaused(chatId)).toBe(false);
       await until(
         'three replies',
         async () =>
@@ -1819,6 +1833,7 @@ describe('chat deliveries — the queue mode', () => {
         'pending',
       ]);
       expect(await runsOf(chatId)).toHaveLength(1);
+      expect(await isPaused(chatId)).toBe(true);
     });
 
     it('A completed follow-up Run promotes the first item too', async () => {
@@ -1852,6 +1867,7 @@ describe('chat deliveries — the queue mode', () => {
         'pending',
       ]);
       expect(await runsOf(chatId)).toHaveLength(1);
+      expect(await isPaused(chatId)).toBe(true);
     });
 
     it('A queue item whose permission mode is disabled now stays pending', async () => {
@@ -1873,6 +1889,7 @@ describe('chat deliveries — the queue mode', () => {
         'pending',
       ]);
       expect(await runsOf(chatId)).toHaveLength(1);
+      expect(await isPaused(chatId)).toBe(true);
     });
 
     it.each(['failed', 'cancelled', 'expired'] as const)(
@@ -1889,7 +1906,119 @@ describe('chat deliveries — the queue mode', () => {
           'pending',
         ]);
         expect(await runsOf(chatId)).toHaveLength(1);
+        expect(await isPaused(chatId)).toBe(true);
       },
     );
+  });
+
+  describe('a paused queue', () => {
+    /**
+     * A completed Run whose promotion found an item that it could not start:
+     * its model left the catalog, and is back when this returns.
+     */
+    async function pausedByPromotion() {
+      const { chatId, runId } = await chatWithLiveRun();
+      const id = crypto.randomUUID();
+      await queue(chatId, { id });
+
+      const unavailable = vi
+        .spyOn(models, 'validateModelSelection')
+        .mockImplementation((modelId) => {
+          throw new ModelNotAvailableError(modelId);
+        });
+
+      await settle(runId, 'completed');
+      unavailable.mockRestore();
+      expect(await isPaused(chatId)).toBe(true);
+
+      return { chatId, id };
+    }
+
+    const itemState = async (id: string) => {
+      const [item] = await tenantDb.runAs(userAId, (tx) =>
+        tx.select().from(chatDeliveries).where(eq(chatDeliveries.id, id)),
+      );
+
+      return item?.state;
+    };
+
+    const latestRun = async (chatId: string) => (await runsOf(chatId)).at(-1);
+
+    it('A job notice still starts a Run, and its completion starts no owner item', async () => {
+      const { chatId, id } = await pausedByPromotion();
+
+      const { notice } = await produceNotice(chatId, 31);
+      const noticeRun = await latestRun(chatId);
+
+      expect(await runsOf(chatId)).toHaveLength(2);
+      expect(await itemState(notice.id)).toBe('delivered');
+      expect(noticeRun?.id).toBe(
+        (await itemsOf(chatId)).find((item) => item.id === notice.id)?.runId,
+      );
+
+      await until(
+        'the notice Run to complete',
+        async () => (await latestRun(chatId))?.status === 'completed',
+      );
+
+      // The model is available again, so only the stored pause holds the item.
+      expect(await runsOf(chatId)).toHaveLength(2);
+      expect(await itemState(id)).toBe('pending');
+      expect(await isPaused(chatId)).toBe(true);
+    });
+
+    it('An owner send to the live notice Run clears the pause, and the queue runs again', async () => {
+      const { chatId, id } = await pausedByPromotion();
+      // The notice Run stays queued: its job is recorded but not enqueued.
+      vi.spyOn(
+        app.get(RunDispatchService),
+        'enqueueInTransaction',
+      ).mockResolvedValue();
+      await produceNotice(chatId, 32);
+      const noticeRun = await latestRun(chatId);
+
+      if (!noticeRun) throw new Error('No notice Run was started.');
+      expect(await isPaused(chatId)).toBe(true);
+
+      const sent = await queue(chatId, { text: 'later' });
+
+      expect(sent.status).toBe(202);
+      expect(await isPaused(chatId)).toBe(false);
+
+      await settle(noticeRun.id, 'completed');
+
+      expect(await itemState(id)).toBe('delivered');
+    });
+
+    it('A mode change on the live notice Run clears the pause', async () => {
+      const { chatId, id } = await pausedByPromotion();
+      vi.spyOn(
+        app.get(RunDispatchService),
+        'enqueueInTransaction',
+      ).mockResolvedValue();
+      await produceNotice(chatId, 33);
+
+      const changed = await request(http)
+        .patch(`/api/v1/chats/${chatId}/deliveries/${id}`)
+        .set('Cookie', cookieA)
+        .send({ mode: 'steer' });
+
+      expect(changed.status).toBe(200);
+      expect(changed.body).toMatchObject({ mode: 'steer', state: 'pending' });
+      expect(await isPaused(chatId)).toBe(false);
+    });
+
+    it('A refused send and a retried send keep the pause', async () => {
+      const { chatId, id } = await pausedByPromotion();
+      vi.spyOn(
+        app.get(RunDispatchService),
+        'enqueueInTransaction',
+      ).mockResolvedValue();
+      await produceNotice(chatId, 34);
+
+      expect((await send(chatId, {})).status).toBe(409);
+      expect((await queue(chatId, { id })).status).toBe(202);
+      expect(await isPaused(chatId)).toBe(true);
+    });
   });
 });

@@ -67,6 +67,7 @@ const MODEL = 'system:openai:gpt-5.5';
 
 const itemsBody = z.object({
   items: z.array(z.object({ id: z.string(), mode: z.string() })),
+  paused: z.boolean(),
 });
 
 describe('chat deliveries — the steer mode', () => {
@@ -198,18 +199,20 @@ describe('chat deliveries — the steer mode', () => {
       .send({ mode });
   }
 
-  /** The pending items in delivery order, as the owner lists them. */
-  async function pending(
-    chatId: string,
-  ): Promise<Array<{ id: string; mode: string }>> {
+  /** The pending items in delivery order and the pause, as the owner reads them. */
+  async function listing(chatId: string): Promise<z.infer<typeof itemsBody>> {
     const res = await request(http)
       .get(`/api/v1/chats/${chatId}/deliveries`)
       .set('Cookie', cookieA);
 
     expect(res.status).toBe(200);
 
-    return itemsBody.parse(res.body).items;
+    return itemsBody.parse(res.body);
   }
+
+  const pending = async (chatId: string) => (await listing(chatId)).items;
+
+  const isPaused = async (chatId: string) => (await listing(chatId)).paused;
 
   const modesOf = async (chatId: string) =>
     (await pending(chatId)).map((item) => [item.id, item.mode]);
@@ -788,6 +791,7 @@ describe('chat deliveries — the steer mode', () => {
 
       const res = await change(chatId, id, 'steer');
 
+      expect(await isPaused(chatId)).toBe(true);
       expect(res.status).toBe(422);
       expect(await modesOf(chatId)).toEqual([[id, 'queue']]);
       expect(await runsOf(chatId)).toHaveLength(1);
@@ -810,6 +814,8 @@ describe('chat deliveries — the steer mode', () => {
       await sendMode(run.chatId, 'queue', { id: ids.two });
       await sendMode(run.chatId, 'steer', { id: ids.steer });
 
+      expect(await isPaused(run.chatId)).toBe(false);
+
       return { ...run, ids };
     }
 
@@ -827,6 +833,7 @@ describe('chat deliveries — the steer mode', () => {
         await settle(runId, status, { error: { message: status } });
 
         expect(await modesOf(chatId)).toEqual(pausedOrder(ids));
+        expect(await isPaused(chatId)).toBe(true);
         expect(await runsOf(chatId)).toHaveLength(1);
       },
     );
@@ -874,6 +881,8 @@ describe('chat deliveries — the steer mode', () => {
         state: 'pending',
         runId: null,
       });
+      // A notice alone is no owner queue, so there is nothing to pause.
+      expect(await isPaused(chatId)).toBe(false);
     });
 
     it('A dead-letter expiry pauses the queue', async () => {
@@ -889,6 +898,7 @@ describe('chat deliveries — the steer mode', () => {
       });
 
       expect(await modesOf(chatId)).toEqual(pausedOrder(ids));
+      expect(await isPaused(chatId)).toBe(true);
     });
 
     it('An admission expiry pauses the queue', async () => {
@@ -906,10 +916,13 @@ describe('chat deliveries — the steer mode', () => {
         async () => (await runsOf(chatId)).length === 2,
       );
       const order = await modesOf(chatId);
+      // The expiry pauses the queue, and the send that found it clears it.
+      const paused = await isPaused(chatId);
       const res = await fresh;
 
       expect(res.status).toBe(200);
       expect(order).toEqual(pausedOrder(ids));
+      expect(paused).toBe(false);
     });
 
     it('A Run that completes with a recorded cancellation pauses the queue and promotes nothing', async () => {
@@ -921,6 +934,7 @@ describe('chat deliveries — the steer mode', () => {
       await settle(runId, 'completed');
 
       expect(await modesOf(chatId)).toEqual(pausedOrder(ids));
+      expect(await isPaused(chatId)).toBe(true);
       expect(await runsOf(chatId)).toHaveLength(1);
     });
 
@@ -932,6 +946,7 @@ describe('chat deliveries — the steer mode', () => {
       );
 
       expect(await modesOf(chatId)).toEqual(pausedOrder(ids));
+      expect(await isPaused(chatId)).toBe(true);
     });
   });
 

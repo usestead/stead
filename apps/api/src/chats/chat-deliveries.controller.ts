@@ -51,7 +51,9 @@ export class ChatDeliveriesController {
   @ApiParam({ name: 'chatId', format: 'uuid' })
   @ApiOkResponse({
     type: ChatDeliveriesResponse,
-    description: 'The pending items of the Chat, first to deliver first.',
+    description:
+      'The pending items of the Chat, first to deliver first, and whether ' +
+      'its queue is paused.',
   })
   @ApiBadRequestResponse({ description: 'Malformed chat id (not a UUID)' })
   @ApiNotFoundResponse({ description: 'Chat not found or not owned' })
@@ -60,9 +62,9 @@ export class ChatDeliveriesController {
     @CurrentUser() userId: string,
     @Param('chatId', ParseUUIDPipe) chatId: string,
   ): Promise<ChatDeliveriesResponse> {
-    const items = await this.deliveries.listPending(chatId, userId);
+    const { items, paused } = await this.deliveries.listPending(chatId, userId);
 
-    return { items: items.map(toChatDeliveryResponse) };
+    return { items: items.map(toChatDeliveryResponse), paused };
   }
 
   @Delete(':deliveryId')

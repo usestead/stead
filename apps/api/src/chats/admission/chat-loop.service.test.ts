@@ -32,6 +32,7 @@ import {
 } from '../../runs/runs-repository';
 import { SystemPromptsService } from '../../system-prompts/system-prompts.service';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { ChatLoopService } from './chat-loop.service';
 import { isInflightUniqueViolation } from './inflight-unique-violation';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
@@ -292,6 +293,10 @@ function makeService(options?: {
     'deliverPendingJobNotices',
   ).mockResolvedValue(undefined);
 
+  const resumeQueue = vi
+    .spyOn(QueuePauseRepository.prototype, 'clear')
+    .mockResolvedValue(undefined);
+
   const messageIdTaken = vi
     .spyOn(ChatDeliveriesRepository.prototype, 'messageIdTaken')
     .mockResolvedValue(false);
@@ -397,6 +402,7 @@ function makeService(options?: {
     findStoredItem,
     messageIdTaken,
     insertPending,
+    resumeQueue,
     runWait,
   };
 }
@@ -1206,7 +1212,8 @@ describe('ChatLoopService.createDeliveryMessage', () => {
   });
 
   it('sends the live Run an interrupt pointer after storing an interrupt item', async () => {
-    const { service, insertPending, execute } = makeBlockedService();
+    const { service, insertPending, execute, resumeQueue } =
+      makeBlockedService();
 
     await service.createDeliveryMessage({
       ...input,
@@ -1226,6 +1233,8 @@ describe('ChatLoopService.createDeliveryMessage', () => {
     );
 
     expect(notifications).toHaveLength(1);
+    // The send is an act of the owner, so it clears a queue pause.
+    expect(resumeQueue).toHaveBeenCalledWith(chat.id, chat.ownerUserId);
   });
 
   it('sends no pointer after storing a queue item', async () => {

@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { QueuePauseRepository } from '../chats/queue-pause-repository';
 import * as schema from '../db/schema';
 import { type Run, type RunEvent } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
@@ -409,6 +410,10 @@ describe('RunsRepository', () => {
   });
 
   it('updates cancellation and terminal state with the requested fields', async () => {
+    vi.spyOn(QueuePauseRepository.prototype, 'pause').mockResolvedValue(
+      undefined,
+    );
+
     const { db, calls, execute } = makeDb({
       update: [[run], [run], [run], [run]],
     });
@@ -457,6 +462,10 @@ describe('RunsRepository', () => {
   });
 
   it('records the completed attempt only for a completed run and never the availability record', async () => {
+    vi.spyOn(QueuePauseRepository.prototype, 'pause').mockResolvedValue(
+      undefined,
+    );
+
     const { db, calls } = makeDb({ update: [[run], [run]] });
     const repository = new RunsRepository(db);
 

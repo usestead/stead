@@ -15,9 +15,11 @@ import { TenantDbService } from '../db/tenant-db.service';
 import type { Message } from '../db/schema';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 import { ChatDeliveriesRepository } from './chat-deliveries.repository';
+import { QueuePauseRepository } from './queue-pause-repository';
 import { createCompactionCheckpointPart } from './context-item-producers';
 import { ModelsService } from '../models/models.service';
 import { RunDispatchService } from '../runs/run-dispatch.service';
+import { RunExecutionService } from '../runs/run-execution.service';
 import { RunEventsRepository, RunsRepository } from '../runs/runs-repository';
 import {
   FakeModelsService,
@@ -470,6 +472,8 @@ d('POST /api/v1/chats/:id/messages — idle compaction admission', () => {
           settings: { selector: MODEL_ID, permissionMode: 'default' },
         });
       }
+
+      await new QueuePauseRepository(tx).pause(chatId, userAId);
     });
     pauseRunDispatch();
 
@@ -486,5 +490,23 @@ d('POST /api/v1/chats/:id/messages — idle compaction admission', () => {
         ({ mode, state }) => mode === 'queue' && state === 'pending',
       ),
     ).toBe(true);
+
+    // `/compact` is an act of the owner, so its completion starts an item.
+    const [run] = await tenantDb.runAs(userAId, (tx) =>
+      new RunsRepository(tx).findByChatId(chatId, userAId),
+    );
+
+    await app.get(RunExecutionService, { strict: false }).settleTerminalRun({
+      userId: userAId,
+      runId: run.id,
+      status: 'completed',
+    });
+
+    const items = await tenantDb.runAs(userAId, (tx) =>
+      new ChatDeliveriesRepository(tx).listPending(chatId, userAId),
+    );
+
+    expect(run.kind).toBe('compaction');
+    expect(items.map(({ id }) => id)).toEqual(queuedIds.slice(1));
   });
 });

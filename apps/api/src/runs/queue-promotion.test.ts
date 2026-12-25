@@ -1,6 +1,7 @@
 import { type Chat, type Message, type Run } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { QueuePauseRepository } from '../chats/queue-pause-repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import {
   ModelNotAvailableError,
@@ -37,6 +38,18 @@ const message = asDouble<Message>({
   createdAt: at,
 });
 
+/** The locked Chat row: open, on no stored selection, its queue not paused. */
+function openChat(overrides: Partial<Chat> = {}): Chat {
+  return asDouble<Chat>({
+    id: item.chatId,
+    ownerUserId: item.ownerUserId,
+    archivedAt: null,
+    modelSelection: null,
+    queuePausedAt: null,
+    ...overrides,
+  });
+}
+
 function makeSetup(
   enabledPermissionModes: ReadonlyArray<PermissionMode> = ['default', 'bypass'],
 ) {
@@ -67,9 +80,7 @@ function makeSetup(
 
   const lock = vi
     .spyOn(ChatsRepository.prototype, 'lock')
-    .mockResolvedValue(
-      asDouble<Chat>({ archivedAt: null, modelSelection: null }),
-    );
+    .mockResolvedValue(openChat());
 
   vi.spyOn(ChatsRepository.prototype, 'transactionNow').mockResolvedValue(at);
 
@@ -104,6 +115,10 @@ function makeSetup(
     asDouble({}),
   );
 
+  const pauseQueue = vi
+    .spyOn(QueuePauseRepository.prototype, 'pause')
+    .mockResolvedValue(undefined);
+
   const promote = () =>
     promoteNextQueueItem(tx, {
       completed,
@@ -121,6 +136,7 @@ function makeSetup(
     createUserMessageIfAbsent,
     createRun,
     deliverPendingJobNotices,
+    pauseQueue,
   };
 }
 
@@ -137,6 +153,7 @@ describe('promoteNextQueueItem', () => {
       createRun,
       markDelivered,
       deliverPendingJobNotices,
+      pauseQueue,
     } = makeSetup();
 
     const job = await promote();
@@ -177,6 +194,7 @@ describe('promoteNextQueueItem', () => {
       userId: item.ownerUserId,
       modelId: 'model-1',
     });
+    expect(pauseQueue).not.toHaveBeenCalled();
     expect(job?.userMessage).toMatchObject({ id: item.id, seq: 4 });
   });
 
@@ -195,9 +213,7 @@ describe('promoteNextQueueItem', () => {
       effort: 'low',
     };
 
-    lock.mockResolvedValue(
-      asDouble<Chat>({ archivedAt: null, modelSelection: stored }),
-    );
+    lock.mockResolvedValue(openChat({ modelSelection: stored }));
     resolveSelection.mockReturnValue({
       selector: 'model-stored',
       model: asDouble({ id: 'model-stored' }),
@@ -226,22 +242,13 @@ describe('promoteNextQueueItem', () => {
   });
 
   it('stores a resolved hold clear only after the promoted Run starts', async () => {
-    const { promote, resolveSelection, lock } = makeSetup();
+    const { promote, resolveSelection } = makeSetup();
 
     const nextSelection = {
       revision: 5,
       selector: 'model-1',
       effort: null,
     };
-
-    lock.mockResolvedValue(
-      asDouble<Chat>({
-        id: item.chatId,
-        ownerUserId: item.ownerUserId,
-        archivedAt: null,
-        modelSelection: null,
-      }),
-    );
 
     resolveSelection.mockReturnValue({
       selector: 'model-1',
@@ -333,23 +340,42 @@ describe('promoteNextQueueItem', () => {
   });
 
   it('promotes nothing for a Chat that is gone', async () => {
-    const { promote, lock, firstPendingQueueItem, createRun } = makeSetup();
+    const { promote, lock, firstPendingQueueItem, createRun, pauseQueue } =
+      makeSetup();
+
     lock.mockResolvedValue(undefined);
 
     await expect(promote()).resolves.toBeUndefined();
 
     expect(firstPendingQueueItem).not.toHaveBeenCalled();
     expect(createRun).not.toHaveBeenCalled();
+    expect(pauseQueue).not.toHaveBeenCalled();
   });
 
   it('promotes nothing for an archived Chat', async () => {
-    const { promote, lock, firstPendingQueueItem, createRun } = makeSetup();
-    lock.mockResolvedValue(asDouble<Chat>({ archivedAt: at }));
+    const { promote, lock, firstPendingQueueItem, createRun, pauseQueue } =
+      makeSetup();
+
+    lock.mockResolvedValue(openChat({ archivedAt: at }));
 
     await expect(promote()).resolves.toBeUndefined();
 
     expect(firstPendingQueueItem).not.toHaveBeenCalled();
     expect(createRun).not.toHaveBeenCalled();
+    expect(pauseQueue).toHaveBeenCalledWith(item.chatId, item.ownerUserId);
+  });
+
+  it('starts nothing while the queue is paused, and keeps the pause as it is', async () => {
+    const { promote, lock, firstPendingQueueItem, createRun, pauseQueue } =
+      makeSetup();
+
+    lock.mockResolvedValue(openChat({ queuePausedAt: at }));
+
+    await expect(promote()).resolves.toBeUndefined();
+
+    expect(firstPendingQueueItem).not.toHaveBeenCalled();
+    expect(createRun).not.toHaveBeenCalled();
+    expect(pauseQueue).not.toHaveBeenCalled();
   });
 
   it('promotes nothing when no queue item is pending', async () => {
@@ -368,8 +394,13 @@ describe('promoteNextQueueItem', () => {
   });
 
   it('leaves an item pending, and starts nothing, when its model is no longer available', async () => {
-    const { promote, resolveSelection, createUserMessageIfAbsent, createRun } =
-      makeSetup();
+    const {
+      promote,
+      resolveSelection,
+      createUserMessageIfAbsent,
+      createRun,
+      pauseQueue,
+    } = makeSetup();
 
     resolveSelection.mockImplementation(() => {
       throw new ModelNotAvailableError('model-1');
@@ -385,6 +416,7 @@ describe('promoteNextQueueItem', () => {
     );
     expect(createUserMessageIfAbsent).not.toHaveBeenCalled();
     expect(createRun).not.toHaveBeenCalled();
+    expect(pauseQueue).toHaveBeenCalledWith(item.chatId, item.ownerUserId);
   });
 
   it('leaves an item pending when its permission mode is no longer enabled', async () => {
@@ -414,9 +446,7 @@ describe('promoteNextQueueItem', () => {
       },
     };
 
-    lock.mockResolvedValue(
-      asDouble<Chat>({ archivedAt: null, modelSelection: stored }),
-    );
+    lock.mockResolvedValue(openChat({ modelSelection: stored }));
 
     firstPendingQueueItem.mockResolvedValue({
       ...item,
@@ -483,8 +513,13 @@ describe('promoteNextQueueItem', () => {
   });
 
   it('leaves an item waiting when its id is already a message', async () => {
-    const { promote, createUserMessageIfAbsent, createRun, markDelivered } =
-      makeSetup();
+    const {
+      promote,
+      createUserMessageIfAbsent,
+      createRun,
+      markDelivered,
+      pauseQueue,
+    } = makeSetup();
 
     createUserMessageIfAbsent.mockResolvedValue(undefined);
 
@@ -492,6 +527,7 @@ describe('promoteNextQueueItem', () => {
 
     expect(createRun).not.toHaveBeenCalled();
     expect(markDelivered).not.toHaveBeenCalled();
+    expect(pauseQueue).toHaveBeenCalledWith(item.chatId, item.ownerUserId);
   });
 
   it('starts nothing when the item stopped being pending before its delivery', async () => {

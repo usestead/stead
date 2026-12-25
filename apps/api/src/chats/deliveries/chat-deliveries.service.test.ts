@@ -14,6 +14,7 @@ import { RunsRepository } from '../../runs/runs-repository';
 import { chatDeliveryRow } from '../../testing/chat-delivery-rows';
 import { asDouble } from '../../testing/support';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { ChatDeliveriesService } from './chat-deliveries.service';
 import { ChatsRepository } from '../chats-repository';
 import { MessagesRepository } from '../messages-repository';
@@ -95,6 +96,9 @@ function makeService() {
       'createUserMessageIfAbsent',
     ),
     lockChat: vi.spyOn(ChatsRepository.prototype, 'lock'),
+    resumeQueue: vi
+      .spyOn(QueuePauseRepository.prototype, 'clear')
+      .mockResolvedValue(undefined),
     changePendingMode: vi.spyOn(
       ChatDeliveriesRepository.prototype,
       'changePendingMode',
@@ -116,6 +120,22 @@ describe('ChatDeliveriesService.listPending', () => {
     );
 
     expect(listPending).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new Date('2026-12-25T00:00:00.000Z'), true],
+    [null, false],
+  ])('reports a stored pause of %s as paused: %s', async (at, paused) => {
+    const { service, findChat, listPending } = makeService();
+    findChat.mockResolvedValue(
+      asDouble<Chat>({ id: chatId, queuePausedAt: at }),
+    );
+    listPending.mockResolvedValue([{ item, job: null }]);
+
+    await expect(service.listPending(chatId, userId)).resolves.toEqual({
+      items: [{ item, job: null }],
+      paused,
+    });
   });
 });
 
@@ -351,6 +371,7 @@ describe('ChatDeliveriesService.changeMode', () => {
       changePendingMode,
       models,
       createMessage,
+      resumeQueue,
     } = makeService();
 
     lockChat.mockResolvedValue(
@@ -370,6 +391,7 @@ describe('ChatDeliveriesService.changeMode', () => {
     );
     expect(models.resolveSelection).not.toHaveBeenCalled();
     expect(createMessage).not.toHaveBeenCalled();
+    expect(resumeQueue).toHaveBeenCalledWith(chatId, userId);
   });
 
   it.each([

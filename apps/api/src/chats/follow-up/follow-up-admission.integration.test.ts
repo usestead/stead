@@ -50,6 +50,7 @@ import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import type { FollowUpRequestInput } from './follow-up-admission.service';
 
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { createCompactionCheckpointPart } from '../context-item-producers';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { deliverPendingSteering } from '../../runs/control/segment-delivery';
@@ -384,6 +385,31 @@ describeIfDb('follow-up admission', () => {
     });
   }
 
+  /** Pause the Chat's queue behind one owner item, as a failed Run does. */
+  function pauseQueue(chatId: string) {
+    return api.tenantDb.runAs(api.userId, async (tx) => {
+      const deliveries = new ChatDeliveriesRepository(tx);
+      await deliveries.insertPending({
+        id: crypto.randomUUID(),
+        chatId,
+        ownerUserId: api.userId,
+        mode: 'queue',
+        parts: [{ type: 'text', text: 'queued' }],
+        settings: { permissionMode: 'default' },
+      });
+      await new QueuePauseRepository(tx).pause(chatId, api.userId);
+    });
+  }
+
+  function queuePausedAt(chatId: string) {
+    return api.tenantDb.runAs(
+      api.userId,
+      async (tx) =>
+        (await new ChatsRepository(tx).findById(chatId, api.userId))
+          ?.queuePausedAt,
+    );
+  }
+
   function runById(runId: string, ownerUserId = api.userId) {
     return api.tenantDb.runAs(ownerUserId, (tx) =>
       new RunsRepository(tx).findById(runId, ownerUserId),
@@ -679,6 +705,23 @@ describeIfDb('follow-up admission', () => {
       });
     });
 
+    it.each([
+      { action: 'continue' } as const,
+      { action: 'regenerate', selector: MODEL_ID } as const,
+    ])('an admitted $action clears the queue pause', async (request) => {
+      const fixture = await seedTurn({
+        status: 'failed',
+        replyParts: settledCall('call-1'),
+      });
+
+      await pauseQueue(fixture.chatId);
+      expect(await queuePausedAt(fixture.chatId)).toBeInstanceOf(Date);
+
+      await admit(fixture, request);
+
+      expect(await queuePausedAt(fixture.chatId)).toBeNull();
+    });
+
     it('refuses a follow-up on an older turn and changes nothing', async () => {
       const fixture = await seedTurn({
         status: 'failed',
@@ -846,6 +889,7 @@ describeIfDb('follow-up admission', () => {
       });
 
       api.jobState.mockResolvedValue('absent');
+      await pauseQueue(fixture.chatId);
       const recencyBefore = await chatUpdatedAt(fixture.chatId);
 
       await expect(
@@ -854,6 +898,8 @@ describeIfDb('follow-up admission', () => {
         constructor: ConflictException,
         message: 'The Run that can be continued left no reply',
       });
+
+      expect(await queuePausedAt(fixture.chatId)).toBeInstanceOf(Date);
 
       // The refusal created nothing, but the expiry it found is committed.
       expect((await runById(fixture.runId))?.status).toBe('expired');

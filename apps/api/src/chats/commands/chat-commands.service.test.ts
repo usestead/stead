@@ -10,6 +10,7 @@ import type {
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import { RunWaitService } from '../../runs/run-wait.service';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { TitleService } from '../../titles/title.service';
 import { InstanceConfigService } from '../../instance-config/instance-config.service';
@@ -95,6 +96,10 @@ function makeService() {
 
   const findDeliveryById = vi
     .spyOn(ChatDeliveriesRepository.prototype, 'findById')
+    .mockResolvedValue(undefined);
+
+  const resumeQueue = vi
+    .spyOn(QueuePauseRepository.prototype, 'clear')
     .mockResolvedValue(undefined);
 
   const insertPending = vi
@@ -199,6 +204,7 @@ function makeService() {
     findDeliveryById,
     findActive,
     insertPending,
+    resumeQueue,
     wakeForChatInTransaction,
     validateModelSelection,
     resolveEffortSelection,
@@ -332,6 +338,7 @@ describe('ChatCommandsService', () => {
       resolveSelection,
       setModelSelection,
       runAs,
+      resumeQueue,
     } = makeService();
 
     await expect(
@@ -385,6 +392,7 @@ describe('ChatCommandsService', () => {
       effort: null,
     });
     expect(runAs).toHaveBeenCalledOnce();
+    expect(resumeQueue).toHaveBeenCalledWith('chat-1', 'user-1');
   });
   it('admits a /compact steer and signals a Run waiting on jobs', async () => {
     const {
@@ -478,6 +486,7 @@ describe('ChatCommandsService', () => {
       insertPending,
       wakeForChatInTransaction,
       dispatch,
+      resumeQueue,
     } = makeService();
 
     findActive.mockResolvedValue(
@@ -514,6 +523,7 @@ describe('ChatCommandsService', () => {
       settings: { selector: 'model-1', permissionMode: 'default' },
     });
     expect(wakeForChatInTransaction).not.toHaveBeenCalled();
+    expect(resumeQueue).toHaveBeenCalledWith('chat-1', 'user-1');
   });
 
   it('refuses an empty Chat without creating or dispatching a Run', async () => {
@@ -791,7 +801,7 @@ describe('ChatCommandsService', () => {
   );
 
   it('returns the existing pending compact for an idempotent retry', async () => {
-    const { service } = makeService();
+    const { service, resumeQueue } = makeService();
 
     const existing = asDouble<ChatDelivery>({
       id: request.messageId,
@@ -815,6 +825,8 @@ describe('ChatCommandsService', () => {
       type: 'delivery',
       delivery: { item: existing, job: null },
     });
+    // The first send cleared a pause; its retry is no further act.
+    expect(resumeQueue).not.toHaveBeenCalled();
   });
 
   it('rejects a compact retry when the stored pending item is not a compact', async () => {
