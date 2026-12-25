@@ -42,20 +42,21 @@ export async function notifyLiveRunSteering(
  * can take the Chat-to-Chat message `itemId`, or any pending one without an id
  * (chat-messaging). A wake checks no item, so a message that is not eligible
  * must stop here. The caller holds the lock of the Chat, which the move to a
- * wait also takes, so no Run starts to wait beside the message.
+ * wait also takes, so no Run starts to wait beside the message. Returns whether
+ * the live Run takes the message, or undefined for a Chat with no live Run.
  */
 export async function signalEligibleMessage(
   tx: Db,
   chat: ChatOwner,
   runWait: RunWaker,
   itemId?: string,
-): Promise<void> {
+): Promise<boolean | undefined> {
   const live = await new RunsRepository(tx).findActiveByChatId(
     chat.chatId,
     chat.userId,
   );
 
-  if (!live) return;
+  if (!live) return undefined;
 
   const eligible = await new ChatMessageDeliveriesRepository(tx).hasEligible(
     live,
@@ -63,6 +64,8 @@ export async function signalEligibleMessage(
   );
 
   if (eligible) await signalRun(tx, live, 'steer', runWait);
+
+  return eligible;
 }
 
 async function signalRun(
