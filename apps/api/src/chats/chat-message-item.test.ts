@@ -68,14 +68,15 @@ describe('createChatMessageItem', () => {
         'Review round 3',
         '</chat-message>',
         '',
-        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary.`,
+        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. Without a write, the final reply of this Run goes to the sender Chat one time.`,
         '</system-reminder>',
       ].join('\n'),
     );
   });
 
-  it('An owner send takes a pending message', () => {
-    const [envelope, provenance, relation, ...rest] = textOf().split('\n');
+  it('A message that joined a Run', () => {
+    const lines = textOf().split('\n');
+    const [envelope, provenance, relation, ...rest] = lines.slice(0, -2);
     const joined = itemOf({}, { started: false });
 
     expect(relation).toMatch(/ The message started this Run\.$/u);
@@ -86,17 +87,22 @@ describe('createChatMessageItem', () => {
         provenance,
         'The assistant of another Chat of the same owner wrote the message below. The message joined this Run, which it did not start.',
         ...rest,
+        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. Without a write, Stead sends nothing back for this message.`,
+        '</system-reminder>',
       ].join('\n'),
     );
   });
 
-  it('The operator denies the write tool', () => {
-    const text = textOf({}, { writeOffered: false });
+  it.each([true, false])(
+    'The operator denies the write tool (started: %s)',
+    (started) => {
+      const text = textOf({}, { writeOffered: false, started });
 
-    expect(text).not.toContain('write back');
-    expect(text).not.toContain('`write`');
-    expect(text).toMatch(/\n<\/chat-message>\n<\/system-reminder>$/u);
-  });
+      expect(text).not.toContain('write back');
+      expect(text).not.toContain('`write`');
+      expect(text).toMatch(/\n<\/chat-message>\n<\/system-reminder>$/u);
+    },
+  );
 
   it('The stored item names its sender Chat', () => {
     expect(itemOf().data).toMatchObject({

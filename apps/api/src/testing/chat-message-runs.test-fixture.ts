@@ -41,6 +41,7 @@ import { MessageRunService } from '../runs/chat-messages/message-run.service';
 import { JobNoticeRunService } from '../runs/job-notice-run.service';
 import { RunExecutionService } from '../runs/run-execution.service';
 import { type TerminalRunStatus } from '../runs/run-status';
+import { CHAT_MESSAGE_REPLIES_QUEUE } from '../runs/run-queues';
 import { RunWaitService } from '../runs/run-wait.service';
 import { RunsRepository } from '../runs/runs-repository';
 import { ArtifactsRepository } from '../tools/artifacts';
@@ -222,17 +223,43 @@ export function useChatMessageRunsFixture(
     if (!('nativeDeliverySequence' in claimed))
       throw new Error(`Run ${run.id} was not claimed.`);
 
-    return {
-      userId: fx.userId,
-      chatId,
-      runId: run.id,
-      attemptId: claimed.attemptId,
-      nativeDeliverySequence: claimed.nativeDeliverySequence,
-      permissionMode: claimed.permissionMode,
-      configuredCredentials: [],
-      ownerDb: bindOwnerRunner(fx.harness.tenantDb, fx.userId),
-    };
+    return toolContext(run, claimed);
   }
+
+  /** The context of the tools of the Run that a worker executes in the Chat. */
+  async function liveContext(chatId: string): Promise<ToolContext> {
+    const run = await latestRun(chatId);
+
+    const started = (await fx.events(run.id)).findLast(
+      ({ eventType }) => eventType === 'run.started',
+    );
+
+    if (run.activeAttemptId === null || !started)
+      throw new Error(`No worker executes Run ${run.id}.`);
+
+    return toolContext(run, {
+      attemptId: run.activeAttemptId,
+      nativeDeliverySequence: started.sequence,
+      permissionMode: run.permissionMode,
+    });
+  }
+
+  const toolContext = (
+    run: Run,
+    attempt: Pick<
+      ToolContext,
+      'attemptId' | 'nativeDeliverySequence' | 'permissionMode'
+    >,
+  ): ToolContext => ({
+    userId: fx.userId,
+    chatId: run.chatId,
+    runId: run.id,
+    attemptId: attempt.attemptId,
+    nativeDeliverySequence: attempt.nativeDeliverySequence,
+    permissionMode: attempt.permissionMode,
+    configuredCredentials: [],
+    ownerDb: bindOwnerRunner(fx.harness.tenantDb, fx.userId),
+  });
 
   /** One `write` call of a claimed Run, through the writer of the worker. */
   const callWrite = (
@@ -444,6 +471,39 @@ export function useChatMessageRunsFixture(
         .values({ id: chainId, ownerUserId: fx.userId, count }),
     );
 
+  /** The jobs that name the end of `run`, in any state. */
+  const replyJobs = (run: Pick<Run, 'id'>) =>
+    fx.harness.db.execute(sql`
+      SELECT id, data->>'runId' AS "runId", data->>'userId' AS "userId"
+      FROM ${sql.identifier(fx.harness.queueSchema)}.job
+      WHERE name = ${CHAT_MESSAGE_REPLIES_QUEUE.name}
+        AND data->>'runId' = ${run.id}`);
+
+  /**
+   * Wait until the workers have nothing left to do for the owner: no Run is
+   * live, and no job of an ended Run is open. One statement reads both, because
+   * the end of a Run and its job, and a job and the Run it starts, commit
+   * together.
+   */
+  const quiescent = () =>
+    waitFor(
+      async () => {
+        const open = await fx.db((tx) =>
+          tx.execute(sql`
+          SELECT id::text FROM runs
+          WHERE user_id = ${fx.userId} AND finished_at IS NULL
+          UNION ALL
+          SELECT id::text FROM ${sql.identifier(fx.harness.queueSchema)}.job
+          WHERE name = ${CHAT_MESSAGE_REPLIES_QUEUE.name}
+            AND state IN ('created', 'retry', 'active')`),
+        );
+
+        return open.length === 0 ? true : undefined;
+      },
+      40_000,
+      'each Run and each reply job to end',
+    );
+
   return {
     fx,
     service,
@@ -456,6 +516,7 @@ export function useChatMessageRunsFixture(
     deliver,
     write,
     claim,
+    liveContext,
     callWrite,
     chatsService,
     withdraw,
@@ -470,5 +531,7 @@ export function useChatMessageRunsFixture(
     pendingIds,
     chainCount,
     setChainCount,
+    replyJobs,
+    quiescent,
   };
 }

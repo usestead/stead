@@ -174,6 +174,7 @@ function makeService() {
   const dispatch = {
     dispatch: vi.fn().mockResolvedValue(undefined),
     jobState: vi.fn().mockResolvedValue('absent'),
+    enqueueMessageReply: vi.fn().mockResolvedValue(undefined),
   };
 
   const regenerate = vi.spyOn(TitleService.prototype, 'regenerate');

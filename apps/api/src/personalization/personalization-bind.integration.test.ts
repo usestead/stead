@@ -196,6 +196,7 @@ describeIfDb('personalization binds per run', () => {
       {
         dispatch: () => Promise.resolve(),
         jobState: () => Promise.resolve('absent'),
+        enqueueMessageReply: () => Promise.resolve(),
       },
       new MediaService(tenantDb),
       {

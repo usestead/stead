@@ -77,6 +77,8 @@ export type WorkerHarness = {
   models: ScriptedModelsService;
   queue: Queue;
   dispatch: RunDispatchService;
+  /** The pg-boss schema of this boot. */
+  queueSchema: string;
   close(): Promise<void>;
 };
 
@@ -273,9 +275,11 @@ export async function bootWorkerHarness(
     process.env.POSTGRES_URL = process.env.TEST_DATABASE_URL;
   }
 
-  process.env.PGBOSS_SCHEMA =
+  const queueSchema =
     overrides?.queueSchema ??
     `${process.env.STEAD_TEST_SCHEMA_PREFIX ?? 'stead_t'}_wh_${Math.random().toString(36).slice(2, 8)}`;
+
+  process.env.PGBOSS_SCHEMA = queueSchema;
 
   const models = new ScriptedModelsService();
   const config = resolveHarnessConfig(overrides);
@@ -376,6 +380,7 @@ export async function bootWorkerHarness(
     models,
     queue,
     dispatch,
+    queueSchema,
     async close() {
       // Graceful drain (design D5): close() runs onModuleDestroy, which triggers
       // nestjs-pgboss's boss.stop({ graceful }) — stops fetching and awaits

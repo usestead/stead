@@ -26,19 +26,23 @@ async function settle(
   const status = input.status ?? 'completed';
   const tx = drizzle.mock();
 
+  const finished = asDouble<Run>({
+    id: RUN_ID,
+    chatId: CHAT_ID,
+    userId: 'owner-1',
+    kind: input.kind ?? 'turn',
+    status,
+    cancelRequestedAt: input.cancelRequestedAt ?? null,
+  });
+
   vi.spyOn(RunsRepository.prototype, 'markFinished').mockResolvedValue(
-    asDouble<Run>({
-      id: RUN_ID,
-      chatId: CHAT_ID,
-      userId: 'owner-1',
-      kind: input.kind ?? 'turn',
-      status,
-      cancelRequestedAt: input.cancelRequestedAt ?? null,
-    }),
+    finished,
   );
-  vi.spyOn(RunEventsRepository.prototype, 'append').mockResolvedValue(
-    asDouble({}),
-  );
+
+  const append = vi
+    .spyOn(RunEventsRepository.prototype, 'append')
+    .mockResolvedValue(asDouble({}));
+
   vi.spyOn(replyFinalizer, 'finalizeRunReply').mockResolvedValue(undefined);
 
   const promote = vi
@@ -47,6 +51,7 @@ async function settle(
 
   const recheck = vi.fn(() => Promise.resolve());
   const startAfterCompletion = vi.fn(() => Promise.resolve());
+  const enqueueMessageReply = vi.fn(() => Promise.resolve());
 
   const settlement = new RunSettlement(
     asDouble<Dependencies[0]>({}),
@@ -55,7 +60,7 @@ async function settle(
     }),
     asDouble<Dependencies[2]>({}),
     asDouble<Dependencies[3]>({}),
-    { dispatch: vi.fn() },
+    { dispatch: vi.fn(), enqueueMessageReply },
     { boundaryItems: vi.fn(), recheckOrdinarySettlement: recheck },
     { startAfterCompletion },
   );
@@ -66,8 +71,32 @@ async function settle(
     status,
   });
 
-  return { tx, promote, recheck, startAfterCompletion };
+  return {
+    tx,
+    finished,
+    append,
+    promote,
+    recheck,
+    startAfterCompletion,
+    enqueueMessageReply,
+  };
 }
+
+describe('RunSettlement and the reply that a Run owes to another Chat', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each<TerminalRunStatus>(['completed', 'failed', 'expired', 'cancelled'])(
+    'gives a %s Run to the enqueue once, in the settlement transaction',
+    async (status) => {
+      const { tx, finished, append, enqueueMessageReply } = await settle({
+        status,
+      });
+
+      expect(enqueueMessageReply).toHaveBeenCalledExactlyOnceWith(tx, finished);
+      expect(append).toHaveBeenCalledBefore(enqueueMessageReply);
+    },
+  );
+});
 
 describe('RunSettlement and a pending Chat-to-Chat message', () => {
   afterEach(() => vi.restoreAllMocks());

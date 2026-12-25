@@ -369,13 +369,15 @@ describe('a pending message at the end of a Run on its worker', () => {
       status: 'completed',
       permissionMode: 'default',
     });
+    // Its fallback relay starts a Run in the source Chat.
+    await t.quiescent();
     expect(await t.fx.lines(chatId)).toEqual([
       'user:owner text',
       'assistant:the last reply',
       'user:',
       'assistant:the last reply',
     ]);
-    expect(JSON.stringify(t.fx.harness.models.prompts.at(-1))).toContain(
+    expect(JSON.stringify(t.fx.harness.models.prompts)).toContain(
       'Review round 3',
     );
   });

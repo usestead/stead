@@ -13,6 +13,7 @@ import { type InstanceConfigReader } from '../../instance-config/instance-config
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import { type JobState } from '../../queue/queue';
 import { type RunDispatcher } from '../../runs/run-dispatch.service';
+import * as replyFinalizer from '../../runs/run-reply-finalizer';
 import { type RunWaitService } from '../../runs/run-wait.service';
 import {
   RunEventsRepository,
@@ -78,7 +79,8 @@ function makeApi(state: JobState) {
   const markFinished = vi.spyOn(RunsRepository.prototype, 'markFinished');
   const append = vi.spyOn(RunEventsRepository.prototype, 'append');
   const instanceConfig: InstanceConfigReader = { config: BUILT_IN_DEFAULTS };
-  const dispatch: Pick<RunDispatcher, 'jobState'> = { jobState };
+  const enqueueMessageReply = vi.fn(() => Promise.resolve());
+  const dispatch = { jobState, enqueueMessageReply };
 
   const slot = {
     tx,
@@ -89,7 +91,15 @@ function makeApi(state: JobState) {
     runWait,
   };
 
-  return { slot, jobState, findActiveByChatId, markFinished, append, runWait };
+  return {
+    slot,
+    jobState,
+    enqueueMessageReply,
+    findActiveByChatId,
+    markFinished,
+    append,
+    runWait,
+  };
 }
 
 afterEach(() => {
@@ -153,6 +163,36 @@ describe('clearActiveRunSlot', () => {
       'expired',
       expect.anything(),
     );
+  });
+  it('enqueues what the expired Run owes to another Chat, after its event', async () => {
+    const { slot, enqueueMessageReply, markFinished, append } =
+      makeApi('absent');
+
+    const expired: Run = { ...blockingRun, status: 'expired' };
+    markFinished.mockResolvedValue(expired);
+    append.mockResolvedValue(asDouble({}));
+    vi.spyOn(replyFinalizer, 'finalizeRunReply').mockResolvedValue(undefined);
+
+    await clearActiveRunSlot(slot);
+
+    expect(append).toHaveBeenCalledWith(
+      blockingRun.id,
+      'run.expired',
+      expect.anything(),
+    );
+    expect(enqueueMessageReply).toHaveBeenCalledExactlyOnceWith(
+      slot.tx,
+      expired,
+    );
+    expect(append).toHaveBeenCalledBefore(enqueueMessageReply);
+  });
+  it('enqueues nothing when another writer ended the Run first', async () => {
+    const { slot, enqueueMessageReply, markFinished } = makeApi('absent');
+    markFinished.mockResolvedValue(undefined);
+
+    await clearActiveRunSlot(slot);
+
+    expect(enqueueMessageReply).not.toHaveBeenCalled();
   });
   it('keeps the initial run job grace when its queue state is absent', async () => {
     const { slot, jobState, markFinished, findActiveByChatId } =

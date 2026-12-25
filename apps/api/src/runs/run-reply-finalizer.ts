@@ -14,7 +14,7 @@ import { type MessagePart } from '../chats/context-builder';
 import { isContextItemPart } from '../chats/context-item';
 import { type TurnStatus, type TurnTelemetry } from '../chats/turn-telemetry';
 import { type Message, type Run, type RunEvent } from '../db/schema';
-import { type Db, type TenantRunner } from '../db/tenant-db.service';
+import { type Db } from '../db/tenant-db.service';
 import {
   type SystemModelCatalogEntry,
   toTokenPrice,
@@ -29,7 +29,7 @@ import {
   type ContinueState,
 } from '../chats/continue-projection';
 import { NativeFilesRepository } from './native-files-repository';
-import { RunEventsRepository, RunsRepository } from './runs-repository';
+import { RunEventsRepository } from './runs-repository';
 import { type TerminalRunStatus } from './run-status';
 import { toolTerminationResult } from './execution/tool-settlement';
 import {
@@ -653,37 +653,4 @@ export async function finalizeRunReply(
   if (write === undefined) return undefined;
 
   return persistReply(messagesRepo, turn, { chatId, inReplyTo, ...write });
-}
-
-/**
- * Mark a run failed, finalize its reply, and append its `run.failed` event, in
- * one tenant-scoped transaction, so the run row, its reply, and its event log
- * can never disagree about why a run ended. For enqueue failure
- * (RunDispatchService): a Run that never reached the queue dispatched no
- * attempt, so no reply changes and no chat touch or reindex follows. A failure
- * that can settle a dispatched reply settles through
- * `RunExecutionService.settleTerminalRun`, which also refreshes search.
- */
-export async function failRunTransactionally(
-  tenantDb: TenantRunner,
-  job: { runId: string; userId: string },
-  message: string,
-  models: BillingCatalog,
-): Promise<void> {
-  await tenantDb.runAs(job.userId, async (tx) => {
-    const failed = await new RunsRepository(tx).markFinished(
-      job.runId,
-      job.userId,
-      'failed',
-      { error: { message } },
-    );
-
-    if (failed) {
-      await finalizeRunReply(tx, { run: failed, status: 'failed', models });
-      await new RunEventsRepository(tx).append(job.runId, 'run.failed', {
-        status: 'failed',
-        message,
-      });
-    }
-  });
 }

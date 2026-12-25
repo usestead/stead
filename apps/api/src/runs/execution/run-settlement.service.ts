@@ -76,11 +76,15 @@ export class RunSettlement {
     @Inject(ModelsService)
     private readonly models: RunModelCapability,
     private readonly postTurnWork: PostTurnWork,
-    // Enqueues the Run a completed Run promotes from the Chat's queue. Absent
-    // only where no queue exists (unit fixtures): nothing is promoted then.
+    // Enqueues the Run a completed Run promotes from the Chat's queue, and the
+    // reply an ended Run owes to another Chat. Absent only where no queue
+    // exists (unit fixtures): neither happens then.
     @Optional()
     @Inject(RunDispatchService)
-    private readonly runDispatch?: Pick<RunDispatcher, 'dispatch'>,
+    private readonly runDispatch?: Pick<
+      RunDispatcher,
+      'dispatch' | 'enqueueMessageReply'
+    >,
     @Optional()
     @Inject(MonitorRunService)
     private readonly monitorRuns?: Pick<
@@ -409,6 +413,7 @@ export class RunSettlement {
     }
 
     await events.append(input.runId, `run.${input.status}`, input.runPayload);
+    await this.enqueueMessageReply(tx, finished);
 
     // A recorded cancellation means the owner asked to stop: nothing starts.
     const startsNext =
@@ -445,6 +450,11 @@ export class RunSettlement {
       assistantMessage,
       promoted,
     };
+  }
+
+  /** Enqueue what an ended Run owes to another Chat, in the transaction of its end. */
+  async enqueueMessageReply(tx: Db, finished: Run): Promise<void> {
+    await this.runDispatch?.enqueueMessageReply(tx, finished);
   }
 
   /** Finalizes usage completeness against owner-scoped Run and reply state. */
