@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { messages, users } from '../../db/schema';
+import { messages, runs, users } from '../../db/schema';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import {
   RunEventsRepository,
@@ -62,7 +62,7 @@ async function newOwner() {
   ) =>
     as(async (tx) => {
       const repository = new MessagesRepository(tx);
-      const runs = new RunsRepository(tx);
+      const runsRepository = new RunsRepository(tx);
 
       const host = await repository.create({
         chatId,
@@ -71,7 +71,7 @@ async function newOwner() {
         parts: [],
       });
 
-      const { id: runId } = await runs.create({
+      const { id: runId } = await runsRepository.create({
         chatId,
         messageId: host.id,
         userId: ownerUserId,
@@ -79,7 +79,7 @@ async function newOwner() {
         origin: options.origin ?? 'agent',
       });
 
-      await runs.markFinished(runId, ownerUserId, 'completed');
+      await runsRepository.markFinished(runId, ownerUserId, 'completed');
 
       const reply = await repository.create({
         chatId,
@@ -114,7 +114,37 @@ async function newOwner() {
   const remove = (messageId: string) =>
     as((tx) => tx.delete(messages).where(eq(messages.id, messageId)));
 
-  return { ownerUserId, newChat, turn, append, remove, find };
+  /** A monitor notice moves the Run to a host message that gets no reply. */
+  const moveToNotice = (chatId: string, runId: string) =>
+    as(async (tx) => {
+      const notice = await new MessagesRepository(tx).create({
+        chatId,
+        role: 'user',
+        senderUserId: null,
+        parts: [],
+      });
+
+      await tx
+        .update(runs)
+        .set({ messageId: notice.id })
+        .where(eq(runs.id, runId));
+
+      return notice;
+    });
+
+  const moveTo = (runId: string, messageId: string) =>
+    as((tx) => tx.update(runs).set({ messageId }).where(eq(runs.id, runId)));
+
+  return {
+    ownerUserId,
+    newChat,
+    turn,
+    append,
+    remove,
+    moveTo,
+    moveToNotice,
+    find,
+  };
 }
 
 describe('DroppedChatMessagesRepository.findForWindow', () => {
@@ -172,6 +202,35 @@ describe('DroppedChatMessagesRepository.findForWindow', () => {
     await owner.append(runId, relay);
 
     expect(await owner.find(chatId, [host])).toMatchObject([relay]);
+  });
+
+  it('finds a Run by its newest reply when its last message has none', async () => {
+    const owner = await newOwner();
+    const { id: chatId } = await owner.newChat();
+    const { host, reply, runId } = await owner.turn(chatId);
+    const notice = await owner.moveToNotice(chatId, runId);
+    await owner.append(runId, relay);
+
+    const expected = [{ runId, messageId: notice.id, ...relay }];
+    expect(await owner.find(chatId, [notice])).toEqual(expected);
+    expect(await owner.find(chatId, [host, reply])).toEqual(expected);
+    expect(await owner.find(chatId, [host, reply, notice])).toEqual(expected);
+    // A usage without a Run id must not fail the read of the history.
+    expect(
+      await owner.find(chatId, [{ ...reply, usage: { runId: 'legacy' } }]),
+    ).toEqual([]);
+  });
+
+  it('leaves an earlier reply alone when the last message has its own', async () => {
+    const owner = await newOwner();
+    const { id: chatId } = await owner.newChat();
+    const { host, reply, runId } = await owner.turn(chatId);
+    const last = await owner.turn(chatId, { writer: runId });
+    await owner.moveTo(runId, last.host.id);
+    await owner.append(runId, relay);
+
+    expect(await owner.find(chatId, [host, reply])).toEqual([]);
+    expect(await owner.find(chatId, [last.reply])).toHaveLength(1);
   });
 
   it('reads no event of a Run that the owner started with a message', async () => {

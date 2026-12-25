@@ -9,9 +9,9 @@ import {
 const relay = { ...droppedRelay, runId: "run-1", messageId: "host" };
 
 const rows = [
-  { id: "earlier", inReplyTo: null },
-  { id: "host", inReplyTo: null },
-  { id: "reply", inReplyTo: "host" },
+  { id: "earlier", inReplyTo: null, usage: null },
+  { id: "host", inReplyTo: null, usage: null },
+  { id: "reply", inReplyTo: "host", usage: null },
 ];
 
 describe("groupDroppedMessages", () => {
@@ -23,6 +23,30 @@ describe("groupDroppedMessages", () => {
       { rowId: "reply", items: [relay] },
     ]);
     expect(groupDroppedMessages([relay], rows.slice(0, 1))).toEqual([]);
+  });
+
+  it("places it on the last reply of the Run when no loaded row is its message", () => {
+    const { runId } = droppedRelay;
+    const moved = { ...droppedRelay, messageId: "monitor-notice" };
+    const written = { inReplyTo: "host", usage: { runId } };
+
+    const loaded = [
+      { id: "host", inReplyTo: null, usage: null },
+      { ...written, id: "first" },
+      { ...written, id: "last" },
+      { id: "next", inReplyTo: null, usage: null },
+    ];
+
+    expect(groupDroppedMessages([moved], loaded)).toEqual([
+      { rowId: "last", items: [moved] },
+    ]);
+    // The newer page then holds the message of the Run.
+    expect(
+      groupDroppedMessages(
+        [moved, { ...moved }],
+        [...loaded, { id: "monitor-notice", inReplyTo: null, usage: null }],
+      ),
+    ).toEqual([{ rowId: "monitor-notice", items: [moved] }]);
   });
 
   it("keeps one of each Run and kind", () => {

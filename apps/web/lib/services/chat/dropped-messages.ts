@@ -1,11 +1,12 @@
 import type { UIMessage } from "ai";
 
 import type { DroppedChatMessageResponse } from "../../api/generated/models";
-import type { ChatMessageResponse } from "./history";
+import { runIdFromMessageMetadata, type ChatMessageResponse } from "./history";
 
 /** The relays and notices that Stead dropped in one turn. */
 export type DroppedMessagesOfTurn = {
-  /** The message of the Run, or the reply when that message is not loaded. */
+  /** The message of the Run, or, when that message is not loaded, the reply to
+   *  it or the last loaded reply that the Run wrote. */
   rowId: string;
   items: Array<DroppedChatMessageResponse>;
 };
@@ -14,14 +15,18 @@ export type DroppedMessagesOfTurn = {
  *  same dropped message, and a repeated job can record it twice. */
 export function groupDroppedMessages(
   dropped: ReadonlyArray<DroppedChatMessageResponse>,
-  messages: ReadonlyArray<Pick<ChatMessageResponse, "id" | "inReplyTo">>,
+  messages: ReadonlyArray<
+    Pick<ChatMessageResponse, "id" | "inReplyTo" | "usage">
+  >,
 ): Array<DroppedMessagesOfTurn> {
   const turns: Array<DroppedMessagesOfTurn> = [];
+  const newestFirst = [...messages].reverse();
 
   for (const item of dropped) {
     const row =
       messages.find(({ id }) => id === item.messageId) ??
-      messages.find(({ inReplyTo }) => inReplyTo === item.messageId);
+      messages.find(({ inReplyTo }) => inReplyTo === item.messageId) ??
+      newestFirst.find((row) => runIdFromMessageMetadata(row) === item.runId);
 
     if (row === undefined) continue;
 
