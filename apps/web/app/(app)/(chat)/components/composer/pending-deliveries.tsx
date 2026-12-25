@@ -9,7 +9,7 @@ import {
 
 import { IconButtonTooltip } from "@/components/icon-button-tooltip";
 import type { ChatDeliveryResponse } from "@/lib/api/generated/models";
-import { senderChatTitle } from "@/lib/services/chat/chat-message-notice";
+import { otherChatTitle } from "@/lib/services/chat/chat-message-notice";
 import { deliveryFiles, deliveryText } from "@/lib/services/chat/deliveries";
 
 const MODE_LABEL = {
@@ -39,7 +39,7 @@ function chatMessageText({
   messageKind,
   senderTitle,
 }: ChatDeliveryResponse): string {
-  const title = senderChatTitle(senderTitle ?? null);
+  const title = otherChatTitle(senderTitle ?? null);
 
   if (messageKind === "relay") return `Final reply from ${title}`;
 
