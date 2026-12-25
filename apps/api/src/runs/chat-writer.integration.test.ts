@@ -590,4 +590,56 @@ describe('a write of a Run to another Chat', () => {
       },
     );
   });
+
+  describe('a Stop or a deletion around a message', () => {
+    it('The owner stops one of two Chats', async () => {
+      const a = await source();
+      const chatId = await recipient();
+      await t.callWrite(a.context, `chat://${chatId}`);
+      const b = await t.latestRun(chatId);
+      expect(
+        await t.callWrite(await t.claim(b), `chat://${a.run.chatId}`),
+      ).toMatchObject({ delivery: 'steered' });
+
+      // The Stop of the API, and the end that its worker gives the Run.
+      await t.fx.db((tx) =>
+        new RunsRepository(tx).requestCancel(b.id, t.fx.userId),
+      );
+      await t.settle(b, 'cancelled');
+
+      expect(await t.requireRun(a.run.id)).toMatchObject({
+        finishedAt: null,
+        cancelRequestedAt: null,
+      });
+      expect(
+        await t.callWrite(a.context, `chat://${chatId}`, {
+          content: 'Review round 4',
+        }),
+      ).toMatchObject({ delivery: 'started' });
+      expect(await t.latestRun(chatId)).toMatchObject({
+        origin: 'agent',
+        writeChainId: a.run.writeChainId,
+      });
+    });
+
+    it('A Chat with a pending message is deleted', async () => {
+      const a = await source();
+      const { chatId } = await t.sourceRun();
+      const path = `chat://${chatId}`;
+      expect(await t.callWrite(a.context, path)).toMatchObject({
+        delivery: 'steered',
+      });
+
+      expect(await t.pendingIds(chatId)).toHaveLength(1);
+      await t.chatsService().deleteChat(t.fx.userId, chatId);
+
+      // The policy of the item names its owner only, so a row that stayed shows.
+      expect(await t.pendingIds(chatId)).toEqual([]);
+      expect(await t.requireRun(a.run.id)).toMatchObject({
+        finishedAt: null,
+        cancelRequestedAt: null,
+      });
+      expect(await t.callWrite(a.context, path)).toEqual(NOT_FOUND);
+    });
+  });
 });

@@ -195,8 +195,8 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "The owner lists and withdraws a pending message"
   - `native-file-tools`: "A write result carries no content"
   - `tool-result-rendering`: "A write renders one status line"
-- [ ] 2.11 Verify Stop, deletion, the public view, and a follow-up Run on a message-started turn.
-      Layer 3 proves "A Chat-to-Chat message stays out of the public view".
+- [x] 2.11 Verify Stop, deletion, the public view, and a follow-up Run on a message-started turn.
+      Layer 3 proves "A Chat-to-Chat message stays out of the public view" with stored rows. Layer 2f proves the scenarios through `write`. One exception stays with the stored rows of layer 3: "A steered message rides an owner message". The public projection reads stored parts and cannot see what made them.
   - "A Stop ends one Run only"
   - "The deletion of a Chat changes only that Chat"
   - "A Chat-to-Chat message stays out of the public view"

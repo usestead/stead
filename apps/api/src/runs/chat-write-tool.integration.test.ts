@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { isRecord, type UnknownRecord } from '@workspace/runtime-safety';
 import { asc, eq } from 'drizzle-orm';
 
+import { toRunUserMessage } from '../chats/chat-message-parts';
+import { isContextItemPart } from '../chats/context-item';
 import { SharedChatsController } from '../chats/shared-chats.controller';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import {
@@ -21,6 +23,7 @@ import {
   type Run,
   type WorkspacePin,
 } from '../db/schema';
+import { ProviderFailure } from '../models/provider-failure';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { answer, call, flatten } from '../testing/run-segments.test-fixture';
 import {
@@ -406,6 +409,109 @@ describe('write on a Chat locator in the model loop', () => {
       release();
     }
 
+    await t.quiescent();
+  });
+
+  /** Chat A wrote to an idle Chat B, whose model then plays `steps`. */
+  async function messageTo(
+    b: Chat,
+    steps: Steps,
+    during?: (stepIndex: number) => Promise<void>,
+  ) {
+    script(t, b, steps, during);
+
+    const source = await runWith([
+      call('send', 'write', { path: `chat://${b.id}`, content: BODY }),
+      answer('I asked Chat B'),
+    ]);
+
+    await t.quiescent();
+    const [message] = await receivedIn(t, b.id);
+
+    return { source, started: await t.requireRun(message?.runId ?? '') };
+  }
+
+  /** The `chat-message` items in the history of a Chat. */
+  const itemsOf = async (chatId: string) =>
+    (await t.fx.messages(chatId))
+      .flatMap(({ parts }) => parts)
+      .filter(isContextItemPart)
+      .filter(({ data }) => data.producer === 'chat-message');
+
+  it('The sender Chat is deleted after a delivery', async () => {
+    const b = await idleChat(t);
+    const { source } = await messageTo(b, [answer('done')]);
+
+    await t.chatsService().deleteChat(t.fx.userId, source.chatId);
+
+    expect(await itemsOf(b.id)).toMatchObject([
+      { data: { payload: { title: 'Chat chat-write-tool', body: BODY } } },
+    ]);
+
+    // The history still names the locator, and a write to it finds no Chat.
+    script(t, b, [
+      call('back', 'write', { path: `chat://${source.chatId}`, content: BODY }),
+      answer('That Chat is gone'),
+    ]);
+    const next = await t.fx.terminal((await t.send(b.id)).id);
+
+    expect(await outputsOf(t, next.id)).toMatchObject([{ type: 'not_found' }]);
+  });
+
+  it('A Continue after a message-started Run failed', async () => {
+    const b = await idleChat(t);
+
+    const { started } = await messageTo(
+      b,
+      [
+        [
+          ...answer('Reading first'),
+          ...call('look', 'read', { path: 'chat://' }),
+        ],
+      ],
+      (step) =>
+        step === 0
+          ? Promise.resolve()
+          : Promise.reject(
+              new ProviderFailure('the provider refused the request', {
+                code: 'invalid_request',
+              }),
+            ),
+    );
+
+    expect(started).toMatchObject({ origin: 'agent', status: 'failed' });
+    const [item, ...others] = await itemsOf(b.id);
+    expect(others).toEqual([]);
+    const { prompts } = t.fx.harness.models;
+    const before = prompts.length;
+
+    const resumed = await t.followUp(started, 'continue');
+
+    const host = (await t.fx.messages(b.id)).find(
+      ({ id }) => id === resumed.messageId,
+    );
+
+    if (!host) throw new Error('The host message was not found.');
+
+    // The route of the API dispatches the admitted Run.
+    await dispatchRun({
+      queue: t.fx.harness.queue,
+      chatId: b.id,
+      runId: resumed.id,
+      userId: t.fx.userId,
+      modelId: resumed.modelId,
+      userMessage: toRunUserMessage(host),
+    });
+
+    expect(await t.fx.terminal(resumed.id)).toMatchObject({
+      messageId: started.messageId,
+      status: 'completed',
+    });
+    const [request = []] = prompts.slice(before);
+    const text = item?.data.text ?? '';
+    expect(text).toContain(BODY);
+    expect(flatten(request).join('\n').split(text)).toHaveLength(2);
+    expect(await itemsOf(b.id)).toEqual([item]);
     await t.quiescent();
   });
 });
