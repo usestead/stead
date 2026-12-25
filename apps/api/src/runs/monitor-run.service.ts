@@ -204,7 +204,9 @@ export class MonitorRunService {
       return;
     }
 
-    const run = await this.hostRuns.createHostRun(tx, scope, resolved, 'owner');
+    const run = await this.hostRuns.createHostRun(tx, scope, resolved, {
+      origin: 'owner',
+    });
 
     await assignBatch(tx, scope, {
       id: batch.delivery.id,

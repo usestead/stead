@@ -31,6 +31,7 @@ import { RunDispatchService } from './run-dispatch.service';
 import { eventsSinceLatestDelivery } from './run-segment-queries';
 import { RunsRepository } from './runs-repository';
 import { RunWaitService } from './run-wait.service';
+import { WriteChainsRepository } from './write-chains-repository';
 import { type RunUserMessage } from './run-execution.service';
 import {
   couldBeUndispatchedMonitorWake,
@@ -226,12 +227,10 @@ export class JobNoticeRunService {
 
     if (resolved === undefined) return;
 
-    const runJob = await this.createHostRun(
-      tx,
-      owner,
-      resolved,
-      first.settings.origin ?? 'owner',
-    );
+    const runJob = await this.createHostRun(tx, owner, resolved, {
+      origin: first.settings.origin ?? 'owner',
+      writeChainId: await jobWriteChain(tx, first),
+    });
 
     await deliveries.deliverPendingJobNotices(owner.chatId, owner.ownerUserId, {
       messageId: runJob.userMessage.id,
@@ -263,7 +262,7 @@ export class JobNoticeRunService {
     tx: Db,
     owner: ChatOwner,
     resolved: ResolvedSendSettings,
-    origin: Run['origin'],
+    start: { origin: Run['origin']; writeChainId?: string | undefined },
   ): Promise<RunJob & { userMessage: RunUserMessage }> {
     // Both derived starters keep the Owner's choice and clear any dropped hold.
     await storeSelectionUpdate(
@@ -286,7 +285,7 @@ export class JobNoticeRunService {
         userId: owner.ownerUserId,
         chatId: owner.chatId,
         ...runSelectionFields(resolved),
-        origin,
+        ...start,
         targetRunId: randomUUID(),
       },
       message,
@@ -348,6 +347,16 @@ const RUN_STARTING_JOB_STATES: ReadonlyArray<ChatJob['state']> = [
 
 function startsNoticeRun(job: Pick<ChatJob, 'state'>): boolean {
   return RUN_STARTING_JOB_STATES.includes(job.state);
+}
+
+/** A job-notice Run joins the write chain of the Run that started its job. */
+async function jobWriteChain(
+  tx: Db,
+  { senderRef, ownerUserId }: ChatDelivery,
+): Promise<string | undefined> {
+  return senderRef === null
+    ? undefined
+    : new WriteChainsRepository(tx).findByJob(senderRef, ownerUserId);
 }
 
 async function lockQueuedHostRun(

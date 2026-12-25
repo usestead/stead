@@ -220,6 +220,7 @@ import {
   type CompletedRunWithTrigger,
   type RunEventType,
 } from './runs-repository';
+import { WriteChainsRepository } from './write-chains-repository';
 import * as projectSelectionRepository from './persistence/project-selection.repository';
 import type { ProjectBoundPayload } from './project-selection';
 import { NativeReceiptsRepository } from './persistence/native-receipts-repository';
@@ -976,6 +977,11 @@ function mockNormalExecutionRepositories() {
   vi.spyOn(ChatDeliveriesRepository.prototype, 'listPending').mockResolvedValue(
     [],
   );
+
+  const startNewChain = vi
+    .spyOn(WriteChainsRepository.prototype, 'startNewChain')
+    .mockResolvedValue();
+
   vi.spyOn(
     ChatDeliveriesRepository.prototype,
     'deliverPendingJobNotices',
@@ -1134,6 +1140,7 @@ function mockNormalExecutionRepositories() {
   return {
     markStarted,
     markFinished,
+    startNewChain,
     createAssistantReplyIfAbsent,
     storeAtDispatch,
     upsertRunningReply,
@@ -25730,6 +25737,11 @@ describe('RunExecutionService executeRun — run segments', () => {
     expect(
       appended.filter(({ type }) => type === 'run.quota_recovered'),
     ).toHaveLength(1);
+    // The command of the owner reached the Run, also as its last act.
+    expect(spies.startNewChain).toHaveBeenCalledExactlyOnceWith(
+      run.id,
+      run.userId,
+    );
   });
 
   it('re-parks a final-answer summary with its accumulated charge and original prefix', async () => {

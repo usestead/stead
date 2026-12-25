@@ -28,6 +28,7 @@ import { type Db } from '../../db/tenant-db.service';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
 import { RunRowFenceRepository } from '../persistence/run-row-fence.repository';
 import { markCompactItemsDelivered } from '../compaction/mark-compact-items-delivered';
+import { WriteChainsRepository } from '../write-chains-repository';
 import { deliveryCause } from '../compaction/boundary-compaction-delivery';
 import { isCompactCommand } from '../../chats/commands';
 
@@ -59,6 +60,15 @@ export type {
   FirstEpochBaselines,
 } from '../segment-delivery-close';
 
+/** An owner item that reaches a Run moves it to a new write chain. A notice does not. */
+function ownerWriteChain(
+  items: ReadonlyArray<ChatDelivery>,
+): Pick<typeof runs.$inferInsert, 'writeChainId'> {
+  return items.some(({ producer }) => producer === 'owner')
+    ? { writeChainId: randomUUID() }
+    : {};
+}
+
 /**
  * Mark items delivered as `message`, move the Run onto it, and append the event.
  * The pointer moves after message creation because it has an immediate FK.
@@ -82,13 +92,8 @@ export async function moveRunToDelivery(
 ): Promise<string> {
   const { id: runId, userId } = locked;
 
-  const { items, message } = delivery;
-  await markDeliveryItems(tx, {
-    locked,
-    items,
-    commandItems: delivery.commandItems ?? [],
-    message,
-  });
+  const { items, message, commandItems = [] } = delivery;
+  await markDeliveryItems(tx, { locked, items, commandItems, message });
 
   const attemptId = randomUUID();
 
@@ -96,7 +101,11 @@ export async function moveRunToDelivery(
     runId,
     userId,
     fromAttemptId,
-    { messageId: message.id, activeAttemptId: attemptId },
+    {
+      messageId: message.id,
+      activeAttemptId: attemptId,
+      ...ownerWriteChain([...items, ...commandItems]),
+    },
   );
 
   if (!moved) throw new Error(`Run ${runId} could not move to its delivery.`);
@@ -171,6 +180,7 @@ export async function moveWaitingRunToDelivery(
     effort: delivery.effort,
     awaiting: null,
     currentJobId: delivery.nextJobId,
+    ...ownerWriteChain(items),
   });
 
   await new RunEventsRepository(tx).append(locked.id, 'run.resumed', {
@@ -268,6 +278,11 @@ async function settleFailedCompaction(input: {
   }
 
   await markCompactItemsDelivered(tx, commandItems, locked.userId, locked.id);
+
+  // The Run may continue without a move, and the command still reached it.
+  if (commandItems.length > 0)
+    await new WriteChainsRepository(tx).startNewChain(locked.id, locked.userId);
+
   await new RunEventsRepository(tx).append(locked.id, eventType, {});
 }
 

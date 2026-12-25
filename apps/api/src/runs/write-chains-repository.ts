@@ -5,9 +5,11 @@
  * datastore with an error, never counted.
  */
 
+import { randomUUID } from 'node:crypto';
+
 import { and, eq, lt, notExists, sql } from 'drizzle-orm';
 
-import { chatDeliveries, runs, writeChains } from '../db/schema';
+import { chatDeliveries, chatJobs, runs, writeChains } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
 
 export class WriteChainsRepository {
@@ -35,6 +37,37 @@ export class WriteChainsRepository {
       .returning({ count: writeChains.count });
 
     return charged?.count;
+  }
+
+  /** Move a Run to a new chain, because an action of the owner reached it. */
+  async startNewChain(runId: string, ownerUserId: string): Promise<void> {
+    await this.db
+      .update(runs)
+      .set({ writeChainId: randomUUID() })
+      .where(and(eq(runs.id, runId), eq(runs.userId, ownerUserId)));
+  }
+
+  /** The chain that the Run which started a background job is on now. */
+  async findByJob(
+    jobId: string,
+    ownerUserId: string,
+  ): Promise<string | undefined> {
+    const [row] = await this.db
+      .select({ writeChainId: runs.writeChainId })
+      .from(chatJobs)
+      .innerJoin(
+        runs,
+        and(eq(runs.id, chatJobs.runId), eq(runs.chatId, chatJobs.chatId)),
+      )
+      .where(
+        and(
+          eq(chatJobs.id, jobId),
+          eq(chatJobs.ownerUserId, ownerUserId),
+          eq(runs.userId, ownerUserId),
+        ),
+      );
+
+    return row?.writeChainId;
   }
 
   /**

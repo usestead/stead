@@ -46,6 +46,39 @@ describe('WriteChainsRepository', () => {
     ]);
   });
 
+  it("moves the owner's Run to a new chain", async () => {
+    const { repository, queries } = makeRepository();
+
+    await repository.startNewChain('run-1', 'owner-1').catch(() => null);
+
+    expect(queries).toEqual([
+      {
+        sql:
+          'update "runs" set "write_chain_id" = $1' +
+          ' where (("runs"."id" = $2) and ("runs"."user_id" = $3))',
+        params: [expect.stringMatching(/^[\da-f-]{36}$/u), 'run-1', 'owner-1'],
+      },
+    ]);
+  });
+
+  it("reads the chain of the Run that started the owner's job", async () => {
+    const { repository, queries } = makeRepository();
+
+    await repository.findByJob('job-1', 'owner-1').catch(() => null);
+
+    expect(queries).toEqual([
+      {
+        sql:
+          'select "runs"."write_chain_id" from "chat_jobs"' +
+          ' inner join "runs" on (("runs"."id" = "chat_jobs"."run_id")' +
+          ' and ("runs"."chat_id" = "chat_jobs"."chat_id"))' +
+          ' where (("chat_jobs"."id" = $1) and ("chat_jobs"."owner_user_id" = $2)' +
+          ' and ("runs"."user_id" = $3))',
+        params: ['job-1', 'owner-1', 'owner-1'],
+      },
+    ]);
+  });
+
   it("removes only the owner's chains that no Run and no item holds", async () => {
     const { repository, queries } = makeRepository();
 

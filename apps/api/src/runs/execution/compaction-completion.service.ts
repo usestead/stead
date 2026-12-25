@@ -1,9 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import {
-  RunSettlement,
-  type FinishRunInput,
-  type FinishRunResult,
-} from './run-settlement.service';
+import { type FinishRunInput, type FinishRunResult } from './finish-run';
+import { RunSettlement } from './run-settlement.service';
 import { retryAbortedTransaction } from './retry-aborted-transaction';
 import { RunsRepository } from '../runs-repository';
 import {
