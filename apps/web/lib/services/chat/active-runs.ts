@@ -203,6 +203,14 @@ function holdsUnsentHostMessage({
   );
 }
 
+function holdsUnsentHistory(queryClient: QueryClient, chatId: string): boolean {
+  return queryClient
+    .getQueriesData<InfiniteData<ChatMessagesResponse, number | null>>({
+      queryKey: chatQueryKeys.messages(chatId),
+    })
+    .some(([, history]) => history?.pages.some(holdsUnsentHostMessage));
+}
+
 /**
  * Reads the Chat's history again when it holds the message of the live Run
  * without its notices. Stead stores the notices of a host message only when it
@@ -216,11 +224,15 @@ export function refreshUnsentHostMessage(
   chatId: string,
   runId: string,
 ): void {
-  const unsent = queryClient
-    .getQueriesData<InfiniteData<ChatMessagesResponse, number | null>>({
-      queryKey: chatQueryKeys.messages(chatId),
-    })
-    .some(([, history]) => history?.pages.some(holdsUnsentHostMessage));
+  if (!holdsUnsentHistory(queryClient, chatId)) return;
 
-  if (unsent) void refreshRunHistory(queryClient, chatId, runId);
+  // The refresh joins a read in flight, which can predate the request or load
+  // only an older page. Then one more read follows.
+  const joins =
+    queryClient.isFetching({ queryKey: chatQueryKeys.messages(chatId) }) > 0;
+
+  void refreshRunHistory(queryClient, chatId, runId).then(() => {
+    if (joins && holdsUnsentHistory(queryClient, chatId))
+      void refreshRunHistory(queryClient, chatId, runId);
+  });
 }

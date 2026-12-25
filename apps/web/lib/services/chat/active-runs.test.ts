@@ -243,14 +243,31 @@ describe("refreshUnsentHostMessage", () => {
     expect(chat.read).not.toHaveBeenCalled();
   });
 
-  it("keeps a read of an older page that is in flight", async () => {
+  it("reads the latest page once more after a read of an older page", async () => {
+    const chat = openChat(delivered());
+    const older = chat.observer.fetchNextPage();
+
+    refreshUnsentHostMessage(chat.queryClient, "chat-1", "run-2");
+    await older;
+    // The read in flight keeps its older page, and its answer has no notices.
+    expect(chat.observer.getCurrentResult().data?.pages).toHaveLength(2);
+    expect(chat.read).toHaveBeenCalledOnce();
+
+    chat.store(sent);
+    await vi.waitFor(() => expect(chat.shown()).toEqual(sent));
+    expect(chat.observer.getCurrentResult().data?.pages).toHaveLength(2);
+  });
+
+  it("does not repeat that read while the message has no notices", async () => {
     const chat = openChat(delivered());
     const older = chat.observer.fetchNextPage();
 
     refreshUnsentHostMessage(chat.queryClient, "chat-1", "run-2");
     await older;
 
-    expect(chat.observer.getCurrentResult().data?.pages).toHaveLength(2);
-    expect(chat.read).toHaveBeenCalledOnce();
+    // The older page, then one read of the two pages.
+    await vi.waitFor(() => expect(chat.read).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(chat.read).toHaveBeenCalledTimes(3);
   });
 });
