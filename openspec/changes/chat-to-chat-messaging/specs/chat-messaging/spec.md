@@ -998,7 +998,7 @@ A Chat send MUST NOT create a pending item with the producer kind `chat`. A send
 
 ### Requirement: The owner lists and withdraws a pending message
 
-`GET /api/v1/chats/:chatId/deliveries` MUST list each pending Chat-to-Chat message with the producer kind `chat`, its kind, the locator of the sender Chat, and the stored title of the sender Chat. The stored title MUST be null when the sender Chat had no title at the write. The web client MUST show a placeholder for a null title. `DELETE` MUST withdraw it. A withdrawn message MUST reach no Run, and the sender Chat MUST get no notice of the withdrawal.
+`GET /api/v1/chats/:chatId/deliveries` MUST list each pending Chat-to-Chat message with the producer kind `chat`. Each one MUST have its kind, the locator of the sender Chat, and the stored title of the sender Chat. The stored title MUST be null when the sender Chat had no title at the write. The web client MUST show a placeholder for a null title. `DELETE` MUST withdraw it. A withdrawn message MUST reach no Run, and the sender Chat MUST get no notice of the withdrawal.
 
 #### Scenario: The owner withdraws a pending message
 
