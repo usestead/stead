@@ -921,6 +921,20 @@ describe('chat deliveries — the queue mode', () => {
     async function pendingMessage() {
       const senderChatId = await createChat();
       const { chatId, runId } = await chatWithLiveRun();
+      const [owned] = await messagesOf(chatId);
+
+      // The record of an owner send gives the Chat its owner-accepted mode, and
+      // the selection its model. Without either, a message starts no Run there.
+      await tenantDb.runAs(userAId, async (tx) => {
+        await new RunEventsRepository(tx).append(runId, 'run.created', {
+          messageId: owned?.id,
+        });
+        await new ChatsRepository(tx).setModelSelection(chatId, userAId, {
+          selector: MODEL,
+          effort: null,
+          revision: 1,
+        });
+      });
 
       const item = await tenantDb.runAs(userAId, (tx) =>
         new ChatMessageDeliveriesRepository(tx).insertPending({
@@ -938,11 +952,11 @@ describe('chat deliveries — the queue mode', () => {
         }),
       );
 
-      return { chatId, senderChatId, item };
+      return { chatId, runId, senderChatId, item };
     }
 
-    it('lists a pending Chat-to-Chat message and withdraws it', async () => {
-      const { chatId, senderChatId, item } = await pendingMessage();
+    it('The owner withdraws a pending message', async () => {
+      const { chatId, runId, senderChatId, item } = await pendingMessage();
       const url = `/api/v1/chats/${chatId}/deliveries`;
 
       const row = {
@@ -975,6 +989,11 @@ describe('chat deliveries — the queue mode', () => {
       const after = await request(http).get(url).set('Cookie', cookieA);
 
       expect(after.body).toEqual({ items: [], paused: false });
+
+      await settle(runId, 'completed');
+
+      expect((await runsOf(chatId)).map(({ id }) => id)).toEqual([runId]);
+      expect(await itemsOf(senderChatId)).toEqual([]);
     });
 
     it('Another owner sees no pending message', async () => {
