@@ -179,8 +179,9 @@ there. These controls bound it:
   a deleted Chat, and an absent Chat give one `not_found`. RLS applies in every
   permission mode.
 - The started Run takes the lower of two modes: the mode of the Run that wrote,
-  and the mode the owner last accepted in the recipient Chat. A Chat with no
-  such mode takes no message. A live Run with a higher mode than the writer never
+  and the mode the owner last accepted in the recipient Chat. If the operator
+  does not enable that mode, the Run takes the highest enabled mode below it. A
+  Chat in which the owner accepted no mode takes no message. A live Run with a higher mode than the writer never
   takes the message.
 - A message is a context item with a sender that Stead names. It is not text of
   the owner, and it grants no tool and no permission.
@@ -536,7 +537,7 @@ the detail.
   change files or run commands.
 - **Injected text in one Chat can direct another Chat of the same owner.** A Run
   that reads hostile text can send a message. The recipient Chat acts on it with
-  its own Workspace. Its final reply goes back to the sender. The
+  its own Workspace. Its final reply can go back to the sender. The
   permission mode of the started Run bounds writes and shell commands. It does
   not bound reads.
 - **A monitor is outside the mode limit of a message.** A Run that a
