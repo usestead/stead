@@ -15,6 +15,7 @@ import {
   type Run,
   type ChatModelSelection,
 } from '../db/schema';
+import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
 import {
   InstanceConfigService,
@@ -240,15 +241,16 @@ export class JobNoticeRunService {
     await this.dispatch.enqueueInTransaction(tx, runJob);
   }
 
-  resolveMonitorRunSettings(
-    mode: Run['permissionMode'],
+  /** The settings of a host Run on the Chat's stored model and effort. */
+  resolveStoredRunSettings(
+    permissionMode: PermissionMode,
     stored: ChatModelSelection | null,
     now: Date,
   ) {
     return tryResolveItemRunSettings({
       models: this.models,
       enabledPermissionModes: this.instanceConfig.config.tools.permissionModes,
-      settings: { permissionMode: mode === 'bypass' ? 'default' : mode },
+      settings: { permissionMode },
       stored,
       now,
     });

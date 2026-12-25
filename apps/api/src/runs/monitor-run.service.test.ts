@@ -7,12 +7,16 @@ import {
   type Chat,
   type ChatDelivery,
   type ChatJob,
+  type Run,
 } from '../db/schema';
+import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db, type TenantRunner } from '../db/tenant-db.service';
 import { type BashMonitorObserver } from '../jobs/bash-monitor-observer.service';
 import { BashMonitorSource } from '../jobs/bash-registry/bash-monitor-source';
 import { BashMonitorStore } from '../jobs/bash-registry/bash-monitor-store';
 import { asDouble } from '../testing/support';
+import { type JobNoticeRunService } from './job-notice-run.service';
+import * as messageRunMode from './chat-messages/message-run-mode';
 import { MonitorRunService } from './monitor-run.service';
 import { MonitorRegistry } from './monitor-registry';
 import { MonitorStore } from './monitor-store';
@@ -116,14 +120,17 @@ function runFixture(source: MonitorRegistry) {
 
   vi.spyOn(allowance, 'nextMonitorWakeAt').mockResolvedValue(new Date(0));
 
+  const resolveStoredRunSettings =
+    vi.fn<JobNoticeRunService['resolveStoredRunSettings']>();
+
   const service = new MonitorRunService(tenantDb, source, {
     createHostRun: vi.fn(),
-    resolveMonitorRunSettings: vi.fn(),
+    resolveStoredRunSettings,
     dispatchHostRun: vi.fn(),
     startAfterRunCompletion: vi.fn(),
   });
 
-  return { service, tx, complete, lock };
+  return { service, tx, complete, lock, resolveStoredRunSettings };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -286,4 +293,49 @@ it('cannot commit after expiry, withdrawal, denial, or archive removes eligibili
     service.commit(tx, trigger, prepared, () => true),
   ).resolves.toEqual([]);
   expect(complete).not.toHaveBeenCalled();
+});
+
+it.each<[PermissionMode, PermissionMode]>([
+  ['bypass', 'default'],
+  ['default', 'default'],
+  ['read-only', 'read-only'],
+])(
+  'a monitor Run in a Chat the owner used in %s takes %s',
+  async (accepted, expected) => {
+    const { service, tx, resolveStoredRunSettings } = fixture();
+    const now = new Date('2026-11-23T13:00:00.000Z');
+    vi.spyOn(messageRunMode, 'latestOwnerMode').mockResolvedValue(accepted);
+    vi.spyOn(RunsRepository.prototype, 'findLatestByChatId').mockResolvedValue(
+      asDouble<Run>({ status: 'completed' }),
+    );
+
+    await service.inspectionDelay(
+      tx,
+      asDouble<Chat>({
+        id: scope.chatId,
+        ownerUserId: scope.ownerUserId,
+        modelSelection: null,
+      }),
+      now,
+    );
+
+    expect(resolveStoredRunSettings).toHaveBeenCalledExactlyOnceWith(
+      expected,
+      null,
+      now,
+    );
+  },
+);
+
+it('a monitor starts no Run in a Chat without an owner-accepted mode', async () => {
+  const { service, tx, resolveStoredRunSettings } = fixture();
+  vi.spyOn(messageRunMode, 'latestOwnerMode').mockResolvedValue(undefined);
+  vi.spyOn(RunsRepository.prototype, 'findLatestByChatId').mockResolvedValue(
+    asDouble<Run>({ status: 'completed' }),
+  );
+
+  await expect(
+    service.inspectionDelay(tx, asDouble<Chat>({ id: 'chat' }), new Date()),
+  ).resolves.toBe('run_unavailable');
+  expect(resolveStoredRunSettings).not.toHaveBeenCalled();
 });
