@@ -14,15 +14,3 @@ export function pgErrorCode(err: unknown): string | undefined {
     ? err['cause']['code']
     : undefined;
 }
-
-/** Whether the error, or the driver error it wraps, violates `uniqueIndex`. */
-export function violatesUnique(err: unknown, uniqueIndex: string): boolean {
-  if (!isRecord(err)) return false;
-
-  return [err, err['cause']].some(
-    (link) =>
-      isRecord(link) &&
-      link['code'] === '23505' &&
-      link['constraint_name'] === uniqueIndex,
-  );
-}

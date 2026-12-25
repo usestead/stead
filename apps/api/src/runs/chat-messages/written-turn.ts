@@ -4,9 +4,10 @@
  * owner in the recipient Chat.
  */
 
-import { and, eq, gt, lte, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gt, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
+import { formatChatLocator } from '../../chats/chat-locator';
 import { ChatMessageDeliveriesRepository } from '../../chats/chat-message-deliveries.repository';
 import {
   messages,
@@ -79,6 +80,33 @@ async function ownerSentBetween(
     .limit(1);
 
   return sent.length > 0;
+}
+
+/**
+ * Whether a Run of the turn wrote to the Chat `chatId`, by the result that each
+ * accepted write leaves on its Run. It outlives the Chat that got the message.
+ */
+export async function turnWroteTo(
+  tx: Db,
+  turn: WrittenTurn,
+  { chatId, ownerUserId }: { chatId: string; ownerUserId: string },
+): Promise<boolean> {
+  const wrote = await tx
+    .select({ sequence: runEvents.sequence })
+    .from(runEvents)
+    .innerJoin(runs, eq(runs.id, runEvents.runId))
+    .where(
+      and(
+        eq(runs.userId, ownerUserId),
+        inArray(runEvents.runId, [...turn.runIds]),
+        eq(runEvents.eventType, 'native.result'),
+        sql`${runEvents.payload}->'result'->>'status' = 'success'`,
+        sql`${runEvents.payload}->'result'->>'path' = ${formatChatLocator(chatId)}`,
+      ),
+    )
+    .limit(1);
+
+  return wrote.length > 0;
 }
 
 /**

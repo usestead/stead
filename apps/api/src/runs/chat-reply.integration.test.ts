@@ -13,6 +13,7 @@ import { chatDeliveries, messages, runs, type Run } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
+import { flatten } from '../testing/run-segments.test-fixture';
 import { waitFor } from '../testing/support';
 import { createUser } from '../testing/worker-harness';
 import { ChatMessageReplyService } from './chat-messages/chat-message-reply.service';
@@ -128,7 +129,7 @@ describe('the end of a Run of a message-started turn', () => {
   }
 
   it('A Run ends without a write: one relay of the visible text starts a Run in the idle Chat', async () => {
-    const { a, item, run } = await startedTurn('read-only');
+    const { a, item, run } = await startedTurn();
     const long = 'Done: 3 files changed\n'.padEnd(50_000, '.');
 
     const ended = await complete(run, [
@@ -154,10 +155,8 @@ describe('the end of a Run of a message-started turn', () => {
       state: 'delivered',
       runId: answer.id,
     });
-    // The lower of `read-only` of the ended Run and `read-only` of Chat A.
     expect(answer).toMatchObject({
       origin: 'agent',
-      permissionMode: 'read-only',
       writeChainId: run.writeChainId,
     });
     expect(await t.chainCount(run.writeChainId)).toBe(1);
@@ -172,6 +171,30 @@ describe('the end of a Run of a message-started turn', () => {
     expect(await t.chainCount(run.writeChainId)).toBe(1);
     expect(await drops(run)).toEqual([]);
   });
+
+  it.each<[PermissionMode, PermissionMode]>([
+    ['read-only', 'default'],
+    ['bypass', 'read-only'],
+  ])(
+    'A relay of a %s Run starts a Run in an idle Chat with the owner mode %s, with the lower mode',
+    async (ended, accepted) => {
+      const { a, run } = await startedTurn(ended);
+      expect(run.permissionMode).toBe(ended);
+      await t.settle(
+        await t.send(a, { permissionMode: accepted }),
+        'completed',
+      );
+
+      await complete(run);
+
+      const relay = (await receivedIn(t, a)).at(-1);
+      expect(relay?.settings).toMatchObject({ permissionMode: ended });
+      expect(await t.latestRun(a)).toMatchObject({
+        id: relay?.runId,
+        permissionMode: 'read-only',
+      });
+    },
+  );
 
   it('Two Runs of one turn that answer at once send one relay', async () => {
     const { a, run } = await startedTurn();
@@ -216,6 +239,17 @@ describe('the end of a Run of a message-started turn', () => {
     await complete(run);
 
     expect(await kindsIn(a)).toEqual(['written']);
+    expect(await drops(run)).toEqual([]);
+  });
+
+  it('A Run wrote back to a Chat that the owner then deleted: no relay is owed', async () => {
+    const { a, run } = await startedTurn();
+    await t.callWrite(await t.claim(run), `chat://${a}`);
+    await t.settle(await t.latestRun(a), 'completed');
+    await t.chatsService().deleteChat(t.fx.userId, a);
+
+    await complete(run);
+
     expect(await drops(run)).toEqual([]);
   });
 
@@ -296,7 +330,7 @@ describe('the end of a Run of a message-started turn', () => {
     expect(await t.chainCount(run.writeChainId)).toBe(2);
   });
 
-  it.each(['cancelled', 'completed'] as const)(
+  it.each(['cancelled', 'completed', 'failed', 'expired'] as const)(
     'A Stop sends nothing for a Run that ends %s',
     async (status) => {
       const { a, run } = await startedTurn();
@@ -440,20 +474,27 @@ describe('the end of a Run of a message-started turn', () => {
         ...(await tx.select().from(chatDeliveries)),
       ]),
     ).toEqual([]);
+
+    // The same job with the real owner sends the relay.
+    await send(ended);
+    expect(await kindsIn(a)).toEqual(['relay']);
   });
 });
 
 describe('the job of an ended Run on a worker', () => {
   const t = useChatMessageRunsFixture('chat-reply-job', { runsConcurrency: 1 });
 
-  it('relays the reply that a worker stored, and the exchange stops', async () => {
+  it('relays the reply that a worker stored to the model of Chat A, and the exchange stops', async () => {
     const b = await t.fx.terminal((await t.sourceRun()).id);
     const source = await t.fx.terminal((await t.sourceRun()).id);
     const { startedRunId = '' } = await t.write(source, b.chatId);
     const run = await t.fx.terminal(startedRunId);
 
+    const { queue, models } = t.fx.harness;
+    const before = models.prompts.length;
+
     const enqueue = (runId: string) =>
-      t.fx.harness.queue.enqueue(
+      queue.enqueue(
         CHAT_MESSAGE_REPLIES_QUEUE,
         { runId, userId: t.fx.userId },
         { id: runId },
@@ -471,6 +512,31 @@ describe('the job of an ended Run on a worker', () => {
 
     const answer = await t.fx.terminal(relay.runId ?? '');
     expect(answer).toMatchObject({ status: 'completed', origin: 'agent' });
+
+    // The first request of the Run that the relay started holds its item.
+    const [request, ...others] = models.prompts.slice(before);
+    expect(others).toEqual([]);
+    expect(flatten(request ?? []).join('\n')).toMatch(
+      new RegExp(
+        `producer="chat-message"[^]*final reply[^]*chat://${b.chatId}/${relay.replySeq}[^]*done[^]*</chat-message>`,
+        'u',
+      ),
+    );
+
+    // The end of that Run owes nothing.
+    await enqueue(answer.id);
+    await waitFor(
+      async () =>
+        (await queue.jobState(CHAT_MESSAGE_REPLIES_QUEUE, answer.id)) ===
+          'completed' || undefined,
+      20_000,
+      'the job of the Run that the relay started',
+    );
+    expect(await receivedIn(t, b.chatId)).toMatchObject([
+      { messageKind: 'written' },
+    ]);
+    expect(await receivedIn(t, source.chatId)).toHaveLength(1);
+
     // The id of the job is the id of the Run, so a second enqueue is no job.
     expect(await enqueue(run.id)).toBeNull();
   });

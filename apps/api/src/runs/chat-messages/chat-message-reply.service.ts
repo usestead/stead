@@ -11,7 +11,6 @@ import {
   type ChatMessageAnswer,
 } from '../../chats/chat-message-deliveries.repository';
 import { ChatsRepository } from '../../chats/chats-repository';
-import { violatesUnique } from '../../db/pg-error';
 import { type Chat, type Run } from '../../db/schema';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import {
@@ -29,7 +28,7 @@ import {
   sendChatMessage,
   type ChatMessageRefusal,
 } from './send-chat-message';
-import { writtenTurnOf } from './written-turn';
+import { turnWroteTo, writtenTurnOf, type WrittenTurn } from './written-turn';
 
 /** Why Stead dropped a relay or a notice, as its Run event records it. */
 type DropReason =
@@ -78,7 +77,7 @@ export class ChatMessageReplyService {
     // The check constraint of a Chat-to-Chat message guarantees its sender.
     if (!turn || turn.message.senderRef === null) return;
 
-    const { message, runIds } = turn;
+    const { message } = turn;
     const content = await owedAnswer(tx, run, message.id);
 
     if (!content) return;
@@ -94,21 +93,15 @@ export class ChatMessageReplyService {
     );
 
     // Read under the lock, so of two Runs of one turn only the first sends.
-    const answered = await new ChatMessageDeliveriesRepository(tx).hasAnswer(
-      recipient,
-      content,
-      runIds,
-    );
+    if (await isSettled(tx, run, { turn, content, recipient })) return;
 
-    const events = new RunEventsRepository(tx);
-
-    const dropped = await events.findFirstByType(
-      run.id,
-      run.userId,
-      'chat_message.dropped',
-    );
-
-    if (answered || dropped) return;
+    // The delete of the recipient Chat also deleted what the turn wrote there.
+    if (
+      !chat &&
+      content.kind === 'relay' &&
+      (await turnWroteTo(tx, turn, recipient))
+    )
+      return;
 
     const reason = chat
       ? await this.trySend(tx, chat, run, content)
@@ -116,7 +109,7 @@ export class ChatMessageReplyService {
 
     if (reason === undefined) return;
 
-    await events.append(run.id, 'chat_message.dropped', {
+    await new RunEventsRepository(tx).append(run.id, 'chat_message.dropped', {
       kind: content.kind,
       reason,
       recipientChatId: recipient.chatId,
@@ -156,19 +149,46 @@ export class ChatMessageReplyService {
       if (error instanceof ChatMessageRefusedError)
         return DROP_REASONS[error.refusal.reason];
 
-      // The answer is already sent. The lock above makes this a last guard.
-      if (violatesUnique(error, 'chat_deliveries_answer_unique'))
-        return undefined;
-
       throw error;
     }
   }
 }
 
+/** Whether the turn has its answer, or `run` recorded that it was dropped. */
+async function isSettled(
+  tx: Db,
+  run: Run,
+  {
+    turn,
+    content,
+    recipient,
+  }: {
+    turn: WrittenTurn;
+    content: ChatMessageAnswer;
+    recipient: { chatId: string; ownerUserId: string };
+  },
+): Promise<boolean> {
+  const answered = await new ChatMessageDeliveriesRepository(tx).hasAnswer(
+    recipient,
+    content,
+    turn.runIds,
+  );
+
+  if (answered) return true;
+
+  const dropped = await new RunEventsRepository(tx).findFirstByType(
+    run.id,
+    run.userId,
+    'chat_message.dropped',
+  );
+
+  return dropped !== undefined;
+}
+
 /**
- * What the end of `run` owes for the written message `answersDeliveryId`. A
- * `completed` Run that the owner stopped owes nothing, because a relay starts
- * work in another Chat after that Stop.
+ * What the end of `run` owes for the written message `answersDeliveryId`. A Run
+ * that the owner stopped owes nothing, whatever its status, because a relay or
+ * a notice starts work in another Chat after that Stop.
  */
 async function owedAnswer(
   tx: Db,
@@ -177,11 +197,12 @@ async function owedAnswer(
 ): Promise<ChatMessageAnswer | undefined> {
   const { status } = run;
 
+  if (run.cancelRequestedAt !== null) return undefined;
+
   if (status === 'failed' || status === 'expired')
     return { kind: 'failure', answersDeliveryId, endedRunStatus: status };
 
-  if (status !== 'completed' || run.cancelRequestedAt !== null)
-    return undefined;
+  if (status !== 'completed') return undefined;
 
   const reply = await finalReplyOf(tx, run);
 

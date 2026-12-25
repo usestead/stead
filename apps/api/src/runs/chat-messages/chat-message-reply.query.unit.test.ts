@@ -12,10 +12,11 @@ import {
 } from '../../chats/chats-repository';
 import { users, type Run } from '../../db/schema';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
+import { chatDeliveryRow } from '../../testing/chat-delivery-rows';
 import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
 import { finalReplyOf } from './final-reply';
-import { writtenTurnOf } from './written-turn';
+import { turnWroteTo, writtenTurnOf } from './written-turn';
 
 let container: Awaited<ReturnType<typeof startMigratedPostgres>>;
 let client: Sql;
@@ -436,5 +437,44 @@ describe('ChatMessageDeliveriesRepository.hasAnswer', () => {
       failure: false,
       otherTurn: false,
     });
+  });
+});
+
+describe('turnWroteTo', () => {
+  const chatA = crypto.randomUUID();
+  const path = `chat://${chatA}`;
+
+  it.each([
+    ['an accepted write', 'native.result', { status: 'success', path }, true],
+    ['a failed write', 'native.result', { status: 'error', path }, false],
+    [
+      'a write to another Chat',
+      'native.result',
+      { status: 'success', path: `chat://${crypto.randomUUID()}` },
+      false,
+    ],
+    ['another event', 'tool.completed', { status: 'success', path }, false],
+  ] as const)('%s', async (_case, eventType, result, expected) => {
+    const b = await chatB();
+    const { host, first } = await b.started();
+    const second = await b.run(host, { source: first });
+    const later = await b.run(host);
+    await b.as((tx) =>
+      new RunEventsRepository(tx).append(first.id, eventType, { result }),
+    );
+
+    const wrote = async (run: Run, runIds: Array<string>, reader = b.userId) =>
+      tenantDb.runAs(reader, (tx) =>
+        turnWroteTo(
+          tx,
+          { message: chatDeliveryRow(), runIds: [run.id, ...runIds] },
+          { chatId: chatA, ownerUserId: reader },
+        ),
+      );
+
+    expect(await wrote(second, [first.id])).toBe(expected);
+    // A Run outside the turn, and another owner.
+    expect(await wrote(later, [])).toBe(false);
+    expect(await wrote(first, [], crypto.randomUUID())).toBe(false);
   });
 });

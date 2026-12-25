@@ -57,6 +57,7 @@ function setup(
     reply?: { body: string; replySeq: number } | null;
     chat?: Chat | null;
     answered?: boolean;
+    wrote?: boolean;
     dropped?: boolean;
     accepted?: PermissionMode;
     delivery?: 'started' | 'queued' | null;
@@ -94,6 +95,10 @@ function setup(
         ? { message: written, runIds: [job.runId, 'first-run'] }
         : (state.turn ?? undefined),
     );
+
+  const wroteTo = vi
+    .spyOn(writtenTurn, 'turnWroteTo')
+    .mockResolvedValue(state.wrote ?? false);
 
   const findReply = vi
     .spyOn(finalReply, 'finalReplyOf')
@@ -170,6 +175,7 @@ function setup(
     run,
     findRun,
     findTurn,
+    wroteTo,
     findReply,
     lock,
     hasAnswer,
@@ -218,9 +224,9 @@ describe('ChatMessageReplyService.send', () => {
   });
 
   it.each(['failed', 'expired'] as const)(
-    'sends a failure notice for a %s Run, also after a Stop, and reads no reply',
+    'sends a failure notice for a %s Run, and reads no reply',
     async (status) => {
-      const t = setup({ run: { status, cancelRequestedAt: new Date() } });
+      const t = setup({ run: { status } });
       await t.send();
 
       expect(t.admit.mock.calls[0]?.[1]).toMatchObject(notice(status));
@@ -256,10 +262,12 @@ describe('ChatMessageReplyService.send', () => {
     ],
     ['the Run was cancelled', { run: { status: 'cancelled' } }],
     ['the Run still waits', { run: { status: 'awaiting_quota' } }],
-    [
-      'the owner stopped the completed Run',
-      { run: { cancelRequestedAt: new Date() } },
-    ],
+    ...(['completed', 'failed', 'expired'] as const).map(
+      (status): [string, Parameters<typeof setup>[0]] => [
+        `the owner stopped the ${status} Run`,
+        { run: { status, cancelRequestedAt: new Date() } },
+      ],
+    ),
     ['the final reply has no text', { reply: null }],
   ])('sends nothing and locks no Chat when %s', async (_case, state) => {
     const t = setup(state);
@@ -283,6 +291,28 @@ describe('ChatMessageReplyService.send', () => {
 });
 
 describe('a relay or a notice that Stead cannot send', () => {
+  it('records no relay to a deleted Chat that the turn wrote to', async () => {
+    const t = setup({ chat: null, wrote: true });
+    await t.send();
+
+    expect(t.wroteTo).toHaveBeenCalledExactlyOnceWith(
+      t.tx,
+      { message: written, runIds: [job.runId, 'first-run'] },
+      { chatId: 'chat-a', ownerUserId: 'owner-1' },
+    );
+    expect(t.append).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a failure notice', { run: { status: 'failed' as const }, chat: null }],
+    ['a relay to a Chat that exists', { count: null }],
+  ])('records %s also after a write', async (_case, state) => {
+    const t = setup({ ...state, wrote: true });
+    await t.send();
+
+    expect(t.append).toHaveBeenCalledOnce();
+  });
+
   it.each<[string, Parameters<typeof setup>[0], string]>([
     [
       'chat_archived',
@@ -321,21 +351,6 @@ describe('a relay or a notice that Stead cannot send', () => {
 });
 
 describe('a failure of the transaction', () => {
-  it('takes a second answer of the unique index as sent', async () => {
-    const t = setup();
-    t.admit.mockRejectedValue(
-      Object.assign(new Error('duplicate'), {
-        code: '23505',
-        constraint_name: 'chat_deliveries_answer_unique',
-      }),
-    );
-
-    await t.send();
-
-    expect(t.runAs).toHaveBeenCalledOnce();
-    expect(t.append).not.toHaveBeenCalled();
-  });
-
   it.each([
     ['a deadlock', Object.assign(new Error('deadlock'), { code: '40P01' })],
     ['a queue id collision', new RunEnqueueCollisionError('run', 'run')],
