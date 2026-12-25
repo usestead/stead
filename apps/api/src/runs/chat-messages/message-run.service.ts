@@ -120,7 +120,8 @@ export class MessageRunService {
       tx,
     ).lockFirstPending(owner.chatId, owner.ownerUserId);
 
-    // The check constraint of a `chat` item guarantees both fields.
+    // Two check constraints guarantee the fields: `chat_deliveries_monitor_settings`
+    // the settings, and `chat_deliveries_chat_message` the write chain.
     if (!oldest?.settings || oldest.writeChainId === null) return undefined;
 
     const live = await new RunsRepository(tx).findActiveByChatId(

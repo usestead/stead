@@ -21,6 +21,7 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { answer, call } from '../testing/run-segments.test-fixture';
 import { createUser } from '../testing/worker-harness';
+import { latestOwnerMode } from './chat-messages/message-run-mode';
 import {
   MessageRunService,
   type AdmittedMessage,
@@ -121,6 +122,18 @@ describe('a message to a Chat with no live Run', () => {
     const first = await t.latestRun(chatId);
     expect(first).toMatchObject({ origin: 'agent', permissionMode: 'default' });
     await t.settle(first, 'completed');
+
+    await t.write(await t.sourceRun('bypass'), chatId);
+
+    expect(await t.latestRun(chatId)).toMatchObject({
+      origin: 'agent',
+      permissionMode: 'bypass',
+    });
+  });
+
+  it('An owner /compact sets the owner-accepted mode', async () => {
+    const { chatId } = await recipient('default');
+    await t.settle(await t.compact(chatId, 'bypass'), 'completed');
 
     await t.write(await t.sourceRun('bypass'), chatId);
 
@@ -245,6 +258,32 @@ describe('a message to a Chat with no live Run', () => {
     // The result tells the writer that its own message waits.
     expect(fourth.item.state).toBe('pending');
     expect(await t.pendingIds(live.chatId)).toEqual([fourth.item.id]);
+  });
+
+  it('Two messages at once start one Run', async () => {
+    const [first, second] = [await t.sourceRun(), await t.sourceRun()];
+    const { chatId } = await recipient();
+    let late: ReturnType<typeof t.write> | undefined;
+
+    const early = await t.write(first, chatId, 'round 3', async () => {
+      late = t.write(second, chatId, 'round 4');
+      // It waits before it reads the Chat, so it sees what the first commits.
+      await t.chatLockWaiter();
+    });
+
+    const waited = await late;
+
+    expect(early.item).toMatchObject({
+      state: 'delivered',
+      runId: early.startedRunId,
+    });
+    expect(waited?.startedRunId).toBeUndefined();
+    expect(waited?.item.state).toBe('pending');
+    expect(await t.pendingIds(chatId)).toEqual([waited?.item.id]);
+    expect((await t.runsOf(chatId)).map(({ status }) => status)).toEqual([
+      'completed',
+      'queued',
+    ]);
   });
 
   it('A pending owner item prevents no start, and the pause of the queue stays', async () => {
@@ -483,6 +522,20 @@ describe('a message to a Chat with no live Run', () => {
         ),
       ).toBeUndefined();
       expect(await t.pendingIds(chat.id)).toEqual([item.id]);
+    });
+
+    it('reads no owner-accepted mode', async () => {
+      const { other, chat } = await startableChat();
+
+      const modeAs = (identity: string, ownerUserId: string) =>
+        asOther(identity, (tx) =>
+          latestOwnerMode(tx, { chatId: chat.id, ownerUserId }),
+        );
+
+      expect(await modeAs(t.fx.userId, t.fx.userId)).toBe('default');
+      expect(await modeAs(t.fx.userId, other)).toBeUndefined();
+      expect(await modeAs(other, t.fx.userId)).toBeUndefined();
+      expect(await modeAs(other, other)).toBeUndefined();
     });
 
     it('locks no pending message', async () => {

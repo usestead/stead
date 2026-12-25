@@ -13,6 +13,8 @@ import { type Run } from '../db/schema';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { deliverPendingSteering } from './control/segment-delivery';
 import { RunsRepository } from './runs-repository';
+import { createUser } from '../testing/worker-harness';
+import { WriteChainsRepository } from './write-chains-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
   throw new Error(
@@ -70,6 +72,70 @@ describe('write chain membership', () => {
     expect(new Set(started.map(({ id }) => id)).size).toBe(5);
     expect(new Set(started.map(({ writeChainId }) => writeChainId)).size).toBe(
       5,
+    );
+  });
+
+  it('Two Chats share one write chain', async () => {
+    const first = await sentRun();
+    const second = await t.settle(await sentRun(), 'completed');
+
+    const { startedRunId = '' } = await t.write(first, second.chatId);
+    const started = await t.requireRun(startedRunId);
+    await t.settle(first, 'completed');
+    const back = await t.write(started, first.chatId);
+    const answered = await t.requireRun(back.startedRunId ?? '');
+
+    expect(started.chatId).toBe(second.chatId);
+    expect(answered.chatId).toBe(first.chatId);
+    expect([started.writeChainId, answered.writeChainId]).toEqual([
+      first.writeChainId,
+      first.writeChainId,
+    ]);
+    expect(second.writeChainId).not.toBe(first.writeChainId);
+  });
+
+  it('Another owner reads and moves no write chain of a Run', async () => {
+    const run = await sentRun();
+    const job = await t.startJob(run);
+    const { harness, userId } = t.fx;
+    const other = await createUser(harness.db, 'chain-other');
+
+    const chains = <T>(
+      identity: string,
+      work: (repository: WriteChainsRepository) => Promise<T>,
+    ) =>
+      harness.tenantDb.runAs(identity, (tx) =>
+        work(new WriteChainsRepository(tx)),
+      );
+
+    // Another identity, and a forged owner under each identity.
+    for (const [identity, owner] of [
+      [other, userId],
+      [other, other],
+      [userId, other],
+    ] as const) {
+      expect(
+        await chains(identity, (repository) =>
+          repository.findByJob(job.id, owner),
+        ),
+      ).toBeUndefined();
+      await chains(identity, (repository) =>
+        repository.startNewChain(run.id, owner),
+      );
+      expect((await t.requireRun(run.id)).writeChainId).toBe(run.writeChainId);
+    }
+
+    // The owner reaches both, so only the owner check refused.
+    expect(
+      await chains(userId, (repository) =>
+        repository.findByJob(job.id, userId),
+      ),
+    ).toBe(run.writeChainId);
+    await chains(userId, (repository) =>
+      repository.startNewChain(run.id, userId),
+    );
+    expect((await t.requireRun(run.id)).writeChainId).not.toBe(
+      run.writeChainId,
     );
   });
 

@@ -13,6 +13,7 @@ import { InstanceConfigService } from '../instance-config/instance-config.servic
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { answer } from '../testing/run-segments.test-fixture';
 import { waitFor } from '../testing/support';
+import { MessageRunService } from './chat-messages/message-run.service';
 import { RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -158,6 +159,77 @@ describe('a pending message at the end of a Run', () => {
 
     expect(await t.runsOf(chatId)).toHaveLength(1);
     expect(await t.pendingIds(chatId)).toEqual([item.id]);
+  });
+
+  it('A message that waits for the settlement of the live Run starts its own Run', async () => {
+    const source = await t.sourceRun('default');
+    const live = await t.send((await t.createChat()).id);
+    const service = t.service(MessageRunService);
+    let late: ReturnType<typeof t.write> | undefined;
+
+    vi.spyOn(service, 'startAfterCompletion').mockImplementationOnce(
+      async (tx, owner) => {
+        // The settlement holds the Chat and found no pending message.
+        await service.startAfterCompletion(tx, owner);
+        late = t.write(source, live.chatId);
+        await t.chatLockWaiter();
+      },
+    );
+
+    await t.settle(live, 'completed');
+    const written = await late;
+
+    expect(written?.item.state).toBe('delivered');
+    expect(await t.pendingIds(live.chatId)).toEqual([]);
+    expect(
+      (await t.runsOf(live.chatId)).map(({ id, status }) => ({ id, status })),
+    ).toEqual([
+      { id: live.id, status: 'completed' },
+      { id: written?.startedRunId, status: 'queued' },
+    ]);
+  });
+
+  it('A settlement that waits for a message starts the Run of that message', async () => {
+    const source = await t.sourceRun('default');
+    const live = await t.send((await t.createChat()).id);
+    let settling: Promise<Run> | undefined;
+
+    const { item, startedRunId } = await t.write(
+      source,
+      live.chatId,
+      'round 3',
+      async () => {
+        settling = t.settle(live, 'completed');
+        await t.chatLockWaiter();
+      },
+    );
+
+    // The message still found the Run live, and the settlement found it.
+    expect(startedRunId).toBeUndefined();
+    expect((await settling)?.status).toBe('completed');
+    const started = await startedOn(item.id);
+    expect(await t.pendingIds(live.chatId)).toEqual([]);
+    expect(
+      (await t.runsOf(live.chatId)).map(({ id, status }) => ({ id, status })),
+    ).toEqual([
+      { id: live.id, status: 'completed' },
+      { id: started?.id, status: 'queued' },
+    ]);
+  });
+
+  it('A job notice goes first after a monitor Run that had nothing to deliver', async () => {
+    const { live, item, chatId } = await heldMessage('bypass');
+    await t.settleJob(await t.startJob(live));
+    const [, notice = ''] = await t.pendingIds(chatId);
+
+    await t.settle(live, 'completed', { emptyMonitorTrigger: true });
+
+    expect(await startedOn(notice)).toMatchObject({
+      origin: 'owner',
+      permissionMode: 'bypass',
+    });
+    expect(await t.pendingIds(chatId)).toEqual([item.id]);
+    expect(await t.runsOf(chatId)).toHaveLength(2);
   });
 
   describe('a paused queue', () => {

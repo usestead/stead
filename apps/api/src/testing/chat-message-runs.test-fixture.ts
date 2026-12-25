@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { ChatLoopService } from '../chats/admission/chat-loop.service';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
@@ -40,6 +40,7 @@ import { RunWaitService } from '../runs/run-wait.service';
 import { RunsRepository } from '../runs/runs-repository';
 import { ArtifactsRepository } from '../tools/artifacts';
 import { newChatJob } from './chat-job-rows';
+import { waitFor } from './support';
 import {
   useSegmentsFixture,
   type SegmentFixtureOptions,
@@ -154,14 +155,24 @@ export function useChatMessageRunsFixture(
   const sourceRun = async (permissionMode: PermissionMode = 'default') =>
     send((await createChat()).id, { permissionMode });
 
-  /** What a `write` of `source` to `chat://<chatId>` commits. */
-  const write = (source: Run, chatId: string, body = 'Review round 3') =>
+  /**
+   * What a `write` of `source` to `chat://<chatId>` commits. `afterLock` runs
+   * while the transaction holds the Chat and has stored nothing.
+   */
+  const write = (
+    source: Run,
+    chatId: string,
+    body = 'Review round 3',
+    afterLock?: () => Promise<void>,
+  ) =>
     fx.db(async (tx) => {
       const chats = new ChatsRepository(tx);
       const chat = await chats.lock(chatId, fx.userId);
       const sender = await chats.findById(source.chatId, fx.userId);
 
       if (!chat || !sender) throw new Error('A Chat was not found.');
+
+      await afterLock?.();
 
       return service(MessageRunService).admit(tx, {
         chat,
@@ -170,6 +181,21 @@ export function useChatMessageRunsFixture(
         body,
       });
     });
+
+  /** Wait until another transaction waits for the lock of a Chat. */
+  const chatLockWaiter = () =>
+    waitFor(
+      async () => {
+        const waiting = await fx.harness.db.execute(sql`
+          SELECT 1 FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database()
+            AND query LIKE 'select %from "chats"%for update%'`);
+
+        return waiting.length > 0 ? true : undefined;
+      },
+      10_000,
+      'a transaction to wait for the lock of the Chat',
+    );
 
   async function followUp(source: Run, action: FollowUpAction): Promise<Run> {
     if (source.messageId === null) throw new Error('The Run has no message.');
@@ -192,7 +218,10 @@ export function useChatMessageRunsFixture(
   }
 
   /** The `/compact` of the owner on an idle Chat, which starts a compaction Run. */
-  async function compact(chatId: string): Promise<Run> {
+  async function compact(
+    chatId: string,
+    permissionMode: PermissionMode = 'default',
+  ): Promise<Run> {
     const { harness } = fx;
 
     await new ChatCommandsService(
@@ -209,7 +238,7 @@ export function useChatMessageRunsFixture(
       rawText: '/compact',
       parts: [{ type: 'text' }],
       messageId: randomUUID(),
-      permissionMode: 'default',
+      permissionMode,
     });
 
     return latestRun(chatId);
@@ -224,11 +253,16 @@ export function useChatMessageRunsFixture(
   }
 
   /** End a Run through the settlement transaction of a worker. */
-  async function settle(run: Run, status: TerminalRunStatus): Promise<Run> {
+  async function settle(
+    run: Run,
+    status: TerminalRunStatus,
+    options: { emptyMonitorTrigger?: true } = {},
+  ): Promise<Run> {
     await service(RunExecutionService).settleTerminalRun({
       userId: fx.userId,
       runId: run.id,
       status,
+      ...options,
     });
 
     return requireRun(run.id);
@@ -330,6 +364,7 @@ export function useChatMessageRunsFixture(
     send,
     sourceRun,
     write,
+    chatLockWaiter,
     followUp,
     compact,
     requireRun,
