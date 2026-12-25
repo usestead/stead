@@ -113,8 +113,14 @@ describe('live protocol contract', () => {
         type: 'chat.deliveries',
         chatId: LIVE_CHAT_ID,
         items: [liveDeliveryRecord(), liveDeliveryRecord({ effort: 'high' })],
+        paused: true,
       },
-      { type: 'chat.deliveries', chatId: LIVE_CHAT_ID, items: [] },
+      {
+        type: 'chat.deliveries',
+        chatId: LIVE_CHAT_ID,
+        items: [],
+        paused: false,
+      },
       { type: 'run.updated', run: liveRunRecord() },
       {
         type: 'run.updated',

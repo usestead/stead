@@ -21,7 +21,8 @@ const MODE_LABEL = {
 export type PendingDeliveriesProps = {
   /** The pending items, first to deliver first. */
   items: ReadonlyArray<ChatDeliveryResponse>;
-  /** The Chat has no live Run, so nothing delivers until the owner acts. */
+  /** The Chat's queue is paused, so no owner item starts a Run until the owner
+   *  acts. A Run can be live meanwhile. */
   paused: boolean;
   /** Steer now and Interrupt now apply: no compaction Run holds the Chat. */
   hurryable: boolean;
@@ -149,7 +150,7 @@ function PendingRow(props: RowActionsProps) {
  * Pending owner messages and job notices above the composer, in delivery
  * order. Owner items can be hurried, edited, or
  * deleted. A job notice shows its locator and state, and offers delete only.
- * With no live Run, pending owner items are labelled paused.
+ * A paused queue that holds an owner item is labelled paused.
  *
  * @summary producer-aware pending items above the composer
  */

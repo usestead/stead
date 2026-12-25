@@ -53,7 +53,7 @@ for each scenario of that requirement passes. Requirement names are from
 - [x] 1.4 Store the queue pause on the Chat: set it whenever a Run ends while owner items are pending and none of them starts a Run, clear it on each act of the owner, read it in promotion, and report it in the deliveries API (design D2). The migration sets it for each Chat that is paused today. Prove the completed-Run scenarios through a job-notice Run on a queue that a promotion paused, because no Chat-to-Chat message exists in this layer. Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation. Verify that `pnpm db:generate` reports no schema changes.
   - `run-steering`: "The queue pauses after a Run that does not complete"
   - `run-steering`: "Queue items start one Run each after a completed Run"
-- [ ] 1.5 Label the queue as paused from the stored state in the web client. Verify with stories. Update the queue pause paragraph of `SPEC.md`, and add `.changeset/chat-to-chat-messaging.md`.
+- [x] 1.5 Label the queue as paused from the stored state in the web client. Verify with stories. Update the queue pause paragraph of `SPEC.md`, and add `.changeset/chat-to-chat-messaging.md`.
   - `run-steering`: "The transcript shows delivered messages and interrupts"
 
 ## 2. `chat-to-chat-messaging/send`

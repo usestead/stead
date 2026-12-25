@@ -242,7 +242,11 @@ describe('recordJobFor', () => {
       Promise.resolve(o === owner && id === chat ? chatRecord : undefined),
     ),
     deliveries: vi.fn((o: string, id: string) =>
-      Promise.resolve(o === owner && id === chat ? [deliveryRecord] : []),
+      Promise.resolve(
+        o === owner && id === chat
+          ? { items: [deliveryRecord], paused: true }
+          : undefined,
+      ),
     ),
     machine: machineLookup,
     project: vi.fn((o: string, id: string) =>
@@ -277,12 +281,16 @@ describe('recordJobFor', () => {
     });
   });
 
-  it("replaces a Chat's whole pending list on any change to an item", async () => {
+  it("replaces a Chat's whole pending list, with its pause, on any change to it", async () => {
     expect(await load({ k: 'chat_deliveries', owner, chat })).toEqual({
       type: 'chat.deliveries',
       chatId: chat,
       items: [deliveryRecord],
+      paused: true,
     });
+    expect(
+      await load({ k: 'chat_deliveries', owner, chat: 'gone' }),
+    ).toBeUndefined();
   });
 
   it('replaces the whole pin list on any pin change', async () => {

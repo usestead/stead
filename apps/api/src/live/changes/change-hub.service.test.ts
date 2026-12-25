@@ -37,7 +37,9 @@ function makeListener() {
 function makeLoader(overrides: Partial<LiveRecordLoader> = {}) {
   return {
     chat: vi.fn(() => Promise.resolve(liveChatRecord())),
-    deliveries: vi.fn(() => Promise.resolve([liveDeliveryRecord()])),
+    deliveries: vi.fn(() =>
+      Promise.resolve({ items: [liveDeliveryRecord()], paused: false }),
+    ),
     machine: vi.fn(() => Promise.resolve(liveMachineRecord())),
     project: vi.fn(() => Promise.resolve(undefined)),
     pins: vi.fn(() => Promise.resolve(livePinRecords())),

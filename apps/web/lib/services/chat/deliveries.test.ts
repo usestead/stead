@@ -8,6 +8,8 @@ import {
   type Mock,
 } from "vitest";
 
+import { QueryClient } from "@tanstack/react-query";
+
 import type {
   ChatDeliveryResponse,
   ChatLatestRunResponse,
@@ -27,8 +29,10 @@ import {
   sendableText,
   isRunActive,
   sendDelivery,
+  updateDeliveries,
   withdrawDelivery,
 } from "./deliveries";
+import { chatQueryKeys } from "./queries";
 
 const CHAT_ID = "a5dc235e-1de8-4aad-84d8-e0e247b6a135";
 
@@ -331,5 +335,38 @@ describe("what an item carries", () => {
         filename: "shot.png",
       },
     ]);
+  });
+});
+
+describe("updateDeliveries", () => {
+  const key = chatQueryKeys.deliveries(CHAT_ID);
+
+  it("changes the items and keeps the stored pause", () => {
+    const client = new QueryClient();
+    client.setQueryData(key, {
+      items: [item("q1", "queue"), item("q2", "queue")],
+      paused: true,
+    });
+
+    updateDeliveries(client, CHAT_ID, (items) => items.slice(1));
+
+    expect(client.getQueryData(key)).toEqual({
+      items: [item("q2", "queue")],
+      paused: true,
+    });
+  });
+
+  it("starts a Chat with no cached list from an empty, unpaused one", () => {
+    const client = new QueryClient();
+
+    updateDeliveries(client, CHAT_ID, (items) => [
+      ...items,
+      item("q1", "queue"),
+    ]);
+
+    expect(client.getQueryData(key)).toEqual({
+      items: [item("q1", "queue")],
+      paused: false,
+    });
   });
 });

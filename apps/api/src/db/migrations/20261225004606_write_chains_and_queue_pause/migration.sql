@@ -11,6 +11,14 @@
 --    runs with no Owner identity, so FORCE is lifted on the three tables that
 --    the statement reads or writes, and restored after it. The statement may
 --    run again: it leaves a Chat that is already paused unchanged.
+-- 3. Drizzle cannot express CREATE FUNCTION or CREATE TRIGGER. The trigger on
+--    "chats" sends the `chat_deliveries` pointer when the pause is set or
+--    cleared, because the live `chat.deliveries` message reports the pause and
+--    a Run that ends with only queue items pending changes no item. The
+--    function is separate from `llame_notify_change`, whose `chats` branch
+--    sends the Chat record. The payload holds the kind, the Owner id, and the
+--    Chat id only, because NOTIFY is outside RLS. It is an invoker function
+--    owned by `app`, not SECURITY DEFINER (P3 does not apply).
 CREATE TABLE "write_chains" (
 	"id" uuid PRIMARY KEY,
 	"owner_user_id" text NOT NULL,
@@ -27,6 +35,19 @@ CREATE INDEX "runs_write_chain_id_idx" ON "runs" ("write_chain_id");--> statemen
 ALTER TABLE "write_chains" ADD CONSTRAINT "write_chains_owner_user_id_users_id_fkey" FOREIGN KEY ("owner_user_id") REFERENCES "users"("id") ON DELETE CASCADE;--> statement-breakpoint
 CREATE POLICY "write_chains_owner" ON "write_chains" AS PERMISSIVE FOR ALL TO public USING (owner_user_id = current_setting('app.current_user_id', true));--> statement-breakpoint
 ALTER TABLE "write_chains" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION stead_notify_queue_pause_change() RETURNS trigger AS $$
+BEGIN
+  PERFORM pg_notify('llame_changes', jsonb_build_object(
+    'k', 'chat_deliveries', 'owner', NEW.owner_user_id, 'chat', NEW.id)::text);
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;--> statement-breakpoint
+CREATE OR REPLACE TRIGGER chats_notify_queue_pause
+  AFTER UPDATE OF queue_paused_at
+  ON chats
+  FOR EACH ROW
+  WHEN (OLD.queue_paused_at IS DISTINCT FROM NEW.queue_paused_at)
+  EXECUTE FUNCTION stead_notify_queue_pause_change();--> statement-breakpoint
 ALTER TABLE "chats" NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "chat_deliveries" NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "runs" NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint

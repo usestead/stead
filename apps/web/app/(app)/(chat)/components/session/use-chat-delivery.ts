@@ -489,7 +489,7 @@ function deliveryItemActions(
   };
 }
 
-/** The Chat's pending items and the Run state they wait on. */
+/** The Chat's pending items, its queue pause, and the Run state they wait on. */
 function useDeliveryState(
   chatId: string,
   exists: boolean,
@@ -498,14 +498,18 @@ function useDeliveryState(
 ) {
   // A draft's first message shows before the server has stored the Chat;
   // until the send is accepted there is nothing to list, only a 404.
-  const items = useChatDeliveries(chatId, exists && status !== "submitted");
+  const { items, paused } = useChatDeliveries(
+    chatId,
+    exists && status !== "submitted",
+  );
+
   const runActive = isRunActive({ status, latestRun });
 
   return {
     items,
     runActive,
-    /** No live Run, so nothing delivers until the owner acts. */
-    paused: !runActive && items.length > 0,
+    /** As the API stores it: a live Run does not end the pause. */
+    paused,
     /** Steer now and Interrupt now wait while a compaction Run is live. */
     hurryable: !isCompactionLive(latestRun),
   };

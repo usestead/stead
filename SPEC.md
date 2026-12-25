@@ -122,10 +122,16 @@ transaction takes the Chat's first pending `queue` item, stores it as a user
 message under the item's id, and creates its Run with the settings the item was
 sent with; each item starts one Run after the one before it completed, and an
 item whose model, effort, or permission mode a send would no longer accept stays
-pending. A Run that ends `failed`, `cancelled`, or `expired` promotes nothing,
-so the queue is paused until the owner sends a message, which starts its Run
-first, or a follow-up Run completes; withdrawing an item does not resume it. A
-Chat that is archived or gone promotes nothing. A send with `delivery` to an idle Chat starts a
+pending. A Run that ends `failed`, `cancelled`, or `expired` promotes nothing.
+The queue pause is stored on the Chat (`chats.queue_paused_at`). It is set when
+a Run ends while owner items are pending and none of them starts a Run: after a
+Run that did not complete, after a promotion whose item cannot start, and in an
+archived Chat. Promotion reads it, so a Run that completes on a paused queue
+starts no owner item. Each act of the owner clears it: a send, a follow-up Run,
+`/compact`, or a change of an item to steer or interrupt. Withdrawing an item
+does not. The deliveries list and the live `chat.deliveries` message both report
+the pause as `paused`, and a change of the pause alone also sends that message.
+A send with `delivery` to an idle Chat starts a
 Run like any send. See
 [`run-steering`](openspec/specs/run-steering/spec.md)
 and [`durable-runs`](openspec/specs/durable-runs/spec.md).

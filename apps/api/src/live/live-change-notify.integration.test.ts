@@ -5,18 +5,23 @@
  * - a rolled-back write notifies nothing;
  * - a run_events insert resolves its owner and chat through runs;
  * - a payload never carries record content (title, pending item text);
- * - a pending item change notifies the Chat it belongs to.
+ * - a pending item change notifies the Chat it belongs to;
+ * - a change of the queue pause notifies the same Chat, and a write that leaves
+ *   the pause as it is does not.
  *
  * TEST_DATABASE_URL-gated; run by test:integration.
  */
 
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { isRecord, type UnknownRecord } from '@workspace/runtime-safety';
 import { type Sql } from 'postgres';
 
+import { chats } from '../db/schema';
 import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
+import { QueuePauseRepository } from '../chats/queue-pause-repository';
 import { RunEventsRepository, RunsRepository } from '../runs/runs-repository';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
@@ -233,6 +238,52 @@ describeIfDb('llame_notify_change triggers', () => {
 
     expect(payload).toEqual({ k: 'chat_deliveries', owner: a, chat: chatId });
     expect(JSON.stringify(payload)).not.toContain('secret queued text');
+  });
+
+  it('notifies the pending list when the queue pause is set and when it is cleared', async () => {
+    const chatId = await newChat(a, 'Paused chat');
+
+    const pointers = () =>
+      received.filter(
+        (p) => p['k'] === 'chat_deliveries' && p['chat'] === chatId,
+      );
+
+    await tenantDb.runAs(a, (tx) =>
+      new ChatDeliveriesRepository(tx).insertPending({
+        id: crypto.randomUUID(),
+        chatId,
+        ownerUserId: a,
+        mode: 'queue',
+        parts: [{ type: 'text', text: 'later' }],
+        settings: { permissionMode: 'default' },
+      }),
+    );
+    await waitForPayload(() => pointers().length === 1);
+
+    await tenantDb.runAs(a, (tx) =>
+      new QueuePauseRepository(tx).pause(chatId, a),
+    );
+    await waitForPayload(() => pointers().length === 2);
+
+    await tenantDb.runAs(a, (tx) =>
+      new QueuePauseRepository(tx).clear(chatId, a),
+    );
+    await waitForPayload(() => pointers().length === 3);
+
+    // The pause was null and stays null, so nothing about the list changed.
+    await tenantDb.runAs(a, (tx) =>
+      tx.update(chats).set({ queuePausedAt: null }).where(eq(chats.id, chatId)),
+    );
+    const marker = await newChat(a, 'Marker');
+    await waitForPayload((p) => p['chat'] === marker);
+
+    expect(pointers()).toEqual(
+      Array.from({ length: 3 }, () => ({
+        k: 'chat_deliveries',
+        owner: a,
+        chat: chatId,
+      })),
+    );
   });
 
   it('notifies a machine status write without an owner', async () => {

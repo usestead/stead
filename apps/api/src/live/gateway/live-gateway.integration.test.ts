@@ -25,6 +25,7 @@ import {
 import { AppModule } from '../../app.module';
 import { configureApp } from '../../app.setup';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { QueuePauseRepository } from '../../chats/queue-pause-repository';
 import {
   ChatsRepository,
   MessagesRepository,
@@ -362,6 +363,26 @@ describe('LiveGatewayService', () => {
         },
       ]);
     }
+
+    // The pause changes no item, and still reaches every tab both ways.
+    const pausedIs = (paused: boolean) => (m: UnknownRecord) =>
+      pendingOf(m) && m['paused'] === paused;
+
+    await tenantDb.runAs(users.a.id, (tx) =>
+      new QueuePauseRepository(tx).pause(chatId, users.a.id),
+    );
+
+    for (const tab of [firstTab, secondTab]) {
+      await waitForMessage(tab, pausedIs(true));
+      tab.messages.length = 0;
+    }
+
+    await tenantDb.runAs(users.a.id, (tx) =>
+      new QueuePauseRepository(tx).clear(chatId, users.a.id),
+    );
+
+    for (const tab of [firstTab, secondTab])
+      await waitForMessage(tab, pausedIs(false));
 
     // A withdrawal replaces the list with an empty one on every tab.
     const withdrawn = await request(http)

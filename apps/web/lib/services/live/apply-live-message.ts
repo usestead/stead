@@ -39,7 +39,7 @@ import type {
  *   job state changed by the same transaction;
  * - pinned-item cards and search results take the new title or name;
  * - a deletion removes the record everywhere;
- * - `chat.deliveries` replaces the Chat's pending-item list;
+ * - `chat.deliveries` replaces the Chat's pending-item list and its queue pause;
  * - `pins.replaced` replaces the pin list;
  * - `machine.upserted` replaces the Machine with that name in the Machines
  *   list, or appends it when the list does not have it yet; `machine.deleted`
@@ -65,6 +65,7 @@ export function applyLiveMessage(
         chatQueryKeys.deliveries(message.chatId),
         {
           items: message.items,
+          paused: message.paused,
         },
       );
     case "machine.upserted":

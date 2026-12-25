@@ -176,7 +176,7 @@ export const OrderedRows: Story = {
 };
 
 /**
- * With no live Run nothing delivers on its own, and the stack says so.
+ * No owner item of a paused queue starts a Run on its own, and the stack says so.
  *
  * @summary a paused queue is labelled
  */
