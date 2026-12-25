@@ -13,6 +13,7 @@ import type { MachineSession } from '../../machines/machine-session';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { notifyRunControl } from '../../runs/run-control';
 import { RunsRepository } from '../../runs/runs-repository';
+import { WriteChainsRepository } from '../../runs/write-chains-repository';
 import { ChatsRepository } from '../chats-repository';
 
 type JobRpcClient = MachineSession['jobsClient'];
@@ -87,7 +88,11 @@ export async function finishChatDeletion(
     );
   }
 
-  return chats.deleteById(chatId, userId);
+  const deleted = await chats.deleteById(chatId, userId);
+
+  if (deleted) await new WriteChainsRepository(tx).deleteUnheld(userId);
+
+  return deleted;
 }
 
 export async function stopAndReleaseJob(

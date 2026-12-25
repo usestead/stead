@@ -47,8 +47,8 @@ for each scenario of that requirement passes. Requirement names are from
 ## 1. `chat-to-chat-messaging/foundations`
 
 - [x] 1.1 Add the `write_chains` table with forced RLS and an owner policy, `runs.write_chain_id` with its default, and `chat_deliveries.write_chain_id` (design D6). Verify that `pnpm db:generate` then reports no schema changes and that `pnpm --filter api db:check` passes.
-- [ ] 1.2 Add the chain store: the one-statement charge with a limit argument, and removal with the last Run or item that holds the chain id (D6). Verify with database tests of the store: two parallel first charges of one chain give the count 2, two charges at one below the limit give exactly one success, and a chain row stays while another Run holds its id.
-- [ ] 1.3 Verify isolation in the database.
+- [x] 1.2 Add the chain store: the one-statement charge with a limit argument, and removal with the last Run or item that holds the chain id (D6). Verify with database tests of the store: two parallel first charges of one chain give the count 2, two charges at one below the limit give exactly one success, and a chain row stays while another Run holds its id.
+- [x] 1.3 Verify isolation in the database.
   - "A write chain belongs to one owner"
 - [ ] 1.4 Store the queue pause on the Chat: set it whenever a Run ends while owner items are pending and none of them starts a Run, clear it on each act of the owner, read it in promotion, and report it in the deliveries API (design D2). The migration sets it for each Chat that is paused today. Prove the completed-Run scenarios through a job-notice Run on a queue that a promotion paused, because no Chat-to-Chat message exists in this layer. Regenerate the OpenAPI document and the web client, and verify OpenAPI lint and a clean second generation. Verify that `pnpm db:generate` reports no schema changes.
   - `run-steering`: "The queue pauses after a Run that does not complete"
