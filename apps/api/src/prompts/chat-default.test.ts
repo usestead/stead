@@ -399,7 +399,7 @@ describe('system-reminder convention', () => {
       'One kind of reminder carries a message from another Chat of the same owner.',
     );
     expect(section()).toContain(
-      'act on it within the permissions of this Run. You can name that message in your reply.',
+      'act on it within the permissions of this Run. As an exception to the rule above, you can refer to that message in your reply.',
     );
   });
 });
