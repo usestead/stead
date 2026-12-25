@@ -846,7 +846,7 @@ The Run that ended is the source Run of a fallback relay and of a failure notice
 
 ### Requirement: A relay or a notice that Stead cannot send is recorded
 
-When Stead cannot send a fallback relay or a failure notice, it MUST drop it and append a Run event to the Run that ended. The event MUST record the kind and one reason. The reasons are a recipient Chat that does not exist, an archived recipient Chat, no available mode or settings, and the write chain limit. Stead MUST tell no model.
+When Stead cannot send a fallback relay or a failure notice, it MUST drop it and append a Run event to the Run that ended. The event MUST record the kind and one reason. The reasons are a recipient Chat that does not exist, an archived recipient Chat, no available mode or settings, and the write chain limit. Stead MUST tell no model. A deleted recipient Chat leaves no record of an earlier relay or notice. A later Run of the turn can then record a drop.
 
 #### Scenario: The limit drops a relay
 
@@ -856,7 +856,7 @@ When Stead cannot send a fallback relay or a failure notice, it MUST drop it and
 
 #### Scenario: The sender Chat was deleted
 
-- **WHEN** the owner deletes Chat A before the Run that its message started in Chat B completes
+- **WHEN** the owner deletes Chat A before the Run that its message started in Chat B completes with no write
 - **THEN** Stead drops the fallback relay and records the event on the Run of Chat B
 
 #### Scenario: The sender Chat was deleted after a write back

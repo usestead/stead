@@ -264,9 +264,10 @@ no relay was owed, and it records no drop. It sends in a savepoint. A refusal ro
 and the charge. The outer transaction then records the drop on the ended Run. An archived Chat, a
 Chat that does not exist, and the write chain limit have a reason each. A Chat without an available
 mode and a Chat whose stored settings are not valid share the reason `unavailable`. A Run that has a
-drop event sends nothing more, so a redelivered job records one event. A relay can go out before the
-owner deletes the recipient Chat, and a Regenerate can then complete. That Run records a drop, which
-is true: its new reply went nowhere.
+drop event sends nothing more, so a redelivered job records one event. A relay or a notice can go out
+before the owner deletes the recipient Chat, and a follow-up Run can then end. That Run records a
+drop. This is a known limit: the deletion removed the record of the earlier relay or notice, so the
+worker cannot know that none was owed.
 
 The final reply is the reply to the last message that reached the Run. A last segment can store no
 reply, for example after a batch of a monitor that needs no answer. The relay then holds the newest
