@@ -281,6 +281,10 @@ test("the write chain limit stops an exchange", async ({ page, account }) => {
     await expect(
       log.getByText(`${CHAT_REPLIES.refused} ${token}`, { exact: true }),
     ).toBeVisible();
+    // Five tool calls of one reply are shown as one collapsed group.
+    await log
+      .getByRole("button", { name: "Worked through 5 steps, 1 failed" })
+      .click();
     await expect(writeRows(page)).toHaveCount(5);
 
     for (const index of [0, 1, 2, 3]) {
