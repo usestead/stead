@@ -68,6 +68,7 @@ describe('readChatMessage selector and result bounds', () => {
         runId: CHAT_ID,
         message: {
           kind: 'written',
+          writeBack: false,
           body: 'PRIVATE_ITEM',
           senderChatId: CHAT_ID,
           sourceRunId: CHAT_ID,

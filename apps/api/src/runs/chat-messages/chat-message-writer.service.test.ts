@@ -24,6 +24,7 @@ import {
 import { ChatMessageWriter } from './chat-message-writer.service';
 import * as runMode from './message-run-mode';
 import { type MessageRunService } from './message-run.service';
+import * as writtenTurn from './written-turn';
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -47,6 +48,7 @@ function setup(
     delivery?: 'started' | 'steered' | 'queued' | null;
     count?: number | null;
     limit?: number | null;
+    writeBack?: boolean;
     context?: Partial<ToolContext>;
   } = {},
 ) {
@@ -83,6 +85,10 @@ function setup(
     .mockImplementation(() =>
       step('lock', state.chat === null ? undefined : (state.chat ?? chatB)),
     );
+
+  const isWriteBack = vi
+    .spyOn(writtenTurn, 'isWriteBack')
+    .mockResolvedValue(state.writeBack ?? false);
 
   const findSender = vi
     .spyOn(ChatsRepository.prototype, 'findById')
@@ -158,6 +164,8 @@ function setup(
     begin,
     findRun,
     lock,
+    isWriteBack,
+    source,
     findSender,
     accepted,
     admit,
@@ -224,12 +232,21 @@ describe('ChatMessageWriter.write', () => {
       },
       kind: 'written',
       body: 'Review round 3',
+      writeBack: false,
     });
+    expect(t.isWriteBack).toHaveBeenCalledExactlyOnceWith(t.tx, t.source, B);
     expect(t.charge).toHaveBeenCalledExactlyOnceWith('chain-1', 'owner-1', 100);
     expect(t.append).toHaveBeenCalledExactlyOnceWith('run-a', 'native.result', {
       toolCallId: 'call-1',
       result,
     });
+  });
+
+  it('records that the message is a write back', async () => {
+    const t = setup({ writeBack: true });
+    await t.write();
+
+    expect(t.admit.mock.calls[0]?.[1]).toMatchObject({ writeBack: true });
   });
 
   it.each(['steered', 'queued'] as const)(

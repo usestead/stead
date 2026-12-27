@@ -44,17 +44,20 @@ const delivery = (overrides: Partial<ChatDelivery> = {}) =>
     messageTitle: 'Planner',
     messageBody: 'Review round 3',
     sourceRunId: SOURCE_RUN_ID,
+    writeBack: false,
     ...overrides,
   });
 
 const relay = {
   messageKind: 'relay' as const,
+  writeBack: null,
   answersDeliveryId: ANSWERED_ID,
   replySeq: 7,
 };
 
 const failure = {
   messageKind: 'failure' as const,
+  writeBack: null,
   messageBody: null,
   answersDeliveryId: ANSWERED_ID,
   endedRunStatus: 'expired' as const,
@@ -186,6 +189,7 @@ describe('createChatMessageContext', () => {
       runId: RUN_ID,
       message: {
         kind: 'written',
+        writeBack: false,
         senderChatId: CHAT_A,
         sourceRunId: SOURCE_RUN_ID,
         title: null,
@@ -302,6 +306,7 @@ describe('createChatMessageContext', () => {
     { senderRef: null },
     { sourceRunId: null },
     { messageBody: null },
+    { writeBack: null },
     { ...relay, messageBody: null },
     { ...relay, replySeq: null },
     { ...failure, endedRunStatus: null },

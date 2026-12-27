@@ -470,7 +470,7 @@ describe('seeded host history boundaries', () => {
     } as const;
 
     const contents = [
-      { kind: 'written', body: 'PRIVATE_MESSAGE_BODY' },
+      { kind: 'written', writeBack: false, body: 'PRIVATE_MESSAGE_BODY' },
       { kind: 'relay', ...answer },
       { kind: 'failure', ...answer },
     ] as const;

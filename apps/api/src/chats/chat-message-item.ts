@@ -44,7 +44,12 @@ const renderChatMessage = loadPackagedTemplate<
 
 /** What a Chat-to-Chat message holds, by its kind. */
 export type ChatMessageContent =
-  | { readonly kind: 'written'; readonly body: string }
+  | {
+      readonly kind: 'written';
+      readonly body: string;
+      /** Whether it answers a written message of the recipient Chat. */
+      readonly writeBack: boolean;
+    }
   | {
       readonly kind: 'relay';
       /** The visible text of the final reply. */

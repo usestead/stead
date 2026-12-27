@@ -24,6 +24,7 @@ function itemOf(
     runId: RUN_ID,
     message: {
       kind: 'written',
+      writeBack: false,
       senderChatId: CHAT_A,
       sourceRunId: SOURCE_RUN_ID,
       title: 'Planner',

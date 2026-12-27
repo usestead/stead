@@ -83,6 +83,7 @@ async function message(
       ownerUserId: run.userId,
       senderChatId: crypto.randomUUID(),
       kind: 'written',
+      writeBack: false,
       title: null,
       body: source,
       sourceRun: {
@@ -494,6 +495,7 @@ describe('the messages of a segment that never dispatched', () => {
               runId: run.id,
               message: {
                 kind: 'written',
+                writeBack: false,
                 senderChatId: crypto.randomUUID(),
                 sourceRunId: crypto.randomUUID(),
                 title: null,

@@ -209,13 +209,19 @@ export function useChatMessageRunsFixture(
       });
     });
 
-  /** What a `write` of `source` to `chat://<chatId>` commits. */
+  /** What a first `write` of `source` to `chat://<chatId>` commits. */
   const write = (
     source: Run,
     chatId: string,
     body = 'Review round 3',
     afterLock?: () => Promise<void>,
-  ) => deliver(source, chatId, { kind: 'written', body }, afterLock);
+  ) =>
+    deliver(
+      source,
+      chatId,
+      { kind: 'written', body, writeBack: false },
+      afterLock,
+    );
 
   /** A worker takes the Run: the context that its tools then get. */
   async function claim(run: Run, from?: WorkerHarness): Promise<ToolContext> {

@@ -64,6 +64,7 @@ async function messageStartedRun(
       ownerUserId: fx.userId,
       senderChatId: sender.chatId,
       kind: 'written',
+      writeBack: false,
       title: 'Planner',
       body: options.body ?? 'Review round 3',
       sourceRun: {
@@ -456,6 +457,7 @@ describe('a Chat-to-Chat message on a Run without tools', () => {
             ownerUserId: fx.userId,
             senderChatId: randomUUID(),
             kind: 'written',
+            writeBack: false,
             title: null,
             body: 'round 3',
             sourceRun: {

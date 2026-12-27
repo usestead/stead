@@ -70,7 +70,8 @@ function contentColumns(
   // A model can write U+0000 or a lone surrogate, which Postgres rejects.
   const messageBody = storableText(content.body);
 
-  if (kind === 'written') return { messageKind: kind, messageBody };
+  if (kind === 'written')
+    return { messageKind: kind, messageBody, writeBack: content.writeBack };
 
   const { answersDeliveryId, replySeq } = content;
 
@@ -220,6 +221,28 @@ export class ChatMessageDeliveriesRepository {
       );
 
     return item;
+  }
+
+  /** Whether a written message from the Chat `senderChatId` started or joined `run`. */
+  async hasWrittenFrom(
+    run: Pick<Run, 'id' | 'chatId' | 'userId'>,
+    senderChatId: string,
+  ): Promise<boolean> {
+    const found = await this.db
+      .select({ id: chatDeliveries.id })
+      .from(chatDeliveries)
+      .where(
+        and(
+          eq(chatDeliveries.chatId, run.chatId),
+          eq(chatDeliveries.ownerUserId, run.userId),
+          eq(chatDeliveries.messageKind, 'written'),
+          eq(chatDeliveries.senderRef, senderChatId),
+          eq(chatDeliveries.runId, run.id),
+        ),
+      )
+      .limit(1);
+
+    return found.length > 0;
   }
 
   /**

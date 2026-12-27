@@ -942,6 +942,7 @@ describe('chat deliveries — the queue mode', () => {
           ownerUserId: userAId,
           senderChatId,
           kind: 'written',
+          writeBack: false,
           title: 'Planner',
           body: 'Review round 3',
           sourceRun: {

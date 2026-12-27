@@ -2,6 +2,7 @@ import { InferSelectModel, sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -81,6 +82,7 @@ type ChatMessageColumns = Record<
   | 'messageTitle'
   | 'messageBody'
   | 'sourceRunId'
+  | 'writeBack'
   | 'answersDeliveryId'
   | 'replySeq'
   | 'endedRunStatus',
@@ -105,13 +107,14 @@ function chatMessageConstraints(t: ChatMessageColumns) {
           and ${t.messageKind} in ('written', 'relay', 'failure')
           and (${t.messageKind} = 'failure') = (${t.messageBody} is null)
           and (${t.messageKind} = 'written') = (${t.answersDeliveryId} is null)
+          and (${t.messageKind} = 'written') = (${t.writeBack} is not null)
           and (${t.messageKind} = 'relay') = (${t.replySeq} is not null)
           and (${t.messageKind} = 'failure') = (${t.endedRunStatus} is not null)
           and (${t.replySeq} is null or ${t.replySeq} > 0)
           and (${t.endedRunStatus} is null or ${t.endedRunStatus} in ('failed', 'expired'))
         else ${t.mode} <> 'chat' and ${t.messageKind} is null
           and ${t.messageTitle} is null and ${t.messageBody} is null and ${t.sourceRunId} is null
-          and ${t.answersDeliveryId} is null and ${t.replySeq} is null
+          and ${t.answersDeliveryId} is null and ${t.writeBack} is null and ${t.replySeq} is null
           and ${t.endedRunStatus} is null end`,
     ),
   ];
@@ -158,6 +161,9 @@ export const chatDeliveries = pgTable(
     messageTitle: text('message_title'),
     messageBody: text('message_body'),
     sourceRunId: uuid('source_run_id'),
+    // Whether a written message is a write back. Recorded at the write, because
+    // the owner can delete the Chat that shows it.
+    writeBack: boolean('write_back'),
     // The written message that a fallback relay or a failure notice answers. No
     // foreign key: the owner can delete the Chat that holds that message.
     answersDeliveryId: uuid('answers_delivery_id'),

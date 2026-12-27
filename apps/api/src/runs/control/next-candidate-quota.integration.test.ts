@@ -434,6 +434,7 @@ describe('Continue on next candidate from a quota wait', () => {
           ownerUserId: fx.userId,
           senderChatId: randomUUID(),
           kind: 'written',
+          writeBack: false,
           title: 'Planner',
           body,
           sourceRun: {

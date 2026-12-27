@@ -57,6 +57,28 @@ export async function writtenTurnOf(
 }
 
 /**
+ * Whether a message that `run` writes to the Chat `recipientId` is a write back
+ * (chat-messaging): a written message from that Chat started or joined the Run,
+ * or it started the turn that a follow-up Run continues.
+ */
+export async function isWriteBack(
+  tx: Db,
+  run: Run,
+  recipientId: string,
+): Promise<boolean> {
+  const reached = await new ChatMessageDeliveriesRepository(tx).hasWrittenFrom(
+    run,
+    recipientId,
+  );
+
+  if (reached) return true;
+
+  const turn = await writtenTurnOf(tx, run);
+
+  return turn?.message.senderRef === recipientId;
+}
+
+/**
  * Whether the owner sent a message after the one that `first` started on, up to
  * the one that `run` started on. A message that reached `run` itself is later,
  * so it does not end the turn for `run`.

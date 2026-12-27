@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { chatDeliveries, chats, type Run } from '../db/schema';
@@ -146,6 +146,7 @@ describe('a write of a Run to another Chat', () => {
         messageTitle: 'Chat chat-writer',
         messageBody: 'Review round 3',
         sourceRunId: run.id,
+        writeBack: false,
         writeChainId: run.writeChainId,
         settings: { permissionMode: 'default' },
         state: 'delivered',
@@ -172,6 +173,50 @@ describe('a write of a Run to another Chat', () => {
       { settings: { permissionMode: 'default' } },
     ]);
     expect((await t.latestRun(chatId)).permissionMode).toBe('default');
+  });
+
+  /** Whether each message that the Chat got is a write back, oldest first. */
+  const writeBacksIn = async (chatId: string) =>
+    (
+      await t.fx.db((tx) =>
+        tx
+          .select({ writeBack: chatDeliveries.writeBack })
+          .from(chatDeliveries)
+          .where(eq(chatDeliveries.chatId, chatId))
+          .orderBy(asc(chatDeliveries.position)),
+      )
+    ).map(({ writeBack }) => writeBack);
+
+  it('A message from a Run that a written message started is a write back, and so is each later one of the exchange', async () => {
+    const { run, context } = await source();
+    const a = run.chatId;
+    const b = await recipient();
+    await t.callWrite(context, `chat://${b}`);
+    await t.settle(run, 'completed');
+
+    await t.callWrite(await t.claim(await t.latestRun(b)), `chat://${a}`);
+    const answered = await t.claim(await t.latestRun(a));
+    await t.callWrite(answered, `chat://${b}`);
+    await t.callWrite(answered, `chat://${b}`);
+    // The written message of Chat B says nothing about a third Chat.
+    const other = await recipient();
+    await t.callWrite(answered, `chat://${other}`);
+
+    expect(await writeBacksIn(a)).toEqual([true]);
+    expect(await writeBacksIn(b)).toEqual([false, true, true]);
+    expect(await writeBacksIn(other)).toEqual([false]);
+  });
+
+  it('A message from a Run that a written message joined is a write back', async () => {
+    const { run, context } = await source();
+    const live = await t.sourceRun();
+    await t.callWrite(context, `chat://${live.chatId}`);
+    const joined = await t.boundary(live);
+
+    await t.callWrite(await t.claim(joined), `chat://${run.chatId}`);
+
+    expect(await writeBacksIn(live.chatId)).toEqual([false]);
+    expect(await writeBacksIn(run.chatId)).toEqual([true]);
   });
 
   describe('the arguments of the call', () => {

@@ -47,6 +47,7 @@ describe('ChatMessageDeliveriesRepository', () => {
         ownerUserId: userId,
         senderChatId,
         kind: 'written',
+        writeBack: false,
         title: 'Planner',
         body: 'Review round 3',
         sourceRun: {
@@ -59,7 +60,7 @@ describe('ChatMessageDeliveriesRepository', () => {
 
     expect(queries).toHaveLength(1);
     expect(queries[0]?.sql).toMatch(
-      /^insert into "chat_deliveries" \("id", "chat_id", "owner_user_id", "producer", "sender_ref", "mode", "parts", "settings", "state", "position", "delivered_message_id", "run_id", "write_chain_id", "message_kind", "message_title", "message_body", "source_run_id", "answers_delivery_id", "reply_seq", "ended_run_status", "created_at", "updated_at"\)/u,
+      /^insert into "chat_deliveries" \("id", "chat_id", "owner_user_id", "producer", "sender_ref", "mode", "parts", "settings", "state", "position", "delivered_message_id", "run_id", "write_chain_id", "message_kind", "message_title", "message_body", "source_run_id", "write_back", "answers_delivery_id", "reply_seq", "ended_run_status", "created_at", "updated_at"\)/u,
     );
     expect(queries[0]?.params).toEqual([
       expect.stringMatching(/^[\da-f-]{36}$/u),
@@ -75,6 +76,7 @@ describe('ChatMessageDeliveriesRepository', () => {
       'Planner',
       'Review round 3',
       sourceRunId,
+      false,
     ]);
   });
 
