@@ -850,14 +850,23 @@ describe('Bash monitor on a real Machine', () => {
       await seedProgress(chatId, runId, { seq: 2 });
 
       // A progress notice sends no signal, so the test sends one: the check of
-      // the worker finds nothing for which a call returns early.
+      // the worker finds nothing for which a call returns early. Only the first
+      // check counts: after a wrong yield, the next step finds nothing pending.
       const check = vi.spyOn(
         ChatDeliveriesRepository.prototype,
         'hasPendingSteering',
       );
 
       await fx.db((tx) => notifyRunControl(tx, { runId, kind: 'steer' }));
-      await vi.waitFor(() => expect(check).toHaveResolved(), 10_000);
+      await vi.waitFor(
+        () =>
+          expect(
+            check.mock.settledResults.find(
+              (_, index) => check.mock.calls[index]?.[0].chatId === chatId,
+            ),
+          ).toEqual({ type: 'fulfilled', value: false }),
+        10_000,
+      );
       check.mockRestore();
       await writeFile(end, '');
 

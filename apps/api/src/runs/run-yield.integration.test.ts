@@ -90,49 +90,47 @@ describe('Run segment yield', () => {
     const seeded = await fx.seed();
     const pidFile = join(fx.directory, `pid-${randomUUID()}`);
 
-    await fx.launch(
-      seeded,
-      [
-        call('command', 'bash', {
-          command: `seq -f 'line %g' 10; echo $$ > ${pidFile}; exec sleep 30`,
-          cwd: fx.directory,
-        }),
-        call('look', 'read', { path: 'job://bash-1/stdout' }),
-        answer('after the read'),
-      ],
-      async (index) => {
-        if (index !== 1) return;
-
-        // The Machine takes the output through a pipe, so its file can lag.
-        await waitFor(
-          async () => {
-            const [job] = await fx.db((tx) =>
-              new ChatJobsRepository(tx).listByChat(seeded.chatId, fx.userId),
-            );
-
-            const sample =
-              job &&
-              (await observeBashJob(
-                fx.harness.moduleRef.get(MachineConnector),
-                job,
-              ));
-
-            return (
-              (sample?.state === 'running' && sample.position.stdout === 71) ||
-              undefined
-            );
-          },
-          10_000,
-          'the Machine to capture the ten lines',
-        );
-      },
-    );
+    await fx.launch(seeded, [
+      call('command', 'bash', {
+        command: `seq -f 'line %g' 10; echo $$ > ${pidFile}; exec sleep 30`,
+        cwd: fx.directory,
+      }),
+      call('look', 'read', { path: 'job://bash-1/stdout' }),
+      answer('after the read'),
+    ]);
 
     await waitFor(
       () => readFile(pidFile, 'utf8').catch(() => undefined),
       10_000,
       'the command to print its lines',
     );
+
+    // The Machine takes the output through a pipe, so its file can lag.
+    await waitFor(
+      async () => {
+        const [job] = await fx.db((tx) =>
+          new ChatJobsRepository(tx).listBindingsByChat(
+            seeded.chatId,
+            fx.userId,
+          ),
+        );
+
+        const sample =
+          job &&
+          (await observeBashJob(
+            fx.harness.moduleRef.get(MachineConnector),
+            job,
+          ));
+
+        return (
+          (sample?.state === 'running' && sample.position.stdout === 71) ||
+          undefined
+        );
+      },
+      10_000,
+      'the Machine to capture the ten lines',
+    );
+
     await fx.storeItems(
       seeded.chatId,
       ['new direction'],
