@@ -179,10 +179,6 @@ describe('pending Chat-to-Chat messages', () => {
       'a written message answers another',
       { answersDeliveryId: crypto.randomUUID() },
     ],
-    [
-      'a written message does not say if it is a write back',
-      { writeBack: null },
-    ],
     ['a written message names a reply', { replySeq: 7 }],
     ['a written message names a status', { endedRunStatus: 'failed' as const }],
     ['a `chat` item has no permission mode', { settings: null }],
@@ -212,7 +208,7 @@ describe('pending Chat-to-Chat messages', () => {
       { endedRunStatus: 'failed' as const },
     ],
     ['a fallback relay is a write back', relayOf, { writeBack: true }],
-    ['a failure notice is no write back', failureOf, { writeBack: false }],
+    ['a failure notice is a write back', failureOf, { writeBack: true }],
     ['a failure notice has a body', failureOf, { messageBody: 'x' }],
     [
       'a failure notice answers no message',

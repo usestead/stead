@@ -133,11 +133,12 @@ async function chatB() {
     });
 
   /** A Run that a written message started. */
-  async function started() {
+  async function started(writeBack = false) {
     const host = await message('host');
     const first = await run(host, { origin: 'agent' });
+    const content = { kind: 'written', body: 'round 3', writeBack } as const;
 
-    return { host, first, written: await item(first, host) };
+    return { host, first, written: await item(first, host, content) };
   }
 
   /** The turn of `ended`, reduced to its written message and its Runs. */
@@ -300,22 +301,55 @@ describe('isWriteBack', () => {
   const only = { toA: true, toAnother: false };
   const none = { toA: false, toAnother: false };
 
-  it('A message from a Run that a written message started', async () => {
+  it('A message from a Run that a first message started is a write back', async () => {
     const b = await chatB();
     const { first } = await b.started();
 
     expect(await writesBack(b, first)).toEqual(only);
   });
 
-  it('A message from a Run that a written message joined', async () => {
+  it('A message from a Run that a written message joined is a first message', async () => {
     const b = await chatB();
-    const run = await b.run(await b.message('owner'));
+    const run = await b.run(await b.message('host'), { origin: 'agent' });
     await b.item(run, await b.message('host'), undefined, true);
 
-    expect(await writesBack(b, run)).toEqual(only);
+    expect(await writesBack(b, run)).toEqual(none);
   });
 
-  it('A message from a follow-up Run of a turn that a written message started', async () => {
+  it('A message from a Run that a write back started is a first message', async () => {
+    const b = await chatB();
+    const { host, first } = await b.started(true);
+
+    expect(await writesBack(b, first)).toEqual(none);
+    expect(await writesBack(b, await b.run(host, { source: first }))).toEqual(
+      none,
+    );
+  });
+
+  it('A message after an owner steer in the same Run is a first message', async () => {
+    const b = await chatB();
+    await b.message('owner');
+    const { host, first } = await b.started();
+    const second = await b.run(host, { source: first });
+    // An earlier message of the owner does not count.
+    expect(await writesBack(b, second)).toEqual(only);
+
+    await b.message('owner');
+
+    expect(await writesBack(b, first)).toEqual(none);
+    expect(await writesBack(b, second)).toEqual(none);
+  });
+
+  it('A message from an owner Run that took a written message is a first message', async () => {
+    const b = await chatB();
+    const sent = await b.message('owner');
+    const run = await b.run(sent);
+    await b.item(run, sent);
+
+    expect(await writesBack(b, run)).toEqual(none);
+  });
+
+  it('A message from a follow-up Run of that turn is a write back', async () => {
     const b = await chatB();
     const { host, first } = await b.started();
 
@@ -324,7 +358,7 @@ describe('isWriteBack', () => {
     );
   });
 
-  it('A first message is not a write back', async () => {
+  it('A message from another Run of the owner is a first message', async () => {
     const b = await chatB();
     // A written message reached another Run of the Chat.
     await b.started();
@@ -338,7 +372,7 @@ describe('isWriteBack', () => {
     { kind: 'relay', body: 'Done', replySeq: 2, answersDeliveryId },
     { kind: 'failure', endedRunStatus: 'failed', answersDeliveryId },
   ])(
-    'A message from a Run that a $kind started is not a write back',
+    'A message from a Run that a $kind started is a first message',
     async (content) => {
       const b = await chatB();
       const host = await b.message('host');

@@ -1,0 +1,79 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "6e2e85b1-b6bc-46f9-8926-aa06e2a938a0",
+  "prevIds": ["cb21d33f-7d30-48da-954a-266793821351"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "chat_deliveries", "write_back"],
+      "writes": [
+        "s|col|public.chat_deliveries.write_back",
+        "n|col|public.chat_deliveries.write_back",
+        "e|col|public.chat_deliveries.write_back"
+      ],
+      "reads": ["n|tbl|public.chat_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "chat_deliveries"],
+      "writes": ["s|ck|public.chat_deliveries.chat_deliveries_chat_message"],
+      "reads": [
+        "n|tbl|public.chat_deliveries",
+        "n|sch|public",
+        "n|col|public.chat_deliveries.producer",
+        "n|col|public.chat_deliveries.mode",
+        "n|col|public.chat_deliveries.parts",
+        "n|col|public.chat_deliveries.sender_ref",
+        "n|col|public.chat_deliveries.message_kind",
+        "n|col|public.chat_deliveries.source_run_id",
+        "n|col|public.chat_deliveries.write_chain_id",
+        "n|col|public.chat_deliveries.message_body",
+        "n|col|public.chat_deliveries.answers_delivery_id",
+        "n|col|public.chat_deliveries.write_back",
+        "n|col|public.chat_deliveries.reply_seq",
+        "n|col|public.chat_deliveries.ended_run_status",
+        "n|col|public.chat_deliveries.message_title",
+        "e|col|public.chat_deliveries.producer",
+        "e|col|public.chat_deliveries.mode",
+        "e|col|public.chat_deliveries.parts",
+        "e|col|public.chat_deliveries.sender_ref",
+        "e|col|public.chat_deliveries.message_kind",
+        "e|col|public.chat_deliveries.source_run_id",
+        "e|col|public.chat_deliveries.write_chain_id",
+        "e|col|public.chat_deliveries.message_body",
+        "e|col|public.chat_deliveries.answers_delivery_id",
+        "e|col|public.chat_deliveries.reply_seq",
+        "e|col|public.chat_deliveries.ended_run_status",
+        "e|col|public.chat_deliveries.message_title"
+      ],
+      "sqlHash": "d8cc09f272884936"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_deliveries",
+        "name": "write_back",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"chat_deliveries\",\"chat_deliveries_chat_message\"]",
+      "set": {
+        "value": "case when \"producer\" = 'chat' then \"mode\" = 'chat'\n          and \"parts\"::jsonb = '[]'::jsonb and \"sender_ref\" is not null\n          and \"message_kind\" is not null and \"source_run_id\" is not null\n          and \"write_chain_id\" is not null\n          and \"message_kind\" in ('written', 'relay', 'failure')\n          and (\"message_kind\" = 'failure') = (\"message_body\" is null)\n          and (\"message_kind\" = 'written') = (\"answers_delivery_id\" is null)\n          and (\"message_kind\" = 'written' or not \"write_back\")\n          and (\"message_kind\" = 'relay') = (\"reply_seq\" is not null)\n          and (\"message_kind\" = 'failure') = (\"ended_run_status\" is not null)\n          and (\"reply_seq\" is null or \"reply_seq\" > 0)\n          and (\"ended_run_status\" is null or \"ended_run_status\" in ('failed', 'expired'))\n        else \"mode\" <> 'chat' and \"message_kind\" is null\n          and \"message_title\" is null and \"message_body\" is null and \"source_run_id\" is null\n          and \"answers_delivery_id\" is null and not \"write_back\" and \"reply_seq\" is null\n          and \"ended_run_status\" is null end"
+      }
+    }
+  ]
+}

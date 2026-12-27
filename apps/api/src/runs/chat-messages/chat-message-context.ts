@@ -204,8 +204,7 @@ function contentOf({
 
   if (kind === null || body === null) return undefined;
 
-  if (kind === 'written')
-    return writeBack === null ? undefined : { kind, body, writeBack };
+  if (kind === 'written') return { kind, body, writeBack };
 
   return replySeq === null ? undefined : { kind, body, replySeq };
 }

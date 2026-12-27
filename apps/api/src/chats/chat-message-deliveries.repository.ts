@@ -223,28 +223,6 @@ export class ChatMessageDeliveriesRepository {
     return item;
   }
 
-  /** Whether a written message from the Chat `senderChatId` started or joined `run`. */
-  async hasWrittenFrom(
-    run: Pick<Run, 'id' | 'chatId' | 'userId'>,
-    senderChatId: string,
-  ): Promise<boolean> {
-    const found = await this.db
-      .select({ id: chatDeliveries.id })
-      .from(chatDeliveries)
-      .where(
-        and(
-          eq(chatDeliveries.chatId, run.chatId),
-          eq(chatDeliveries.ownerUserId, run.userId),
-          eq(chatDeliveries.messageKind, 'written'),
-          eq(chatDeliveries.senderRef, senderChatId),
-          eq(chatDeliveries.runId, run.id),
-        ),
-      )
-      .limit(1);
-
-    return found.length > 0;
-  }
-
   /**
    * Whether the Chat `chatId` already has the answer to a written message, in
    * any state: a relay or a notice of this kind, or, in place of a relay, a

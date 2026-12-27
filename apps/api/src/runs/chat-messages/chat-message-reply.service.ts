@@ -80,7 +80,7 @@ export class ChatMessageReplyService {
 
     const { message } = turn;
 
-    if (message.writeBack === true) return;
+    if (message.writeBack) return;
 
     const recipient = {
       chatId: turn.message.senderRef,

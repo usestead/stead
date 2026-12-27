@@ -107,14 +107,14 @@ function chatMessageConstraints(t: ChatMessageColumns) {
           and ${t.messageKind} in ('written', 'relay', 'failure')
           and (${t.messageKind} = 'failure') = (${t.messageBody} is null)
           and (${t.messageKind} = 'written') = (${t.answersDeliveryId} is null)
-          and (${t.messageKind} = 'written') = (${t.writeBack} is not null)
+          and (${t.messageKind} = 'written' or not ${t.writeBack})
           and (${t.messageKind} = 'relay') = (${t.replySeq} is not null)
           and (${t.messageKind} = 'failure') = (${t.endedRunStatus} is not null)
           and (${t.replySeq} is null or ${t.replySeq} > 0)
           and (${t.endedRunStatus} is null or ${t.endedRunStatus} in ('failed', 'expired'))
         else ${t.mode} <> 'chat' and ${t.messageKind} is null
           and ${t.messageTitle} is null and ${t.messageBody} is null and ${t.sourceRunId} is null
-          and ${t.answersDeliveryId} is null and ${t.writeBack} is null and ${t.replySeq} is null
+          and ${t.answersDeliveryId} is null and not ${t.writeBack} and ${t.replySeq} is null
           and ${t.endedRunStatus} is null end`,
     ),
   ];
@@ -161,9 +161,9 @@ export const chatDeliveries = pgTable(
     messageTitle: text('message_title'),
     messageBody: text('message_body'),
     sourceRunId: uuid('source_run_id'),
-    // Whether a written message is a write back. Recorded at the write, because
-    // the owner can delete the Chat that shows it.
-    writeBack: boolean('write_back'),
+    // Whether a written message is a write back; false on every other item.
+    // Recorded at the write, because the owner can delete the Chat that shows it.
+    writeBack: boolean('write_back').notNull().default(false),
     // The written message that a fallback relay or a failure notice answers. No
     // foreign key: the owner can delete the Chat that holds that message.
     answersDeliveryId: uuid('answers_delivery_id'),

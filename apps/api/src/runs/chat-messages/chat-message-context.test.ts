@@ -50,14 +50,12 @@ const delivery = (overrides: Partial<ChatDelivery> = {}) =>
 
 const relay = {
   messageKind: 'relay' as const,
-  writeBack: null,
   answersDeliveryId: ANSWERED_ID,
   replySeq: 7,
 };
 
 const failure = {
   messageKind: 'failure' as const,
-  writeBack: null,
   messageBody: null,
   answersDeliveryId: ANSWERED_ID,
   endedRunStatus: 'expired' as const,
@@ -306,7 +304,6 @@ describe('createChatMessageContext', () => {
     { senderRef: null },
     { sourceRunId: null },
     { messageBody: null },
-    { writeBack: null },
     { ...relay, messageBody: null },
     { ...relay, replySeq: null },
     { ...failure, endedRunStatus: null },

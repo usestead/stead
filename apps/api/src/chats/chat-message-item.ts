@@ -48,7 +48,7 @@ export type ChatMessageContent =
   | {
       readonly kind: 'written';
       readonly body: string;
-      /** Whether it answers a written message of the recipient Chat. */
+      /** Whether it answers the first message that started its turn. */
       readonly writeBack: boolean;
     }
   | {

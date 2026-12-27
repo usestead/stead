@@ -187,27 +187,74 @@ describe('a write of a Run to another Chat', () => {
       )
     ).map(({ writeBack }) => writeBack);
 
-  it('A message from a Run that a written message started is a write back, and so is each later one of the exchange', async () => {
+  /** A Run of Chat A wrote to an idle Chat B and ended. Chat B has a live Run. */
+  async function exchange() {
     const { run, context } = await source();
-    const a = run.chatId;
     const b = await recipient();
     await t.callWrite(context, `chat://${b}`);
     await t.settle(run, 'completed');
 
-    await t.callWrite(await t.claim(await t.latestRun(b)), `chat://${a}`);
-    const answered = await t.claim(await t.latestRun(a));
-    await t.callWrite(answered, `chat://${b}`);
-    await t.callWrite(answered, `chat://${b}`);
-    // The written message of Chat B says nothing about a third Chat.
-    const other = await recipient();
-    await t.callWrite(answered, `chat://${other}`);
+    return { a: run.chatId, b, started: await t.latestRun(b) };
+  }
 
-    expect(await writeBacksIn(a)).toEqual([true]);
-    expect(await writeBacksIn(b)).toEqual([false, true, true]);
+  it('Each message to the sender Chat in the turn of a first message is a write back', async () => {
+    const { a, b, started } = await exchange();
+    const context = await t.claim(started);
+    const other = await recipient();
+
+    for (const chatId of [a, a, other])
+      await t.callWrite(context, `chat://${chatId}`);
+
+    expect(await writeBacksIn(b)).toEqual([false]);
+    expect(await writeBacksIn(a)).toEqual([true, true]);
     expect(await writeBacksIn(other)).toEqual([false]);
   });
 
-  it('A message from a Run that a written message joined is a write back', async () => {
+  it('A message from a follow-up Run of that turn is a write back', async () => {
+    const { a, started } = await exchange();
+    await t.storePartialReply(started);
+    const failed = await t.settle(started, 'failed');
+
+    const continued = await t.followUp(failed, 'continue');
+    await t.callWrite(await t.claim(continued), `chat://${a}`);
+
+    expect(await writeBacksIn(a)).toEqual([true]);
+  });
+
+  it('A message from a Run that a write back started is a first message', async () => {
+    const { a, b, started } = await exchange();
+    await t.callWrite(await t.claim(started), `chat://${a}`);
+
+    await t.callWrite(await t.claim(await t.latestRun(a)), `chat://${b}`);
+
+    expect(await writeBacksIn(b)).toEqual([false, false]);
+  });
+
+  it('A message after an owner steer in the same Run is a first message', async () => {
+    const { a, started } = await exchange();
+    const steered = await t.ownerSteer(started);
+    expect(steered.id).toBe(started.id);
+
+    await t.callWrite(await t.claim(steered), `chat://${a}`);
+
+    expect(await writeBacksIn(a)).toEqual([false]);
+  });
+
+  it('A message from an owner Run that took a pending message is a first message', async () => {
+    const { run, context } = await source();
+    // A message of a `default` Run waits behind a live `bypass` Run.
+    const live = await t.sourceRun('bypass');
+    await t.callWrite(context, `chat://${live.chatId}`);
+    await t.settle(live, 'cancelled');
+    const owner = await t.send(live.chatId);
+    expect(await t.pendingIds(live.chatId)).toEqual([]);
+
+    await t.callWrite(await t.claim(owner), `chat://${run.chatId}`);
+
+    expect(await writeBacksIn(run.chatId)).toEqual([false]);
+  });
+
+  it('A message from a Run that a written message joined is a first message', async () => {
     const { run, context } = await source();
     const live = await t.sourceRun();
     await t.callWrite(context, `chat://${live.chatId}`);
@@ -215,8 +262,7 @@ describe('a write of a Run to another Chat', () => {
 
     await t.callWrite(await t.claim(joined), `chat://${run.chatId}`);
 
-    expect(await writeBacksIn(live.chatId)).toEqual([false]);
-    expect(await writeBacksIn(run.chatId)).toEqual([true]);
+    expect(await writeBacksIn(run.chatId)).toEqual([false]);
   });
 
   describe('the arguments of the call', () => {

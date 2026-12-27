@@ -66,7 +66,7 @@ function notice(runId: string, senderRef: string | null): ChatDelivery {
     deliveredMessageId: MESSAGE_ID,
     writeChainId: null,
     messageKind: null,
-    writeBack: null,
+    writeBack: false,
     messageTitle: null,
     messageBody: null,
     sourceRunId: null,

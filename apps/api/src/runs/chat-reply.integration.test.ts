@@ -344,22 +344,52 @@ describe('the end of a Run of a message-started turn', () => {
     },
   );
 
-  it('A follow-up Run of a turn that a write back started sends nothing, and its message is a write back', async () => {
+  it('A follow-up Run of a turn that a write back started sends nothing', async () => {
     const { a, run } = await startedTurn();
     await t.callWrite(await t.claim(run), `chat://${a}`);
     const failed = await fail(await t.latestRun(a));
 
-    const continued = await t.followUp(failed, 'continue');
-    await t.callWrite(await t.claim(continued), `chat://${run.chatId}`);
-    await fail(continued);
+    await fail(await t.followUp(failed, 'continue'));
 
-    expect(await receivedIn(t, run.chatId)).toMatchObject([
-      { messageKind: 'written', writeBack: false },
+    expect(await kindsIn(run.chatId)).toEqual(['written']);
+  });
+
+  it('A new request after a write back: its Run fails, and Chat A gets a failure notice', async () => {
+    const { a, run } = await startedTurn();
+    await t.callWrite(await t.claim(run), `chat://${a}`, {
+      content: 'Task 1 is done',
+    });
+    await complete(run);
+    const coordinator = await t.latestRun(a);
+    await t.callWrite(await t.claim(coordinator), `chat://${run.chatId}`, {
+      content: 'Now do task 2',
+    });
+    await complete(coordinator);
+
+    const second = await t.latestRun(run.chatId);
+    expect(second.id).not.toBe(run.id);
+    await fail(second);
+
+    expect(await kindsIn(run.chatId)).toEqual(['written', 'written']);
+    expect(await receivedIn(t, a)).toMatchObject([
       { messageKind: 'written', writeBack: true },
+      { messageKind: 'failure', sourceRunId: second.id },
     ]);
   });
 
-  it('A message from a Run that a relay started is not a write back, and gets a relay', async () => {
+  it('The Chat that wrote back is deleted before the Run ends: Stead owes and records nothing', async () => {
+    const { a, run } = await startedTurn();
+    await t.callWrite(await t.claim(run), `chat://${a}`);
+    await t.settle(run, 'completed');
+    const answered = await t.latestRun(a);
+    await t.chatsService().deleteChat(t.fx.userId, run.chatId);
+
+    await complete(answered);
+
+    expect(await drops(answered)).toEqual([]);
+  });
+
+  it('A message from a Run that a relay started is a first message, and gets a relay', async () => {
     const { a, run } = await startedTurn();
     await complete(run);
     const answered = await t.latestRun(a);
