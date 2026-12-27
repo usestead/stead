@@ -54,8 +54,7 @@ The layers are one linear stack, because each reads what the layer below adds.
   running stack (tasks 3.3 and 4.7), the three inherited scenarios of 2.6, and the pages `bash.md`,
   `wait.md`, and `SPEC.md`, which describe lower layers. It merges together with layer 2f.
 - **Layer 2h `write-back` changes the rule of layers 4b and 4d.** Leo decided it on 2026-12-27, after
-  the run with a live model (D13). It merges together with layers 2f and 2g. Its migration records
-  a written message of an earlier revision as a first message.
+  the run with a live model (D13). It merges together with layers 2f and 2g.
 - **No Chat-to-Chat message can exist before layer 2f.** Layers 2a to 4d can thus merge when each is
   approved, in the order of the stack. Two of them have an effect that an owner or an operator can
   see on its own: layer 2e ships the setting `runs.maxWritesPerChain`, and layer 3 shows the notice
@@ -233,12 +232,15 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
 
 - [x] 2.14 Record on a written message if it is a write back, in the transaction of the write (D13). Verify that `pnpm db:generate` reports no schema changes.
   - "A write back is the answer to a written message"
+  - "A message that can be a new request is a first message"
+  - "Stead records a write back at the write"
 - [x] 2.15 Send no fallback relay and no failure notice for a Run that a write back started, and say so in the context item. This layer changes the scenarios of 4.2, 4.3, and 4.5 that a write back reaches.
   - "Some Runs send no fallback relay"
   - "A failure notice tells the sender Chat that the Run ended"
   - "The context item says what occurs without a write"
 - [x] 2.16 State the rule in the `write` description, the reference and operator pages, the glossary, and the changeset. Change the browser cases of 3.3 and 4.7, which had a relay after a write back.
   - "The write description names Chat locators"
+  - "The write description says how an answer arrives"
 
 ## 3. `chat-to-chat-messaging/owner-surfaces`
 
@@ -248,7 +250,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
 - [x] 3.2 Show a pending Chat-to-Chat message in the pending list. Verify with a story for the row and its withdrawal.
   - "The pending list shows a Chat-to-Chat message"
 - [x] 3.3 Verify the feature in a running stack: a Run of one Chat writes to another, the recipient acts on it and writes back, and both transcripts show the notices. Amend the changeset.
-      Layer 2g proves it in the browser: `e2e/web/chat/chat-messaging.spec.ts`, "a Run writes to another Chat, which writes back", green in CI.
+      Layer 2g proved it in the browser: `e2e/web/chat/chat-messaging.spec.ts`, "a Run writes to another Chat, which writes back". Layer 2h rewrote the case for D13, so CI on layer 2h is the proof.
       A run with a live model on 2026-12-27 (DeepSeek V4.1 Flash, 15 exchanges and one refusal, not in CI) held every bound. Before the
       `write` description said how an answer returns, the sender read the other Chat to wait in 3 of 6 exchanges and
       looked up its own Chat id in 2 of 2. After that change: 1 of 9 and 0 of 4.
@@ -282,7 +284,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "The transcript shows a fallback relay and a failure notice"
   - "The transcript shows a relay or a notice that Stead dropped"
 - [x] 4.7 Verify two Chats in a running stack with a limit of 4: the exchange stops with a refused write, and the transcript shows the dropped relay. Update the Run event families in `SPEC.md`. Amend the changeset. Verify `pnpm lint:markdown`.
-      Layer 2g proves it in the browser: `e2e/web/chat/chat-messaging.spec.ts`, "the write chain limit stops an exchange", green in CI.
+      Layer 2g proved it in the browser: `e2e/web/chat/chat-messaging.spec.ts`, "the write chain limit stops an exchange". Layer 2h rewrote the case for D13, so CI on layer 2h is the proof.
 
 ## 5. `chat-to-chat-messaging/finalize`
 

@@ -363,8 +363,8 @@ A pending Chat-to-Chat message can become eligible when the owner withdraws an o
 #### Scenario: The owner withdraws the message that held another
 
 - **WHEN** a message that is not eligible holds back one whose mode is high enough, and the live Run waits on a background job
-- **AND** the owner withdraws the first message
-- **THEN** one queue job continues the Run, and the Run takes the second message at that step boundary
+- **AND** the owner withdraws that message
+- **THEN** one queue job continues the Run, and the Run takes the other message at that step boundary
 
 #### Scenario: The owner withdraws the oldest message on a Chat with no live Run
 
@@ -703,37 +703,67 @@ A Run writes back when it calls `write` on the locator of the sender Chat. That 
 
 ### Requirement: A write back is the answer to a written message
 
-A written message is a write back when a written message from its recipient Chat reached its source Run. A written message that is not a write back is a first message. The earlier message started the source Run, joined it, or started the turn that the source Run belongs to. A fallback relay or a failure notice from the recipient Chat MUST NOT make a written message a write back. Stead MUST record on the stored message if it is a write back, in the transaction of the write. Stead MUST use that record for each later decision, also when the owner deleted the sender Chat.
+Stead MUST treat a written message as a write back only when each of these conditions is true at the write:
 
-#### Scenario: A message from a Run that a written message started
+- The source Run belongs to a turn that a first message started.
+- That first message came from the recipient Chat.
+- The owner sent no message to the sender Chat after that first message.
 
-- **WHEN** a message from Chat A starts a Run in Chat B, and that Run writes to Chat A
-- **THEN** Stead records that the message to Chat A is a write back
+An owner steer or an owner interrupt that reached the source Run is such a message of the owner. Each other written message is a first message.
+
+#### Scenario: Two messages in the turn of a first message
+
+- **WHEN** a first message from Chat A starts a Run in Chat B, and that Run writes two messages to Chat A
+- **THEN** each of the two messages is a write back
+
+#### Scenario: A message from a follow-up Run
+
+- **WHEN** a first message from Chat A starts a Run in Chat B, that Run fails, and a Continue of that turn writes to Chat A
+- **THEN** the message to Chat A is a write back
+
+#### Scenario: A message to a third Chat
+
+- **WHEN** a first message from Chat A starts a Run in Chat B, and that Run writes to Chat C
+- **THEN** the message to Chat C is a first message
+
+### Requirement: A message that can be a new request is a first message
+
+Stead MUST treat a written message as a first message when its source Run only took a written message that did not start its turn. It MUST do the same when a write back, a fallback relay, a failure notice, or a job notice started that turn. A message after an owner message in that turn MUST also be a first message.
+
+#### Scenario: A new request after a write back
+
+- **WHEN** a write back from Chat B starts a Run in Chat A, and that Run writes a message to Chat B that starts a Run there
+- **THEN** that message is a first message
+- **AND** Chat A gets a failure notice if the Run in Chat B fails
 
 #### Scenario: A message from a Run that a written message joined
 
 - **WHEN** a message from Chat A joins a live Run of Chat B, and that Run then writes to Chat A
-- **THEN** Stead records that the message to Chat A is a write back
+- **THEN** the message to Chat A is a first message
 
-#### Scenario: A second write in a turn that a write back started
+#### Scenario: A message after an owner steer
 
-- **WHEN** a write back from Chat B starts a Run in Chat A, and that Run writes two messages to Chat B
-- **THEN** Stead records that each of the two messages is a write back
+- **WHEN** a first message from Chat B starts a Run in Chat A, an owner steer reaches that Run, and it then writes to Chat B
+- **THEN** the message to Chat B is a first message
 
-#### Scenario: A message from a follow-up Run
+#### Scenario: A message from a Run of an owner send
 
-- **WHEN** a message from Chat A starts a Run in Chat B, that Run fails, and a Continue of that turn writes to Chat A
-- **THEN** Stead records that the message to Chat A is a write back
-
-#### Scenario: A first message is not a write back
-
-- **WHEN** a Run that got no written message from Chat B, in a turn that none started, writes to Chat B
-- **THEN** Stead records that the message is not a write back
+- **WHEN** an owner send in Chat A starts a Run that takes a pending message from Chat B, and that Run writes to Chat B
+- **THEN** the message to Chat B is a first message
 
 #### Scenario: A message from a Run that a fallback relay started
 
 - **WHEN** a fallback relay from Chat B starts a Run in Chat A, and that Run writes to Chat B
-- **THEN** Stead records that the message is not a write back
+- **THEN** the message to Chat B is a first message
+
+### Requirement: Stead records a write back at the write
+
+Stead MUST record on each stored written message if it is a write back, in the transaction of the write. Stead MUST use that record for each later decision. The deletion of the sender Chat MUST NOT change that record.
+
+#### Scenario: The Chat that wrote back is deleted
+
+- **WHEN** a write back from Chat B starts a Run in Chat A, the owner deletes Chat B, and that Run completes with no write
+- **THEN** Stead owes no fallback relay, and the Run has no event of a dropped fallback relay
 
 ### Requirement: The fallback relay sends the final reply one time
 
@@ -1157,12 +1187,20 @@ A public share and a shared fork MUST NOT show a Chat-to-Chat message, its sende
 
 ### Requirement: The write description names Chat locators
 
-The packaged description of `write` MUST say that a `chat://<uuid>` locator sends a message to another Chat of the owner. It MUST say that `replace` does not apply to a Chat locator. It MUST say that the result names the delivery. It MUST say that the recipient is told the sender Chat. It MUST say that the recipient is told the way to write back if its Run offers `write`. It MUST say that an answer arrives in the Chat as a context item, and that the model does not wait or poll for it. It MUST say that a message that joined a Run, and a message that answers a message from the recipient Chat, get an answer only if the recipient writes back.
+The packaged description of `write` MUST say that a `chat://<uuid>` locator sends a message to another Chat of the owner. It MUST say that `replace` does not apply to a Chat locator. It MUST say that the result names the delivery. It MUST say that the recipient is told the sender Chat. It MUST say that the recipient is told the way to write back if its Run offers `write`.
 
 #### Scenario: The model reads the description
 
 - **WHEN** a Run offers `write` to the model
 - **THEN** the description names the `chat://<uuid>` form and the delivery values
 - **AND** it says that the recipient knows the sender Chat
-- **AND** it says that an answer arrives without a wait
+
+### Requirement: The write description says how an answer arrives
+
+The packaged description of `write` MUST say that an answer arrives in the Chat as a context item. It MUST tell the model not to wait or poll for it. It MUST name the write back, the final reply, and the notice of a failed Run. It MUST name the messages that get an answer only if the recipient writes back. They are a message that joined a Run, and an answer to the message that started the source Run.
+
+#### Scenario: The model reads how an answer arrives
+
+- **WHEN** a Run offers `write` to the model
+- **THEN** the description says that an answer arrives without a wait
 - **AND** it says which messages get an answer only if the recipient writes back

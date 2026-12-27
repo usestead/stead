@@ -13,8 +13,8 @@
   refuses a write that needs it. The other Chat writes back with the same call.
   If a first message started a Run and that turn does not write back, its final
   reply returns one time. A notice returns when that Run fails or expires. For a
-  message that joined a live Run, and for a message that writes back, Stead
-  returns neither.
+  message that joined a live Run, and for a write back, Stead returns neither. A
+  write back answers the message that started its turn.
 - The transcript shows a message from another Chat, a returned reply, a failure
   notice, and a reply or notice that Stead dropped at the limit. A message that
   waits appears in the pending list, where the owner can delete it. The

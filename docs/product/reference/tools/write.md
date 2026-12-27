@@ -173,10 +173,20 @@ two modes: the mode of the Run that wrote, and the owner-accepted mode of the
 recipient Chat. If that mode is not enabled, the Run has the highest enabled mode
 below it.
 
-The recipient writes back with an ordinary `write` to the sender Chat. A
-[write back](../../glossary.md#conversation) is itself an answer. If a first
-message starts a Run, that turn sends the sender Chat something in two other
-cases:
+The recipient writes back with an ordinary `write` to the sender Chat. Stead
+treats that message as a [write back](../../glossary.md#conversation), which is
+itself an answer, under two conditions:
+
+- A first message from the Chat it goes to started the turn of the Run that
+  writes.
+- The owner sent nothing to the Chat of that Run after that first message. A
+  steer counts.
+
+Every other message is a first message. That includes a message from a Run that a
+write back started, and one from a Run that another message only joined.
+
+If a first message starts a Run, that turn sends the sender Chat something in two
+other cases:
 
 - The Run completes, and no Run of the turn wrote back. Stead sends the final
   reply one time, as a fallback relay. A reply without text sends nothing. If a
