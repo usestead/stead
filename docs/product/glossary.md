@@ -94,7 +94,7 @@ The Chat-to-Chat message that a Run sends with `write` on a Chat locator.
 **Write back**:
 A written message from a Run that got a written message of the recipient Chat.
 That message started the Run, joined it, or started the turn that the Run
-belongs to. Stead records the fact at the write.
+belongs to. A written message that is not a write back is a first message.
 _Avoid_: reply
 
 **Fallback relay**:
