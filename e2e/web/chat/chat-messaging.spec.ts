@@ -225,6 +225,9 @@ test("a Run writes to another Chat, which writes back", async ({
       log.getByRole("group", { name: "Message text", exact: true }),
     ).toHaveText(chatMessageBody(token, 1));
 
+    // A guard only: nothing here waits for the reply job of the Run of A.
+    // `chat-write-tool.integration.test.ts` and `chat-reply.integration.test.ts`
+    // prove that no reply goes back.
     await expect(log.getByText(/^Final reply from/u)).toHaveCount(0);
     await expectSettled(page, account, b, 1);
   } finally {
