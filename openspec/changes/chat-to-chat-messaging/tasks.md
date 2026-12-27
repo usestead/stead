@@ -38,7 +38,7 @@ master <- chat-to-chat-messaging/proposal
 | 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                              |            ~1,810 | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/replies`        | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, and the pages that the switch changes |            ~1,900 | none (`Refs #1903`) |
 | 2g    | `chat-to-chat-messaging/end-to-end`     | `chat-to-chat-messaging/send`           | The checks in a running stack, the inherited scenarios of 2.6, and the pages that describe lower layers                       |              ~850 | `Closes #1903`      |
-| 2h    | `chat-to-chat-messaging/write-back`     | `chat-to-chat-messaging/end-to-end`     | A write back earns no relay and no failure notice, with its record, its context item, and the `write` description             |            ~1,000 | none (`Refs #1903`) |
+| 2h    | `chat-to-chat-messaging/write-back`     | `chat-to-chat-messaging/end-to-end`     | A write back earns no relay, with its record, its context item, and the `write` description                                   |            ~1,000 | none (`Refs #1903`) |
 | F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/write-back`     | Spec sync, task records, and archive                                                                                          |       ~0 authored | none                |
 
 The layers are one linear stack, because each reads what the layer below adds.
@@ -53,7 +53,7 @@ The layers are one linear stack, because each reads what the layer below adds.
 - **Layer 2g `end-to-end` closes the issue.** It adds no production behavior. It holds the checks in a
   running stack (tasks 3.3 and 4.7), the three inherited scenarios of 2.6, and the pages `bash.md`,
   `wait.md`, and `SPEC.md`, which describe lower layers. It merges together with layer 2f.
-- **Layer 2h `write-back` changes the rule of layers 4b and 4d.** Leo decided it on 2026-12-27, after
+- **Layer 2h `write-back` changes the relay rule of layers 4b and 4d.** Leo decided it on 2026-12-27, after
   the run with a live model (D13). It merges together with layers 2f and 2g.
 - **No Chat-to-Chat message can exist before layer 2f.** Layers 2a to 4d can thus merge when each is
   approved, in the order of the stack. Two of them have an effect that an owner or an operator can
@@ -234,7 +234,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "A write back is the answer to a written message"
   - "A message that can be a new request is a first message"
   - "Stead records a write back at the write"
-- [x] 2.15 Send no fallback relay and no failure notice for a Run that a write back started, and say so in the context item. This layer changes the scenarios of 4.2, 4.3, and 4.5 that a write back reaches.
+- [x] 2.15 Send no fallback relay for a Run that a write back started, keep its failure notice, and say so in the context item. This layer changes the scenarios of 4.2, 4.3, and 4.5 that a write back reaches.
   - "Some Runs send no fallback relay"
   - "A failure notice tells the sender Chat that the Run ended"
   - "The context item says what occurs without a write"

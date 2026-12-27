@@ -185,19 +185,20 @@ itself an answer, under two conditions:
 Every other message is a first message. That includes a message from a Run that a
 write back started, and one from a Run that another message only joined.
 
-If a first message starts a Run, that turn sends the sender Chat something in two
-other cases:
+If a message starts a Run, that turn sends the sender Chat something in two other
+cases:
 
-- The Run completes, and no Run of the turn wrote back. Stead sends the final
+- A first message started the Run, the Run completes, and no Run of the turn sent
+  a written message to the sender Chat. Stead sends the final
   reply one time, as a fallback relay. A reply without text sends nothing. If a
   follow-up Run took the reply over, the end of that Run can send its own, under
   the same conditions.
 - The Run ends `failed` or `expired`. Stead sends a failure notice, also after
-  the turn wrote back.
+  the turn wrote to the sender Chat. A write back gets this notice too.
 
-A Stop sends neither. A message that joined a live Run causes neither, and a
-write back causes neither. A write back, a relay, or a failure notice can start a
-Run in its recipient Chat. If that Run does not call `write`, nothing goes back.
+A Stop sends neither. A message that joined a live Run causes neither. A relay or
+a failure notice can start a Run in the sender Chat, and nothing goes back for
+that Run.
 
 Each message, relay, and failure notice counts against the limit of its write
 chain. At the limit, `write` returns `rate_limited`, and Stead drops a relay or

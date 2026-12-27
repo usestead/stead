@@ -674,7 +674,7 @@ The context item of a written message MUST name the way to write back when the t
 
 ### Requirement: The context item says what occurs without a write
 
-A context item that names the way to write back MUST also say what occurs without a write. For a first message that started the Run, the final reply of the Run goes to the sender Chat one time. For a written message that joined a Run, and for a write back, Stead sends nothing back.
+A context item that names the way to write back MUST also say what occurs without a write. For a first message that started the Run, the final reply of the Run goes to the sender Chat one time. For a write back that started the Run, the sender Chat gets no reply. For a written message that joined a Run, Stead sends nothing back.
 
 #### Scenario: A message that started the Run
 
@@ -689,7 +689,7 @@ A context item that names the way to write back MUST also say what occurs withou
 #### Scenario: A write back that started the Run
 
 - **WHEN** a write back starts a Run whose tool catalog offers `write`
-- **THEN** its context item says that the message started the Run, and that Stead sends nothing back for it
+- **THEN** its context item says that the message started the Run, and that the sender Chat gets no reply without a write
 - **AND** the item tells the model to treat the body as a request, and it names the way to write back
 
 ### Requirement: A Run writes back with an ordinary write
@@ -718,7 +718,8 @@ An owner steer or an owner interrupt that reached the source Run is such a messa
 
 #### Scenario: A message from a follow-up Run
 
-- **WHEN** a first message from Chat A starts a Run in Chat B, that Run fails, and a Continue of that turn writes to Chat A
+- **WHEN** a first message from Chat A starts a Run in Chat B, and that Run fails
+- **AND** a Continue of that turn writes to Chat A
 - **THEN** the message to Chat A is a write back
 
 #### Scenario: A message to a third Chat
@@ -732,9 +733,9 @@ Stead MUST treat a written message as a first message when its source Run only t
 
 #### Scenario: A new request after a write back
 
-- **WHEN** a write back from Chat B starts a Run in Chat A, and that Run writes a message to Chat B that starts a Run there
+- **WHEN** a write back from Chat B starts a Run in Chat A, and that Run writes to Chat B
 - **THEN** that message is a first message
-- **AND** Chat A gets a failure notice if the Run in Chat B fails
+- **AND** Chat A gets a fallback relay if it starts a Run in Chat B that completes with no write
 
 #### Scenario: A message from a Run that a written message joined
 
@@ -743,7 +744,8 @@ Stead MUST treat a written message as a first message when its source Run only t
 
 #### Scenario: A message after an owner steer
 
-- **WHEN** a first message from Chat B starts a Run in Chat A, an owner steer reaches that Run, and it then writes to Chat B
+- **WHEN** a first message from Chat B starts a Run in Chat A, and an owner steer reaches that Run
+- **AND** that Run then writes to Chat B
 - **THEN** the message to Chat B is a first message
 
 #### Scenario: A message from a Run of an owner send
@@ -755,6 +757,13 @@ Stead MUST treat a written message as a first message when its source Run only t
 
 - **WHEN** a fallback relay from Chat B starts a Run in Chat A, and that Run writes to Chat B
 - **THEN** the message to Chat B is a first message
+
+#### Scenario: A message from a Run that a job notice started
+
+- **WHEN** a message from Chat A starts a Run in Chat B, and that Run starts a job
+- **AND** the notice of that job starts a later Run
+- **AND** that later Run writes to Chat A
+- **THEN** the message to Chat A is a first message
 
 ### Requirement: Stead records a write back at the write
 
@@ -840,11 +849,11 @@ The context item of a fallback relay MUST say that the body is a final reply. It
 
 ### Requirement: A failure notice tells the sender Chat that the Run ended
 
-When a Run that a first message started ends `failed` or `expired`, Stead MUST send one failure notice to the sender Chat of that message. Stead MUST send it also when that Run already wrote to that Chat. Stead MUST send none for a `cancelled` Run, and none for a Run that has a cancellation request. It MUST send none for a Run that a write back, a fallback relay, or a failure notice started. The one exception is a refused job at the end of a Run that frees its Chat.
+When a Run that a written message started ends `failed` or `expired`, Stead MUST send one failure notice to the sender Chat of that message. Stead MUST send it also when that Run already wrote to that Chat, and also for a write back. Stead MUST send none for a `cancelled` Run, and none for a Run that has a cancellation request. It MUST send none for a Run that a fallback relay or a failure notice started. The one exception is a refused job at the end of a Run that frees its Chat.
 
 #### Scenario: A Run fails after a partial write back
 
-- **WHEN** a Run that a first message from Chat A started in Chat B writes one message to Chat A and then fails
+- **WHEN** a Run that a message from Chat A started in Chat B writes one message to Chat A and then fails
 - **THEN** Chat A gets one failure notice
 
 #### Scenario: A Stop sends nothing
@@ -852,10 +861,10 @@ When a Run that a first message started ends `failed` or `expired`, Stead MUST s
 - **WHEN** the owner stops a Run that a message from Chat A started in Chat B, and that Run ends with any terminal status
 - **THEN** Chat A gets no failure notice and no fallback relay
 
-#### Scenario: A write back does not cause a notice
+#### Scenario: A Run that a write back started fails
 
 - **WHEN** a write back from Chat B starts a Run in Chat A, and that Run fails
-- **THEN** Chat B gets no failure notice
+- **THEN** Chat B gets one failure notice
 
 #### Scenario: A notice does not cause a notice
 
@@ -1197,10 +1206,10 @@ The packaged description of `write` MUST say that a `chat://<uuid>` locator send
 
 ### Requirement: The write description says how an answer arrives
 
-The packaged description of `write` MUST say that an answer arrives in the Chat as a context item. It MUST tell the model not to wait or poll for it. It MUST name the write back, the final reply, and the notice of a failed Run. It MUST name the messages that get an answer only if the recipient writes back. They are a message that joined a Run, and an answer to the message that started the source Run.
+The packaged description of `write` MUST say that an answer arrives in the Chat as a context item. It MUST tell the model not to wait or poll for it. It MUST name the write back, the notice of a failed Run, and the final reply. It MUST say that no final reply returns when the model writes to the Chat whose request started its Run. It MUST say that a message that joined a Run gets an answer only if the recipient writes back.
 
 #### Scenario: The model reads how an answer arrives
 
 - **WHEN** a Run offers `write` to the model
 - **THEN** the description says that an answer arrives without a wait
-- **AND** it says which messages get an answer only if the recipient writes back
+- **AND** it says when no final reply returns

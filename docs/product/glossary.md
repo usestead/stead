@@ -103,13 +103,13 @@ _Avoid_: reply
 
 **Fallback relay**:
 The Chat-to-Chat message that returns the final reply of a turn to the sender
-Chat of the written message that started it, when no Run of the turn wrote back.
-A write back gets none.
+Chat of the first message that started it, when no Run of the turn sent a
+written message to that Chat. A write back gets none.
 _Avoid_: auto-reply
 
 **Failure notice**:
 The Chat-to-Chat message that tells the sender Chat of a written message that a
-Run of the turn it started ended `failed` or `expired`. A write back gets none.
+Run of the turn it started ended `failed` or `expired`.
 
 **Sender Chat**:
 The Chat that a Chat-to-Chat message comes from.
