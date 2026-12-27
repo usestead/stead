@@ -25,6 +25,7 @@ const job = {
 const written = chatDeliveryRow({
   id: 'written-1',
   senderRef: 'chat-a',
+  writeBack: false,
   // The title of Chat A when it wrote.
   messageTitle: 'Old title',
 });
@@ -262,6 +263,15 @@ describe('ChatMessageReplyService.send', () => {
       'the message names no sender Chat',
       { turn: { message: { ...written, senderRef: null }, runIds: [] } },
     ],
+    ...(['completed', 'failed', 'expired'] as const).map(
+      (status): [string, Parameters<typeof setup>[0]] => [
+        `a write back started the ${status} Run`,
+        {
+          run: { status },
+          turn: { message: { ...written, writeBack: true }, runIds: [] },
+        },
+      ],
+    ),
     ['the Run was cancelled', { run: { status: 'cancelled' } }],
     ['the Run still waits', { run: { status: 'awaiting_quota' } }],
     ...(['completed', 'failed', 'expired'] as const).map(

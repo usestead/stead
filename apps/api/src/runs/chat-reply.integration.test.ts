@@ -324,6 +324,55 @@ describe('the end of a Run of a message-started turn', () => {
     },
   );
 
+  it.each([
+    ['completes without a write', () => complete],
+    ['fails', () => fail],
+  ])(
+    'A Run that a write back started %s: Chat B gets nothing',
+    async (_case, end) => {
+      const { a, run } = await startedTurn();
+      await t.callWrite(await t.claim(run), `chat://${a}`);
+      const answered = await t.latestRun(a);
+      expect((await receivedIn(t, a))[0]?.runId).toBe(answered.id);
+
+      await end()(answered);
+
+      // Chat B holds the first message, and nothing else.
+      expect(await kindsIn(run.chatId)).toEqual(['written']);
+      expect(await drops(answered)).toEqual([]);
+      expect(await t.chainCount(run.writeChainId)).toBe(1);
+    },
+  );
+
+  it('A follow-up Run of a turn that a write back started sends nothing, and its message is a write back', async () => {
+    const { a, run } = await startedTurn();
+    await t.callWrite(await t.claim(run), `chat://${a}`);
+    const failed = await fail(await t.latestRun(a));
+
+    const continued = await t.followUp(failed, 'continue');
+    await t.callWrite(await t.claim(continued), `chat://${run.chatId}`);
+    await fail(continued);
+
+    expect(await receivedIn(t, run.chatId)).toMatchObject([
+      { messageKind: 'written', writeBack: false },
+      { messageKind: 'written', writeBack: true },
+    ]);
+  });
+
+  it('A message from a Run that a relay started is not a write back, and gets a relay', async () => {
+    const { a, run } = await startedTurn();
+    await complete(run);
+    const answered = await t.latestRun(a);
+    await t.callWrite(await t.claim(answered), `chat://${run.chatId}`);
+    await t.settle(answered, 'completed');
+
+    expect((await receivedIn(t, run.chatId)).at(-1)?.writeBack).toBe(false);
+
+    await complete(await t.latestRun(run.chatId), [text('Done again')]);
+
+    expect(await kindsIn(a)).toEqual(['relay', 'relay']);
+  });
+
   it('A relay after an owner steer is charged to the new write chain', async () => {
     const { a, run } = await startedTurn();
     const steered = await t.ownerSteer(run);
