@@ -182,7 +182,7 @@ const BACKGROUND_JOB_TOKEN_RE = new RegExp(
 );
 
 const CHAT_SEND_RE = new RegExp(
-  `${CHAT_SEND_PREFIX}([0-9a-f-]{36}):(\\d+):([A-Za-z0-9-]+)`,
+  `${CHAT_SEND_PREFIX}([0-9a-f-]{36}):(\\d+):(\\d+):([A-Za-z0-9-]+)`,
   "u",
 );
 
@@ -865,13 +865,14 @@ function writeAnswer(ctx: ChunkContext, tokens: ReadonlyArray<string>): void {
 
 /** The write that a Chat-to-Chat prompt asks for, if it asks for one. */
 function scriptedChatWrite(content: string) {
-  const [, recipientId, firstRounds, firstToken] =
+  const [, recipientId, firstRounds, writes, firstToken] =
     CHAT_SEND_RE.exec(content) ?? [];
 
   if (recipientId !== undefined && firstToken !== undefined) {
     return {
       token: firstToken,
       rounds: Number(firstRounds),
+      writes: Number(writes),
       path: chatLocator(recipientId),
     };
   }
@@ -883,14 +884,15 @@ function scriptedChatWrite(content: string) {
   return {
     token,
     rounds: Number(rounds) - 1,
+    writes: 1,
     // An item with no sender line gives an empty path, which `write` refuses.
     path: SENDER_CHAT_RE.exec(content)?.[1] ?? "",
   };
 }
 
-/** What the current turn's `write` result says, as the model reads it. */
+/** What the last `write` result of the current turn says, as the model reads it. */
 function chatWriteReply(results: ReadonlyArray<JsonValue>): string {
-  const text = JSON.stringify(results);
+  const text = JSON.stringify(results.at(-1) ?? null);
 
   if (text.includes("sent chat://")) return CHAT_REPLIES.sent;
 
@@ -899,23 +901,22 @@ function chatWriteReply(results: ReadonlyArray<JsonValue>): string {
     : CHAT_REPLIES.failed;
 }
 
-// Chat-to-Chat messages: one `write` per Run, to the Chat that the owner prompt
-// names or back to the sender that the context item names, then an answer.
+// Chat-to-Chat messages: the writes to the Chat that the owner prompt names, or
+// one write back to the sender that the context item names, then an answer.
 function tryChatMessageTurn(ctx: ChunkContext): boolean {
   const write = scriptedChatWrite(ctx.lastUserContent);
 
   if (write === undefined) return false;
 
-  if (ctx.hasCurrentTurnToolResult) {
-    writeAnswer(ctx, [
-      chatWriteReply(ctx.currentTurnWriteResults),
-      ` ${write.token}`,
-    ]);
-  } else if (write.rounds < 0) {
+  const results = ctx.currentTurnWriteResults;
+
+  if (write.rounds < 0) {
     writeAnswer(ctx, [CHAT_REPLIES.answered, ` ${write.token}`]);
+  } else if (results.length === write.writes) {
+    writeAnswer(ctx, [chatWriteReply(results), ` ${write.token}`]);
   } else {
     writeToolCall(ctx.res, {
-      id: `call_chat_write_${write.rounds}_e2e`,
+      id: `call_chat_write_${write.rounds}_${results.length}_e2e`,
       name: WRITE_TOOL_ID,
       arguments: {
         path: write.path,

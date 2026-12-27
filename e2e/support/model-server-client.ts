@@ -91,13 +91,14 @@ export function chatMessageBody(token: string, rounds: number): string {
   return `${CHAT_MESSAGE_PREFIX}${rounds}:${token} ${HOLD_PROMPT_PREFIX}${chatMessageHold(token, rounds)}`;
 }
 
-/** An owner prompt whose Run writes {@link chatMessageBody} to that Chat. */
+/** An owner prompt whose Run writes {@link chatMessageBody} to that Chat,
+ *  `writes` times. Each write is one step of that Run. */
 export function chatSendPrompt(
   recipientId: string,
   token: string,
-  rounds: number,
+  { rounds, writes = 1 }: { rounds: number; writes?: number },
 ): string {
-  return `${CHAT_SEND_PREFIX}${recipientId}:${rounds}:${token}`;
+  return `${CHAT_SEND_PREFIX}${recipientId}:${rounds}:${writes}:${token}`;
 }
 
 /** The final replies of a scripted Chat-to-Chat Run. A fallback relay carries
