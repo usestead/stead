@@ -14,7 +14,7 @@ Create a new UTF-8 file on the current Machine, replace an existing file's conte
 <output>
 - A result is plain text, not JSON: one status line, `created <path>` or `replaced <path>`, continued with ` (<n> lines)` when the written file's line count is stored, then the attribution lines it carries.
 - A message to a Chat returns `sent <path> (<delivery>)`: `started` started a Run there, `steered` goes to the Run in progress, `queued` waits for a later Run.
-- Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat, in this Run or in a later one that it starts: what the recipient writes back, or else the final reply of the Run that the message started, or a notice that this Run failed. Two kinds of message get an answer only if the recipient writes back: a message that joined a Run there, and your answer to the message that started this Run.
+- Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat, in this Run or in a later one that it starts: what the recipient writes back, or else the final reply of the Run that the message started, or a notice if that Run failed. Two kinds of message get an answer only if the recipient writes back: a message that joined a Run there, and your answer to the message that started this Run.
 - The result contains neither the written content nor a diff.{{#if tools.read}} To inspect the bytes you wrote to a file, read the path.{{/if}}
 - Text is neutralized for reserved delimiters: a tag-shaped token naming `system-reminder`, `tool-call`, `tool-result`, `user_chat_history`, `user_personalization`, `skill`, or `available_skills` is angle-escaped (`&lt;tool-result&gt;`); every other character is the source as stored.
 </output>{{#if tools.edit}}
