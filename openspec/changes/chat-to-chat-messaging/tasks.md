@@ -54,9 +54,8 @@ The layers are one linear stack, because each reads what the layer below adds.
   running stack (tasks 3.3 and 4.7), the three inherited scenarios of 2.6, and the pages `bash.md`,
   `wait.md`, and `SPEC.md`, which describe lower layers. It merges together with layer 2f.
 - **Layer 2h `write-back` changes the rule of layers 4b and 4d.** Leo decided it on 2026-12-27, after
-  the run with a live model (D13). It merges together with layers 2f and 2g. Its migration adds a
-  check that a written message of an earlier revision does not pass, so it fails on a database in
-  which layer 2f stored one.
+  the run with a live model (D13). It merges together with layers 2f and 2g. Its migration records
+  a written message of an earlier revision as a first message.
 - **No Chat-to-Chat message can exist before layer 2f.** Layers 2a to 4d can thus merge when each is
   approved, in the order of the stack. Two of them have an effect that an owner or an operator can
   see on its own: layer 2e ships the setting `runs.maxWritesPerChain`, and layer 3 shows the notice

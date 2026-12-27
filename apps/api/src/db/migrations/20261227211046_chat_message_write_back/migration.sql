@@ -1,4 +1,11 @@
 ALTER TABLE "chat_deliveries" ADD COLUMN "write_back" boolean;--> statement-breakpoint
+-- Manual step: a written message stored before this column gets `false`, or the
+-- check below refuses the table. The generator emits no data statement. The
+-- migrator has no tenant identity, so forced RLS is lifted for the statement
+-- (src/db/AGENTS.md P2). Restore the three statements after a regeneration.
+ALTER TABLE "chat_deliveries" NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+UPDATE "chat_deliveries" SET "write_back" = false WHERE "message_kind" = 'written';--> statement-breakpoint
+ALTER TABLE "chat_deliveries" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "chat_deliveries" DROP CONSTRAINT "chat_deliveries_chat_message", ADD CONSTRAINT "chat_deliveries_chat_message" CHECK (case when "producer" = 'chat' then "mode" = 'chat'
           and "parts"::jsonb = '[]'::jsonb and "sender_ref" is not null
           and "message_kind" is not null and "source_run_id" is not null
