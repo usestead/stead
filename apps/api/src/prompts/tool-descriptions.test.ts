@@ -55,6 +55,12 @@ describe('isToolPromptId', () => {
     );
     expect(description).toContain('replace does not apply');
     expect(description).toContain('`sent <path> (<delivery>)`');
+    expect(description).toContain(
+      'The recipient is told which Chat sent the message and how to write back, so content needs no return address.',
+    );
+    expect(description).toContain(
+      'Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat',
+    );
 
     for (const delivery of ['started', 'steered', 'queued'])
       expect(description).toContain(`\`${delivery}\` `);

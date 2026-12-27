@@ -1107,9 +1107,11 @@ A public share and a shared fork MUST NOT show a Chat-to-Chat message, its sende
 
 ### Requirement: The write description names Chat locators
 
-The packaged description of `write` MUST say that a `chat://<uuid>` locator sends a message to another Chat of the owner. It MUST say that `replace` does not apply to a Chat locator. It MUST say that the result names the delivery.
+The packaged description of `write` MUST say that a `chat://<uuid>` locator sends a message to another Chat of the owner. It MUST say that `replace` does not apply to a Chat locator. It MUST say that the result names the delivery. It MUST say that the recipient is told the sender Chat and the way to write back. It MUST say that an answer arrives in the Chat as a context item, and that the model does not wait or poll for it.
 
 #### Scenario: The model reads the description
 
 - **WHEN** a Run offers `write` to the model
 - **THEN** the description names the `chat://<uuid>` form and the delivery values
+- **AND** it says that the recipient knows the sender Chat
+- **AND** it says that an answer arrives without a wait

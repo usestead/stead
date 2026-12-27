@@ -234,6 +234,9 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "The pending list shows a Chat-to-Chat message"
 - [x] 3.3 Verify the feature in a running stack: a Run of one Chat writes to another, the recipient acts on it and writes back, and both transcripts show the notices. Amend the changeset.
       Layer 2g proves it in the browser: `e2e/web/chat/chat-messaging.spec.ts`, "a Run writes to another Chat, which writes back", green in CI.
+      A run with a live model on 2026-12-27 (DeepSeek V4.1 Flash, 15 exchanges and one refusal, not in CI) held every bound. Before the
+      `write` description said how an answer returns, the sender read the other Chat to wait in 3 of 6 exchanges and
+      looked up its own Chat id in 2 of 2. After that change: 1 of 9 and 0 of 4.
 
 ## 4. `chat-to-chat-messaging/replies`
 
