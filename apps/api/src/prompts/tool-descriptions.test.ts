@@ -59,7 +59,7 @@ describe('isToolPromptId', () => {
       'The recipient is told which Chat sent the message, so content needs no return address. If its Run offers `write`, it is also told how to write back.',
     );
     expect(description).toContain(
-      '- Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat, in this Run or in a later one that it starts: what the recipient writes back, or else the final reply of the Run that the message started, or a notice if that Run failed. Two kinds of message get an answer only if the recipient writes back: a message that joined a Run there, and your answer to the message that started this Run.\n',
+      '- Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat, in this Run or in a later one that it starts: what the recipient writes back, or a notice if the Run that the message started failed. The final reply of that Run also returns, unless you write to the Chat whose request started this Run. A message that joined a Run there gets an answer only if the recipient writes back.\n',
     );
 
     for (const delivery of ['started', 'steered', 'queued'])
