@@ -56,10 +56,10 @@ describe('isToolPromptId', () => {
     expect(description).toContain('replace does not apply');
     expect(description).toContain('`sent <path> (<delivery>)`');
     expect(description).toContain(
-      'The recipient is told which Chat sent the message and how to write back, so content needs no return address.',
+      'The recipient is told which Chat sent the message, so content needs no return address. If its Run offers `write`, it is also told how to write back.',
     );
     expect(description).toContain(
-      'Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat',
+      '- Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat, in this Run or in a later one that it starts: what the recipient writes back, or else the final reply of the Run that the message started. A message that joined a Run there, or that answers a message from that Chat, gets an answer only if the recipient writes back.\n',
     );
 
     for (const delivery of ['started', 'steered', 'queued'])
