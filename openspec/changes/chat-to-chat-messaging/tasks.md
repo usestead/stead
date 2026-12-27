@@ -19,6 +19,7 @@ master <- chat-to-chat-messaging/proposal
        <- chat-to-chat-messaging/replies
        <- chat-to-chat-messaging/send
        <- chat-to-chat-messaging/end-to-end
+       <- chat-to-chat-messaging/write-back
        <- chat-to-chat-messaging/finalize
 ```
 
@@ -37,7 +38,8 @@ master <- chat-to-chat-messaging/proposal
 | 4d    | `chat-to-chat-messaging/replies`        | `chat-to-chat-messaging/reply-drops`    | The job at the end of a message-started turn, and the line that says what occurs without a write                              |            ~1,810 | none (`Refs #1903`) |
 | 2f    | `chat-to-chat-messaging/send`           | `chat-to-chat-messaging/replies`        | `write` on a Chat locator: the tool path, the permission rule, the result, the prompts, and the pages that the switch changes |            ~1,900 | none (`Refs #1903`) |
 | 2g    | `chat-to-chat-messaging/end-to-end`     | `chat-to-chat-messaging/send`           | The checks in a running stack, the inherited scenarios of 2.6, and the pages that describe lower layers                       |              ~850 | `Closes #1903`      |
-| F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/end-to-end`     | Spec sync, task records, and archive                                                                                          |       ~0 authored | none                |
+| 2h    | `chat-to-chat-messaging/write-back`     | `chat-to-chat-messaging/end-to-end`     | A write back earns no relay and no failure notice, with its record, its context item, and the `write` description             |            ~1,000 | none (`Refs #1903`) |
+| F     | `chat-to-chat-messaging/finalize`       | `chat-to-chat-messaging/write-back`     | Spec sync, task records, and archive                                                                                          |       ~0 authored | none                |
 
 The layers are one linear stack, because each reads what the layer below adds.
 
@@ -51,6 +53,10 @@ The layers are one linear stack, because each reads what the layer below adds.
 - **Layer 2g `end-to-end` closes the issue.** It adds no production behavior. It holds the checks in a
   running stack (tasks 3.3 and 4.7), the three inherited scenarios of 2.6, and the pages `bash.md`,
   `wait.md`, and `SPEC.md`, which describe lower layers. It merges together with layer 2f.
+- **Layer 2h `write-back` changes the rule of layers 4b and 4d.** Leo decided it on 2026-12-27, after
+  the run with a live model (D13). It merges together with layers 2f and 2g. Its migration adds a
+  check that a written message of an earlier revision does not pass, so it fails on a database in
+  which layer 2f stored one.
 - **No Chat-to-Chat message can exist before layer 2f.** Layers 2a to 4d can thus merge when each is
   approved, in the order of the stack. Two of them have an effect that an owner or an operator can
   see on its own: layer 2e ships the setting `runs.maxWritesPerChain`, and layer 3 shows the notice
@@ -60,7 +66,7 @@ The layers are one linear stack, because each reads what the layer below adds.
   message (T14).
 
 The first plan had one layer 2. Layer 1 measured about 2.5 times its estimate, so layer 2 is split
-into seven review layers (2a to 2g), each near the review target, and layer 4 is split into four (4a to 4d). The split is for review only. The parts stay
+into eight review layers (2a to 2h), each near the review target, and layer 4 is split into four (4a to 4d). The split is for review only. The parts stay
 one safety unit: admission, the authority of the started Run, the eligibility of a message for a
 live Run, the count, and the isolation tests are complete before layer 2f, the switch, merges.
 
@@ -78,6 +84,7 @@ live Run, the count, and the isolation tests are complete before layer 2f, the s
 | 4d    | the job of 4.1, which also finishes 4.2, 4.3, and 4.4, and the line of 4.5                                                                                                 |
 | 2f    | the tool path of 2.2, 2.3, the `write` result and the `write` row of 2.10, 2.11, 2.12, and 2.13 without the pages of layer 2g                                              |
 | 2g    | the three inherited scenarios of 2.6, the three pages of 2.13, 3.3, 4.7                                                                                                    |
+| 2h    | 2.14, 2.15, 2.16                                                                                                                                                           |
 
 A task box is ticked in the layer that completes its last requirement.
 
@@ -101,7 +108,7 @@ for each scenario of that requirement passes. Requirement names are from
 - [x] 1.5 Label the queue as paused from the stored state in the web client. Verify with stories. Update the queue pause paragraph of `SPEC.md`, and add `.changeset/chat-to-chat-messaging.md`.
   - `run-steering`: "The transcript shows delivered messages and interrupts"
 
-## 2. Layers 2a to 2g: `message-item`, `message-runs`, `live-delivery`, `live-signals`, `chat-writer`, `send`, `end-to-end`
+## 2. Layers 2a to 2h: `message-item`, `message-runs`, `live-delivery`, `live-signals`, `chat-writer`, `send`, `end-to-end`, `write-back`
 
 A box is ticked when each scenario of its requirements has a passing test at the writer or below. The
 writer calls the same admission (`MessageRunService.admit`) as the tests of the layers below it, so
@@ -224,6 +231,15 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - `SPEC.md`: the paragraph on what wakes a Run that waits.
   - `docs/product/operator/scaling.md`: the revision boundary of this layer, with its rollout and rollback steps (design, "Revision boundary").
   - `docs/product/threat-model.md`: a passage on writes between Chats (design T10 to T12).
+
+- [x] 2.14 Record on a written message if it is a write back, in the transaction of the write (D13). Verify that `pnpm db:generate` reports no schema changes.
+  - "A write back is the answer to a written message"
+- [x] 2.15 Send no fallback relay and no failure notice for a Run that a write back started, and say so in the context item. This layer changes the scenarios of 4.2, 4.3, and 4.5 that a write back reaches.
+  - "Some Runs send no fallback relay"
+  - "A failure notice tells the sender Chat that the Run ended"
+  - "The context item says what occurs without a write"
+- [x] 2.16 State the rule in the `write` description, the reference and operator pages, the glossary, and the changeset. Change the browser cases of 3.3 and 4.7, which had a relay after a write back.
+  - "The write description names Chat locators"
 
 ## 3. `chat-to-chat-messaging/owner-surfaces`
 
