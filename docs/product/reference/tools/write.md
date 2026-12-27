@@ -173,7 +173,8 @@ two modes: the mode of the Run that wrote, and the owner-accepted mode of the
 recipient Chat. If that mode is not enabled, the Run has the highest enabled mode
 below it.
 
-The recipient writes back with an ordinary `write` to the sender Chat. If a
+The recipient writes back with an ordinary `write` to the sender Chat. A
+[write back](../../glossary.md#conversation) is itself an answer. If a first
 message starts a Run, that turn sends the sender Chat something in two other
 cases:
 
@@ -184,9 +185,9 @@ cases:
 - The Run ends `failed` or `expired`. Stead sends a failure notice, also after
   the turn wrote back.
 
-A Stop sends neither. A message that joined a live Run causes neither. A relay
-or a failure notice can start a Run in the sender Chat, and nothing goes back
-for that Run.
+A Stop sends neither. A message that joined a live Run causes neither, and a
+write back causes neither. A write back, a relay, or a failure notice can start a
+Run in its recipient Chat. If that Run does not call `write`, nothing goes back.
 
 Each message, relay, and failure notice counts against the limit of its write
 chain. At the limit, `write` returns `rate_limited`, and Stead drops a relay or

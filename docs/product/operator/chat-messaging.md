@@ -116,7 +116,8 @@ call, so these still go:
 
 - A message that is already pending. The owner deletes it in the pending list of
   its Chat.
-- The final reply or the failure notice of a turn that a message started. A Stop
-  of the live Run prevents both.
+- The final reply or the failure notice of a turn that a first message started. A
+  [write back](../glossary.md#conversation) gets neither. A Stop of the live Run
+  prevents both.
 
 [The limit](#limit-an-exchange) bounds what can follow from them.
