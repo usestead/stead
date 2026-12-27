@@ -544,7 +544,9 @@ the detail.
   Chat-to-Chat message started can arm a monitor. The Run that the monitor
   starts takes the mode the owner last accepted in that Chat, with `bypass` as
   `default`, and it has the message in its history. The final reply of a
-  `read-only` Run can thus lead to a `default` Run
+  `read-only` Run can thus lead to a `default` Run. A monitor that a Run of the
+  owner armed earlier in that Chat has the same result. Its next Run has the
+  message in its history, and no message-started Run armed it
   ([#2496](https://github.com/usestead/stead/issues/2496)).
 - **Entering a writable Workspace equals code execution.** Any tool that can
   write a repository's `.mcp.json` can start a server on the next entry.

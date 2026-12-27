@@ -45,7 +45,9 @@ Three limits of that rule are accepted:
   that Run has the mode that the owner last accepted in its Chat, and `default`
   where that mode is `bypass`. The final reply of a `read-only` Run starts a
   `read-only` Run in the sender Chat. A monitor of that Run can thus lead to a
-  `default` Run.
+  `default` Run. A monitor that a Run of the owner armed earlier in the sender
+  Chat leads to the same `default` Run, because that Run also has the reply in
+  its history.
 - **A Workspace pin does not follow a message.** The
   [pin](../reference/tools/enter-workspace.md#workspace-pin) restricts the tools
   of its own Chat. A Chat with a pin can send a message to a Chat without one.
