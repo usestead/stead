@@ -94,6 +94,21 @@ describe('createChatMessageItem', () => {
     );
   });
 
+  it('A write back that started the Run', () => {
+    const lines = textOf().split('\n');
+    const back = itemOf({ writeBack: true });
+
+    expect(back.data.payload).toEqual(itemOf().data.payload);
+    expect(back.data.text).toBe(
+      [
+        // The relation, the request line, and the body are those of a first message.
+        ...lines.slice(0, -2),
+        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. If you do not write back, Stead sends nothing back for this message.`,
+        '</system-reminder>',
+      ].join('\n'),
+    );
+  });
+
   it.each([true, false])(
     'The operator denies the write tool (started: %s)',
     (started) => {

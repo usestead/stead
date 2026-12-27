@@ -35,6 +35,7 @@ const renderChatMessage = loadPackagedTemplate<
     readonly senderLocator: string;
     readonly title: string;
     readonly started: boolean;
+    readonly relayPromised: boolean;
     readonly written: boolean;
     readonly relay: boolean;
     readonly failure: boolean;
@@ -111,6 +112,8 @@ export function createChatMessageItem(input: {
       ...content,
       senderLocator: formatChatLocator(senderChatId),
       started,
+      relayPromised:
+        started && message.kind === 'written' && !message.writeBack,
       title: escapeChatMessageTags(chatTitleLabel(title)),
       written: kind === 'written',
       relay: kind === 'relay',
