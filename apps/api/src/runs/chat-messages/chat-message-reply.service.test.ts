@@ -237,6 +237,20 @@ describe('ChatMessageReplyService.send', () => {
     },
   );
 
+  it.each(['failed', 'expired'] as const)(
+    'sends a failure notice for a %s Run that a write back started',
+    async (status) => {
+      const t = setup({
+        run: { status },
+        turn: { message: { ...written, writeBack: true }, runIds: [] },
+      });
+
+      await t.send();
+
+      expect(t.admit.mock.calls[0]?.[1]).toMatchObject(notice(status));
+    },
+  );
+
   it('sends with the mode that a worker gives the Run', async () => {
     const t = setup({ modes: ['default'] });
     await t.send();
@@ -263,15 +277,10 @@ describe('ChatMessageReplyService.send', () => {
       'the message names no sender Chat',
       { turn: { message: { ...written, senderRef: null }, runIds: [] } },
     ],
-    ...(['completed', 'failed', 'expired'] as const).map(
-      (status): [string, Parameters<typeof setup>[0]] => [
-        `a write back started the ${status} Run`,
-        {
-          run: { status },
-          turn: { message: { ...written, writeBack: true }, runIds: [] },
-        },
-      ],
-    ),
+    [
+      'a write back started the completed Run',
+      { turn: { message: { ...written, writeBack: true }, runIds: [] } },
+    ],
     ['the Run was cancelled', { run: { status: 'cancelled' } }],
     ['the Run still waits', { run: { status: 'awaiting_quota' } }],
     ...(['completed', 'failed', 'expired'] as const).map(

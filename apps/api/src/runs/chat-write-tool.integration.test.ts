@@ -340,9 +340,9 @@ describe('write on a Chat locator in the model loop', () => {
         sourceRunId: request?.runId,
       },
     ]);
-    // The item that Chat A got says that nothing goes back without a write.
+    // The item that Chat A got says that no reply goes back without a write.
     expect(JSON.stringify(await itemsOf(a.id))).toContain(
-      'If you do not write back, Stead sends nothing back for this message.',
+      'If you do not write back, the sender Chat gets no reply to this message.',
     );
     // Both writes. The Run that the second one started owes Chat B nothing.
     expect(await t.chainCount(source.writeChainId)).toBe(2);

@@ -324,37 +324,47 @@ describe('the end of a Run of a message-started turn', () => {
     },
   );
 
-  it.each([
-    ['completes without a write', () => complete],
-    ['fails', () => fail],
-  ])(
-    'A Run that a write back started %s: Chat B gets nothing',
-    async (_case, end) => {
-      const { a, run } = await startedTurn();
-      await t.callWrite(await t.claim(run), `chat://${a}`);
-      const answered = await t.latestRun(a);
-      expect((await receivedIn(t, a))[0]?.runId).toBe(answered.id);
-
-      await end()(answered);
-
-      // Chat B holds the first message, and nothing else.
-      expect(await kindsIn(run.chatId)).toEqual(['written']);
-      expect(await drops(answered)).toEqual([]);
-      expect(await t.chainCount(run.writeChainId)).toBe(1);
-    },
-  );
-
-  it('A follow-up Run of a turn that a write back started sends nothing', async () => {
+  /** Chat B wrote back to Chat A, which started the Run that this returns. */
+  async function answeredTurn() {
     const { a, run } = await startedTurn();
     await t.callWrite(await t.claim(run), `chat://${a}`);
-    const failed = await fail(await t.latestRun(a));
+    const answered = await t.latestRun(a);
+    expect((await receivedIn(t, a))[0]?.runId).toBe(answered.id);
 
-    await fail(await t.followUp(failed, 'continue'));
+    return { b: run.chatId, answered };
+  }
 
-    expect(await kindsIn(run.chatId)).toEqual(['written']);
+  it('A write back does not cause a relay', async () => {
+    const { b, answered } = await answeredTurn();
+
+    await complete(answered);
+
+    // Chat B holds the first message, and nothing else.
+    expect(await kindsIn(b)).toEqual(['written']);
+    expect(await drops(answered)).toEqual([]);
+    expect(await t.chainCount(answered.writeChainId)).toBe(1);
   });
 
-  it('A new request after a write back: its Run fails, and Chat A gets a failure notice', async () => {
+  it('A Run that a write back started fails: the Chat that wrote back gets one notice, and no relay of a Continue', async () => {
+    const { b, answered } = await answeredTurn();
+
+    const failed = await fail(answered);
+    await complete(await t.followUp(failed, 'continue'));
+
+    expect(await receivedIn(t, b)).toMatchObject([
+      { messageKind: 'written' },
+      {
+        messageKind: 'failure',
+        endedRunStatus: 'failed',
+        sourceRunId: answered.id,
+      },
+    ]);
+  });
+
+  it.each([
+    ['relay', () => complete],
+    ['failure', () => fail],
+  ])('A new request after a write back gets its %s', async (kind, end) => {
     const { a, run } = await startedTurn();
     await t.callWrite(await t.claim(run), `chat://${a}`, {
       content: 'Task 1 is done',
@@ -368,12 +378,12 @@ describe('the end of a Run of a message-started turn', () => {
 
     const second = await t.latestRun(run.chatId);
     expect(second.id).not.toBe(run.id);
-    await fail(second);
+    await end()(second);
 
     expect(await kindsIn(run.chatId)).toEqual(['written', 'written']);
     expect(await receivedIn(t, a)).toMatchObject([
       { messageKind: 'written', writeBack: true },
-      { messageKind: 'failure', sourceRunId: second.id },
+      { messageKind: kind, sourceRunId: second.id },
     ]);
   });
 

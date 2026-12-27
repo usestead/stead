@@ -1,8 +1,8 @@
 /**
  * What Stead sends back to the Chat that wrote first, when a Run of the turn of
  * that message ends (chat-messaging D5): a fallback relay or a failure notice,
- * a maximum of one time each. A write back is itself an answer and gets
- * neither. A queue job calls it after the Run ended.
+ * a maximum of one time each. A write back is itself an answer and gets no
+ * relay. A queue job calls it after the Run ended.
  */
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -80,7 +80,8 @@ export class ChatMessageReplyService {
 
     const { message } = turn;
 
-    if (message.writeBack) return;
+    // A completed Run owes only a relay. The end of a failed one is news.
+    if (message.writeBack && run.status === 'completed') return;
 
     const recipient = {
       chatId: turn.message.senderRef,

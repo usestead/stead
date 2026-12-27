@@ -103,7 +103,7 @@ describe('createChatMessageItem', () => {
       [
         // The relation, the request line, and the body are those of a first message.
         ...lines.slice(0, -2),
-        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. If you do not write back, Stead sends nothing back for this message.`,
+        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. If you do not write back, the sender Chat gets no reply to this message.`,
         '</system-reminder>',
       ].join('\n'),
     );

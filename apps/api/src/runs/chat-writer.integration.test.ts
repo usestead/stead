@@ -230,6 +230,19 @@ describe('a write of a Run to another Chat', () => {
     expect(await writeBacksIn(b)).toEqual([false, false]);
   });
 
+  it('A message from a Run that a job notice started is a first message', async () => {
+    const { a, started } = await exchange();
+    const job = await t.startJob(started);
+    await t.settle(started, 'completed');
+    await t.settleJob(job);
+    const notice = await t.latestRun(started.chatId);
+    expect(notice.id).not.toBe(started.id);
+
+    await t.callWrite(await t.claim(notice), `chat://${a}`);
+
+    expect(await writeBacksIn(a)).toEqual([false]);
+  });
+
   it('A message after an owner steer in the same Run is a first message', async () => {
     const { a, started } = await exchange();
     const steered = await t.ownerSteer(started);
