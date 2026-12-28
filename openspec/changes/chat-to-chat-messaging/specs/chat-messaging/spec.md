@@ -1206,10 +1206,10 @@ The packaged description of `write` MUST say that a `chat://<uuid>` locator send
 
 ### Requirement: The write description says how an answer arrives
 
-The packaged description of `write` MUST say that an answer arrives in the Chat as a context item. It MUST tell the model not to wait or poll. It MUST name the write back and the notice of a failed Run. It MUST say that the final reply can return when the recipient does not write back. It MUST say that the final reply may not return when the model writes to the Chat whose message started its Run. It MUST say that a message that joined a Run gets an answer only if the recipient writes back.
+The packaged description of `write` MUST say that an answer arrives as a context item. It MUST tell the model not to wait or poll. It MUST name the write back and the notice of a failed Run. It MUST say that the final reply can return when the recipient does not write back. It MUST say that the final reply does not always return when the model writes to the Chat whose message started its Run. It MUST say that a message that joined a Run gets an answer only if the recipient writes back.
 
 #### Scenario: The model reads how an answer arrives
 
 - **WHEN** a Run offers `write` to the model
 - **THEN** the description says that an answer arrives without a wait
-- **AND** it says when no final reply returns
+- **AND** it says when the final reply does not always return

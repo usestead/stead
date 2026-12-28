@@ -532,8 +532,8 @@ Known limits:
   relay a final reply that the Chat that wrote it does not need. The same mitigation does not apply,
   but it is one message: a Run that a relay started sends no relay.
 - A write back can start a `read-only` Run, when the owner last used the Chat in that mode. That Run
-  cannot call `write`, so a question in the write back gets no answer and no notice. The owner sees
-  the refused call in that Chat.
+  cannot call `write`. If it completes, a question in the write back gets no answer and no notice.
+  If the model tries the call, the owner sees the refusal in that Chat.
 
 Prior art, in
 `docs/research/product-vision/2026-11-07-agent-execution-substrate/agent-communication.md`: OpenClaw
