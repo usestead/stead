@@ -12,7 +12,7 @@ import { PendingChatDeliveries } from '../../chats/pending-chat-deliveries';
 import { ChatsRepository } from '../../chats/chats-repository';
 import {
   toChatDeliveryResponse,
-  type ChatDeliveryResponse,
+  type ChatDeliveriesResponse,
 } from '../../chats/dto/chat-deliveries.dto';
 import {
   toChatListItemResponse,
@@ -50,7 +50,7 @@ export type LiveRecordLoader = {
   deliveries(
     owner: string,
     chatId: string,
-  ): Promise<Array<ChatDeliveryResponse>>;
+  ): Promise<ChatDeliveriesResponse | undefined>;
   machine(name: string): Promise<MachineResponse | undefined>;
   project(
     owner: string,
@@ -98,13 +98,19 @@ export class TenantLiveRecordLoader implements LiveRecordLoader {
     );
   }
 
-  /** The Chat's pending items, as `GET /api/v1/chats/:chatId/deliveries` lists them. */
+  /** The Chat's pending items and its queue pause, as `GET /api/v1/chats/:chatId/deliveries` reports them. */
   deliveries(owner: string, chatId: string) {
-    return this.tenantDb.runAs(owner, async (tx) =>
-      (await this.chatDeliveries.list(tx, chatId, owner)).map(
-        toChatDeliveryResponse,
-      ),
-    );
+    return this.tenantDb.runAs(owner, async (tx) => {
+      const chat = await new ChatsRepository(tx).findById(chatId, owner);
+
+      if (!chat) return undefined;
+      const items = await this.chatDeliveries.list(tx, chatId, owner);
+
+      return {
+        items: items.map(toChatDeliveryResponse),
+        paused: chat.queuePausedAt !== null,
+      };
+    });
   }
 
   /**

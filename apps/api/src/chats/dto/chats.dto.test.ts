@@ -107,6 +107,7 @@ describe('toChatResponse', () => {
   function ownerChat(overrides: Partial<Chat> = {}): Chat {
     return {
       mcpLoginNotices: {},
+      queuePausedAt: null,
       id: '0b6f5499-dde4-43cf-89fe-037998a0fe64',
       ownerUserId: 'owner',
       title: null,

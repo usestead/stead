@@ -41,6 +41,7 @@ import {
   RunDispatchService,
   type RunDispatcher,
 } from '../../runs/run-dispatch.service';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { clearActiveRunSlot } from '../admission/chat-admission';
 import { type AcceptedRun } from '../admission/chat-loop.service';
@@ -244,9 +245,7 @@ export class FollowUpAdmissionService {
           instanceConfig: this.instanceConfig,
         });
 
-        return validated.action === 'continue'
-          ? this.continueRun(tx, input, turn, validated)
-          : this.regenerateRun(tx, input, turn, validated);
+        return this.admitAction(tx, input, turn, validated);
       },
     );
 
@@ -254,6 +253,24 @@ export class FollowUpAdmissionService {
     if ('refusal' in outcome) {
       throw outcome.refusal;
     }
+
+    return outcome;
+  }
+
+  /** The requested action on a free slot; an accepted one ends a queue pause. */
+  private async admitAction(
+    tx: Db,
+    input: { chatId: string; userId: string },
+    turn: { chat: Chat; userMessage: Message },
+    validated: ValidatedFollowUp,
+  ): Promise<AdmissionOutcome> {
+    const outcome =
+      validated.action === 'continue'
+        ? await this.continueRun(tx, input, turn, validated)
+        : await this.regenerateRun(tx, input, turn, validated);
+
+    if (!('refusal' in outcome))
+      await new QueuePauseRepository(tx).clear(input.chatId, input.userId);
 
     return outcome;
   }

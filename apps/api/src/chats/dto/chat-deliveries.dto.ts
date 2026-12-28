@@ -116,6 +116,14 @@ export class ChatDeliveriesResponse {
     description: 'The pending items, first to deliver first.',
   })
   items!: Array<ChatDeliveryResponse>;
+
+  @ApiProperty({
+    description:
+      'Whether the queue is paused. A paused queue starts none of the pending ' +
+      '`owner` items until the owner sends a message, starts a follow-up Run, ' +
+      'sends `/compact`, or changes an item to `steer` or `interrupt`.',
+  })
+  paused!: boolean;
 }
 
 export function toChatDeliveryResponse({

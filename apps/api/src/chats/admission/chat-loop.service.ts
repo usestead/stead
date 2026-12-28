@@ -58,6 +58,7 @@ import { RunWaitService } from '../../runs/run-wait.service';
 import { retryRunTransaction } from '../../runs/run-transaction';
 import { type SendableDeliveryMode } from '../dto/chat-deliveries.dto';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { QueuePauseRepository } from '../queue-pause-repository';
 import { createRunForMessage, runSelectionFields } from '../run-creation';
 import { storeSelectionUpdate } from '../selection-update';
 import type { PermissionMode } from '../../db/schema/permission-mode';
@@ -459,7 +460,7 @@ export class ChatLoopService {
 
     await storeSelectionUpdate(chatsRepo, turn.chat, selection);
 
-    return this.persistAcceptedMessageAndRun(
+    const accepted = await this.persistAcceptedMessageAndRun(
       tx,
       messagesRepo,
       input,
@@ -467,6 +468,10 @@ export class ChatLoopService {
       slot,
       selection,
     );
+
+    await new QueuePauseRepository(tx).clear(input.chatId, input.userId);
+
+    return accepted;
   }
 
   /**

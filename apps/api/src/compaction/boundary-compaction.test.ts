@@ -27,6 +27,7 @@ function delivery(input: {
     state: 'pending',
     position: 1,
     deliveredMessageId: null,
+    writeChainId: null,
     runId: null,
     createdAt: now,
     updatedAt: now,

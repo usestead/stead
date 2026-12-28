@@ -9,6 +9,7 @@ import {
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import type { MockInstance } from 'vitest';
 
 import type {
   Chat,
@@ -23,6 +24,7 @@ import { noopQueryEmbedder } from '../../testing/chat-search-query-embedder.stub
 import { noopReindexDispatch } from '../../testing/search-reindex-dispatch.stub';
 import { WorkspaceBindingRepository } from '../workspace-binding.repository';
 import { RunsRepository } from '../../runs/runs-repository';
+import { WriteChainsRepository } from '../../runs/write-chains-repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { ChatsService } from './chats.service';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
@@ -98,6 +100,7 @@ describe('ChatsService.listChatsWithLastMessage', () => {
     workspaceGeneration: 0,
     artifactSeq: 0,
     mcpLoginNotices: {},
+    queuePausedAt: null,
     workspaceTold: null,
     workspaceToldFrom: null,
     workspaceToldAvailable: null,
@@ -223,6 +226,7 @@ describe('ChatsService.getChatMessages targetSeq', () => {
     workspaceGeneration: 0,
     artifactSeq: 0,
     mcpLoginNotices: {},
+    queuePausedAt: null,
     workspaceTold: null,
     workspaceToldFrom: null,
     workspaceToldAvailable: null,
@@ -395,6 +399,7 @@ describe('ChatsService message windows, updates and forks', () => {
     workspaceGeneration: 0,
     artifactSeq: 0,
     mcpLoginNotices: {},
+    queuePausedAt: null,
     workspaceTold: null,
     workspaceToldFrom: null,
     workspaceToldAvailable: null,
@@ -1209,7 +1214,10 @@ describe('ChatsService message windows, updates and forks', () => {
       awaiting: null,
       followUpAction: null,
       sourceRunId: null,
+      writeChainId: '0c9f4c2e-5a3d-4f0b-9d59-3b1d6f1f7a10',
     };
+
+    let deleteUnheld: MockInstance<WriteChainsRepository['deleteUnheld']>;
 
     beforeEach(() => {
       vi.spyOn(ChatsRepository.prototype, 'lock').mockResolvedValue(chat);
@@ -1221,6 +1229,9 @@ describe('ChatsService message windows, updates and forks', () => {
         ChatJobsRepository.prototype,
         'hasCreatingAttempt',
       ).mockResolvedValue(false);
+      deleteUnheld = vi
+        .spyOn(WriteChainsRepository.prototype, 'deleteUnheld')
+        .mockResolvedValue(undefined);
     });
 
     it('cancels the in-flight run before deleting the chat', async () => {
@@ -1263,6 +1274,7 @@ describe('ChatsService message windows, updates and forks', () => {
       );
 
       expect(requestCancel).not.toHaveBeenCalled();
+      expect(deleteUnheld).not.toHaveBeenCalled();
     });
 
     it('does not delete or notify jobs when the owner cannot lock the Chat', async () => {
@@ -1304,7 +1316,7 @@ describe('ChatsService message windows, updates and forks', () => {
       expect(execute).not.toHaveBeenCalled();
     });
 
-    it('ends the Chat monitors under the Chat lock before deleting it', async () => {
+    it('ends the Chat monitors before deleting the Chat, and removes unheld write chains after it', async () => {
       vi.spyOn(
         RunsRepository.prototype,
         'findActiveByChatId',
@@ -1319,6 +1331,12 @@ describe('ChatsService message windows, updates and forks', () => {
           return Promise.resolve(true);
         },
       );
+
+      deleteUnheld.mockImplementation((owner) => {
+        order.push(`chains of ${owner}`);
+
+        return Promise.resolve();
+      });
 
       const { service, archive } = makeService();
 
@@ -1337,7 +1355,7 @@ describe('ChatsService message windows, updates and forks', () => {
         chatId: chat.id,
         ownerUserId,
       });
-      expect(order).toEqual(['archive', 'delete']);
+      expect(order).toEqual(['archive', 'delete', `chains of ${ownerUserId}`]);
     });
 
     it('ends no monitors when the Chat is gone by the final lock', async () => {

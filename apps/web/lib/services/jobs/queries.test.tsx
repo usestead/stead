@@ -72,7 +72,10 @@ it("refreshes composer notices after stopping a monitor without live updates", a
 
     if (url.endsWith("/deliveries")) {
       return jsonResponse(
-        { items: stopped ? [ordinary] : [ordinary, monitor] },
+        {
+          items: stopped ? [ordinary] : [ordinary, monitor],
+          paused: false,
+        },
         200,
       );
     }
@@ -82,7 +85,7 @@ it("refreshes composer notices after stopping a monitor without live updates", a
 
   const { result } = renderJobsHook(() => ({
     stop: useStopChatMonitor(),
-    pending: useChatDeliveries("chat-1", true),
+    pending: useChatDeliveries("chat-1", true).items,
   }));
 
   await waitFor(() =>

@@ -31,6 +31,7 @@ import {
 import { ChatProvider } from "@/contexts/chat-context";
 import { createAuthenticatedBrowserFetch } from "@/lib/api/fetch";
 import type {
+  ChatDeliveriesResponse,
   ChatDeliveryResponse,
   ChatJobResponse,
   ChatListItemResponse,
@@ -160,6 +161,8 @@ type ChatPageParameters = {
   latestRun?: ChatLatestRunResponse | null;
   /** The Chat's pending items, as `GET /deliveries` reports them. */
   pending?: Array<ChatDeliveryResponse>;
+  /** Whether that list reports the queue as paused (default false). */
+  paused?: boolean;
   /** The model selection the Chat read reports; null when it stores none. */
   modelSelection?: ChatModelSelectionResponse | null;
   /** Session details docked beside the chat, as from 80rem. */
@@ -260,7 +263,7 @@ const GREETING_READS = new Map<
 function routeOpenChat(
   history: Array<ChatMessageResponse>,
   latestRun: ChatLatestRunResponse | null,
-  pending: Array<ChatDeliveryResponse>,
+  deliveries: ChatDeliveriesResponse,
 ) {
   const originalFetch = globalThis.fetch;
   fetchMock.mockReset();
@@ -276,7 +279,7 @@ function routeOpenChat(
     if (key === RESUME_ROUTE) return Promise.resolve(emptyResponse());
 
     if (key === DELIVERIES_ROUTE) {
-      return Promise.resolve(jsonResponse({ items: pending }));
+      return Promise.resolve(jsonResponse(deliveries));
     }
 
     if (key === JOBS_ROUTE || key === MONITORS_ROUTE || key === LINKS_ROUTE) {
@@ -419,6 +422,7 @@ const meta = {
       hash = "",
       latestRun = null,
       pending = [],
+      paused = false,
       modelSelection = null,
       wide = false,
     }: ChatPageParameters = parameters;
@@ -448,7 +452,12 @@ const meta = {
       isError: false,
       isPending: false,
     });
-    const restoreFetch = routeOpenChat(history, latestRun, pending);
+
+    const restoreFetch = routeOpenChat(history, latestRun, {
+      items: pending,
+      paused,
+    });
+
     const restoreChunks = holdMarkdownChunks();
     const restoreViewport = wide ? wideViewport() : () => {};
 
@@ -1502,7 +1511,7 @@ export const BypassStaysWithItsChat: Story = {
     });
     routeAlso({
       [`GET /api/v1/chats/${OTHER_CHAT_ID}/deliveries`]: () =>
-        Promise.resolve(jsonResponse({ items: [] })),
+        Promise.resolve(jsonResponse({ items: [], paused: false })),
       [OTHER_RESUME_ROUTE]: () => Promise.resolve(emptyResponse()),
       [OTHER_HISTORY_ROUTE]: () =>
         Promise.resolve(jsonResponse({ messages: [] })),
@@ -3575,7 +3584,7 @@ function acceptingDeliveries() {
       return jsonResponse(item, 202);
     },
     [DELIVERIES_ROUTE]: () =>
-      Promise.resolve(jsonResponse({ items: accepted })),
+      Promise.resolve(jsonResponse({ items: accepted, paused: false })),
   };
 }
 
@@ -3762,6 +3771,96 @@ export const DeliveryAfterTheRunEndedAttaches: Story = {
   },
 };
 
+/** One owner item on a paused queue, in a story that sends no live update. */
+const PAUSED_QUEUE = {
+  pending: [pendingItem("q1", "queue", "first queued thought")],
+  paused: true,
+} satisfies ChatPageParameters;
+
+/** The pending list of `PAUSED_QUEUE`, whose pause ends once the owner acted. */
+function pausedUntil(
+  acted: boolean,
+  items: Array<ChatDeliveryResponse> = PAUSED_QUEUE.pending,
+) {
+  return Promise.resolve(jsonResponse({ items, paused: !acted }));
+}
+
+async function pausedLabelShows(canvasElement: HTMLElement) {
+  await expect(await within(canvasElement).findByText(/^Paused/)).toBeVisible();
+}
+
+/** The label is gone while the owner's item still waits. */
+async function pausedLabelLeaves(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await waitFor(() => expect(canvas.queryByText(/^Paused/)).toBeNull());
+  await expect(canvas.getByText("first queued thought")).toBeVisible();
+}
+
+/**
+ * A message sent on a paused queue ends the pause, and the label leaves
+ * without a live update.
+ *
+ * @summary a send removes the paused label
+ */
+export const SendRemovesThePausedLabel: Story = {
+  tags: ["ai-generated"],
+  parameters: PAUSED_QUEUE,
+  beforeEach: () => {
+    let sent = false;
+    routeAlso({
+      [SEND_ROUTE]: () => {
+        sent = true;
+
+        return Promise.resolve(streamedReply());
+      },
+      [DELIVERIES_ROUTE]: () => pausedUntil(sent),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const input = await readyComposer(canvasElement);
+    await pausedLabelShows(canvasElement);
+    await userEvent.type(input, "carry on{Enter}");
+
+    await pausedLabelLeaves(canvasElement);
+  },
+};
+
+/**
+ * Steer now while a Run that the owner did not start is live keeps the item
+ * pending and ends the pause: the label leaves without a live update.
+ *
+ * @summary a mode change on a live Run removes the paused label
+ */
+export const SteerOnALiveRunRemovesThePausedLabel: Story = {
+  tags: ["ai-generated"],
+  parameters: {
+    ...PAUSED_QUEUE,
+    latestRun: liveRun(),
+  } satisfies ChatPageParameters,
+  beforeEach: () => {
+    const steered = pendingItem("q1", "steer", "first queued thought");
+    let changed = false;
+    routeAlso({
+      [`PATCH ${DELIVERY_ROUTE("q1")}`]: () => {
+        changed = true;
+
+        return Promise.resolve(jsonResponse(steered));
+      },
+      [DELIVERIES_ROUTE]: () =>
+        pausedUntil(changed, changed ? [steered] : undefined),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    await openedLiveRun(canvasElement);
+    await pausedLabelShows(canvasElement);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: /^Steer now/ }),
+    );
+
+    await pausedLabelLeaves(canvasElement);
+  },
+};
+
 /**
  * An idle existing Chat sends an unknown slash-prefixed path through the
  * direct send path, then attaches to the Run started by its stream response.
@@ -3770,6 +3869,7 @@ export const DeliveryAfterTheRunEndedAttaches: Story = {
  */
 export const IdleSlashPathAttachesToNewRun: Story = {
   tags: ["ai-generated"],
+  parameters: PAUSED_QUEUE,
   beforeEach: () => {
     let sentId: string | null = null;
     let resumes = 0;
@@ -3800,6 +3900,7 @@ export const IdleSlashPathAttachesToNewRun: Story = {
               ],
               sentId,
             ),
+      [DELIVERIES_ROUTE]: () => pausedUntil(sentId !== null),
       [RESUME_ROUTE]: () => {
         resumes += 1;
 
@@ -3811,10 +3912,12 @@ export const IdleSlashPathAttachesToNewRun: Story = {
   },
   play: async ({ canvasElement }) => {
     const input = await readyComposer(canvasElement);
+    await pausedLabelShows(canvasElement);
     await userEvent.type(input, "/etc/hosts is broken{Enter}");
 
     await transcriptShows(canvasElement, "/etc/hosts is broken");
     await transcriptShows(canvasElement, "new run reply");
+    await pausedLabelLeaves(canvasElement);
     await expect(await sentBody(SEND_ROUTE)).not.toHaveProperty("delivery");
     await expect(
       sentRoutes().filter((route) => route === RESUME_ROUTE),
@@ -3884,6 +3987,10 @@ export const RenameCommandShowsInline: Story = {
  */
 export const CompactCommandShowsTheCompactionRow: Story = {
   tags: ["ai-generated"],
+  parameters: {
+    pending: [pendingItem("q1", "queue", "first queued thought")],
+    paused: true,
+  } satisfies ChatPageParameters,
   beforeEach: () => {
     let sent = false;
     routeAlso({
@@ -3905,12 +4012,21 @@ export const CompactCommandShowsTheCompactionRow: Story = {
             latestRun: sent ? compactionRun({ status: "running_model" }) : null,
           }),
         ),
+      [DELIVERIES_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            items: [pendingItem("q1", "queue", "first queued thought")],
+            paused: !sent,
+          }),
+        ),
       [RESUME_ROUTE]: () => Promise.resolve(emptyResponse()),
     });
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const input = await readyComposer(canvasElement);
+    const stack = within(await canvas.findByRole("region", PENDING_REGION));
+    await expect(stack.getByText(/^Paused/)).toBeVisible();
     await userEvent.type(input, "/compact{Enter}");
 
     await expect(await canvas.findByText("Compacting context…")).toBeVisible();
@@ -3919,6 +4035,9 @@ export const CompactCommandShowsTheCompactionRow: Story = {
       within(canvas.getByRole("log")).queryByText("/compact"),
     ).toBeNull();
     await expect(canvas.queryByText("Command completed.")).toBeNull();
+    // The command ended the pause, with no live update in this story.
+    await waitFor(() => expect(stack.queryByText(/^Paused/)).toBeNull());
+    await expect(stack.getByText("first queued thought")).toBeVisible();
   },
 };
 
@@ -4313,7 +4432,8 @@ export const PausedCompactItemStartsTheCompaction: Story = {
   parameters: {
     history: [TURN_USER_ROW, TURN_REPLY_ROW],
     latestRun: latestTurnRun({ status: "completed" }),
-    pending: [COMPACT_ITEM],
+    pending: [COMPACT_ITEM, pendingItem("q1", "queue", "first queued thought")],
+    paused: true,
   } satisfies ChatPageParameters,
   beforeEach: () => {
     let started = false;
@@ -4334,6 +4454,16 @@ export const PausedCompactItemStartsTheCompaction: Story = {
               : latestTurnRun({ status: "completed" }),
           }),
         ),
+      [DELIVERIES_ROUTE]: () => {
+        const waiting = pendingItem("q1", "queue", "first queued thought");
+
+        return Promise.resolve(
+          jsonResponse({
+            items: started ? [waiting] : [COMPACT_ITEM, waiting],
+            paused: !started,
+          }),
+        );
+      },
       [RESUME_ROUTE]: () => Promise.resolve(emptyResponse()),
     });
   },
@@ -4346,11 +4476,16 @@ export const PausedCompactItemStartsTheCompaction: Story = {
 
     const stack = await canvas.findByRole("region", PENDING_REGION);
     await userEvent.click(
-      within(stack).getByRole("button", { name: /^Steer now/ }),
+      within(stack).getByRole("button", { name: /^Steer now: \/compact/ }),
     );
 
     await expect(await canvas.findByText("Compacting context…")).toBeVisible();
-    await expect(canvas.queryByRole("region", PENDING_REGION)).toBeNull();
+    await expect(within(stack).queryByText("Compact")).toBeNull();
+    // The change ended the pause, with no live update in this story.
+    await waitFor(() =>
+      expect(within(stack).queryByText(/^Paused/)).toBeNull(),
+    );
+    await expect(within(stack).getByText("first queued thought")).toBeVisible();
   },
 };
 
@@ -4590,6 +4725,7 @@ export const EscTwiceStopsEverything: Story = {
       type: "chat.deliveries",
       chatId: CHAT_ID,
       items: [pendingItem("q1", "queue", "then run the tests")],
+      paused: false,
     });
     await transcriptShows(canvasElement, "switch to the other branch");
     await waitFor(() =>
@@ -4896,7 +5032,8 @@ export const ReloadShowsTheSegments: Story = {
 
 /**
  * A Run that failed with items pending leaves the queue paused: the stack says
- * nothing runs until the owner acts, and Continue stays available on the turn.
+ * the queued items wait until the owner acts, and Continue stays available on
+ * the turn.
  *
  * @summary a failed Run shows a paused queue
  */
@@ -4909,6 +5046,7 @@ export const FailedRunShowsAPausedQueue: Story = {
       pendingItem("q1", "queue", "first queued thought"),
       pendingItem("q2", "queue", "second queued thought"),
     ],
+    paused: true,
   } satisfies ChatPageParameters,
   play: async ({ canvasElement }) => {
     const canvas = await settledTurnChat(
@@ -4919,13 +5057,83 @@ export const FailedRunShowsAPausedQueue: Story = {
 
     const stack = await canvas.findByRole("region", PENDING_REGION);
     await expect(
-      within(stack).getByText(/Paused — nothing runs until you send or steer/),
+      within(stack).getByText(
+        /Paused — your queued items wait until you send or steer/,
+      ),
     ).toBeVisible();
     await expect(within(stack).getAllByRole("listitem")).toHaveLength(2);
     // The turn's actions reveal on hover, as for any settled turn.
     await expect(
       canvas.getByRole("button", { name: "Continue" }),
     ).toBeEnabled();
+  },
+};
+
+/**
+ * A held job notice is not an owner item, so the stack shows it without the
+ * paused label, although the stored pause outlives the owner items.
+ *
+ * @summary a held notice alone does not label a paused queue
+ */
+export const HeldNoticeAloneShowsNoPausedLabel: Story = {
+  tags: ["ai-generated"],
+  parameters: {
+    history: [TURN_USER_ROW, TURN_REPLY_ROW],
+    latestRun: latestTurnRun(),
+    pending: [
+      {
+        ...pendingItem("n1", "notice", ""),
+        producer: "job",
+        parts: [],
+        job: "job://bash-7",
+        jobState: "failed",
+      },
+    ],
+    paused: true,
+  } satisfies ChatPageParameters,
+  play: async ({ canvasElement }) => {
+    const canvas = await settledTurnChat(
+      canvasElement,
+      OPEN_CHAT_ROUTES.length,
+      "I found the budget notes.",
+    );
+
+    const stack = await canvas.findByRole("region", PENDING_REGION);
+    await expect(within(stack).getByText("job://bash-7 failed")).toBeVisible();
+    await expect(within(stack).queryByText(/^Paused/)).toBeNull();
+  },
+};
+
+/**
+ * A Run that a host message started is live while the owner's item stays
+ * paused: the label stays until a live update reports the end of the pause,
+ * as it does when the owner acts on another device.
+ *
+ * @summary a live Run does not remove the paused label
+ */
+export const LiveRunKeepsThePausedLabel: Story = {
+  tags: ["ai-generated"],
+  parameters: {
+    latestRun: liveRun(),
+    pending: [pendingItem("q1", "queue", "first queued thought")],
+    paused: true,
+  } satisfies ChatPageParameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openedLiveRun(canvasElement);
+    const stack = await canvas.findByRole("region", PENDING_REGION);
+    await expect(within(stack).getByText(/^Paused/)).toBeVisible();
+
+    applyLiveMessage(queryClient, {
+      type: "chat.deliveries",
+      chatId: CHAT_ID,
+      items: [pendingItem("q1", "queue", "first queued thought")],
+      paused: false,
+    });
+    await waitFor(() =>
+      expect(within(stack).queryByText(/^Paused/)).toBeNull(),
+    );
+    await expect(within(stack).getByText("first queued thought")).toBeVisible();
   },
 };
 
@@ -5189,7 +5397,9 @@ export const LiveUpdateBeforeHistoryStillAttaches: Story = {
         return liveHistory(historyAfterDelivery("steer message"), "m2");
       },
       [DELIVERIES_ROUTE]: () =>
-        Promise.resolve(jsonResponse({ items: currentDeliveries })),
+        Promise.resolve(
+          jsonResponse({ items: currentDeliveries, paused: false }),
+        ),
     });
   },
   play: async ({ canvasElement }) => {
@@ -5212,6 +5422,7 @@ export const LiveUpdateBeforeHistoryStillAttaches: Story = {
         type: "chat.deliveries",
         chatId: CHAT_ID,
         items: [],
+        paused: false,
       });
       await waitFor(() => {
         const pending = canvas.queryByRole("region", PENDING_REGION);

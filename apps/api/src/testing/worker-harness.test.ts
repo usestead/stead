@@ -72,6 +72,7 @@ const run: Run = {
   permissionMode: 'default' as const,
   followUpAction: null,
   sourceRunId: null,
+  writeChainId: '0c9f4c2e-5a3d-4f0b-9d59-3b1d6f1f7a10',
 };
 
 /** The three `useValue` payloads bootWorkerHarness overrides, in override order. */
@@ -350,6 +351,7 @@ describe('seedRun', () => {
         workspaceGeneration: 0,
         artifactSeq: 0,
         mcpLoginNotices: {},
+        queuePausedAt: null,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -475,6 +477,7 @@ describe('dispatchRun and seedAndDispatchRun', () => {
       workspaceGeneration: 0,
       artifactSeq: 0,
       mcpLoginNotices: {},
+      queuePausedAt: null,
       workspaceTold: null,
       workspaceToldFrom: null,
       workspaceToldAvailable: null,

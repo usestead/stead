@@ -42,6 +42,7 @@ const chat: Chat = {
   workspacePin: null,
   artifactSeq: 0,
   mcpLoginNotices: {},
+  queuePausedAt: null,
   workspaceTold: null,
   workspaceToldFrom: null,
   workspaceToldAvailable: null,

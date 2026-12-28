@@ -58,18 +58,19 @@ export function deliveriesQueryOptions(chatId: string) {
   });
 }
 
-const NO_DELIVERIES: ReadonlyArray<ChatDeliveryResponse> = [];
+const NO_DELIVERIES: ChatDeliveriesResponse = { items: [], paused: false };
 
-/** The Chat's pending items, first to deliver first. Live `chat.deliveries`
+/** The Chat's pending items, first to deliver first, and whether its queue is
+ *  paused. Live `chat.deliveries`
  *  messages replace the cached list, so the query never polls. */
 export function useChatDeliveries(chatId: string, enabled: boolean) {
   const query = useQuery({ ...deliveriesQueryOptions(chatId), enabled });
 
-  return query.data?.items ?? NO_DELIVERIES;
+  return query.data ?? NO_DELIVERIES;
 }
 
 /** Applies `change` to the cached pending list; a Chat with no cached list
- *  starts from an empty one. */
+ *  starts from an empty one. The pause stays: only the server changes it. */
 export function updateDeliveries(
   queryClient: QueryClient,
   chatId: string,
@@ -79,8 +80,24 @@ export function updateDeliveries(
 ): void {
   queryClient.setQueryData<ChatDeliveriesResponse>(
     chatQueryKeys.deliveries(chatId),
-    (current) => ({ items: change(current?.items ?? []) }),
+    (current = NO_DELIVERIES) => ({
+      ...current,
+      items: change(current.items),
+    }),
   );
+}
+
+/** Reads the pending list again after an accepted act of the owner, which ends
+ *  a queue pause, so the label does not wait for the live message. A list that
+ *  is not paused has nothing to end. */
+export function rereadPausedDeliveries(
+  queryClient: QueryClient,
+  chatId: string,
+): void {
+  const { queryKey } = deliveriesQueryOptions(chatId);
+
+  if (queryClient.getQueryData(queryKey)?.paused)
+    void queryClient.invalidateQueries({ queryKey });
 }
 
 export type DeliverySendRequest = {

@@ -29,6 +29,7 @@ import {
   isCommandText,
   isCompactionLive,
   isRunActive,
+  rereadPausedDeliveries,
   sendableText,
   sendDelivery,
   updateDeliveries,
@@ -78,6 +79,13 @@ type DraftState = {
   attachments: ComposerAttachments;
 };
 
+/** Reads the pending list and its pause again: both are the server's to say. */
+function rereadDeliveries(ctx: DeliveryContext) {
+  void ctx.queryClient.invalidateQueries({
+    queryKey: deliveriesQueryOptions(ctx.chatId).queryKey,
+  });
+}
+
 function dropItem(ctx: DeliveryContext, deliveryId: string) {
   updateDeliveries(ctx.queryClient, ctx.chatId, (current) =>
     current.filter((item) => item.id !== deliveryId),
@@ -114,9 +122,7 @@ function settleFailure(
     dropItem(ctx, item.id);
   } else {
     toast.error("Couldn't update that message. Try again.");
-    void ctx.queryClient.invalidateQueries({
-      queryKey: deliveriesQueryOptions(ctx.chatId).queryKey,
-    });
+    rereadDeliveries(ctx);
   }
 }
 
@@ -132,14 +138,16 @@ async function changeItem(
       updateDeliveries(ctx.queryClient, ctx.chatId, (current) =>
         current.map((entry) => (entry.id === next.id ? next : entry)),
       );
+      rereadPausedDeliveries(ctx.queryClient, ctx.chatId);
 
       return;
     }
 
     // The Chat had no live Run: the change stored the message and started
-    // one for it.
+    // one for it, which also ended the queue pause.
     dropItem(ctx, next.id);
     handOffDelivered(ctx, next);
+    rereadPausedDeliveries(ctx.queryClient, ctx.chatId);
   } catch (error) {
     settleFailure(ctx, item, error);
   }
@@ -291,6 +299,7 @@ function handleSendResult(
 ) {
   if (result.kind === "started") {
     ctx.begin(messageId);
+    rereadPausedDeliveries(ctx.queryClient, ctx.chatId);
 
     return;
   }
@@ -312,15 +321,15 @@ function handleSendResult(
     void ctx.queryClient.invalidateQueries({
       queryKey: chatQueryKeys.messages(ctx.chatId),
     });
+    // An accepted `/compact` ended the queue pause.
+    rereadPausedDeliveries(ctx.queryClient, ctx.chatId);
 
     return;
   }
 
   // Whether the item still waits is the server's to say: a delivery can
   // have taken it before this response arrived.
-  void ctx.queryClient.invalidateQueries({
-    queryKey: deliveriesQueryOptions(ctx.chatId).queryKey,
-  });
+  rereadDeliveries(ctx);
 }
 
 function restoreFailedSend(input: {
@@ -489,7 +498,7 @@ function deliveryItemActions(
   };
 }
 
-/** The Chat's pending items and the Run state they wait on. */
+/** The Chat's pending items, its queue pause, and the Run state they wait on. */
 function useDeliveryState(
   chatId: string,
   exists: boolean,
@@ -498,14 +507,18 @@ function useDeliveryState(
 ) {
   // A draft's first message shows before the server has stored the Chat;
   // until the send is accepted there is nothing to list, only a 404.
-  const items = useChatDeliveries(chatId, exists && status !== "submitted");
+  const { items, paused } = useChatDeliveries(
+    chatId,
+    exists && status !== "submitted",
+  );
+
   const runActive = isRunActive({ status, latestRun });
 
   return {
     items,
     runActive,
-    /** No live Run, so nothing delivers until the owner acts. */
-    paused: !runActive && items.length > 0,
+    /** As the API stores it: a live Run does not end the pause. */
+    paused,
     /** Steer now and Interrupt now wait while a compaction Run is live. */
     hurryable: !isCompactionLive(latestRun),
   };

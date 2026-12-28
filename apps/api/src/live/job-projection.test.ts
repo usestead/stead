@@ -27,7 +27,7 @@ function fixture() {
     chat: vi.fn(() =>
       Promise.resolve(liveChatRecord({ runningJobs: state.count })),
     ),
-    deliveries: vi.fn(() => Promise.resolve([])),
+    deliveries: vi.fn(() => Promise.resolve(undefined)),
     machine: vi.fn(() => Promise.resolve(undefined)),
     project: vi.fn(() => Promise.resolve(undefined)),
     pins: vi.fn(() => Promise.resolve([])),

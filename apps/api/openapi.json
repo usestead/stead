@@ -1207,7 +1207,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The pending items of the Chat, first to deliver first.",
+            "description": "The pending items of the Chat, first to deliver first, and whether its queue is paused.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7666,9 +7666,13 @@
             "items": {
               "$ref": "#/components/schemas/ChatDeliveryResponse"
             }
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Whether the queue is paused. A paused queue starts none of the pending `owner` items until the owner sends a message, starts a follow-up Run, sends `/compact`, or changes an item to `steer` or `interrupt`."
           }
         },
-        "required": ["items"]
+        "required": ["items", "paused"]
       },
       "ChangeChatDeliveryDto": {
         "type": "object",

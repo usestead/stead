@@ -21,6 +21,7 @@ import {
 } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
 import { ChatsRepository } from './chats-repository';
+import { QueuePauseRepository } from './queue-pause-repository';
 import { returnUndispatchedJobNotices } from './deliveries/job-notice-terminal-recovery';
 
 export type NewChatDelivery = {
@@ -458,7 +459,8 @@ export class ChatDeliveriesRepository {
   /**
    * The queue pauses behind a Run that did not deliver its steering items
    * (run-steering D5): move the Chat's pending `steer` and `interrupt` items
-   * to the head of the queue, in their order. A Run that completes delivers or
+   * to the head of the queue, in their order, and store the pause when an
+   * owner item is pending. A Run that completes delivers or
    * promotes them itself; one that completes with a recorded cancellation, as
    * one that does not complete, leaves the owner to decide. The Chat row lock
    * serializes with an admission that read the Run as live: that item is
@@ -473,6 +475,14 @@ export class ChatDeliveriesRepository {
     if (run.status === 'completed' && run.cancelRequestedAt === null) return;
     const { chatId, userId: ownerUserId } = run;
     await new ChatsRepository(this.db).lock(chatId, ownerUserId);
+    await this.moveSteeringToQueue(chatId, ownerUserId);
+    await new QueuePauseRepository(this.db).pause(chatId, ownerUserId);
+  }
+
+  private async moveSteeringToQueue(
+    chatId: string,
+    ownerUserId: string,
+  ): Promise<void> {
     const moving = await this.lockPendingSteering(chatId, ownerUserId);
 
     if (moving.length === 0) return;

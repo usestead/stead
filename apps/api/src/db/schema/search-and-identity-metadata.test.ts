@@ -227,6 +227,7 @@ describe('chat schema metadata', () => {
       'runs_user_status_idx',
       'runs_source_run_id_user_id_idx',
       'runs_message_id_idx',
+      'runs_write_chain_id_idx',
       'runs_id_user_id_unique_idx',
       'runs_chat_inflight_unique',
     ]);

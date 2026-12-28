@@ -418,6 +418,23 @@ describe("applyLiveMessage", () => {
     );
   });
 
+  it("empties the cached pending list of a deleted Chat only", () => {
+    const client = new QueryClient();
+    const paused = { items: [item], paused: true };
+    client.setQueryData(chatQueryKeys.deliveries(ID.a), paused);
+    client.setQueryData(chatQueryKeys.deliveries(ID.b), paused);
+
+    applyLiveMessage(client, { type: "chat.deleted", chatId: ID.a });
+    applyLiveMessage(client, { type: "chat.deleted", chatId: ID.c });
+
+    expect(client.getQueryData(chatQueryKeys.deliveries(ID.a))).toEqual({
+      items: [],
+      paused: false,
+    });
+    expect(client.getQueryData(chatQueryKeys.deliveries(ID.b))).toEqual(paused);
+    expect(client.getQueryData(chatQueryKeys.deliveries(ID.c))).toBeUndefined();
+  });
+
   it("updates, archives, and deletes projects in their lists", () => {
     const client = new QueryClient();
     client.setQueryData(projectQueryKeys.filtered(), [project()]);
@@ -503,28 +520,35 @@ describe("applyLiveMessage", () => {
     createdAt: "2026-10-01T00:00:00.000Z",
   };
 
-  it("replaces the pending items of the Chat a chat.deliveries message names", () => {
+  it("replaces the pending items and the pause of the Chat a chat.deliveries message names", () => {
     const client = new QueryClient();
 
-    client.setQueryData(chatQueryKeys.deliveries(ID.a), { items: [] });
-    client.setQueryData(chatQueryKeys.deliveries(ID.c), { items: [] });
+    client.setQueryData(chatQueryKeys.deliveries(ID.a), {
+      items: [],
+      paused: false,
+    });
+    client.setQueryData(chatQueryKeys.deliveries(ID.c), {
+      items: [],
+      paused: false,
+    });
 
     applyLiveMessage(client, {
       type: "chat.deliveries",
       chatId: ID.a,
       items: [item],
+      paused: true,
     });
 
     expect(
       client.getQueryData<ChatDeliveriesResponse>(
         chatQueryKeys.deliveries(ID.a),
       ),
-    ).toEqual({ items: [item] });
+    ).toEqual({ items: [item], paused: true });
     expect(
       client.getQueryData<ChatDeliveriesResponse>(
         chatQueryKeys.deliveries(ID.c),
       ),
-    ).toEqual({ items: [] });
+    ).toEqual({ items: [], paused: false });
   });
 
   it("keeps a chat.deliveries message that arrives while a read that started before it is in flight", async () => {
@@ -537,7 +561,7 @@ describe("applyLiveMessage", () => {
     const read = client.prefetchQuery({
       queryKey: chatQueryKeys.deliveries(ID.a),
       queryFn: () => {
-        const value = { items };
+        const value = { items, paused: false };
 
         return new Promise<ChatDeliveriesResponse>((resolve) =>
           pending.push(() => resolve(value)),
@@ -548,7 +572,12 @@ describe("applyLiveMessage", () => {
     // The item is stored after the read took its snapshot, and its live
     // message arrives before the read answers.
     items = [item];
-    applyLiveMessage(client, { type: "chat.deliveries", chatId: ID.a, items });
+    applyLiveMessage(client, {
+      type: "chat.deliveries",
+      chatId: ID.a,
+      items,
+      paused: false,
+    });
 
     for (let round = 0; round < 5; round += 1) {
       pending.splice(0).forEach((release) => release());
@@ -561,7 +590,7 @@ describe("applyLiveMessage", () => {
       client.getQueryData<ChatDeliveriesResponse>(
         chatQueryKeys.deliveries(ID.a),
       ),
-    ).toEqual({ items: [item] });
+    ).toEqual({ items: [item], paused: false });
   });
 
   it("replaces a Machine in place, appends a new one, and leaves an unfetched list alone", () => {
