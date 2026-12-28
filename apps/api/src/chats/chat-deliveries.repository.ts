@@ -566,7 +566,7 @@ export class ChatDeliveriesRepository {
 
   private resolvableProducer() {
     return or(
-      inArray(chatDeliveries.producer, ['owner', 'monitor']),
+      inArray(chatDeliveries.producer, ['owner', 'monitor', 'chat']),
       isNotNull(chatJobs.id),
     );
   }

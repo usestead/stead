@@ -112,7 +112,20 @@ describe('live protocol contract', () => {
       {
         type: 'chat.deliveries',
         chatId: LIVE_CHAT_ID,
-        items: [liveDeliveryRecord(), liveDeliveryRecord({ effort: 'high' })],
+        items: [
+          liveDeliveryRecord(),
+          liveDeliveryRecord({ effort: 'high' }),
+          ...['Planner', null].map((senderTitle) =>
+            liveDeliveryRecord({
+              producer: 'chat',
+              mode: 'chat',
+              messageKind: 'written',
+              senderLocator: `chat://${LIVE_CHAT_ID}`,
+              senderTitle,
+              parts: [],
+            }),
+          ),
+        ],
         paused: true,
       },
       {

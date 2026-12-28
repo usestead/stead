@@ -13,3 +13,5 @@
 - `runs.maxWritesPerChain` sets how many Chat-to-Chat messages one action of the
   owner can lead to, in all Chats. It takes a whole number from 1, or `null` for
   no limit, and its default is 100. No tool sends such a message yet.
+- An open Chat now shows the notice of a settled background job while the Run
+  that received it is live. The notice could be absent until that Run ended.

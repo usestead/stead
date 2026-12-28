@@ -9,7 +9,15 @@
 
 import { useEffect, useState } from "react";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import {
   QueryClient,
@@ -26,6 +34,9 @@ import {
   activeRunsQueryKeys,
   syncRunHistory,
 } from "@/lib/services/chat/active-runs";
+import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
+import type { ChatMessageResponse } from "@/lib/services/chat/history";
+import { rawChatMessage } from "@/lib/services/chat/message-fixtures";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import { chatLinksQueryKeys } from "@/lib/services/chat-links/queries";
 import { useMonitorControls } from "@/app/(app)/(chat)/components/session-details/job-monitor-details";
@@ -545,6 +556,107 @@ describe("ActiveRunsProvider with live updates", () => {
     expect(screen.getByTestId("phase").textContent).toBe("none");
     await waitFor(() =>
       expect(screen.getByTestId("processing").textContent).toBe("false"),
+    );
+  });
+
+  /** An open Chat that read the host message of its live Run before Stead
+   *  stored `notice` on it. The next read answers when `release` is called. */
+  function openUnsentHostMessage(notice: ChatMessageResponse["parts"][number]) {
+    const { queryClient } = renderLive(
+      <ActiveRunsProvider>
+        <RunsProbe />
+      </ActiveRunsProvider>,
+    );
+
+    // A new connection reads every list again, so the Chat opens after it.
+    latestSocket().serverOpen();
+
+    const historyWith = (parts: ChatMessageResponse["parts"]) => ({
+      pages: [
+        {
+          messages: [
+            rawChatMessage({
+              id: "m2",
+              seq: 2,
+              role: "user",
+              host: true,
+              parts,
+            }),
+          ],
+          compaction: null,
+          latestRun: latestRunFixture({ messageId: "m2" }),
+        },
+      ],
+      pageParams: [null],
+    });
+
+    const queryKey = chatQueryKeys.messages(chatId);
+
+    queryClient.setQueryData(queryKey, historyWith([]));
+
+    let release!: () => void;
+
+    const history = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: () =>
+        new Promise<ReturnType<typeof historyWith>>((resolve) => {
+          release = () => resolve(historyWith([notice]));
+        }),
+      staleTime: Infinity,
+    });
+
+    onTestFinished(history.subscribe(() => {}));
+
+    return {
+      page: () => history.getCurrentResult().data?.pages[0],
+      release: () => release(),
+    };
+  }
+
+  const jobNotice = {
+    ...chatMessageItem,
+    data: {
+      ...chatMessageItem.data,
+      producer: "job",
+      payload: { locator: "job://bash-7", state: "succeeded" },
+    },
+  };
+
+  it.each([
+    ["Chat-to-Chat message", chatMessageItem],
+    ["job notice", jobNotice],
+  ])("shows a delivered %s while its Run is live", async (_label, notice) => {
+    const { page, release } = openUnsentHostMessage(notice);
+
+    latestSocket().serverSend(JSON.stringify(runProgress({ step: 1 })));
+    release();
+
+    await waitFor(() =>
+      expect(page()?.messages).toMatchObject([{ id: "m2", parts: [notice] }]),
+    );
+  });
+
+  it("keeps a quota wait that arrives while a progress read is pending", async () => {
+    const { page, release } = openUnsentHostMessage(chatMessageItem);
+
+    const quotaWait: NonNullable<ChatLatestRunResponse["quotaWait"]> = {
+      failureClass: "quota_exhausted",
+      resetsAt: "2026-11-20T12:00:00.000Z",
+      wakeAt: "2026-11-20T12:01:00.000Z",
+    };
+
+    latestSocket().serverSend(JSON.stringify(runProgress({ step: 1 })));
+    latestSocket().serverSend(
+      JSON.stringify(runUpdated("awaiting_quota", { quotaWait })),
+    );
+    // The snapshot of this read says that the Run still executes.
+    release();
+
+    await waitFor(() =>
+      expect(page()).toMatchObject({
+        messages: [{ parts: [chatMessageItem] }],
+        latestRun: { status: "awaiting_quota", quotaWait },
+      }),
     );
   });
 

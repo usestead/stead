@@ -1,4 +1,4 @@
-/* Stored context-item fixtures shared by the context-part validator tests and the history loader tests. Not imported by production code. */
+/* Stored context-item fixtures shared by the context-part validator tests, the history loader tests, and the transcript stories. Not imported by production code. */
 
 export const instructionsItem = {
   type: "data-context" as const,
@@ -78,6 +78,27 @@ export const promptImportsItem = {
       ],
       omitted: ["extra.md"],
     },
+  },
+};
+
+/** A written Chat-to-Chat message as the API stores it, with the payload
+ *  fields the client does not read. */
+export const chatMessageItem = {
+  type: "data-context" as const,
+  data: {
+    v: 1 as const,
+    producer: "chat-message" as const,
+    form: "notice" as const,
+    runId: "a5dc235e-1de8-4aad-84d8-e0e247b6a135",
+    payload: {
+      kind: "written" as const,
+      senderChatId: "3f9b2ab7-8ba1-4f34-9a4e-0f6e3f6a2b10",
+      sourceRunId: "5c1f8a52-0d5e-4c8b-8f43-6a0f2f7f1b77",
+      relation: "started" as const,
+      title: "Release planning",
+      body: "Please review the release notes.\nReply with the two weakest entries.",
+    },
+    text: '<system-reminder producer="chat-message" form="notice">model-facing text</system-reminder>',
   },
 };
 

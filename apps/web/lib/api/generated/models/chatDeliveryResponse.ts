@@ -7,6 +7,7 @@
  */
 import type { ChatDeliveryResponseCommand } from "./chatDeliveryResponseCommand";
 import type { ChatDeliveryResponseJobState } from "./chatDeliveryResponseJobState";
+import type { ChatDeliveryResponseMessageKind } from "./chatDeliveryResponseMessageKind";
 import type { ChatDeliveryResponseMode } from "./chatDeliveryResponseMode";
 import type { ChatDeliveryResponsePartsItem } from "./chatDeliveryResponsePartsItem";
 import type { ChatDeliveryResponsePermissionMode } from "./chatDeliveryResponsePermissionMode";
@@ -25,6 +26,15 @@ export interface ChatDeliveryResponse {
   monitorId?: string;
   /** The job locator of a monitor notice when its source is readable. */
   monitorSource?: string;
+  /** The kind of a Chat-to-Chat message. */
+  messageKind?: ChatDeliveryResponseMessageKind;
+  /** The locator of the Chat that sent a Chat-to-Chat message. */
+  senderLocator?: string;
+  /**
+   * The title of the sender Chat when it sent the message, or null for a Chat without a title. Present only for a Chat-to-Chat message.
+   * @nullable
+   */
+  senderTitle?: string | null;
   mode: ChatDeliveryResponseMode;
   state: ChatDeliveryResponseState;
   /**

@@ -5,13 +5,16 @@ import {
   chatDeliveryModes,
   chatDeliveryStates,
   chatJobStates,
+  chatMessageKinds,
   type ChatDeliveryProducer,
   type ChatJobState,
   type ChatDeliveryMode,
   type ChatDeliveryState,
+  type ChatMessageKind,
 } from '../../db/schema';
 import { formatJobLocator } from '../../jobs/job-locator';
 import { type ChatDeliveryView } from '../chat-deliveries.repository';
+import { formatChatLocator } from '../chat-locator';
 import { withoutProviderMetadata } from '../provider-metadata-egress';
 import { withoutRetainedMedia } from '../retained-media-egress';
 import { parseChatCommand } from '../commands/parse-chat-command';
@@ -54,7 +57,7 @@ export class ChatDeliveryResponse {
   @ApiProperty({ format: 'uuid' })
   chatId!: string;
 
-  @ApiProperty({ enum: ['owner', 'job', 'monitor'] })
+  @ApiProperty({ enum: ['owner', 'job', 'monitor', 'chat'] })
   producer!: ChatDeliveryProducer;
 
   @ApiPropertyOptional({ description: 'The job locator of a notice.' })
@@ -74,6 +77,26 @@ export class ChatDeliveryResponse {
       'The job locator of a monitor notice when its source is readable.',
   })
   monitorSource?: string;
+
+  @ApiPropertyOptional({
+    enum: chatMessageKinds,
+    description: 'The kind of a Chat-to-Chat message.',
+  })
+  messageKind?: ChatMessageKind;
+
+  @ApiPropertyOptional({
+    description: 'The locator of the Chat that sent a Chat-to-Chat message.',
+  })
+  senderLocator?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
+      'The title of the sender Chat when it sent the message, or null for a ' +
+      'Chat without a title. Present only for a Chat-to-Chat message.',
+  })
+  senderTitle?: string | null;
 
   @ApiProperty({ enum: chatDeliveryModes })
   mode!: ChatDeliveryMode;
@@ -126,11 +149,30 @@ export class ChatDeliveriesResponse {
   paused!: boolean;
 }
 
+/** The sender of a Chat-to-Chat message; no other item has a message kind. */
+function chatMessageFields({
+  messageKind,
+  messageTitle,
+  senderRef,
+}: ChatDeliveryView['item']) {
+  if (messageKind === null || senderRef === null) return {};
+
+  return {
+    messageKind,
+    senderLocator: formatChatLocator(senderRef),
+    senderTitle: messageTitle,
+  };
+}
+
 export function toChatDeliveryResponse({
   item,
   job,
   monitor,
 }: ChatDeliveryView): ChatDeliveryResponse {
+  // A Chat-to-Chat message stores the mode of its source Run, which is not a
+  // setting that the owner chose for this Chat.
+  const settings = item.producer === 'chat' ? null : item.settings;
+
   return {
     id: item.id,
     chatId: item.chatId,
@@ -140,6 +182,7 @@ export function toChatDeliveryResponse({
       jobState: job.state,
     }),
     ...(monitor && { monitorId: monitor.id, monitorSource: monitor.source }),
+    ...chatMessageFields(item),
     mode: item.mode,
     state: item.state,
     command:
@@ -147,15 +190,9 @@ export function toChatDeliveryResponse({
     // The same egress as the history response: retained bytes and provider
     // metadata stay on the server.
     parts: withoutProviderMetadata(withoutRetainedMedia(item.parts)),
-    ...(item.settings?.selector !== undefined && {
-      selector: item.settings.selector,
-    }),
-    ...(item.settings?.effort !== undefined && {
-      effort: item.settings.effort,
-    }),
-    ...(item.settings !== null && {
-      permissionMode: item.settings.permissionMode,
-    }),
+    ...(settings?.selector !== undefined && { selector: settings.selector }),
+    ...(settings?.effort !== undefined && { effort: settings.effort }),
+    ...(settings !== null && { permissionMode: settings.permissionMode }),
     createdAt: item.createdAt,
   };
 }

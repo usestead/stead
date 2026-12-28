@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { vi, type Mock } from "vitest";
 
+import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
 import type { PublicUserResponse } from "@/lib/services/auth/queries";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 import SharedChatPage from "./page";
@@ -238,6 +239,33 @@ export const Untitled: Story = {
       await canvas.findByRole("heading", { level: 1, name: "Untitled chat" }),
     ).toBeVisible();
     await expect(canvas.getByText("Hello there")).toBeVisible();
+  },
+};
+
+/**
+ * The API leaves Chat-to-Chat messages out of a share. The page renders text
+ * parts only, so one that reached it would still show nothing.
+ *
+ * @summary a message from another Chat never shows in a share
+ */
+export const HidesChatMessages: Story = {
+  beforeEach: () => {
+    const body = sharedChatBody("Shared chat");
+
+    sharedChat = () =>
+      jsonResponse({
+        ...body,
+        messages: body.messages.map((message) => ({
+          ...message,
+          parts: [chatMessageItem, ...message.parts],
+        })),
+      });
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("General Kenobi")).toBeVisible();
+    await expect(
+      canvas.queryByText(/Message from|Release planning|weakest entries/),
+    ).toBeNull();
   },
 };
 

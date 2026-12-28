@@ -242,7 +242,7 @@ export const chatDeliveryResponseSchema = z.object({
     .uuid()
     .describe("The delivery id; also the client message id for owner items."),
   chatId: z.string().uuid(),
-  producer: z.enum(["owner", "job", "monitor"]),
+  producer: z.enum(["owner", "job", "monitor", "chat"]),
   job: z.string().describe("The job locator of a notice.").optional(),
   jobState: z
     .enum(["running", "succeeded", "failed", "cancelled", "timed_out", "lost"])
@@ -258,7 +258,22 @@ export const chatDeliveryResponseSchema = z.object({
       "The job locator of a monitor notice when its source is readable.",
     )
     .optional(),
-  mode: z.enum(["steer", "interrupt", "queue", "notice"]),
+  messageKind: z
+    .literal("written")
+    .describe("The kind of a Chat-to-Chat message.")
+    .optional(),
+  senderLocator: z
+    .string()
+    .describe("The locator of the Chat that sent a Chat-to-Chat message.")
+    .optional(),
+  senderTitle: z
+    .string()
+    .nullable()
+    .describe(
+      "The title of the sender Chat when it sent the message, or null for a Chat without a title. Present only for a Chat-to-Chat message.",
+    )
+    .optional(),
+  mode: z.enum(["steer", "interrupt", "queue", "notice", "chat"]),
   state: z.enum(["pending", "delivered", "withdrawn"]),
   command: z
     .literal("compact")

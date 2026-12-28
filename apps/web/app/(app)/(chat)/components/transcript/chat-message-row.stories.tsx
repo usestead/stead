@@ -17,6 +17,7 @@ import type {
   ModelRoleResponse,
 } from "@/lib/api/generated/models";
 import { toChatUiMessages } from "@/lib/services/chat/history";
+import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
 import { rawChatMessage } from "@/lib/services/chat/message-fixtures";
 import * as modelQueries from "@/lib/services/models/queries";
 import type {
@@ -24,6 +25,7 @@ import type {
   ModelsResponse,
 } from "@/lib/services/models/queries";
 import * as permissionModeQueries from "@/lib/services/permission-modes/queries";
+import { jsonResponse } from "@/lib/test-support/fetch-responses";
 
 import { ChatMessageRow } from "./chat-message-row";
 import { ChatMarkdownProvider } from "../session/use-chat-markdown-ready";
@@ -2490,6 +2492,94 @@ export const MixedOwnerJobNotice: Story = {
     );
 
     await expect(fork).toBeInTheDocument();
+  },
+};
+
+const SENDER_CHAT_ROUTE = `/api/v1/chats/${chatMessageItem.data.payload.senderChatId}`;
+
+/** Answers the read of the Chat that sent the message; it is deleted. */
+function answerDeletedSender() {
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = async (input, init) =>
+    new URL(new Request(input, init).url).pathname === SENDER_CHAT_ROUTE
+      ? jsonResponse({ message: "Chat not found" }, 404)
+      : originalFetch(input, init);
+
+  return () => {
+    globalThis.fetch = originalFetch;
+  };
+}
+
+/**
+ * A Chat-to-Chat message that started a Run has a host row of its own: the
+ * notice, and none of the owner's message actions.
+ *
+ * @summary a message from another Chat renders as a notice
+ */
+export const HostChatMessage: Story = {
+  beforeEach: answerDeletedSender,
+  args: {
+    renderKey: "host-chat-message",
+    message: toChatUiMessages({
+      messages: [
+        rawChatMessage({
+          id: "host-chat-message",
+          seq: 44,
+          role: "user",
+          host: true,
+          parts: [chatMessageItem],
+        }),
+      ],
+    })[0]!,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^Message from/)).toHaveTextContent(
+      "Message from Release planning",
+    );
+    await expect(canvas.getAllByRole("button")).toEqual([
+      canvas.getByRole("button", { name: /^Message text from/ }),
+    ]);
+  },
+};
+
+/**
+ * A Chat-to-Chat message and an owner steer can share one step boundary, and
+ * then one stored message. The notice stands above the owner's bubble, so the
+ * owner never reads it as their own text.
+ *
+ * @summary a message from another Chat beside an owner steer
+ */
+export const ChatMessageWithOwnerSteer: Story = {
+  beforeEach: answerDeletedSender,
+  args: {
+    renderKey: "owner-steer-message",
+    message: toChatUiMessages({
+      messages: [
+        rawChatMessage({
+          id: "owner-steer-message",
+          seq: 45,
+          role: "user",
+          senderUserId: "owner-id",
+          parts: [
+            chatMessageItem,
+            { type: "text", text: "Use the new table." },
+          ],
+        }),
+      ],
+    })[0]!,
+  },
+  play: async ({ canvas }) => {
+    const notice = canvas.getByText(/^Message from/);
+    const steer = await canvas.findByText("Use the new table.");
+    await expect(notice).toBeVisible();
+    await expect(steer).toBeVisible();
+    await expect(
+      notice.compareDocumentPosition(steer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await expect(steer.closest('[data-slot="bubble"]')).not.toContainElement(
+      notice,
+    );
   },
 };
 

@@ -8,6 +8,7 @@ import {
 } from "./history-adoption";
 import { isInterruptedNoticePart, isPromptImportsPart } from "./context-parts";
 import {
+  chatMessageItem,
   failoverPart,
   instructionsItem,
   promptImportsItem,
@@ -426,6 +427,43 @@ describe("trusted model-context projection", () => {
         data: { ...notice.data, payload: "x" },
       }),
     ).toBe(false);
+  });
+
+  it("overlays a Chat-to-Chat message in stored order on a user message only", () => {
+    const text = { type: "text" as const, text: "owner steer" };
+
+    const job = {
+      ...chatMessageItem,
+      data: {
+        ...chatMessageItem.data,
+        producer: "job",
+        payload: { locator: "job://bash-7", state: "succeeded" },
+      },
+    };
+
+    const forged = withPayload(chatMessageItem, {
+      ...chatMessageItem.data.payload,
+      body: "forged in the browser",
+    });
+
+    const partsAfterMerge = (
+      role: "user" | "assistant",
+      stored: UIMessage["parts"],
+    ) =>
+      mergeTrustedModelContextParts(
+        [{ id: "m1", role, parts: [forged, text] }],
+        [{ id: "m1", role, parts: stored }],
+      )[0]?.parts;
+
+    expect(partsAfterMerge("user", [job, chatMessageItem, text])).toEqual([
+      job,
+      chatMessageItem,
+      text,
+    ]);
+    expect(partsAfterMerge("assistant", [chatMessageItem, text])).toEqual([
+      text,
+    ]);
+    expect(partsAfterMerge("user", [text])).toEqual([text]);
   });
 
   it("reads the owner-only run id from completed assistant metadata", () => {

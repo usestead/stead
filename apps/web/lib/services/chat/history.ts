@@ -23,6 +23,10 @@ import {
   type PromptImportsPart,
   type RegenerateNoticePart,
 } from "./context-parts";
+import {
+  isChatMessageNoticePart,
+  type ChatMessageNoticePart,
+} from "./chat-message-notice";
 import { isJobNoticePart, type JobNoticePart } from "./job-notice";
 import {
   isCompactionContinuePart,
@@ -115,20 +119,25 @@ export type ChatHistory = {
   latestRun: ChatLatestRunResponse | null;
 };
 
-/** Whether this app renders a server context item on that role: the
- *  model-switch marker, prompt-imports disclosure, regenerate, interrupted,
- *  and job notices on user messages, and instructions on either role. */
-function isRenderableControlPart(
-  role: UIMessage["role"],
-  part: unknown,
-): part is
+/** The server context items this app renders. */
+type RenderableControlPart =
   | ModelSwitchPart
   | InstructionsPart
   | PromptImportsPart
   | RegenerateNoticePart
   | InterruptedNoticePart
   | JobNoticePart
-  | CompactionContinuePart {
+  | ChatMessageNoticePart
+  | CompactionContinuePart;
+
+/** Whether this app renders a server context item on that role: the
+ *  model-switch marker, prompt-imports disclosure, regenerate, interrupted,
+ *  and job notices, and Chat-to-Chat messages on user messages, and
+ *  instructions on either role. */
+function isRenderableControlPart(
+  role: UIMessage["role"],
+  part: unknown,
+): part is RenderableControlPart {
   return role === "user"
     ? isModelSwitchPart(part) ||
         isInstructionsPart(part) ||
@@ -136,6 +145,7 @@ function isRenderableControlPart(
         isRegenerateNoticePart(part) ||
         isInterruptedNoticePart(part) ||
         isJobNoticePart(part) ||
+        isChatMessageNoticePart(part) ||
         isCompactionContinuePart(part)
     : isInstructionsPart(part);
 }
@@ -145,8 +155,9 @@ function isRenderableControlPart(
  * its stored position: exactly the producers this app renders from stored
  * parts. This includes model-switch and prompt-import disclosures staged on a
  * user message, instructions on user or assistant messages, and regenerate,
- * interrupted, and job notices on user messages. Every other producer stays
- * invisible, and a part no server message vouches for is dropped.
+ * interrupted, and job notices and Chat-to-Chat messages on user messages.
+ * Every other producer stays invisible, and a part no server message vouches
+ * for is dropped.
  *
  * Server order is kept for multiple accepted items on one message.
  */
@@ -158,14 +169,7 @@ function trustedContextParts(message: {
   // drops context parts of every other producer, so they occupy no index.
   const placed: Array<{
     index: number;
-    part:
-      | ModelSwitchPart
-      | InstructionsPart
-      | PromptImportsPart
-      | RegenerateNoticePart
-      | InterruptedNoticePart
-      | JobNoticePart
-      | CompactionContinuePart;
+    part: RenderableControlPart;
   }> = [];
 
   let index = 0;

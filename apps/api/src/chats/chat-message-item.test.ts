@@ -204,22 +204,27 @@ describe('createChatMessageItem', () => {
       body: 'x'.repeat(16_000),
       artifactLocator: 'artifact://write-3',
     });
+    expect(item.data.payload).not.toHaveProperty('omittedCharacters');
   });
 
   it('says how many characters it left out when no artifact holds the body', () => {
-    const text = textOf({ body: `${'x'.repeat(16_000)}TAIL` });
+    const { text, payload } = itemOf({
+      body: `${'x'.repeat(16_000)}TAIL`,
+    }).data;
 
     expect(hostLinesOf(text)).toContain(
       '\n\nThe text above is only the start of the body. 4 characters are left out.\n',
     );
     expect(text).not.toContain('artifact://');
+    expect(payload).toMatchObject({ omittedCharacters: 4 });
   });
 
   it('keeps a body at the inline bound whole', () => {
-    const text = textOf({ body: 'x'.repeat(16_000) });
+    const { text, payload } = itemOf({ body: 'x'.repeat(16_000) }).data;
 
     expect(elementOf(text)).toBe('x'.repeat(16_000));
     expect(text).not.toContain('only the start');
+    expect(payload).not.toHaveProperty('omittedCharacters');
   });
 
   it('A Chat-to-Chat message follows a monitor notice', () => {

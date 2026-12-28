@@ -191,3 +191,48 @@ export function syncRunHistory(
     void refreshRunHistory(queryClient, chatId, run.id);
   }
 }
+
+/** Whether a page holds the host message of its latest Run without any part. */
+function holdsUnsentHostMessage({
+  latestRun,
+  messages,
+}: ChatMessagesResponse): boolean {
+  return messages.some(
+    ({ id, host, parts }) =>
+      host && parts.length === 0 && id === latestRun?.messageId,
+  );
+}
+
+function holdsUnsentHistory(queryClient: QueryClient, chatId: string): boolean {
+  return queryClient
+    .getQueriesData<InfiniteData<ChatMessagesResponse, number | null>>({
+      queryKey: chatQueryKeys.messages(chatId),
+    })
+    .some(([, history]) => history?.pages.some(holdsUnsentHostMessage));
+}
+
+/**
+ * Reads the Chat's history again when it holds the message of the live Run
+ * without its notices. Stead stores the notices of a host message only when it
+ * sends the model request, which is after the read that a new Run or a
+ * delivery causes. The request also reports progress, so the notices show
+ * during the Run. The next progress reads nothing: the message then has parts.
+ * An update of the Run can arrive during the read, so it applies again after.
+ */
+export function refreshUnsentHostMessage(
+  queryClient: QueryClient,
+  chatId: string,
+  runId: string,
+): void {
+  if (!holdsUnsentHistory(queryClient, chatId)) return;
+
+  // The refresh joins a read in flight, which can predate the request or load
+  // only an older page. Then one more read follows.
+  const joins =
+    queryClient.isFetching({ queryKey: chatQueryKeys.messages(chatId) }) > 0;
+
+  void refreshRunHistory(queryClient, chatId, runId).then(() => {
+    if (joins && holdsUnsentHistory(queryClient, chatId))
+      void refreshRunHistory(queryClient, chatId, runId);
+  });
+}

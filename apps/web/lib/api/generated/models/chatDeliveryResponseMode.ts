@@ -14,4 +14,5 @@ export const ChatDeliveryResponseMode = {
   interrupt: "interrupt",
   queue: "queue",
   notice: "notice",
+  chat: "chat",
 } as const;

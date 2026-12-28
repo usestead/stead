@@ -62,6 +62,22 @@ describe('a pending message at the end of a Run', () => {
     expect(await t.fx.harness.dispatch.jobState(started.id)).toBe('queued');
   });
 
+  it('The owner withdraws a pending message', async () => {
+    const { source, live, item, chatId } = await heldMessage();
+
+    await t.withdraw(chatId, item.id);
+    await t.settle(live, 'completed');
+
+    expect(await t.runsOf(chatId)).toEqual([await t.requireRun(live.id)]);
+    expect(await t.fx.itemState(item.id)).toMatchObject({
+      state: 'withdrawn',
+      runId: null,
+    });
+    // The sender Chat gets nothing for the withdrawal.
+    expect(await t.pendingIds(source.chatId)).toEqual([]);
+    expect(await t.runsOf(source.chatId)).toEqual([source]);
+  });
+
   it('An owner queue item goes first', async () => {
     const { live, item, chatId } = await heldMessage();
     // Its mode makes the message not eligible, so its Run does not take it.

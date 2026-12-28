@@ -14,6 +14,7 @@ import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { ChatJobsRepository } from '../jobs/chat-jobs.repository';
 import { newChatJob } from '../testing/chat-job-rows';
 import { ChatDeliveriesRepository } from './chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from './chat-message-deliveries.repository';
 import { ChatsRepository } from './chats-repository';
 
 async function readSqlFixture(stagedName: string, sourcePath: string) {
@@ -191,5 +192,43 @@ describe('ChatDeliveriesRepository PostgreSQL query', () => {
     );
 
     expect(foreign).toEqual([]);
+  });
+
+  it('lists a Chat-to-Chat message for its owner only', async () => {
+    const ownerA = crypto.randomUUID();
+    const ownerB = crypto.randomUUID();
+
+    await client`INSERT INTO users (id, name, email) VALUES
+      (${ownerA}, 'A', ${`${ownerA}@test.invalid`}),
+      (${ownerB}, 'B', ${`${ownerB}@test.invalid`})`;
+
+    const item = await tenantDb.runAs(ownerA, async (tx) => {
+      const chat = await new ChatsRepository(tx).create({
+        ownerUserId: ownerA,
+        title: 'A',
+      });
+
+      return new ChatMessageDeliveriesRepository(tx).insertPending({
+        chatId: chat.id,
+        ownerUserId: ownerA,
+        senderChatId: crypto.randomUUID(),
+        kind: 'written',
+        title: 'Planner',
+        body: 'Review round 3',
+        sourceRun: {
+          id: crypto.randomUUID(),
+          permissionMode: 'default',
+          writeChainId: crypto.randomUUID(),
+        },
+      });
+    });
+
+    const listAs = (owner: string) =>
+      tenantDb.runAs(owner, (tx) =>
+        new ChatDeliveriesRepository(tx).listPendingViews(item.chatId, ownerA),
+      );
+
+    expect(await listAs(ownerA)).toEqual([{ item, job: null }]);
+    expect(await listAs(ownerB)).toEqual([]);
   });
 });
