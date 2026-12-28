@@ -83,6 +83,60 @@ describe('Run segment yield', () => {
     },
   );
 
+  it('Two commands yield at one signal', async () => {
+    const seeded = await fx.seed();
+
+    const pidFiles = ['first', 'second'].map((name) =>
+      join(fx.directory, `${name}-${randomUUID()}`),
+    );
+
+    await fx.launch(seeded, [
+      pidFiles.flatMap((pidFile, index) =>
+        call(`command-${index}`, 'bash', {
+          command: `echo $$ > ${pidFile}; exec sleep 30`,
+          cwd: fx.directory,
+        }),
+      ),
+      answer('after steer'),
+    ]);
+
+    const pids = await waitFor(
+      async () => {
+        const read = await Promise.all(
+          pidFiles.map((pidFile) => readFile(pidFile, 'utf8').catch(() => '')),
+        );
+
+        return read.every((text) => text.trim() !== '')
+          ? read.map(Number)
+          : undefined;
+      },
+      10_000,
+      'both foreground commands to start',
+    );
+
+    await fx.storeItems(
+      seeded.chatId,
+      ['new direction'],
+      'steer',
+      seeded.runId,
+    );
+
+    expect((await fx.terminal(seeded.runId)).status).toBe('completed');
+
+    const completed = (await fx.events(seeded.runId))
+      .filter(({ eventType }) => eventType === 'tool.completed')
+      .map(({ payload }) => payload);
+
+    const yielded = {
+      status: 'success',
+      output: { backgrounded: true, cause: 'message' },
+    };
+
+    expect(completed).toMatchObject([yielded, yielded]);
+
+    for (const pid of pids) expect(process.kill(pid, 0)).toBe(true);
+  });
+
   it.each(['read', 'search'] as const)(
     'a steer waits for the %s result without aborting it',
     async (name) => {

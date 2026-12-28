@@ -9,6 +9,7 @@ import { type Db, type TenantRunner } from '../../db/tenant-db.service';
 import { type InstanceConfigReader } from '../../instance-config/instance-config.service';
 import { type ModelSelectionValidator } from '../../models/models.service';
 import { type RunDispatcher } from '../../runs/run-dispatch.service';
+import * as liveRunSignal from '../../runs/live-run-signal';
 import type { RunWaitService } from '../../runs/run-wait.service';
 import { RunsRepository } from '../../runs/runs-repository';
 import { chatDeliveryRow } from '../../testing/chat-delivery-rows';
@@ -62,7 +63,12 @@ function makeService() {
       callback(tx),
   };
 
+  const runWait = {
+    wakeForChatInTransaction: vi.fn().mockResolvedValue(false),
+  } satisfies Pick<RunWaitService, 'wakeForChatInTransaction'>;
+
   return {
+    runWait,
     service: new ChatDeliveriesService(
       tenantDb,
       asDouble<ModelSelectionValidator>(models),
@@ -70,9 +76,7 @@ function makeService() {
         config: { tools: { permissionModes: ['default'] }, models: [] },
       }),
       dispatcher,
-      {
-        wakeForChatInTransaction: vi.fn().mockResolvedValue(false),
-      } satisfies Pick<RunWaitService, 'wakeForChatInTransaction'>,
+      runWait,
       { withdraw: vi.fn() },
     ),
     dispatcher,
@@ -241,6 +245,106 @@ describe('ChatDeliveriesService.withdraw', () => {
       new NotFoundException(`Delivery ${item.id} not found`),
     );
   });
+});
+
+describe('ChatDeliveriesService.withdraw of a Chat-to-Chat message', () => {
+  const message = chatDeliveryRow({
+    chatId,
+    ownerUserId: userId,
+    producer: 'chat',
+    mode: 'chat',
+    parts: [],
+  });
+
+  const withdrawn = { ...message, state: 'withdrawn' as const };
+
+  function setup() {
+    const made = makeService();
+    made.findItem.mockResolvedValue(message);
+    made.lockChat.mockResolvedValue(asDouble<Chat>({ id: chatId }));
+    made.withdrawPending.mockResolvedValue(withdrawn);
+
+    const signal = vi
+      .spyOn(liveRunSignal, 'signalEligibleMessage')
+      .mockResolvedValue();
+
+    return { ...made, signal };
+  }
+
+  it('locks the Chat, withdraws the message, and then signals the live Run', async () => {
+    const { service, lockChat, withdrawPending, signal, runWait } = setup();
+
+    await expect(service.withdraw(chatId, message.id, userId)).resolves.toEqual(
+      { item: withdrawn, job: null },
+    );
+
+    expect(lockChat).toHaveBeenCalledExactlyOnceWith(chatId, userId);
+    expect(withdrawPending).toHaveBeenCalledExactlyOnceWith(
+      chatId,
+      message.id,
+      userId,
+    );
+    expect(signal).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      { chatId, userId },
+      runWait,
+    );
+    expect(lockChat).toHaveBeenCalledBefore(withdrawPending);
+    expect(withdrawPending).toHaveBeenCalledBefore(signal);
+  });
+
+  it('signals nothing when a Run took the message first', async () => {
+    const { service, withdrawPending, signal } = setup();
+    withdrawPending.mockResolvedValue(undefined);
+
+    await expect(service.withdraw(chatId, message.id, userId)).rejects.toThrow(
+      new ConflictException('The item is no longer pending'),
+    );
+    expect(signal).not.toHaveBeenCalled();
+  });
+
+  it('runs again after a deadlock', async () => {
+    const { service, withdrawPending } = setup();
+    withdrawPending.mockRejectedValueOnce(
+      Object.assign(new Error('deadlock detected'), { code: '40P01' }),
+    );
+
+    await expect(
+      service.withdraw(chatId, message.id, userId),
+    ).resolves.toMatchObject({ item: { state: 'withdrawn' } });
+    expect(withdrawPending).toHaveBeenCalledTimes(2);
+  });
+
+  it('locks nothing for a message of another Chat', async () => {
+    const { service, findItem, lockChat, withdrawPending, signal } = setup();
+    findItem.mockResolvedValue({ ...message, chatId: otherChatId });
+    withdrawPending.mockResolvedValue(undefined);
+
+    await expect(
+      service.withdraw(chatId, message.id, userId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(lockChat).not.toHaveBeenCalled();
+    expect(signal).not.toHaveBeenCalled();
+  });
+
+  it.each(['owner', 'job'] as const)(
+    'the withdrawal of an %s item takes no lock and sends no signal',
+    async (producer) => {
+      const { service, findItem, withdrawPending, lockChat, signal } = setup();
+      const other = chatDeliveryRow({ chatId, producer });
+      findItem.mockResolvedValue(other);
+      withdrawPending.mockResolvedValue(other);
+      vi.spyOn(
+        ChatDeliveriesRepository.prototype,
+        'findView',
+      ).mockResolvedValue({ item: other, job: null });
+
+      await service.withdraw(chatId, other.id, userId);
+
+      expect(lockChat).not.toHaveBeenCalled();
+      expect(signal).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('ChatDeliveriesService.changeMode', () => {

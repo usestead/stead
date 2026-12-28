@@ -7,14 +7,12 @@
 
 import { ConflictException } from '@nestjs/common';
 
-import { type RunWaitService } from '../../runs/run-wait.service';
 import { type Run } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 import { type InstanceConfigReader } from '../../instance-config/instance-config.service';
 import { type RunDispatcher } from '../../runs/run-dispatch.service';
 import { finalizeRunReply } from '../../runs/run-reply-finalizer';
 import { heartbeatSeconds } from '../../runs/run-queues';
-import { notifyRunControl } from '../../runs/run-control';
 import {
   RunEventsRepository,
   RunsRepository,
@@ -156,36 +154,4 @@ export async function clearActiveRunSlot(
       'Another run is already in flight for this chat',
     );
   }
-}
-
-/**
- * Tells the process that executes the Chat's live Run about a pending `steer`
- * or `interrupt` item. Called in the transaction that stores or changes the
- * item, so the pointer is delivered on commit only; the listener confirms the
- * item itself (run-steering D6).
- */
-export async function notifyLiveRunSteering(
-  tx: Db,
-  chat: { chatId: string; userId: string },
-  kind: 'steer' | 'interrupt',
-  runWait: Pick<RunWaitService, 'wakeForChatInTransaction'>,
-): Promise<void> {
-  const live = await new RunsRepository(tx).findActiveByChatId(
-    chat.chatId,
-    chat.userId,
-  );
-
-  if (live === undefined || live.status === 'awaiting_quota') return;
-
-  if (live.status === 'awaiting_jobs' && live.awaiting?.kind === 'jobs') {
-    await runWait.wakeForChatInTransaction(tx, {
-      chatId: chat.chatId,
-      userId: chat.userId,
-      kind,
-    });
-
-    return;
-  }
-
-  await notifyRunControl(tx, { runId: live.id, kind });
 }

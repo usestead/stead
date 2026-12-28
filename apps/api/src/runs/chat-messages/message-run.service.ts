@@ -21,7 +21,9 @@ import {
 } from '../../instance-config/instance-config.service';
 import { type ResolvedSendSettings } from '../../models/models.service';
 import { JobNoticeRunService } from '../job-notice-run.service';
+import { signalEligibleMessage } from '../live-run-signal';
 import { isRetryableRunTransactionError } from '../run-transaction';
+import { RunWaitService } from '../run-wait.service';
 import { RunsRepository } from '../runs-repository';
 import { latestOwnerMode, messageRunMode } from './message-run-mode';
 
@@ -53,9 +55,14 @@ export class MessageRunService {
     >,
     @Inject(InstanceConfigService)
     private readonly instanceConfig: InstanceConfigReader,
+    @Inject(RunWaitService)
+    private readonly runWait: Pick<RunWaitService, 'wakeForChatInTransaction'>,
   ) {}
 
-  /** Store a written message, and start a Run if the Chat can take one. */
+  /**
+   * Store a written message. Then start a Run if the Chat can take one, or
+   * signal the live Run if that Run can take the message.
+   */
   async admit(tx: Db, message: WrittenMessage): Promise<AdmittedMessage> {
     const { chat, sender } = message;
 
@@ -70,6 +77,15 @@ export class MessageRunService {
     });
 
     const started = await this.startOldest(tx, chat);
+
+    if (!started) {
+      await signalEligibleMessage(
+        tx,
+        { chatId: chat.id, userId: chat.ownerUserId },
+        this.runWait,
+        item.id,
+      );
+    }
 
     return {
       item: started?.id === item.id ? started : item,

@@ -38,6 +38,7 @@ import {
   RunStreamBridgeService,
   type RunStreamResponder,
 } from '../../runs/run-stream-bridge';
+import { notifyLiveRunSteering } from '../../runs/live-run-signal';
 import {
   RunDispatchService,
   type RunDispatcher,
@@ -49,11 +50,7 @@ import {
 import { MediaService, type MediaDescriber } from '../../media/media.service';
 import { type MessagePart } from '../context-builder';
 import { resolveOwnerFileParts, toRunUserMessage } from '../chat-message-parts';
-import {
-  claimActiveRunSlot,
-  clearActiveRunSlot,
-  notifyLiveRunSteering,
-} from './chat-admission';
+import { claimActiveRunSlot, clearActiveRunSlot } from './chat-admission';
 import { RunWaitService } from '../../runs/run-wait.service';
 import { retryRunTransaction } from '../../runs/run-transaction';
 import { type SendableDeliveryMode } from '../dto/chat-deliveries.dto';

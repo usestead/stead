@@ -27,13 +27,14 @@ import {
   startItemRun,
 } from '../../runs/queue-promotion';
 import {
+  notifyLiveRunSteering,
+  signalEligibleMessage,
+} from '../../runs/live-run-signal';
+import {
   RunDispatchService,
   type RunDispatcher,
 } from '../../runs/run-dispatch.service';
-import {
-  claimActiveRunSlot,
-  notifyLiveRunSteering,
-} from '../admission/chat-admission';
+import { claimActiveRunSlot } from '../admission/chat-admission';
 import {
   ChatDeliveriesRepository,
   type ChatDeliveryView,
@@ -110,7 +111,9 @@ export class ChatDeliveriesService {
     deliveryId: string,
     userId: string,
   ): Promise<ChatDeliveryView> {
-    return this.withdrawItem(chatId, deliveryId, userId).then((result) => {
+    return retryRunTransaction(() =>
+      this.withdrawItem(chatId, deliveryId, userId),
+    ).then((result) => {
       if ('error' in result) throw result.error;
 
       return result;
@@ -121,6 +124,9 @@ export class ChatDeliveriesService {
     return this.tenantDb.runAs(userId, async (tx) => {
       const items = new ChatDeliveriesRepository(tx);
       const current = await items.findById(deliveryId, userId);
+
+      if (current?.chatId === chatId && current.producer === 'chat')
+        return { item: await this.withdrawMessage(tx, current), job: null };
 
       if (
         current?.chatId === chatId &&
@@ -151,6 +157,31 @@ export class ChatDeliveriesService {
 
       throw await this.missOf(items, chatId, deliveryId, userId);
     });
+  }
+
+  /**
+   * Withdraw a Chat-to-Chat message, which can make a later one eligible for
+   * the live Run (chat-messaging). The Chat row lock comes before the item, as
+   * at a boundary, and a Run that is about to wait takes it too: that Run sees
+   * the withdrawal, or the withdrawal sees its wait and wakes it.
+   */
+  private async withdrawMessage(
+    tx: Db,
+    { id, chatId, ownerUserId }: ChatDeliveryView['item'],
+  ): Promise<ChatDeliveryView['item']> {
+    await new ChatsRepository(tx).lock(chatId, ownerUserId);
+    const items = new ChatDeliveriesRepository(tx);
+    const withdrawn = await items.withdrawPending(chatId, id, ownerUserId);
+
+    if (!withdrawn) throw await this.missOf(items, chatId, id, ownerUserId);
+
+    await signalEligibleMessage(
+      tx,
+      { chatId, userId: ownerUserId },
+      this.runWait,
+    );
+
+    return withdrawn;
   }
 
   /**

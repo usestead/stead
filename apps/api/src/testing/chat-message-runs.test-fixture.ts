@@ -15,6 +15,7 @@ import { ChatLoopService } from '../chats/admission/chat-loop.service';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { ChatCommandsService } from '../chats/commands/chat-commands.service';
+import { ChatDeliveriesService } from '../chats/deliveries/chat-deliveries.service';
 import { FollowUpAdmissionService } from '../chats/follow-up/follow-up-admission.service';
 import {
   writeChains,
@@ -181,6 +182,17 @@ export function useChatMessageRunsFixture(
         body,
       });
     });
+
+  /** The withdrawal of a pending item, through the service of the API. */
+  const withdraw = (chatId: string, itemId: string, userId = fx.userId) =>
+    new ChatDeliveriesService(
+      fx.harness.tenantDb,
+      fx.harness.models,
+      service(InstanceConfigService),
+      fx.harness.dispatch,
+      service(RunWaitService),
+      { withdraw: () => Promise.reject(new Error('unused')) },
+    ).withdraw(chatId, itemId, userId);
 
   /** Wait until another transaction waits for the lock of a Chat. */
   const chatLockWaiter = () =>
@@ -364,6 +376,7 @@ export function useChatMessageRunsFixture(
     send,
     sourceRun,
     write,
+    withdraw,
     chatLockWaiter,
     followUp,
     compact,
