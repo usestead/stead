@@ -651,7 +651,7 @@ Stead MUST store the artifact of a long body only when the Run that takes the me
 
 ### Requirement: The context item tells the model how to write to the sender Chat
 
-The context item of a written message MUST name the way to write to the sender Chat when the tool catalog of the Run offers `write`. The way is `write` with the locator of the sender Chat. The item MUST then say that no acknowledgment is necessary. Stead MUST NOT decide this from the permission mode or from a permission group.
+The context item of a written message MUST name the way to write to the sender Chat when the tool catalog offers `write`. The way is `write` with the locator of the sender Chat. The item MUST then say that no acknowledgment is necessary. Stead MUST NOT decide this from the permission mode or from a permission group.
 
 #### Scenario: A default Run gets the line
 
@@ -1207,7 +1207,7 @@ The packaged description of `write` MUST say that a `chat://<uuid>` locator send
 
 ### Requirement: The write description says how an answer arrives
 
-The packaged description of `write` MUST say that an answer arrives as a context item. It MUST tell the model not to wait or poll. It MUST name the write back and the notice of a failed Run. It MUST say that the final reply can return when the recipient sends no written message to the sender Chat. It MUST say that the final reply does not always return when the model writes to the Chat whose message started its Run. It MUST say that a message that joined a Run gets an answer only if the recipient sends a written message to the sender Chat.
+The description of `write` MUST say that an answer arrives as a context item. It MUST tell the model not to wait or poll. It MUST name the write back and the notice of a failed Run. It MUST say that the final reply can return when the recipient writes nothing to the sender Chat. It MUST say that the final reply does not always return when the model writes to the Chat whose message started its Run. It MUST say that a message that joined a Run gets an answer only from a write of the recipient.
 
 #### Scenario: The model reads how an answer arrives
 
