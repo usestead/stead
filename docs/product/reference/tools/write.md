@@ -1,12 +1,14 @@
 ---
-summary: "The native write tool: create a new file or replace an existing one in full"
+summary: "The native write tool: create a file, replace one in full, or send a message to another Chat"
 read_when:
   - you are creating a file or replacing its whole contents
   - you need to know when create and replace refuse
+  - you are sending a message to another Chat, or need to know what comes back
 spec: native-file-tools
 configured_by:
   - ../../operator/native-files.md
   - ../../operator/knowledge.md
+  - ../../operator/chat-messaging.md
 ---
 
 # write
@@ -17,13 +19,16 @@ configured_by:
 entire contents. It is the tool for a whole-file change; use
 [edit](edit.md) for a partial one.
 
+On a `chat://<chat-id>` locator, `write` sends its content as one written
+message to another Chat of the same owner.
+
 ## Arguments
 
-| Argument  | Meaning                                                          |
-| --------- | ---------------------------------------------------------------- |
-| `path`    | a locator; a `kb://` locator takes no selector                   |
-| `content` | the file's new contents; an empty string truncates to zero bytes |
-| `replace` | optional; `true` replaces an existing file instead of creating   |
+| Argument  | Meaning                                                                                                          |
+| --------- | ---------------------------------------------------------------------------------------------------------------- |
+| `path`    | a locator. A `kb://` or `chat://` locator takes no selector                                                      |
+| `content` | the file's new contents. An empty string truncates to zero bytes. For a Chat, the message, which cannot be empty |
+| `replace` | optional. `true` replaces an existing file instead of creating. Refused for a Chat                               |
 
 ## Locators
 
@@ -35,6 +40,11 @@ Workspace-relative path run on the current Machine through its daemon and must
 be admitted by that Machine's registered paths. See
 [locators](../locators/index.md) and
 [enter_workspace](enter-workspace.md#bounds).
+
+`chat://<chat-id>` names a recipient Chat. The scheme and the id accept either
+case. The collection, a message locator, and a locator with a selector are
+refused. A write to a Chat contacts no Machine. `write` is still offered only
+where the operator configures a default Machine.
 
 The selector grammar is not part of `write`. A `kb://` locator that carries one
 is refused with `invalid_selector`; on an absolute `path` or `file://` alias a
@@ -66,6 +76,22 @@ The written content is not stored: the owner's UI renders it from the call's
 `content` argument, and a model never receives it or a diff. A result stored
 before this shape can carry `content` and a diff; its status line is unchanged
 and the stored content is not rendered.
+
+A write to a Chat reports the canonical locator and the `delivery` of the
+message:
+
+```text
+sent chat://3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b (started)
+```
+
+| `delivery` | Meaning                                                                 |
+| ---------- | ----------------------------------------------------------------------- |
+| `started`  | the message started a Run in the recipient Chat                         |
+| `steered`  | the message goes to the live Run of that Chat at its next step boundary |
+| `queued`   | the message stays pending and reaches a later Run                       |
+
+The delivery states what is true at the write. A `steered` message whose Run
+ends before it takes the message stays pending.
 
 ## Behavior
 
@@ -113,7 +139,51 @@ resolves outside the root is refused before dispatch. Path changes after this
 check can redirect the write and are not prevented by the pin. If the
 destination cannot be verified, the Hub refuses the write. A `kb://` write
 keeps its owner-scoped Knowledge authority and is not subject to the Workspace
-pin. See [Workspace pin](enter-workspace.md#workspace-pin).
+pin. A write to a Chat is not subject to it either. See [Workspace pin](enter-workspace.md#workspace-pin).
+
+### Messages to a Chat
+
+A message reaches the recipient Chat as a context item, not as a message of the
+owner. The item names the sender Chat. It asks the model to act on the message
+within the permissions of its own Run. The item shows the first 16,000
+characters of the message. The rest is an [artifact](../locators/artifact.md)
+of the recipient Chat when that Run can read one.
+
+Messages reach a Chat in the order of their writes:
+
+- A Chat with no live Run starts one for the oldest pending message. This also
+  holds after a Stop or a failed Run.
+- A live Run takes a message as it takes a steer. Three live Runs do not: a Run
+  with a higher [permission mode](../permission-modes.md) than the Run of the
+  writer, a Run that only compacts the Chat, and a Run that the owner asked to
+  stop. The message then stays pending, and so does each later one.
+- When a Run completes and no queued owner item starts one, the oldest pending
+  message starts a Run. After a Run that does not complete, a pending message
+  waits for the next message or the next Run.
+
+A Run that a message starts works in the Workspace of the recipient Chat, with
+the model and effort settings of that Chat. Its permission mode is the lower of
+two modes: the mode of the Run that wrote, and the owner-accepted mode of the
+recipient Chat.
+
+The recipient writes back with an ordinary `write` to the sender Chat. If a
+message starts a Run, that turn sends the sender Chat something in two other
+cases:
+
+- The Run completes, and no Run of the turn wrote back. Stead sends the final
+  reply one time, as a fallback relay. A reply without text sends nothing.
+- The Run ends `failed` or `expired`. Stead sends a failure notice, also after
+  the turn wrote back.
+
+A Stop sends neither. A message that joined a live Run causes neither. A relay
+or a failure notice can start a Run in the sender Chat, and nothing goes back
+for that Run.
+
+Each message, relay, and failure notice counts against the limit of its write
+chain. At the limit, `write` returns `rate_limited`, and Stead drops a relay or
+a failure notice. The transcript of the Chat whose Run ended then shows a
+notice. The operator sets
+[the limit](../../operator/chat-messaging.md#limit-an-exchange).
 
 ## Errors
 
@@ -131,12 +201,31 @@ write whose projected or resolved destination is outside the pin, on another
 Machine, or unavailable for verification. Covered calls remain refused until
 verification succeeds or the owner removes the pin from an idle Chat.
 
+A write to a Chat that returns an error sent nothing:
+
+| Type                    | Cause                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `invalid_path`          | the locator is malformed, or it names the collection, a message, or a selector            |
+| `invalid_input`         | `replace` is `true`, or `content` is empty                                                |
+| `not_found`             | the Chat is absent, deleted, or of another owner. The three give one result               |
+| `unsupported_operation` | the locator names the Chat of the Run itself                                              |
+| `conflict`              | the recipient Chat is archived                                                            |
+| `unavailable`           | the owner has not started a Run there yet, or the Chat cannot start one with its settings |
+| `rate_limited`          | the write chain is at its limit. The error tells the model not to repeat the write        |
+| `executor_unavailable`  | the Run was stopped or ended, or another worker took it over                              |
+| `execution_failed`      | the write failed before its commit, so a repeat is safe                                   |
+
+The one exception is `outcome_unknown`. The call timed out, was interrupted, or
+lost its commit, and Stead cannot tell whether the message was sent.
+
 ## Configured by
 
 - [Native files](../../operator/native-files.md) enables the `write` entry, and
   [Machines](../../operator/machines.md) declares the Machine a bare path uses.
 - [Personal Knowledge](../../operator/knowledge.md) configures the Knowledge root
   behind `kb://`.
+- [Messages between Chats](../../operator/chat-messaging.md) limits and refuses
+  writes to a Chat.
 
 A write is gated by the `write` permission group, described in
 [tool-call permissions](../../operator/tool-call-permissions.md).

@@ -1,13 +1,16 @@
 ---
-summary: "The chat:// locator reads an owner's Chat collection, message index, or one message through native read"
+summary: "The chat:// locator reads an owner's Chat collection, message index, or one message, and names a Chat that write sends to"
 read_when:
   - you need to list Chats or inspect an eligible message with read
   - you need to know Chat locator forms, paging, or privacy boundaries
+  - you are naming a Chat for a message with write
 spec:
   - native-file-tools
   - conversation-reads
   - chat-recency-digest
-configured_by: ../../operator/conversation-recall.md
+configured_by:
+  - ../../operator/conversation-recall.md
+  - ../../operator/chat-messaging.md
 ---
 
 # Chat locators
@@ -42,11 +45,15 @@ locators do not accept `D`.
 
 ## Accepted by
 
-`read` accepts all three forms. `edit` and `write` refuse them with `unsupported_operation`. No other tool accepts a `chat://` locator.
+`read` accepts all three forms. `write` accepts `chat://<chat-id>` without a
+selector and [sends a message](../tools/write.md#messages-to-a-chat) to that
+Chat. It refuses the other forms with `invalid_path`. `edit` refuses every form
+with `unsupported_operation`. [`search`](../tools/search.md#chat-scopes) accepts
+the collection and one Chat as a scope.
 
 ## Authority
 
-The trusted Run owner is the sole authority. Reads use the trusted
+The trusted Run owner is the sole authority, for a read and for a write. Reads use the trusted
 `ToolContext.userId` with the tenant database scope and enforce ownership
 explicitly. A missing, foreign, shared-only, deleted, or ineligible target
 returns the same `not_found` result. The locator is not a public share link and
@@ -99,6 +106,11 @@ coordinates.
 A direct read of an archived Chat by its owner is allowed. Archived Chats do
 not appear in collection discovery.
 
+A message from another Chat is a context item, so `read` does not show it in the
+index or in a message. An owner fork copies the item. It does not copy the
+artifact that holds the rest of a long message, so the fork keeps only the
+part that the item shows.
+
 ## Bounds
 
 The collection defaults to 20 Chats, ordered by owner pin order followed by
@@ -124,9 +136,13 @@ whole-line fitting. A first line that cannot fit returns
 
 Malformed locators return `invalid_path`. Malformed selectors return
 `invalid_selector`. Missing, foreign, shared-only, deleted, or otherwise
-ineligible targets use the same `not_found` response. `edit` and `write` return
-`unsupported_operation`.
+ineligible targets use the same `not_found` response. `edit` returns
+`unsupported_operation`. [write](../tools/write.md#errors) lists the errors of a
+message.
 
 ## Configured by
 
-[Conversation recall](../../operator/conversation-recall.md) enables native Chat reads and describes their deployment and policy.
+- [Conversation recall](../../operator/conversation-recall.md) enables native
+  Chat reads and describes their deployment and policy.
+- [Messages between Chats](../../operator/chat-messaging.md) limits and refuses
+  writes.

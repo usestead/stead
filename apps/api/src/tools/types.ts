@@ -240,6 +240,18 @@ export interface ToolContext {
   readonly bashJobs?: Pick<BashJobRegistry, 'run' | 'recheckJob'>;
   readonly attachMonitor?: AttachMonitor;
   /**
+   * Sends a `write` on a Chat locator, from the trusted worker service. Absent
+   * in a process without that service, where the call fails closed.
+   */
+  readonly writeChatMessage?: (
+    context: ToolContext,
+    input: {
+      readonly path: string;
+      readonly content: string;
+      readonly replace?: boolean;
+    },
+  ) => Promise<ToolResult>;
+  /**
    * The settings a job this Run starts inherits: the Run's selector and
    * selection effort, frozen on the claim (design D8), never the served
    * model's live configuration.

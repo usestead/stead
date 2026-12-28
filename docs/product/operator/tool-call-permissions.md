@@ -150,6 +150,12 @@ message sequence in the resource identity while dropping its `L` line selector.
 An exact allow for the collection address does not inherit to Chat indexes or
 messages. A prefix regex such as `^chat://` matches every canonical Chat resource.
 
+A `write` to a Chat is matched on the canonical `chat://<uuid>`, so
+`CHAT://<UUID>` cannot evade a reject clause for `^chat://`. A whole-tool `write`
+allow admits writes to every Chat of the owner. An allow list without a clause
+that matches the Chat rejects them as `no_allow`. See
+[messages between Chats](chat-messaging.md#refuse-messages).
+
 A `read` is matched **without its read selector**, on every source: the direct
 path, a `file:` alias, a `machine://` locator, a `kb://` or `skill://` locator, a
 `projects://` locator, a web locator, and the Workspace-relative path after

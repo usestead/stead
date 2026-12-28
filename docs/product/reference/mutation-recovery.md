@@ -36,13 +36,20 @@ clients replay recorded activity without running tools again.
 
 A `kb://` mutation uses this same fence without binding or requiring a Machine.
 
+A [message to a Chat](tools/write.md#messages-to-a-chat) changes only the
+database. Its attempt, the message, and the result commit in one transaction, so
+an attempt exists only for a message that was sent. If the worker then fails,
+recovery ends the Run with `outcome_unknown`, keeps the stored result, and sends
+nothing again. The sent message stays delivered.
+
 The fence survives `bypass`: it is not a permission-group clause, so it applies
 under every permission mode; see [permission modes](permission-modes.md).
 
 ## Unknown outcome
 
 After an unknown outcome, read the file's current state before authoring a new
-attempt. Do not assume a timeout means the file was unchanged.
+attempt. Do not assume a timeout means the file was unchanged. After an unknown
+outcome of a message, look at the recipient Chat before sending it again.
 
 A `bash` attempt is fenced the same way before start. A live unproven stop
 records `outcome_unknown` as a tool observation, tells the model to inspect the

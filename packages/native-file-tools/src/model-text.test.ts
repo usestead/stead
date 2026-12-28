@@ -855,6 +855,22 @@ describe("edit text", () => {
 });
 
 describe("write text", () => {
+  it.each(["started", "steered", "queued"])(
+    "A Chat write reports its delivery: %s",
+    (delivery) => {
+      const path = "chat://3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b";
+
+      expect(
+        renderWriteText({
+          status: "success",
+          operation: "write",
+          path,
+          delivery,
+        }),
+      ).toBe(`sent ${path} (${delivery})`);
+    },
+  );
+
   it("reports a created file's line count", () => {
     expect(
       renderWriteText({

@@ -47,6 +47,19 @@ describe('isToolPromptId', () => {
     );
   });
 
+  it('The model reads the description of a write to a Chat', () => {
+    const description = loadPackagedToolDescription('write');
+
+    expect(description).toContain(
+      'path is `chat://<uuid>`. The call sends content as one message to another Chat of this owner',
+    );
+    expect(description).toContain('replace does not apply');
+    expect(description).toContain('`sent <path> (<delivery>)`');
+
+    for (const delivery of ['started', 'steered', 'queued'])
+      expect(description).toContain(`\`${delivery}\` `);
+  });
+
   it('rejects retired prompt ids', () => {
     expect(isToolPromptId('conversation_read')).toBe(false);
     expect(isToolPromptId('knowledge_search')).toBe(false);

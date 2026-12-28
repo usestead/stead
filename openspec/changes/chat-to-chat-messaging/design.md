@@ -53,7 +53,7 @@ What ships before this change:
 **Goals:**
 
 - One mechanism that ordinary Chats use now and that subagents reuse.
-- No path by which a message raises authority, crosses an owner, or loops without a bound.
+- No path by which a message raises authority, crosses an owner, or loops without a bound. One exception is accepted: the wake Run of a monitor (OQ1).
 - Reuse of the pending item table, the host message, the host-started Run, and the rail.
 
 **Non-Goals:**
@@ -433,7 +433,9 @@ behind an older one that cannot start is accepted, and its delivery is `queued`.
 A failure before the commit sent nothing, so `write` returns `execution_failed` and says so, and the
 source Run continues. The log holds only the kind of the failure, because its text can hold the body.
 Only a failed commit can have sent the message. It stays an unknown outcome, which stops the source
-Run as for each native mutation.
+Run as for each native mutation. That stop uses the native-mutation abort of the Run, which exists only
+with a `machines` section. Each process that offers `write` has one, because Stead offers `write` only
+with a configured default Machine (`instance-config/loader/offered-tools.ts`).
 
 The transaction of a Chat write records a `native.attempt` event for the source Run. A retry of a
 segment starts the model again, and the new call has a new tool call id, so a key on the call cannot
@@ -493,27 +495,34 @@ a chain that is already over it.
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | T1. A Run writes into a Chat of another owner             | Owner from the trusted Run identity. Forced RLS. One `not_found` for missing, foreign, and deleted Chats. |
 | T2. A low-mode Run steers a higher-mode Run               | The eligibility rule of D2. A message that is not eligible never reaches that Run.                        |
-| T3. A message starts a Run with more authority            | The lower-of-two rule of D3. No ceiling means a refusal. The rule does not reach a monitor (see below).   |
+| T3. A message starts a Run with more authority            | The lower-of-two rule of D3. No ceiling means a refusal. A monitor is an accepted gap (see below).        |
 | T4. A body forges host lines, the sender, or the envelope | Stead derives the sender and relation. The body has its own element, with two neutralization rules.       |
 | T5. A title forges an instruction                         | The title rule of D7, on a labelled line, with a statement that it is not an instruction.                 |
 | T6. Two Chats loop without end                            | The write chain count, charged atomically with each message. Relays and notices do not cause each other.  |
 | T7. A delete resets the count                             | The count lives outside the Chat and stays while a Run or a pending item names it.                        |
 | T8. A message reaches the public view                     | Host messages and context items are already outside the public projection. Two scenarios pin it.          |
 | T9. Another Chat reads the artifact of a long body        | The artifact belongs to the recipient Chat. The shipped rule returns `not_found` elsewhere.               |
-| T10. Injected text in one Chat directs another Chat       | Accepted, within the owner's authority, and bounded by D3. The threat model gains this passage.           |
+| T10. Injected text in one Chat directs another Chat       | Accepted, within the owner's authority. D3 bounds it, except through a monitor (T3).                      |
 | T11. Another Chat releases work that the owner paused     | The stored queue pause: a completed Run starts no owner item while the queue is paused (D2).              |
 | T12. A context item reveals the mode or a policy decision | The write-back line depends only on the tool catalog (D7).                                                |
 | T13. A crash sends a message twice                        | The native attempt of the write (D9), and the unique key on the written message and the kind (D5).        |
+| T14. A Chat with a Workspace pin acts through another     | Accepted. The pin restricts the tools of its own Chat and does not follow a message.                      |
 
 T10 is the risk that the authority ticket accepted: an instruction injected into Chat A can make
 Chat B read from its own Workspace and send the result back. The lower-of-two rule limits writes and
 shell. It does not limit reads.
 
-T3 has a gap. A message-started Run can arm a monitor, and a `read-only` Run can too. The wake Run of
-that monitor has origin `owner` and the owner-accepted mode of the recipient Chat, with `bypass`
-mapped to `default`. The body of the message is in the history of that Run. The lower-of-two rule
-does not bound it, so a message of a `read-only` Run can lead to a `default` Run. The open question
-OQ1 holds the options.
+T3 has a gap, which Leo accepted on 2026-12-25 (OQ1). A message-started Run can arm a monitor, and a
+`read-only` Run can too. The wake Run of that monitor has origin `owner` and the owner-accepted mode
+of its Chat, with `bypass` mapped to `default`. The body of the message is in the history of that Run.
+The lower-of-two rule does not bound it. A `read-only` Run cannot call `write`, so its fallback relay is
+the message that reaches the gap: the relay starts a `read-only` Run in the sender Chat, and a monitor
+of that Run can lead to a `default` Run. [#2496](https://github.com/usestead/stead/issues/2496) tracks
+a mode ceiling that the monitor stores.
+
+T14 follows from the scope of a pin. Leo decided on 2026-12-25 that a Chat with a pin can send. The
+intended use of the feature does not need a pin: each Chat has its own Workspace, and an owner works
+from one Chat and sends work to specialized Chats in several repositories.
 
 No operator setting turns the feature off for a `bypass` Run. A reject clause for `^chat://` in the
 `write` group refuses a Chat write in a `default` Run, and `bypass` skips permission groups for every
@@ -559,8 +568,10 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 - [A message whose start failed at the end of a Run stays pending with no live Run] → The next Run
   that completes or the next Chat-to-Chat message starts it, and the owner sees it in the pending
   list. The completed reply outranks an immediate retry.
-- [A monitor that a message-started Run arms wakes a Run above the mode of the message] → Open. OQ1
-  must be settled before a layer makes `write` on a Chat locator reachable.
+- [A monitor that a message-started Run arms wakes a Run above the mode of the message] → Accepted
+  and in the threat model (OQ1). [#2496](https://github.com/usestead/stead/issues/2496) tracks the fix.
+- [A Chat write that ended before its transaction gets the shipped text of an interrupted `write`,
+  which names a file to inspect] → Stead sent nothing, so a repeat is correct.
 - [A stuck Run in the recipient holds its messages] → The owner's next send expires it, as today.
 - [Messages are invisible to `read` and `search`] → [#2479](https://github.com/usestead/stead/issues/2479).
 - [A fallback relay names the reply's `chat://` locator, and a Regenerate of that reply makes it unreadable]
@@ -575,7 +586,7 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 - [The settlement path gains a queue job] → It is one enqueue in an existing transaction, and the
   worker is idempotent.
 - [The delivery of a message and its owner surfaces are separate PRs] → `send`, which connects the
-  tool, is the last implementation layer. No message can exist before the transcript can show it.
+  tool, is above the layers of the owner surfaces and the replies. No message can exist before the transcript can show it.
 
 ## Migration Plan
 
@@ -606,10 +617,9 @@ needs no boundary of its own: its stored pause only narrows what promotion start
 
 ## Open Questions
 
-- OQ1. What bounds the wake Run of a monitor that a message-started Run arms (T3)? This decision must
-  be settled before layer 2f makes `write` on a Chat locator reachable. The options are:
-  - accept the gap and document it in the threat model;
-  - do not offer monitor arming to a Run with origin `agent`;
-  - store the mode of the Run that arms a monitor, as a ceiling for the wake Runs of that monitor.
+- OQ1. Settled on 2026-12-25. What bounds the wake Run of a monitor that a message-started Run arms
+  (T3)? Nothing in this change. Leo accepted the gap, and the threat model and the operator page name
+  it. The other option was to offer no monitor to a Run with origin `agent`. A stored mode ceiling for
+  the wake Runs of a monitor is [#2496](https://github.com/usestead/stead/issues/2496).
 - The exact sentences of the item variants. `context-injection` leaves wording to the producer, and
   `$prompt-review` checks it in the layer that adds the template.

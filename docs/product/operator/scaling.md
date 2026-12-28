@@ -283,6 +283,81 @@ and messages. Do not delete, rewrite, or backfill them, and do not bind current
 Project state to a Run that dispatched under an older revision. Historical
 Project items replay as stored text.
 
+## Chat-to-Chat messaging revision boundary
+
+The release that sends [messages between Chats](chat-messaging.md) is one
+revision boundary for the API and every worker. An older worker does not read a
+pending message, does not add its context item, and does not read the stored
+queue pause. In a mixed deployment, it could complete a Run that a message
+started and then start an owner message that the pause must hold.
+
+### Roll out
+
+1. Stop new Run admission, and keep the existing API and worker processes
+   running until each live Run ends. The note on parked waits in the
+   [Project context steps](#project-context-revision-boundary) applies here
+   also. Do not cancel a Run to shorten this step.
+2. Run the inventory below as a role that is a superuser or has `BYPASSRLS`,
+   with `ON_ERROR_STOP` enabled. Continue when it returns zero.
+3. Stop every old API and worker process, and run the inventory again. If it
+   does not return zero, start the old processes, and go back to step 1.
+4. Apply the migrations.
+5. Run the queue pause statement below with the same role. The migration
+   contains the same statement. An old worker that ended a Run after the
+   migration stored no pause, and this second run repairs that.
+6. Start the API and every worker on the new revision, and open admission.
+
+The inventory counts the live Runs. Its first block fails for a role that RLS
+restricts, because such a role reads a false zero.
+
+```sql
+DO $$
+DECLARE
+  privileged boolean;
+BEGIN
+  SELECT rolsuper OR rolbypassrls INTO privileged
+  FROM pg_roles
+  WHERE rolname = current_user;
+  IF privileged IS NOT TRUE THEN
+    RAISE EXCEPTION 'Chat messaging inventory requires a superuser or BYPASSRLS role';
+  END IF;
+END
+$$;
+
+SELECT count(*) AS live_runs
+FROM runs
+WHERE status NOT IN ('completed', 'failed', 'cancelled', 'expired');
+```
+
+The queue pause statement marks each Chat that has a pending owner item and no
+live Run. Do not change the RLS settings of a table to run it.
+
+```sql
+UPDATE chats SET queue_paused_at = now()
+WHERE queue_paused_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM chat_deliveries d
+    WHERE d.chat_id = chats.id AND d.producer = 'owner' AND d.state = 'pending'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM runs r
+    WHERE r.chat_id = chats.id
+      AND r.status NOT IN ('completed', 'failed', 'cancelled', 'expired')
+  );
+```
+
+### Roll back
+
+1. Ask owners to withdraw their pending messages. The older revision does not
+   read them, so they stay as rows without effect until their Chat is deleted.
+2. Do steps 1 to 3 of the rollout with the newer processes. A message, a
+   fallback relay, or a failure notice can start one more Run after admission
+   stops, so repeat the inventory until it stays at zero.
+3. If the older revision does not support `runs.maxWritesPerChain`, remove the
+   key from the instance configuration. Startup fails on an unknown key.
+4. Start the API and every worker on the older revision. Keep the new tables and
+   columns.
+
 ## Reverse proxies and idle connections
 
 The API closes a keep-alive connection after 120 seconds without a request, and

@@ -190,10 +190,10 @@ describe('Chat locator normalization and refusal', () => {
     expect(() => formatChatLocator('not-a-uuid')).toThrow(NativeFileError);
   });
 
-  it('refuses message mutation through the exported reader with its exact contract', async () => {
+  it('refuses a message edit through the exported reader with its exact contract', async () => {
     const fixture = context();
     await expect(
-      readChatResource(fixture.value, 'write', `chat://${ID}/12`),
+      readChatResource(fixture.value, 'edit', `chat://${ID}/12`),
     ).resolves.toMatchObject({
       status: 'error',
       type: 'unsupported_operation',

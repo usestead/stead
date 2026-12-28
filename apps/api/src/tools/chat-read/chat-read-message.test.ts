@@ -8,6 +8,7 @@ import {
   MAX_READ_LINES,
   MAX_RESULT_CODE_UNITS,
 } from '@workspace/native-file-tools';
+import { createChatMessageItem } from '../../chats/chat-message-item';
 import { readChatMessage } from './chat-read-message';
 import { measureToolResultForModel } from '../model-text';
 
@@ -61,6 +62,38 @@ function read(
 }
 
 describe('readChatMessage selector and result bounds', () => {
+  it('Raw keeps the visible boundary', async () => {
+    const parts = [
+      createChatMessageItem({
+        runId: CHAT_ID,
+        message: {
+          kind: 'written',
+          body: 'PRIVATE_ITEM',
+          senderChatId: CHAT_ID,
+          sourceRunId: CHAT_ID,
+          title: 'PRIVATE_TITLE',
+        },
+        started: true,
+        artifactLocator: undefined,
+        writeOffered: true,
+      }),
+      { type: 'reasoning', text: 'PRIVATE_REASONING' },
+      {
+        type: 'tool-bash',
+        toolCallId: 'call',
+        state: 'output-available',
+        input: { command: 'PRIVATE_INPUT' },
+        output: 'PRIVATE_OUTPUT',
+      },
+      { type: 'text', text: 'visible' },
+    ];
+
+    const result = await read(parts, 'raw').result;
+
+    expect(result).toMatchObject({ representation: 'raw', content: 'visible' });
+    expect(JSON.stringify(result)).not.toContain('PRIVATE_');
+  });
+
   it('uses numbered text by default and raw unnumbered source for the raw selector', async () => {
     const parts = [{ type: 'text', text: 'first\nsecond' }];
     const defaultRead = read(parts);

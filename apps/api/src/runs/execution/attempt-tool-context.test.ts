@@ -13,6 +13,9 @@ import {
 
 describe('buildToolContext owner binding', () => {
   it('opens every tool transaction as the Run owner and exposes no free-id runner', async () => {
+    const writeChatMessage =
+      vi.fn<NonNullable<ToolContextServices['writeChatMessage']>>();
+
     const openedAs: Array<string> = [];
 
     const tenantDb: TenantRunner = {
@@ -25,6 +28,7 @@ describe('buildToolContext owner binding', () => {
 
     const services = asDouble<ToolContextServices>({
       tenantDb,
+      writeChatMessage,
       instanceConfig: { config: BUILT_IN_DEFAULTS },
       attemptSkillCatalogs: {
         skillCatalogFor: () => undefined,
@@ -59,5 +63,7 @@ describe('buildToolContext owner binding', () => {
     expect(openedAs).toEqual(['owner-a']);
     expect(context.userId).toBe('owner-a');
     expect('tenantDb' in context).toBe(false);
+    // The port that `write` on a Chat locator needs.
+    expect(context.writeChatMessage).toBe(writeChatMessage);
   });
 });

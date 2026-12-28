@@ -22,7 +22,8 @@ another Chat of the same owner.
 
 - A Run that a message starts takes the lower of two permission modes: the writer's, and the mode
   that the owner last accepted in the recipient Chat. It uses the recipient's Workspace, executor,
-  model, and effort, and it records origin `agent`.
+  model, and effort, and it records origin `agent`. The wake Run of a monitor is outside this rule
+  (`design.md`, OQ1).
 - The recipient writes back with `write` on the sender's locator. Two host-made kinds cover the
   silent cases:
   - a **fallback relay** sends the final reply once when a message-started turn never wrote back;
@@ -182,14 +183,15 @@ other requirements.
 
 - `apps/api`: one tenant table for write chains under forced RLS, one column on `runs`, one column
   on `chats` for the queue pause, the producer kind and mode `chat` on `chat_deliveries` with its
-  columns, the Chat writer beside the Chat reader, the start of a message-started Run, the wake and
+  columns, the Chat writer in `runs/chat-messages/`, which the `write` tool reaches through its context, the start of a message-started Run, the wake and
   the worker signal for an eligible message, one queue job for relays and failure notices, one
   context producer with its packaged template, and the regenerated OpenAPI document and client.
 - `apps/web`: one transcript notice, one row kind in the pending list, one notice for a dropped
-  relay, and the paused label from the stored state.
+  relay, the paused label from the stored state, and the `write` row of a sent message.
 - `packages/runtime-safety`: the body rule for the `<chat-message>` element.
-- `docs/product`: the glossary, the `write`, `bash`, `wait`, and `chat://` reference pages and their indexes, the mutation recovery page, a new operator page, the native-files operator page, and the threat
-  model, which today has no passage on writes between Chats.
+- `docs/product`: the glossary, the `write`, `bash`, `wait`, and `chat://` reference pages and their indexes, the `read` and mutation recovery pages, a new operator page, the
+  native-files, tool-call permissions, and scaling operator pages, and the threat model, which today
+  has no passage on writes between Chats.
 - `SPEC.md`: the queue pause paragraph, the paragraph on what wakes a Run that waits, and the list of Run event families.
 - `apps/api/stead.config.jsonc.example`: the new limit, with its default.
 - No new dependency.

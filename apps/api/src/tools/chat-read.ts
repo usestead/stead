@@ -10,15 +10,17 @@ import { readChatIndex } from './chat-read/chat-read-index';
 import { readChatCollection } from './chat-read/chat-read-collection';
 import { readChatDateCollection } from './chat-read/chat-read-date-collection';
 import { error, nativeError } from './chat-read/chat-read-utils';
+import { type NativeCall } from './locator-reader';
 import { type ToolContext, type ToolResult } from './types';
+
+const EDIT_REFUSED = 'A Chat accepts read and write. edit does not apply.';
 
 export async function readChatResource(
   context: ToolContext,
-  operation: 'read' | 'edit' | 'write',
+  operation: 'read' | 'edit',
   locator: string,
 ): Promise<ToolResult> {
-  if (operation !== 'read')
-    return error('unsupported_operation', 'Chat resources are read-only.');
+  if (operation !== 'read') return error('unsupported_operation', EDIT_REFUSED);
   let parsed: ChatLocator;
 
   try {
@@ -54,6 +56,22 @@ export async function readChatResource(
         dateWindow,
       ),
     { isolationLevel: 'repeatable read' },
+  );
+}
+
+/** A `write` on a Chat locator sends a Chat-to-Chat message (chat-messaging). */
+export function writeChatResource(
+  context: ToolContext,
+  input: Extract<NativeCall, { operation: 'write' }>['input'],
+): Promise<ToolResult> {
+  return (
+    context.writeChatMessage?.(context, input) ??
+    Promise.resolve(
+      error(
+        'executor_unavailable',
+        'This process cannot send a message to a Chat.',
+      ),
+    )
   );
 }
 

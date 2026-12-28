@@ -4,6 +4,7 @@ import {
   type RunSegmentRegistrar,
 } from './control/run-abort-registry';
 
+import { ChatMessageWriter } from './chat-messages/chat-message-writer.service';
 import { MonitorRunService } from './monitor-run.service';
 import { type StagedMessageArtifact } from './chat-messages/chat-message-context';
 import { requestMessages } from './execution/request-messages';
@@ -840,6 +841,11 @@ export class RunExecutionService {
     @Optional()
     @Inject(MonitorRunService)
     private readonly monitorRuns?: MonitorRunService,
+    // Sends a `write` on a Chat locator. Absent only where no worker module
+    // provides it (unit fixtures): the call then fails closed.
+    @Optional()
+    @Inject(ChatMessageWriter)
+    private readonly chatMessageWriter?: ChatMessageWriter,
   ) {
     this.sshClient = sshTransport.client;
   }
@@ -1564,6 +1570,7 @@ export class RunExecutionService {
       permissionPolicy: this.permissionPolicy,
       bashJobs: this.bashJobs,
       attachMonitor: this.monitorRuns?.attach,
+      writeChatMessage: this.chatMessageWriter?.write,
       decisions: this.decisions,
       machines: this.machineConnector,
       machineStatus: this.machinesStatus,

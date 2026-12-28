@@ -1,9 +1,10 @@
-Create a new UTF-8 file on the current Machine, or replace an existing file's contents with replace: true.
+Create a new UTF-8 file on the current Machine, replace an existing file's contents with replace: true, or send a message to another Chat.
 
 <instruction>
-- path is an absolute path on the current Machine, a `machine://<name><absolute path>` locator naming a configured Machine, a `kb://` Knowledge locator, or a `file:///absolute/path`, `file://localhost/absolute/path`, or `file:/absolute/path` alias for the absolute path on the current Machine with identical write behavior, without its :range suffix.
+- For a file, path is an absolute path on the current Machine, a `machine://<name><absolute path>` locator naming a configured Machine, a `kb://` Knowledge locator, or a `file:///absolute/path`, `file://localhost/absolute/path`, or `file:/absolute/path` alias for the absolute path on the current Machine with identical write behavior, without its :range suffix.
 - a relative path resolves from the entered Workspace root, on the Workspace's Machine, and is refused when no Workspace is entered.
 - An absolute path has the current Machine's OS user file authority; kb:// needs none. A Machine locator runs as that Machine's OS user with no sandbox; its registered roots bound addressing only, that user can change them, and a Machine shared between users gives no isolation between them.
+- For a message, path is `chat://<uuid>`. The call sends content as one message to another Chat of this owner, where it can start work. replace does not apply, and a message number or a selector is refused.
 </instruction>
 
 <conditions>
@@ -12,7 +13,8 @@ Create a new UTF-8 file on the current Machine, or replace an existing file's co
 
 <output>
 - A result is plain text, not JSON: one status line, `created <path>` or `replaced <path>`, continued with ` (<n> lines)` when the written file's line count is stored, then the attribution lines it carries.
-- The result contains neither the written content nor a diff.{{#if tools.read}} To inspect the bytes you wrote, read the path.{{/if}}
+- A message to a Chat returns `sent <path> (<delivery>)`: `started` started a Run there, `steered` goes to the Run in progress, `queued` waits for a later Run.
+- The result contains neither the written content nor a diff.{{#if tools.read}} To inspect the bytes you wrote to a file, read the path.{{/if}}
 - Text is neutralized for reserved delimiters: a tag-shaped token naming `system-reminder`, `tool-call`, `tool-result`, `user_chat_history`, `user_personalization`, `skill`, or `available_skills` is angle-escaped (`&lt;tool-result&gt;`); every other character is the source as stored.
 </output>{{#if tools.edit}}
 

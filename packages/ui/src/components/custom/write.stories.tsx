@@ -157,3 +157,127 @@ export const Failed: Story = {
     ).toBeVisible();
   },
 };
+
+const message = {
+  path: "chat://3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b",
+  content: "Review round 3 of the parser.\n<b>Reply</b> with *findings* only.",
+};
+
+/**
+ * A write on a Chat locator sends a message. The row shows the message as plain
+ * text and names what the message did in the other Chat.
+ *
+ * @summary for a message to another Chat
+ */
+export const Message: Story = {
+  tags: ["ai-generated"],
+  args: {
+    input: message,
+    output: {
+      status: "success" as const,
+      operation: "write" as const,
+      path: message.path,
+      delivery: "started" as const,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(
+      canvas.getByText(/<b>Reply<\/b> with \*findings\* only\./u),
+    ).toBeVisible();
+    await expect(canvas.getByText("Message")).toBeVisible();
+    await expect(canvas.getByText("Sent, and it started a Run")).toBeVisible();
+    await expect(canvas.queryByText("New file")).toBeNull();
+    await expect(canvas.queryByText("Created the file")).toBeNull();
+  },
+};
+
+/**
+ * A message that joins the live Run of the other Chat.
+ *
+ * @summary for a message to a Chat with a live Run
+ */
+export const MessageSteered: Story = {
+  tags: ["ai-generated"],
+  args: {
+    input: message,
+    output: {
+      status: "success" as const,
+      operation: "write" as const,
+      path: message.path,
+      delivery: "steered" as const,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(canvas.getByText("Sent to the Run in progress")).toBeVisible();
+  },
+};
+
+/**
+ * A message that the live Run of the other Chat cannot take.
+ *
+ * @summary for a message that stays pending
+ */
+export const MessageQueued: Story = {
+  tags: ["ai-generated"],
+  args: {
+    input: message,
+    output: {
+      status: "success" as const,
+      operation: "write" as const,
+      path: message.path,
+      delivery: "queued" as const,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(
+      canvas.getByText("Sent, and it waits for a later Run"),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * While the message goes out, its text already shows.
+ *
+ * @summary for a message whose write has not settled
+ */
+export const MessageRunning: Story = {
+  tags: ["ai-generated"],
+  args: {
+    input: message,
+    output: undefined,
+    state: "input-available" as const,
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(canvas.getByText(/Review round 3/u)).toBeVisible();
+    await expect(canvas.getByText("Running…")).toBeVisible();
+    await expect(canvas.queryByText("New file")).toBeNull();
+  },
+};
+
+/**
+ * A refused message keeps its text above the error.
+ *
+ * @summary for a message that the other Chat did not take
+ */
+export const MessageRefused: Story = {
+  tags: ["ai-generated"],
+  // #232: the destructive error panel's token pairing fails color-contrast.
+  parameters: contrastKnownIssue232,
+  args: {
+    input: message,
+    output: undefined,
+    errorText:
+      "That Chat is archived and takes no messages. The owner must first unarchive it.",
+    state: "output-error" as const,
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /write/iu }));
+    await expect(canvas.getByText(/That Chat is archived/u)).toBeVisible();
+    await expect(canvas.getByText(/Review round 3/u)).toBeVisible();
+    await expect(canvas.queryByText("New file")).toBeNull();
+  },
+};

@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { newChatJob } from '../testing/chat-job-rows';
+import { isContextItemPart } from '../chats/context-item';
 import { FollowUpAdmissionService } from '../chats/follow-up/follow-up-admission.service';
 import { JobNoticeRunService } from './job-notice-run.service';
 import { BUILT_IN_DEFAULTS } from '../instance-config/stead-config-defaults';
@@ -18,6 +19,7 @@ import { chatJobs, type ChatJob } from '../db/schema';
 import {
   useSegmentsFixture,
   type SeededRun,
+  flatten,
 } from '../testing/run-segments.test-fixture';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -471,6 +473,16 @@ describe('held job notices', () => {
       followUpAction: 'continue',
       sourceRunId: hostRun.id,
     });
+
+    const [item, ...otherItems] = (await fx.messages(seeded.chatId))
+      .flatMap(({ parts }) => parts)
+      .filter(isContextItemPart)
+      .filter(({ data }) => data.producer === 'job');
+
+    expect(otherItems).toEqual([]);
+    const { prompts } = fx.harness.models;
+    const before = prompts.length;
+
     await fx.harness.dispatch.dispatch({
       runId: continued.runId,
       chatId: seeded.chatId,
@@ -479,6 +491,12 @@ describe('held job notices', () => {
       userMessage: continued.userMessage,
     });
     await fx.terminal(continued.runId);
+
+    // The first request of the Continue holds the stored notice one time.
+    const [request = []] = prompts.slice(before);
+    const text = item?.data.text ?? '';
+    expect(text).toContain('producer="job"');
+    expect(flatten(request).join('\n').split(text)).toHaveLength(2);
   });
 
   it.each(['cancelled', 'lost'] as const)(
