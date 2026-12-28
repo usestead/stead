@@ -7,6 +7,7 @@ read_when:
 spec:
   - native-file-tools
   - conversation-reads
+  - chat-messaging
   - chat-recency-digest
 configured_by:
   - ../../operator/conversation-recall.md

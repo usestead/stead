@@ -36,7 +36,7 @@ A literal space, also a trailing space, MUST stay part of the POSIX path. A trai
 
 No escaped literal-colon form exists. `file:///C:/x` MUST mean `/C:/x`, and `file:///C|/x` MUST mean `/C|/x`, without drive handling. The tools MUST refuse `file://C:/x` and `file://C|/x` as other-host authorities. `file:///` MUST mean the POSIX root.
 
-The scheme of the `path` argument MUST select the authority. No other argument or stored declaration field can select it. The API process MUST fetch a web locator through its own outbound HTTP, and the fetch MUST NOT need a Machine. `edit` and `write` MUST operate only on regular files.
+The scheme of the `path` argument MUST select the authority. No other argument or stored declaration field can select it. The API process MUST fetch a web locator through its own outbound HTTP, and the fetch MUST NOT need a Machine. `edit` MUST operate only on regular files. `write` MUST operate only on regular files and on a Chat locator, as `chat-messaging` specifies.
 
 Both MUST reject an `http://` or `https://` locator with `invalid_path` before any request. `read` MUST operate on regular files and directories. The Web locator requirements govern a web locator instead of the entry kind. Every other entry kind MUST fail.
 
@@ -4303,15 +4303,19 @@ The statement that `read` `path` clauses do not restrict `web_search` MUST mean 
 
 ### Requirement: A write result carries no content
 
-A successful `write` MUST store the mutated locator, the `created` or `replaced` marker, and the
-written file's line count as `lineCount`. It MUST NOT store the written content or a diff. The owner
-UI MUST render the written content from the call's `content` argument.
+A successful `write` on a locator other than a Chat locator MUST store the mutated locator and the `created` or `replaced` marker. It MUST also store the line count of the written file as `lineCount`. A successful `write` on a Chat locator MUST store the canonical locator and the delivery of `chat-messaging`. A successful `write` MUST NOT store the written content or a diff. The owner UI MUST render the written content from the `content` argument of the call.
 
 #### Scenario: A stored write is status only
 
 - **WHEN** the model writes a 216-line file
 - **THEN** the stored result carries `created: true` and `lineCount: 216`
 - **AND** it carries no `content` and no `diff` key
+
+#### Scenario: A stored Chat write holds its delivery
+
+- **WHEN** the model writes to `chat://<uuid>`, and the message starts a Run
+- **THEN** the stored result carries the canonical locator and the delivery `started`
+- **AND** it carries no `content` key and no `created` marker
 
 ### Requirement: A text read carries the source line count when it is known
 
@@ -4729,14 +4733,19 @@ the anchor and the selector as written.
 
 ### Requirement: Chat locators route to the owner datastore before Machine resolution
 
-Native `read` MUST accept `chat://`, `chat://<uuid>`, and `chat://<uuid>/<seq>` under conversation-reads. Chat routing MUST precede Workspace projection and need no Machine. The reader MUST accept the resource-specific selectors of that capability. It MUST reject extra address components before datastore access. Chat scheme registration MUST NOT enable prompt imports. Mutations MUST follow the structured refusal of conversation-reads.
+Native `read` MUST accept `chat://`, `chat://<uuid>`, and `chat://<uuid>/<seq>` under `conversation-reads`. Native `write` MUST accept `chat://<uuid>` under `chat-messaging`. Stead MUST route a Chat locator before Workspace projection, and that route MUST need no Machine. The reader MUST accept the resource-specific selectors of `conversation-reads`. It MUST reject extra locator components before datastore access. Chat scheme registration MUST NOT enable prompt imports. `edit` MUST follow the structured refusal of `conversation-reads`.
 
 #### Scenario: Chat reads need no Machine
 
 - **WHEN** an admitted Chat read runs without a reachable current Machine
-- **THEN** it reads the owner datastore without binding or contacting a Machine
+- **THEN** it reads the owner datastore, and it does not bind or contact a Machine
 
 #### Scenario: Workspace does not alter Chat authority
 
 - **WHEN** a bound Chat reads `chat://`
 - **THEN** the result uses the trusted owner datastore, not a Workspace path
+
+#### Scenario: A Chat write needs no Machine
+
+- **WHEN** an admitted `write` on `chat://<uuid>` runs without a reachable current Machine
+- **THEN** it sends the Chat-to-Chat message through the owner datastore and contacts no Machine

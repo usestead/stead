@@ -289,7 +289,7 @@ describe('write on a Chat locator in the model loop', () => {
       expect(await receivedIn(t, id)).toEqual([]);
   });
 
-  it('Chat B writes back, and the public view of Chat B shows no message', async () => {
+  it('Chat B writes to the sender Chat, and the public view of Chat B shows no message', async () => {
     const a = await t.createChat();
     const b = await idleChat(t);
     let asked = '';

@@ -116,7 +116,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
 - [x] 2.1 Accept the producer kind `chat` and the mode `chat` on pending items, with the columns for the body, the kind, the title, and the source Run (D1). Verify that `pnpm db:generate` reports no schema changes.
       Layer 2a proves these scenarios with rows stored through the repository that the admission of the writer calls. Layer 2f repeats the main path through `write`.
   - `run-steering`: "A pending item records a producer and a sender"
-  - "Only a Chat write creates a chat item"
+  - "Only a Chat write, a fallback relay, or a failure notice creates a chat item"
 - [x] 2.2 Before the writer is reachable, settle OQ1 of the design. Add the Chat writer as a service in `runs/chat-messages/`, with the refusals of D9 in their order and the native attempt of the write. The negative isolation scenarios run in the API integration suite.
       Layer 2e proves the nine `chat-messaging` requirements through the writer, which no tool reaches. Its proof of "A worker fails after the write commits" ends at the claim of the redelivered attempt. Layer 2f routes the suite of the writer through the `write` tool, which repeats those scenarios. It settles that Run in the model loop, and adds the two requirements of `conversation-reads` and `native-file-tools`.
   - "Write sends a Chat-to-Chat message"
@@ -195,7 +195,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - "The context item of a written message is a request"
   - "The context item states its precedence without the system prompt"
   - "The body has a boundary of its own"
-  - "The context item tells the model how to write back"
+  - "The context item tells the model how to write to the sender Chat"
   - `context-injection`: "Co-occurring items have a total author-time order"
 - [x] 2.9 Store a long body as an artifact of the recipient Chat (D8).
       Layer 2a proves these scenarios with rows stored through the repository that the admission of the writer calls. Layer 2f repeats the main path through `write`.
@@ -215,7 +215,7 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
   - `turn-actions`: "A turn that a host message started accepts follow-up Runs"
 - [x] 2.12 Update the packaged `write` description and the packaged system prompt. Verify with the tool-description test and one integration test in which the recipient writes back.
   - "The write description names Chat locators"
-  - "A Run writes back with an ordinary write"
+  - "A Run writes to the sender Chat with an ordinary write"
   - `context-injection`: "The envelope states its own provenance and an operator cannot remove it"
 - [x] 2.13 Update the documentation and amend the changeset. Verify `pnpm lint:markdown`.
       Layer 2f finishes each page below, except `bash.md`, `wait.md`, and `SPEC.md`. Layer 2g finishes those three.
@@ -291,9 +291,19 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
 Create this layer with `$gh-stack` before `$openspec-sync-specs` writes, and only after the layers
 above are published and their CI is green.
 
-- [ ] 5.1 Run `$openspec-sync-specs`, and set `spec` in the frontmatter of the changed reference pages. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
-- [ ] 5.2 Check the synced `conversation-reads`, `native-file-tools`, `run-steering`, `durable-runs`, and `context-injection` text against each other and against `chat-messaging` for one meaning of each term.
-- [ ] 5.3 Confirm archive readiness from GitHub: approval of the proposal, and CI, reviews, and threads of each layer.
+- [x] 5.1 Run `$openspec-sync-specs`, and set `spec` in the frontmatter of the changed reference pages. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+      The main specs hold each delta requirement of the 14 capabilities unchanged, and both validations exit 0. `write.md`, `chat.md`, and `mutation-recovery.md` name `chat-messaging` in `spec`.
+- [x] 5.2 Check the synced `conversation-reads`, `native-file-tools`, `run-steering`, `durable-runs`, and `context-injection` text against each other and against `chat-messaging` for one meaning of each term.
+      The check corrected two statements in the deltas and the main specs: the body of a `chat` item, and the targets of `write`. The same pass corrected two statements that the review of the proposal had found: the settings of a Run that the host starts, and the start after a compaction Run. It also gave "write back" and "idle Chat" one meaning each, and corrected the title about the source of a `chat` item.
+- [x] 5.3 Confirm archive readiness from GitHub: approval of the proposal, and CI, reviews, and threads of each layer.
+      CI, reviews, and threads are confirmed. The approval of the proposal is not confirmed, as the last sentences say.
+      Read from GitHub on 2026-12-28. The 15 pull requests #2480, #2481, #2483, #2487 to #2495, #2497, #2498, and #2500
+      are ready, mergeable, and green at their heads. No review thread is open on 14 of them. #2480 has two open
+      threads, which commit `d857e0a930` of this layer answers. Both were answered and resolved after its publication.
+      CodeRabbit reviewed each pull request except #2481, where it reached its limit. Codex skipped #2480 to #2498
+      at its usage limit, and it reviewed #2500 with no finding. The approval of the proposal is not on GitHub: #2480 has no comment of Leo that names the
+      approved revision. Leo ordered this layer with its archive in the working session on 2026-12-27. The merge
+      waits for his comment.
 
 Archive movement follows the tasks above. The finalize draft, its self-review, and its review loop
 follow the archive.

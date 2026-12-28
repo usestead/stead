@@ -159,7 +159,7 @@ describe('the end of a Run of a message-started turn', () => {
     ['read-only', 'default'],
     ['bypass', 'read-only'],
   ])(
-    'A relay of a %s Run starts a Run in an idle Chat with the owner mode %s, with the lower mode',
+    'A relay of a %s Run starts a Run in a Chat with no live Run and the owner mode %s, with the lower mode',
     async (ended, accepted) => {
       const { a, run } = await startedTurn(ended);
       expect(run.permissionMode).toBe(ended);
@@ -268,8 +268,14 @@ describe('the end of a Run of a message-started turn', () => {
   });
 
   it.each([
-    ['A Run that wrote back sends no relay', false],
-    ['The owner withdraws the message that the Run wrote back', true],
+    [
+      'A Run that sent a written message to the sender Chat sends no relay',
+      false,
+    ],
+    [
+      'The owner withdraws the message that the Run sent to the sender Chat',
+      true,
+    ],
   ])('%s', async (_scenario, withdrawn) => {
     const { a, run } = await startedTurn();
     // A live Run of Chat A leaves the message pending.
@@ -285,7 +291,7 @@ describe('the end of a Run of a message-started turn', () => {
     expect(await drops(run)).toEqual([]);
   });
 
-  it('A Run wrote back to a Chat that the owner then deleted: no relay is owed', async () => {
+  it('The sender Chat was deleted after a write to it: no relay is owed', async () => {
     const { a, run } = await startedTurn();
     await t.callWrite(await t.claim(run), `chat://${a}`);
     await t.settle(await t.latestRun(a), 'completed');
@@ -387,7 +393,7 @@ describe('the end of a Run of a message-started turn', () => {
     ]);
   });
 
-  it('The Chat that wrote back is deleted before the Run ends: Stead owes and records nothing', async () => {
+  it('The Chat that sent a write back is deleted before the Run ends: Stead owes and records nothing', async () => {
     const { a, run } = await startedTurn();
     await t.callWrite(await t.claim(run), `chat://${a}`);
     await t.settle(run, 'completed');
@@ -444,7 +450,7 @@ describe('the end of a Run of a message-started turn', () => {
     });
   });
 
-  it('A Run fails after a partial write back', async () => {
+  it('A Run fails after it sent a written message to the sender Chat', async () => {
     const { a, item, run } = await startedTurn();
     await t.callWrite(await t.claim(run), `chat://${a}`);
     const ended = await fail(run);

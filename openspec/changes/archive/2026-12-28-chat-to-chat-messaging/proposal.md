@@ -156,8 +156,8 @@ New decisions:
   "Chat locators do not admit edits or implicit imports" replaces it. The validator does not let a
   modified requirement drop the scenario "A Chat write is still unavailable".
 - `native-file-tools`: "Chat locators route to the owner datastore before Machine resolution" sends
-  `write` to `chat-messaging`, and "A write result carries no content" gains the result of a Chat
-  write.
+  `write` to `chat-messaging`, "A write result carries no content" gains the result of a Chat write,
+  and "Native tools operate on absolute local regular files" lets `write` take a Chat locator.
 - `tool-result-rendering`: "A write renders one status line" gains the line of a Chat write.
 - `run-steering`: seven requirements. "A pending item records a producer and a sender" accepts the
   producer kind `chat` with its own mode. "A delivered message is a Run event" gains the cause
@@ -170,7 +170,8 @@ New decisions:
 - `bash-execution`, `background-jobs`, and `tool-calling`: one requirement each lists what makes an
   open call return early, and each now names an eligible `chat` item. They are "A foreground host
   command moves to the background", "A wait ends early without a settlement", and "A tool can yield
-  to a steer".
+  to a steer". `background-jobs` has a second one: "A Run that the host starts uses the settings of its
+  notice" now covers only a Run that a job notice starts.
 - `turn-actions`: "A turn that a host message started accepts follow-up Runs" keeps every context
   item of the host message, not only `job` items.
 - `model-failover`: "Every Run records its origin" names the Run that a Chat-to-Chat message starts.

@@ -144,9 +144,8 @@ future executor adapter SHALL preserve this same-filesystem result contract.
 
 ### Requirement: A foreground host command moves to the background
 
-A foreground host `bash` call MUST start a move when it reaches the bound of `instance-config`,
-or when a steer, interrupt, or job notice signals the Run. A successful move MUST return
-`backgrounded`, keep the earlier output, and leave the command running as a job. A failed move
+A foreground host `bash` call MUST start a move when it reaches the bound of `instance-config`. It MUST also start a move when a steer, interrupt, or job notice signals the Run. An eligible `chat` item of `chat-messaging` signals the Run in the same way. A successful move MUST return
+`backgrounded`, keep the earlier output, and leave the command to run as a job. A failed move
 MUST follow `A move that fails stops the command`.
 
 #### Scenario: A long test suite passes the bound
@@ -158,6 +157,11 @@ MUST follow `A move that fails stops the command`.
 
 - **WHEN** a command prints 10 lines and then moves to the background
 - **THEN** a `read` of the `stdout` of its job returns those 10 lines
+
+#### Scenario: A Chat-to-Chat message moves a command to the background
+
+- **WHEN** an eligible `chat` item becomes pending while a host command of the live Run is in the foreground
+- **THEN** the call returns `backgrounded`, and the command continues as a job
 
 ### Requirement: A command that exits during a move still gets its job
 

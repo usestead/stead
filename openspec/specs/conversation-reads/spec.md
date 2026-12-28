@@ -491,13 +491,13 @@ Every Chat collection row and addressed Chat or message read MUST annotate the c
 - **WHEN** only the source Chat Run status changes
 - **THEN** digest text and comparison metadata remain unchanged
 
-### Requirement: Chat locators do not admit mutations or implicit imports
+### Requirement: Chat locators do not admit edits or implicit imports
 
-`edit` and `write` MUST refuse admitted Chat locators with `unsupported_operation`, without effects or Run admission. A registered Chat reader MUST NOT make `@chat://` a prompt import. Chat locators MUST grant no file access, Machine access, share authority, or alias. An unsupported selector MUST fail before a source lookup.
+`edit` MUST refuse an admitted Chat locator with `unsupported_operation`, without effects or Run admission. `write` on a Chat locator MUST follow `chat-messaging`. A registered Chat reader MUST NOT make `@chat://` a prompt import. A Chat locator MUST grant no file access, Machine access, share authority, or alias. An unsupported selector MUST fail before a source lookup.
 
-#### Scenario: A Chat write is still unavailable
+#### Scenario: A Chat edit is still unavailable
 
-- **WHEN** an admitted `write` targets an owned Chat locator
+- **WHEN** an admitted `edit` targets an owned Chat locator
 - **THEN** the call returns `unsupported_operation` and creates no message or Run
 
 #### Scenario: Chat registration does not expand imports
