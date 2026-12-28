@@ -589,10 +589,7 @@ describe('RunWaitService.suspend', () => {
       cause: 'interrupted',
     });
 
-    expect(fixture.hasPendingSteering).toHaveBeenCalledWith(
-      input.chatId,
-      input.userId,
-    );
+    expect(fixture.hasPendingSteering).toHaveBeenCalledWith(makeRun());
     expect(fixture.updateForAttempt).not.toHaveBeenCalled();
   });
 

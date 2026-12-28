@@ -215,17 +215,12 @@ describe('run steering interrupts', () => {
       'lockPendingBoundary',
     ).mockImplementationOnce(async function (
       this: ChatDeliveriesRepository,
-      chatId: string,
-      ownerUserId: string,
+      ...args: Parameters<typeof original>
     ): Promise<Array<ChatDelivery>> {
       await hook();
 
       // eslint-disable-next-line typescript/no-unsafe-assignment -- the spied method's own result, passed through.
-      const items: Array<ChatDelivery> = await original.call(
-        this,
-        chatId,
-        ownerUserId,
-      );
+      const items: Array<ChatDelivery> = await original.call(this, ...args);
 
       return items;
     });

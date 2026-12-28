@@ -381,7 +381,7 @@ describe('held job notices', () => {
 
     if (!terminal) throw new Error('Run did not become terminal.');
     await fx.db((tx) =>
-      new ChatDeliveriesRepository(tx).returnUndispatchedJobNotices(terminal),
+      new ChatDeliveriesRepository(tx).returnUndispatchedItems(terminal),
     );
 
     expect(await fx.itemState(notice.id)).toMatchObject({

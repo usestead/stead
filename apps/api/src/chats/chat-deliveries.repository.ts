@@ -22,7 +22,8 @@ import {
 import { type Db } from '../db/tenant-db.service';
 import { ChatsRepository } from './chats-repository';
 import { QueuePauseRepository } from './queue-pause-repository';
-import { returnUndispatchedJobNotices } from './deliveries/job-notice-terminal-recovery';
+import { boundaryItem, type BoundaryRun } from './deliveries/boundary-items';
+import { returnUndispatchedItems } from './deliveries/undispatched-items';
 
 export type NewChatDelivery = {
   id: string;
@@ -174,9 +175,9 @@ export class ChatDeliveriesRepository {
       );
   }
 
-  /** Return notices attached to a segment that never dispatched. */
-  async returnUndispatchedJobNotices(run: Run): Promise<void> {
-    await returnUndispatchedJobNotices(this.db, run);
+  /** Return the notices and messages of a segment that never dispatched. */
+  async returnUndispatchedItems(run: Run): Promise<void> {
+    await returnUndispatchedItems(this.db, run);
   }
 
   listPendingViews(
@@ -232,32 +233,15 @@ export class ChatDeliveriesRepository {
   }
 
   /**
-   * The pending owner steering items and job notices a boundary consumes.
-   * Queue items stay out of this set, and the lock prevents a concurrent
-   * owner withdrawal from racing the boundary.
+   * The pending items a boundary of `run` consumes. Queue items stay out of
+   * this set, and the lock prevents a concurrent owner withdrawal from racing
+   * the boundary.
    */
-  lockPendingBoundary(
-    chatId: string,
-    ownerUserId: string,
-  ): Promise<Array<ChatDelivery>> {
+  lockPendingBoundary(run: BoundaryRun): Promise<Array<ChatDelivery>> {
     return this.db
       .select()
       .from(chatDeliveries)
-      .where(
-        and(
-          this.pendingOf(chatId, ownerUserId),
-          or(
-            and(
-              eq(chatDeliveries.producer, 'owner'),
-              inArray(chatDeliveries.mode, ['steer', 'interrupt']),
-            ),
-            and(
-              eq(chatDeliveries.producer, 'job'),
-              eq(chatDeliveries.mode, 'notice'),
-            ),
-          ),
-        ),
-      )
+      .where(this.pendingBoundaryItemOf(run))
       .orderBy(asc(chatDeliveries.position))
       .for('update');
   }
@@ -322,13 +306,11 @@ export class ChatDeliveriesRepository {
    * The one owner-scoped query of a step end (run-steering D3): `cancel` when
    * the Run records a cancellation or no longer exists (its Chat was deleted),
    * so a signal that never reached this process is still found, else
-   * `delivery` when the Chat holds pending steering or a job notice.
+   * `delivery` when the Chat holds an item that a boundary of the Run takes.
    */
-  async stepEndSignal(run: {
-    runId: string;
-    chatId: string;
-    userId: string;
-  }): Promise<'cancel' | 'delivery' | undefined> {
+  async stepEndSignal(
+    run: BoundaryRun & { runId: string },
+  ): Promise<'cancel' | 'delivery' | undefined> {
     const [row] = await this.db
       .select({
         cancelled: isNotNull(runs.cancelRequestedAt),
@@ -336,12 +318,7 @@ export class ChatDeliveriesRepository {
           this.db
             .select({ id: chatDeliveries.id })
             .from(chatDeliveries)
-            .where(
-              and(
-                this.pendingOf(run.chatId, run.userId),
-                this.ordinaryBoundaryItem(),
-              ),
-            ),
+            .where(this.pendingBoundaryItemOf(run)),
         ),
       })
       .from(runs)
@@ -352,17 +329,12 @@ export class ChatDeliveriesRepository {
     return row.pending ? 'delivery' : undefined;
   }
 
-  /** Whether the Chat holds pending steering or a job notice. */
-  async hasPendingSteering(
-    chatId: string,
-    ownerUserId: string,
-  ): Promise<boolean> {
+  /** Whether the Chat holds an item that a boundary of `run` takes. */
+  async hasPendingSteering(run: BoundaryRun): Promise<boolean> {
     const [row] = await this.db
       .select({ id: chatDeliveries.id })
       .from(chatDeliveries)
-      .where(
-        and(this.pendingOf(chatId, ownerUserId), this.ordinaryBoundaryItem()),
-      )
+      .where(this.pendingBoundaryItemOf(run))
       .limit(1);
 
     return row !== undefined;
@@ -561,13 +533,10 @@ export class ChatDeliveriesRepository {
     return row;
   }
 
-  private ordinaryBoundaryItem() {
-    return or(
-      and(
-        eq(chatDeliveries.producer, 'owner'),
-        inArray(chatDeliveries.mode, ['steer', 'interrupt']),
-      ),
-      eq(chatDeliveries.producer, 'job'),
+  private pendingBoundaryItemOf(run: BoundaryRun) {
+    return and(
+      this.pendingOf(run.chatId, run.userId),
+      boundaryItem(this.db, run),
     );
   }
 

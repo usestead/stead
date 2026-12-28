@@ -3,6 +3,7 @@ import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository
 import type { MonitorRunService } from '../monitor-run.service';
 import type { Db, TenantRunner } from '../../db/tenant-db.service';
 import type {
+  ExecuteAttemptInput,
   ExecuteRunInput,
   FailedStepCause,
   PreparedAttemptExecution,
@@ -26,7 +27,8 @@ export interface StepBoundaryDeps {
     'isSettled' | 'openCall' | 'completePendingWait'
   >;
   readonly input: ExecuteRunInput;
-  readonly attemptId: string;
+  /** Its mode is the stored one of the Run, which the worker can lower. */
+  readonly attempt: Pick<ExecuteAttemptInput, 'attemptId' | 'permissionMode'>;
   readonly stepOffset: number;
   readonly execution: PreparedAttemptExecution;
   readonly requestUsageReceipts: ReadonlyArray<LanguageModelUsage>;
@@ -82,12 +84,12 @@ export class StepBoundary {
   };
 
   readonly suspendedByThisAttempt = async (tx: Db): Promise<boolean> => {
-    const { input, attemptId } = this.#deps;
+    const { input, attempt } = this.#deps;
 
     const events = await new RunEventsRepository(tx).listByRunId(
       input.runId,
       input.userId,
-      { eventTypes: ['run.suspended'], attemptId, limit: 1 },
+      { eventTypes: ['run.suspended'], attemptId: attempt.attemptId, limit: 1 },
     );
 
     return events.length !== 0;
@@ -106,6 +108,8 @@ export class StepBoundary {
           runId: input.runId,
           chatId: input.chatId,
           userId: input.userId,
+          kind: 'turn',
+          permissionMode: this.#deps.attempt.permissionMode,
         });
 
         if (ordinary || state.pendingWait || state.sendFailure !== undefined)
@@ -192,7 +196,7 @@ export class StepBoundary {
       runId: this.#deps.input.runId,
       chatId: this.#deps.input.chatId,
       userId: this.#deps.input.userId,
-      attemptId: this.#deps.attemptId,
+      attemptId: this.#deps.attempt.attemptId,
       ...request,
       parts: state.collector.parts(),
       steps: {

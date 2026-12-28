@@ -26,6 +26,8 @@ import {
   MessageRunService,
   type AdmittedMessage,
 } from './chat-messages/message-run.service';
+import { RunWaitService } from './run-wait.service';
+import { RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
   throw new Error(
@@ -394,14 +396,53 @@ describe('a message to a Chat with no live Run', () => {
     const { id: chatId } = await t.createChat();
     // A Run whose job never reached the queue: the queue cannot execute it.
     vi.spyOn(t.fx.harness.dispatch, 'dispatch').mockResolvedValueOnce();
-    const stuck = await t.send(chatId);
-    expect(await t.fx.harness.dispatch.jobState(stuck.id)).toBe('absent');
+    const { id } = await t.send(chatId);
+    await t.fx.db((tx) => new RunsRepository(tx).markStarted(id, t.fx.userId));
+    const stuck = await t.requireRun(id);
+    expect(stuck.status).toBe('running_model');
+    expect(await t.fx.harness.dispatch.jobState(id)).toBe('absent');
 
     const { item, startedRunId } = await t.write(source, chatId);
 
     expect(startedRunId).toBeUndefined();
     expect(await t.pendingIds(chatId)).toEqual([item.id]);
     expect(await t.runsOf(chatId)).toEqual([stuck]);
+  });
+
+  it('A message arrives during a quota wait', async () => {
+    const source = await t.sourceRun();
+    const live = await t.send((await t.createChat()).id);
+
+    const claimed = await t.fx.db((tx) =>
+      new RunsRepository(tx).markStarted(live.id, t.fx.userId),
+    );
+
+    const later = new Date(Date.now() + 86_400_000).toISOString();
+
+    await t.service(RunWaitService).suspendForQuota({
+      runId: live.id,
+      chatId: live.chatId,
+      userId: t.fx.userId,
+      attemptId: claimed?.activeAttemptId ?? '',
+      awaiting: {
+        kind: 'quota',
+        failureClass: 'quota_exhausted',
+        resetsAt: later,
+        wakeAt: later,
+        resumeAt: 'request',
+        waitCount: 1,
+      },
+      parts: [],
+      steps: {},
+    });
+    const waiting = await t.requireRun(live.id);
+    expect(waiting.status).toBe('awaiting_quota');
+
+    const { item, startedRunId } = await t.write(source, live.chatId);
+
+    expect(startedRunId).toBeUndefined();
+    expect(await t.requireRun(live.id)).toEqual(waiting);
+    expect(await t.pendingIds(live.chatId)).toEqual([item.id]);
   });
 
   it('The message that started a Run does not return after a failure at pickup', async () => {

@@ -58,6 +58,7 @@ import { RunWaitService } from '../../runs/run-wait.service';
 import { retryRunTransaction } from '../../runs/run-transaction';
 import { type SendableDeliveryMode } from '../dto/chat-deliveries.dto';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
 import { QueuePauseRepository } from '../queue-pause-repository';
 import { createRunForMessage, runSelectionFields } from '../run-creation';
 import { storeSelectionUpdate } from '../selection-update';
@@ -476,7 +477,8 @@ export class ChatLoopService {
 
   /**
    * Persist the accepted user message and its Run in the admission
-   * transaction, then release pending job notices to that Run.
+   * transaction, then release pending job notices and eligible Chat-to-Chat
+   * messages to that Run.
    */
   private async persistAcceptedMessageAndRun(
     tx: Db,
@@ -533,6 +535,10 @@ export class ChatLoopService {
       input.chatId,
       input.userId,
       { messageId: userMessage.id, runId: run.id },
+    );
+    await new ChatMessageDeliveriesRepository(tx).deliverEligible(
+      run,
+      userMessage.id,
     );
 
     return {

@@ -257,13 +257,15 @@ export class AttemptCallStream {
   // signal, so the call reads the pending item itself (level trigger).
   async #yieldWhenSteered(control: SegmentControl): Promise<void> {
     const { callDeps } = this.#deps;
-    const { tenantDb, input } = callDeps;
+    const { tenantDb, input, attempt } = callDeps;
 
     const pending = await tenantDb.runAs(input.userId, (tx) =>
-      new ChatDeliveriesRepository(tx).hasPendingSteering(
-        input.chatId,
-        input.userId,
-      ),
+      new ChatDeliveriesRepository(tx).hasPendingSteering({
+        chatId: input.chatId,
+        userId: input.userId,
+        kind: 'turn',
+        permissionMode: attempt.permissionMode,
+      }),
     );
 
     if (pending) control.yield.abort();

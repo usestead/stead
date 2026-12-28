@@ -163,10 +163,7 @@ export class RunControlListenerService
 
         return (
           run?.activeAttemptId === segment.attemptId &&
-          (await new ChatDeliveriesRepository(tx).hasPendingSteering(
-            run.chatId,
-            userId,
-          ))
+          (await new ChatDeliveriesRepository(tx).hasPendingSteering(run))
         );
       });
 

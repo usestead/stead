@@ -220,8 +220,7 @@ export async function deliverPendingSteering(
   }
 
   const items = await new ChatDeliveriesRepository(tx).lockPendingBoundary(
-    chatId,
-    userId,
+    locked,
   );
 
   if (

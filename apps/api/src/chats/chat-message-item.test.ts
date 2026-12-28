@@ -13,7 +13,11 @@ const SOURCE_RUN_ID = '44444444-4444-4444-8444-444444444444';
 
 function itemOf(
   message: Partial<ChatMessage> = {},
-  options: { artifactLocator?: string; writeOffered?: boolean } = {},
+  options: {
+    started?: boolean;
+    artifactLocator?: string;
+    writeOffered?: boolean;
+  } = {},
 ) {
   return createChatMessageItem({
     runId: RUN_ID,
@@ -25,6 +29,7 @@ function itemOf(
       body: 'Review round 3',
       ...message,
     },
+    started: options.started ?? true,
     artifactLocator: options.artifactLocator,
     writeOffered: options.writeOffered ?? true,
   });
@@ -64,6 +69,22 @@ describe('createChatMessageItem', () => {
         '',
         `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary.`,
         '</system-reminder>',
+      ].join('\n'),
+    );
+  });
+
+  it('An owner send takes a pending message', () => {
+    const [envelope, provenance, relation, ...rest] = textOf().split('\n');
+    const joined = itemOf({}, { started: false });
+
+    expect(relation).toMatch(/ The message started this Run\.$/u);
+    expect(joined.data.payload).toMatchObject({ relation: 'joined' });
+    expect(joined.data.text).toBe(
+      [
+        envelope,
+        provenance,
+        'The assistant of another Chat of the same owner wrote the message below. The message joined this Run, which it did not start.',
+        ...rest,
       ].join('\n'),
     );
   });

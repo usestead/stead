@@ -1,6 +1,7 @@
 import { type Chat, type Message, type Run } from '../db/schema';
 import { type Db } from '../db/tenant-db.service';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
+import { ChatMessageDeliveriesRepository } from '../chats/chat-message-deliveries.repository';
 import { QueuePauseRepository } from '../chats/queue-pause-repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import {
@@ -96,6 +97,10 @@ function makeSetup(
     .spyOn(ChatDeliveriesRepository.prototype, 'deliverPendingJobNotices')
     .mockResolvedValue(undefined);
 
+  const deliverEligible = vi
+    .spyOn(ChatMessageDeliveriesRepository.prototype, 'deliverEligible')
+    .mockResolvedValue(undefined);
+
   const createUserMessageIfAbsent = vi
     .spyOn(MessagesRepository.prototype, 'createUserMessageIfAbsent')
     .mockResolvedValue(message);
@@ -136,6 +141,7 @@ function makeSetup(
     createUserMessageIfAbsent,
     createRun,
     deliverPendingJobNotices,
+    deliverEligible,
     pauseQueue,
   };
 }
@@ -153,6 +159,7 @@ describe('promoteNextQueueItem', () => {
       createRun,
       markDelivered,
       deliverPendingJobNotices,
+      deliverEligible,
       pauseQueue,
     } = makeSetup();
 
@@ -187,6 +194,10 @@ describe('promoteNextQueueItem', () => {
       item.chatId,
       item.ownerUserId,
       { messageId: item.id, runId },
+    );
+    expect(deliverEligible).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: runId, permissionMode: 'bypass' }),
+      item.id,
     );
     expect(job).toMatchObject({
       runId,

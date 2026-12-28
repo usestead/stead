@@ -59,7 +59,12 @@ function setup(
 ) {
   const listDelivered = vi
     .spyOn(ChatMessageDeliveriesRepository.prototype, 'listDeliveredFor')
-    .mockResolvedValue(input.deliveries ?? [delivery()]);
+    .mockResolvedValue(
+      (input.deliveries ?? [delivery()]).map((item, index) => ({
+        item,
+        started: index === 0,
+      })),
+    );
 
   const nextSeq = vi
     .spyOn(ArtifactsRepository.prototype, 'nextSeq')
@@ -108,13 +113,14 @@ describe('createChatMessageContext', () => {
         runId: RUN_ID,
         payload: {
           kind: 'written',
+          relation: 'started',
           senderChatId: CHAT_A,
           sourceRunId: SOURCE_RUN_ID,
           title: 'Planner',
           body: 'Review round 3',
         },
       },
-      { payload: { title: null, body: 'Round 4' } },
+      { payload: { relation: 'joined', title: null, body: 'Round 4' } },
     ]);
     expect(artifacts).toEqual([]);
     expect(nextSeq).not.toHaveBeenCalled();
@@ -130,6 +136,7 @@ describe('createChatMessageContext', () => {
         title: null,
         body: 'Review round 3',
       },
+      started: true,
       artifactLocator: undefined,
       writeOffered: true,
     });

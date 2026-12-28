@@ -173,11 +173,7 @@ export class RunWaitService {
 
     if (!run) return { kind: 'ready', cause: 'cancelled' };
 
-    const cause = await this.suspensionReadiness(
-      tx,
-      input,
-      run.cancelRequestedAt !== null,
-    );
+    const cause = await this.suspensionReadiness(tx, input, run);
 
     if (cause) return { kind: 'ready', cause };
 
@@ -230,7 +226,7 @@ export class RunWaitService {
   private async suspensionReadiness(
     tx: Db,
     input: SuspendRunWaitInput,
-    cancelRequested: boolean,
+    run: Run,
   ): Promise<'settled' | 'interrupted' | 'cancelled' | undefined> {
     const jobs = await tx
       .select({ id: chatJobs.id })
@@ -249,7 +245,7 @@ export class RunWaitService {
 
     const pendingSteering = await new ChatDeliveriesRepository(
       tx,
-    ).hasPendingSteering(input.chatId, input.userId);
+    ).hasPendingSteering(run);
 
     const states = await this.listedJobStates(
       tx,
@@ -258,7 +254,7 @@ export class RunWaitService {
       input.jobIds,
     );
 
-    if (cancelRequested) return 'cancelled';
+    if (run.cancelRequestedAt !== null) return 'cancelled';
 
     if (states.some((job) => job.state !== 'running')) return 'settled';
 

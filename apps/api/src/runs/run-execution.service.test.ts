@@ -974,6 +974,10 @@ function mockNormalExecutionRepositories() {
     'listDeliveredFor',
   ).mockResolvedValue([]);
   vi.spyOn(
+    ChatMessageDeliveriesRepository.prototype,
+    'deliverEligible',
+  ).mockResolvedValue(undefined);
+  vi.spyOn(
     ChatDeliveriesRepository.prototype,
     'lockPendingBoundary',
   ).mockResolvedValue([]);
@@ -18426,19 +18430,22 @@ describe('RunExecutionService runtime-context lifecycle', () => {
       ChatMessageDeliveriesRepository.prototype,
       'listDeliveredFor',
     ).mockResolvedValue([
-      chatDeliveryRow({
-        id: deliveryId,
-        chatId,
-        ownerUserId: userId,
-        producer: 'chat',
-        senderRef: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
-        mode: 'chat',
-        parts: [],
-        state: 'delivered',
-        messageKind: 'written',
-        messageBody: body,
-        sourceRunId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-      }),
+      {
+        started: true,
+        item: chatDeliveryRow({
+          id: deliveryId,
+          chatId,
+          ownerUserId: userId,
+          producer: 'chat',
+          senderRef: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          mode: 'chat',
+          parts: [],
+          state: 'delivered',
+          messageKind: 'written',
+          messageBody: body,
+          sourceRunId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+        }),
+      },
     ]);
     vi.spyOn(ArtifactsRepository.prototype, 'nextSeq').mockResolvedValue(7);
 
@@ -27695,7 +27702,13 @@ describe('RunExecutionService executeRun — run segments', () => {
     await expect(options?.stopWhenExtra?.()).resolves.toBe(true);
     signal.mockResolvedValueOnce(undefined);
     await expect(options?.stopWhenExtra?.()).resolves.toBe(false);
-    expect(signal).toHaveBeenCalledWith({ runId, chatId, userId });
+    expect(signal).toHaveBeenCalledWith({
+      runId,
+      chatId,
+      userId,
+      kind: 'turn',
+      permissionMode: 'default',
+    });
   });
 
   it('delivers a pending item at a step boundary and starts the next segment', async () => {
@@ -29789,16 +29802,21 @@ describe('RunExecutionService executeRun — owner interrupt settlement', () => 
       },
     });
 
-    vi.spyOn(
-      ChatDeliveriesRepository.prototype,
-      'hasPendingSteering',
-    ).mockResolvedValueOnce(true);
+    const hasPendingSteering = vi
+      .spyOn(ChatDeliveriesRepository.prototype, 'hasPendingSteering')
+      .mockResolvedValueOnce(true);
 
     const { options } = await start();
 
     await executeBoundTool(options, { q: 'x' }, 'pre-steered');
 
     expect(yieldStates).toEqual([true]);
+    expect(hasPendingSteering).toHaveBeenCalledWith({
+      chatId,
+      userId,
+      kind: 'turn',
+      permissionMode: 'default',
+    });
   });
 
   it('fails and releases the segment when its pending-steering read fails', async () => {

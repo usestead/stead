@@ -157,8 +157,7 @@ async function lockForSwitch(
   }
 
   const pending = await new ChatDeliveriesRepository(tx).lockPendingBoundary(
-    chatId,
-    userId,
+    locked,
   );
 
   return {

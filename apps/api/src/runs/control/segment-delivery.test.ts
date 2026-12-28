@@ -900,7 +900,7 @@ describe('deliverPendingSteering', () => {
 
     await expect(deliver()).resolves.toEqual({ kind: 'nothing-pending' });
 
-    expect(spies.lockPending).toHaveBeenCalledWith(chatId, userId);
+    expect(spies.lockPending).toHaveBeenCalledWith(run);
     expect(spies.updateReply).not.toHaveBeenCalled();
     expect(spies.createUser).not.toHaveBeenCalled();
     expect(spies.append).not.toHaveBeenCalled();
@@ -1459,6 +1459,20 @@ describe('boundary compaction delivery cause', () => {
       'interrupt',
     );
     expect(deliveryCause({ ...input, stoppedCalls: [] }, [jobNotice])).toBe(
+      'interrupt',
+    );
+  });
+
+  it('A delivery of one chat item names its cause, after every other cause', () => {
+    const chatItem = { ...first, producer: 'chat', mode: 'chat' } as const;
+    const monitorNotice = { ...jobNotice, producer: 'monitor' } as const;
+
+    expect(deliveryCause(input, [chatItem])).toBe('chat');
+    expect(deliveryCause(input, [chatItem, compact])).toBe('chat');
+    expect(deliveryCause(input, [chatItem, jobNotice])).toBe('notice');
+    expect(deliveryCause(input, [chatItem, monitorNotice])).toBe('notice');
+    expect(deliveryCause(input, [chatItem, first])).toBe('steer');
+    expect(deliveryCause({ ...input, stoppedCalls: [] }, [chatItem])).toBe(
       'interrupt',
     );
   });

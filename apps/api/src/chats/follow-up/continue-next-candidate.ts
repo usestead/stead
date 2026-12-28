@@ -30,6 +30,7 @@ import {
   createModelChangeItem,
   type ModelChangeModel,
 } from '../context-item-producers';
+import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
 import { type ContinueNextDecision } from './follow-up-decisions';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { createRunForMessage } from '../run-creation';
@@ -165,11 +166,19 @@ async function openHostMessage(
     });
   }
 
-  return storeSwitchHost(tx, {
+  const host = await storeSwitchHost(tx, {
     run: input.latestRun,
     fromModel: input.fromModel,
     toModel: input.toModel,
   });
+
+  await new ChatMessageDeliveriesRepository(tx).moveUnsent(
+    { chatId: input.chatId, userId: input.latestRun.userId },
+    input.userMessageId,
+    host.id,
+  );
+
+  return host;
 }
 
 /**
@@ -208,7 +217,8 @@ async function recordSwitch(
 /**
  * Open the next candidate of a failed turn Run in the caller's transaction.
  * The source Run is already terminal, so no attempt fence applies: the write
- * order is the cut, the host message, the Run, the hold, and the switch event.
+ * order is the cut, the host message with the unsent Chat-to-Chat messages of
+ * the turn, the Run, the hold, and the switch event.
  */
 export async function openContinueNextCandidate(
   tx: Db,

@@ -260,7 +260,7 @@ function assembleStepControl(
   tools: ToolLifecycle,
 ): StepControl {
   const { attempt, execution, state, telemetry, progress, stepOffset } = scope;
-  const { input, attemptId } = attempt;
+  const { input } = attempt;
 
   const stepBoundary = new StepBoundary({
     monitorRuns: services.monitorRuns,
@@ -268,7 +268,7 @@ function assembleStepControl(
     progress,
     tools,
     input,
-    attemptId,
+    attempt,
     stepOffset,
     execution,
     requestUsageReceipts: telemetry.requestUsageReceipts,
