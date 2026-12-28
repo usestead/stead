@@ -7,6 +7,31 @@ import { StatusBarFrame } from "@workspace/ui/components/status-bar";
 import { AppStatusBar } from "./app-status-bar";
 import "./app-shell-frame.css";
 
+function fitViewport(
+  element: HTMLDivElement,
+  viewport: VisualViewport,
+  touch: boolean,
+) {
+  const fits = touch && viewport.scale === 1;
+  const height = fits ? viewport.height : 0;
+  const top = fits ? viewport.offsetTop : 0;
+
+  // Small viewport differences can be browser chrome rather than a keyboard.
+  const keyboard = fits && document.documentElement.clientHeight - height > 100;
+
+  element.toggleAttribute("data-fit-viewport", fits);
+  element.toggleAttribute("data-soft-keyboard", keyboard);
+
+  if (fits) {
+    element.style.setProperty("--stead-viewport-top", `${String(top)}px`);
+    element.style.setProperty("--stead-viewport-height", `${String(height)}px`);
+  } else {
+    // Never shrink the application to a pinch-zoomed viewport.
+    element.style.removeProperty("--stead-viewport-height");
+    element.style.removeProperty("--stead-viewport-top");
+  }
+}
+
 /** iOS resizes the visual viewport for the keyboard, not the layout viewport. */
 function useShellViewport() {
   const frame = useRef<HTMLDivElement>(null);
@@ -19,40 +44,28 @@ function useShellViewport() {
 
     const touch = window.matchMedia("(any-pointer: coarse)");
 
-    const update = () => {
-      const fits = touch.matches && viewport.scale === 1;
-      element.toggleAttribute("data-fit-viewport", fits);
-      // Small viewport differences can be browser chrome rather than a keyboard.
-      element.toggleAttribute(
-        "data-soft-keyboard",
-        fits && document.documentElement.clientHeight - viewport.height > 100,
-      );
+    let pending: number | undefined;
 
-      if (fits) {
-        element.style.setProperty(
-          "--stead-viewport-top",
-          `${String(viewport.offsetTop)}px`,
-        );
-        element.style.setProperty(
-          "--stead-viewport-height",
-          `${String(viewport.height)}px`,
-        );
-      } else {
-        // Never shrink the application to a pinch-zoomed viewport.
-        element.style.removeProperty("--stead-viewport-height");
-        element.style.removeProperty("--stead-viewport-top");
-      }
+    const update = () => {
+      pending = undefined;
+      fitViewport(element, viewport, touch.matches);
+    };
+
+    // Keyboard animation can report both pan and resize before one paint.
+    const schedule = () => {
+      pending ??= requestAnimationFrame(update);
     };
 
     update();
-    viewport.addEventListener("resize", update);
-    viewport.addEventListener("scroll", update);
-    touch.addEventListener("change", update);
+    viewport.addEventListener("resize", schedule);
+    viewport.addEventListener("scroll", schedule);
+    touch.addEventListener("change", schedule);
 
     return () => {
-      viewport.removeEventListener("resize", update);
-      viewport.removeEventListener("scroll", update);
-      touch.removeEventListener("change", update);
+      if (pending !== undefined) cancelAnimationFrame(pending);
+      viewport.removeEventListener("resize", schedule);
+      viewport.removeEventListener("scroll", schedule);
+      touch.removeEventListener("change", schedule);
     };
   }, []);
 

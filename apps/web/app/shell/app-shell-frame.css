@@ -18,15 +18,6 @@
   padding-bottom: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  [data-fit-viewport] {
-    /* Smooth coalesced viewport reports without a second keyboard animation. */
-    transition:
-      height 80ms ease-out,
-      top 80ms ease-out;
-  }
-}
-
 [data-mobile-shell] [data-slot="sidebar-container"] {
   top: env(safe-area-inset-top);
   bottom: calc(var(--sidebar-bottom, 0px) + env(safe-area-inset-bottom));

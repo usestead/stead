@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { useState } from "react";
 import { expect, waitFor } from "storybook/test";
 import { vi } from "vitest";
 
@@ -71,13 +72,22 @@ export const FitsTouchViewport: Story = {
     const scale = vi.spyOn(viewport, "scale", "get").mockReturnValue(1);
 
     try {
+      for (let i = 0; i < 20; i++) {
+        height.mockReturnValue(380 - i);
+        viewport.dispatchEvent(new Event("resize"));
+        viewport.dispatchEvent(new Event("scroll"));
+      }
+
+      height.mockReturnValue(360);
       viewport.dispatchEvent(new Event("resize"));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await expect(layout).toHaveBeenCalledTimes(1);
       await waitFor(() =>
         expect(shell.getBoundingClientRect().height).toBe(360),
       );
       await expect(shell.getBoundingClientRect().bottom).toBe(480);
       await expect(getComputedStyle(shell).paddingBottom).toBe("0px");
-      await expect(getComputedStyle(shell).transitionProperty).toContain(
+      await expect(getComputedStyle(shell).transitionProperty).not.toContain(
         "height",
       );
       top.mockReturnValue(180);
@@ -94,6 +104,7 @@ export const FitsTouchViewport: Story = {
       await expect(getComputedStyle(shell).paddingBottom).toBe("34px");
       scale.mockReturnValue(2);
       viewport.dispatchEvent(new Event("resize"));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
       await expect(
         shell.style.getPropertyValue("--stead-viewport-height"),
       ).toBe("");
@@ -104,6 +115,48 @@ export const FitsTouchViewport: Story = {
       top.mockRestore();
       layout.mockRestore();
       height.mockRestore();
+    }
+  },
+};
+
+function LeavingShell() {
+  const [visible, setVisible] = useState(true);
+
+  return visible ? (
+    <AppShellFrame>
+      <button
+        type="button"
+        onClick={() => {
+          window.visualViewport?.dispatchEvent(new Event("resize"));
+          setVisible(false);
+        }}
+      >
+        Leave shell
+      </button>
+    </AppShellFrame>
+  ) : (
+    <main>Signed out</main>
+  );
+}
+
+/** Leaving the signed-in layout cancels a queued keyboard update. */
+export const CancelsPendingFit: Story = {
+  tags: ["ai-generated"],
+  render: () => <LeavingShell />,
+  play: async ({ canvas }) => {
+    const leave = canvas.getByRole("button", { name: "Leave shell" });
+    const cancel = vi.spyOn(window, "cancelAnimationFrame");
+    const request = vi.spyOn(window, "requestAnimationFrame");
+
+    try {
+      leave.click();
+      const frame = request.mock.results[0]?.value;
+      await expect(frame).toBeDefined();
+      await canvas.findByText("Signed out");
+      await expect(cancel).toHaveBeenCalledWith(frame);
+    } finally {
+      request.mockRestore();
+      cancel.mockRestore();
     }
   },
 };
