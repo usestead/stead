@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { useState } from "react";
 import { expect, waitFor } from "storybook/test";
 import { vi } from "vitest";
 
@@ -114,6 +115,48 @@ export const FitsTouchViewport: Story = {
       top.mockRestore();
       layout.mockRestore();
       height.mockRestore();
+    }
+  },
+};
+
+function LeavingShell() {
+  const [visible, setVisible] = useState(true);
+
+  return visible ? (
+    <AppShellFrame>
+      <button
+        type="button"
+        onClick={() => {
+          window.visualViewport?.dispatchEvent(new Event("resize"));
+          setVisible(false);
+        }}
+      >
+        Leave shell
+      </button>
+    </AppShellFrame>
+  ) : (
+    <main>Signed out</main>
+  );
+}
+
+/** Leaving the signed-in layout cancels a queued keyboard update. */
+export const CancelsPendingFit: Story = {
+  tags: ["ai-generated"],
+  render: () => <LeavingShell />,
+  play: async ({ canvas }) => {
+    const leave = canvas.getByRole("button", { name: "Leave shell" });
+    const cancel = vi.spyOn(window, "cancelAnimationFrame");
+    const request = vi.spyOn(window, "requestAnimationFrame");
+
+    try {
+      leave.click();
+      const frame = request.mock.results[0]?.value;
+      await expect(frame).toBeDefined();
+      await canvas.findByText("Signed out");
+      await expect(cancel).toHaveBeenCalledWith(frame);
+    } finally {
+      request.mockRestore();
+      cancel.mockRestore();
     }
   },
 };
