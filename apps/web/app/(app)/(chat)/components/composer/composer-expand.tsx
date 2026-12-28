@@ -88,11 +88,12 @@ export function useComposerExpand(
   // Runs after the textarea's own resize, which is a layout effect too.
   useLayoutEffect(() => {
     const from = fromRef.current;
+
+    if (from === null) return;
+    fromRef.current = null;
     const element = field();
 
-    fromRef.current = null;
-
-    if (from !== null && element !== null) playHeightChange(element, from);
+    if (element !== null) playHeightChange(element, from);
   });
 
   const toggle = () =>

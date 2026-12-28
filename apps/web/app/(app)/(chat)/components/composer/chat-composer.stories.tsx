@@ -1211,18 +1211,14 @@ export const LongPromptKeepsItsScrollPosition: Story = {
     textarea.focus();
     textarea.setSelectionRange(textarea.value.length, textarea.value.length);
     await userEvent.keyboard("x");
-    // The hook resizes on the frame after `input`; measuring before that
-    // frame reads the pre-resize offset and would assert nothing.
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    await afterResize();
 
     await expect(textarea).toHaveValue(`${LONG_PROMPT}x`);
     await expect(textarea.scrollTop).toBe(scrolled);
   },
 };
 
-/** Two frames: the auto-resize hook sizes the textarea on the frame after
- *  a change, so a measurement before then reads the old height. */
+/** Check the settled layout, including any work queued for the next paint. */
 async function afterResize() {
   const frame = () =>
     new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
