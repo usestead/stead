@@ -240,8 +240,12 @@ another Chat, and that insert takes a key-share lock on the other Chat row, whic
 
 Settlement therefore enqueues one job inside its transaction (`job-queue`, "A producer may enqueue a
 job inside its own transaction"). The job names the ended Run. Its worker runs the delivery code of a
-written message, with one Chat lock. It skips the admission check of D4 and records no native
-attempt: its source Run is terminal by definition, and the unique key below prevents a repeat.
+written message, with one Chat lock. The job id is the Run id, so one ended Run has one job. Its
+payload holds the Run id and the owner id, and never the text of a reply. The worker locks the
+recipient Chat, then the rows that the admission locks there, then the write chain. It locks neither
+the ended Run nor its Chat. Only the insert of a drop event takes the foreign-key lock on that Run.
+It skips the admission check of D4 and records no native attempt: its source Run is terminal by
+definition, and the unique key below prevents a repeat.
 
 The guards read recorded facts about the written message that started the turn:
 
@@ -251,10 +255,41 @@ The guards read recorded facts about the written message that started the turn:
   to that Chat, in any state. A withdrawn message still counts, so a withdrawal cannot cause a
   relay.
 
-A Continue or a Regenerate of a message-started turn keeps the host message, so its Run reads the
-same item, which promises the relay. The follow-up Run therefore inherits the turn's rules. It is an
-`owner` Run on a new write chain, and its relay is charged to that chain. After an owner steer, the
-latest turn is the owner's, and a Continue of it owes the sender nothing.
+The worker reads both guards after it locks the recipient Chat, so of two Runs of one turn only the
+first one sends. Every answer to one written message goes to one Chat, so that lock covers the read
+and the insert of each answer. The unique key stays as the invariant of the datastore. The delete of
+the recipient Chat removes the items that show a write back. The worker then looks for the
+`native.result` event of an accepted write to that Chat on the Runs of the turn. With such an event
+no relay was owed, and it records no drop. It sends in a savepoint. A refusal rolls back the item, the Run that it started,
+and the charge. The outer transaction then records the drop on the ended Run. An archived Chat, a
+Chat that does not exist, and the write chain limit have a reason each. A Chat without an available
+mode and a Chat whose stored settings are not valid share the reason `unavailable`. A Run that has a
+drop event sends nothing more, so a redelivered job records one event. A relay or a notice can go out
+before the owner deletes the recipient Chat, and a follow-up Run can then end. That Run records a
+drop. This is a known limit: the deletion removed the record of the earlier relay or notice, so the
+worker cannot know that none was owed.
+
+The final reply is the reply to the last message that reached the Run. A last segment can store no
+reply, for example after a batch of a monitor that needs no answer. The relay then holds the newest
+reply that this Run wrote. A stored reply without text gives no relay. A reply that a follow-up Run
+took over gives none either. The end of that Run sends its own relay or failure notice, unless the
+owner stops it. The recipient Chat then gets nothing. The worker reads the reply after it locks the
+recipient Chat, because a follow-up Run can take the reply over while the job waits for that lock.
+
+A Run with a cancellation request sends neither a relay nor a failure notice, whatever its terminal
+status. The final answer, a failure, or an expiry can win the race against the Stop, and each kind
+starts work in another Chat. A `completed` Run of this kind also starts no queue item and no pending
+message (D2).
+
+For a follow-up Run, the turn of a written message lasts until the next user message of the owner in
+the recipient Chat.
+The worker follows `runs.source_run_id` from the ended Run back to the first Run, and finds the
+written message that started it. It then looks for a message of the owner between the messages on
+which the two Runs started, as `run.created` records them. The host message alone cannot tell the
+turn, because Continue on next candidate, a model switch, and a job notice each move the Run to a
+new one. The follow-up Run inherits the rules of the turn. It is an `owner` Run on a new write chain,
+and its relay is charged to that chain. An owner steer ends the turn for the follow-up Runs after
+it, and not for the Run that it reached: that Run still sends its relay.
 
 A fallback relay names the `chat://` message locator of the final reply. The recipient of the relay
 is the same owner and can read that message, so a long reply needs no artifact.
@@ -403,8 +438,11 @@ progress and its host message has no parts yet. That read covers only a host mes
 A message that shares a message of the owner, or a host message that already holds an item, shows its
 notice at the next read of the history, which can be the end of the Run. The pending list cannot
 start that read: an item leaves it before the dispatch stores the notice, and also when the owner
-withdraws it. A dropped relay or notice is a Run event, `chat_message.dropped`, with the kind
-and the reason, and the transcript renders it as a notice at the end of that Run.
+withdraws it. A dropped relay or notice is a Run event, `chat_message.dropped`, with the kind, the
+reason, and the id and the title of the recipient Chat. It is the one event that can follow the
+terminal event of its Run, so the live stream has already ended. The history response of the Chat
+carries it in a field of its own, and the transcript renders it as a notice at the end of that Run.
+Nothing pushes it: an owner who watches the Chat sees the notice at the next read of the history.
 
 The answer to Leo named Session details for the dropped relay. That panel has sections for jobs,
 changes, and repository state, and none for Run events. The transcript is where an interrupt and a

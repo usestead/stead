@@ -66,6 +66,15 @@ export const bashMonitorJobSchema = z.object({
 });
 export type BashMonitorJob = z.infer<typeof bashMonitorJobSchema>;
 
+export const chatMessageReplyJobSchema = z.object({
+  runId: z.string().uuid().describe('The Run that ended.'),
+  userId: z
+    .string()
+    .min(1)
+    .describe('The chat owner; the worker acts under this identity.'),
+});
+export type ChatMessageReplyJob = z.infer<typeof chatMessageReplyJobSchema>;
+
 export const githubPullRequestPollSchema = z.object({
   credentialKey: z
     .string()
@@ -129,6 +138,12 @@ export const bashMonitorsChannel = {
   address: 'bash-monitors',
   options: { policy: 'stately', retryLimit: 5, retryBackoff: true },
   payload: bashMonitorJobSchema,
+} as const;
+
+export const chatMessageRepliesChannel = {
+  address: 'chat-message-replies',
+  options: { retryLimit: 5, retryBackoff: true },
+  payload: chatMessageReplyJobSchema,
 } as const;
 
 export const githubPullRequestPollsChannel = {

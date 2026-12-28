@@ -22,18 +22,22 @@ import {
 import { NativeFilesRepository } from '../native-files-repository';
 import { retryRunTransaction } from '../run-transaction';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
-import { WriteChainsRepository } from '../write-chains-repository';
 import {
   chatNotFound,
   chatWriteRefusal,
   writeChainLimitReached,
 } from './chat-write-refusal';
-import { latestOwnerMode, lowerMode } from './message-run-mode';
+import { lowerMode } from './message-run-mode';
 import {
   failureKind,
   MessageRunService,
   type MessageDelivery,
 } from './message-run.service';
+import {
+  ChatMessageRefusedError,
+  sendChatMessage,
+  type ChatMessageRefusal,
+} from './send-chat-message';
 
 type ChatWriteInput = {
   readonly path: string;
@@ -94,6 +98,9 @@ export class ChatMessageWriter {
     } catch (error) {
       if (error instanceof ChatWriteRefusedError) return error.result;
 
+      if (error instanceof ChatMessageRefusedError)
+        return refusalResult(error.refusal);
+
       // A failed commit can have sent the message. The runner reports it as an
       // unknown outcome, and nothing repeats the write.
       if (decided) throw error;
@@ -123,9 +130,7 @@ export class ChatMessageWriter {
 
     if (settled) return settled;
 
-    const { delivery, writeChainId } = await this.admit(tx, write);
-
-    await this.charge(tx, writeChainId, context.userId);
+    const delivery = await this.deliver(tx, write);
 
     const result = {
       status: 'success' as const,
@@ -142,12 +147,11 @@ export class ChatMessageWriter {
     return result;
   }
 
-  private async admit(
+  private async deliver(
     tx: Db,
     { context, runId, recipientId, body }: ChatWrite,
-  ): Promise<{ delivery: MessageDelivery; writeChainId: string }> {
+  ): Promise<MessageDelivery> {
     const { userId } = context;
-    const chats = new ChatsRepository(tx);
     // Read under the lock of the Run: an owner steer moves it to a new chain.
     const source = await new RunsRepository(tx).findById(runId, userId);
 
@@ -156,60 +160,30 @@ export class ChatMessageWriter {
     if (source.chatId === recipientId)
       return refuse(chatWriteRefusal('own_chat'));
 
-    const chat = await chats.lock(recipientId, userId);
+    const chat = await new ChatsRepository(tx).lock(recipientId, userId);
 
     if (!chat) return refuse(chatNotFound());
 
-    if (chat.archivedAt !== null) return refuse(chatWriteRefusal('archived'));
+    const { messageRuns, instanceConfig } = this;
 
-    const accepted = await latestOwnerMode(tx, {
-      chatId: chat.id,
-      ownerUserId: userId,
-    });
-
-    if (accepted === undefined)
-      return refuse(chatWriteRefusal('no_owner_message'));
-
-    // Not locked: two opposite writes would each wait for the other's Chat.
-    const sender = await chats.findById(source.chatId, userId);
-
-    const { delivery } = await this.messageRuns.admit(tx, {
-      chat,
-      sender: { id: source.chatId, title: sender?.title ?? null },
-      source: {
-        id: runId,
-        // A worker can run the Run with a lower mode than the stored one.
-        permissionMode: lowerMode(
-          source.permissionMode,
-          context.permissionMode ?? source.permissionMode,
-        ),
-        writeChainId: source.writeChainId,
+    return sendChatMessage(
+      tx,
+      { messageRuns, instanceConfig },
+      {
+        chat,
+        source: {
+          id: runId,
+          chatId: source.chatId,
+          // A worker can run the Run with a lower mode than the stored one.
+          permissionMode: lowerMode(
+            source.permissionMode,
+            context.permissionMode ?? source.permissionMode,
+          ),
+          writeChainId: source.writeChainId,
+        },
+        content: { kind: 'written', body },
       },
-      kind: 'written',
-      body,
-    });
-
-    if (delivery === undefined) return refuse(chatWriteRefusal('cannot_start'));
-
-    return { delivery, writeChainId: source.writeChainId };
-  }
-
-  private async charge(
-    tx: Db,
-    writeChainId: string,
-    ownerUserId: string,
-  ): Promise<void> {
-    const limit = this.instanceConfig.config.runs.maxWritesPerChain;
-
-    const count = await new WriteChainsRepository(tx).charge(
-      writeChainId,
-      ownerUserId,
-      limit,
     );
-
-    // Only a limit refuses a charge.
-    if (count === undefined && limit !== null)
-      refuse(writeChainLimitReached(limit));
   }
 }
 
@@ -247,6 +221,12 @@ function parseRecipient(path: string): ChatLocator | undefined {
   } catch {
     return undefined;
   }
+}
+
+function refusalResult(refusal: ChatMessageRefusal): ToolErrorResult {
+  return refusal.reason === 'limit_reached'
+    ? writeChainLimitReached(refusal.limit)
+    : chatWriteRefusal(refusal.reason);
 }
 
 function refuse(result: ToolErrorResult): never {

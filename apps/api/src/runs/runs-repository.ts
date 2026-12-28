@@ -587,7 +587,11 @@ export type RunEventType =
   // A model switch inside a Run (model-roles D6): names the prior and the new
   // model with their efforts, the closed failure class, the host message, and
   // the switch's origin (`owner` or `policy`). Appended after the delivery.
-  | 'model.switched';
+  | 'model.switched'
+  // A fallback relay or a failure notice that Stead could not send
+  // (chat-messaging), with its kind and reason. A queue job sends them after
+  // the Run ended, so this is the one event that can follow the terminal event.
+  | 'chat_message.dropped';
 
 export class RunEventsRepository {
   constructor(private readonly db: Db) {}

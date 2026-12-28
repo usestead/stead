@@ -158,6 +158,22 @@ channels:
     messages:
       bashMonitorJob:
         $ref: '#/components/messages/bashMonitorJob'
+  chatMessageReplies:
+    address: chat-message-replies
+    title: Replies to Chat-to-Chat messages
+    description: |
+      One request for each ended Run of a turn that a written message started.
+      The job id is the Run id, so a repeated enqueue of the same Run is a
+      no-op. The worker reads the Run, its turn and its final reply under the
+      Owner's scope, then sends a fallback relay or a failure notice to the
+      Chat that wrote first. A redelivered or duplicate request sends nothing
+      more.
+    x-stead-queue:
+      retryLimit: 5
+      retryBackoff: true
+    messages:
+      chatMessageReplyJob:
+        $ref: '#/components/messages/chatMessageReplyJob'
   githubPullRequestPolls:
     address: github-pull-request-polls
     title: GitHub pull request polls
@@ -198,6 +214,16 @@ operations:
     channel:
       $ref: '#/channels/bashMonitors'
     summary: A runs worker observes, expires, or tries to deliver a monitor.
+  enqueueChatMessageReply:
+    action: send
+    channel:
+      $ref: '#/channels/chatMessageReplies'
+    summary: The end of a Run of a message-started turn requests its reply.
+  consumeChatMessageReply:
+    action: receive
+    channel:
+      $ref: '#/channels/chatMessageReplies'
+    summary: A runs worker sends the fallback relay or the failure notice.
   enqueueRun:
     action: send
     channel:
@@ -318,6 +344,17 @@ components:
             ownerUserId: usr_8Jq2mXv4Kp
             kind: observe
             due: 1796859000000
+    chatMessageReplyJob:
+      name: chatMessageReplyJob
+      title: Chat message reply job
+      summary: Requests the relay or the notice of one ended Run.
+      payload:
+        $ref: '#/components/schemas/ChatMessageReplyJob'
+      examples:
+        - name: ended Run
+          payload:
+            runId: 3c1f9a2e-8b4d-4e6a-9f10-2d7c5b8e1a43
+            userId: usr_8Jq2mXv4Kp
     runJob:
       name: runJob
       title: Run job
@@ -410,6 +447,18 @@ components:
           type: integer
           minimum: 1
           description: The due time as Unix milliseconds, which fences stale observations.
+    ChatMessageReplyJob:
+      type: object
+      required: [runId, userId]
+      properties:
+        runId:
+          type: string
+          format: uuid
+          description: The Run that ended.
+        userId:
+          type: string
+          minLength: 1
+          description: The chat owner; the worker acts under this identity.
     RunJob:
       type: object
       required:

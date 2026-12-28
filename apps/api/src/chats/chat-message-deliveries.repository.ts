@@ -4,11 +4,11 @@
  * as defense-in-depth beside the forced RLS policy of `chat_deliveries`.
  */
 
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
 import { storableText } from '../common/storable-json';
 
-import { chatDeliveries, type ChatDelivery } from '../db/schema';
+import { chatDeliveries, type ChatDelivery, type Run } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
 import {
@@ -28,9 +28,13 @@ import { startedItsRun } from './deliveries/undispatched-items';
  */
 export type NewChatMessageContent =
   | Extract<ChatMessageContent, { kind: 'written' }>
-  | (Exclude<ChatMessageContent, { kind: 'written' }> & {
-      readonly answersDeliveryId: string;
-    });
+  | ChatMessageAnswer;
+
+/** A fallback relay or a failure notice. */
+export type ChatMessageAnswer = Exclude<
+  ChatMessageContent,
+  { kind: 'written' }
+> & { readonly answersDeliveryId: string };
 
 export type NewChatMessage = NewChatMessageContent & {
   /** The recipient Chat. */
@@ -196,6 +200,62 @@ export class ChatMessageDeliveriesRepository {
           eq(chatDeliveries.deliveredMessageId, from),
         ),
       );
+  }
+
+  /** The written message that started `run`; undefined when none did. */
+  async findWrittenStart(
+    run: Pick<Run, 'id' | 'chatId' | 'userId'>,
+  ): Promise<ChatDelivery | undefined> {
+    const [item] = await this.db
+      .select()
+      .from(chatDeliveries)
+      .where(
+        and(
+          eq(chatDeliveries.chatId, run.chatId),
+          eq(chatDeliveries.ownerUserId, run.userId),
+          eq(chatDeliveries.messageKind, 'written'),
+          eq(chatDeliveries.runId, run.id),
+          startedItsRun(this.db, run.userId),
+        ),
+      );
+
+    return item;
+  }
+
+  /**
+   * Whether the Chat `chatId` already has the answer to a written message, in
+   * any state: a relay or a notice of this kind, or, in place of a relay, a
+   * message that a Run of the turn wrote. A withdrawal does not undo it.
+   */
+  async hasAnswer(
+    chat: { readonly chatId: string; readonly ownerUserId: string },
+    { kind, answersDeliveryId }: ChatMessageAnswer,
+    turnRunIds: ReadonlyArray<string>,
+  ): Promise<boolean> {
+    const found = await this.db
+      .select({ id: chatDeliveries.id })
+      .from(chatDeliveries)
+      .where(
+        and(
+          eq(chatDeliveries.chatId, chat.chatId),
+          eq(chatDeliveries.ownerUserId, chat.ownerUserId),
+          or(
+            and(
+              eq(chatDeliveries.answersDeliveryId, answersDeliveryId),
+              eq(chatDeliveries.messageKind, kind),
+            ),
+            kind === 'relay'
+              ? and(
+                  eq(chatDeliveries.messageKind, 'written'),
+                  inArray(chatDeliveries.sourceRunId, [...turnRunIds]),
+                )
+              : undefined,
+          ),
+        ),
+      )
+      .limit(1);
+
+    return found.length > 0;
   }
 
   /** The messages delivered to one received message, oldest first. */

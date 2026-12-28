@@ -8,7 +8,12 @@
  */
 
 import { type SteadConfig } from '../instance-config/stead-config';
-import { runsChannel, type RunJob } from '../queue/generated/queue-protocol';
+import {
+  chatMessageRepliesChannel,
+  runsChannel,
+  type ChatMessageReplyJob,
+  type RunJob,
+} from '../queue/generated/queue-protocol';
 import { defineQueue, type QueueDefinition } from '../queue/queue';
 
 /** Queue payload for one run execution (SPEC §9.5); `apps/api/asyncapi.queues.yaml` defines it. */
@@ -20,6 +25,13 @@ export const RUNS_QUEUE = defineQueue<RunJob>({
   // the generated guard fails malformed payloads at the consume boundary
   // (retry → dead letter) instead of deep inside the executor.
   parse: (data) => runsChannel.payload.parse(data),
+});
+
+/** The relay or the notice that the end of a Run owes (chat-messaging D5). */
+export const CHAT_MESSAGE_REPLIES_QUEUE = defineQueue<ChatMessageReplyJob>({
+  name: chatMessageRepliesChannel.address,
+  options: chatMessageRepliesChannel.options,
+  parse: (data) => chatMessageRepliesChannel.payload.parse(data),
 });
 
 /**
