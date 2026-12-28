@@ -446,9 +446,9 @@ Runs. That drain is not sufficient for the
 
 The internal suspension service persists `awaiting_jobs` and its delayed
 deadline job together, then releases the Run worker slot. Suspension keeps the
-Chat's single-flight slot. Settlement, steering, cancellation, or the deadline
-can queue one generation-fenced wake; a replacement worker reads its state
-from Postgres. This layer prepares that lifecycle but exposes no `wait` tool.
+Chat's single-flight slot. Settlement, steering, an eligible Chat-to-Chat
+message, cancellation, or the deadline can queue one generation-fenced wake; a
+replacement worker reads its state from Postgres. This layer prepares that lifecycle but exposes no `wait` tool.
 
 A step request that fails with `quota_exhausted` or `rate_limited` and an
 authoritative reset more than 60 seconds away enters `awaiting_quota`, provided
@@ -471,9 +471,9 @@ carries to it because the failed step records no recovery.
 
 Quota wait time does not count toward `runs.timeoutSeconds`; each claim keeps
 its own execution ceiling. Only the deadline or Stop wakes a quota wait.
-Steers, interrupts, queued deliveries, and job notices remain pending; a plain
-send still gets 409. After the wake, the failed request is sent before pending
-items reach its next step boundary. A send that started a tool call instead
+Steers, interrupts, queued deliveries, job notices, and Chat-to-Chat messages
+remain pending; a plain send still gets 409. After the wake, the failed request
+is sent before pending items reach its next step boundary. A send that started a tool call instead
 delivers pending items at the boundary, and only then sends the next step from
 its checkpoint, so the steer reaches the model before that request. Stop
 cancels rather than promoting a pending steer. The API stream stays open,

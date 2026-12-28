@@ -5,6 +5,7 @@ import {
   type ChatLocator,
 } from '../chats/chat-locator';
 import { parseChatDateWindow, type ChatDateWindow } from '../chats/date-window';
+import { loadPackagedTemplate } from '../prompts/template-engine';
 import { readChatMessage } from './chat-read/chat-read-message';
 import { readChatIndex } from './chat-read/chat-read-index';
 import { readChatCollection } from './chat-read/chat-read-collection';
@@ -13,14 +14,19 @@ import { error, nativeError } from './chat-read/chat-read-utils';
 import { type NativeCall } from './locator-reader';
 import { type ToolContext, type ToolResult } from './types';
 
-const EDIT_REFUSED = 'A Chat accepts read and write. edit does not apply.';
+const renderRefusal = loadPackagedTemplate<{
+  edit?: boolean;
+  no_sender?: boolean;
+}>(__dirname, 'chat-locator-refusal');
 
 export async function readChatResource(
   context: ToolContext,
   operation: 'read' | 'edit',
   locator: string,
 ): Promise<ToolResult> {
-  if (operation !== 'read') return error('unsupported_operation', EDIT_REFUSED);
+  if (operation !== 'read')
+    return error('unsupported_operation', renderRefusal({ edit: true }));
+
   let parsed: ChatLocator;
 
   try {
@@ -67,10 +73,7 @@ export function writeChatResource(
   return (
     context.writeChatMessage?.(context, input) ??
     Promise.resolve(
-      error(
-        'executor_unavailable',
-        'This process cannot send a message to a Chat.',
-      ),
+      error('executor_unavailable', renderRefusal({ no_sender: true })),
     )
   );
 }

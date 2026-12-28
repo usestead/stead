@@ -42,6 +42,9 @@ export const CONVERSATION_SEARCH_QUERY = "E2E_EPISODIC_SOURCE_MARKER";
 export const BASH_PROMPT_MARKER = "host bash output fidelity e2e";
 export const BASH_OUTPUT_PATH = "/tmp/stead-e2e-bash-output";
 
+export const CHAT_SEND_PREFIX = "E2E_CHAT_SEND:";
+export const CHAT_MESSAGE_PREFIX = "E2E_CHAT_MESSAGE:";
+
 export const PERMISSION_PROMPT_MARKER = "permission rejection e2e";
 
 export const REPORT_PROMPT_MARKER = "assistant report e2e";
@@ -69,6 +72,42 @@ export const KNOWLEDGE_LOCATOR_QUERY = "KNOWLEDGE_LOCATOR_E2E_MARKER";
 export function holdPrompt(token: string, text: string): string {
   return `${HOLD_PROMPT_PREFIX}${token} ${text}`;
 }
+
+/** The locator of a Chat, as `write` takes it. */
+export function chatLocator(chatId: string): string {
+  return `chat://${chatId}`;
+}
+
+/** The hold of the Run that the message with these `rounds` starts. */
+export function chatMessageHold(token: string, rounds: number): string {
+  return `${token}-${rounds}`;
+}
+
+/**
+ * The body of a scripted Chat-to-Chat message. The Run that it starts is held.
+ * It writes back while `rounds` is above 0, and else only answers.
+ */
+export function chatMessageBody(token: string, rounds: number): string {
+  return `${CHAT_MESSAGE_PREFIX}${rounds}:${token} ${HOLD_PROMPT_PREFIX}${chatMessageHold(token, rounds)}`;
+}
+
+/** An owner prompt whose Run writes {@link chatMessageBody} to that Chat. */
+export function chatSendPrompt(
+  recipientId: string,
+  token: string,
+  rounds: number,
+): string {
+  return `${CHAT_SEND_PREFIX}${recipientId}:${rounds}:${token}`;
+}
+
+/** The final replies of a scripted Chat-to-Chat Run. A fallback relay carries
+ *  one into the prompt of another Chat, so none holds a prompt marker. */
+export const CHAT_REPLIES = {
+  answered: "Chat message answered",
+  sent: "Chat message sent",
+  refused: "Chat message refused by the chain limit",
+  failed: "Chat message not sent",
+} as const;
 
 export type HoldStatus = {
   arrived: boolean;

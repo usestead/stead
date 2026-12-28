@@ -180,8 +180,9 @@ The Run that a Chat-to-Chat message comes from: the Run that called `write`, or
 the ended Run that a fallback relay or a failure notice reports.
 
 **Write chain**:
-The Runs and the Chat-to-Chat messages, in all Chats, that one action of the
-owner led to. Stead counts its messages against a limit of the operator.
+The Chat-to-Chat messages, in all Chats, that one action of the owner led to.
+Each Run is on one write chain. Stead counts the messages of a chain against a
+limit of the operator.
 _Avoid_: thread, conversation
 
 **Quota wait**:
@@ -202,8 +203,8 @@ The hard limit on how long one Run may execute, after which it expires.
 
 **Segment**:
 The part of a Run that produces one reply, served by one model. A segment
-starts when the Run starts or at a segment boundary: a steer, interrupt, notice
-delivery, or model switch.
+starts when the Run starts or at a segment boundary: a steer, an interrupt, the
+delivery of a notice or a Chat-to-Chat message, or a model switch.
 _Avoid_: step, turn
 
 **Attempt**:

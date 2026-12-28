@@ -57,6 +57,7 @@ import {
   useSegmentsFixture,
   type SegmentFixtureOptions,
 } from './run-segments.test-fixture';
+import { type WorkerHarness } from './worker-harness';
 
 export function useChatMessageRunsFixture(
   label: string,
@@ -68,8 +69,11 @@ export function useChatMessageRunsFixture(
     ...options,
   });
 
-  const service = <T>(type: new (...args: Array<never>) => T): T =>
-    fx.harness.moduleRef.get<T>(type, { strict: false });
+  /** A production service of the worker, or of another process that `from` is. */
+  const service = <T>(
+    type: new (...args: Array<never>) => T,
+    from: WorkerHarness = fx.harness,
+  ): T => from.moduleRef.get<T>(type, { strict: false });
 
   /** An owned Chat whose stored selection names a model of its own. */
   async function createChat(effort: string | null = null): Promise<Chat> {
@@ -140,20 +144,21 @@ export function useChatMessageRunsFixture(
     chatId: string,
     options: {
       permissionMode?: PermissionMode;
-      delivery?: 'queue';
+      delivery?: 'queue' | 'steer';
       messageId?: string;
+      from?: WorkerHarness;
     } = {},
   ): Promise<Run> {
-    const { harness } = fx;
+    const harness = options.from ?? fx.harness;
 
     const loop = new ChatLoopService(
       harness.tenantDb,
       harness.models,
-      service(InstanceConfigService),
+      service(InstanceConfigService, harness),
       { createUiMessageStreamResponse: () => new Response() },
       harness.dispatch,
       new MediaService(harness.tenantDb),
-      service(RunWaitService),
+      service(RunWaitService, harness),
     );
 
     const message = {
@@ -213,10 +218,10 @@ export function useChatMessageRunsFixture(
   ) => deliver(source, chatId, { kind: 'written', body }, afterLock);
 
   /** A worker takes the Run: the context that its tools then get. */
-  async function claim(run: Run): Promise<ToolContext> {
+  async function claim(run: Run, from?: WorkerHarness): Promise<ToolContext> {
     const { chatId } = run;
 
-    const claimed = await service(RunExecutionService).claimRun({
+    const claimed = await service(RunExecutionService, from).claimRun({
       runId: run.id,
       chatId,
       userId: fx.userId,
@@ -289,19 +294,25 @@ export function useChatMessageRunsFixture(
   const callWrite = async (
     context: ToolContext,
     path: string,
-    input: { content?: string; replace?: boolean; toolCallId?: string } = {},
+    input: {
+      content?: string;
+      replace?: boolean;
+      toolCallId?: string;
+      from?: WorkerHarness;
+    } = {},
   ) => {
     const {
       toolCallId = randomUUID(),
       content = 'Review round 3',
       replace,
+      from,
     } = input;
 
     return nativeWriteTool.execute(
       {
         ...context,
         toolCallId,
-        writeChatMessage: service(ChatMessageWriter).write,
+        writeChatMessage: service(ChatMessageWriter, from).write,
       },
       { path, content, ...(replace !== undefined && { replace }) },
     );

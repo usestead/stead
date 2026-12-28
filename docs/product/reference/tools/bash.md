@@ -88,7 +88,9 @@ stored output. The call timeout never stops, rejects, or marks unknown a command
 it runs.
 
 A steer or interrupt received during a foreground command on this Machine also moves it
-to the background, with cause `message`. The model receives the authoritative
+to the background, with cause `message`. A
+[message from another Chat](write.md#messages-to-a-chat) that the live Run can take
+acts as a steer does. The model receives the authoritative
 tool result before the new message is delivered. The
 command keeps running, and its result carries no interrupt marker. One message
 can move every host command in the current step. A pending message also applies

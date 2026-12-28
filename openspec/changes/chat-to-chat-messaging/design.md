@@ -400,7 +400,8 @@ Stead stores the artifact only when the receiving Run can `read` its locator. Th
 narrower than the shipped one, which also counts the host files of `bash`: the item names only an
 `artifact://` locator, and host `bash` cannot open it. The inline part is the head of the body up to the shipped cap of 16,000 UTF-16 units
 (`packages/runtime-safety`, `RESULT_TRUNCATE_CHARS`). The stored `body` field of the item holds that
-head, and the artifact holds the full body.
+head, and the artifact holds the full body. A body over `tools.artifacts.maxBytes` gets no artifact.
+The item then states the count of the characters it leaves out, and the recipient cannot read them.
 
 An owner fork of the recipient does not copy this artifact, because `fork-artifacts.ts` reads only
 tool parts. The fork keeps the inline head. A copy rule would modify `owner-chat-forks`, which
@@ -517,8 +518,11 @@ T3 has a gap, which Leo accepted on 2026-12-25 (OQ1). A message-started Run can 
 of its Chat, with `bypass` mapped to `default`. The body of the message is in the history of that Run.
 The lower-of-two rule does not bound it. A `read-only` Run cannot call `write`, so its fallback relay is
 the message that reaches the gap: the relay starts a `read-only` Run in the sender Chat, and a monitor
-of that Run can lead to a `default` Run. [#2496](https://github.com/usestead/stead/issues/2496) tracks
-a mode ceiling that the monitor stores.
+of that Run can lead to a `default` Run. A monitor that a Run of the owner armed earlier in the sender
+Chat leads to the same Run without that step, because the wake reads only the owner-accepted mode and
+the relay is in the history. Leo confirmed the acceptance on 2026-12-26 with both routes traced in
+code. [#2496](https://github.com/usestead/stead/issues/2496) tracks the bound and asks if it belongs
+on the monitor or on the wake.
 
 T14 follows from the scope of a pin. Leo decided on 2026-12-25 that a Chat with a pin can send. The
 intended use of the feature does not need a pin: each Chat has its own Workspace, and an owner works
@@ -568,8 +572,9 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 - [A message whose start failed at the end of a Run stays pending with no live Run] → The next Run
   that completes or the next Chat-to-Chat message starts it, and the owner sees it in the pending
   list. The completed reply outranks an immediate retry.
-- [A monitor that a message-started Run arms wakes a Run above the mode of the message] → Accepted
-  and in the threat model (OQ1). [#2496](https://github.com/usestead/stead/issues/2496) tracks the fix.
+- [A monitor wakes a Run above the mode of a message in its history, whether a message-started Run or
+  a Run of the owner armed it] → Accepted and in the threat model (OQ1).
+  [#2496](https://github.com/usestead/stead/issues/2496) tracks the fix.
 - [A Chat write that ended before its transaction gets the shipped text of an interrupted `write`,
   which names a file to inspect] → Stead sent nothing, so a repeat is correct.
 - [A stuck Run in the recipient holds its messages] → The owner's next send expires it, as today.
@@ -620,6 +625,9 @@ needs no boundary of its own: its stored pause only narrows what promotion start
 - OQ1. Settled on 2026-12-25. What bounds the wake Run of a monitor that a message-started Run arms
   (T3)? Nothing in this change. Leo accepted the gap, and the threat model and the operator page name
   it. The other option was to offer no monitor to a Run with origin `agent`. A stored mode ceiling for
-  the wake Runs of a monitor is [#2496](https://github.com/usestead/stead/issues/2496).
-- The exact sentences of the item variants. `context-injection` leaves wording to the producer, and
-  `$prompt-review` checks it in the layer that adds the template.
+  the wake Runs of a monitor is [#2496](https://github.com/usestead/stead/issues/2496). Confirmed on
+  2026-12-26 with a second route in the picture: a monitor that a Run of the owner armed earlier wakes
+  the same Run, and neither option covers it.
+- The exact sentences of the item variants. Settled. `context-injection` leaves the wording to the
+  producer, and the sentences are in `apps/api/src/chats/prompts/chat-message.md`, which layers 2a,
+  4a, and 4d wrote and pinned with exact-output tests.

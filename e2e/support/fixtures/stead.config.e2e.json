@@ -155,5 +155,10 @@
   },
   "db": {
     "poolSize": 12
+  },
+  // Low enough for chat-messaging.spec.ts to reach the limit, and high enough
+  // for the complete exchange in that file. No other spec sends such a message.
+  "runs": {
+    "maxWritesPerChain": 4
   }
 }

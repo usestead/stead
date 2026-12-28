@@ -32,9 +32,10 @@
  * response or a test POSTs `/hold/<token>/release`. GET `/hold/<token>`
  * reports `{ arrived, closed, requestBody? }` for that token; `requestBody`
  * is the raw completion request once the held request has arrived, so a test
- * can inspect exactly what the api sent the provider. Unheld prompts are
- * unchanged. Requests to /ready serve the Playwright webServer readiness
- * probe.
+ * can inspect exactly what the api sent the provider. A held Chat-to-Chat
+ * message continues its own script after the release; every other held prompt
+ * gets the default answer. Unheld prompts are unchanged. Requests to /ready
+ * serve the Playwright webServer readiness probe.
  */
 
 import http, { type ServerResponse } from "node:http";
@@ -44,6 +45,11 @@ import {
   BACKGROUND_JOB_TOKEN_PREFIX,
   BASH_OUTPUT_PATH,
   BASH_PROMPT_MARKER,
+  CHAT_MESSAGE_PREFIX,
+  CHAT_REPLIES,
+  CHAT_SEND_PREFIX,
+  chatLocator,
+  chatMessageBody,
   CONVERSATION_PROMPT_MARKER,
   CONVERSATION_SEARCH_QUERY,
   E2E_MODEL_PORT,
@@ -164,6 +170,7 @@ const MCP_TOOL_ID = "mcp__fixture_search__search";
 const STDIO_TOOL_ID = "mcp__fixture_local__lookup";
 const BASH_TOOL_ID = "bash";
 const SEARCH_TOOL_ID = "search";
+const WRITE_TOOL_ID = "write";
 
 // The code-owned native file tool; Knowledge reads select it via a `kb://`
 // locator in its `path` argument -- there is no separate Knowledge-only tool.
@@ -173,6 +180,19 @@ const BACKGROUND_JOB_TOKEN_RE = new RegExp(
   `${BACKGROUND_JOB_TOKEN_PREFIX}([A-Za-z0-9_-]+)`,
   "u",
 );
+
+const CHAT_SEND_RE = new RegExp(
+  `${CHAT_SEND_PREFIX}([0-9a-f-]{36}):(\\d+):([A-Za-z0-9-]+)`,
+  "u",
+);
+
+const CHAT_MESSAGE_RE = new RegExp(
+  `${CHAT_MESSAGE_PREFIX}(\\d+):([A-Za-z0-9-]+)`,
+  "u",
+);
+
+/** The line of the context item that names the Chat to write back to. */
+const SENDER_CHAT_RE = /Sender Chat: (chat:\/\/[0-9a-f-]{36})/u;
 
 // Permission-gate acceptance: a rejected Bash call, then an allowed read.
 const PERMISSION_DENIED_COMMAND = "e2e-permission-denied";
@@ -738,6 +758,10 @@ function classify(raw: string) {
       hasConversationSearchResult: conversationLocatorFromSearch !== undefined,
       hasConversationReadResult: readTextLocator !== undefined,
       conversationLocatorFromSearch,
+      currentTurnWriteResults: toolCallResults(
+        currentTurnMessages,
+        WRITE_TOOL_ID,
+      ),
       knowledgeOperation: knowledge.operation,
       knowledgeSpaceId: knowledge.spaceId,
       knowledgeReadPath: knowledge.readPath,
@@ -781,6 +805,7 @@ function classify(raw: string) {
       hasConversationTools: false,
       hasConversationSearchResult: false,
       conversationLocatorFromSearch: undefined,
+      currentTurnWriteResults: [],
       knowledgeOperation: "search",
       knowledgeSpaceId: undefined,
       knowledgeReadPath: "notes/worker-note.md",
@@ -836,6 +861,70 @@ function writeAnswer(ctx: ChunkContext, tokens: ReadonlyArray<string>): void {
   ctx.res.write(chunk(undefined, true, ctx.reportsUsage));
   ctx.res.write("data: [DONE]\n\n");
   ctx.res.end();
+}
+
+/** The write that a Chat-to-Chat prompt asks for, if it asks for one. */
+function scriptedChatWrite(content: string) {
+  const [, recipientId, firstRounds, firstToken] =
+    CHAT_SEND_RE.exec(content) ?? [];
+
+  if (recipientId !== undefined && firstToken !== undefined) {
+    return {
+      token: firstToken,
+      rounds: Number(firstRounds),
+      path: chatLocator(recipientId),
+    };
+  }
+
+  const [, rounds, token] = CHAT_MESSAGE_RE.exec(content) ?? [];
+
+  if (token === undefined) return undefined;
+
+  return {
+    token,
+    rounds: Number(rounds) - 1,
+    // An item with no sender line gives an empty path, which `write` refuses.
+    path: SENDER_CHAT_RE.exec(content)?.[1] ?? "",
+  };
+}
+
+/** What the current turn's `write` result says, as the model reads it. */
+function chatWriteReply(results: ReadonlyArray<JsonValue>): string {
+  const text = JSON.stringify(results);
+
+  if (text.includes("sent chat://")) return CHAT_REPLIES.sent;
+
+  return text.includes("rate_limited")
+    ? CHAT_REPLIES.refused
+    : CHAT_REPLIES.failed;
+}
+
+// Chat-to-Chat messages: one `write` per Run, to the Chat that the owner prompt
+// names or back to the sender that the context item names, then an answer.
+function tryChatMessageTurn(ctx: ChunkContext): boolean {
+  const write = scriptedChatWrite(ctx.lastUserContent);
+
+  if (write === undefined) return false;
+
+  if (ctx.hasCurrentTurnToolResult) {
+    writeAnswer(ctx, [
+      chatWriteReply(ctx.currentTurnWriteResults),
+      ` ${write.token}`,
+    ]);
+  } else if (write.rounds < 0) {
+    writeAnswer(ctx, [CHAT_REPLIES.answered, ` ${write.token}`]);
+  } else {
+    writeToolCall(ctx.res, {
+      id: `call_chat_write_${write.rounds}_e2e`,
+      name: WRITE_TOOL_ID,
+      arguments: {
+        path: write.path,
+        content: chatMessageBody(write.token, write.rounds),
+      },
+    });
+  }
+
+  return true;
 }
 
 // Search passage locator and any native read continuation verbatim, without
@@ -1328,6 +1417,10 @@ function tryPdfTurn(ctx: ChunkContext): boolean {
   return true;
 }
 
+function tryAttachmentTurn(ctx: ChunkContext): boolean {
+  return tryVisionTurn(ctx) || tryPdfTurn(ctx);
+}
+
 async function writeDefaultAnswer(ctx: ChunkContext): Promise<void> {
   const slow = ctx.raw.includes("SLOW");
   const tokens = ctx.hasToolResult ? TOOL_ANSWER_TOKENS : ANSWER_TOKENS;
@@ -1454,7 +1547,11 @@ async function respondHeld(
     return;
   }
 
-  await writeDefaultAnswer(buildChunkContext(res, raw, classification));
+  const ctx = buildChunkContext(res, raw, classification);
+
+  if (tryChatMessageTurn(ctx)) return;
+
+  await writeDefaultAnswer(ctx);
 }
 
 /**
@@ -1561,6 +1658,8 @@ async function respondToChatCompletion(
 
   writeSseHead(res);
 
+  if (tryChatMessageTurn(ctx)) return;
+
   if (tryConversationSearchTurn(ctx)) return;
 
   if (tryConversationReadTurn(ctx)) return;
@@ -1597,9 +1696,7 @@ async function respondToChatCompletion(
 
   if (tryNativeToolLoopFirstTurn(ctx)) return;
 
-  if (tryVisionTurn(ctx)) return;
-
-  if (tryPdfTurn(ctx)) return;
+  if (tryAttachmentTurn(ctx)) return;
 
   await writeDefaultAnswer(ctx);
 }

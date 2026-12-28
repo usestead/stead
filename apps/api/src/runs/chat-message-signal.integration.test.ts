@@ -1,7 +1,8 @@
 /**
  * How a Chat-to-Chat message acts on a live Run that is not looking for pending
  * items (chat-messaging): the worker signal, the wake of a Run that waits on a
- * job, and the messages that must do neither.
+ * job, and the messages that must do neither. One steer of the owner stands
+ * beside the message for the signal that crosses processes (run-steering D6).
  *
  * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
@@ -21,7 +22,11 @@ import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fix
 import { answer, call, flatten } from '../testing/run-segments.test-fixture';
 import { type ScriptedStep } from '../testing/scripted-model-step';
 import { waitFor } from '../testing/support';
-import { createUser } from '../testing/worker-harness';
+import {
+  bootWorkerHarness,
+  createUser,
+  type WorkerHarness,
+} from '../testing/worker-harness';
 import { nativeReadTool } from '../tools/native-files';
 import { RunAbortRegistry } from './control/run-abort-registry';
 import * as runControl from './run-control';
@@ -123,6 +128,59 @@ describe('a Chat-to-Chat message for a Run that a worker executes', () => {
     // The command continues as a job: the test never let it end.
     expect(process.kill(pid, 0)).toBe(true);
     await end();
+  });
+
+  describe('from another process', () => {
+    let other: WorkerHarness;
+
+    // It consumes no `runs`, so it executes none and has no listener. Only the
+    // database links it to the worker.
+    beforeAll(async () => {
+      other = await bootWorkerHarness({
+        runsConcurrency: null,
+        queueSchema: t.fx.harness.queueSchema,
+      });
+    });
+
+    afterAll(() => other.close());
+
+    /** The command moved before its bound, for an item with this cause. */
+    async function expectMoved(run: Run, pid: number, cause: string) {
+      expect((await t.fx.terminal(run.id)).status).toBe('completed');
+      expect(await eventsOf(run.id, 'tool.completed')).toMatchObject([
+        { status: 'success', output: { backgrounded: true, cause: 'message' } },
+      ]);
+      expect(await eventsOf(run.id, 'run.delivered')).toMatchObject([
+        { cause },
+      ]);
+      expect(process.kill(pid, 0)).toBe(true);
+    }
+
+    it('A steer reaches a dedicated worker', async () => {
+      const { run, pid, end } = await foregroundCommand();
+
+      await t.send(run.chatId, { delivery: 'steer', from: other });
+
+      await expectMoved(run, pid, 'steer');
+      await end();
+    });
+
+    it('A message that one worker writes reaches the Run of another worker', async () => {
+      const { run, pid, end } = await foregroundCommand();
+      // The command holds the only slot of the worker, so the other one claims
+      // this Run.
+      const source = await t.sourceRun();
+      const context = await t.claim(source, other);
+
+      expect(
+        await t.callWrite(context, `chat://${run.chatId}`, { from: other }),
+      ).toMatchObject({ status: 'success', delivery: 'steered' });
+
+      // The worker finds the Run ended when it takes its job.
+      await t.settle(source, 'completed');
+      await expectMoved(run, pid, 'chat');
+      await end();
+    });
   });
 
   it('a message that is not eligible leaves the command in the foreground', async () => {

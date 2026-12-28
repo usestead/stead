@@ -34,8 +34,9 @@ what any other Run there costs.
 
 Its permission mode is the lower of two modes: the mode of the Run that wrote,
 and the mode of the latest Run that the owner started in the recipient Chat. If
-you do not enable that mode, Stead uses the highest enabled mode below it. A
-Chat in which the owner has not started a Run takes no message.
+you do not enable that mode, Stead uses the highest enabled mode below it. If
+you enable none of them, no message can start a Run there. A Chat in which the
+owner has not started a Run takes no message.
 
 Three limits of that rule are accepted:
 
@@ -44,7 +45,9 @@ Three limits of that rule are accepted:
   that Run has the mode that the owner last accepted in its Chat, and `default`
   where that mode is `bypass`. The final reply of a `read-only` Run starts a
   `read-only` Run in the sender Chat. A monitor of that Run can thus lead to a
-  `default` Run.
+  `default` Run. A monitor that a Run of the owner armed earlier in the sender
+  Chat leads to the same `default` Run, because that Run also has the reply in
+  its history.
 - **A Workspace pin does not follow a message.** The
   [pin](../reference/tools/enter-workspace.md#workspace-pin) restricts the tools
   of its own Chat. A Chat with a pin can send a message to a Chat without one.
@@ -52,7 +55,8 @@ Three limits of that rule are accepted:
   Workspace and send what it read back to the sender.
 
 A `read-only` Run cannot send a message, because that mode admits no `write`.
-Its final reply still goes to the sender Chat when a message started the Run.
+Stead still sends its final reply or its failure notice to the sender Chat under
+the conditions of [write](../reference/tools/write.md#messages-to-a-chat).
 
 ## Limit an exchange
 
@@ -106,3 +110,13 @@ A clause can also name one Chat, as in `^chat://<uuid>$`.
 
 A `bypass` Run skips every permission group, so the clause does not refuse its
 messages. To refuse them all, do not enable `bypass` in `tools.permissionModes`.
+
+The clause refuses new `write` calls only. Stead sends the rest without a `write`
+call, so these still go:
+
+- A message that is already pending. The owner deletes it in the pending list of
+  its Chat.
+- The final reply or the failure notice of a turn that a message started. A Stop
+  of the live Run prevents both.
+
+[The limit](#limit-an-exchange) bounds what can follow from them.
