@@ -89,7 +89,7 @@ Each pending item MUST record its producer kind, sender reference, mode, parts, 
 
 This capability MUST accept `owner`, `job`, `monitor`, and `chat` as producer kinds. An `owner` item MUST have an empty sender reference. A `job` item MUST have mode `notice`, no parts, and the job of `background-jobs` as its sender reference. A `job` item MUST record the model selector, effort, permission mode, and origin of the Run that started the job. A `monitor` item MUST have mode `notice`, no parts, and the monitor ID as its sender reference. A `monitor` item MUST NOT supply Run settings. `resource-monitoring` specifies how to select the permission mode when a monitor starts a Run.
 
-A `chat` item MUST have mode `chat`, no parts, and the sender Chat of `chat-messaging` as its sender reference. No other producer kind can have mode `chat`. A `chat` item MUST record the kind and the body of its Chat-to-Chat message. It MUST record the source Run, the permission mode of that Run, and its write chain. A `chat` item MUST NOT supply a model selector or an effort. The rules of this capability for a `notice` item MUST NOT apply to a `chat` item. `chat-messaging` specifies its delivery.
+A `chat` item MUST have mode `chat`, no parts, and the sender Chat of `chat-messaging` as its sender reference. No other producer kind can have mode `chat`. A `chat` item MUST record the kind of its Chat-to-Chat message, and the body if the message has one. It MUST record the source Run, the permission mode of that Run, and its write chain. A `chat` item MUST NOT supply a model selector or an effort. The rules of this capability for a `notice` item MUST NOT apply to a `chat` item. `chat-messaging` specifies its delivery.
 
 #### Scenario: An owner item names its producer
 
