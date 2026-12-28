@@ -295,7 +295,14 @@ above are published and their CI is green.
       The main specs hold each delta requirement of the 14 capabilities unchanged, and both validations exit 0. `write.md`, `chat.md`, and `mutation-recovery.md` name `chat-messaging` in `spec`.
 - [x] 5.2 Check the synced `conversation-reads`, `native-file-tools`, `run-steering`, `durable-runs`, and `context-injection` text against each other and against `chat-messaging` for one meaning of each term.
       The check corrected four statements in the deltas and the main specs: the settings of a Run that the host starts, the start after a compaction Run, the body of a `chat` item, and the targets of `write`. It also gave "write back" and "idle Chat" one meaning each, and corrected the title about the source of a `chat` item.
-- [ ] 5.3 Confirm archive readiness from GitHub: approval of the proposal, and CI, reviews, and threads of each layer.
+- [x] 5.3 Confirm archive readiness from GitHub: approval of the proposal, and CI, reviews, and threads of each layer.
+      Read from GitHub on 2026-12-28. The 15 pull requests #2480, #2481, #2483, #2487 to #2495, #2497, #2498, and #2500
+      are ready, mergeable, and green at their heads. No review thread is open on 14 of them. #2480 has two open
+      threads, which commit `d857e0a930` of this layer answers, so they are resolved when this layer is published.
+      CodeRabbit reviewed each pull request except #2481, where it reached its limit. Codex skipped each one at its
+      usage limit. The approval of the proposal is not on GitHub: #2480 has no comment of Leo that names the
+      approved revision. Leo ordered this layer with its archive in the working session on 2026-12-27. The merge
+      waits for his comment.
 
 Archive movement follows the tasks above. The finalize draft, its self-review, and its review loop
 follow the archive.
