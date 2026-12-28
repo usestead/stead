@@ -300,8 +300,8 @@ above are published and their CI is green.
       Read from GitHub on 2026-12-28. The 15 pull requests #2480, #2481, #2483, #2487 to #2495, #2497, #2498, and #2500
       are ready, mergeable, and green at their heads. No review thread is open on 14 of them. #2480 has two open
       threads, which commit `d857e0a930` of this layer answers. Both were answered and resolved after its publication.
-      CodeRabbit reviewed each pull request except #2481, where it reached its limit. Codex skipped each one at its
-      usage limit. The approval of the proposal is not on GitHub: #2480 has no comment of Leo that names the
+      CodeRabbit reviewed each pull request except #2481, where it reached its limit. Codex skipped #2480 to #2498
+      at its usage limit, and it reviewed #2500 with no finding. The approval of the proposal is not on GitHub: #2480 has no comment of Leo that names the
       approved revision. Leo ordered this layer with its archive in the working session on 2026-12-27. The merge
       waits for his comment.
 
