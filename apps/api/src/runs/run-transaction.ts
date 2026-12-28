@@ -19,7 +19,7 @@ export async function retryRunTransaction<T>(
   }
 }
 
-function isRetryableRunTransactionError(error: unknown): boolean {
+export function isRetryableRunTransactionError(error: unknown): boolean {
   if (error instanceof RunEnqueueCollisionError) return true;
   const code = pgErrorCode(error);
 

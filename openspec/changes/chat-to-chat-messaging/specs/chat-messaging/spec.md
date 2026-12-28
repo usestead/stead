@@ -91,12 +91,17 @@ Stead MUST take the owner from the trusted identity of the source Run only. A to
 
 ### Requirement: The owner-accepted mode comes from Runs that the owner started
 
-The owner-accepted mode of a Chat is the permission mode of its latest Run that an owner send or an owner follow-up Run started. A Run that a host message started MUST NOT change the owner-accepted mode. A Chat with no such Run has no owner-accepted mode.
+An owner send, an owner follow-up, and an owner `/compact` each set the owner-accepted mode of a Chat. It is the permission mode of the latest Run that one of them started. A Run that a host message started MUST NOT change the owner-accepted mode. A Chat with no such Run has no owner-accepted mode.
 
 #### Scenario: A message-started Run does not change the owner-accepted mode
 
 - **WHEN** the owner sends with `bypass` in Chat B, and a Chat-to-Chat message then starts a `default` Run there
 - **THEN** the owner-accepted mode of Chat B stays `bypass`
+
+#### Scenario: A compact sets the owner-accepted mode
+
+- **WHEN** the owner sends with `default` in Chat B, and then sends `/compact` with `bypass` to the idle Chat
+- **THEN** the owner-accepted mode of Chat B is `bypass`
 
 ### Requirement: A Chat without an owner-accepted mode gets no Chat-to-Chat message
 
@@ -201,13 +206,23 @@ A Run that a Chat-to-Chat message starts MUST take the pending job notices of it
 
 ### Requirement: A job notice starts its Run before a message does
 
-`background-jobs` starts a Run for a job notice at a job settlement and after a compaction Run completes. At those two times, the job notice MUST start the Run with its own settings, also when a Chat-to-Chat message is pending. The message MUST then follow the rules for a live Run. At another time, a pending job notice MUST NOT start a Run in place of a message.
+Stead starts a Run for a job notice at three times. They are a job settlement, the completion of a compaction Run, and the recheck of `resource-monitoring` after a monitor Run that sent no model request. At those times, the job notice MUST start the Run with its own settings, also when a Chat-to-Chat message is pending. The message MUST then follow the rules for a live Run. At another time, a pending job notice MUST NOT start a Run in place of a message.
 
 #### Scenario: Both are pending after a compaction Run
 
 - **WHEN** a compaction Run completes while a notice of a succeeded job and a Chat-to-Chat message are pending
 - **THEN** one Run starts on the job notice, with the settings of that notice
 - **AND** the message joins that Run if it is eligible, and it stays pending if it is not
+
+#### Scenario: A job settles on an idle Chat with a pending message
+
+- **WHEN** a job succeeds on a Chat with no live Run, a completed latest Run, and a pending Chat-to-Chat message
+- **THEN** one Run starts on the job notice, with the settings of that notice
+
+#### Scenario: A monitor Run had nothing to deliver
+
+- **WHEN** a monitor Run completes with nothing to deliver while a notice of a succeeded job and a Chat-to-Chat message are pending
+- **THEN** one Run starts on the job notice, with the settings of that notice
 
 ### Requirement: The start of a message-started Run is atomic
 
@@ -391,7 +406,7 @@ A Run can end before the model request that holds a Chat-to-Chat message. A mess
 
 ### Requirement: A pending message starts a Run after a completed Run
 
-A Run of the recipient Chat can end `completed` and start neither an owner queue item nor a job-notice Run. The oldest pending Chat-to-Chat message MUST then start a Run. Stead MUST apply this rule after a compaction Run completes.
+A Run of the recipient Chat can end `completed` and start neither an owner queue item nor a job-notice Run. The oldest pending Chat-to-Chat message MUST then start a Run, also after a compaction Run. It MUST start none if the completed Run has a cancellation request. If the start fails, the message MUST stay pending, and the completed Run MUST keep its reply.
 
 #### Scenario: A held message starts a Run when the Run completes
 
@@ -407,6 +422,17 @@ A Run of the recipient Chat can end `completed` and start neither an owner queue
 
 - **WHEN** a Run completes while a Chat-to-Chat message is pending and the queue is paused with one owner item
 - **THEN** one Run starts on the message, and the owner item stays pending
+
+#### Scenario: A completed Run with a cancellation request starts no message
+
+- **WHEN** the owner requests a cancellation of a Run, and that Run still ends `completed` while a Chat-to-Chat message is pending
+- **THEN** no Run starts, and the message stays pending
+
+#### Scenario: A failed start keeps the completed reply
+
+- **WHEN** a Run completes while a Chat-to-Chat message is pending, and the insertion of the first queue job for the message fails
+- **THEN** the completed Run keeps its status and its reply
+- **AND** the message stays pending, and the Chat gets no host message and no new Run
 
 ### Requirement: A pending message waits after a Run that does not complete
 
@@ -821,7 +847,7 @@ A write chain is the set of Chat-to-Chat messages that one action of the owner l
 
 ### Requirement: An action of the owner starts a new write chain
 
-A Run that an owner send, a Continue, a Regenerate, an owner queue item, or `/compact` starts MUST be on a new write chain. When an owner steer or an owner interrupt reaches a live Run, that Run MUST move to a new write chain at that time.
+A Run that an owner send, a Continue, a Regenerate, an owner queue item, or `/compact` starts MUST be on a new write chain. An owner steer, an owner interrupt, or an owner `/compact` that reaches a live Run MUST then move it to a new write chain.
 
 #### Scenario: The owner steers a Run at a count of 40
 
@@ -832,6 +858,11 @@ A Run that an owner send, a Continue, a Regenerate, an owner queue item, or `/co
 
 - **WHEN** a message-started Run fails on a write chain with the count 100, and the owner starts a Continue
 - **THEN** the Continue Run is on a new write chain with the count zero
+
+#### Scenario: A compact reaches a live Run
+
+- **WHEN** the owner sends `/compact` as a steer to a live Run
+- **THEN** that Run is on a new write chain
 
 ### Requirement: A Run that a message or a job starts joins a write chain
 

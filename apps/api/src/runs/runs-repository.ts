@@ -28,16 +28,15 @@ import {
   messages,
   runEvents,
   runs,
-  type FollowUpAction,
   type Run,
   type RunEvent,
-  type RunKind,
   type RunStatus,
 } from '../db/schema';
 import { ChatDeliveriesRepository } from '../chats/chat-deliveries.repository';
 import { storableJson } from '../common/storable-json';
 import { type Db } from '../db/tenant-db.service';
 import { notifyRunControl } from './run-control';
+import { type RunCreateInput } from './persistence/run-create-input';
 import {
   findLatestReplyRunIdBefore,
   findTriggerSeq,
@@ -52,7 +51,6 @@ import {
   type MarkStartedOptions,
   type TerminalRunStatus,
 } from './run-status';
-import type { PermissionMode } from '../db/schema/permission-mode';
 
 /** A completed run paired with the sequence of its triggering user message. */
 export type CompletedRunWithTrigger = {
@@ -61,32 +59,6 @@ export type CompletedRunWithTrigger = {
 };
 
 export { dispatchedRunPredicate } from './run-status';
-
-/** What one Run row records; an absent optional field lets the column default apply. */
-export type RunCreateInput = {
-  id?: string;
-  chatId: string;
-  messageId: string | null;
-  userId: string;
-  modelId: string;
-  /** Defaults to `modelId`: the selector that resolved to this model. */
-  selector?: string | undefined;
-  kind?: RunKind | undefined;
-  /** Resolved at accept time. Absent stores NULL: the run sends no effort. */
-  effort?: string | undefined;
-  /** Defaults to `effort`. */
-  selectedEffort?: string | undefined;
-  /** The Chat selection revision admission read; absent stores NULL. */
-  selectionRevision?: number | undefined;
-  /** Accepted at message time; absent lets the database default to `default`. */
-  permissionMode?: PermissionMode | undefined;
-  /** Defaults to owner; copied from the originating item for promotion. */
-  origin?: Run['origin'] | undefined;
-  /** The follow-up action that started this Run; absent for a chat send. */
-  followUpAction?: FollowUpAction | undefined;
-  /** The earlier Run this follow-up Run acts on; absent for a chat send. */
-  sourceRunId?: string | undefined;
-};
 
 /** The insert values of one queued turn or compaction Run. */
 function runInsertValues(input: RunCreateInput): typeof runs.$inferInsert {
@@ -120,6 +92,9 @@ function runInsertValues(input: RunCreateInput): typeof runs.$inferInsert {
   }
 
   if (input.sourceRunId !== undefined) values.sourceRunId = input.sourceRunId;
+
+  if (input.writeChainId !== undefined)
+    values.writeChainId = input.writeChainId;
 
   if (input.id !== undefined) values.id = input.id;
 

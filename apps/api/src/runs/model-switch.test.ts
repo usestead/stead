@@ -170,6 +170,9 @@ const telemetry = {
 
 const tx: Db = drizzle.mock();
 
+/** An owner steer moves the Run to a new write chain. */
+const NEW_ID: unknown = expect.stringMatching(/^[\da-f-]{36}$/u);
+
 describe('deliverModelSwitch', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -343,6 +346,7 @@ describe('deliverModelSwitch', () => {
       {
         messageId: hostMessageId,
         activeAttemptId: result.attemptId,
+        writeChainId: NEW_ID,
       },
     );
     expect(spies.updateForAttempt).toHaveBeenNthCalledWith(

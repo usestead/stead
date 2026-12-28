@@ -71,6 +71,18 @@ describe('ChatMessageDeliveriesRepository', () => {
     ]);
   });
 
+  it('locks the oldest pending message of the Chat', async () => {
+    const { repository, queries } = loggingRepository();
+
+    await repository.lockFirstPending(chatId, userId).catch(() => null);
+
+    expect(queries).toHaveLength(1);
+    expect(readOf(queries[0]?.sql)).toBe(
+      `${messagesOfChat}) order by "chat_deliveries"."position" asc limit $5 for update`,
+    );
+    expect(queries[0]?.params).toEqual([chatId, userId, 'chat', 'pending', 1]);
+  });
+
   it('lists the messages delivered to one received message, oldest first', async () => {
     const { repository, queries } = loggingRepository();
 

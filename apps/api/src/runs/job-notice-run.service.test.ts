@@ -1,17 +1,26 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 
-import { ChatsRepository } from '../chats/chats-repository';
+import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
+import * as runCreation from '../chats/run-creation';
 import {
   ChatDeliveriesRepository,
   type ChatDeliveryView,
 } from '../chats/chat-deliveries.repository';
-import { type Chat, type ChatJob } from '../db/schema';
+import {
+  type Chat,
+  type ChatDelivery,
+  type ChatJob,
+  type Message,
+  type Run,
+} from '../db/schema';
 import { RunsRepository } from './runs-repository';
 
 import { type InstanceConfigReader } from '../instance-config/instance-config.service';
 import { type ModelSelectionValidator } from '../models/models.service';
+import { chatDeliveryRow } from '../testing/chat-delivery-rows';
 import { asDouble } from '../testing/support';
 import { JobNoticeRunService } from './job-notice-run.service';
+import { WriteChainsRepository } from './write-chains-repository';
 
 const CHAT_ID = '33333333-3333-4333-8333-333333333333';
 const OWNER_ID = 'owner-1';
@@ -125,6 +134,94 @@ describe('JobNoticeRunService.startOnSettlement', () => {
       expect(enqueue).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('a job-notice Run', () => {
+  /** The start of one Run for a notice of job-4, with the created Run input. */
+  async function start(notice: Partial<ChatDelivery>) {
+    const tx = drizzle.mock();
+    const enqueue = vi.fn(() => Promise.resolve());
+
+    vi.spyOn(ChatsRepository.prototype, 'lock').mockResolvedValue(
+      asDouble<Chat>({ archivedAt: null, modelSelection: null }),
+    );
+    vi.spyOn(ChatsRepository.prototype, 'transactionNow').mockResolvedValue(
+      new Date('2026-11-23T13:00:00.000Z'),
+    );
+    vi.spyOn(RunsRepository.prototype, 'findActiveByChatId').mockResolvedValue(
+      undefined,
+    );
+    vi.spyOn(RunsRepository.prototype, 'findLatestByChatId').mockResolvedValue(
+      asDouble<Run>({ status: 'completed' }),
+    );
+    vi.spyOn(
+      ChatDeliveriesRepository.prototype,
+      'lockFirstPendingJobNotice',
+    ).mockResolvedValue(
+      chatDeliveryRow({
+        chatId: CHAT_ID,
+        ownerUserId: OWNER_ID,
+        producer: 'job',
+        mode: 'notice',
+        senderRef: 'job-4',
+        ...notice,
+      }),
+    );
+    vi.spyOn(
+      ChatDeliveriesRepository.prototype,
+      'deliverPendingJobNotices',
+    ).mockResolvedValue();
+    vi.spyOn(MessagesRepository.prototype, 'create').mockResolvedValue(
+      asDouble<Message>({ id: 'host-message', seq: 3, parts: [] }),
+    );
+
+    const createRun = vi
+      .spyOn(runCreation, 'createRunForMessage')
+      .mockResolvedValue({ run: asDouble<Run>({ id: 'notice-run' }) });
+
+    const findByJob = vi
+      .spyOn(WriteChainsRepository.prototype, 'findByJob')
+      .mockResolvedValue('chain-of-the-job');
+
+    await new JobNoticeRunService(
+      asDouble<ModelSelectionValidator>({
+        resolveSelection: () => ({
+          selector: 'gpt-5.5',
+          model: asDouble({ id: 'gpt-5.5' }),
+          effort: undefined,
+          nextSelection: undefined,
+        }),
+      }),
+      asDouble<InstanceConfigReader>({
+        config: { tools: { permissionModes: ['default'] } },
+      }),
+      { enqueueInTransaction: enqueue },
+      { wakeForChatInTransaction: () => Promise.resolve(false) },
+    ).startOnSettlement(tx, job('succeeded'));
+
+    expect(enqueue).toHaveBeenCalledOnce();
+
+    return { findByJob, created: createRun.mock.lastCall?.[1] };
+  }
+
+  it('joins the write chain of the Run that started its job, with its origin', async () => {
+    const { findByJob, created } = await start({
+      settings: { permissionMode: 'default', origin: 'agent' },
+    });
+
+    expect(findByJob).toHaveBeenCalledExactlyOnceWith('job-4', OWNER_ID);
+    expect(created).toMatchObject({
+      origin: 'agent',
+      writeChainId: 'chain-of-the-job',
+    });
+  });
+
+  it('looks up no chain for a notice that names no job', async () => {
+    const { findByJob, created } = await start({ senderRef: null });
+
+    expect(findByJob).not.toHaveBeenCalled();
+    expect(created).toMatchObject({ origin: 'owner', writeChainId: undefined });
+  });
 });
 
 describe('JobNoticeRunService.startAfterRunCompletion', () => {

@@ -18,6 +18,7 @@ import { type Db } from '../../db/tenant-db.service';
 import { asDouble } from '../../testing/support';
 import { runningReplyUsage } from '../run-reply-finalizer';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
+import { WriteChainsRepository } from '../write-chains-repository';
 import { RunRowFenceRepository } from '../persistence/run-row-fence.repository';
 import {
   abortedByInterrupt,
@@ -165,6 +166,9 @@ const closingTelemetry = {
   complete: true,
 };
 
+/** The id of a new write chain. */
+const NEW_CHAIN: unknown = expect.stringMatching(/^[\da-f-]{36}$/u);
+
 describe('deliverPendingSteering', () => {
   const tx: Db = drizzle.mock();
 
@@ -217,6 +221,10 @@ describe('deliverPendingSteering', () => {
     const updateForAttempt = vi
       .spyOn(RunsRepository.prototype, 'updateForAttempt')
       .mockResolvedValue(has('moved') ? overrides.moved : run);
+
+    const startNewChain = vi
+      .spyOn(WriteChainsRepository.prototype, 'startNewChain')
+      .mockResolvedValue();
 
     const append = vi
       .spyOn(RunEventsRepository.prototype, 'append')
@@ -277,6 +285,7 @@ describe('deliverPendingSteering', () => {
       createUser,
       createHost,
       updateForAttempt,
+      startNewChain,
       append,
       updateReply,
       findTurnState,
@@ -634,6 +643,9 @@ describe('deliverPendingSteering', () => {
       'run.compaction_failed',
       {},
     );
+    // The Run goes on without a move, on a chain of the owner's command.
+    expect(spies.updateForAttempt).not.toHaveBeenCalled();
+    expect(spies.startNewChain).toHaveBeenCalledExactlyOnceWith(runId, userId);
   });
 
   it('records disabled compaction when automatic compaction has no commands', async () => {
@@ -662,6 +674,7 @@ describe('deliverPendingSteering', () => {
       'run.compaction_disabled',
       {},
     );
+    expect(spies.startNewChain).not.toHaveBeenCalled();
     expect(spies.append).not.toHaveBeenCalledWith(
       runId,
       'run.compaction_failed',
@@ -938,7 +951,11 @@ describe('deliverPendingSteering', () => {
       runId,
       userId,
       attemptId,
-      { messageId: deliveredMessage.id, activeAttemptId: outcome.attemptId },
+      {
+        messageId: deliveredMessage.id,
+        activeAttemptId: outcome.attemptId,
+        writeChainId: NEW_CHAIN,
+      },
     );
     expect(outcome.attemptId).not.toBe(attemptId);
 
@@ -1175,6 +1192,39 @@ describe('deliverPendingSteering', () => {
       `Steer item ${first.id} was not pending.`,
     );
     expect(spies.updateForAttempt).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an owner steer', [first], true],
+    ['an owner interrupt', [{ ...first, mode: 'interrupt' as const }], true],
+    ['an owner steer beside a job notice', [jobNotice, first], true],
+    ['a job notice alone', [jobNotice], false],
+  ])('%s decides the write chain of the Run', async (_item, items, moves) => {
+    const spies = serve({ items });
+
+    await deliver();
+
+    const [, , , set] = spies.updateForAttempt.mock.calls[0] ?? [];
+    expect(set?.writeChainId).toEqual(moves ? NEW_CHAIN : undefined);
+  });
+
+  it('A /compact of the owner alone moves the Run to a new write chain', async () => {
+    const spies = serve({
+      items: [{ ...first, parts: [{ type: 'text', text: '/compact' }] }],
+    });
+
+    await deliver({
+      boundaryCompaction: {
+        ids: [first.id],
+        summary: { uptoSeq: 2, summary: 'Checkpoint', usage: {} },
+        quote: null,
+        stepBudgetUsed: 3,
+        publishCheckpoint: () => Promise.resolve('checkpoint'),
+      },
+    });
+
+    const [, , , set] = spies.updateForAttempt.mock.calls[0] ?? [];
+    expect(set?.writeChainId).toEqual(NEW_CHAIN);
   });
 
   it('rolls back when the Run cannot move onto its delivery', async () => {
@@ -1509,6 +1559,10 @@ describe('moveWaitingRunToDelivery', () => {
       }),
     );
     expect(query.returning).toHaveBeenCalledWith({ id: runs.id });
+    // Continue on next candidate starts no Run, so the chain stays.
+    expect(query.set).not.toHaveBeenCalledWith(
+      expect.objectContaining({ writeChainId: NEW_CHAIN }),
+    );
     const resumed: unknown = append.mock.calls[0]?.[2];
     const delivered: unknown = append.mock.calls[1]?.[2];
 
@@ -1523,6 +1577,26 @@ describe('moveWaitingRunToDelivery', () => {
     expect(delivered['cause']).toBe('failover');
     expect(delivered['deliveryIds']).toEqual([]);
     expect(delivered['attemptId']).toBe(resumed['attemptId']);
+  });
+
+  it('moves a parked Run that takes an owner steer to a new write chain', async () => {
+    const { tx, query } = makeMoveTx([{ id: parkedRun.id }]);
+    vi.spyOn(
+      ChatDeliveriesRepository.prototype,
+      'markDelivered',
+    ).mockResolvedValue(first);
+    vi.spyOn(RunEventsRepository.prototype, 'append').mockResolvedValue(
+      asDouble({}),
+    );
+
+    await moveWaitingRunToDelivery(tx, parkedRun, {
+      ...delivery(),
+      items: [first],
+    });
+
+    expect(query.set).toHaveBeenCalledWith(
+      expect.objectContaining({ writeChainId: NEW_CHAIN }),
+    );
   });
 
   it('does not emit delivery events if the quota wait fence no longer matches', async () => {

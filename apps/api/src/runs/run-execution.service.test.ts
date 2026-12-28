@@ -220,6 +220,8 @@ import {
   type CompletedRunWithTrigger,
   type RunEventType,
 } from './runs-repository';
+import { type MessageRunService } from './chat-messages/message-run.service';
+import { WriteChainsRepository } from './write-chains-repository';
 import * as projectSelectionRepository from './persistence/project-selection.repository';
 import type { ProjectBoundPayload } from './project-selection';
 import { NativeReceiptsRepository } from './persistence/native-receipts-repository';
@@ -619,6 +621,7 @@ type ExecutionServiceOptions = {
   /** Durable wait suspension dependency for the host-controlled wait tool. */
   runWait?: RunWaitService;
   jobNoticeRuns?: Pick<JobNoticeRunService, 'startAfterRunCompletion'>;
+  messageRuns?: Pick<MessageRunService, 'startAfterCompletion'>;
   modelSwitchDecision?: ModelSwitchDecision;
 };
 
@@ -886,6 +889,7 @@ function makeExecutionService(
     ),
     runWait: options.runWait,
     jobNoticeRuns: options.jobNoticeRuns,
+    messageRuns: options.messageRuns,
     decideModelSwitch: options.modelSwitchDecision,
   });
 
@@ -976,6 +980,11 @@ function mockNormalExecutionRepositories() {
   vi.spyOn(ChatDeliveriesRepository.prototype, 'listPending').mockResolvedValue(
     [],
   );
+
+  const startNewChain = vi
+    .spyOn(WriteChainsRepository.prototype, 'startNewChain')
+    .mockResolvedValue();
+
   vi.spyOn(
     ChatDeliveriesRepository.prototype,
     'deliverPendingJobNotices',
@@ -1134,6 +1143,7 @@ function mockNormalExecutionRepositories() {
   return {
     markStarted,
     markFinished,
+    startNewChain,
     createAssistantReplyIfAbsent,
     storeAtDispatch,
     upsertRunningReply,
@@ -25730,6 +25740,11 @@ describe('RunExecutionService executeRun — run segments', () => {
     expect(
       appended.filter(({ type }) => type === 'run.quota_recovered'),
     ).toHaveLength(1);
+    // The command of the owner reached the Run, also as its last act.
+    expect(spies.startNewChain).toHaveBeenCalledExactlyOnceWith(
+      run.id,
+      run.userId,
+    );
   });
 
   it('re-parks a final-answer summary with its accumulated charge and original prefix', async () => {
@@ -30811,9 +30826,11 @@ describe('RunExecutionService compaction completion', () => {
       status: 'completed',
     });
     const startAfterRunCompletion = vi.fn(() => Promise.resolve());
+    const startAfterCompletion = vi.fn(() => Promise.resolve());
 
     const execution = makeExecutionService(undefined, undefined, undefined, {
       jobNoticeRuns: { startAfterRunCompletion },
+      messageRuns: { startAfterCompletion },
     });
 
     mockCompactionCompletionFence(execution, fenced);
@@ -30838,6 +30855,14 @@ describe('RunExecutionService compaction completion', () => {
       chatId,
       ownerUserId: userId,
     });
+    // A job notice starts its Run before a message does.
+    expect(startAfterCompletion).toHaveBeenCalledExactlyOnceWith(execution.db, {
+      chatId,
+      ownerUserId: userId,
+    });
+    expect(startAfterRunCompletion).toHaveBeenCalledBefore(
+      startAfterCompletion,
+    );
   });
   it('does not start pending notices when another completion already won', async () => {
     const fenced = {
@@ -30849,9 +30874,11 @@ describe('RunExecutionService compaction completion', () => {
     mockNormalExecutionRepositories();
 
     const startAfterRunCompletion = vi.fn(() => Promise.resolve());
+    const startAfterCompletion = vi.fn(() => Promise.resolve());
 
     const execution = makeExecutionService(undefined, undefined, undefined, {
       jobNoticeRuns: { startAfterRunCompletion },
+      messageRuns: { startAfterCompletion },
     });
 
     mockCompactionCompletionFence(execution, fenced);
@@ -30880,6 +30907,7 @@ describe('RunExecutionService compaction completion', () => {
 
     expect(result.outcome).toBe('lost');
     expect(startAfterRunCompletion).not.toHaveBeenCalled();
+    expect(startAfterCompletion).not.toHaveBeenCalled();
   });
 
   it('does not start pending notices when completion promotes a queued run', async () => {
@@ -30892,10 +30920,12 @@ describe('RunExecutionService compaction completion', () => {
     mockNormalExecutionRepositories();
 
     const startAfterRunCompletion = vi.fn(() => Promise.resolve());
+    const startAfterCompletion = vi.fn(() => Promise.resolve());
     const dispatch = vi.fn<RunDispatcher['dispatch']>().mockResolvedValue();
 
     const execution = makeExecutionService(undefined, undefined, undefined, {
       jobNoticeRuns: { startAfterRunCompletion },
+      messageRuns: { startAfterCompletion },
       runDispatch: { dispatch },
     });
 
@@ -30925,6 +30955,7 @@ describe('RunExecutionService compaction completion', () => {
 
     expect(result.outcome).toBe('won');
     expect(startAfterRunCompletion).not.toHaveBeenCalled();
+    expect(startAfterCompletion).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledWith(run);
   });
 
@@ -30946,9 +30977,11 @@ describe('RunExecutionService compaction completion', () => {
     );
 
     const startAfterRunCompletion = vi.fn(() => Promise.resolve());
+    const startAfterCompletion = vi.fn(() => Promise.resolve());
 
     const execution = makeExecutionService(undefined, undefined, undefined, {
       jobNoticeRuns: { startAfterRunCompletion },
+      messageRuns: { startAfterCompletion },
     });
 
     mockCompactionCompletionFence(execution, fenced);
@@ -30981,6 +31014,7 @@ describe('RunExecutionService compaction completion', () => {
     );
     expect(createCheckpoint).not.toHaveBeenCalled();
     expect(startAfterRunCompletion).not.toHaveBeenCalled();
+    expect(startAfterCompletion).not.toHaveBeenCalled();
   });
 
   it('settles an abort observed inside the completion transaction', async () => {

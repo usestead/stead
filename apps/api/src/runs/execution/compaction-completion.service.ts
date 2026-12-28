@@ -1,10 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import {
-  RunSettlement,
-  type FinishRunInput,
-  type FinishRunResult,
-} from './run-settlement.service';
-import { retryAbortedTransaction } from './retry-aborted-transaction';
+import { type FinishRunInput, type FinishRunResult } from './finish-run';
+import { RunSettlement } from './run-settlement.service';
+import { retryRunTransaction } from '../run-transaction';
 import { RunsRepository } from '../runs-repository';
 import {
   abortedRunMessage,
@@ -18,6 +15,7 @@ import {
   RunDispatchService,
   type RunDispatcher,
 } from '../run-dispatch.service';
+import { MessageRunService } from '../chat-messages/message-run.service';
 import { JobNoticeRunService } from '../job-notice-run.service';
 
 type CompactionCompletionInput = {
@@ -35,7 +33,7 @@ type CompactionCompletionInput = {
 /**
  * Ends a compaction Run: it publishes the summary the Run produced, or settles
  * the Run a lost fence or an abort already ended, and starts the job-notice Run
- * the completion owes.
+ * or the message-started Run the completion owes.
  */
 @Injectable()
 export class CompactionCompletion {
@@ -52,6 +50,12 @@ export class CompactionCompletion {
       JobNoticeRunService,
       'startAfterRunCompletion'
     >,
+    @Optional()
+    @Inject(MessageRunService)
+    private readonly messageRuns?: Pick<
+      MessageRunService,
+      'startAfterCompletion'
+    >,
   ) {}
 
   async completeCompactionRun(
@@ -64,7 +68,7 @@ export class CompactionCompletion {
       return this.settleCompactionAbort(input);
     }
 
-    const result = await retryAbortedTransaction(() =>
+    const result = await retryRunTransaction(() =>
       this.tenantDb.runAs(input.userId, async (tx) => {
         const fenced = await new RunsRepository(tx).updateForAttempt(
           input.runId,
@@ -132,10 +136,10 @@ export class CompactionCompletion {
           finish.promoted === undefined &&
           status === 'completed'
         ) {
-          await this.jobNoticeRuns?.startAfterRunCompletion(tx, {
-            chatId: input.chatId,
-            ownerUserId: input.userId,
-          });
+          const owner = { chatId: input.chatId, ownerUserId: input.userId };
+          // The job notice goes first, and the message then finds its Run live.
+          await this.jobNoticeRuns?.startAfterRunCompletion(tx, owner);
+          await this.messageRuns?.startAfterCompletion(tx, owner);
         }
 
         return finish;
