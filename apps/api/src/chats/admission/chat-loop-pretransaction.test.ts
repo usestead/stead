@@ -62,6 +62,7 @@ function makeService() {
   const dispatch: RunDispatcher = {
     dispatch: dispatchRun,
     jobState: () => Promise.resolve('absent'),
+    enqueueMessageReplyInSavepoint: () => Promise.resolve(),
   };
 
   return {

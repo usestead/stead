@@ -1,7 +1,8 @@
 /**
  * What Stead sends back to the Chat that wrote first when a Run of that turn
- * ends (chat-messaging), on the production services against Postgres. No path
- * enqueues the job yet, so each case gives it to the service or to the queue.
+ * ends (chat-messaging), on the production services against Postgres. No worker
+ * consumes here, so each case gives the job of the ended Run to the service.
+ * `chat-reply-settlement.integration.test.ts` covers the enqueue and the workers.
  *
  * Needs TEST_DATABASE_URL; run by `test:integration`.
  */
@@ -20,12 +21,8 @@ import {
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
-import { flatten } from '../testing/run-segments.test-fixture';
-import { waitFor } from '../testing/support';
 import { createUser } from '../testing/worker-harness';
 import { ChatMessageReplyService } from './chat-messages/chat-message-reply.service';
-import { deliverPendingSteering } from './control/segment-delivery';
-import { CHAT_MESSAGE_REPLIES_QUEUE } from './run-queues';
 import { RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -112,27 +109,6 @@ describe('the end of a Run of a message-started turn', () => {
     await send(ended);
 
     return ended;
-  }
-
-  /** The pending items of the Chat of `run` reach it at a step boundary. */
-  async function boundary(run: Run): Promise<Run> {
-    const { attemptId = '' } = await t.claim(run);
-    await t.fx.db((tx) =>
-      deliverPendingSteering(tx, {
-        run: { runId: run.id, userId: run.userId },
-        attemptId,
-        models: [],
-        deadWorkerAfterSeconds: 60,
-      }),
-    );
-
-    return t.requireRun(run.id);
-  }
-
-  async function ownerSteer(run: Run): Promise<Run> {
-    await t.fx.storeItems(run.chatId, ['do this'], 'steer');
-
-    return boundary(run);
   }
 
   it('A Run ends without a write: one relay of the visible text starts a Run in the idle Chat', async () => {
@@ -324,7 +300,7 @@ describe('the end of a Run of a message-started turn', () => {
     const source = await t.settle(await t.sourceRun(), 'completed');
     const live = await t.sourceRun();
     await t.write(source, live.chatId);
-    const joined = await boundary(live);
+    const joined = await t.boundary(live);
     expect(joined.messageId).not.toBe(live.messageId);
 
     await complete(joined);
@@ -350,7 +326,7 @@ describe('the end of a Run of a message-started turn', () => {
 
   it('A relay after an owner steer is charged to the new write chain', async () => {
     const { a, run } = await startedTurn();
-    const steered = await ownerSteer(run);
+    const steered = await t.ownerSteer(run);
     expect(steered.writeChainId).not.toBe(run.writeChainId);
 
     await complete(steered);
@@ -457,7 +433,7 @@ describe('the end of a Run of a message-started turn', () => {
     'A Continue after an owner steer continues the turn of the owner, and %s',
     async (_case, end) => {
       const { a, run } = await startedTurn();
-      const steered = await ownerSteer(run);
+      const steered = await t.ownerSteer(run);
       await reply(steered, [text('partial')]);
       // Its own notice would hide a second one, so its job does not run.
       const failed = await t.settle(steered, 'failed');
@@ -691,66 +667,5 @@ describe('the end of a Run of a message-started turn', () => {
     // The same job with the real owner sends the relay.
     await send(ended);
     expect(await kindsIn(a)).toEqual(['relay']);
-  });
-});
-
-describe('the job of an ended Run on a worker', () => {
-  const t = useChatMessageRunsFixture('chat-reply-job', { runsConcurrency: 1 });
-
-  it('relays the reply that a worker stored to the model of Chat A, and the exchange stops', async () => {
-    const b = await t.fx.terminal((await t.sourceRun()).id);
-    const source = await t.fx.terminal((await t.sourceRun()).id);
-    const { startedRunId = '' } = await t.write(source, b.chatId);
-    const run = await t.fx.terminal(startedRunId);
-
-    const { queue, models } = t.fx.harness;
-    const before = models.prompts.length;
-
-    const enqueue = (runId: string) =>
-      queue.enqueue(
-        CHAT_MESSAGE_REPLIES_QUEUE,
-        { runId, userId: t.fx.userId },
-        { id: runId },
-      );
-
-    await enqueue(run.id);
-
-    const relay = await waitFor(
-      async () => (await receivedIn(t, source.chatId))[0],
-      20_000,
-      'the relay',
-    );
-
-    expect(relay).toMatchObject({ messageKind: 'relay', messageBody: 'done' });
-
-    const answer = await t.fx.terminal(relay.runId ?? '');
-    expect(answer).toMatchObject({ status: 'completed', origin: 'agent' });
-
-    // The first request of the Run that the relay started holds its item.
-    const [request, ...others] = models.prompts.slice(before);
-    expect(others).toEqual([]);
-    expect(flatten(request ?? []).join('\n')).toMatch(
-      new RegExp(
-        `producer="chat-message"[^]*final reply[^]*chat://${b.chatId}/${relay.replySeq}[^]*done[^]*</chat-message>`,
-        'u',
-      ),
-    );
-
-    // The end of that Run owes nothing.
-    await enqueue(answer.id);
-    await waitFor(
-      async () =>
-        (await queue.jobState(CHAT_MESSAGE_REPLIES_QUEUE, answer.id)) ===
-          'completed' || undefined,
-      20_000,
-      'the job of the Run that the relay started',
-    );
-    expect(await receivedIn(t, b.chatId)).toMatchObject([
-      { messageKind: 'written' },
-    ]);
-    expect(await receivedIn(t, source.chatId)).toHaveLength(1);
-
-    // The id of the job is the id of the Run, so a second enqueue is no job.
-    expect(await enqueue(run.id)).toBeNull();
   });
 });

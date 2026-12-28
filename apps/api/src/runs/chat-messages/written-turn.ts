@@ -31,7 +31,7 @@ export async function writtenTurnOf(
   tx: Db,
   run: Run,
 ): Promise<WrittenTurn | undefined> {
-  // An ordinary Run of the owner costs no query.
+  // A Run that an owner send starts costs no query.
   if (run.origin === 'owner' && run.sourceRunId === null) return undefined;
 
   const repository = new RunsRepository(tx);

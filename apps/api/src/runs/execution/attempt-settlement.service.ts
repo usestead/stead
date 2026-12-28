@@ -44,8 +44,9 @@ export class AttemptSettlement {
 
   /**
    * Finalizes the reply of a Run the claim transaction just ended, and
-   * records its terminal event. Returns the reply it wrote, so the caller
-   * touches and reindexes the chat once the claim commits.
+   * records its terminal event and the job of the reply it owes to another
+   * Chat. Returns the reply it wrote, so the caller touches and reindexes the
+   * chat once the claim commits.
    */
   async settleAtClaim(
     tx: Db,
@@ -64,6 +65,7 @@ export class AttemptSettlement {
     await new RunEventsRepository(tx).append(finished.id, `run.${status}`, {
       message,
     });
+    await this.runSettlement.enqueueMessageReply(tx, finished);
     await this.monitorRuns?.recheckOrdinarySettlement(tx, finished, undefined);
 
     return reply;

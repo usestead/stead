@@ -5,6 +5,7 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 
+import { failureKind } from '../../db/loggable-error';
 import {
   WorkerProfileService,
   type WorkerConcurrencyResolver,
@@ -13,7 +14,6 @@ import { type ChatMessageReplyJob } from '../../queue/generated/queue-protocol';
 import { QUEUE, type QueueConsumer } from '../../queue/queue';
 import { CHAT_MESSAGE_REPLIES_QUEUE } from '../run-queues';
 import { ChatMessageReplyService } from './chat-message-reply.service';
-import { failureKind } from './message-run.service';
 
 /** Consumes the replies that ended Runs owe, on a process that executes Runs. */
 @Injectable()

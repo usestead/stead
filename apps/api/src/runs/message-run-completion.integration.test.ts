@@ -37,6 +37,15 @@ describe('a pending message at the end of a Run', () => {
     return { source, live, item, chatId: live.chatId };
   }
 
+  /**
+   * The status of each Run of the Chat by its id. `created_at` does not order
+   * them: the wall clock of the database can step back between two Runs.
+   */
+  const statusesIn = async (chatId: string) =>
+    Object.fromEntries(
+      (await t.runsOf(chatId)).map(({ id, status }) => [id, status]),
+    );
+
   const startedOn = async (itemId: string) => {
     const item = await t.fx.itemState(itemId);
 
@@ -198,12 +207,10 @@ describe('a pending message at the end of a Run', () => {
 
     expect(written?.item.state).toBe('delivered');
     expect(await t.pendingIds(live.chatId)).toEqual([]);
-    expect(
-      (await t.runsOf(live.chatId)).map(({ id, status }) => ({ id, status })),
-    ).toEqual([
-      { id: live.id, status: 'completed' },
-      { id: written?.startedRunId, status: 'queued' },
-    ]);
+    expect(await statusesIn(live.chatId)).toEqual({
+      [live.id]: 'completed',
+      [written?.startedRunId ?? '']: 'queued',
+    });
   });
 
   it('A settlement that waits for a message starts the Run of that message', async () => {
@@ -226,12 +233,10 @@ describe('a pending message at the end of a Run', () => {
     expect((await settling)?.status).toBe('completed');
     const started = await startedOn(item.id);
     expect(await t.pendingIds(live.chatId)).toEqual([]);
-    expect(
-      (await t.runsOf(live.chatId)).map(({ id, status }) => ({ id, status })),
-    ).toEqual([
-      { id: live.id, status: 'completed' },
-      { id: started?.id, status: 'queued' },
-    ]);
+    expect(await statusesIn(live.chatId)).toEqual({
+      [live.id]: 'completed',
+      [started?.id ?? '']: 'queued',
+    });
   });
 
   it('A job notice goes first after a monitor Run that had nothing to deliver', async () => {
@@ -369,13 +374,15 @@ describe('a pending message at the end of a Run on its worker', () => {
       status: 'completed',
       permissionMode: 'default',
     });
+    // Its fallback relay starts a Run in the source Chat.
+    await t.quiescent();
     expect(await t.fx.lines(chatId)).toEqual([
       'user:owner text',
       'assistant:the last reply',
       'user:',
       'assistant:the last reply',
     ]);
-    expect(JSON.stringify(t.fx.harness.models.prompts.at(-1))).toContain(
+    expect(JSON.stringify(t.fx.harness.models.prompts)).toContain(
       'Review round 3',
     );
   });
@@ -480,22 +487,36 @@ describe('a pending message at the end of a Run on its worker', () => {
       'the Run of the message',
     );
 
-    const noticeRunId = (await t.fx.itemState(noticeItem))?.runId ?? '';
+    const notice = await t.fx.itemState(noticeItem);
+    const noticeRunId = notice?.runId ?? '';
     await t.fx.terminal(messageRunId);
 
-    // One Run on the notice, with its settings, then one on the message.
+    // The host message of the notice comes before the one of the message.
+    const message = await t.fx.itemState(messageItem);
+    const delivered = [notice?.deliveredMessageId, message?.deliveredMessageId];
     expect(
-      (await t.runsOf(owner.chatId)).map(({ id, origin, permissionMode }) => ({
+      (await t.fx.messages(owner.chatId))
+        .map(({ id }) => id)
+        .filter((id) => delivered.includes(id)),
+    ).toEqual(delivered);
+
+    // One Run on the notice, with its settings, and one on the message.
+    const runs = await t.runsOf(owner.chatId);
+    expect(runs).toHaveLength(4);
+    expect(
+      runs.map(({ id, origin, permissionMode }) => ({
         id,
         origin,
         permissionMode,
       })),
-    ).toEqual([
-      { id: owner.id, origin: 'owner', permissionMode: 'bypass' },
-      { id: compacted.id, origin: 'owner', permissionMode: 'default' },
-      { id: noticeRunId, origin: 'owner', permissionMode: 'bypass' },
-      { id: messageRunId, origin: 'agent', permissionMode: 'default' },
-    ]);
+    ).toEqual(
+      expect.arrayContaining([
+        { id: owner.id, origin: 'owner', permissionMode: 'bypass' },
+        { id: compacted.id, origin: 'owner', permissionMode: 'default' },
+        { id: noticeRunId, origin: 'owner', permissionMode: 'bypass' },
+        { id: messageRunId, origin: 'agent', permissionMode: 'default' },
+      ]),
+    );
   });
 
   it('Both are pending after a compaction Run, and the message joins the Run of the notice', async () => {

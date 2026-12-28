@@ -153,6 +153,7 @@ describe('follow-up admission', () => {
     const dispatch: RunDispatcher = {
       dispatch: vi.fn(async () => {}),
       jobState,
+      enqueueMessageReplyInSavepoint: () => Promise.resolve(),
     };
 
     const bridge: RunStreamResponder = {
@@ -1041,7 +1042,11 @@ describe('follow-up admission', () => {
             tools: { ...BUILT_IN_DEFAULTS.tools, permissionModes: ['default'] },
           },
         },
-        { dispatch: vi.fn(async () => {}), jobState: api.jobState },
+        {
+          dispatch: vi.fn(async () => {}),
+          jobState: api.jobState,
+          enqueueMessageReplyInSavepoint: () => Promise.resolve(),
+        },
       );
 
       await expect(
@@ -1211,7 +1216,11 @@ describe('follow-up admission', () => {
             tools: { ...BUILT_IN_DEFAULTS.tools, permissionModes: ['default'] },
           },
         },
-        { dispatch: vi.fn(async () => {}), jobState: api.jobState },
+        {
+          dispatch: vi.fn(async () => {}),
+          jobState: api.jobState,
+          enqueueMessageReplyInSavepoint: () => Promise.resolve(),
+        },
       );
 
       await expect(

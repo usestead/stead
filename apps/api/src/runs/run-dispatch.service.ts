@@ -1,5 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
+import { type Run } from '../db/schema';
+import { failureKind } from '../db/loggable-error';
 import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
 import {
@@ -8,13 +10,23 @@ import {
   type JobState,
   type Queue,
 } from '../queue/queue';
-import { failRunTransactionally } from './run-reply-finalizer';
-import { RUNS_QUEUE, runsQueueDefinition, type RunJob } from './run-queues';
+import { writtenTurnOf } from './chat-messages/written-turn';
+import { finalizeRunReply } from './run-reply-finalizer';
+import {
+  CHAT_MESSAGE_REPLIES_QUEUE,
+  RUNS_QUEUE,
+  runsQueueDefinition,
+  type RunJob,
+} from './run-queues';
+import { RunEventsRepository, RunsRepository } from './runs-repository';
 import { RunEnqueueCollisionError } from './errors/run-enqueue-collision-error';
 
-/** The chat send path's view of the publish side: enqueue a committed run and
- *  read that run's job state (#268). */
-export type RunDispatcher = Pick<RunDispatchService, 'dispatch' | 'jobState'>;
+/** The chat send path's view of the publish side: enqueue a committed run,
+ *  read that run's job state (#268), and enqueue what a stuck Run owes. */
+export type RunDispatcher = Pick<
+  RunDispatchService,
+  'dispatch' | 'jobState' | 'enqueueMessageReplyInSavepoint'
+>;
 
 /**
  * RunDispatchService (#48/#50) — the publish side of run execution: the queue
@@ -62,14 +74,74 @@ export class RunDispatchService {
         `Failed to enqueue run ${job.runId}`,
         error instanceof Error ? error.stack : String(error),
       );
-      const message = 'Could not queue the run for execution.';
-      await failRunTransactionally(
-        this.tenantDb,
-        job,
-        message,
-        this.instanceConfig.config.models,
-      );
+      await this.failUnqueuedRun(job);
       throw error;
+    }
+  }
+
+  /**
+   * Fail a Run that never reached the queue, with its reply and its event in
+   * one transaction. It dispatched no attempt, so no reply changes and no Chat
+   * touch or reindex follows.
+   */
+  private async failUnqueuedRun(job: RunJob): Promise<void> {
+    const message = 'Could not queue the run for execution.';
+
+    await this.tenantDb.runAs(job.userId, async (tx) => {
+      const failed = await new RunsRepository(tx).markFinished(
+        job.runId,
+        job.userId,
+        'failed',
+        { error: { message } },
+      );
+
+      if (!failed) return;
+
+      await finalizeRunReply(tx, {
+        run: failed,
+        status: 'failed',
+        models: this.instanceConfig.config.models,
+      });
+      await new RunEventsRepository(tx).append(job.runId, 'run.failed', {
+        status: 'failed',
+        message,
+      });
+
+      await this.enqueueMessageReplyInSavepoint(tx, failed);
+    });
+  }
+
+  /**
+   * Enqueue the job that sends what the end of `run` owes to the Chat that
+   * wrote first (chat-messaging D5), in the transaction that ended the Run. Its
+   * id is the Run id, so one ended Run has one job. A Run that answers no
+   * written message has none, and a Run that an owner send starts costs no
+   * query. The worker decides what goes out, a Stop included.
+   */
+  async enqueueMessageReply(tx: Db, run: Run): Promise<void> {
+    if (run.status === 'cancelled' || !(await writtenTurnOf(tx, run))) return;
+
+    await this.queue.enqueue(
+      CHAT_MESSAGE_REPLIES_QUEUE,
+      { runId: run.id, userId: run.userId },
+      { tx, id: run.id },
+    );
+  }
+
+  /**
+   * `enqueueMessageReply` for an end that must stand, because it frees a Chat
+   * whose Run the queue cannot execute. Stead logs a job that the queue refuses,
+   * and the other Chat then gets nothing.
+   */
+  async enqueueMessageReplyInSavepoint(tx: Db, run: Run): Promise<void> {
+    try {
+      await tx.transaction((savepoint) =>
+        this.enqueueMessageReply(savepoint, run),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Could not enqueue the reply that Run ${run.id} owes to another Chat: ${failureKind(error)}`,
+      );
     }
   }
 

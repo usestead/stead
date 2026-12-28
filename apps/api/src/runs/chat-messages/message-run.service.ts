@@ -15,7 +15,7 @@ import {
 } from '../../chats/chat-message-deliveries.repository';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { type Chat, type ChatDelivery, type Run } from '../../db/schema';
-import { pgErrorCode } from '../../db/pg-error';
+import { failureKind } from '../../db/loggable-error';
 import { type PermissionMode } from '../../db/schema/permission-mode';
 import { type Db } from '../../db/tenant-db.service';
 import {
@@ -242,11 +242,4 @@ export class MessageRunService {
           await new ChatsRepository(tx).transactionNow(),
         );
   }
-}
-
-/** The SQLSTATE or the class of an error: its text can hold the body. */
-export function failureKind(error: unknown): string {
-  return (
-    pgErrorCode(error) ?? (error instanceof Error ? error.name : 'unknown')
-  );
 }

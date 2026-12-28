@@ -258,7 +258,11 @@ function makeService(options?: {
     Promise.resolve('absent'),
   );
 
-  const dispatch: RunDispatcher = { dispatch: dispatchRun, jobState };
+  const dispatch: RunDispatcher = {
+    dispatch: dispatchRun,
+    jobState,
+    enqueueMessageReplyInSavepoint: () => Promise.resolve(),
+  };
 
   const findById = vi
     .spyOn(ChatsRepository.prototype, 'findById')
