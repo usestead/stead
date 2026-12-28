@@ -87,7 +87,7 @@ describe('an answer to the Chat that wrote first', () => {
       .filter(({ producer }) => producer === 'chat-message');
   }
 
-  it('A long fallback relay starts a Run in an idle Chat, and its locator gives the full reply', async () => {
+  it('A long fallback relay starts a Run in a Chat with no live Run, and its locator gives the full reply', async () => {
     const source = await endedRun([answer(LONG_REPLY)], 'read-only');
 
     const reply = (await t.fx.messages(source.chatId)).find(
@@ -161,7 +161,7 @@ describe('an answer to the Chat that wrote first', () => {
     expect(JSON.stringify(completed)).toContain('line 1000 ');
   });
 
-  it('A failure notice starts a Run in an idle Chat', async () => {
+  it('A failure notice starts a Run in a Chat with no live Run', async () => {
     const source = await endedRun([answer('partial')]);
     const { chatId } = await endedRun([answer('the owner turn')]);
     const before = t.fx.harness.models.prompts.length;
