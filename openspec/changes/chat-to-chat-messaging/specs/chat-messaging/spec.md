@@ -381,7 +381,8 @@ A Chat-to-Chat message MUST NOT be eligible for a compaction Run, whatever the m
 
 - **WHEN** a `bypass` Run writes to a Chat while a `default` compaction Run is live there
 - **THEN** the result holds the delivery `queued`, and the compaction Run gets no signal
-- **AND** the message stays pending until the compaction Run completes, and a Run then starts on it
+- **AND** the message stays pending until the compaction Run completes
+- **AND** a Run then starts on it, when no owner item and no job notice is pending
 
 ### Requirement: A message that is not eligible has no effect on a live Run
 

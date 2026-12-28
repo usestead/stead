@@ -509,10 +509,11 @@ writes. A process failure after commit MUST NOT leave a committed host Run witho
 ### Requirement: A Run that the host starts uses the settings of its notice
 
 A notice MUST record the model selector, the effort, the permission mode, and the origin of the Run
-that started its job. A Run that the host starts MUST use the settings of the first pending notice.
+that started its job. A Run that a job notice starts MUST use the settings of the first pending notice.
 It resolves the selector as `model-roles` defines. The system MUST validate those settings as
 `run-steering` validates a queue item. When they are no longer valid, a Run MUST NOT start, and the
-notices MUST stay pending.
+notices MUST stay pending. `chat-messaging` specifies the settings of a Run that a Chat-to-Chat
+message starts.
 
 #### Scenario: The recorded mode is no longer enabled
 
