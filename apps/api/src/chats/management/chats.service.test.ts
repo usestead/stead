@@ -27,6 +27,7 @@ import { RunsRepository } from '../../runs/runs-repository';
 import { WriteChainsRepository } from '../../runs/write-chains-repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { ChatsService } from './chats.service';
+import { DroppedChatMessagesRepository } from './dropped-chat-messages.repository';
 import { ChatJobsRepository } from '../../jobs/chat-jobs.repository';
 import { type MachineConnector } from '../../machines/machine-connector.service';
 import { localMachineConnector } from '../../testing/local-machine';
@@ -279,6 +280,10 @@ describe('ChatsService.getChatMessages targetSeq', () => {
     vi.spyOn(RunsRepository.prototype, 'findLatestByChatId').mockResolvedValue(
       undefined,
     );
+    vi.spyOn(
+      DroppedChatMessagesRepository.prototype,
+      'findForWindow',
+    ).mockResolvedValue([]);
 
     return new ChatsService(
       tenantDb,
@@ -317,6 +322,7 @@ describe('ChatsService.getChatMessages targetSeq', () => {
     ).resolves.toEqual({
       messages: [message(20), message(30)],
       latestRun: undefined,
+      droppedMessages: [],
     });
 
     expect(findById).toHaveBeenCalledWith(chat.id, ownerUserId);
@@ -369,6 +375,7 @@ describe('ChatsService.getChatMessages targetSeq', () => {
     ).resolves.toEqual({
       messages: [message(5), { ...secondCheckpoint, absorbedMessageCount: 2 }],
       latestRun: undefined,
+      droppedMessages: [],
     });
 
     expect(findByChatId).toHaveBeenCalledTimes(1);
@@ -445,6 +452,10 @@ describe('ChatsService message windows, updates and forks', () => {
     vi.spyOn(RunsRepository.prototype, 'findLatestByChatId').mockResolvedValue(
       undefined,
     );
+    vi.spyOn(
+      DroppedChatMessagesRepository.prototype,
+      'findForWindow',
+    ).mockResolvedValue([]);
 
     const archive = vi.fn();
 
@@ -484,6 +495,36 @@ describe('ChatsService message windows, updates and forks', () => {
       });
     });
 
+    it('returns what the Runs of the window dropped', async () => {
+      const window = [message(7), message(8)];
+      vi.spyOn(ChatsRepository.prototype, 'findById').mockResolvedValue(chat);
+      vi.spyOn(MessagesRepository.prototype, 'findByChatId').mockResolvedValue(
+        window,
+      );
+      const { service } = makeService();
+
+      const dropped = {
+        runId: 'run-1',
+        messageId: 'message-7',
+        kind: 'relay' as const,
+        reason: 'chat_archived' as const,
+        recipientChatId: 'chat-a',
+        recipientTitle: null,
+      };
+
+      const findForWindow = vi
+        .spyOn(DroppedChatMessagesRepository.prototype, 'findForWindow')
+        .mockResolvedValue([dropped]);
+
+      await expect(
+        service.getChatMessages(chat.id, ownerUserId, { limit: 2 }),
+      ).resolves.toMatchObject({ droppedMessages: [dropped] });
+      expect(findForWindow).toHaveBeenCalledWith(
+        expect.objectContaining({ chatId: chat.id, ownerUserId }),
+        window,
+      );
+    });
+
     it('reports an absent chat as not found rather than an empty window', async () => {
       vi.spyOn(ChatsRepository.prototype, 'findById').mockResolvedValue(
         undefined,
@@ -516,6 +557,7 @@ describe('ChatsService message windows, updates and forks', () => {
       ).resolves.toEqual({
         messages: [message(7), message(8)],
         latestRun: undefined,
+        droppedMessages: [],
       });
 
       expect(findByChatId).toHaveBeenCalledWith(chat.id, ownerUserId, {
@@ -557,6 +599,7 @@ describe('ChatsService message windows, updates and forks', () => {
       ).resolves.toEqual({
         messages: [message(10), message(20), message(30)],
         latestRun: undefined,
+        droppedMessages: [],
       });
     });
   });

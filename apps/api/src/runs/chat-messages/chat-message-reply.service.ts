@@ -11,6 +11,10 @@ import {
   type ChatMessageAnswer,
 } from '../../chats/chat-message-deliveries.repository';
 import { ChatsRepository } from '../../chats/chats-repository';
+import {
+  type ChatMessageDropReason,
+  type DroppedChatMessage,
+} from '../../chats/dropped-chat-message';
 import { type Chat, type Run } from '../../db/schema';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import {
@@ -30,19 +34,15 @@ import {
 } from './send-chat-message';
 import { turnWroteTo, writtenTurnOf, type WrittenTurn } from './written-turn';
 
-/** Why Stead dropped a relay or a notice, as its Run event records it. */
-type DropReason =
-  | 'chat_not_found'
-  | 'chat_archived'
-  | 'unavailable'
-  | 'write_chain_limit';
-
 const DROP_REASONS = {
   archived: 'chat_archived',
   no_owner_message: 'unavailable',
   cannot_start: 'unavailable',
   limit_reached: 'write_chain_limit',
-} as const satisfies Record<ChatMessageRefusal['reason'], DropReason>;
+} as const satisfies Record<
+  ChatMessageRefusal['reason'],
+  ChatMessageDropReason
+>;
 
 @Injectable()
 export class ChatMessageReplyService {
@@ -119,7 +119,7 @@ export class ChatMessageReplyService {
       recipientChatId: recipient.chatId,
       // A deleted Chat keeps the title that its message recorded.
       recipientTitle: chat ? chat.title : message.messageTitle,
-    });
+    } satisfies DroppedChatMessage);
   }
 
   /**
@@ -131,7 +131,7 @@ export class ChatMessageReplyService {
     chat: Chat,
     run: Run,
     content: ChatMessageAnswer,
-  ): Promise<DropReason | undefined> {
+  ): Promise<ChatMessageDropReason | undefined> {
     const { messageRuns, instanceConfig } = this;
 
     const permissionMode = resolveEffectivePermissionMode(

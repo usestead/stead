@@ -21,6 +21,7 @@ import {
   ToolOutput,
 } from "@workspace/ui/components/ai-elements/tool";
 
+import { droppedRelay } from "@/lib/services/chat/context-part-fixtures";
 import {
   mergeTrustedModelContextParts,
   messageRenderKey,
@@ -39,6 +40,7 @@ const TOOL_COUNT = 87;
 const STREAM_TICKS = 50;
 const EMPTY_MODELS: ReadonlyArray<never> = [];
 const EMPTY_ROLES: ReadonlyArray<never> = [];
+const NO_DROPPED_MESSAGES: ReadonlyArray<never> = [];
 const onForked = () => {};
 const onInspectContext = () => {};
 const onFollowUp = () => {};
@@ -145,6 +147,7 @@ describe("chat transcript stream-tick cost (perf)", () => {
           roles={EMPTY_ROLES}
           status="streaming"
           latestRun={null}
+          droppedMessages={NO_DROPPED_MESSAGES}
           onFollowUp={onFollowUp}
           onInspectContext={onInspectContext}
           onForked={onForked}
@@ -178,6 +181,7 @@ describe("chat transcript stream-tick cost (perf)", () => {
             roles={EMPTY_ROLES}
             status="streaming"
             latestRun={null}
+            droppedMessages={NO_DROPPED_MESSAGES}
             onFollowUp={onFollowUp}
             onInspectContext={onInspectContext}
             onForked={onForked}
@@ -248,6 +252,15 @@ describe("chat transcript stream-tick cost (perf)", () => {
 type TranscriptView = { messages: Array<UIMessage>; status: ChatStatus };
 
 const MESSAGE_COUNT = 100;
+
+/** A notice at the end of an idle turn. Its Chat is gone, so it reads none. */
+const DROPPED_MESSAGES = [
+  {
+    rowId: "message-0",
+    items: [{ ...droppedRelay, reason: "chat_not_found" as const }],
+  },
+];
+
 const LIVE_ROW = `row-${MESSAGE_COUNT - 1}`;
 
 /** A text part that records which row's body read it: the memo probe above
@@ -356,6 +369,7 @@ function TranscriptSession({
         roles={EMPTY_ROLES}
         status={view.status}
         latestRun={null}
+        droppedMessages={DROPPED_MESSAGES}
         onFollowUp={onFollowUp}
         onInspectContext={onInspectContext}
         onForked={onForked}
@@ -398,6 +412,7 @@ describe("chat transcript update cost (perf)", () => {
         { timeout: 30_000 },
       );
       expect(reads.size).toBe(MESSAGE_COUNT + TOOL_COUNT);
+      expect(container.textContent).toContain("the Chat no longer exists");
 
       function rendered(update: string, view: TranscriptView) {
         reads.clear();

@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  isChatMessageNoticePart,
-  senderChatTitle,
-} from "./chat-message-notice";
+import { isChatMessageNoticePart, otherChatTitle } from "./chat-message-notice";
 import {
   chatMessageItem,
   failureItem,
@@ -91,9 +88,9 @@ describe("isChatMessageNoticePart", () => {
   });
 });
 
-describe("senderChatTitle", () => {
+describe("otherChatTitle", () => {
   it("keeps the title and names a Chat without one", () => {
-    expect(senderChatTitle("Release planning")).toBe("Release planning");
-    expect(senderChatTitle(null)).toBe("Untitled Chat");
+    expect(otherChatTitle("Release planning")).toBe("Release planning");
+    expect(otherChatTitle(null)).toBe("Untitled Chat");
   });
 });

@@ -23,6 +23,7 @@ import type {
 } from "../../api/generated/models";
 import { getApiErrorStatus } from "../../api/errors";
 import { createAuthenticatedBrowserFetch } from "../../api/fetch";
+import { groupDroppedMessages } from "./dropped-messages";
 import {
   type ChatHistory,
   type ChatMessagesResponse,
@@ -263,6 +264,10 @@ export function toChatHistory(
     // one the actions judge (turn-actions D12), and a loaded older page must
     // not report an older Chat state.
     latestRun: data.pages[0]?.latestRun ?? null,
+    droppedMessages: groupDroppedMessages(
+      data.pages.flatMap((page) => page.droppedMessages),
+      messages,
+    ),
   };
 }
 

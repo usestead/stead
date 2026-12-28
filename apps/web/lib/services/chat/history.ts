@@ -4,6 +4,7 @@ import type {
   ChatLatestRunResponse,
   ChatMessagesResponse as GeneratedChatMessagesResponse,
   CheckpointStatsResponse,
+  DroppedChatMessageResponse,
 } from "../../api/generated/models";
 import {
   isContextItemPart,
@@ -27,6 +28,7 @@ import {
   isChatMessageNoticePart,
   type ChatMessageNoticePart,
 } from "./chat-message-notice";
+import type { DroppedMessagesOfTurn } from "./dropped-messages";
 import { isJobNoticePart, type JobNoticePart } from "./job-notice";
 import {
   isCompactionContinuePart,
@@ -73,6 +75,8 @@ export type ChatMessagesResponse = {
    * Run the latest turn's actions judge, or null for a Chat with no Run.
    */
   latestRun: ChatLatestRunResponse | null;
+  /** The relays and notices that Stead dropped when a Run of this page ended. */
+  droppedMessages: Array<DroppedChatMessageResponse>;
 };
 
 function isCompaction(
@@ -89,7 +93,7 @@ function isCompaction(
 
 /** Adapt the generated unknown-part wire contract to the AI SDK UI facade. */
 export function normalizeChatMessagesResponse(
-  response: Pick<GeneratedChatMessagesResponse, "messages" | "latestRun">,
+  response: GeneratedChatMessagesResponse,
 ): ChatMessagesResponse {
   const messages: Array<ChatMessageResponse> = response.messages.map(
     (message) => ({
@@ -109,6 +113,7 @@ export function normalizeChatMessagesResponse(
     compaction: compaction ?? null,
     messages,
     latestRun: response.latestRun,
+    droppedMessages: response.droppedMessages,
   };
 }
 
@@ -117,6 +122,7 @@ export type ChatHistory = {
   messages: Array<UIMessage>;
   compaction: Compaction | null;
   latestRun: ChatLatestRunResponse | null;
+  droppedMessages: Array<DroppedMessagesOfTurn>;
 };
 
 /** The server context items this app renders. */

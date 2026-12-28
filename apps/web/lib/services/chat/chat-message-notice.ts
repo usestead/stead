@@ -68,7 +68,7 @@ export function isChatMessageNoticePart(
   );
 }
 
-/** The sender Chat's title at the time of the write, or a placeholder. */
-export function senderChatTitle(title: string | null): string {
+/** The recorded title of the other Chat, or a placeholder. */
+export function otherChatTitle(title: string | null): string {
   return title ?? "Untitled Chat";
 }

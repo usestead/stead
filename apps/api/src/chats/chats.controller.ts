@@ -313,6 +313,7 @@ export class ChatsController {
       latestRun: view.latestRun
         ? toChatLatestRunResponse(view.latestRun)
         : null,
+      droppedMessages: view.droppedMessages,
     };
   }
 

@@ -7,6 +7,7 @@
  */
 import type { ChatLatestRunResponse } from "./chatLatestRunResponse";
 import type { ChatMessageResponse } from "./chatMessageResponse";
+import type { DroppedChatMessageResponse } from "./droppedChatMessageResponse";
 
 export interface ChatMessagesResponse {
   messages: ChatMessageResponse[];
@@ -15,4 +16,6 @@ export interface ChatMessagesResponse {
    * @nullable
    */
   latestRun: ChatLatestRunResponse | null;
+  /** The fallback relays and failure notices that Stead dropped when a Run of this window ended, oldest first. A Run belongs to the window that holds its message or the reply to it, or another reply of the Run when its message has none. Two pages can report the same one. A relay is left out when a later Run replaced the reply. */
+  droppedMessages: DroppedChatMessageResponse[];
 }

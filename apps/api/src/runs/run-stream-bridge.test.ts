@@ -1332,6 +1332,28 @@ describe('createRunEventTranslator', () => {
     ]);
   });
 
+  it('gives no chunk for a dropped relay before or after the terminal event', () => {
+    const t = createRunEventTranslator('run-dropped');
+
+    const dropped = {
+      eventType: 'chat_message.dropped',
+      payload: {
+        kind: 'relay',
+        reason: 'write_chain_limit',
+        recipientChatId: '0b6f5499-dde4-43cf-89fe-037998a0fe64',
+        recipientTitle: 'Release planning',
+      },
+    };
+
+    expect(t.translate(dropped)).toEqual([]);
+    expect(t.finished()).toBe(false);
+
+    t.translate({ eventType: 'run.completed', payload: null });
+
+    expect(t.translate(dropped)).toEqual([]);
+    expect(t.finished()).toBe(true);
+  });
+
   it('drops a step-cap event missing its numeric fields', () => {
     const t = createRunEventTranslator('run-14');
     expect(

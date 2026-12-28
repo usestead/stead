@@ -113,7 +113,11 @@ describe('ChatsController', () => {
         .mockResolvedValue(chat),
       getChatMessages: vi
         .fn<ChatsControllerService['getChatMessages']>()
-        .mockResolvedValue({ messages: chatMessages, latestRun: undefined }),
+        .mockResolvedValue({
+          messages: chatMessages,
+          latestRun: undefined,
+          droppedMessages: [],
+        }),
       updateChat: vi
         .fn<ChatsControllerService['updateChat']>()
         .mockResolvedValue(chat),
@@ -312,17 +316,24 @@ describe('ChatsController', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('returns an empty message list for an owned chat with no messages', async () => {
+  it('returns what the service read for an owned chat with no messages', async () => {
+    const dropped = { runId: 'run-1', kind: 'relay' };
+
     const { controller } = makeController({
       getChatMessages: vi.fn().mockResolvedValue({
         messages: [],
         latestRun: undefined,
+        droppedMessages: [dropped],
       }),
     });
 
     await expect(
       controller.getChatMessages('verified-user', chat.id, { limit: 100 }),
-    ).resolves.toEqual({ messages: [], latestRun: null });
+    ).resolves.toEqual({
+      messages: [],
+      latestRun: null,
+      droppedMessages: [dropped],
+    });
   });
 
   it('passes message history pagination options to the service', async () => {
@@ -1068,6 +1079,7 @@ describe('ChatsController response plumbing', () => {
     chatsService.getChatMessages.mockResolvedValue({
       messages: [],
       latestRun: undefined,
+      droppedMessages: [],
     });
 
     await controller.getChatMessages('u', chatId, {

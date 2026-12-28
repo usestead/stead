@@ -1065,12 +1065,17 @@ The web client MUST show a delivered fallback relay and a delivered failure noti
 
 ### Requirement: The transcript shows a relay or a notice that Stead dropped
 
-When Stead drops a fallback relay or a failure notice, the web client MUST show the owner a notice. The notice MUST be in the Chat of the Run that ended. The notice MUST name the kind and the reason.
+When Stead drops a fallback relay or a failure notice, the web client MUST show the owner a notice. The notice MUST be in the Chat of the Run that ended. The notice MUST name the kind and the reason. The web client MUST NOT show the notice of a fallback relay after a later Run replaces its reply.
 
 #### Scenario: The limit dropped a relay
 
 - **WHEN** the owner opens Chat B after the limit dropped the fallback relay of its Run
 - **THEN** the transcript shows that the reply did not go to Chat A because the write chain reached its limit
+
+#### Scenario: A Regenerate sends the reply that the limit dropped
+
+- **WHEN** the limit dropped the fallback relay of a Run, and the relay of a Regenerate then goes to Chat A
+- **THEN** the transcript of Chat B shows no notice of a dropped fallback relay
 
 ### Requirement: A Chat-to-Chat message stays out of the public view
 

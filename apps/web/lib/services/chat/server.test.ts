@@ -168,6 +168,7 @@ describe("fetchDraftChatMessages", () => {
             messages: firstPageMessages,
             compaction: null,
             latestRun: null,
+            droppedMessages: [],
           }),
           {
             status: 200,
@@ -204,7 +205,12 @@ describe("fetchDraftChatMessages", () => {
     const fetchMock = vi.fn<typeof fetch>(() =>
       Promise.resolve(
         new Response(
-          JSON.stringify({ messages: [], compaction: null, latestRun: null }),
+          JSON.stringify({
+            messages: [],
+            compaction: null,
+            latestRun: null,
+            droppedMessages: [],
+          }),
           {
             status: 200,
             headers: { "content-type": "application/json" },
@@ -221,6 +227,7 @@ describe("fetchDraftChatMessages", () => {
       messages: [],
       compaction: null,
       latestRun: null,
+      droppedMessages: [],
     });
   });
 

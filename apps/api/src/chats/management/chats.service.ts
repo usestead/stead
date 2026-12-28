@@ -57,6 +57,17 @@ import {
   prepareChatDeletion,
   stopAndReleaseJob,
 } from './chat-deletion-stages';
+import {
+  DroppedChatMessagesRepository,
+  type DroppedChatMessageOfRun,
+} from './dropped-chat-messages.repository';
+
+/** One window of the owner history, and what the same snapshot says of it. */
+type ChatHistoryWindow = {
+  messages: Array<ChatMessageResponseRow>;
+  latestRun: Run | undefined;
+  droppedMessages: Array<DroppedChatMessageOfRun>;
+};
 
 /** Convert owner pin admission outcomes without exposing another owner's Chat. */
 function workspacePinChangeSucceeded(
@@ -164,10 +175,7 @@ export class ChatsService {
     chatId: string,
     ownerUserId: string,
     options: { limit: number; beforeSeq?: number; targetSeq?: number },
-  ): Promise<
-    | { messages: Array<ChatMessageResponseRow>; latestRun: Run | undefined }
-    | undefined
-  > {
+  ): Promise<ChatHistoryWindow | undefined> {
     return this.tenantDb.runAs(
       ownerUserId,
       (tx) => this.loadHistoryWindow(tx, chatId, ownerUserId, options),
@@ -176,7 +184,8 @@ export class ChatsService {
   }
 
   /**
-   * The requested window plus the Chat's newest Run, from the same snapshot.
+   * The requested window, the Chat's newest Run, and the relays and notices
+   * that the Runs of the window dropped, from the same snapshot.
    * Each checkpoint in the window gets its absorbed user/assistant count from
    * one aggregate read, so a page never loads the rest of the chat.
    */
@@ -185,10 +194,7 @@ export class ChatsService {
     chatId: string,
     ownerUserId: string,
     options: { limit: number; beforeSeq?: number; targetSeq?: number },
-  ): Promise<
-    | { messages: Array<ChatMessageResponseRow>; latestRun: Run | undefined }
-    | undefined
-  > {
+  ): Promise<ChatHistoryWindow | undefined> {
     const chat = await new ChatsRepository(tx).findById(chatId, ownerUserId);
 
     if (!chat) {
@@ -212,6 +218,9 @@ export class ChatsService {
         chatId,
         ownerUserId,
       ),
+      droppedMessages: await new DroppedChatMessagesRepository(
+        tx,
+      ).findForWindow(scope, window),
     };
   }
 
