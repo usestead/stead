@@ -291,8 +291,10 @@ keep open only the tasks that own the tool path: 2.2, 2.3, 2.10, 2.11, and 2.12.
 Create this layer with `$gh-stack` before `$openspec-sync-specs` writes, and only after the layers
 above are published and their CI is green.
 
-- [ ] 5.1 Run `$openspec-sync-specs`, and set `spec` in the frontmatter of the changed reference pages. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
-- [ ] 5.2 Check the synced `conversation-reads`, `native-file-tools`, `run-steering`, `durable-runs`, and `context-injection` text against each other and against `chat-messaging` for one meaning of each term.
+- [x] 5.1 Run `$openspec-sync-specs`, and set `spec` in the frontmatter of the changed reference pages. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+      The main specs hold each delta requirement of the 14 capabilities unchanged, and both validations exit 0. `write.md`, `chat.md`, and `mutation-recovery.md` name `chat-messaging` in `spec`.
+- [x] 5.2 Check the synced `conversation-reads`, `native-file-tools`, `run-steering`, `durable-runs`, and `context-injection` text against each other and against `chat-messaging` for one meaning of each term.
+      The check corrected three statements in the deltas and the main specs: the settings of a Run that the host starts, the start after a compaction Run, and the body of a `chat` item.
 - [ ] 5.3 Confirm archive readiness from GitHub: approval of the proposal, and CI, reviews, and threads of each layer.
 
 Archive movement follows the tasks above. The finalize draft, its self-review, and its review loop
