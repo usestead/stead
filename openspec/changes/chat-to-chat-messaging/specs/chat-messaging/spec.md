@@ -537,7 +537,7 @@ A Run that a Chat-to-Chat message started can end before its first model request
 
 ### Requirement: The context item records its message as separate fields
 
-The stored context item MUST record the kind of the message, the sender Chat, the source Run, and the body as separate fields. These fields MUST be in addition to the text for the model that `context-injection` stores.
+The stored context item MUST record the kind of the message, the sender Chat, and the source Run as separate fields. It MUST record the body, if it has one, as one more field. These fields MUST be in addition to the text for the model that `context-injection` stores.
 
 #### Scenario: The stored item names its sender Chat
 
@@ -641,7 +641,7 @@ The context item of a written message MUST hold the body from its start up to th
 
 ### Requirement: A body artifact needs a way to read it
 
-Stead MUST store the artifact of a long body only when the Run that takes the message can read its locator with `read`. If that Run cannot read it, or Stead cannot store it, the item MUST hold only the inline part. The item MUST then say how many characters it left out.
+Stead MUST store the artifact of a long body only when the Run that takes the message can read its locator with `read`. If that Run cannot read it, or Stead cannot store it, the item MUST hold only the inline part. The item of a long written body MUST then say how many characters it left out.
 
 #### Scenario: The Run has no read tool
 
@@ -746,11 +746,11 @@ The body of a fallback relay MUST be the text parts of the final reply, up to th
 
 - **WHEN** the final reply holds 50,000 characters of text
 - **THEN** the item holds the start of that text and the `chat://` locator of the reply
-- **AND** a `read` of that locator returns the full text while the owner does not replace that reply
+- **AND** a `read` of that locator returns that text as `conversation-reads` reads a message, while the owner does not replace that reply
 
 ### Requirement: The context item of a fallback relay is information
 
-The context item of a fallback relay MUST say that the body is a final reply. It MUST say that a message of this Chat started the Run of that reply. It MUST say that the body is information and that no message back is necessary. It MUST NOT tell the model to treat the body as a request.
+The context item of a fallback relay MUST say that the body is a final reply. It MUST say that the Run of that reply answered a message of this Chat. It MUST say that the body is information and that no message back is necessary. It MUST NOT tell the model to treat the body as a request.
 
 #### Scenario: A relay reaches the Chat that wrote first
 

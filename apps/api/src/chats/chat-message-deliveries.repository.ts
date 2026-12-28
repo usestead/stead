@@ -8,14 +8,13 @@ import { and, asc, eq } from 'drizzle-orm';
 
 import { storableText } from '../common/storable-json';
 
-import {
-  chatDeliveries,
-  type ChatDelivery,
-  type ChatMessageKind,
-} from '../db/schema';
+import { chatDeliveries, type ChatDelivery } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
-import { holdsChatMessageItem } from './chat-message-item';
+import {
+  holdsChatMessageItem,
+  type ChatMessageContent,
+} from './chat-message-item';
 import { MessagesRepository } from './chats-repository';
 import {
   eligibleChatItem,
@@ -23,15 +22,23 @@ import {
 } from './deliveries/boundary-items';
 import { startedItsRun } from './deliveries/undispatched-items';
 
-export type NewChatMessage = {
+/**
+ * The content of a message to store. A fallback relay and a failure notice also
+ * name the written message that they answer, by its delivery id.
+ */
+export type NewChatMessageContent =
+  | Extract<ChatMessageContent, { kind: 'written' }>
+  | (Exclude<ChatMessageContent, { kind: 'written' }> & {
+      readonly answersDeliveryId: string;
+    });
+
+export type NewChatMessage = NewChatMessageContent & {
   /** The recipient Chat. */
   chatId: string;
   ownerUserId: string;
   senderChatId: string;
-  kind: ChatMessageKind;
   /** The title of the sender Chat at the write; null for a Chat without one. */
   title: string | null;
-  body: string;
   sourceRun: {
     id: string;
     permissionMode: PermissionMode;
@@ -44,6 +51,27 @@ export type DeliveredChatMessage = {
   /** Whether the message started the Run that took it, or joined that Run. */
   readonly started: boolean;
 };
+
+function contentColumns(
+  content: NewChatMessageContent,
+): Partial<typeof chatDeliveries.$inferInsert> {
+  const { kind } = content;
+
+  if (kind === 'failure') {
+    const { answersDeliveryId, endedRunStatus } = content;
+
+    return { messageKind: kind, answersDeliveryId, endedRunStatus };
+  }
+
+  // A model can write U+0000 or a lone surrogate, which Postgres rejects.
+  const messageBody = storableText(content.body);
+
+  if (kind === 'written') return { messageKind: kind, messageBody };
+
+  const { answersDeliveryId, replySeq } = content;
+
+  return { messageKind: kind, messageBody, answersDeliveryId, replySeq };
+}
 
 export class ChatMessageDeliveriesRepository {
   constructor(private readonly db: Db) {}
@@ -62,10 +90,8 @@ export class ChatMessageDeliveriesRepository {
         mode: 'chat',
         parts: [],
         settings: { permissionMode: sourceRun.permissionMode },
-        messageKind: message.kind,
         messageTitle: message.title,
-        // A model can write U+0000 or a lone surrogate, which Postgres rejects.
-        messageBody: storableText(message.body),
+        ...contentColumns(message),
         sourceRunId: sourceRun.id,
         writeChainId: sourceRun.writeChainId,
       })

@@ -185,6 +185,7 @@ export class ChatMessageWriter {
         ),
         writeChainId: source.writeChainId,
       },
+      kind: 'written',
       body,
     });
 

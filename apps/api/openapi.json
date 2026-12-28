@@ -7499,7 +7499,7 @@
           },
           "messageKind": {
             "type": "string",
-            "enum": ["written"],
+            "enum": ["written", "relay", "failure"],
             "description": "The kind of a Chat-to-Chat message."
           },
           "senderLocator": {

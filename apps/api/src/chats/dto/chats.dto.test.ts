@@ -102,16 +102,21 @@ describe('toChatDeliveryResponse', () => {
     expect(message.command).toBeNull();
   });
 
-  it.each(['Planner', null])(
-    'names the sender of a Chat-to-Chat message with the title %s, and neither its body nor the mode of its source Run',
-    (title) => {
+  it.each([
+    ['written', 'Planner'],
+    ['written', null],
+    ['relay', 'Planner'],
+    ['failure', 'Planner'],
+  ] as const)(
+    'names the sender of a %s Chat-to-Chat message with the title %s, and neither its body nor the mode of its source Run',
+    (messageKind, title) => {
       const item = chatDeliveryRow({
         producer: 'chat',
         mode: 'chat',
         senderRef: '22222222-2222-4222-8222-222222222222',
         parts: [],
         settings: { permissionMode: 'bypass' },
-        messageKind: 'written',
+        messageKind,
         messageTitle: title,
         messageBody: 'Review round 3',
         sourceRunId: '55555555-5555-4555-8555-555555555555',
@@ -122,7 +127,7 @@ describe('toChatDeliveryResponse', () => {
         id: item.id,
         chatId: item.chatId,
         producer: 'chat',
-        messageKind: 'written',
+        messageKind,
         senderLocator: 'chat://22222222-2222-4222-8222-222222222222',
         senderTitle: title,
         mode: 'chat',

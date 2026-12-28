@@ -259,7 +259,7 @@ export const chatDeliveryResponseSchema = z.object({
     )
     .optional(),
   messageKind: z
-    .literal("written")
+    .enum(["written", "relay", "failure"])
     .describe("The kind of a Chat-to-Chat message.")
     .optional(),
   senderLocator: z

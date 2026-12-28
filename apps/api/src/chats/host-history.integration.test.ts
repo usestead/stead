@@ -462,19 +462,34 @@ describe('seeded host history boundaries', () => {
   it('A Chat-to-Chat message stays out of the public view', async () => {
     const senderChatId = randomUUID();
 
-    const item = createChatMessageItem({
-      runId: randomUUID(),
-      message: {
-        kind: 'written',
-        senderChatId,
-        sourceRunId: randomUUID(),
-        title: 'PRIVATE_SENDER_TITLE',
-        body: 'PRIVATE_MESSAGE_BODY',
-      },
-      started: true,
-      artifactLocator: 'artifact://write-3',
-      writeOffered: true,
-    });
+    const answer = {
+      body: 'PRIVATE_MESSAGE_BODY',
+      replySeq: 7,
+      endedRunStatus: 'failed',
+      answersDeliveryId: randomUUID(),
+    } as const;
+
+    const contents = [
+      { kind: 'written', body: 'PRIVATE_MESSAGE_BODY' },
+      { kind: 'relay', ...answer },
+      { kind: 'failure', ...answer },
+    ] as const;
+
+    const items = contents.map((content) =>
+      createChatMessageItem({
+        runId: randomUUID(),
+        message: {
+          ...content,
+          senderChatId,
+          sourceRunId: randomUUID(),
+          title: 'PRIVATE_SENDER_TITLE',
+        },
+        started: true,
+        artifactLocator:
+          content.kind === 'written' ? 'artifact://write-3' : undefined,
+        writeOffered: true,
+      }),
+    );
 
     const chatId = await tenantDb.runAs(owner, async (tx) => {
       const { id } = await new ChatsRepository(tx).create({
@@ -490,7 +505,7 @@ describe('seeded host history boundaries', () => {
         chatId: id,
         role: 'user',
         senderUserId: owner,
-        parts: [item, { type: 'text', text: 'Owner text' }],
+        parts: [...items, { type: 'text', text: 'Owner text' }],
       });
 
       await messages.create({
@@ -503,7 +518,7 @@ describe('seeded host history boundaries', () => {
       const started = await messages.create({
         chatId: id,
         role: 'user',
-        parts: [item],
+        parts: items,
       });
 
       await messages.create({
@@ -512,19 +527,21 @@ describe('seeded host history boundaries', () => {
         parts: [{ type: 'text', text: 'Second reply' }],
         inReplyTo: started.id,
       });
-      await new ChatMessageDeliveriesRepository(tx).insertPending({
-        chatId: id,
-        ownerUserId: owner,
-        senderChatId,
-        kind: 'written',
-        title: 'PRIVATE_SENDER_TITLE',
-        body: 'PRIVATE_MESSAGE_BODY',
-        sourceRun: {
-          id: randomUUID(),
-          permissionMode: 'default',
-          writeChainId: randomUUID(),
-        },
-      });
+
+      for (const content of contents) {
+        await new ChatMessageDeliveriesRepository(tx).insertPending({
+          ...content,
+          chatId: id,
+          ownerUserId: owner,
+          senderChatId,
+          title: 'PRIVATE_SENDER_TITLE',
+          sourceRun: {
+            id: randomUUID(),
+            permissionMode: 'default',
+            writeChainId: randomUUID(),
+          },
+        });
+      }
 
       return id;
     });
@@ -562,7 +579,7 @@ describe('seeded host history boundaries', () => {
 
     const ownerFork = await chats.forkChat(chatId, owner);
 
-    expect(await pendingOf(chatId)).toHaveLength(1);
+    expect(await pendingOf(chatId)).toHaveLength(contents.length);
     expect(await pendingOf(ownerFork.id)).toEqual([]);
   });
 

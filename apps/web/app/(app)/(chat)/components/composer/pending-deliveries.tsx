@@ -34,6 +34,20 @@ export type PendingDeliveriesProps = {
   onEdit: (item: ChatDeliveryResponse) => void;
 };
 
+/** What a Chat-to-Chat message is, and the title of its sender Chat. */
+function chatMessageText({
+  messageKind,
+  senderTitle,
+}: ChatDeliveryResponse): string {
+  const title = senderChatTitle(senderTitle ?? null);
+
+  if (messageKind === "relay") return `Final reply from ${title}`;
+
+  if (messageKind === "failure") return `The Run in ${title} did not complete`;
+
+  return `From ${title}`;
+}
+
 /** What a row shows of the item: its text, its attachment count for a message
  *  with no text, or where a host item comes from. */
 function previewText(item: ChatDeliveryResponse): string {
@@ -44,8 +58,7 @@ function previewText(item: ChatDeliveryResponse): string {
       ? `${item.monitorSource} progress`
       : "Bash progress notice";
 
-  if (item.producer === "chat")
-    return `From ${senderChatTitle(item.senderTitle ?? null)}`;
+  if (item.producer === "chat") return chatMessageText(item);
   const text = deliveryText(item);
 
   if (text !== "") return text;
@@ -155,7 +168,7 @@ function PendingRow(props: RowActionsProps) {
  * Pending owner messages, job notices, and Chat-to-Chat messages above the
  * composer, in delivery order. Owner items can be hurried, edited, or deleted.
  * A job notice shows its locator and state, and a Chat-to-Chat message shows
- * the title of its sender Chat. Both offer delete only.
+ * its kind and the title of its sender Chat. Both offer delete only.
  * A paused queue that holds an owner item is labelled paused.
  *
  * @summary producer-aware pending items above the composer

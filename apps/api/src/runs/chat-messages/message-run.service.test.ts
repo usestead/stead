@@ -157,6 +157,7 @@ function setup(
         chat,
         sender: { id: 'chat-a', title: 'Planner' },
         source,
+        kind: 'written',
         body: 'Review round 3',
       }),
   };

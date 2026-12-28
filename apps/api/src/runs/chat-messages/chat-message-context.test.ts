@@ -20,6 +20,7 @@ const CHAT_B = '33333333-3333-4333-8333-333333333333';
 const SOURCE_RUN_ID = '44444444-4444-4444-8444-444444444444';
 const MESSAGE_ID = '55555555-5555-4555-8555-555555555555';
 const DELIVERY_ID = '66666666-6666-4666-8666-666666666666';
+const ANSWERED_ID = '88888888-8888-4888-8888-888888888888';
 const LONG_BODY = `${'x'.repeat(16_000)}TAIL`;
 
 const run = {
@@ -45,6 +46,19 @@ const delivery = (overrides: Partial<ChatDelivery> = {}) =>
     sourceRunId: SOURCE_RUN_ID,
     ...overrides,
   });
+
+const relay = {
+  messageKind: 'relay' as const,
+  answersDeliveryId: ANSWERED_ID,
+  replySeq: 7,
+};
+
+const failure = {
+  messageKind: 'failure' as const,
+  messageBody: null,
+  answersDeliveryId: ANSWERED_ID,
+  endedRunStatus: 'expired' as const,
+};
 
 function setup(
   input: {
@@ -124,6 +138,47 @@ describe('createChatMessageContext', () => {
     ]);
     expect(artifacts).toEqual([]);
     expect(nextSeq).not.toHaveBeenCalled();
+  });
+
+  it('authors a fallback relay and a failure notice', async () => {
+    const { items, artifacts } = await setup({
+      deliveries: [delivery(relay), delivery(failure)],
+    }).context;
+
+    const sender = { senderChatId: CHAT_A, sourceRunId: SOURCE_RUN_ID };
+
+    expect(items.map(({ data }) => data.payload)).toEqual([
+      {
+        ...sender,
+        kind: 'relay',
+        relation: 'started',
+        title: 'Planner',
+        body: 'Review round 3',
+        replyLocator: `chat://${CHAT_A}/7`,
+      },
+      {
+        ...sender,
+        kind: 'failure',
+        relation: 'joined',
+        title: 'Planner',
+        endedRunStatus: 'expired',
+      },
+    ]);
+    expect(artifacts).toEqual([]);
+  });
+
+  it('reserves no artifact number for a long fallback relay', async () => {
+    const { context, nextSeq } = setup({
+      deliveries: [delivery({ ...relay, messageBody: LONG_BODY })],
+    });
+
+    const { items, artifacts } = await context;
+
+    expect(nextSeq).not.toHaveBeenCalled();
+    expect(artifacts).toEqual([]);
+    expect(items[0]?.data.text).toContain(
+      `The full reply is at chat://${CHAT_A}/7.`,
+    );
   });
 
   it('authors nothing on a message that already holds the item', async () => {
@@ -247,6 +302,9 @@ describe('createChatMessageContext', () => {
     { senderRef: null },
     { sourceRunId: null },
     { messageBody: null },
+    { ...relay, messageBody: null },
+    { ...relay, replySeq: null },
+    { ...failure, endedRunStatus: null },
   ])('rejects a row the datastore cannot hold: %o', async (missing) => {
     await expect(
       setup({ deliveries: [delivery(missing)] }).context,

@@ -222,6 +222,7 @@ describe('ChatMessageWriter.write', () => {
         permissionMode: 'default',
         writeChainId: 'chain-1',
       },
+      kind: 'written',
       body: 'Review round 3',
     });
     expect(t.charge).toHaveBeenCalledExactlyOnceWith('chain-1', 'owner-1', 100);

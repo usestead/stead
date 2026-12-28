@@ -209,7 +209,7 @@ A switch that turns a whole group on or off belongs in that group's card header 
 
 ### Pending rows (`pending-deliveries.tsx`)
 
-- **Surface:** one row per waiting message, in delivery order, above the input card: `rounded-md`, a 1px border, `bg-background`, no shadow, no tint. The mode is a small Slate word (`Queued`, `Steer`, `Interrupt`), not a colored badge. A message from another Chat has the word `Message` and shows `From` with the title of that Chat.
+- **Surface:** one row per waiting message, in delivery order, above the input card: `rounded-md`, a 1px border, `bg-background`, no shadow, no tint. The mode is a small Slate word (`Queued`, `Steer`, `Interrupt`), not a colored badge. A message from another Chat has the word `Message` and shows what it is with the title of that Chat: `From` for a written message, `Final reply from` for a fallback relay, and `The Run in … did not complete` for a failure notice.
 - **Text:** at most two lines (`line-clamp-2`); Edit reveals the rest, which is why an ellipsis is honest here.
 - **Actions:** ghost `icon-sm` buttons at the row's end, each named by a tooltip and a screen-reader label: Steer now (queue rows), Interrupt now (queue and steer rows), Edit, Delete. A job notice and a message from another Chat take only Delete. An action a row cannot take is absent, not disabled.
 - **Paused:** when no Run is live, one Slate line above the rows says nothing runs until the owner sends or steers an item. It is text, not an alert: a paused queue is a state, not a failure.
