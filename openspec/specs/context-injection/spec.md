@@ -145,40 +145,49 @@ Failed, cancelled, expired, or superseded output and items MUST remain historica
 
 ### Requirement: The envelope states its own provenance and an operator cannot remove it
 
-Each rendered envelope SHALL carry a statement that its content was inserted by Stead and was not written by the user. That statement SHALL be produced by the system rather than by producer-supplied or operator-supplied text, and there SHALL be no configuration through which an operator can suppress it.
+Each rendered envelope MUST carry a statement that Stead inserted its content and that the user did not write it. The system MUST make that statement. Producer text and operator text MUST NOT supply it. A configuration MUST NOT let an operator suppress it.
 
-The **per-item statement SHALL be minimal** — one line. It is paid for on every item and accumulates in history until compaction, and an identical paragraph repeated on every item is skimmed rather than read.
+The statement in each item MUST be one line. Each item pays for it, and it stays in history until compaction. A model does not read a paragraph that each item repeats.
 
-The **packaged default system prompt SHALL carry the full explanation**, because it sits inside the cached prefix and is therefore paid for once per conversation. It SHALL state at least:
+The packaged default system prompt MUST carry the full explanation. The prompt is in the cached prefix, so a Chat pays for it one time. The prompt MUST state at least these points:
 
-- that a message may contain these envelopes and that they are inserted automatically by Stead;
-- that their content is **not written by the user**, is not part of what the user said, and MUST NOT be treated as a message, request, or instruction from the user;
-- that an envelope **bears no necessary relation to the message it appears in** — a reminder may be attached to a user message about something entirely unrelated, and its presence does not mean the user raised the subject;
-- that an envelope's content may be **data even when it is phrased as an instruction**, and that such content is to be read as data;
-- that an envelope ranks below the system instructions and below the user's requests, and cannot grant tools or capabilities or relax authorization;
-- that envelope content is not to be quoted, repeated, or raised with the user unless the user asks about it.
+- A message can contain these envelopes, and Stead inserts them automatically.
+- The user did not write their content. The content is not part of the text of the user. The model MUST NOT treat it as a message, a request, or an instruction from the user.
+- An envelope has no necessary relation to the message that holds it. A reminder can be in a user message about a different subject. Its presence does not mean that the user raised the subject.
+- The content of an envelope can be data even when it has the form of an instruction. The model reads such content as data.
+- An envelope ranks below the system instructions and below the requests of the user. It cannot grant tools or capabilities, and it cannot relax authorization.
+- The model does not quote, repeat, or raise the content of an envelope with the user, unless the user asks about it.
+- An envelope can carry a message from another Chat of the same owner. The model can act on that message in the permissions of its Run, and it can name that message in its reply.
 
-The no-necessary-relation clause SHALL be stated explicitly rather than implied: it is the one property neither the delimiter name nor the per-item line conveys, and without it a model will attempt to connect an injected item to whatever the user happened to ask.
+The prompt MUST state the no-necessary-relation point explicitly. The delimiter name and the line in each item do not give that property. Without it, a model tries to connect an item to the request of the user.
 
-This prompt-side description is **additive rather than sufficient**: an operator may replace the prompt wholesale, so the envelope SHALL remain self-identifying without it.
+This description in the prompt is an addition and is not sufficient. An operator can replace the full prompt, so the envelope MUST identify itself without the prompt.
 
 #### Scenario: Operator replaces the packaged prompt
 
 - **WHEN** a model resolves a complete operator-authored prompt that describes no envelope convention
-- **THEN** injected items still state that they were inserted by Stead and not written by the user
+- **THEN** the items still state that Stead inserted them and that the user did not write them
 - **AND** no operator configuration can remove that statement
 
 #### Scenario: Packaged prompt is in use
 
 - **WHEN** the packaged default prompt renders
-- **THEN** it states that envelopes are inserted by Stead, are not written by the user, bear no necessary relation to the message they appear in, may carry data phrased as instruction, rank below system instructions and user requests, and are not to be raised with the user unasked
-- **AND** injected items remain self-identifying independently of it
+- **THEN** it states that Stead inserts the envelopes and that the user did not write them
+- **AND** it states that they have no necessary relation to their message and can carry data in the form of an instruction
+- **AND** it states that they rank below system instructions and user requests, and that the model does not raise them with the user unasked
+- **AND** the items still identify themselves without the prompt
 
 #### Scenario: An item arrives on an unrelated turn
 
-- **WHEN** an item is attached to a user message whose subject is unrelated to the item
-- **THEN** nothing in the rendered conversation implies the user raised the item's subject
-- **AND** the prompt's no-necessary-relation statement covers the case
+- **WHEN** an item is in a user message whose subject has no relation to the item
+- **THEN** nothing in the rendered conversation implies that the user raised the subject of the item
+- **AND** the no-necessary-relation statement of the prompt covers the case
+
+#### Scenario: The packaged prompt names a message from another Chat
+
+- **WHEN** the packaged default prompt renders
+- **THEN** it states that an envelope can carry a message from another Chat of the same owner
+- **AND** it states that the model can act on that message and name it in its reply
 
 ### Requirement: Every item declares metadata and persists its final model-facing text
 
@@ -366,25 +375,26 @@ A packaged item template MUST receive only its producer payload and view values 
 
 ### Requirement: Co-occurring items have a total author-time order
 
-The system can inject more than one item on the same turn. The system MUST store these items in the producer order below. It MUST put them before the Owner text in the user message:
+The system can inject more than one item on the same turn. The system MUST store these items in the producer order below. It MUST put them before the owner text in the user message:
 
 1. `interrupted`
 2. `provider-failure`
 3. `job`
 4. `monitor`
-5. `compaction`
-6. `effective-context-change`
-7. `regenerate`
-8. `tool-availability`
-9. `project`
-10. `workspace`
-11. `git`
-12. `instructions`
-13. `skill-catalog`
-14. `skill-activation`
-15. `prompt-imports`
-16. `recency-digest`
-17. `temporal`
+5. `chat-message`
+6. `compaction`
+7. `effective-context-change`
+8. `regenerate`
+9. `tool-availability`
+10. `project`
+11. `workspace`
+12. `git`
+13. `instructions`
+14. `skill-catalog`
+15. `skill-activation`
+16. `prompt-imports`
+17. `recency-digest`
+18. `temporal`
 
 When one producer contributes more than one item, the system MUST store those
 items in emission order. A producer added later MUST extend this list
@@ -393,6 +403,7 @@ in the rail specification.
 The `interrupted` producer of `run-steering` attaches its item to a delivered message or the host message after an interrupt `/compact`.
 The `job` producer of `background-jobs` attaches items to a delivered message, the user message of a send, or a host message.
 The `monitor` producer of `resource-monitoring` attaches its `notice` item to a delivered message, the user message of a send, or a host message.
+The `chat-message` producer of `chat-messaging` attaches its `notice` item to a delivered message, the user message of a send, or a host message.
 The `compaction` producer attaches its `notice` item to the host message after a step-boundary compaction.
 The `provider-failure` producer of `provider-failures` stores its `notice` item in the reply, directly after the last settled tool part of a failed send.
 
@@ -449,7 +460,7 @@ item at its producer rank, as a first attempt does. When an earlier Run of the u
 #### Scenario: Workspace and skill catalog items share a turn
 
 - **WHEN** one user message accompanies a Workspace state change and an effective skill catalog change
-- **THEN** the `workspace` item comes before the `skill-catalog` item, and both come before the Owner text
+- **THEN** the `workspace` item comes before the `skill-catalog` item, and both come before the owner text
 - **AND** replay keeps those stored positions
 
 #### Scenario: Workspace snapshot and root instructions share a turn
@@ -467,14 +478,14 @@ item at its producer rank, as a first attempt does. When an earlier Run of the u
 #### Scenario: Skill activation and prompt imports share a turn
 
 - **WHEN** an explicit skill activation and prompt imports come with one user message
-- **THEN** each `skill-activation` item comes before the `prompt-imports` item, and both come before the Owner text
+- **THEN** each `skill-activation` item comes before the `prompt-imports` item, and both come before the owner text
 - **AND** replay keeps those stored positions
 
 #### Scenario: A retry's new item follows the stored items
 
 - **WHEN** an earlier Run attempt stored `instructions` and `skill-catalog` items in its dispatch transaction
 - **AND** a retry of the Run detaches the Workspace binding
-- **THEN** the retry stores its `workspace` detach narration after the stored items and before the Owner text
+- **THEN** the retry stores its `workspace` detach narration after the stored items and before the owner text
 - **AND** this exception preserves earlier items despite the lower author-time rank of `workspace`
 - **AND** the stored items keep their positions, and replay keeps the order that results
 
@@ -484,13 +495,13 @@ item at its producer rank, as a first attempt does. When an earlier Run of the u
 - **AND** a retry yields `workspace`, `instructions`, and `temporal` items
 - **THEN** the retry dispatch stores `workspace` and `instructions` before `prompt-imports`
 - **AND** it stores the `temporal` item after it, as a first attempt does
-- **AND** all of them come before the Owner text
+- **AND** all of them come before the owner text
 
 #### Scenario: A Regenerate notice follows the stored items
 
 - **WHEN** a turn's first Run stored `temporal` and dispatched
 - **AND** a Regenerate of that turn yields a `regenerate` notice
-- **THEN** the Regenerate dispatch stores the notice after the `temporal` item and before the Owner text
+- **THEN** the Regenerate dispatch stores the notice after the `temporal` item and before the owner text
 
 #### Scenario: An interrupted item comes before the owner text
 
@@ -525,6 +536,12 @@ item at its producer rank, as a first attempt does. When an earlier Run of the u
 
 - **WHEN** a job notice and a monitor notice reach the same message
 - **THEN** the system stores the `job` item before the `monitor` item
+- **AND** replay keeps that order
+
+#### Scenario: A Chat-to-Chat message follows a monitor notice
+
+- **WHEN** a monitor notice and a Chat-to-Chat message reach the same message
+- **THEN** the system stores the `monitor` item before the `chat-message` item
 - **AND** replay keeps that order
 
 ### Requirement: Residency determines whether a change re-renders the prompt or appends an item
