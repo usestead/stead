@@ -4,7 +4,9 @@ read_when:
   - you are creating a file or replacing its whole contents
   - you need to know when create and replace refuse
   - you are sending a message to another Chat, or need to know what comes back
-spec: native-file-tools
+spec:
+  - native-file-tools
+  - chat-messaging
 configured_by:
   - ../../operator/native-files.md
   - ../../operator/knowledge.md

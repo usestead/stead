@@ -3,7 +3,9 @@ summary: "How a native mutation is fenced before it changes bytes, and what to d
 read_when:
   - a mutation attempt may have run and you need to know whether it is safe to retry
   - you need to know what a redelivered Run does with a started mutation
-spec: native-file-tools
+spec:
+  - native-file-tools
+  - chat-messaging
 configured_by:
   - ../operator/native-files.md
 ---
