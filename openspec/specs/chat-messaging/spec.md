@@ -102,7 +102,7 @@ An owner send, an owner follow-up, and an owner `/compact` each set the owner-ac
 
 #### Scenario: A compact sets the owner-accepted mode
 
-- **WHEN** the owner sends with `default` in Chat B, and then sends `/compact` with `bypass` to the idle Chat
+- **WHEN** the owner sends with `default` in Chat B, and then sends `/compact` with `bypass` while Chat B has no live Run
 - **THEN** the owner-accepted mode of Chat B is `bypass`
 
 ### Requirement: A Chat without an owner-accepted mode gets no Chat-to-Chat message
@@ -232,7 +232,7 @@ Stead MUST commit five records in one owner transaction. They are the pending it
 
 #### Scenario: A failed enqueue leaves no trace
 
-- **WHEN** a Run writes to an idle Chat, and the insertion of the first queue job fails
+- **WHEN** a Run writes to a Chat with no live Run, and the insertion of the first queue job fails
 - **THEN** `write` returns an error
 - **AND** the recipient Chat has no pending item, no host message, and no Run
 - **AND** the count of the write chain does not change
@@ -497,7 +497,7 @@ A Chat-to-Chat message MUST start a Run on a recipient Chat whose queue is pause
 
 A successful `write` on a Chat locator MUST return the canonical locator and one delivery value. `started` means that this message started a Run. `steered` means that the live Run takes this message at a step boundary. `queued` means that this message is pending for a later Run. The result MUST NOT hold the body or content of the recipient Chat.
 
-#### Scenario: A write to an idle Chat reports a start
+#### Scenario: A write to a Chat with no live Run reports a start
 
 - **WHEN** a Run writes to a Chat with no live Run and no pending Chat-to-Chat message
 - **THEN** the result holds the delivery `started`
@@ -651,9 +651,9 @@ Stead MUST store the artifact of a long body only when the Run that takes the me
 - **WHEN** a long written message reaches a Run whose tool catalog does not offer `read`
 - **THEN** Stead stores no artifact, and the item says how many characters it left out
 
-### Requirement: The context item tells the model how to write back
+### Requirement: The context item tells the model how to write to the sender Chat
 
-The context item of a written message MUST name the way to write back when the tool catalog of the Run offers `write`. The way is `write` with the locator of the sender Chat. The item MUST then say that no acknowledgment is necessary. Stead MUST NOT decide this from the permission mode or from a permission group.
+The context item of a written message MUST name the way to write to the sender Chat when the tool catalog of the Run offers `write`. The way is `write` with the locator of the sender Chat. The item MUST then say that no acknowledgment is necessary. Stead MUST NOT decide this from the permission mode or from a permission group.
 
 #### Scenario: A default Run gets the line
 
@@ -673,11 +673,11 @@ The context item of a written message MUST name the way to write back when the t
 #### Scenario: The operator denies the write tool
 
 - **WHEN** a written message reaches a Run whose tool catalog does not offer `write`
-- **THEN** the context item names no way to write back
+- **THEN** the context item names no way to write to the sender Chat
 
 ### Requirement: The context item says what occurs without a write
 
-A context item that names the way to write back MUST also say what occurs without a write. For a first message that started the Run, the final reply of the Run goes to the sender Chat one time. For a write back that started the Run, the sender Chat gets no reply. For a written message that joined a Run, Stead sends nothing back.
+A context item that names the way to write to the sender Chat MUST also say what occurs without a write. For a first message that started the Run, the final reply of the Run goes to the sender Chat one time. For a write back that started the Run, the sender Chat gets no reply. For a written message that joined a Run, Stead sends nothing back.
 
 #### Scenario: A message that started the Run
 
@@ -693,13 +693,13 @@ A context item that names the way to write back MUST also say what occurs withou
 
 - **WHEN** a write back starts a Run whose tool catalog offers `write`
 - **THEN** its context item says that the message started the Run, and that the sender Chat gets no reply without a write
-- **AND** the item tells the model to treat the body as a request, and it names the way to write back
+- **AND** the item tells the model to treat the body as a request, and it names the way to write to the sender Chat
 
-### Requirement: A Run writes back with an ordinary write
+### Requirement: A Run writes to the sender Chat with an ordinary write
 
-A Run writes back when it calls `write` on the locator of the sender Chat. That call MUST follow each rule of this capability. Stead MUST NOT send text of a Run to another Chat in another way than the fallback relay.
+A Run sends a written message to the sender Chat when it calls `write` on the locator of that Chat. That call MUST follow each rule of this capability. Stead MUST NOT send text of a Run to another Chat in another way than the fallback relay.
 
-#### Scenario: Chat B writes back
+#### Scenario: Chat B writes to the sender Chat
 
 - **WHEN** a Run that a message from Chat A started in Chat B calls `write` with the locator of Chat A
 - **THEN** Chat A gets one written message whose sender Chat is Chat B
@@ -772,7 +772,7 @@ Stead MUST treat a written message as a first message when its source Run only t
 
 Stead MUST record on each stored written message if it is a write back, in the transaction of the write. Stead MUST use that record for each later decision. The deletion of the sender Chat MUST NOT change that record.
 
-#### Scenario: The Chat that wrote back is deleted
+#### Scenario: The Chat that sent a write back is deleted
 
 - **WHEN** a write back from Chat B starts a Run in Chat A, the owner deletes Chat B, and that Run completes with no write
 - **THEN** Stead owes no fallback relay, and the Run has no event of a dropped fallback relay
@@ -786,12 +786,12 @@ A turn that a first message started can end with a `completed` Run. If no Run of
 - **WHEN** a Run that a first message from Chat A started in Chat B completes and never wrote to Chat A
 - **THEN** Chat A gets one fallback relay that holds the final reply of that Run
 
-#### Scenario: A Run that wrote back sends no relay
+#### Scenario: A Run that sent a written message to the sender Chat sends no relay
 
 - **WHEN** that Run wrote one message to Chat A before it completed
 - **THEN** Chat A gets no fallback relay
 
-#### Scenario: The owner withdraws the message that the Run wrote back
+#### Scenario: The owner withdraws the message that the Run sent to the sender Chat
 
 - **WHEN** that Run wrote one message to Chat A, and the owner withdrew it while it was pending
 - **THEN** Chat A gets no fallback relay
@@ -854,7 +854,7 @@ The context item of a fallback relay MUST say that the body is a final reply. It
 
 When a Run that a written message started ends `failed` or `expired`, Stead MUST send one failure notice to the sender Chat of that message. Stead MUST send it also when that Run already wrote to that Chat, and also for a write back. Stead MUST send none for a `cancelled` Run, and none for a Run that has a cancellation request. It MUST send none for a Run that a fallback relay or a failure notice started. The one exception is a refused job at the end of a Run that frees its Chat.
 
-#### Scenario: A Run fails after a partial write back
+#### Scenario: A Run fails after it sent a written message to the sender Chat
 
 - **WHEN** a Run that a message from Chat A started in Chat B writes one message to Chat A and then fails
 - **THEN** Chat A gets one failure notice
@@ -925,7 +925,7 @@ Stead MUST send no Chat-to-Chat message when a message-started Run waits on a us
 
 The Run that ended is the source Run of a fallback relay and of a failure notice. The Chat of that Run is their sender Chat. The sender Chat of the written message that started that turn is their recipient Chat. Both kinds MUST follow the delivery, order, mode, and write chain rules of a written message.
 
-#### Scenario: A relay starts a Run in an idle Chat
+#### Scenario: A relay starts a Run in a Chat with no live Run
 
 - **WHEN** a fallback relay goes to Chat A while Chat A has no live Run and no pending Chat-to-Chat message
 - **THEN** one Run starts in Chat A with the lower of the mode of the ended Run and the owner-accepted mode of Chat A
@@ -951,7 +951,7 @@ When Stead cannot send a fallback relay or a failure notice, it MUST drop it and
 - **WHEN** the owner deletes Chat A before the Run that its first message started in Chat B completes with no write
 - **THEN** Stead drops the fallback relay and records the event on the Run of Chat B
 
-#### Scenario: The sender Chat was deleted after a write back
+#### Scenario: The sender Chat was deleted after a write to it
 
 - **WHEN** a Run of Chat B writes to Chat A, the owner deletes Chat A, and that Run completes
 - **THEN** no fallback relay was owed, and the Run has no event of a dropped fallback relay
@@ -1103,7 +1103,7 @@ The deletion of a Chat MUST delete the pending Chat-to-Chat messages of that Cha
 - **WHEN** a message from Chat A reached a Run of Chat B, and the owner then deletes Chat A
 - **THEN** the history of Chat B keeps that message
 
-### Requirement: Only a Chat write creates a chat item
+### Requirement: Only a Chat write, a fallback relay, or a failure notice creates a chat item
 
 A Chat send MUST NOT create a pending item with the producer kind `chat`. A send with `delivery: "chat"` MUST get 400. A `PATCH` with `mode` on a `chat` item MUST get 400 and MUST NOT change the item.
 
@@ -1199,7 +1199,7 @@ A public share and a shared fork MUST NOT show a Chat-to-Chat message, its sende
 
 ### Requirement: The write description names Chat locators
 
-The packaged description of `write` MUST say that a `chat://<uuid>` locator sends a message to another Chat of the owner. It MUST say that `replace` does not apply to a Chat locator. It MUST say that the result names the delivery. It MUST say that the recipient is told the sender Chat. It MUST say that the recipient is told the way to write back if its Run offers `write`.
+The packaged description of `write` MUST say that a `chat://<uuid>` locator sends a message to another Chat of the owner. It MUST say that `replace` does not apply to a Chat locator. It MUST say that the result names the delivery. It MUST say that the recipient is told the sender Chat. It MUST say that the recipient is told the way to write to the sender Chat if its Run offers `write`.
 
 #### Scenario: The model reads the description
 
@@ -1209,7 +1209,7 @@ The packaged description of `write` MUST say that a `chat://<uuid>` locator send
 
 ### Requirement: The write description says how an answer arrives
 
-The packaged description of `write` MUST say that an answer arrives as a context item. It MUST tell the model not to wait or poll. It MUST name the write back and the notice of a failed Run. It MUST say that the final reply can return when the recipient does not write back. It MUST say that the final reply does not always return when the model writes to the Chat whose message started its Run. It MUST say that a message that joined a Run gets an answer only if the recipient writes back.
+The packaged description of `write` MUST say that an answer arrives as a context item. It MUST tell the model not to wait or poll. It MUST name the write back and the notice of a failed Run. It MUST say that the final reply can return when the recipient sends no written message to the sender Chat. It MUST say that the final reply does not always return when the model writes to the Chat whose message started its Run. It MUST say that a message that joined a Run gets an answer only if the recipient sends a written message to the sender Chat.
 
 #### Scenario: The model reads how an answer arrives
 

@@ -36,7 +36,7 @@ A literal space, also a trailing space, MUST stay part of the POSIX path. A trai
 
 No escaped literal-colon form exists. `file:///C:/x` MUST mean `/C:/x`, and `file:///C|/x` MUST mean `/C|/x`, without drive handling. The tools MUST refuse `file://C:/x` and `file://C|/x` as other-host authorities. `file:///` MUST mean the POSIX root.
 
-The scheme of the `path` argument MUST select the authority. No other argument or stored declaration field can select it. The API process MUST fetch a web locator through its own outbound HTTP, and the fetch MUST NOT need a Machine. `edit` and `write` MUST operate only on regular files.
+The scheme of the `path` argument MUST select the authority. No other argument or stored declaration field can select it. The API process MUST fetch a web locator through its own outbound HTTP, and the fetch MUST NOT need a Machine. `edit` MUST operate only on regular files. `write` MUST operate only on regular files and on a Chat locator, as `chat-messaging` specifies.
 
 Both MUST reject an `http://` or `https://` locator with `invalid_path` before any request. `read` MUST operate on regular files and directories. The Web locator requirements govern a web locator instead of the entry kind. Every other entry kind MUST fail.
 
