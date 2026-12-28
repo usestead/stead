@@ -138,6 +138,8 @@ type HarnessOverrides = {
   heartbeatSeconds?: number;
   /** Explicit tool rules used to configure the worker boot. */
   allowedTools?: ReadonlyArray<string>;
+  /** The permission modes the operator enables; absent keeps the built-in. */
+  permissionModes?: SteadConfig['tools']['permissionModes'];
   /** Inject a decision for live model-switch scenarios. */
   modelSwitchDecision?: ModelSwitchDecision;
   /**
@@ -203,6 +205,9 @@ function resolveHarnessConfig(overrides: HarnessOverrides = {}): SteadConfig {
       allowed: [...(overrides.allowedTools ?? [])],
       ...(overrides.maxStepsPerRun !== undefined && {
         maxStepsPerRun: overrides.maxStepsPerRun,
+      }),
+      ...(overrides.permissionModes !== undefined && {
+        permissionModes: overrides.permissionModes,
       }),
       permissions: { ...permissions, ...overrides.toolPermissions },
     },

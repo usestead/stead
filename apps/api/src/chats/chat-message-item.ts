@@ -1,0 +1,92 @@
+/**
+ * The `chat-message` context-item producer: a Chat-to-Chat message as the
+ * model of the recipient Chat reads it (chat-messaging). Stead derives the
+ * sender, the relation, and the way to write back from its own records. The
+ * body and the title are text of another Chat, so both are neutralized here.
+ */
+
+import {
+  cutStringAtCodePointBoundary,
+  neutralizeReservedDelimiters,
+  RESULT_TRUNCATE_CHARS,
+} from '@workspace/runtime-safety';
+
+import { type ChatMessageKind } from '../db/schema';
+import { loadPackagedTemplate } from '../prompts/template-engine';
+import { formatChatLocator } from './chat-locator';
+import { chatTitleLabel } from './chat-row';
+import { type AuthoredContextItemPart } from './context-item';
+import { createRenderedContextItem } from './context-item-shared';
+
+const renderChatMessage = loadPackagedTemplate<{
+  readonly senderLocator: string;
+  readonly title: string;
+  readonly body: string;
+  readonly artifactLocator: string | undefined;
+  readonly omittedCharacters: number | undefined;
+  readonly writeOffered: boolean;
+}>(__dirname, 'chat-message');
+
+export type ChatMessage = {
+  readonly kind: ChatMessageKind;
+  readonly senderChatId: string;
+  readonly sourceRunId: string;
+  /** The title of the sender Chat at the write; null for a Chat without one. */
+  readonly title: string | null;
+  readonly body: string;
+};
+
+/** The start of a body, up to the inline bound of a tool result. */
+export function chatMessageHead(body: string): string {
+  return cutStringAtCodePointBoundary(body, RESULT_TRUNCATE_CHARS);
+}
+
+export function createChatMessageItem(input: {
+  readonly runId: string;
+  readonly message: ChatMessage;
+  /** The artifact that holds the full body, when one is stored. */
+  readonly artifactLocator: string | undefined;
+  /** Whether the tool catalog of the Run offers `write`. */
+  readonly writeOffered: boolean;
+}): AuthoredContextItemPart {
+  const { message, artifactLocator } = input;
+  const { kind, senderChatId, sourceRunId, title } = message;
+  const head = chatMessageHead(message.body);
+  const omitted = message.body.length - head.length;
+
+  return createRenderedContextItem({
+    producer: 'chat-message',
+    form: 'notice',
+    runId: input.runId,
+    payload: {
+      kind,
+      senderChatId,
+      sourceRunId,
+      relation: 'started',
+      title,
+      body: head,
+      ...(artifactLocator !== undefined && { artifactLocator }),
+    },
+    body: renderChatMessage({
+      senderLocator: formatChatLocator(senderChatId),
+      title: escapeChatMessageTags(chatTitleLabel(title)),
+      body: escapeChatMessageTags(neutralizeReservedDelimiters(head)),
+      artifactLocator,
+      omittedCharacters:
+        artifactLocator === undefined && omitted > 0 ? omitted : undefined,
+      writeOffered: input.writeOffered,
+    }),
+  });
+}
+
+/**
+ * Escape the `<` of each opening or closing `chat-message` tag token, so the
+ * item holds one `<chat-message>` element. The name stays out of the shared
+ * reserved set, which applies to every prompt and tool result.
+ */
+function escapeChatMessageTags(text: string): string {
+  return text.replaceAll(
+    /<(?=\s*(?:\/\s*)?chat-message(?![\w.:-]))/giu,
+    '&lt;',
+  );
+}

@@ -20,6 +20,7 @@ import { noopReindexDispatch } from '../../testing/search-reindex-dispatch.stub'
 import { noopSkillCatalog } from '../../testing/skill-catalog.stub';
 
 import { TenantDbService } from '../../db/tenant-db.service';
+import { ChatMessageDeliveriesRepository } from '../chat-message-deliveries.repository';
 import { ChatDeliveriesRepository } from '../chat-deliveries.repository';
 import { QueuePauseRepository } from '../queue-pause-repository';
 import { MediaService } from '../../media/media.service';
@@ -561,6 +562,10 @@ describe('ChatLoopService accept/worker context binding', () => {
     vi.spyOn(
       ChatDeliveriesRepository.prototype,
       'listDeliveredJobNotices',
+    ).mockResolvedValue([]);
+    vi.spyOn(
+      ChatMessageDeliveriesRepository.prototype,
+      'listDeliveredFor',
     ).mockResolvedValue([]);
     vi.spyOn(
       ChatDeliveriesRepository.prototype,

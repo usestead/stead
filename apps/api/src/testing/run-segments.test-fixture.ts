@@ -144,7 +144,7 @@ export function useSegmentsFixture(
   async function storeItems(
     chatId: string,
     texts: ReadonlyArray<string>,
-    mode: Exclude<ChatDeliveryMode, 'notice'> = 'steer',
+    mode: Exclude<ChatDeliveryMode, 'notice' | 'chat'> = 'steer',
     notifyRunId?: string,
   ): Promise<Array<string>> {
     const ids: Array<string> = [];

@@ -28,7 +28,7 @@ export type NewChatDelivery = {
   id: string;
   chatId: string;
   ownerUserId: string;
-  mode: Exclude<ChatDeliveryMode, 'notice'>;
+  mode: Exclude<ChatDeliveryMode, 'notice' | 'chat'>;
   parts: Array<unknown>;
   settings: ChatDeliverySettings;
 };
