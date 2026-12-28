@@ -88,6 +88,59 @@ needs one literal anchor in its test file; sibling tests may then compose with
 the constant. Iterating an implementation list is tautological only when the
 expected values come from that same list.
 
+## Browser performance
+
+Use counts for regressions. The Chat stories count transcript list walks and
+selector renders during draft edits. The sidebar story changes another Chat's
+Run first, then checks that the current Chat still shows activity. The MCP
+story checks that typing a name leaves the settings query alone and cannot
+submit an incomplete form. Run these checks with:
+
+```bash
+pnpm --filter web test:stories -t 'Draft Edit Isolation|Draft Selector Isolation|Unrelated Activity|Add Isolation' --maxWorkers=1
+pnpm --filter web test chat-transcript.perf
+```
+
+`pnpm lint:code` runs four React Doctor rules through Oxlint. They flag
+unthrottled scroll mutations, mismatched listener cleanup, animation loops
+without cancellation and observers without disconnection. To investigate
+other findings locally, run the full audit separately for each workspace:
+
+```bash
+DO_NOT_TRACK=1 REACT_DOCTOR_TELEMETRY_DISABLED=1 pnpm dlx react-doctor@0.9.23 apps/web --yes --no-score --no-supply-chain --no-parallel --blocking none --scope full
+```
+
+### Profile Chat and MCP inputs locally
+
+Use a disposable checkout with the E2E ports free and `POSTGRES_URL` unset.
+Build the API and its dependencies once. Install React Scan Lite and Bippy
+outside the checkout. Playwright injects the bundle before React loads.
+Neither the web app nor the ordinary E2E suite imports it.
+
+```bash
+pnpm exec turbo run build --filter=api... --concurrency=1
+node apps/api/scripts/dev-machine-host.mts
+probe=$(mktemp -d)
+npm install --prefix "$probe" --no-audit --no-fund --ignore-scripts react-scan@0.5.7 bippy@0.6.1 esbuild@0.28.2
+cp e2e/support/render-profile.mjs "$probe/"
+"$probe/node_modules/.bin/esbuild" "$probe/render-profile.mjs" --bundle --outfile="$probe/probe.js"
+STEAD_PROFILE_BUNDLE="$probe/probe.js" NEXT_TELEMETRY_DISABLED=1 pnpm exec playwright test
+```
+
+The last command selects only `chat.profile.ts` and starts Next in development
+mode. It refuses CI and external databases. The scenario sends a message with
+24 Chats in the sidebar, adds 48 messages, reloads and exercises both inputs.
+The profiler prints local counts and durations without message text or props.
+
+Compare the same interaction on both revisions. Check that `type` includes
+commits and `ComposerMessageField` renders before interpreting missing rows.
+`LayoutDuration` is in seconds. `forcedLayoutMs` covers scripts in long
+animation frames only. `blockingMs` sums time beyond 50 ms per long task.
+Event Timing samples are not field INP. Heap and node deltas include garbage
+that Chromium has yet to collect. Confirm suspected leaks with repeated
+interactions and heap snapshots after garbage collection. Use a physical phone
+to check keyboard movement and tab termination.
+
 ## Stronger checks
 
 Example tests cover the inputs someone thought of. When new or changed code

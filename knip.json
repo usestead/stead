@@ -4,6 +4,7 @@
     ".": {
       "entry": [
         "e2e/**/*.spec.ts",
+        "e2e/support/chat.profile.ts",
         "e2e/support/mcp-stdio-server.mjs",
         "e2e/support/run-after-ready.ts",
         "scripts/*.mjs"

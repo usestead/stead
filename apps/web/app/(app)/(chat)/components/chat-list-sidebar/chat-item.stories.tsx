@@ -275,6 +275,49 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** A Run elsewhere changes the activity map but not this row's actions.
+ * @summary unrelated activity leaves the pin controls and dialogs alone
+ */
+export const UnrelatedActivity: Story = {
+  tags: ["ai-generated"],
+  render: function ActivityUpdate(args) {
+    const [updated, setUpdated] = useState(false);
+
+    return (
+      <>
+        <li>
+          <button type="button" onClick={() => setUpdated(!updated)}>
+            Update activity
+          </button>
+        </li>
+        <ChatItem {...args} />
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const update = canvas.getByRole("button", { name: "Update activity" });
+
+    const runIn = (id: string) =>
+      useActiveRuns.withImplementation(
+        () => ({ ...emptyActiveRuns(), activeChatIds: new Set([id]) }),
+        async () => userEvent.click(update),
+      );
+
+    await expect(usePinItem).toHaveBeenCalled();
+    usePinItem.mockClear();
+    useActiveRuns.mockClear();
+    await runIn("another-chat");
+    await expect(useActiveRuns).toHaveBeenCalled();
+    await expect(usePinItem).not.toHaveBeenCalled();
+    await expect(canvas.queryByLabelText("Generating response")).toBeNull();
+    await runIn(baseChat.id);
+    await expect(
+      canvas.getByLabelText("Generating response"),
+    ).toBeInTheDocument();
+  },
+};
+
 // Radix dropdown/submenu portals produce vendored-structure axe false positives
 // (documented in packages/ui/AGENTS.md): the open menu toggles aria-hidden on
 // background siblings that still contain focusable content
@@ -894,6 +937,7 @@ export const ProjectMenuNewProject: Story = {
     );
 
     await waitFor(() => expect(args.onNewProject).toHaveBeenCalledTimes(1));
+    await expect(args.onNewProject).toHaveBeenCalledWith(baseChat.id);
   },
 };
 

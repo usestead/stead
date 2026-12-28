@@ -187,6 +187,27 @@ export const Lists: Story = {
   },
 };
 
+/** Opening Add and editing its Name must not render the settings query again.
+ * @summary keep incomplete server edits inside the dialog
+ */
+export const AddIsolation: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(useOwnerMcpSettings).toHaveBeenCalled();
+    useOwnerMcpSettings.mockClear();
+    await userEvent.click(canvas.getByRole("button", { name: "Add a server" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const name = dialog.getByLabelText("Name");
+    await expectVisible(name);
+    await userEvent.type(name, "docs{Enter}");
+    await expect(name).toHaveValue("docs");
+    await expect(dialog.getByRole("button", { name: "Add" })).toBeDisabled();
+    await expect(saveMutate).not.toHaveBeenCalled();
+    await expect(useOwnerMcpSettings).not.toHaveBeenCalled();
+  },
+};
+
 /** Nothing declared, no login, no Workspace: each list says so. */
 export const Empty: Story = {
   tags: ["ai-generated"],

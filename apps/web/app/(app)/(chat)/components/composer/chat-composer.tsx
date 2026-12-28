@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 
 import type { ChatStatus } from "ai";
 import { LoaderCircleIcon, SendIcon, StopCircleIcon } from "lucide-react";
@@ -135,7 +135,7 @@ function ChatComposerSendButton({
  *  message being composed. One line at every width: its controls shrink and
  *  cut long names, never scroll or wrap, so no name or choice moves the
  *  input. */
-function ChatComposerEnvironmentRow({
+const ChatComposerEnvironmentRow = memo(function ChatComposerEnvironmentRow({
   chatId,
   project,
   location,
@@ -152,11 +152,11 @@ function ChatComposerEnvironmentRow({
       </div>
     </div>
   );
-}
+});
 
 /** The model and its effort, inside the input card between attach and send.
  *  The model's name is what gives way on a narrow card: it truncates. */
-function ComposerRunSettings() {
+const ComposerRunSettings = memo(function ComposerRunSettings() {
   return (
     <ComposerControlSize value="default">
       {/* One group, so the pair reads as a single setting. */}
@@ -166,7 +166,7 @@ function ComposerRunSettings() {
       </ButtonGroup>
     </ComposerControlSize>
   );
-}
+});
 
 type ChatComposerFormProps = {
   input: string;

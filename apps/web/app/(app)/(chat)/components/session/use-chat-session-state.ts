@@ -1,4 +1,4 @@
-import { useEffect, useReducer, type Dispatch } from "react";
+import { useCallback, useEffect, useReducer, type Dispatch } from "react";
 
 import {
   draftPhaseForSession,
@@ -108,24 +108,24 @@ export function useChatSessionState({
     targetSeq: targetSeq ?? undefined,
   });
 
-  const { onTargetSendInterrupted, onSendStarted, onSendFailed, onFinished } =
-    useTargetSendTracking({
-      chatId,
-      targetSeq,
-      sessionKind: session.kind,
-      dispatch,
-      onTargetSendFinished,
-    });
+  const tracking = useTargetSendTracking({
+    chatId,
+    targetSeq,
+    sessionKind: session.kind,
+    dispatch,
+    onTargetSendFinished,
+  });
 
   useDraftUrlSync(chatId, session);
   useHistoryArrivalEffects(session, dispatch, historyQuery);
 
-  return {
-    session,
-    historyQuery,
-    onTargetSendInterrupted,
-    onSendStarted,
-    onSendFailed,
-    onFinished,
-  };
+  const { fetchNextPage } = historyQuery;
+
+  // Repeated intersections must join the page in flight, not restart it.
+  const onLoadOlderMessages = useCallback(
+    () => void fetchNextPage({ cancelRefetch: false }),
+    [fetchNextPage],
+  );
+
+  return { session, historyQuery, onLoadOlderMessages, ...tracking };
 }

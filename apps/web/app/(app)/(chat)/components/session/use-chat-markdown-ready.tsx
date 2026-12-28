@@ -7,6 +7,7 @@ import {
   use,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
   type ComponentType,
@@ -105,7 +106,10 @@ function useChatMarkdownLoad(): ChatMarkdownLoadState {
     };
   }, [loadAttempt]);
 
-  return { renderers, failed, retry };
+  return useMemo(
+    () => ({ renderers, failed, retry }),
+    [renderers, failed, retry],
+  );
 }
 
 /**

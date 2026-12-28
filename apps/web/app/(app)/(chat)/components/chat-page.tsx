@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, memo, useEffect, useState } from "react";
 
 import type { UIMessage } from "ai";
 
@@ -177,10 +177,7 @@ function deriveChatSessionRender(
       isLoadingOlderMessages: historyQuery.isFetchingNextPage,
       initialChatExists,
       persistedChat: session.kind === "persisted",
-      onLoadOlderMessages: () =>
-        // cancelRefetch: false — an intersection re-fire while a page is
-        // already in flight must join it, not abort and restart it.
-        void historyQuery.fetchNextPage({ cancelRefetch: false }),
+      onLoadOlderMessages: sessionState.onLoadOlderMessages,
       onFinished,
       onTargetSendInterrupted,
       onSendFailed,
@@ -286,24 +283,20 @@ type ChatSessionContentProps = Omit<ChatHistory, "messages"> & {
   targetSeq: number | null;
 };
 
-type ChatSessionDialogProps = {
-  dialog: ReturnType<typeof useChatConversation>["dialog"];
-};
-
-/** The effective-context inspector, wired to its own open/close slice of
- *  conversation state. Split out of `ChatSessionContent` as its own
- *  self-contained region. */
-function ChatSessionDialog({ dialog }: ChatSessionDialogProps) {
+const ChatSessionDialog = memo(function ChatSessionDialog({
+  inspectedRunId,
+  setInspectedRunId,
+}: ReturnType<typeof useChatConversation>["dialog"]) {
   return (
     <EffectiveContextInspector
-      runId={dialog.inspectedRunId}
-      open={dialog.inspectedRunId !== null}
+      runId={inspectedRunId}
+      open={inspectedRunId !== null}
       onOpenChange={(open) => {
-        if (!open) dialog.setInspectedRunId(null);
+        if (!open) setInspectedRunId(null);
       }}
     />
   );
-}
+});
 
 /** Centered markdown-chunk wait state. Same flex slot as `ChatTranscript`
  *  (`relative flex-1 overflow-hidden`) so swapping to the real transcript
@@ -591,7 +584,7 @@ function ChatSessionBody({
         disabled={!hydrated || archived || composer.ownerId === undefined}
         start={!exists}
       />
-      <ChatSessionDialog dialog={dialog} />
+      <ChatSessionDialog {...dialog} />
     </>
   );
 }

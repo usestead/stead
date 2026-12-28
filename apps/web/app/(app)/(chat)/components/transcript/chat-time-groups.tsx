@@ -70,9 +70,7 @@ function ChatGroupRows({
             chat={chat}
             isActive={chat.id === rowProps.selectedChatId}
             projects={rowProps.projects}
-            onNewProject={
-              onRequestNewProject && (() => onRequestNewProject(chat.id))
-            }
+            onNewProject={onRequestNewProject}
             isPinned={pinned || (pinnedAtByChatId?.has(chat.id) ?? false)}
           />
         ))}
