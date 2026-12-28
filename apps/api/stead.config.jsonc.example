@@ -315,6 +315,7 @@
   "runs": {
     "heartbeatSeconds": "{env:RUN_HEARTBEAT_SECONDS:-15}",
     "timeoutSeconds": "{env:RUN_TIMEOUT_SECONDS:-}",
+    "maxWritesPerChain": 100,
   },
 
   "http": {

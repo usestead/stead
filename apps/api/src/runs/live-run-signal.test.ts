@@ -262,7 +262,7 @@ describe('signalEligibleMessage', () => {
       true,
     );
 
-    await signal('item-id');
+    await expect(signal('item-id')).resolves.toBe(true);
 
     expect(hasEligible).toHaveBeenCalledExactlyOnceWith(liveRun, 'item-id');
     expect(JSON.stringify(execute.mock.calls)).toContain(
@@ -286,19 +286,27 @@ describe('signalEligibleMessage', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it.each<[string, Run | undefined, boolean]>([
-    ['a running Run that cannot take the message', liveRun, false],
-    ['a waiting Run that cannot take the message', awaitingRun, false],
+  it.each<[string, Run | undefined, boolean, boolean | undefined]>([
+    ['a running Run that cannot take the message', liveRun, false, false],
+    ['a waiting Run that cannot take the message', awaitingRun, false, false],
     [
       'a Run that waits on a usage limit',
       { ...liveRun, status: 'awaiting_quota' },
       true,
+      // The Run takes the message after its wake.
+      true,
     ],
-    ['a Chat with no live Run', undefined, true],
-  ])('sends nothing to %s', async (_case, live, eligible) => {
+    [
+      'a Run that the owner stopped',
+      { ...liveRun, cancelRequestedAt: now },
+      true,
+      false,
+    ],
+    ['a Chat with no live Run', undefined, true, undefined],
+  ])('sends nothing to %s', async (_case, live, eligible, taken) => {
     const { signal, execute, wakeForChatInTransaction } = setup(live, eligible);
 
-    await signal('item-id');
+    await expect(signal('item-id')).resolves.toBe(taken);
 
     expect(execute).not.toHaveBeenCalled();
     expect(wakeForChatInTransaction).not.toHaveBeenCalled();

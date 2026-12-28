@@ -6,6 +6,8 @@
 
 import { and, asc, eq } from 'drizzle-orm';
 
+import { storableText } from '../common/storable-json';
+
 import {
   chatDeliveries,
   type ChatDelivery,
@@ -62,7 +64,8 @@ export class ChatMessageDeliveriesRepository {
         settings: { permissionMode: sourceRun.permissionMode },
         messageKind: message.kind,
         messageTitle: message.title,
-        messageBody: message.body,
+        // A model can write U+0000 or a lone surrogate, which Postgres rejects.
+        messageBody: storableText(message.body),
         sourceRunId: sourceRun.id,
         writeChainId: sourceRun.writeChainId,
       })

@@ -1,5 +1,9 @@
 import { ChatReadRepository } from '../chats/chat-read-repository';
-import { parseChatLocator, type ChatLocator } from '../chats/chat-locator';
+import {
+  CHAT_NOT_FOUND,
+  parseChatLocator,
+  type ChatLocator,
+} from '../chats/chat-locator';
 import { parseChatDateWindow, type ChatDateWindow } from '../chats/date-window';
 import { readChatMessage } from './chat-read/chat-read-message';
 import { readChatIndex } from './chat-read/chat-read-index';
@@ -7,8 +11,6 @@ import { readChatCollection } from './chat-read/chat-read-collection';
 import { readChatDateCollection } from './chat-read/chat-read-date-collection';
 import { error, nativeError } from './chat-read/chat-read-utils';
 import { type ToolContext, type ToolResult } from './types';
-
-const CLOSED_NOT_FOUND = 'The Chat resource was not found.';
 
 export async function readChatResource(
   context: ToolContext,
@@ -41,7 +43,7 @@ export async function readChatResource(
       );
   }
 
-  if (!context.userId.trim()) return error('not_found', CLOSED_NOT_FOUND);
+  if (!context.userId.trim()) return error('not_found', CHAT_NOT_FOUND);
 
   return context.ownerDb.run(
     (tx) =>

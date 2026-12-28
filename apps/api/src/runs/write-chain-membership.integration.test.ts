@@ -1,8 +1,8 @@
 /**
  * The write chain of each Run (chat-messaging) against Postgres: an action of
  * the owner starts a new chain, and a job-notice Run joins the chain of the
- * Run that started its job. No path charges a chain in this layer, so a test
- * stores the count it needs.
+ * Run that started its job. A test stores the count it needs; the charge of a
+ * write is in `chat-writer-chain.integration.test.ts`.
  *
  * Needs TEST_DATABASE_URL; run by `test:integration`.
  */

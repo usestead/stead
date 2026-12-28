@@ -366,6 +366,7 @@ describe('loadInstanceConfig — file presence', () => {
     // `cp`-and-boot instance runs with no budget and no step cap.
     expect(config.runs.timeoutSeconds).toBeNull();
     expect(config.tools.maxStepsPerRun).toBeNull();
+    expect(config.runs.maxWritesPerChain).toBe(100);
   });
 
   it('accepts comments and trailing commas (JSONC)', () => {
@@ -796,6 +797,52 @@ describe('loadInstanceConfig — quota wait cap', () => {
 
     expect(message).toMatch(/runs\.quotaWaitMaxSeconds/);
     expect(message).not.toContain('not-a-number-secret');
+  });
+});
+
+describe('loadInstanceConfig — the write chain limit (chat-messaging)', () => {
+  it.each<[string, string, number | null]>([
+    ['The default applies', '{ "tools": {} }', 100],
+    [
+      'Null disables the limit',
+      '{ "runs": { "maxWritesPerChain": null } }',
+      null,
+    ],
+    [
+      'an empty token disables the limit',
+      '{ "runs": { "maxWritesPerChain": "{env:EMPTY_TOKEN:-}" } }',
+      null,
+    ],
+    ['a number applies', '{ "runs": { "maxWritesPerChain": 4 } }', 4],
+  ])('%s', (_scenario, config, expected) => {
+    writeConfig(config);
+    expect(loadInstanceConfig().runs.maxWritesPerChain).toBe(expected);
+  });
+
+  it.each(['0', '-1', '1.5', '"{env:EMPTY_TOKEN:-0}"'])(
+    'Zero does not mean unlimited: %s fails startup and names the path',
+    (value) => {
+      writeConfig(`{ "runs": { "maxWritesPerChain": ${value} } }`);
+      expect(() => loadInstanceConfig()).toThrow(InstanceConfigError);
+      expect(() => loadInstanceConfig()).toThrow(/runs[./]maxWritesPerChain/);
+    },
+  );
+});
+
+describe('loadInstanceConfig — the largest write chain limit', () => {
+  it.each(['2147483648', '"{env:EMPTY_TOKEN:-9999999999}"'])(
+    '%s is above what the count can hold, so startup fails',
+    (value) => {
+      writeConfig(`{ "runs": { "maxWritesPerChain": ${value} } }`);
+      expect(() => loadInstanceConfig()).toThrow(
+        'runs.maxWritesPerChain: must be an integer <= 2147483647',
+      );
+    },
+  );
+
+  it('the largest count itself is accepted', () => {
+    writeConfig('{ "runs": { "maxWritesPerChain": 2147483647 } }');
+    expect(loadInstanceConfig().runs.maxWritesPerChain).toBe(2_147_483_647);
   });
 });
 
@@ -5214,6 +5261,16 @@ describe('loadInstanceConfig — settings name themselves in every failure', () 
       atBound: '1',
       // Opt-in: absent, null, or an empty-resolving token all mean "no
       // budget" (opt-in-run-limits D1).
+      nullable: true,
+    },
+    {
+      group: 'runs',
+      key: 'maxWritesPerChain',
+      path: 'runs.maxWritesPerChain',
+      belowBound: '0',
+      boundMessage: 'runs.maxWritesPerChain: must be a positive integer',
+      atBound: '1',
+      // Null, or an empty-resolving token, disables the limit.
       nullable: true,
     },
     {
