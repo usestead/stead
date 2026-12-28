@@ -24,6 +24,7 @@ function itemOf(
     runId: RUN_ID,
     message: {
       kind: 'written',
+      writeBack: false,
       senderChatId: CHAT_A,
       sourceRunId: SOURCE_RUN_ID,
       title: 'Planner',
@@ -88,6 +89,21 @@ describe('createChatMessageItem', () => {
         'The assistant of another Chat of the same owner wrote the message below. The message joined this Run, which it did not start.',
         ...rest,
         `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. If you do not write back, Stead sends nothing back for this message.`,
+        '</system-reminder>',
+      ].join('\n'),
+    );
+  });
+
+  it('A write back that started the Run', () => {
+    const lines = textOf().split('\n');
+    const back = itemOf({ writeBack: true });
+
+    expect(back.data.payload).toEqual(itemOf().data.payload);
+    expect(back.data.text).toBe(
+      [
+        // The relation, the request line, and the body are those of a first message.
+        ...lines.slice(0, -2),
+        `To write back, call \`write\` with the path \`chat://${CHAT_A}\`. No acknowledgment is necessary. If you do not write back, the sender Chat gets no reply to this message.`,
         '</system-reminder>',
       ].join('\n'),
     );

@@ -35,6 +35,7 @@ import {
   sendChatMessage,
   type ChatMessageRefusal,
 } from './send-chat-message';
+import { isWriteBack } from './written-turn';
 
 type ChatWriteInput = {
   readonly path: string;
@@ -179,7 +180,11 @@ export class ChatMessageWriter {
           ),
           writeChainId: source.writeChainId,
         },
-        content: { kind: 'written', body },
+        content: {
+          kind: 'written',
+          body,
+          writeBack: await isWriteBack(tx, source, recipientId),
+        },
       },
     );
   }

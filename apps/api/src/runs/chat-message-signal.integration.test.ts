@@ -212,6 +212,7 @@ describe('a Chat-to-Chat message for a Run that a worker executes', () => {
         ownerUserId: t.fx.userId,
         senderChatId: source.chatId,
         kind: 'written',
+        writeBack: false,
         title: null,
         body: 'round 3',
         sourceRun: source,

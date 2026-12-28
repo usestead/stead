@@ -91,14 +91,25 @@ _Avoid_: agent message, peer message
 **Written message**:
 The Chat-to-Chat message that a Run sends with `write` on a Chat locator.
 
+**First message**:
+A written message that Stead treats as a new request. Every written message that
+is not a write back is one.
+
+**Write back**:
+A written message that answers a first message. That first message came from the
+recipient Chat and started the turn of the Run that writes. The owner sent
+nothing to the Chat of that Run after it.
+_Avoid_: reply
+
 **Fallback relay**:
 The Chat-to-Chat message that returns the final reply of a turn to the sender
-Chat of the written message that started it, when no Run of the turn wrote back.
+Chat of the first message that started it, when no Run of the turn sent a
+written message to that Chat. A write back gets none.
 _Avoid_: auto-reply
 
 **Failure notice**:
-The Chat-to-Chat message that tells the sender Chat of a written message that
-the Run for that message ended `failed` or `expired`.
+The Chat-to-Chat message that tells the sender Chat of a written message that a
+Run of the turn it started ended `failed` or `expired`.
 
 **Sender Chat**:
 The Chat that a Chat-to-Chat message comes from.

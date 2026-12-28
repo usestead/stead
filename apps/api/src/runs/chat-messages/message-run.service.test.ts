@@ -158,6 +158,7 @@ function setup(
         sender: { id: 'chat-a', title: 'Planner' },
         source,
         kind: 'written',
+        writeBack: false,
         body: 'Review round 3',
       }),
   };
@@ -175,6 +176,7 @@ describe('MessageRunService.admit', () => {
       ...OWNER,
       senderChatId: 'chat-a',
       kind: 'written',
+      writeBack: false,
       title: 'Planner',
       body: 'Review round 3',
       sourceRun: source,

@@ -267,6 +267,7 @@ describe('the model switch inside a live Run', () => {
           ownerUserId: fx.userId,
           senderChatId: crypto.randomUUID(),
           kind: 'written',
+          writeBack: false,
           title: null,
           body: permissionMode,
           sourceRun: {

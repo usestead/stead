@@ -81,6 +81,9 @@ Those two kinds have three more columns:
 - `reply_seq`: the message sequence of the relayed reply, a positive number, for a relay only;
 - `ended_run_status`: `failed` or `expired`, for a failure notice only.
 
+One more column, `write_back`, says if a written message is a write back (D13). It is false on every other
+item, and the check constraint refuses another value there.
+
 The status is a copy, and the answered message has no foreign key, because the owner can delete the
 sender Chat and its Runs while the item is pending. The check constraint requires each field for its
 kind and refuses it for the others. A failure notice has no body. A unique index on the owner,
@@ -167,7 +170,7 @@ senders started would have several write chains and several relay recipients. Th
 items still reach that Run at its first step boundary when they are eligible.
 
 `markFinished` returns to `pending` each `chat` item that a Run took and did not dispatch, except
-the item that started the Run. A failed message-started Run earns a failure notice in place of a
+the item that started the Run. A failed Run that a written message started earns a failure notice in place of a
 return. The context item is authored at dispatch (D7), so a returned item leaves no stored copy. No
 column records which item started a Run. The item started its Run when that Run has the origin `agent`
 and no `run.delivered` event of that Run names the item. The same rule gives the relation of D7.
@@ -270,6 +273,7 @@ definition, and the unique key below prevents a repeat.
 
 The guards read recorded facts about the written message that started the turn:
 
+- a write back gets no relay (D13);
 - a unique key on that message and the kind allows one relay and one failure notice, across retries
   of the job and across follow-up Runs of the turn;
 - "wrote to the sender" counts every accepted `chat` item of kind `written` from a Run of that turn
@@ -369,11 +373,13 @@ of a failure notice holds `endedRunStatus` and no body. Those fields are the hoo
 The body rule is the shared reserved-name rule (`neutralizeReservedDelimiters`), then an escape of
 each `chat-message` tag token. The title uses the rule of the shared Chat row (`chatTitleLabel` in
 `chats/chat-row.ts`), then the same tag escape, so a title cannot open a second element. A title is partly model-written, since Stead
-generates it from the first message, so it sits on its own labelled line and not inside a host
+generates it from the opening message of the Chat, so it sits on its own labelled line and not inside a host
 sentence.
 
-The write-back line of a written message also says what occurs without a write. The relation decides
-the sentence: the final reply goes to the sender Chat one time, or Stead sends nothing back.
+The write-back line of a written message also says what occurs without a write. For a first message
+that started the Run, the final reply goes to the sender Chat one time. For a write back
+that started the Run (D13), the sender Chat gets no reply. For a message that joined a Run, Stead sends
+nothing back.
 
 One template serves the three kinds. A relay and a failure notice say that they are information.
 Both say that no message back is necessary, and neither names the way to write back. A relay keeps the rank
@@ -384,7 +390,7 @@ omits the line "when the recipient may not write to the sender". An item that ch
 or with a permission group would tell the model its mode or a policy decision, which
 `permission-modes` forbids. The line is therefore present whenever `write` is offered. A `read-only`
 Run that tries the write gets `permission_denied`, a source that the shipped rule allows, and the
-fallback relay still carries its final reply.
+fallback relay still carries its final reply if a first message started it.
 
 ### D8. A long written message spills into an artifact of the recipient Chat
 
@@ -490,24 +496,68 @@ do. It is the first such key with a numeric default. Zero fails startup, because
 reads zero as unlimited". The refusal compares with "not lower than", so a lowered limit applies to
 a chain that is already over it.
 
+### D13. A write back earns no relay
+
+Decision Q38 = B, Leo, 2026-12-27. In a run with a live model, Chat A wrote to Chat B, and B answered
+with `write`. That message started a Run in A, which told the owner the answer and wrote nothing.
+Stead relayed that text, meant for the owner, to B, where it started a third Run. The item said that
+no acknowledgment is necessary, and Stead sent one.
+
+A written message is a write back only when a first message from its recipient Chat started the turn
+of its source Run, and the owner sent nothing to the Chat of that Run after it. Each other written
+message is a first message.
+
+A Run that a write back started sends no fallback relay. It still sends a failure notice. The first
+version of this layer dropped the notice too, and its definition took each written message from the
+recipient Chat that reached the source Run. Review reversed both, because a request can be recorded as
+a write back. A model can make up for a relay that does not come: its reminder tells it to write. A
+failed Run cannot write, so without the notice its end leaves no trace.
+
+The writer reads the turn (D5) under the lock of the source Run, and stores the result in
+`chat_deliveries.write_back`. The reply worker and the context item read the column. Nothing derives
+it later, because the owner can delete the Chat that wrote back before the Run ends.
+`answers_delivery_id` cannot hold it: the check constraint refuses that column on a written message,
+and its unique index allows one answer of a kind, while a Run can write back two times.
+
+The end of a completed Run that a write back started still enqueues its job, and the worker sends
+nothing.
+
+Known limits:
+
+- A request that a Run sends to the Chat whose first message started its turn is a write back, also
+  when it is a question or a new task. The Chat that sent the request gets no relay. Mitigation: the
+  recipient is told that the sender Chat gets no reply without a write, and a failure sends a notice.
+- An answer that a Run writes after an owner steer is a first message. So is an answer to a message
+  that joined its Run, and an answer from a job-notice Run. The Chat that gets the answer can then
+  relay a final reply that the Chat that wrote it does not need. The same mitigation does not apply,
+  but it is one message: a Run that a relay started sends no relay.
+- A write back can start a `read-only` Run, when the owner last used the Chat in that mode. That Run
+  cannot call `write`. If it completes, a question in the write back gets no answer and no notice.
+  If the model tries the call, the owner sees the refusal in that Chat.
+
+Prior art, in
+`docs/research/product-vision/2026-11-07-agent-execution-substrate/agent-communication.md`: OpenClaw
+delivers a reply once and tells the model that its response does not go back to the child session. In
+oh-my-pi, a relayed answer never wakes its source, so two idle peers do not answer each other forever.
+
 ## Threats
 
-| Threat                                                    | Control                                                                                                   |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| T1. A Run writes into a Chat of another owner             | Owner from the trusted Run identity. Forced RLS. One `not_found` for missing, foreign, and deleted Chats. |
-| T2. A low-mode Run steers a higher-mode Run               | The eligibility rule of D2. A message that is not eligible never reaches that Run.                        |
-| T3. A message starts a Run with more authority            | The lower-of-two rule of D3. No ceiling means a refusal. A monitor is an accepted gap (see below).        |
-| T4. A body forges host lines, the sender, or the envelope | Stead derives the sender and relation. The body has its own element, with two neutralization rules.       |
-| T5. A title forges an instruction                         | The title rule of D7, on a labelled line, with a statement that it is not an instruction.                 |
-| T6. Two Chats loop without end                            | The write chain count, charged atomically with each message. Relays and notices do not cause each other.  |
-| T7. A delete resets the count                             | The count lives outside the Chat and stays while a Run or a pending item names it.                        |
-| T8. A message reaches the public view                     | Host messages and context items are already outside the public projection. Two scenarios pin it.          |
-| T9. Another Chat reads the artifact of a long body        | The artifact belongs to the recipient Chat. The shipped rule returns `not_found` elsewhere.               |
-| T10. Injected text in one Chat directs another Chat       | Accepted, within the owner's authority. D3 bounds it, except through a monitor (T3).                      |
-| T11. Another Chat releases work that the owner paused     | The stored queue pause: a completed Run starts no owner item while the queue is paused (D2).              |
-| T12. A context item reveals the mode or a policy decision | The write-back line depends only on the tool catalog (D7).                                                |
-| T13. A crash sends a message twice                        | The native attempt of the write (D9), and the unique key on the written message and the kind (D5).        |
-| T14. A Chat with a Workspace pin acts through another     | Accepted. The pin restricts the tools of its own Chat and does not follow a message.                      |
+| Threat                                                    | Control                                                                                                                                                                |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1. A Run writes into a Chat of another owner             | Owner from the trusted Run identity. Forced RLS. One `not_found` for missing, foreign, and deleted Chats.                                                              |
+| T2. A low-mode Run steers a higher-mode Run               | The eligibility rule of D2. A message that is not eligible never reaches that Run.                                                                                     |
+| T3. A message starts a Run with more authority            | The lower-of-two rule of D3. No ceiling means a refusal. A monitor is an accepted gap (see below).                                                                     |
+| T4. A body forges host lines, the sender, or the envelope | Stead derives the sender and relation. The body has its own element, with two neutralization rules.                                                                    |
+| T5. A title forges an instruction                         | The title rule of D7, on a labelled line, with a statement that it is not an instruction.                                                                              |
+| T6. Two Chats loop without end                            | The write chain count, charged atomically with each message. A Run that a relay or a notice started sends neither, and a Run that a write back started sends no relay. |
+| T7. A delete resets the count                             | The count lives outside the Chat and stays while a Run or a pending item names it.                                                                                     |
+| T8. A message reaches the public view                     | Host messages and context items are already outside the public projection. Two scenarios pin it.                                                                       |
+| T9. Another Chat reads the artifact of a long body        | The artifact belongs to the recipient Chat. The shipped rule returns `not_found` elsewhere.                                                                            |
+| T10. Injected text in one Chat directs another Chat       | Accepted, within the owner's authority. D3 bounds it, except through a monitor (T3).                                                                                   |
+| T11. Another Chat releases work that the owner paused     | The stored queue pause: a completed Run starts no owner item while the queue is paused (D2).                                                                           |
+| T12. A context item reveals the mode or a policy decision | The write-back line depends only on the tool catalog (D7).                                                                                                             |
+| T13. A crash sends a message twice                        | The native attempt of the write (D9), and the unique key on the written message and the kind (D5).                                                                     |
+| T14. A Chat with a Workspace pin acts through another     | Accepted. The pin restricts the tools of its own Chat and does not follow a message.                                                                                   |
 
 T10 is the risk that the authority ticket accepted: an instruction injected into Chat A can make
 Chat B read from its own Workspace and send the result back. The lower-of-two rule limits writes and
@@ -597,7 +647,7 @@ No reference was run for this change. The oh-my-pi facts come from the issue bri
 
 The schema change is additive: one table, one column on `runs` with a default, nullable columns on
 `chat_deliveries` for the body, the kind, the title, the source Run, the write chain, the answered
-message, the relayed reply, and the status of the ended Run, a check constraint and a unique index on those columns, and one more value for two text columns that have no database enum. The column default gives each existing Run a chain of its own. One statement in the migration sets the queue pause for each Chat that has a pending owner item and no live Run, because such a queue is paused today without a stored state.
+message, the relayed reply, and the status of the ended Run, one column `write_back` that is false by default, a check constraint and a unique index on those columns, and one more value for two text columns that have no database enum. The column default gives each existing Run a chain of its own. One statement in the migration sets the queue pause for each Chat that has a pending owner item and no live Run, because such a queue is paused today without a stored state. The migration `chat_message_write_back` of layer 2h adds `write_back` and replaces the check constraint. It has no manual statement: the default makes a stored message a first message.
 
 An installation that allows the whole `write` tool admits Chat writes from the first deploy. The
 operator page says how a reject clause refuses them in a `default` Run, and that `bypass` skips it.

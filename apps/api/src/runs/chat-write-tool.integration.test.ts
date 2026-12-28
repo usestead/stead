@@ -340,8 +340,13 @@ describe('write on a Chat locator in the model loop', () => {
         sourceRunId: request?.runId,
       },
     ]);
-    // Both writes, and the relay of the Run that the second one started.
-    expect(await t.chainCount(source.writeChainId)).toBe(3);
+    // The item that Chat A got says that no reply goes back without a write.
+    expect(JSON.stringify(await itemsOf(a.id))).toContain(
+      'If you do not write back, the sender Chat gets no reply to this message.',
+    );
+    // Both writes. The Run that the second one started owes Chat B nothing.
+    expect(await t.chainCount(source.writeChainId)).toBe(2);
+    expect(await receivedIn(t, b.id)).toHaveLength(1);
 
     // A message-started turn is shared.
     await t.fx.db((tx) =>

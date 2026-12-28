@@ -20,6 +20,7 @@ export function chatDeliveryRow(
     deliveredMessageId: null,
     writeChainId: null,
     messageKind: null,
+    writeBack: false,
     messageTitle: null,
     messageBody: null,
     sourceRunId: null,

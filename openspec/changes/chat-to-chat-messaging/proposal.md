@@ -26,8 +26,10 @@ another Chat of the same owner.
   (`design.md`, OQ1).
 - The recipient writes back with `write` on the sender's locator. Two host-made kinds cover the
   silent cases:
-  - a **fallback relay** sends the final reply once when a message-started turn never wrote back;
+  - a **fallback relay** sends the final reply once when a message-started turn sent the sender no written message;
   - a **failure notice** tells the sender that the Run ended `failed` or `expired`.
+- A **write back** is itself an answer. The Run that it starts sends no fallback relay. It still sends
+  a failure notice.
 - A **write chain** bounds the exchange. Every accepted write, fallback relay, and failure notice
   that one owner action led to adds one to a count that spans Chats. At
   `runs.maxWritesPerChain`, default 100, a write is refused as a tool observation.
@@ -94,6 +96,9 @@ New decisions:
   user message does today. Its final reply then answers the message, and the fallback relay carries
   that.
 - **An empty final reply sends no fallback relay** and records no event.
+- **A write back gets no fallback relay.** Leo decided this on 2026-12-27,
+  after a run with a live model. The Run that a write back started told the owner the answer, and
+  Stead relayed that text to the other Chat, where it started a third Run (D13).
 - **The item mode is `chat`, not `notice`.** The shipped rules for a notice apply to every notice.
   A message that a Run may not take must have none of their effects, so the rules for a `chat` item
   name the eligible ones (D1, D2).
@@ -105,9 +110,9 @@ New decisions:
   already has two shipped exceptions, for job notices and monitors. This change adds a third in its
   own capability and derives the mode from two owner-accepted modes only.
 - **Terms.** Leo chose "write chain". The change also names Chat-to-Chat message, with its kinds
-  written message, fallback relay, and failure notice, and sender Chat, recipient Chat, source Run,
+  written message, fallback relay, and failure notice, and first message, write back, sender Chat, recipient Chat, source Run,
   and owner-accepted mode. All go into the glossary. The glossary's "reply" is the assistant
-  message, so the specs say "write back" for a message to the sender.
+  message, so the specs say "write back" for the answer to a first message.
 
 ## Non-goals
 
@@ -132,8 +137,8 @@ New decisions:
 
 - The shipped example configuration allows the whole `write` tool, so it already admits a Chat
   locator.
-- A `read-only` Run cannot send, because that mode admits no `write`. It can receive. When the
-  message started that Run, its final reply reaches the sender through the fallback relay.
+- A `read-only` Run cannot send, because that mode admits no `write`. It can receive. When a
+  first message started that Run, its final reply reaches the sender through the fallback relay.
 - Owner MCP credentials serve `agent` Runs today (`mcp-oauth`), so a message-started Run has the
   owner's MCP servers.
 

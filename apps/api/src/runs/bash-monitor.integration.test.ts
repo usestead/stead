@@ -857,17 +857,21 @@ describe('Bash monitor on a real Machine', () => {
         'hasPendingSteering',
       );
 
-      await fx.db((tx) => notifyRunControl(tx, { runId, kind: 'steer' }));
-      await vi.waitFor(
-        () =>
-          expect(
-            check.mock.settledResults.find(
-              (_, index) => check.mock.calls[index]?.[0].chatId === chatId,
-            ),
-          ).toEqual({ type: 'fulfilled', value: false }),
-        10_000,
-      );
-      check.mockRestore();
+      try {
+        await fx.db((tx) => notifyRunControl(tx, { runId, kind: 'steer' }));
+        await vi.waitFor(
+          () =>
+            expect(
+              check.mock.settledResults.find(
+                (_, index) => check.mock.calls[index]?.[0].chatId === chatId,
+              ),
+            ).toEqual({ type: 'fulfilled', value: false }),
+          10_000,
+        );
+      } finally {
+        check.mockRestore();
+      }
+
       await writeFile(end, '');
 
       expect((await fx.terminal(runId)).status).toBe('completed');

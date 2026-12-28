@@ -537,7 +537,7 @@ the detail.
   change files or run commands.
 - **Injected text in one Chat can direct another Chat of the same owner.** A Run
   that reads hostile text can send a message. The recipient Chat acts on it with
-  its own Workspace. Its final reply can go back to the sender. The
+  its own Workspace. A write back or its final reply can go to the sender. The
   permission mode of the started Run bounds writes and shell commands. It does
   not bound reads.
 - **A monitor is outside the mode limit of a message.** A Run that a

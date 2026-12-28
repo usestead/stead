@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { chatDeliveries, chats, type Run } from '../db/schema';
@@ -146,6 +146,7 @@ describe('a write of a Run to another Chat', () => {
         messageTitle: 'Chat chat-writer',
         messageBody: 'Review round 3',
         sourceRunId: run.id,
+        writeBack: false,
         writeChainId: run.writeChainId,
         settings: { permissionMode: 'default' },
         state: 'delivered',
@@ -172,6 +173,109 @@ describe('a write of a Run to another Chat', () => {
       { settings: { permissionMode: 'default' } },
     ]);
     expect((await t.latestRun(chatId)).permissionMode).toBe('default');
+  });
+
+  /** Whether each message that the Chat got is a write back, oldest first. */
+  const writeBacksIn = async (chatId: string) =>
+    (
+      await t.fx.db((tx) =>
+        tx
+          .select({ writeBack: chatDeliveries.writeBack })
+          .from(chatDeliveries)
+          .where(eq(chatDeliveries.chatId, chatId))
+          .orderBy(asc(chatDeliveries.position)),
+      )
+    ).map(({ writeBack }) => writeBack);
+
+  /** A Run of Chat A wrote to an idle Chat B and ended. Chat B has a live Run. */
+  async function exchange() {
+    const { run, context } = await source();
+    const b = await recipient();
+    await t.callWrite(context, `chat://${b}`);
+    await t.settle(run, 'completed');
+
+    return { a: run.chatId, b, started: await t.latestRun(b) };
+  }
+
+  it('Each message to the sender Chat in the turn of a first message is a write back', async () => {
+    const { a, b, started } = await exchange();
+    const context = await t.claim(started);
+    const other = await recipient();
+
+    for (const chatId of [a, a, other])
+      await t.callWrite(context, `chat://${chatId}`);
+
+    expect(await writeBacksIn(b)).toEqual([false]);
+    expect(await writeBacksIn(a)).toEqual([true, true]);
+    expect(await writeBacksIn(other)).toEqual([false]);
+  });
+
+  it('A message from a follow-up Run of that turn is a write back', async () => {
+    const { a, started } = await exchange();
+    await t.storePartialReply(started);
+    const failed = await t.settle(started, 'failed');
+
+    const continued = await t.followUp(failed, 'continue');
+    await t.callWrite(await t.claim(continued), `chat://${a}`);
+
+    expect(await writeBacksIn(a)).toEqual([true]);
+  });
+
+  it('A message from a Run that a write back started is a first message', async () => {
+    const { a, b, started } = await exchange();
+    await t.callWrite(await t.claim(started), `chat://${a}`);
+
+    await t.callWrite(await t.claim(await t.latestRun(a)), `chat://${b}`);
+
+    expect(await writeBacksIn(b)).toEqual([false, false]);
+  });
+
+  it('A message from a Run that a job notice started is a first message', async () => {
+    const { a, started } = await exchange();
+    const job = await t.startJob(started);
+    await t.settle(started, 'completed');
+    await t.settleJob(job);
+    const notice = await t.latestRun(started.chatId);
+    expect(notice.id).not.toBe(started.id);
+
+    await t.callWrite(await t.claim(notice), `chat://${a}`);
+
+    expect(await writeBacksIn(a)).toEqual([false]);
+  });
+
+  it('A message after an owner steer in the same Run is a first message', async () => {
+    const { a, started } = await exchange();
+    const steered = await t.ownerSteer(started);
+    expect(steered.id).toBe(started.id);
+
+    await t.callWrite(await t.claim(steered), `chat://${a}`);
+
+    expect(await writeBacksIn(a)).toEqual([false]);
+  });
+
+  it('A message from an owner Run that took a pending message is a first message', async () => {
+    const { run, context } = await source();
+    // A message of a `default` Run waits behind a live `bypass` Run.
+    const live = await t.sourceRun('bypass');
+    await t.callWrite(context, `chat://${live.chatId}`);
+    await t.settle(live, 'cancelled');
+    const owner = await t.send(live.chatId);
+    expect(await t.pendingIds(live.chatId)).toEqual([]);
+
+    await t.callWrite(await t.claim(owner), `chat://${run.chatId}`);
+
+    expect(await writeBacksIn(run.chatId)).toEqual([false]);
+  });
+
+  it('A message from a Run that a written message joined is a first message', async () => {
+    const { run, context } = await source();
+    const live = await t.sourceRun();
+    await t.callWrite(context, `chat://${live.chatId}`);
+    const joined = await t.boundary(live);
+
+    await t.callWrite(await t.claim(joined), `chat://${run.chatId}`);
+
+    expect(await writeBacksIn(run.chatId)).toEqual([false]);
   });
 
   describe('the arguments of the call', () => {

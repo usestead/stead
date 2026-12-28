@@ -213,6 +213,7 @@ describe('ChatDeliveriesRepository PostgreSQL query', () => {
         ownerUserId: ownerA,
         senderChatId: crypto.randomUUID(),
         kind: 'written',
+        writeBack: false,
         title: 'Planner',
         body: 'Review round 3',
         sourceRun: {

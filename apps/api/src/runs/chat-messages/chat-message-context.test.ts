@@ -44,6 +44,7 @@ const delivery = (overrides: Partial<ChatDelivery> = {}) =>
     messageTitle: 'Planner',
     messageBody: 'Review round 3',
     sourceRunId: SOURCE_RUN_ID,
+    writeBack: false,
     ...overrides,
   });
 
@@ -186,6 +187,7 @@ describe('createChatMessageContext', () => {
       runId: RUN_ID,
       message: {
         kind: 'written',
+        writeBack: false,
         senderChatId: CHAT_A,
         sourceRunId: SOURCE_RUN_ID,
         title: null,

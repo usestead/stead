@@ -85,7 +85,7 @@ describe('pending Chat-to-Chat messages', () => {
   }
 
   const writtenMessage = (body = 'Review round 3') =>
-    messageOf({ kind: 'written', body });
+    messageOf({ kind: 'written', writeBack: false, body });
 
   const relayOf = (answersDeliveryId: string) => ({
     kind: 'relay' as const,
@@ -141,6 +141,7 @@ describe('pending Chat-to-Chat messages', () => {
       messageTitle: 'Planner',
       messageBody: 'Review round 3',
       sourceRunId: sender.runId,
+      writeBack: false,
       answersDeliveryId: null,
       replySeq: null,
       endedRunStatus: null,
@@ -206,6 +207,8 @@ describe('pending Chat-to-Chat messages', () => {
       relayOf,
       { endedRunStatus: 'failed' as const },
     ],
+    ['a fallback relay is a write back', relayOf, { writeBack: true }],
+    ['a failure notice is a write back', failureOf, { writeBack: true }],
     ['a failure notice has a body', failureOf, { messageBody: 'x' }],
     [
       'a failure notice answers no message',
@@ -265,6 +268,7 @@ describe('pending Chat-to-Chat messages', () => {
         ownerUserId: ownerA,
         senderChatId: sender.chatId,
         kind: 'written',
+        writeBack: false,
         title: null,
         body: 'Review round 4',
         sourceRun: {
@@ -299,6 +303,7 @@ describe('pending Chat-to-Chat messages', () => {
     ['a title', { messageTitle: 'Planner' }],
     ['a body', { messageBody: 'x' }],
     ['a source Run', { sourceRunId: crypto.randomUUID() }],
+    ['a write back', { writeBack: true }],
     ['an answered message', { answersDeliveryId: crypto.randomUUID() }],
     ['a relayed reply', { replySeq: 7 }],
     ['the status of a Run', { endedRunStatus: 'failed' as const }],
@@ -338,7 +343,10 @@ describe('pending Chat-to-Chat messages', () => {
   );
 
   const kinds: Array<[string, (answers: string) => NewChatMessageContent]> = [
-    ['written message', () => ({ kind: 'written', body: 'Review round 3' })],
+    [
+      'written message',
+      () => ({ kind: 'written', writeBack: false, body: 'Review round 3' }),
+    ],
     ['fallback relay', relayOf],
     ['failure notice', failureOf],
   ];

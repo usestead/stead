@@ -194,6 +194,7 @@ function messageOf(delivery: ChatDelivery): ChatMessage {
 function contentOf({
   messageKind: kind,
   messageBody: body,
+  writeBack,
   replySeq,
   endedRunStatus,
 }: ChatDelivery): ChatMessageContent | undefined {
@@ -203,7 +204,7 @@ function contentOf({
 
   if (kind === null || body === null) return undefined;
 
-  if (kind === 'written') return { kind, body };
+  if (kind === 'written') return { kind, body, writeBack };
 
   return replySeq === null ? undefined : { kind, body, replySeq };
 }

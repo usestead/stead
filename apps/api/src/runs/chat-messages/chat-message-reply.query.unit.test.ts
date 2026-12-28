@@ -16,7 +16,7 @@ import { chatDeliveryRow } from '../../testing/chat-delivery-rows';
 import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
 import { finalReplyOf } from './final-reply';
-import { turnWroteTo, writtenTurnOf } from './written-turn';
+import { isWriteBack, turnWroteTo, writtenTurnOf } from './written-turn';
 
 let container: Awaited<ReturnType<typeof startMigratedPostgres>>;
 let client: Sql;
@@ -36,6 +36,8 @@ afterAll(async () => {
 /** What the tests store in one Chat of a new owner. */
 async function chatB() {
   const userId = crypto.randomUUID();
+  /** The sender Chat of each item. */
+  const chatA = crypto.randomUUID();
   const as = <T>(work: (tx: Db) => Promise<T>) => tenantDb.runAs(userId, work);
 
   const { id: chatId } = await as(async (tx) => {
@@ -93,7 +95,11 @@ async function chatB() {
   const item = (
     taker: Run,
     messageId: string,
-    content: NewChatMessageContent = { kind: 'written', body: 'round 3' },
+    content: NewChatMessageContent = {
+      kind: 'written',
+      writeBack: false,
+      body: 'round 3',
+    },
     joined = false,
   ) =>
     as(async (tx) => {
@@ -102,7 +108,7 @@ async function chatB() {
       ).insertPending({
         chatId,
         ownerUserId: userId,
-        senderChatId: crypto.randomUUID(),
+        senderChatId: chatA,
         title: null,
         sourceRun: {
           id: crypto.randomUUID(),
@@ -127,11 +133,12 @@ async function chatB() {
     });
 
   /** A Run that a written message started. */
-  async function started() {
+  async function started(writeBack = false) {
     const host = await message('host');
     const first = await run(host, { origin: 'agent' });
+    const content = { kind: 'written', body: 'round 3', writeBack } as const;
 
-    return { host, first, written: await item(first, host) };
+    return { host, first, written: await item(first, host, content) };
   }
 
   /** The turn of `ended`, reduced to its written message and its Runs. */
@@ -162,6 +169,7 @@ async function chatB() {
   return {
     userId,
     chatId,
+    chatA,
     as,
     message,
     run,
@@ -279,6 +287,112 @@ describe('writtenTurnOf', () => {
 });
 
 const text = (value: string) => ({ type: 'text', text: value });
+
+describe('isWriteBack', () => {
+  /** Whether a message of `run` to Chat A, and to another Chat, is a write back. */
+  const writesBack = async (
+    b: Awaited<ReturnType<typeof chatB>>,
+    run: Run,
+  ) => ({
+    toA: await b.as((tx) => isWriteBack(tx, run, b.chatA)),
+    toAnother: await b.as((tx) => isWriteBack(tx, run, crypto.randomUUID())),
+  });
+
+  const only = { toA: true, toAnother: false };
+  const none = { toA: false, toAnother: false };
+
+  it('A message from a Run that a first message started is a write back', async () => {
+    const b = await chatB();
+    const { first } = await b.started();
+
+    expect(await writesBack(b, first)).toEqual(only);
+  });
+
+  it('A message from a Run that a written message joined is a first message', async () => {
+    const b = await chatB();
+    const run = await b.run(await b.message('host'), { origin: 'agent' });
+    await b.item(run, await b.message('host'), undefined, true);
+
+    expect(await writesBack(b, run)).toEqual(none);
+  });
+
+  it('A message from a Run that a write back started is a first message', async () => {
+    const b = await chatB();
+    const { host, first } = await b.started(true);
+
+    expect(await writesBack(b, first)).toEqual(none);
+    expect(await writesBack(b, await b.run(host, { source: first }))).toEqual(
+      none,
+    );
+  });
+
+  it('A message after an owner steer in the same Run is a first message', async () => {
+    const b = await chatB();
+    await b.message('owner');
+    const { host, first } = await b.started();
+    const second = await b.run(host, { source: first });
+    // An earlier message of the owner does not count.
+    expect(await writesBack(b, second)).toEqual(only);
+
+    await b.message('owner');
+
+    expect(await writesBack(b, first)).toEqual(none);
+    expect(await writesBack(b, second)).toEqual(none);
+  });
+
+  it('A message from an owner Run that took a written message is a first message', async () => {
+    const b = await chatB();
+    const sent = await b.message('owner');
+    const run = await b.run(sent);
+    await b.item(run, sent);
+
+    expect(await writesBack(b, run)).toEqual(none);
+  });
+
+  it('A message from a follow-up Run of that turn is a write back', async () => {
+    const b = await chatB();
+    const { host, first } = await b.started();
+
+    expect(await writesBack(b, await b.run(host, { source: first }))).toEqual(
+      only,
+    );
+  });
+
+  it('A message from another Run of the owner is a first message', async () => {
+    const b = await chatB();
+    // A written message reached another Run of the Chat.
+    await b.started();
+
+    expect(await writesBack(b, await b.run(await b.message('owner')))).toEqual(
+      none,
+    );
+  });
+
+  it.each<NewChatMessageContent>([
+    { kind: 'relay', body: 'Done', replySeq: 2, answersDeliveryId },
+    { kind: 'failure', endedRunStatus: 'failed', answersDeliveryId },
+  ])(
+    'A message from a Run that a $kind started is a first message',
+    async (content) => {
+      const b = await chatB();
+      const host = await b.message('host');
+      const run = await b.run(host, { origin: 'agent' });
+      await b.item(run, host, content);
+
+      expect(await writesBack(b, run)).toEqual(none);
+    },
+  );
+
+  it('Another owner finds no write back', async () => {
+    const b = await chatB();
+    const { first } = await b.started();
+    const reader = crypto.randomUUID();
+
+    expect(
+      await tenantDb.runAs(reader, (tx) => isWriteBack(tx, first, b.chatA)),
+    ).toBe(false);
+  });
+});
 
 describe('finalReplyOf', () => {
   it('The final reply used tools', async () => {
@@ -419,7 +533,7 @@ describe('ChatMessageDeliveriesRepository.hasAnswer', () => {
   it.each<[NewChatMessageContent, boolean, boolean]>([
     [relay, true, false],
     [failure, false, true],
-    [{ kind: 'written', body: 'I wrote back' }, true, false],
+    [{ kind: 'written', writeBack: false, body: 'I wrote back' }, true, false],
   ])('$0.kind answers a relay: $1, a notice: $2', async (stored, ...found) => {
     expect(await answersAfter(stored)).toEqual({
       relay: found[0],

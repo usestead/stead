@@ -70,7 +70,8 @@ function contentColumns(
   // A model can write U+0000 or a lone surrogate, which Postgres rejects.
   const messageBody = storableText(content.body);
 
-  if (kind === 'written') return { messageKind: kind, messageBody };
+  if (kind === 'written')
+    return { messageKind: kind, messageBody, writeBack: content.writeBack };
 
   const { answersDeliveryId, replySeq } = content;
 

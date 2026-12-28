@@ -477,6 +477,7 @@ describe('a message to a Chat with no live Run', () => {
             sender,
             source,
             kind: 'written',
+            writeBack: false,
             body: 'x',
           }),
         (tx: Db) =>
@@ -485,6 +486,7 @@ describe('a message to a Chat with no live Run', () => {
             sender,
             source,
             kind: 'written',
+            writeBack: false,
             body: 'x',
           }),
       ];

@@ -11,9 +11,11 @@
   that Chat. If the operator does not enable that mode, it takes the highest
   enabled mode below it. With no such mode, the Run cannot start, and Stead
   refuses a write that needs it. The other Chat writes back with the same call.
-  If the message started a Run and that turn does not write back, its final reply
-  returns one time. A notice returns when that Run fails or expires. For a
-  message that joined a live Run, Stead returns neither.
+  If a message started a Run and that turn sends no written message to the sender
+  Chat, its final reply returns one time. A write back gets no such reply. It
+  answers the first message that started its turn. A notice returns when a Run
+  that a message started fails or expires. For a message that joined a live Run,
+  Stead returns neither.
 - The transcript shows a message from another Chat, a returned reply, a failure
   notice, and a reply or notice that Stead dropped at the limit. A message that
   waits appears in the pending list, where the owner can delete it. The

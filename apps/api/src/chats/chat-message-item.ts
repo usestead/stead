@@ -35,6 +35,7 @@ const renderChatMessage = loadPackagedTemplate<
     readonly senderLocator: string;
     readonly title: string;
     readonly started: boolean;
+    readonly relayPromised: boolean;
     readonly written: boolean;
     readonly relay: boolean;
     readonly failure: boolean;
@@ -44,7 +45,12 @@ const renderChatMessage = loadPackagedTemplate<
 
 /** What a Chat-to-Chat message holds, by its kind. */
 export type ChatMessageContent =
-  | { readonly kind: 'written'; readonly body: string }
+  | {
+      readonly kind: 'written';
+      readonly body: string;
+      /** Whether it answers the first message that started its turn. */
+      readonly writeBack: boolean;
+    }
   | {
       readonly kind: 'relay';
       /** The visible text of the final reply. */
@@ -106,6 +112,8 @@ export function createChatMessageItem(input: {
       ...content,
       senderLocator: formatChatLocator(senderChatId),
       started,
+      relayPromised:
+        started && message.kind === 'written' && !message.writeBack,
       title: escapeChatMessageTags(chatTitleLabel(title)),
       written: kind === 'written',
       relay: kind === 'relay',

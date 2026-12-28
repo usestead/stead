@@ -445,6 +445,7 @@ describeIfDb('Continue on the next candidate', () => {
         ownerUserId: userId,
         senderChatId: crypto.randomUUID(),
         kind: 'written',
+        writeBack: false,
         title: 'Planner',
         body: 'Review round 3',
         sourceRun: {
