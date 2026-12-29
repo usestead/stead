@@ -1210,6 +1210,20 @@ export const DraftSelectorIsolation: Story = {
 };
 
 /**
+ * Before the first send, the Project picker gets a new object on each edit.
+ * @summary typing with the Project picker leaves the selector queries alone
+ */
+export const NewChatSelectorIsolation: Story = {
+  tags: ["ai-generated"],
+  render: function Render(args) {
+    const [input, setInput] = useState("");
+
+    return <FilingComposer {...args} input={input} onInputChange={setInput} />;
+  },
+  play: DraftSelectorIsolation.play,
+};
+
+/**
  * A prompt taller than the composer scrolls; typing at its end keeps the
  * textarea where it was scrolled, instead of jumping back to the top.
  *
