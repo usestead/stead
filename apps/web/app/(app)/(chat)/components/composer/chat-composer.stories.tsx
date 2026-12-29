@@ -14,6 +14,7 @@ import type { ProjectResponse } from "@/lib/api/generated/models";
 import * as uploads from "@/lib/services/media/uploads";
 import type { MediaDescriptor } from "@/lib/services/media/uploads";
 import * as modelQueries from "@/lib/services/models/queries";
+import * as permissionModeQueries from "@/lib/services/permission-modes/queries";
 import type { ModelsResponse } from "@/lib/services/models/queries";
 import { ChatComposer } from "./chat-composer";
 import {
@@ -1185,6 +1186,42 @@ function TypingComposer({
 
   return <ChatComposer {...args} input={input} onInputChange={setInput} />;
 }
+
+/**
+ * An edit changes the prompt, not the model or permission mode.
+ * @summary typing leaves the selector queries alone
+ */
+export const DraftSelectorIsolation: Story = {
+  tags: ["ai-generated"],
+  render: (args) => <TypingComposer {...args} initialInput="" />,
+  play: async ({ canvas, userEvent }) => {
+    const input = canvas.getByRole("textbox");
+    const modes = mocked(permissionModeQueries.usePermissionModesQuery);
+    await userEvent.click(input);
+    await expect(useModelsQuery).toHaveBeenCalled();
+    await expect(modes).toHaveBeenCalled();
+    useModelsQuery.mockClear();
+    modes.mockClear();
+    await userEvent.keyboard("abcd");
+    await expect(input).toHaveValue("abcd");
+    await expect(useModelsQuery).not.toHaveBeenCalled();
+    await expect(modes).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * Before the first send, the Project picker gets a new object on each edit.
+ * @summary typing with the Project picker leaves the selector queries alone
+ */
+export const NewChatSelectorIsolation: Story = {
+  tags: ["ai-generated"],
+  render: function Render(args) {
+    const [input, setInput] = useState("");
+
+    return <FilingComposer {...args} input={input} onInputChange={setInput} />;
+  },
+  play: DraftSelectorIsolation.play,
+};
 
 /**
  * A prompt taller than the composer scrolls; typing at its end keeps the

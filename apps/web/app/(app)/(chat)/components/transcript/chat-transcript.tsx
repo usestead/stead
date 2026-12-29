@@ -72,15 +72,16 @@ type ChatTranscriptMessageProps = {
   onForked: (forkedChatId: string) => void;
 };
 
-/** Test-only render probe — fires when a memoized transcript row actually
- *  renders (not when memo bails). Used by the stream-tick harness. Counts
- *  render-phase invocations, including ones React may discard. */
-let transcriptMessageRenderProbe: ((renderKey: string) => void) | null = null;
+/** Counts list walks separately from row renders, including discarded renders. */
+type TranscriptRenderProbe = {
+  list?: () => void;
+  row: (renderKey: string) => void;
+};
 
-export function setTranscriptMessageRenderProbe(
-  probe: ((renderKey: string) => void) | null,
-): void {
-  transcriptMessageRenderProbe = probe;
+let renderProbe: TranscriptRenderProbe | null = null;
+
+export function setTranscriptRenderProbe(probe: TranscriptRenderProbe | null) {
+  renderProbe = probe;
 }
 
 /** One row's boundary computation plus its `ChatMessageRow` — split out of
@@ -99,7 +100,7 @@ const ChatTranscriptMessage = memo(function ChatTranscriptMessage({
   ...rowProps
 }: ChatTranscriptMessageProps) {
   const renderKey = messageRenderKey(message);
-  transcriptMessageRenderProbe?.(renderKey);
+  renderProbe?.row(renderKey);
 
   const { boundary, modelBoundary } = messageBoundaries({
     message,
@@ -218,6 +219,7 @@ export function ChatTranscriptMessageList(
     onForked,
   } = props;
 
+  renderProbe?.list?.();
   const actionRun = turnActionRun(props);
 
   const lastIndex = displayMessages.length - 1;
@@ -560,7 +562,7 @@ function useTargetScroll(
 
 /** The scrollable message log. Split out of `ChatSessionContent` as its own
  *  self-contained region. */
-export function ChatTranscript({
+export const ChatTranscript = memo(function ChatTranscript({
   targetSeq,
   ...props
 }: ChatTranscriptProps & { targetSeq: number | null }) {
@@ -604,4 +606,4 @@ export function ChatTranscript({
       </Conversation>
     </div>
   );
-}
+});

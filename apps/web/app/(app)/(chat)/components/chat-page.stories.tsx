@@ -75,6 +75,7 @@ import { SessionDetailsProvider } from "./session-details/details-state";
 import { SessionDetails } from "./session-details";
 import { parseSessionDetailsLayout } from "./session-details/details-cookie";
 import { ChatPage } from "./chat-page";
+import { setTranscriptRenderProbe } from "./transcript/chat-transcript";
 import { NewChatHome } from "./new-chat-home";
 import {
   resizableViewport,
@@ -622,6 +623,40 @@ export const DraftMarkdownUnavailable: Story = {
     (await chunkLoad(2)).resolve(RENDERERS);
     await waitFor(() => expect(composer(canvasElement)).toBeEnabled());
     await expect(sentRoutes()).toEqual([]);
+  },
+};
+
+/**
+ * Editing an unsent draft leaves the loaded message list and inspector alone.
+ * @summary type without walking the transcript or checking the closed inspector
+ */
+export const DraftEditIsolation: Story = {
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const list = fn();
+    const row = fn();
+    const receipt = mocked(runs.useRunContextReceipt);
+    setTranscriptRenderProbe({ list, row });
+
+    try {
+      const input = await readyComposer(canvasElement);
+      await within(canvasElement).findByText("Hello from history");
+      await waitFor(() => expect(sentRoutes()).toEqual(OPEN_CHAT_ROUTES));
+      await expect(list).toHaveBeenCalled();
+      await expect(row).toHaveBeenCalled();
+      await expect(receipt).toHaveBeenCalled();
+      await userEvent.click(input);
+      list.mockClear();
+      row.mockClear();
+      receipt.mockClear();
+      await userEvent.keyboard("abcd");
+      await expect(input).toHaveValue("abcd");
+      await expect(list).not.toHaveBeenCalled();
+      await expect(row).not.toHaveBeenCalled();
+      await expect(receipt).not.toHaveBeenCalled();
+    } finally {
+      setTranscriptRenderProbe(null);
+    }
   },
 };
 

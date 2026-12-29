@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { MessagesSquareIcon } from "lucide-react";
 import Link from "next/link";
 
@@ -259,7 +259,7 @@ function useChatActivity(chat: ChatResponse) {
   };
 }
 
-/** Everything `ChatItem` derives before it can render: activity status, the
+/** Everything `ChatItemContent` derives before it can render: the
  * three action dialogs, and the pin toggle. Split out so the component below
  * is composition only. */
 function useChatItemRow(
@@ -267,7 +267,6 @@ function useChatItemRow(
   isPinned: boolean,
   isActive: boolean,
 ) {
-  const { activityStatus, runPhase } = useChatActivity(chat);
   const dialogs = useChatItemDialogs();
   const pinMutation = usePinItem();
   const unpinMutation = useUnpinItem();
@@ -296,8 +295,6 @@ function useChatItemRow(
     togglePin,
     isArchived: chat.archivedAt !== null,
     excerpt: chat.lastMessage,
-    activityStatus,
-    runPhase,
     onRename: dialogs.openRename,
     onShare: dialogs.openShare,
     onDelete: dialogs.openDelete,
@@ -307,13 +304,9 @@ function useChatItemRow(
   };
 }
 
-export function ChatItem({
-  chat,
-  isActive = false,
-  projects = [],
-  onNewProject,
-  isPinned = false,
-}: {
+const EMPTY_PROJECTS: Array<ProjectResponse> = [];
+
+type ChatItemProps = {
   chat: ChatResponse;
   isActive?: boolean;
   /** The caller's projects, for the row menu's "Move to project" submenu. */
@@ -323,21 +316,47 @@ export function ChatItem({
    * per row); the caller files this chat into the created project. Absent →
    * the submenu item renders disabled (never a dead click).
    */
-  onNewProject?: () => void;
+  onNewProject?: (chatId: string) => void;
   /**
    * From the caller's `usePins()` (pins is the sole source of pin state,
    * design D5) — this chat carries no pin field of its own.
    */
   isPinned?: boolean;
-}) {
+};
+
+// A Run update notifies every row. Only pass this Chat's activity through
+// the memo boundary, so unrelated Runs leave the menu and dialogs alone.
+export function ChatItem(props: ChatItemProps) {
+  const activity = useChatActivity(props.chat);
+
+  return <ChatItemContent {...props} {...activity} />;
+}
+
+const ChatItemContent = memo(function ChatItemContent({
+  chat,
+  isActive = false,
+  projects = EMPTY_PROJECTS,
+  onNewProject,
+  isPinned = false,
+  activityStatus,
+  runPhase,
+}: ChatItemProps & ReturnType<typeof useChatActivity>) {
   const row = useChatItemRow(chat, isPinned, isActive);
 
   return (
     <ChatItemRow isActive={isActive}>
-      <ChatItemLink {...row} />
+      <ChatItemLink
+        {...row}
+        activityStatus={activityStatus}
+        runPhase={runPhase}
+      />
       <PinButton {...row} />
-      <ChatItemMenu {...row} projects={projects} onNewProject={onNewProject} />
+      <ChatItemMenu
+        {...row}
+        projects={projects}
+        onNewProject={onNewProject && (() => onNewProject(chat.id))}
+      />
       <ChatItemDialogs {...row} />
     </ChatItemRow>
   );
-}
+});

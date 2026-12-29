@@ -33,7 +33,7 @@ import {
 } from "../session/use-chat-markdown-ready";
 import {
   ChatTranscriptMessageList,
-  setTranscriptMessageRenderProbe,
+  setTranscriptRenderProbe,
 } from "./chat-transcript";
 
 const TOOL_COUNT = 87;
@@ -109,11 +109,11 @@ function ToolChrome({ parts }: { parts: UIMessage["parts"] }) {
 
 afterEach(() => {
   cleanup();
-  setTranscriptMessageRenderProbe(null);
+  setTranscriptRenderProbe(null);
 });
 
 beforeEach(() => {
-  setTranscriptMessageRenderProbe(null);
+  setTranscriptRenderProbe(null);
 });
 
 describe("chat transcript stream-tick cost (perf)", () => {
@@ -130,11 +130,13 @@ describe("chat transcript stream-tick cost (perf)", () => {
       };
 
       const rowRenderCounts = new Map<string, number>();
-      setTranscriptMessageRenderProbe((renderKey) => {
-        rowRenderCounts.set(
-          renderKey,
-          (rowRenderCounts.get(renderKey) ?? 0) + 1,
-        );
+      setTranscriptRenderProbe({
+        row(renderKey) {
+          rowRenderCounts.set(
+            renderKey,
+            (rowRenderCounts.get(renderKey) ?? 0) + 1,
+          );
+        },
       });
 
       const view = render(
@@ -359,22 +361,24 @@ function TranscriptSession({
   useEffect(() => onMounted(setView), [onMounted]);
 
   return (
-    <ChatMarkdownGate loading={null}>
-      <ChatTranscriptMessageList
-        chatId="chat-1"
-        displayMessages={mergeTrustedModelContextParts(view.messages, [])}
-        compaction={null}
-        compactionIndex={0}
-        availableModels={EMPTY_MODELS}
-        roles={EMPTY_ROLES}
-        status={view.status}
-        latestRun={null}
-        droppedMessages={DROPPED_MESSAGES}
-        onFollowUp={onFollowUp}
-        onInspectContext={onInspectContext}
-        onForked={onForked}
-      />
-    </ChatMarkdownGate>
+    <ChatMarkdownProvider>
+      <ChatMarkdownGate loading={null}>
+        <ChatTranscriptMessageList
+          chatId="chat-1"
+          displayMessages={mergeTrustedModelContextParts(view.messages, [])}
+          compaction={null}
+          compactionIndex={0}
+          availableModels={EMPTY_MODELS}
+          roles={EMPTY_ROLES}
+          status={view.status}
+          latestRun={null}
+          droppedMessages={DROPPED_MESSAGES}
+          onFollowUp={onFollowUp}
+          onInspectContext={onInspectContext}
+          onForked={onForked}
+        />
+      </ChatMarkdownGate>
+    </ChatMarkdownProvider>
   );
 }
 
@@ -394,12 +398,10 @@ describe("chat transcript update cost (perf)", () => {
 
       const { container } = render(
         <QueryClientProvider client={new QueryClient()}>
-          <ChatMarkdownProvider>
-            <TranscriptSession
-              initial={{ messages: before, status: "streaming" }}
-              onMounted={onMounted}
-            />
-          </ChatMarkdownProvider>
+          <TranscriptSession
+            initial={{ messages: before, status: "streaming" }}
+            onMounted={onMounted}
+          />
         </QueryClientProvider>,
       );
 

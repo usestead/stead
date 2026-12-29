@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { memo, useEffect, useState } from "react";
 
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -109,7 +109,7 @@ function useReconcileWithdrawnMode(
 ) {
   const { getPermissionMode, setPermissionMode } = useChatContext();
   const selectedMode = getPermissionMode(chatId);
-  React.useEffect(() => {
+  useEffect(() => {
     if (modes === undefined || selectedMode === "default") return;
 
     if (!modes.some(({ value }) => value === selectedMode)) {
@@ -123,10 +123,10 @@ function useReconcileWithdrawnMode(
  * the listing; with only the safe default enabled, the composer has no control
  * to show.
  */
-export function PermissionModeSelector({
+export const PermissionModeSelector = memo(function PermissionModeSelector({
   chatId,
 }: PermissionModeSelectorProps) {
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = useState(false);
   const { getPermissionMode, setPermissionMode } = useChatContext();
   const modesQuery = usePermissionModesQuery();
   const modes = modesQuery.data?.modes;
@@ -169,4 +169,4 @@ export function PermissionModeSelector({
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

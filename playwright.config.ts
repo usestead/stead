@@ -29,6 +29,14 @@ process.env.E2E_KNOWLEDGE_ROOT = knowledgeRoot;
 const webUrl = `http://localhost:${webPort}`;
 const dbReadyUrl = `http://localhost:${dbReadyPort}/ready`;
 const startDatabase = !process.env.POSTGRES_URL;
+export const profileBundle = process.env.STEAD_PROFILE_BUNDLE;
+const profile = Boolean(profileBundle);
+
+if (profile && (process.env.CI || process.env.POSTGRES_URL !== undefined)) {
+  throw new Error(
+    "Browser profiling requires a local run with disposable Postgres",
+  );
+}
 
 const postgresUrl =
   process.env.POSTGRES_URL ??
@@ -57,6 +65,7 @@ function webServerEnv(overrides: Record<string, string>) {
 
 export default defineConfig({
   testDir: "./e2e",
+  ...(profile && { testMatch: "**/support/chat.profile.ts", workers: 1 }),
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   // Retries preserve diagnostics for timing-sensitive failures; they do not
@@ -152,7 +161,7 @@ export default defineConfig({
     {
       name: "api",
       command: startDatabase
-        ? `node --import tsx e2e/support/run-after-ready.ts ${dbReadyUrl} pnpm --filter api dev`
+        ? `node --import tsx e2e/support/run-after-ready.ts ${dbReadyUrl} pnpm --filter api ${profile ? "start:prod" : "dev"}`
         : "pnpm --filter api dev",
       env: webServerEnv({
         NODE_ENV: "development",
@@ -189,6 +198,12 @@ export default defineConfig({
         // checkout and the temp directory, so the Machine must register them
         // or every such read fails `path_not_registered`.
         STEAD_MACHINE_COMMAND: daemonBinary(),
+        ...(profile && {
+          STEAD_MACHINE_CONFIG_DIR: path.resolve(
+            __dirname,
+            ".stead-dev/machine-host",
+          ),
+        }),
         STEAD_MACHINE_EXTRA_ROOTS: E2E_HOST_ROOTS.join(path.delimiter),
       }),
       url: E2E_API_URL,
@@ -199,9 +214,11 @@ export default defineConfig({
     },
     {
       name: "web",
-      command: `pnpm --filter web build && pnpm --filter web exec next start --hostname localhost --port ${webPort}`,
+      command: profile
+        ? `pnpm --filter web exec next dev --hostname localhost --port ${webPort}`
+        : `pnpm --filter web build && pnpm --filter web exec next start --hostname localhost --port ${webPort}`,
       env: webServerEnv({
-        NODE_ENV: "production",
+        NODE_ENV: profile ? "development" : "production",
         NEXT_PUBLIC_API_URL: E2E_API_URL,
         // Blank for the same reason as the api's SENTRY_DSN: `next build`
         // loads apps/web/.env.local, and a DSN there would send the browser's

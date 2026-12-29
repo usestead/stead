@@ -26,6 +26,10 @@
       "specifier": "eslint-plugin-sonarjs"
     },
     {
+      "name": "react-doctor",
+      "specifier": "oxlint-plugin-react-doctor"
+    },
+    {
       "name": "shadcn",
       "specifier": "@shadcn/lint"
     }
@@ -243,6 +247,15 @@
   },
 
   "overrides": [
+    {
+      "files": ["**/*.tsx", "**/*.ts"],
+      "rules": {
+        "react-doctor/no-unthrottled-scroll-mutation": "error",
+        "react-doctor/effect-listener-cleanup-mismatch": "error",
+        "react-doctor/effect-raf-loop-needs-cancel": "error",
+        "react-doctor/effect-observer-needs-disconnect": "error"
+      }
+    },
     {
       // Vendored rules must parse and load; repository style does not apply.
       "files": ["packages/oxlint-plugin-anti-slop/vendor/**"],

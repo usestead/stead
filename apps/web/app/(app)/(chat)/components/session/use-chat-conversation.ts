@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { useMe } from "@/lib/services/auth/queries";
 import { useConversationPromptDraft } from "../composer/use-prompt-draft";
@@ -286,6 +286,26 @@ function deriveChatTranscript(input: ChatTranscriptInput) {
   return { displayMessages, compactionIndex };
 }
 
+function useChatTranscript({
+  messages,
+  chatMessages,
+  compaction,
+  status,
+  latestRun,
+}: ChatTranscriptInput) {
+  return useMemo(
+    () =>
+      deriveChatTranscript({
+        messages,
+        chatMessages,
+        compaction,
+        status,
+        latestRun,
+      }),
+    [messages, chatMessages, compaction, status, latestRun],
+  );
+}
+
 type UseChatEngineStateArgs = {
   initialChatExists: boolean;
   chatId: string;
@@ -323,7 +343,7 @@ function useChatEngineState(args: UseChatEngineStateArgs) {
     onSegmentDelivered: handoff.begin,
   });
 
-  const transcript = deriveChatTranscript({
+  const transcript = useChatTranscript({
     messages: engine.messages,
     chatMessages,
     compaction,

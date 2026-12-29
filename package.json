@@ -67,6 +67,7 @@
     "markdownlint-cli2": "0.23.2",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
+    "oxlint-plugin-react-doctor": "0.9.23",
     "shadcn": "catalog:",
     "ts-complex": "1.0.0",
     "tsx": "catalog:",
