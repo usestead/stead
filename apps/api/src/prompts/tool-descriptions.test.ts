@@ -58,8 +58,19 @@ describe('isToolPromptId', () => {
     expect(description).toContain(
       'The recipient is told which Chat sent the message, so content needs no return address. If its Run offers `write`, it is also told how to write back.',
     );
+    expect(description).toContain('`sent` confirms the send, not completion');
     expect(description).toContain(
-      '- Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat, in this Run or in a later one that it starts: what the recipient writes back, or a notice if the Run that the message started failed. If the recipient does not write back, the final reply of that Run can return instead. It may not return when you write to the Chat whose message started this Run. A message that joined a Run there gets an answer only if the recipient writes back.\n',
+      'Do not wait or poll. Report the delivery without promising an answer or a follow-up.',
+    );
+    expect(description).toContain('as a reminder in this Chat');
+    expect(description).toContain(
+      'If the message joined a Run, only an explicit write back can answer it.',
+    );
+    expect(description).toContain(
+      'If the message started a Run, you may get a notice if it fails. On success, the final reply can return if the recipient does not write back.',
+    );
+    expect(description).toContain(
+      'Do not count on a final reply when writing to the Chat whose message started this Run.',
     );
 
     for (const delivery of ['started', 'steered', 'queued'])
@@ -128,8 +139,22 @@ describe('loadPackagedToolDescription', () => {
     expect(description).toMatch(/without isolation between Stead users/u);
   });
 
+  it('distinguishes a Stead defect from a corrected call and protects report contents', () => {
+    const description = loadPackagedToolDescription('report');
+    expect(description).toContain('even if a workaround succeeds');
+    expect(description).toContain('missing output marked complete');
+    expect(description).toContain(
+      'correctly rejected your invalid arguments, fix the call instead',
+    );
+    expect(description).toContain(
+      'Omit secrets and personal data even from paths and URLs',
+    );
+    expect(description).toContain('Do not quote user messages');
+  });
+
   it('discloses ssh working directories and their remote host authority on bash', () => {
     const description = loadPackagedToolDescription('bash');
+    expect(description).toContain('do not run or suggest a detached command');
     // The form: a cwd locator that runs the command on that host.
     expect(description).toContain(
       '`ssh://[user@]host[:port]/<absolute path>` `cwd`',

@@ -1671,7 +1671,7 @@ describe('buildCompactionRequest', () => {
       'The conversation wins over a prior checkpoint',
     );
     expect(COMPACTION_INSTRUCTION).toContain(
-      'a reverse signal removes a task instead of carrying it forward',
+      'Remove cancelled or superseded tasks from pending work.',
     );
     expect(COMPACTION_INSTRUCTION).toContain(
       'Credentials, tokens, and connection strings become `[REDACTED]`',
@@ -1680,7 +1680,10 @@ describe('buildCompactionRequest', () => {
       'Redaction takes precedence over verbatim quoting',
     );
     expect(COMPACTION_INSTRUCTION).toContain(
-      'do not quote it in "Latest Request"',
+      'Check owner messages from newest to oldest, including the one immediately before this instruction. An unanswered question counts even if it asks about an earlier task.',
+    );
+    expect(COMPACTION_INSTRUCTION).toContain(
+      "Skip acknowledgments, resolved requests and messages from other Chats. Use a prior checkpoint's request only if it remains open and no newer ask qualifies.",
     );
     expect(COMPACTION_INSTRUCTION).toContain(
       'Move an "Active" item to "Completed" only if the conversation confirms it is done. Keep unfinished work under "Active" or "Blocked". Replace answered questions with their answers.',
@@ -1702,11 +1705,11 @@ describe('buildCompactionRequest', () => {
     );
     expect(COMPACTION_INSTRUCTION).toContain('Output only the summary');
   });
-  it('keeps the automatic instruction unchanged and omits only the trigger sentence for an owner Run', () => {
+  it('omits only the separate replay notice for owner compaction', () => {
     const ownerInstruction = renderCompactionInstruction('owner');
 
     const triggerSentence =
-      'The newer triggering user message follows that prefix and is not visible to you; it is replayed verbatim after the checkpoint, so do not quote it in "Latest Request".';
+      'The newer triggering user message follows that prefix. It is absent from this input and will be replayed verbatim after the checkpoint.';
 
     expect(renderCompactionInstruction('automatic')).toBe(
       COMPACTION_INSTRUCTION,
@@ -1714,11 +1717,11 @@ describe('buildCompactionRequest', () => {
     expect(COMPACTION_INSTRUCTION.endsWith('closing commentary.')).toBe(true);
     expect(COMPACTION_INSTRUCTION).toContain(triggerSentence);
     expect(ownerInstruction).not.toContain(triggerSentence);
-    expect(ownerInstruction).toContain(
-      `Under "Latest Request", quote verbatim the owner's last unresolved ask within the summarized prefix.`,
+    expect(ownerInstruction).toBe(
+      COMPACTION_INSTRUCTION.replace(` ${triggerSentence}`, ''),
     );
     expect(ownerInstruction).toContain(
-      'Move an "Active" item to "Completed" only if the conversation confirms it is done. Keep unfinished work under "Active" or "Blocked".',
+      `Under "Latest Request", quote verbatim the owner's last unresolved ask within the summarized prefix.`,
     );
   });
 

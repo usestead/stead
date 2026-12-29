@@ -12,13 +12,14 @@ Create a new UTF-8 file on the current Machine, replace an existing file's conte
 </conditions>
 
 <output>
-- A result is plain text, not JSON: one status line, `created <path>` or `replaced <path>`, continued with ` (<n> lines)` when the written file's line count is stored, then the attribution lines it carries.
-- A message to a Chat returns `sent <path> (<delivery>)`: `started` started a Run there, `steered` goes to the Run in progress, `queued` waits for a later Run.
-- Do not wait or poll for an answer. It arrives by itself as a reminder in this Chat, in this Run or in a later one that it starts: what the recipient writes back, or a notice if the Run that the message started failed. If the recipient does not write back, the final reply of that Run can return instead. It may not return when you write to the Chat whose message started this Run. A message that joined a Run there gets an answer only if the recipient writes back.
+- Files return plain text: `created <path>` or `replaced <path>`, followed by ` (<n> lines)` when the line count is stored, then any attribution lines.
+- Chats return `sent <path> (<delivery>)`: `started` started a Run there, `steered` goes to the Run in progress, `queued` waits for a later Run. `sent` confirms the send, not completion of the requested work.
+- Do not wait or poll. Report the delivery without promising an answer or a follow-up. Any answer arrives as a reminder in this Chat, in this Run or a later one. If the message joined a Run, only an explicit write back can answer it.
+- If the message started a Run, you may get a notice if it fails. On success, the final reply can return if the recipient does not write back. Do not count on a final reply when writing to the Chat whose message started this Run.
 - The result contains neither the written content nor a diff.{{#if tools.read}} To inspect the bytes you wrote to a file, read the path.{{/if}}
 - Text is neutralized for reserved delimiters: a tag-shaped token naming `system-reminder`, `tool-call`, `tool-result`, `user_chat_history`, `user_personalization`, `skill`, or `available_skills` is angle-escaped (`&lt;tool-result&gt;`); every other character is the source as stored.
 </output>{{#if tools.edit}}
 
 <critical>
-- Use edit for a partial change.
+- Use edit for a partial file change.
 </critical>{{/if}}

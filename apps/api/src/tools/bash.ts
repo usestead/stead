@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { reconcileArtifactFiles } from './artifacts/host-files';
 import { executeSshBash, sshBashResolution } from './ssh';
 import { loadPackagedToolDescription } from '../prompts/tool-descriptions';
+import { loadPackagedTemplate } from '../prompts/template-engine';
 import { bashMonitorRefusal, renderBashText } from './bash-result';
 import { type Tool, type ToolContext, type ToolResult } from './types';
 import { admitPinnedTarget, workspacePinDenied } from './workspace';
@@ -20,8 +21,10 @@ import {
 
 const logger = new Logger('BashTool');
 
-const REMOTE_BACKGROUND_REFUSAL =
-  'async and unlimited are supported only for bash commands on the Stead host.';
+const REMOTE_BACKGROUND_REFUSAL = loadPackagedTemplate<Record<string, never>>(
+  __dirname,
+  'ssh-background-refusal',
+)({});
 
 /**
  * The daemon owns process execution on both host and configured Machines.

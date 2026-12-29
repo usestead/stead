@@ -111,7 +111,7 @@ describe('admitSshBash refusals', () => {
       status: 'error',
       type: 'invalid_input',
       message:
-        'async and unlimited are supported only for bash commands on the Stead host.',
+        'Standalone SSH is foreground-only. Omit async and unlimited even when false. Background jobs require a configured Machine.',
     });
     expect(resolve).toHaveBeenCalledOnce();
     expect(run).not.toHaveBeenCalled();
