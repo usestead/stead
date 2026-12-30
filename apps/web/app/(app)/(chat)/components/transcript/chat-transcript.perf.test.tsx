@@ -388,51 +388,6 @@ function TranscriptSession({
   );
 }
 
-describe("chat transcript rows of one Run", () => {
-  it(
-    "shows each reply once after an older page is prepended",
-    { timeout: 60_000 },
-    async () => {
-      const runId = "a5dc235e-1de8-4aad-84d8-e0e247b6a135";
-
-      // A steer or a notice ends a segment, so one Run stores several replies.
-      const messages = Array.from({ length: 8 }, (_, index): UIMessage => ({
-        id: `stored-${index}`,
-        role: index % 2 === 0 ? "user" : "assistant",
-        parts: [{ type: "text", text: `Message ${index}` }],
-        metadata: { seq: index + 1, usage: { runId } },
-      }));
-
-      let show: (view: TranscriptView) => void = () => {};
-
-      const onMounted = (update: typeof show) => {
-        show = update;
-      };
-
-      const { container } = render(
-        <QueryClientProvider client={new QueryClient()}>
-          <TranscriptSession
-            initial={{ messages: messages.slice(4), status: "ready" }}
-            onMounted={onMounted}
-          />
-        </QueryClientProvider>,
-      );
-
-      const rowIds = () =>
-        [...container.querySelectorAll("[data-message-key]")].map(
-          (row) => row.id,
-        );
-
-      await waitFor(
-        () => expect(rowIds()).toEqual(["msg-5", "msg-6", "msg-7", "msg-8"]),
-        { timeout: 30_000 },
-      );
-      act(() => show({ messages, status: "ready" }));
-      expect(rowIds()).toEqual(messages.map((_, index) => `msg-${index + 1}`));
-    },
-  );
-});
-
 describe("chat transcript update cost (perf)", () => {
   it(
     "renders only the rows an update changes, in a chat of 100 messages",

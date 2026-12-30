@@ -272,7 +272,8 @@ function holdsRevisedReply(
  * not necessarily the whole chat. Live messages older than the window's
  * coverage (they exist exactly when the reader loaded older pages that a
  * later slid-window refetch no longer spans) are durable rows already
- * adopted once — keep them, and replace only the covered tail. The split is
+ * adopted once — keep them while the window still reaches the log, and
+ * replace only the covered tail. The split is
  * on strict `seq < server oldest`, so the overlap region dedupes to the
  * server copy.
  */
@@ -310,7 +311,13 @@ export function adoptServerHistory(input: {
 
   if (!extendsNewer && !extendsOlder && !revised) return null;
 
-  const head = liveHead(live, serverBounds.oldest);
+  // A Chat that grew by more than a window while this tab was idle leaves rows
+  // between the log and the window. Joining the two would hide them, so the
+  // older rows go, and scrolling up loads them again in order.
+  const reachesLog =
+    liveBounds !== null && serverBounds.oldest <= liveBounds.newest + 1;
+
+  const head = reachesLog ? liveHead(live, serverBounds.oldest) : [];
   const tail = liveTail(live, server);
   const healed = [...head, ...server, ...tail];
 

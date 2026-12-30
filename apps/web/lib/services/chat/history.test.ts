@@ -1091,6 +1091,33 @@ describe("adoptServerHistory", () => {
     ).toEqual([...olderThanWindow, ...server]);
   });
 
+  it("drops the rows before a server window that no longer reaches them", () => {
+    // The tab was idle while the Chat grew by more than one window. Joining
+    // the two would hide rows 3 and 4; the dropped rows load again on scroll.
+    const server = [
+      durableUser("user-5", 5),
+      durableAssistant("assistant-6", 6),
+    ];
+
+    expect(
+      adopt("ready", server, [
+        durableUser("user-1", 1),
+        durableAssistant("assistant-2", 2),
+      ]),
+    ).toEqual(server);
+  });
+
+  it("keeps the rows a server window directly follows", () => {
+    const live = [durableUser("user-1", 1), durableAssistant("assistant-2", 2)];
+
+    const server = [
+      durableUser("user-3", 3),
+      durableAssistant("assistant-4", 4),
+    ];
+
+    expect(adopt("ready", server, live)).toEqual([...live, ...server]);
+  });
+
   it("keeps a just-streamed live tail when only older coverage arrived (#187)", () => {
     // An older page can land right as a turn settles, BEFORE the post-turn
     // refetch: the stale window has no durable copy of the fresh turn yet.

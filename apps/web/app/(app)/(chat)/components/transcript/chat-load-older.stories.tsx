@@ -80,6 +80,19 @@ function select(
   return selection;
 }
 
+/** Resolves in the frame after the first intersection report for `element`, when
+ *  every observer that already watched it has reported too. */
+function intersectionReported(element: HTMLElement) {
+  return new Promise<void>((resolve) => {
+    const observer = new IntersectionObserver(() => {
+      observer.disconnect();
+      requestAnimationFrame(() => resolve());
+    });
+
+    observer.observe(element);
+  });
+}
+
 /** The text node `element` renders its text in. */
 function textOf(element: HTMLElement) {
   const text = element.firstChild;
@@ -174,6 +187,31 @@ export const LeavesAReaderWhoScrolledAway: Story = {
     const frame = await growCodeAndMeasure(content, code, scroller);
 
     await expect(frame.scrollTop).toBe(40);
+  },
+};
+
+/**
+ * A short transcript starts with its top already inside the prefetch band, so
+ * scrolling up brings no new intersection. The older page loads anyway, once
+ * the reader leaves the bottom and not before.
+ *
+ * @summary short transcript: scrolling up loads the older page
+ */
+export const LoadsOlderFromAShortTranscript: Story = {
+  tags: ["ai-generated"],
+  args: { hasOlder: true, onLoadOlder: fn() },
+  play: async ({ args, canvasElement }) => {
+    const { scroller } = transcript(canvasElement);
+    await landedAtBottom(scroller);
+    await intersectionReported(
+      within(canvasElement).getByTestId("chat-load-older"),
+    );
+    await expect(args.onLoadOlder).not.toHaveBeenCalled();
+
+    fireEvent.wheel(scroller, { deltaY: -120 });
+    scroller.scrollTop = 40;
+
+    await waitFor(() => expect(args.onLoadOlder).toHaveBeenCalled());
   },
 };
 
