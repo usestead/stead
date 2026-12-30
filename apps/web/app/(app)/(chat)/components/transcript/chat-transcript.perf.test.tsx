@@ -8,7 +8,14 @@
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ChatStatus, UIMessage } from "ai";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,7 +31,7 @@ import {
 import { droppedRelay } from "@/lib/services/chat/context-part-fixtures";
 import {
   mergeTrustedModelContextParts,
-  messageRenderKey,
+  messageRenderKeys,
 } from "@/lib/services/chat/history";
 
 import {
@@ -156,8 +163,7 @@ describe("chat transcript stream-tick cost (perf)", () => {
         />,
       );
 
-      const idleKey = messageRenderKey(idle);
-      const liveKey = messageRenderKey(live);
+      const [idleKey, liveKey] = messageRenderKeys([idle, live]);
       const idleAfterMount = rowRenderCounts.get(idleKey) ?? 0;
       const liveAfterMount = rowRenderCounts.get(liveKey) ?? 0;
       expect(idleAfterMount).toBeGreaterThan(0);
@@ -412,6 +418,14 @@ describe("chat transcript update cost (perf)", () => {
             MESSAGE_COUNT,
           ),
         { timeout: 30_000 },
+      );
+      // The folded tool calls render once the reader opens their group. They
+      // stay open below, so the updates prove a settled call is not redrawn.
+      expect(reads.size).toBe(MESSAGE_COUNT);
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `Worked through ${TOOL_COUNT} steps`,
+        }),
       );
       expect(reads.size).toBe(MESSAGE_COUNT + TOOL_COUNT);
       expect(container.textContent).toContain("the Chat no longer exists");

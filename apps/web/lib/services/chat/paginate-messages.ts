@@ -4,6 +4,12 @@
 // seen fetches strictly-older rows — no duplicate, no skip at the page boundary.
 export const CHAT_HISTORY_PAGE_SIZE = 100;
 
+// The Chat page's own window, smaller than the walk's page above: one row of a
+// long Chat can hold over a hundred tool calls with their results, and the page
+// keeps every loaded row in memory. 100 rows of such a Chat measured 6 MB of
+// JSON and ended the app on an iPhone; older rows load on scroll.
+export const CHAT_WINDOW_SIZE = 40;
+
 // Safety valve for the EAGER walk below: cap it at the most recent N pages so a
 // pathological chat (Stead's durable runs can accrue very long histories with
 // large tool-call traces) can't run away. Since #187 the owner chat page no

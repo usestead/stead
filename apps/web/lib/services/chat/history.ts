@@ -299,15 +299,35 @@ export function runIdFromMessageMetadata(metadata: unknown): string | null {
   return isUuid(runId) ? runId : null;
 }
 
-export function messageRenderKey(
-  message: Pick<UIMessage, "id" | "role" | "metadata">,
-): string {
-  const identity =
-    message.role === "assistant"
-      ? (runIdFromMessageMetadata(message.metadata) ?? message.id)
-      : message.id;
+/**
+ * One React key per row, in list order. A reply streams under its Run's id and
+ * is stored under its own, so a Run's newest reply is keyed by the Run and
+ * keeps its row when it settles. A Run that a steer or a notice split stored
+ * several replies: the earlier ones are keyed by their message id, or they
+ * would share a key and React would leave copies behind when an older page is
+ * prepended. Only later rows decide a key, so a prepend changes none.
+ */
+export function messageRenderKeys(
+  messages: ReadonlyArray<Pick<UIMessage, "id" | "role" | "metadata">>,
+): Array<string> {
+  const keyedRuns = new Set<string>();
+  const keys: Array<string> = [];
 
-  return `${message.role}:${identity}`;
+  for (const message of [...messages].reverse()) {
+    let identity = message.id;
+
+    if (message.role === "assistant") {
+      const runId = runIdFromMessageMetadata(message.metadata) ?? message.id;
+
+      if (!keyedRuns.has(runId)) identity = runId;
+
+      keyedRuns.add(runId);
+    }
+
+    keys.push(`${message.role}:${identity}`);
+  }
+
+  return keys.reverse();
 }
 
 type ChatUiMessageResponse = ChatMessageResponse & {

@@ -8,7 +8,7 @@ import {
   type ChatMessagesResponse,
   normalizeChatMessagesResponse,
 } from "./history";
-import { CHAT_HISTORY_PAGE_SIZE } from "./paginate-messages";
+import { CHAT_WINDOW_SIZE } from "./paginate-messages";
 import { draftChatPath, type DraftPhase } from "./draft-route";
 
 const SESSION_COOKIE_NAME = "stead_session";
@@ -119,7 +119,7 @@ async function fetchChatHistory(
   try {
     const response = await getChatMessages(
       encodeURIComponent(chatId),
-      { limit: CHAT_HISTORY_PAGE_SIZE },
+      { limit: CHAT_WINDOW_SIZE },
       {
         headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionCookieValue}` },
         cache: "no-store",

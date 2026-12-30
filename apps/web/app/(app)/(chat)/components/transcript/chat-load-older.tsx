@@ -256,43 +256,43 @@ function usePrependScrollAnchor({
  * Fires `onLoadOlder` once the sentinel enters the prefetch band above the
  * viewport, gated on `escapedFromLock` — "escaped from the bottom lock", not
  * a geometry check, so load-triggered layout shifts cannot self-fire it (see
- * the component JSDoc for who sets it). Recreated whenever the oldest
- * message changes: observe() always reports the current intersection, so a
- * reader parked near the top chain-loads page after page without needing to
- * move again.
+ * the component JSDoc for who sets it). Recreated when the reader escapes and
+ * whenever the oldest message changes: observe() always reports the current
+ * intersection, so a transcript too short to scroll the sentinel into the band
+ * still loads, and a reader parked near the top chain-loads page after page
+ * without needing to move again.
  */
 function useLoadOlderOnScroll({
   sentinelRef,
   scrollRef,
-  hasOlder,
+  enabled,
   isLoading,
   oldestMessageKey,
-  escapedFromLock,
   onLoadOlder,
 }: {
   sentinelRef: RefObject<HTMLDivElement | null>;
   scrollRef: RefObject<HTMLElement | null>;
-  hasOlder: boolean;
+  /** Older rows exist and the reader left the bottom. */
+  enabled: boolean;
   isLoading: boolean;
   oldestMessageKey: string | null;
-  escapedFromLock: boolean;
   onLoadOlder: () => void;
 }) {
-  const observed = useLatestRef({ escapedFromLock, isLoading, onLoadOlder });
+  const observed = useLatestRef({ isLoading, onLoadOlder });
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
     const scroller = scrollRef.current;
 
-    if (!sentinel || !scroller || !hasOlder) return;
+    if (!sentinel || !scroller || !enabled) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        const { escapedFromLock, isLoading, onLoadOlder } = observed.current;
+        const { isLoading, onLoadOlder } = observed.current;
 
         if (!entries.some((entry) => entry.isIntersecting)) return;
 
-        if (!escapedFromLock || isLoading) return;
+        if (isLoading) return;
         onLoadOlder();
       },
       { root: scroller, rootMargin: `${PREFETCH_MARGIN_PX}px 0px 0px 0px` },
@@ -301,7 +301,7 @@ function useLoadOlderOnScroll({
     observer.observe(sentinel);
 
     return () => observer.disconnect();
-  }, [scrollRef, sentinelRef, hasOlder, oldestMessageKey, observed]);
+  }, [scrollRef, sentinelRef, enabled, oldestMessageKey, observed]);
 }
 
 /**
@@ -328,10 +328,12 @@ function useLoadOlderOnScroll({
  *   never from mount, hydration, resize catch-up, or animation frames. The
  *   one programmatic setter is a `#msg-N` open: `useTargetScroll`
  *   (chat-transcript.tsx) calls `stopScroll()` at mount with no reader
- *   input. That cannot self-fire a load today: the target is the newest row
- *   of its window, and a window with older history is a full
- *   `CHAT_HISTORY_PAGE_SIZE` (100) rows, so the sentinel sits far above the
- *   `PREFETCH_MARGIN_PX` band — revisit if either shrinks. Geometry-based
+ *   input. That rarely self-fires a load: the target is the newest row of
+ *   its window, and a window with older history is a full
+ *   `CHAT_WINDOW_SIZE` (40) rows, which are taller than the
+ *   `PREFETCH_MARGIN_PX` band unless most of them paint nothing. If it does
+ *   fire, one older page loads and the re-anchor below holds the target in
+ *   place. Geometry-based
  *   gates (`isAtBottom`, viewport math) all have windows during load where
  *   deferred markdown popping in makes the page momentarily look
  *   "scrolled up" and self-fires a fetch.
@@ -370,10 +372,9 @@ export const ChatLoadOlder = memo(function ChatLoadOlder({
   useLoadOlderOnScroll({
     sentinelRef,
     scrollRef,
-    hasOlder,
+    enabled: hasOlder && escapedFromLock,
     isLoading,
     oldestMessageKey,
-    escapedFromLock,
     onLoadOlder,
   });
 

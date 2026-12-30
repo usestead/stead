@@ -17,7 +17,7 @@ const SEEDED_COUNT = 130;
 
 // The chat's 2 real messages + the seeded rows.
 const TOTAL_MESSAGES = 2 + SEEDED_COUNT;
-const WINDOW = 100;
+const WINDOW = 40;
 const WHEEL_STEP = 800;
 
 // Scroll geometry of the transcript's scroller (`Conversation` renders

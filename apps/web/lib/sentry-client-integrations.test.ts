@@ -16,6 +16,8 @@ describe("clientIntegrations", () => {
     expect(clientIntegrations("/chat/1").map(({ name }) => name)).toStrictEqual(
       ["Replay", "ConsoleLogs"],
     );
+    // Recording a long transcript costs the page as much memory as showing it.
+    expect(replayIntegration).toHaveBeenCalledWith({ block: ['[role="log"]'] });
   });
 
   it("never constructs Replay on the callback page", () => {

@@ -38,7 +38,7 @@ import { carriesTurnActions, needsFailedTurnRow } from "./turn-action-rules";
 import { TurnActions } from "./turn-actions";
 import { QuotaResetTime } from "../composer/quota-wait-notice";
 import {
-  messageRenderKey,
+  messageRenderKeys,
   messageSeqFromMetadata,
   type Compaction,
 } from "@/lib/services/chat/history";
@@ -56,6 +56,7 @@ import type { AvailableModel } from "@/lib/services/models/queries";
 
 type ChatTranscriptMessageProps = {
   chatId: string;
+  renderKey: string;
   message: UIMessage;
   index: number;
   isLast: boolean;
@@ -91,6 +92,7 @@ export function setTranscriptRenderProbe(probe: TranscriptRenderProbe | null) {
  *  message identity. Default shallow compare is enough once parent props
  *  (`onForked`, `availableModels`, message refs) stay stable across ticks. */
 const ChatTranscriptMessage = memo(function ChatTranscriptMessage({
+  renderKey,
   message,
   index,
   compaction,
@@ -99,7 +101,6 @@ const ChatTranscriptMessage = memo(function ChatTranscriptMessage({
   droppedMessages,
   ...rowProps
 }: ChatTranscriptMessageProps) {
-  const renderKey = messageRenderKey(message);
   renderProbe?.row(renderKey);
 
   const { boundary, modelBoundary } = messageBoundaries({
@@ -205,43 +206,33 @@ function turnActionRun({
 export function ChatTranscriptMessageList(
   props: ChatTranscriptMessageListProps,
 ) {
-  const {
-    chatId,
-    displayMessages,
-    compaction,
-    compactionIndex,
-    availableModels,
-    roles,
-    status,
-    droppedMessages,
-    onFollowUp,
-    onInspectContext,
-    onForked,
-  } = props;
+  const { displayMessages, droppedMessages, status } = props;
 
   renderProbe?.list?.();
   const actionRun = turnActionRun(props);
 
   const lastIndex = displayMessages.length - 1;
   const dropped = droppedMessagesAtTurnEnds(displayMessages, droppedMessages);
+  const renderKeys = messageRenderKeys(displayMessages);
 
   return displayMessages.map((message, index) => (
     <ChatTranscriptMessage
-      key={`message-${messageRenderKey(message)}`}
-      chatId={chatId}
+      key={`message-${renderKeys[index]}`}
+      renderKey={renderKeys[index]}
+      chatId={props.chatId}
       message={message}
       index={index}
       isLast={index === lastIndex}
-      compaction={compaction}
-      compactionIndex={compactionIndex}
-      availableModels={availableModels}
-      roles={roles}
+      compaction={props.compaction}
+      compactionIndex={props.compactionIndex}
+      availableModels={props.availableModels}
+      roles={props.roles}
       status={index === lastIndex ? status : idleRowStatus(status)}
       latestRun={index === lastIndex ? actionRun : null}
       droppedMessages={dropped.get(index) ?? null}
-      onFollowUp={onFollowUp}
-      onInspectContext={onInspectContext}
-      onForked={onForked}
+      onFollowUp={props.onFollowUp}
+      onInspectContext={props.onInspectContext}
+      onForked={props.onForked}
     />
   ));
 }
@@ -509,11 +500,7 @@ function ChatTranscriptBody(props: ChatTranscriptProps) {
         hasOlder={hasOlderMessages}
         isLoading={isLoadingOlderMessages}
         onLoadOlder={onLoadOlderMessages}
-        oldestMessageKey={
-          displayMessages.length > 0
-            ? messageRenderKey(displayMessages[0])
-            : null
-        }
+        oldestMessageKey={messageRenderKeys(displayMessages)[0] ?? null}
       />
       <ChatTranscriptMessages {...props} />
       <TranscriptFailure {...props} />
